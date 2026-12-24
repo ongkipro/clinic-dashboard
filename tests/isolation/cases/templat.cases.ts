@@ -10,7 +10,7 @@ import {
   correctLetter, createLetter, getLetter, getTemplate, letterOptions, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
 } from "../../../src/modules/documents/documents";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { defineCases, type IsolationEnv } from "../case";
+import { type IsolationCase, defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -118,16 +118,17 @@ export default defineCases(
       return asMine(env, "admin_pusat", (db) => getTemplate(db as never, v.template).then(ok, notFound));
     },
   },
-  {
+  // The list is a slot of its own beside the open record (list-record.tsx): @daftar on the list's address, its default on a record's.
+  ...["/templat/surat", "/templat/surat/@daftar", "/templat/surat/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/templat/surat",
+    id,
     expect: "filtered",
     marker,
     async run(env) {
       await victim(env);
       return asMine(env, "doctor", (db) => listLetters(db as never).then(ok));
     },
-  },
+  })),
   {
     kind: "route",
     id: "/templat/surat/[id]",

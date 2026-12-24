@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -94,7 +95,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -103,7 +104,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -122,7 +123,7 @@ try {
   await signIn(b, seed.people.bc.email, false);
   await b.goto(`${BASE}/pendampingan`);
   await b.getByRole("heading", { name: "Pendampingan", level: 1 }).waitFor();
-  await b.locator("main:visible ul").first().waitFor();
+  await b.getByRole("table", { name: "Pasien hari ini" }).waitFor();
   const list = await main(b);
   flow.push(["queue: three patients of today with their intake state", list.includes("Rina Kembali") && list.includes("Budi Baru") && /Sari Draf[\s\S]*Draf/.test(list)
     // The own BC's intakes are not attributed to herself ("didampingi X" shows only for another BC's intake).
@@ -133,7 +134,7 @@ try {
   flow.push(["queue: filtered-empty with a reset", (await b.locator("main:visible a[href='/pendampingan']").count()) > 0]);
   // Mulai Pendampingan for Rina (repeat visit): the flow page with the history.
   await b.goto(`${BASE}/pendampingan`);
-  await b.getByRole("link", { name: /Rina Kembali/ }).click();
+  await b.getByRole("link", { name: "Mulai Rina Kembali" }).click();
   await b.waitForURL(`${BASE}/pendampingan/${seed.visits.rina}`);
   await b.getByRole("heading", { name: "Rina Kembali", level: 1 }).waitFor();
   flow.push(["flow: before the start, history shows and Mulai Pendampingan is offered", (await main(b)).includes("Amoksisilin")]);
@@ -142,15 +143,19 @@ try {
   // The Foto panel streams in its own Suspense boundary: wait for it, not just the form (nightly 48225035093, HYG-AUDIT-82).
   await b.getByText(/Belum ada foto klinis|persetujuan foto klinis/).first().waitFor();
   const page = await main(b);
-  flow.push(["flow: four steps, step 1 in progress, the Foto panel (HYG-AUDIT-43)", page.includes("1. Intake & Foto") && page.includes("4. Konfirmasi") && (page.includes("Belum ada foto klinis") || page.includes("persetujuan foto klinis"))]);
+  flow.push(["flow: four steps, step 1 in progress, the Foto panel (HYG-AUDIT-43)", /1\.\s+Intake & Foto/.test(page) && /4\.\s+Konfirmasi/.test(page) && (page.includes("Belum ada foto klinis") || page.includes("persetujuan foto klinis"))]);
   flow.push(["flow: history shows the prior allergy and skincare (CLIN-001)", page.includes("Amoksisilin") && page.includes("Sabun wajah X")]);
   await layouts(b, `/pendampingan/${seed.visits.rina}`, "alur");
   // Fill: complaint; allergy same; skincare changed; one chip; send.
   const form = b.getByRole("form", { name: "Intake pasien" });
   await form.getByLabel("Keluhan utama").fill("Kontrol jerawat, muncul lagi di dagu");
+  // Rule 126: an asked answer is never ticked ahead, the allergy included.
+  await form.getByRole("group", { name: "Alergi", exact: true }).getByLabel("Sama seperti kunjungan lalu").check();
   // Skincare changed: untick its "same" box (the second history fact: allergy first), then type the new value.
   await form.getByRole("group", { name: "Perawatan kulit di rumah" }).getByLabel("Sama seperti kunjungan lalu").uncheck();
   await form.getByRole("textbox", { name: "Perawatan kulit di rumah" }).fill("Serum niasinamida");
+  // Rule 126 (P20): medicines and pregnancy are answered at every visit before the intake can be sent.
+  for (const g of ["Obat yang sedang dipakai", "Kehamilan / menyusui"]) await form.getByRole("group", { name: g, exact: true }).getByRole("radio", { name: "Tidak", exact: true }).click();
   await form.getByLabel("Jerawat aktif").check();
   await form.getByLabel("Kering").check();
   await form.getByRole("button", { name: "Simpan Draf" }).click();
@@ -167,7 +172,7 @@ try {
   // Another BC's draft: read-only notice, no form.
   await b.goto(`${BASE}/pendampingan/${seed.visits.sari}`);
   await b.getByRole("heading", { name: "Sari Draf", level: 1 }).waitFor();
-  flow.push(["flow: another BC's draft is read-only for this BC", (await main(b)).includes("Hanya BC pembimbingnya yang mengubah") && (await b.getByRole("form", { name: "Intake pasien" }).count()) === 0]);
+  flow.push(["flow: another BC's draft is read-only for this BC", (await main(b)).includes("Hanya BC itu yang mengubah") && (await b.getByRole("form", { name: "Intake pasien" }).count()) === 0]);
   // Compact: Riwayat Singkat disclosure keeps the form.
   await b.setViewportSize({ width: 390, height: 900 });
   await b.goto(`${BASE}/pendampingan/${seed.visits.budi}`);
@@ -181,6 +186,20 @@ try {
   await b.getByLabel("Berminyak").focus();
   await b.keyboard.press("Space");
   flow.push(["keyboard: a chip toggles with Space", await b.getByLabel("Berminyak").isChecked()]);
+  // A refused send keeps the whole intake: React's form reset after the action must not empty it or untick the allergy answer (it would be
+  // left out of the next send without a word).
+  const intake = b.getByRole("form", { name: "Intake pasien" });
+  const answer = (g: string, a: string) => intake.getByRole("group", { name: g, exact: true }).getByRole("radio", { name: a, exact: true });
+  await answer("Alergi", "Tidak").click();
+  await answer("Obat yang sedang dipakai", "Ya").click();
+  await intake.getByRole("textbox", { name: "Obat yang sedang dipakai" }).fill("Vitamin C");
+  await intake.getByLabel("Keluhan utama").fill("");
+  await intake.getByRole("button", { name: "Kirim ke Dokter" }).click();
+  await intake.getByText("Isi keluhan utama pasien sebelum dikirim ke dokter.").waitFor();
+  flow.push(["flow: a refused send keeps the allergy answer, the typed medication and the chip", {
+    allergy: (await answer("Alergi", "Tidak").getAttribute("aria-checked")) === "true", chip: await intake.getByLabel("Berminyak").isChecked(),
+    medication: (await intake.getByRole("textbox", { name: "Obat yang sedang dipakai" }).inputValue()) === "Vitamin C",
+  }]);
   await b.setViewportSize({ width: 1440, height: 900 });
   await bCtx.close();
 
@@ -191,7 +210,7 @@ try {
   d.on("console", onConsole);
   await signIn(d, seed.people.doc.email, true);
   await d.goto(`${BASE}/pendampingan`);
-  await d.getByRole("heading", { name: "Pendampingan", level: 1 }).waitFor().catch(() => undefined);
+  await d.getByRole("heading", { name: "Pendampingan", level: 1 }).waitFor().catch(() => undefined); await loaded(d);
   flow.push(["doctor: Pendampingan answers the permission state", !(await main(d)).includes("Rina Kembali")]);
   await dCtx.close();
 } catch (e) {

@@ -15,7 +15,8 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
-import { createDepot } from "../../src/modules/inventory/depots/depots";
+import { createRequest, decideRequest, requestOptions } from "../../src/modules/clinical/requests/requests";
+import { createDepot, openVialIn } from "../../src/modules/inventory/depots/depots";
 import { issueMaterials, requestMaterials, wasteMaterials } from "../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { addSpecialItem, retireSpecialItem } from "../../src/modules/pharmacy/pharmacy";
@@ -24,6 +25,8 @@ import {
   advanceStage, blockersOf, finishTreatment, getTreatment, pauseTreatment, resumeTreatment, roomList, startTreatment, type StartInput,
 } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { billAndPay } from "../support/bill";
+import { receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { wibDay } from "../support/dates";
 import { stepUpForTests } from "../support/step-up";
 
@@ -85,8 +88,8 @@ async function patient(t: T, branch: string): Promise<string> {
              (select s.id from staff s where s.tenant_id = $1 limit 1), 'fo_cashier') returning id`,
     [t.tenantId, branch, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)])).rows[0].id as string;
 }
-// A visit with a signed exam, one plan of `versions` (one item each) and an active consent.
-async function ready(versions: string[], opts: { sign?: boolean; consent?: boolean } = {}) {
+// A visit with a signed exam, one plan of `versions` (one item each), an active consent and (unless bill is false) the paid bill.
+async function ready(versions: string[], opts: { sign?: boolean; consent?: boolean; bill?: boolean } = {}) {
   const pid = await patient(A, A.b1);
   const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
@@ -99,6 +102,7 @@ async function ready(versions: string[], opts: { sign?: boolean; consent?: boole
     const t = await as(DOC, (db) => consentText(db, v, planId));
     await as(DOC, (db) => captureConsent(db, key(), { visitId: v, planId, signer: "patient", expectedHash: t.content_hash, signature: png() }));
   }
+  if (opts.bill !== false) await billAndPay(h.admin, (fn) => as(FO, fn), v, items);
   return { v, examId, planId, items };
 }
 const start = (who: P, v: string, s: Partial<StartInput> & { planItemId: string }, k = key()) =>
@@ -202,9 +206,16 @@ describe("the start gate (PR-11; open point 2; P2-1, P2-3)", () => {
     const s = await ready([filler]);
     expect(await blocked(start(NUR, s.v, { planItemId: s.items[0] }))).toEqual(["not_eligible"]); // a nurse only assists a filler
     expect(await blocked(start(NUR, s.v, { planItemId: s.items[0], performerId: TH.staffId }))).toEqual(expect.arrayContaining(["credential_missing"]));
-    await h.admin.query(`update visits set payment = 'in_progress' where id = $1`, [s.v]);
-    expect(await blocked(start(DOC, s.v, { planItemId: s.items[0] }))).toEqual(["payment_unpaid"]);
-    await h.admin.query(`update visits set payment = 'not_started' where id = $1`, [s.v]); // no cashier yet: allowed (DEC-074)
+    // no bill at all: refused since 0188 (BILL-1; the DEC-074 allowance ended with the cashier), and so is a payment in progress
+    const free = await ready([filler], { bill: false });
+    expect(await blocked(start(DOC, free.v, { planItemId: free.items[0] }))).toEqual(["payment_unpaid"]);
+    // billed and not paid yet: payment in progress blocks until the last rupiah
+    const invoiceId = await billAndPay(h.admin, (fn) => as(FO, fn), free.v, free.items, false);
+    expect((await h.admin.query(`select payment from visits where id = $1`, [free.v])).rows[0].payment).toBe("in_progress");
+    expect(await blocked(start(DOC, free.v, { planItemId: free.items[0] }))).toEqual(["payment_unpaid"]);
+    const total = Number((await h.admin.query(`select sum(line_total) t from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].t);
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: total, cashTendered: total }]));
+    expect(await code(start(DOC, free.v, { planItemId: free.items[0] }))).toBe("ok");
     expect(await code(start(DOC, s.v, { planItemId: s.items[0], identityConfirmed: false }))).toBe("ERR_INVALID_INPUT");
     expect(await code(start(DOC, s.v, { planItemId: s.items[0] }))).toBe("ok");
   });
@@ -381,5 +392,114 @@ describe("HYG-AUDIT-25: special mark after issue", () => {
     } finally {
       await as(PH, (db) => retireSpecialItem(db, key(), gelCat, "Selesai uji"));
     }
+  });
+});
+
+// HYG-AUDIT-116 (0190), DEC-074 (1): one execution per visit and plan item. Replacing an item that was started would put a fresh item in
+// its place, startable again on the bill the visit already paid.
+describe("HYG-AUDIT-116: a plan change or substitution never re-opens a started item", () => {
+  const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
+  type S = Awaited<ReturnType<typeof ready>>;
+  const propose = (s: S, kind: "plan_change" | "substitution") => as(NUR, (db) => createRequest(db, key(), s.v, {
+    kind, planId: s.planId, catalogVersionId: kind === "plan_change" ? facial : peel, stage: 1, qty: kind === "plan_change" ? 2 : 1, targetItemId: s.items[0], reason: "Uji ubah rencana",
+  }));
+  const live = async (s: S) => (await h.admin.query(`select id from plan_items where plan_id = $1 and removed_at is null`, [s.planId])).rows.map((r) => r.id);
+  const offered = async (s: S) => (await as(NUR, (db) => requestOptions(db, s.v))).visits[0].plans.flatMap((p) => p.items.map((i) => i.item_id));
+
+  it.each(["plan_change", "substitution"] as const)("%s: approval is refused while the item is treated and after it is finished; declining still works; nothing is startable again", async (kind) => {
+    const s = await ready([facial]);
+    expect(await offered(s)).toEqual(s.items);
+    const { requestId } = await propose(s, kind);
+    const { executionId } = await start(NUR, s.v, { planItemId: s.items[0] });
+    expect(await why(as(DOC2, (db) => decideRequest(db, key(), requestId, true, null)))).toBe("ERR_VERSION_CONFLICT:item_started");
+    await as(NUR, (db) => finishTreatment(db, key(), executionId, { outcome: "completed" }));
+    expect(await why(as(DOC2, (db) => decideRequest(db, key(), requestId, true, null)))).toBe("ERR_VERSION_CONFLICT:item_started");
+    expect(await live(s)).toEqual(s.items);
+    expect(await offered(s)).toEqual([]);
+    expect(await why(as(DOC2, (db) => decideRequest(db, key(), requestId, false, "Sudah dikerjakan")))).toBe("ok");
+    expect(await why(propose(s, kind))).toBe("ERR_VERSION_CONFLICT:item_started");
+    expect(await why(as(BDOC, (db) => decideRequest(db, key(), requestId, true, null)))).toBe("ERR_NOT_FOUND:request not found");
+    expect((await h.admin.query(`select count(*)::int n from treatment_executions where visit_id = $1`, [s.v])).rows[0].n).toBe(1);
+  });
+
+  it("a stopped item is not replaced on the same visit either; an untouched item of the same plan still is, and an addition stays open", async () => {
+    const s = await ready([facial, peel]);
+    const { executionId } = await start(NUR, s.v, { planItemId: s.items[0] });
+    await as(NUR, (db) => finishTreatment(db, key(), executionId, { outcome: "medical_stop", reason: "Reaksi kulit" }));
+    expect(await why(propose(s, "plan_change"))).toBe("ERR_VERSION_CONFLICT:item_started");
+    const other = await as(NUR, (db) => createRequest(db, key(), s.v, { kind: "plan_change", planId: s.planId, catalogVersionId: peel, stage: 1, qty: 2, targetItemId: s.items[1], reason: "Uji item lain" }));
+    expect((await as(DOC2, (db) => decideRequest(db, key(), other.requestId, true, null))).state).toBe("approved");
+    const add = await as(NUR, (db) => createRequest(db, key(), s.v, { kind: "addition", planId: s.planId, catalogVersionId: facial, stage: 1, qty: 1, reason: "Uji tambahan" }));
+    expect((await as(DOC2, (db) => decideRequest(db, key(), add.requestId, true, null))).state).toBe("approved");
+  });
+
+  // Both wait for the visit row, in either order; the first to get it wins and the other is refused by its own check, never by a deadlock.
+  it.each(["start", "approval"] as const)("a start and an approval at the same time, the %s first: exactly one of them holds, never both", async (first) => {
+    const s = await ready([facial]);
+    const { requestId } = await propose(s, "plan_change");
+    const holder = testPool({ connectionString: h.ownerUrl(), max: 1 });
+    const c = await holder.connect();
+    const run = {
+      start: () => why(start(NUR, s.v, { planItemId: s.items[0] })),
+      approval: () => why(as(DOC2, (db) => decideRequest(db, key(), requestId, true, null))),
+    };
+    const waiting = (k: number) => expect.poll(async () => (await h.admin.query(`select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'
+      and (query like '%treatment_start%' or query like '%clinical_request_decide%')`)).rows[0].n, { timeout: 10_000 }).toBe(k);
+    const second = first === "start" ? "approval" : "start";
+    try {
+      await c.query("begin");
+      await c.query(`select 1 from visits where id = $1 for update`, [s.v]);
+      const one = run[first]();
+      await waiting(1);
+      const two = run[second]();
+      await waiting(2);
+      await c.query("commit");
+      expect({ [first]: await one, [second]: await two }).toEqual(first === "start"
+        ? { start: "ok", approval: "ERR_VERSION_CONFLICT:item_started" }
+        : { approval: "ok", start: "ERR_START_BLOCKED:consent_mismatch" });
+    } finally {
+      await c.query("rollback").catch(() => {});
+      c.release();
+      await holder.end();
+    }
+    const runs = (await h.admin.query(`select count(*)::int n from treatment_executions where visit_id = $1`, [s.v])).rows[0].n;
+    expect([runs, (await live(s)).includes(s.items[0])]).toEqual(first === "start" ? [1, true] : [0, false]);
+  });
+});
+
+// HYG-AUDIT-116 (0190): a vial that passes its use-by during the treatment does not block recording what was used from it; one already past
+// it when the treatment started does (CLIN-019).
+describe("HYG-AUDIT-116: finishing with a vial past its use-by", () => {
+  const vialAt = async (batchNo: string, useBy: string) => {
+    const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: batchNo }, { name: `Toksin ${batchNo}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
+    const toxin = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: false, active: true }))).itemId;
+    const b = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: toxin, batchNo, expiry: day(90), quantity: "100", reason: "stok_awal" }))).batchId;
+    const s = await ready([facial]);
+    const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: s.v, roomDepotId: ROOMDEP, planItemId: s.items[0], lines: [{ itemId: toxin, quantity: "100" }] }));
+    await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+    const { vialId } = await as(PH, (db) => openVialIn(db, key(), b, ROOMDEP));
+    const { executionId } = await start(NUR, s.v, { planItemId: s.items[0], materialRequestId: requestId });
+    await h.admin.query(`alter table opened_vials disable trigger opened_vials_guard`);
+    try {
+      await h.admin.query(`update opened_vials set opened_at = now() - interval '1 day', use_by = (select started_at from treatment_executions where id = $2) + $3::interval where id = $1`, [vialId, executionId, useBy]);
+    } finally {
+      await h.admin.query(`alter table opened_vials enable always trigger opened_vials_guard`);
+    }
+    const finish = () => as(NUR, (db) => finishTreatment(db, key(), executionId, { outcome: "completed", materials: { [requestId]: [{ itemId: toxin, quantity: "30" }] } }));
+    const left = async () => (await h.admin.query(`select remaining::float r, state from opened_vials where id = $1`, [vialId])).rows[0];
+    return { finish, left, executionId };
+  };
+
+  it("lapsed during the treatment: recorded from the vial, whose remainder stays lapsed", async () => {
+    const x = await vialAt("RG-VMID", "1 microsecond");
+    await x.finish();
+    expect(await x.left()).toEqual({ r: 70, state: "open" });
+  });
+
+  it("already lapsed at the start: refused, and the treatment stays open", async () => {
+    const x = await vialAt("RG-VOLD", "-1 hour");
+    expect(await code(x.finish())).toBe("ERR_STOCK_UNFIT");
+    expect(await x.left()).toEqual({ r: 100, state: "open" });
+    expect(await exec(x.executionId)).toMatchObject({ state: "started" });
   });
 });

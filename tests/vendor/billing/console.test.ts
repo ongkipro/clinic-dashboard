@@ -10,8 +10,9 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
-import { bayar, issue, recover } from "../../../src/modules/vendor/billing/billing";
+import { applyApprovedRequests, bayar, issue, recover } from "../../../src/modules/vendor/billing/billing";
 import { billingDetail, billingList, cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../src/modules/vendor/billing/console";
+import { notApplied } from "../../../src/app/vendor/tagihan/labels";
 import { createVaOk } from "../../../src/modules/vendor/billing/fixtures";
 import { mockAutolarisPort } from "../../../src/modules/vendor/billing/mock";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -236,6 +237,36 @@ describe("T-103 console requests R2–R4", () => {
     const rows = (await h.admin.query(`select count(*)::int n from vendor_actions where action like 'billing_%' and account_id is null`)).rows[0].n;
     expect(await cancelBilling(vendor, { token: "tok-nicht-vorhanden-yyyyyyyyyyyyyyyy", ip: IP }, id)).toMatchObject({ ok: false, reason: "no_session" });
     expect((await h.admin.query(`select count(*)::int n from vendor_actions where action like 'billing_%' and account_id is null`)).rows[0].n).toBe(rows);
+  });
+});
+
+// The page repeats the conditions of vendor_billing_apply_due (0208) by hand: what it says before the worker runs is what the worker then does.
+describe("what the page says about an approval is what the worker does", () => {
+  it("a second change for a month and waivers above the rest are named before the run; the others are applied", async () => {
+    const cl = await clinic("2026-03-02");
+    await issue(exec, WIB("2026-03-02"));
+    const inv = await invoiceOf(cl.tenantId);
+    const open = (await h.admin.query(`select vendor_invoice_outstanding($1) o`, [inv])).rows[0].o as number;
+    const file = async (p: Parameters<typeof requestBilling>[3]) => {
+      const q = await requestBilling(vendor, c(FIN), cl.tenantId, p, "Pengajuan uji halaman dan penerapan");
+      if (!q.ok) throw new Error(q.code);
+      expect((await decideBilling(vendor, c(PO), q.data.id, true, "")).ok).toBe(true);
+      return q.data.id;
+    };
+    const fee = (amountRupiah: number, d: number) => file({ kind: "server_fee_change", amountRupiah, effectiveMonth: nextMonth(d) });
+    const waive = (amountRupiah: number) => file({ kind: "invoice_waiver", invoiceId: inv, amountRupiah });
+    const ids = [await fee(1_500_000, 2), await fee(1_700_000, 2), await fee(1_800_000, 3), await waive(100), await waive(open + 1), await waive(open - 50), await waive(open - 100)];
+    const page = async () => {
+      const r = await billingDetail(vendor, c(FIN), cl.tenantId);
+      if (!r.ok) throw new Error(r.code);
+      return ids.map((id) => r.data.requests.find((q) => q.id === id)!).map((q) => ({ consumed: q.consumed, applies: notApplied(q, r.data, new Date()) === undefined }));
+    };
+    const says = (await page()).map((q) => q.applies);
+    expect(says).toEqual([true, false, true, true, false, false, true]);
+    await applyApprovedRequests(exec);
+    const after = await page();
+    expect(after.map((q) => q.consumed)).toEqual(says);
+    expect(after.filter((q) => !q.consumed).map((q) => q.applies)).toEqual([false, false, false]); // and the ones left out still say why
   });
 });
 

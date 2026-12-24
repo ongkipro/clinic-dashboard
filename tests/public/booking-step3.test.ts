@@ -29,7 +29,7 @@ const post = (fields: Record<string, string>) => {
   }));
 };
 const choices = { layanan: "facial-oksigen", cabang: "kemang", dokter: "dr-sari", tanggal: "2026-12-10", mulai: SLOT, sumber: "situs-perawatan" };
-const personal = { nama: "Pasien Sintetis", hp: "081234567890", tanggal_lahir: "1990-01-01", jenis_kelamin: "female" };
+const personal = { nama: "Pasien Sintetis", hp: "081234567890", lahir_hari: "17", lahir_bulan: "8", lahir_tahun: "1990", jenis_kelamin: "female" };
 const params = (res: Response) => {
   const loc = res.headers.get("location") ?? "";
   expect(loc).toMatch(/^\/klinik-alpha\/booking\?/); // relative (R-1)
@@ -46,14 +46,25 @@ describe("booking step 3 refusals keep the choices (HYG-AUDIT-22)", () => {
     const q = params(res);
     expect(Object.fromEntries(q)).toEqual({ langkah: "3", galat: "verifikasi", ...choices });
     const loc = res.headers.get("location") ?? "";
-    for (const v of Object.values(personal)) expect(loc).not.toContain(encodeURIComponent(v));
-    expect(loc).not.toMatch(/nama|hp=|tanggal_lahir|jenis_kelamin/);
+    for (const v of [personal.nama, personal.hp, "1990", "female"]) expect(loc).not.toContain(encodeURIComponent(v));
+    expect(loc).not.toMatch(/nama|hp=|lahir|jenis_kelamin/);
   });
 
   it("invalid personal data returns to step 3 with the data message and the choices", async () => {
     delete process.env.TURNSTILE_SECRET_KEY; // non-production without a secret: verification passes
     const q = params(await post({ ...choices, ...personal, hp: "12345" }));
     expect(Object.fromEntries(q)).toEqual({ langkah: "3", galat: "data_diri", ...choices });
+  });
+
+  it("a date of birth that is no real day, lies ahead or is too old returns to step 3 with its own message, before the store", async () => {
+    delete process.env.TURNSTILE_SECRET_KEY;
+    const cases = [["31", "2", "1990"], ["29", "2", "2023"], ["0", "1", "1990"], ["1", "13", "1990"], ["1", "1", "90"], ["1", "1", "1899"], ["1", "1", "2999"], ["", "", ""], ["1e1", "1", "1990"]];
+    for (const [lahir_hari, lahir_bulan, lahir_tahun] of cases) {
+      const res = await post({ ...choices, ...personal, lahir_hari, lahir_bulan, lahir_tahun });
+      expect(Object.fromEntries(params(res)), `${lahir_hari}-${lahir_bulan}-${lahir_tahun}`).toEqual({ langkah: "3", galat: "lahir", ...choices });
+    }
+    // a real day (a leap day) passes on to the store, which this file stubs to throw
+    expect(params(await post({ ...choices, ...personal, lahir_hari: "29", lahir_bulan: "02", lahir_tahun: "2024" })).get("galat")).toBe("tidak_tersedia");
   });
 
   it("missing choices answer tidak_tersedia; forged values are dropped, the source normalised", async () => {

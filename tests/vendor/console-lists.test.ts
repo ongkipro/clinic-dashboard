@@ -214,4 +214,32 @@ describe("HYG-AUDIT-12: WABA quality and limit per tenant and branch (vendor_con
     // Still support only.
     expect(await readIntegrations(consoleDb, { token: poTok, ip: IP }, t.tenantId)).toMatchObject({ ok: false, reason: "role_not_held" });
   });
+
+  it("HYG-AUDIT-118: a WhatsApp send without an answer for 15 minutes counts as failed in 24 hours; a fresh claim and another tenant's do not", async () => {
+    const t = await clinic("PT WABA Tanpa Jawaban");
+    const other = await clinic("PT WABA Tenang");
+    const sending = async (c: Clinic, minutes: number) => {
+      await h.admin.query("begin");
+      try {
+        await h.admin.query("set local session_replication_role = replica"); // no foreign rows; the guard would refuse a row born claimed
+        await h.admin.query("alter table outbound_messages disable trigger outbound_messages_guard");
+        await h.admin.query(`insert into outbound_messages (tenant_id, branch_id, purpose, category, template_id, patient_id, waba_id, wa_number_id, conversation_id, contact_wa_id,
+             source_kind, source_id, planned_for, command_key, state, attempt_count, claimed_at)
+           values ($1, $2, 'care_reminder', 'utility', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), '6281200000000',
+             'appointment', gen_random_uuid(), current_date, $3, 'sending', 1, now() - make_interval(mins => $4))`, [c.tenantId, c.branches[0].id, `na-${randomBytes(6).toString("hex")}`, minutes]);
+        await h.admin.query("alter table outbound_messages enable always trigger outbound_messages_guard");
+      } finally {
+        await h.admin.query("commit");
+      }
+    };
+    for (const m of [16, 120, 5, 25 * 60]) await sending(t, m);
+    await sending(other, 5);
+    const read = async (c: Clinic) => {
+      const r = await readIntegrations(consoleDb, { token: supTok, ip: IP }, c.tenantId);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.data.rows[0].whatsapp;
+    };
+    expect(await read(t)).toMatchObject({ failed24h: 2, codes: [{ code: "lainnya", count: 2 }] });
+    expect(await read(other)).toMatchObject({ failed24h: 0, codes: [] });
+  });
 });

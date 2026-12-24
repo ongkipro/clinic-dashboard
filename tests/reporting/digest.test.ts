@@ -30,6 +30,7 @@ const raw = (over: Record<string, unknown> = {}) => ({
     { name: "Cabang A", k1_rupiah: 2_272_000, k2_rupiah: 2_605_000, top_patient: SENTINEL.name, mrn: SENTINEL.mrn },
     { name: "Cabang B", k1_rupiah: 0, k2_rupiah: 600_000, phone: SENTINEL.phone },
   ],
+  payouts: { count: 2, rupiah: 350_000, patients: [SENTINEL.name], reason: SENTINEL.note },
   exceptions: { approvals: 2, unpaid_visits: 1, low_stock: 0, leads_overdue: 3, satusehat_errors: 0, compliance_expired: 0, patients: [SENTINEL.name], note: SENTINEL.note },
   patients: [{ name: SENTINEL.name, nik: SENTINEL.nik, diagnosis: SENTINEL.dx }],
   last_message: SENTINEL.body,
@@ -89,10 +90,11 @@ describe("Scenario PR-80: the digest shows K1, K2 and exception counts without p
   it("text and template parameters", () => {
     if (wa.kind !== "ok" || em.kind !== "ok") throw new Error("refused");
     expect(wa.text).toBe([
-      "Ringkasan harian Klinik Sintetis — Kamis, 15 Oktober 2026",
+      "Ringkasan harian Klinik Sintetis · Kamis, 15 Oktober 2026",
       "",
-      "Uang masuk (K1): Rp2.272.000",
-      "Layanan selesai (K2): Rp3.205.000",
+      "Uang masuk: Rp2.272.000",
+      "Layanan selesai: Rp3.205.000",
+      "Uang dikembalikan ke pasien: Rp350.000 (2 kali)",
       "",
       "Per cabang:",
       "• Cabang A: uang masuk Rp2.272.000, layanan selesai Rp2.605.000",
@@ -106,7 +108,7 @@ describe("Scenario PR-80: the digest shows K1, K2 and exception counts without p
       "Angka gabungan tanpa data pasien. Rincian ada di Ringkasan Owner.",
     ].join("\n"));
     expect(wa.whatsapp).toEqual({ params: ["Klinik Sintetis", "Kamis, 15 Oktober 2026", "Rp2.272.000", "Rp3.205.000", "6"] });
-    expect(em.email?.subject).toBe("Ringkasan harian Klinik Sintetis — Kamis, 15 Oktober 2026");
+    expect(em.email?.subject).toBe("Ringkasan harian Klinik Sintetis · Kamis, 15 Oktober 2026");
     expect(renderLines(em.email!.lines)).toBe(em.text); // the typed body renders to exactly the text
     expect(em.text).toBe(wa.text);
   });
@@ -125,13 +127,18 @@ describe("unavailable is not Rp0", () => {
     const r = raw({ branches: [{ name: "Cabang A", k1_rupiah: null, k2_rupiah: 500_000 }, { name: "Cabang B", k1_rupiah: 0, k2_rupiah: 0 }] });
     const c = composeDigest({ channel: "whatsapp", businessDate: DAY }, r);
     if (c.kind !== "ok") throw new Error(c.reason);
-    expect(c.text).toContain("Uang masuk (K1): Belum tersedia");
-    expect(c.text).toContain("Layanan selesai (K2): Rp500.000");
+    expect(c.text).toContain("Uang masuk: Belum tersedia");
+    expect(c.text).toContain("Layanan selesai: Rp500.000");
     expect(c.text).toContain("• Cabang A: uang masuk Belum tersedia, layanan selesai Rp500.000");
     expect(c.text).toContain("• Cabang B: uang masuk Rp0, layanan selesai Rp0");
     expect(c.whatsapp!.params[2]).toBe("Belum tersedia");
     for (const bad of [1.5, "100", Number.NaN, undefined]) expect(total([{ kind: "money", rupiah: 1 }, ...(projectFacts(raw({ branches: [{ name: "X", k1_rupiah: bad, k2_rupiah: 0 }] }), DAY)!.branches.map((b) => b.k1))])).toEqual({ kind: "unavailable" });
     expect(total([])).toEqual({ kind: "unavailable" });
+  });
+  it("money paid back that the reader could not give is not Rp0; a day without any says so", () => {
+    const text = (over: Record<string, unknown>) => { const c = composeDigest({ channel: "email", businessDate: DAY }, raw(over)); if (c.kind !== "ok") throw new Error(c.reason); return c.text; };
+    expect(text({ payouts: undefined })).toContain("Uang dikembalikan ke pasien: Belum tersedia\n");
+    expect(text({ payouts: { count: 0, rupiah: 0 } })).toContain("Uang dikembalikan ke pasien: Rp0 (0 kali)");
   });
   it("an unknown exception count makes the total unavailable and is listed", () => {
     const c = composeDigest({ channel: "email", businessDate: DAY }, raw({ exceptions: { approvals: 1 } }));
@@ -160,7 +167,7 @@ describe("runtime guard", () => {
     }
     // a single branch's name never reaches the output, so it cannot leak
     expect(composeDigest({ channel: "email", businessDate: DAY }, raw({ branches: [{ name: `Cabang ${SENTINEL.mrn}`, k1_rupiah: 1, k2_rupiah: 1 }] })).kind).toBe("ok");
-    expect(guard(["Uang masuk (K1): Rp2.272.000", "Kamis, 15 Oktober 2026", "Perlu ditangani: 6"])).toEqual({ ok: true });
+    expect(guard(["Uang masuk: Rp2.272.000", "Kamis, 15 Oktober 2026", "Perlu ditangani: 6"])).toEqual({ ok: true });
   });
   it("refuses malformed facts instead of sending a partial digest", () => {
     for (const r of [null, "x", { branches: [] }, raw({ clinic: "" }), raw({ branches: "x" }), raw({ branches: [{ k1_rupiah: 1 }] })]) {
@@ -177,12 +184,12 @@ describe("money stays exact and the privacy scan never reads a figure as an iden
   it("K1 Rp1.081.234.567 (its digits look like a phone number) composes and delivers; a phone number pasted in a label is still refused", () => {
     const c = composeDigest({ channel: "email", businessDate: DAY }, raw({ branches: [{ name: "Cabang A", k1_rupiah: 1_081_234_567, k2_rupiah: 81_299_990 }, { name: "Cabang B", k1_rupiah: 0, k2_rupiah: 0 }] }));
     if (c.kind !== "ok") throw new Error(JSON.stringify(c));
-    expect(c.text).toContain("Uang masuk (K1): Rp1.081.234.567");
+    expect(c.text).toContain("Uang masuk: Rp1.081.234.567");
     expect(c.text).toContain("• Cabang A: uang masuk Rp1.081.234.567, layanan selesai Rp81.299.990");
     // the RENDERED text would trip the phone pattern; the figure is a number in the typed body, so only the free text around it is scanned
     expect(guard([c.text]).ok).toBe(false);
     expect(bodyProblem(c.email!.subject, c.email!.lines)).toBeNull();
-    expect(c.email!.lines[2]).toEqual(["Uang masuk (K1): ", { money: { kind: "money", rupiah: 1_081_234_567 } }]);
+    expect(c.email!.lines[2]).toEqual(["Uang masuk: ", { money: { kind: "money", rupiah: 1_081_234_567 } }]);
     // still refused: identifiers in labels, and ANY free text — no masking, currency-shaped text is not a figure (R3-r2 finding 3)
     for (const bad of ["Klinik 081299990000", "Klinik 0812-9999-0000", `Klinik ${SENTINEL.nik}`, "Klinik Rp62.812.999.000"])
       expect(composeDigest({ channel: "email", businessDate: DAY }, raw({ clinic: bad })), bad).toMatchObject({ kind: "refused", reason: "identifier_found" });
@@ -205,11 +212,11 @@ describe("money stays exact and the privacy scan never reads a figure as an iden
     // a figure rendered with id-ID grouping is what is scanned: "RM-" + 123.456 renders "RM-123.456", which is not an MRN
     expect(bodyProblem("Ringkasan", [["RM-", n(123_456)]])).toBeNull();
     // wholly inside one figure: exempt (the composer's own figures)
-    for (const ok of [["Uang masuk (K1): ", m(1_081_234_567)], ["K2: ", m(81_299_990)], ["• A: ", m(9_007_199_254_740_991), ", ", n(1_234)], ["x ", n(5), " ", n(6), ", y"]])
+    for (const ok of [["Uang masuk: ", m(1_081_234_567)], ["K2: ", m(81_299_990)], ["• A: ", m(9_007_199_254_740_991), ", ", n(1_234)], ["x ", n(5), " ", n(6), ", y"]])
       expect(bodyProblem("Ringkasan", [ok]), JSON.stringify(ok)).toBeNull();
     // the spans are the figures' exact positions in the delivered text
-    expect(renderWithSpans([["Uang masuk (K1): ", m(1_081_234_567)], ["• A: ", n(7), ", y"]]))
-      .toEqual({ text: "Uang masuk (K1): Rp1.081.234.567\n• A: 7, y", spans: [[17, 32], [38, 39]] });
+    expect(renderWithSpans([["Uang masuk: ", m(1_081_234_567)], ["• A: ", n(7), ", y"]]))
+      .toEqual({ text: "Uang masuk: Rp1.081.234.567\n• A: 7, y", spans: [[12, 27], [33, 34]] });
     // a "figure" that is not exactly a number shape is not a figure: invalid body, never rendered
     for (const forged of [{ money: { kind: "money", rupiah: "62812999000" } }, { money: { kind: "money", rupiah: 1.5 } }, { money: { kind: "money", rupiah: 5 }, note: "x" },
       { count: { kind: "count", value: -1 } }, { money: { kind: "money", rupiah: 5, text: "Rp62.812.999.000" } }, 62_812_999_000])
@@ -223,8 +230,8 @@ describe("money stays exact and the privacy scan never reads a figure as an iden
     expect(total([{ kind: "money", rupiah: Number.MAX_SAFE_INTEGER - 1 }, { kind: "money", rupiah: 1 }])).toEqual({ kind: "money", rupiah: Number.MAX_SAFE_INTEGER });
     const c = composeDigest({ channel: "email", businessDate: DAY }, raw({ branches: [{ name: "Cabang A", k1_rupiah: a, k2_rupiah: 1 }, { name: "Cabang B", k1_rupiah: b, k2_rupiah: 2 }] }));
     if (c.kind !== "ok") throw new Error(JSON.stringify(c));
-    expect(c.text).toContain("Uang masuk (K1): Belum tersedia");
-    expect(c.text).toContain("Layanan selesai (K2): Rp3");
+    expect(c.text).toContain("Uang masuk: Belum tersedia");
+    expect(c.text).toContain("Layanan selesai: Rp3");
     expect(c.text).not.toMatch(/Rp9\.007\.199/);
   });
 });
@@ -328,8 +335,8 @@ describe("slice C1: the email delivery seam and the in-memory mock port", () => 
   it("emailDelivery hands the port a typed body and roles (never addresses); the sentinel patient data never reaches it", () => {
     const d = emailDelivery(key, em(), ["owner", "finance"]);
     if (!d.ok) throw new Error(d.reason);
-    expect(d.digest).toMatchObject({ key, recipients: ["owner", "finance"], subject: expect.stringMatching(/^Ringkasan harian Klinik Sintetis — /) });
-    expect(renderLines(d.digest.lines)).toContain("Uang masuk (K1): Rp2.272.000");
+    expect(d.digest).toMatchObject({ key, recipients: ["owner", "finance"], subject: expect.stringMatching(/^Ringkasan harian Klinik Sintetis · /) });
+    expect(renderLines(d.digest.lines)).toContain("Uang masuk: Rp2.272.000");
     const all = JSON.stringify(d.digest);
     for (const s of Object.values(SENTINEL)) expect(all).not.toContain(s);
     expect(all).not.toMatch(/@|\+62|\b08\d{8,}/);
@@ -349,7 +356,7 @@ describe("slice C1: the email delivery seam and the in-memory mock port", () => 
     expect(first).toMatchObject({ kind: "sent", key, recipients: ["owner"], providerRef: expect.stringMatching(/^mock-/) });
     expect(await mockDigestDeliveryPort(store).sendEmail(d.digest)).toEqual(first); // same key, same store: the first acceptance
     expect(store.outbox).toHaveLength(1);
-    expect(store.outbox[0].text).toContain("Uang masuk (K1): Rp2.272.000");
+    expect(store.outbox[0].text).toContain("Uang masuk: Rp2.272.000");
     const before = process.env.DEPLOY_ENV;
     process.env.DEPLOY_ENV = "production";
     try {
@@ -361,7 +368,7 @@ describe("slice C1: the email delivery seam and the in-memory mock port", () => 
   it("the port refuses identifiers in free text as it renders, with no masking: whole, split across parts, currency-shaped; a valid large figure passes", async () => {
     const store = mockDigestStore();
     const port = mockDigestDeliveryPort(store);
-    for (const lines of [[["Hubungi Rp62.812.999.000"]], [["Hubungi 0812", "99990000"]], [["Uang masuk (K1): ", "Rp62.812.999.000"]], [[`NIK ${SENTINEL.nik}`]]]) {
+    for (const lines of [[["Hubungi Rp62.812.999.000"]], [["Hubungi 0812", "99990000"]], [["Uang masuk: ", "Rp62.812.999.000"]], [[`NIK ${SENTINEL.nik}`]]]) {
       expect(await port.sendEmail({ key, recipients: ["owner"], subject: "Ringkasan", lines: lines as never }), JSON.stringify(lines))
         .toEqual({ kind: "refused", key, reason: "identifier_found" });
     }
@@ -373,9 +380,9 @@ describe("slice C1: the email delivery seam and the in-memory mock port", () => 
     for (const forged of [{ money: { kind: "money", rupiah: "62812999000" } }, { money: { kind: "money", rupiah: 5, text: "Rp62.812.999.000" } }])
       expect(await port.sendEmail({ key, recipients: ["owner"], subject: "Ringkasan", lines: [["K1: ", forged]] as never })).toEqual({ kind: "refused", key, reason: "invalid_body" });
     expect(store.outbox).toEqual([]);
-    expect(await port.sendEmail({ key, recipients: ["owner"], subject: "Ringkasan", lines: [["Uang masuk (K1): ", { money: { kind: "money", rupiah: 1_081_234_567 } }]] }))
+    expect(await port.sendEmail({ key, recipients: ["owner"], subject: "Ringkasan", lines: [["Uang masuk: ", { money: { kind: "money", rupiah: 1_081_234_567 } }]] }))
       .toMatchObject({ kind: "sent" });
-    expect(store.outbox.map((m) => m.text)).toEqual(["Uang masuk (K1): Rp1.081.234.567"]);
+    expect(store.outbox.map((m) => m.text)).toEqual(["Uang masuk: Rp1.081.234.567"]);
   });
   it("every composer-produced body passes the port's boundary rules and scan (one / two branches, unavailable values, negatives, large figures)", async () => {
     const store = mockDigestStore();
@@ -618,6 +625,8 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
       { arm: "pay", b: A.b2, at: wita(D, "00:30"), amount: 150_000 },                      // B, D 00:30 WITA (= D−1 23:30 WIB): counted at B for D
       { arm: "refund", b: A.b1, at: wib(D, "15:00"), amount: 33_000 },                     // A, D: K1 −33,000 (paid cash refund)
       { arm: "dp", b: A.b2, at: wita(D, "16:00"), amount: 44_000 },                        // B, D: K1 −44,000 (refunded booking DP)
+      { arm: "refund", b: A.b2, at: wib(D, "23:30"), amount: 55_000 },                     // B, D+1 WITA: not D
+      { arm: "dp", b: A.b1, at: wib(plusDay(D, -1), "23:59"), amount: 66_000 },            // A, D-1: not D
       { arm: "treatment", b: A.b1, at: wib(D, "11:00"), amount: 250_000 },                 // A, D: K2 +250,000 (a counted single treatment)
       { arm: "redeem", sold: A.b1, b: A.b2, at: wita(D, "11:30"), amount: 600_000 },       // sold at A, redeemed at B on D: K2 at B only
     ] as const;
@@ -660,10 +669,10 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
     const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${D}T00:00:00Z`));
     const rp = (v: number) => `${v < 0 ? "−" : ""}Rp${new Intl.NumberFormat("id-ID").format(Math.abs(v))}`;
     expect(mails[0]).toEqual({
-      key: digestKey(A.t, D, "email"), recipients: ["owner", "finance"], subject: `Ringkasan harian Klinik Digest A — ${day}`,
+      key: digestKey(A.t, D, "email"), recipients: ["owner", "finance"], subject: `Ringkasan harian Klinik Digest A · ${day}`,
       text: [
-        `Ringkasan harian Klinik Digest A — ${day}`, "",
-        `Uang masuk (K1): ${rp(exp[A.b1].k1 + exp[A.b2].k1)}`, `Layanan selesai (K2): ${rp(exp[A.b1].k2 + exp[A.b2].k2)}`, "",
+        `Ringkasan harian Klinik Digest A · ${day}`, "",
+        `Uang masuk: ${rp(exp[A.b1].k1 + exp[A.b2].k1)}`, `Layanan selesai: ${rp(exp[A.b1].k2 + exp[A.b2].k2)}`, "Uang dikembalikan ke pasien: Rp77.000 (2 kali)", "",
         "Per cabang:", `• Cabang Digest A A: uang masuk ${rp(exp[A.b1].k1)}, layanan selesai ${rp(exp[A.b1].k2)}`,
         `• Cabang Digest A B: uang masuk ${rp(exp[A.b2].k1)}, layanan selesai ${rp(exp[A.b2].k2)}`, "",
         "Perlu ditangani: 7",
@@ -673,7 +682,7 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
       ].join("\n"),
     });
     // the literal values, so a formatter regression cannot hide behind the shared `rp`
-    expect(mails[0].text).toContain("Uang masuk (K1): Rp584.112");
+    expect(mails[0].text).toContain("Uang masuk: Rp584.112");
     expect(mails[0].text).toContain("• Cabang Digest A B: uang masuk Rp106.000, layanan selesai Rp600.000");
     const blob = JSON.stringify(mails);
     for (const s of Object.values(SENT)) expect(blob).not.toContain(s);
@@ -694,6 +703,7 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
     expect(f).toEqual({
       clinic: "PT Fakta Sintetis",
       branches: [{ name: "Cabang Fakta A", k1_rupiah: 120_000, k2_rupiah: 0 }, { name: "Cabang Fakta B", k1_rupiah: 0, k2_rupiah: 0 }],
+      payouts: { count: 0, rupiah: 0 },
       exceptions: { approvals: 1, unpaid_visits: 1, low_stock: 1, leads_overdue: 1, satusehat_errors: 2, compliance_expired: 1 },
     });
     const blob = JSON.stringify(f);
@@ -705,7 +715,7 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
       return loadAttention(db, "owner", [A.b1, A.b2], await kpi(db, { kpi: "k18", from: now, to: now }));
     });
     const screen = Object.fromEntries(att.map((x) => [x.key, "count" in x ? x.count : x.state]));
-    expect(screen).toEqual({ persetujuan: 1, belum_bayar: 1, stok_klinis: 1, lead_sla: 1, satusehat: 2, kepatuhan: 1 });
+    expect(screen).toEqual({ persetujuan: 1, belum_bayar: 1, stok_klinis: 1, selisih_transfer: 0, lead_sla: 1, satusehat: 2, kepatuhan: 1 });
   });
 
   it("schedule: opted out, non-live, not yet due and an invalid SET-37 value create nothing; the primary branch's zone decides", async () => {

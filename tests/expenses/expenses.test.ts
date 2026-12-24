@@ -9,7 +9,7 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
-import { expenseBranchTotals, expenseReceipt, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses";
+import { expenseBranchTotals, expenseReceipt, listExpenses, readExpense, recordExpense, reverseExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { recordPayment, reversePayable } from "../../src/modules/purchasing/payables/payables";
 import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
@@ -215,6 +215,20 @@ describe("validation, roles, readers, tenants", () => {
     const seen = async (p: P) => (await as(p, (db) => db.query(`select count(*)::int c from expenses where id = $1`, [r2.expenseId]))).rows[0].c;
     expect([await seen(OWN), await seen(FIN), await seen(AU), await seen(MGR2), await seen(MGR), await seen(AP), await seen(PUR)]).toEqual([1, 1, 1, 1, 0, 0, 0]);
     expect(await why(as(MGR, (db) => reverseExpense(db, key(), r2.expenseId, "Coba")))).toMatch(/^ERR_FORBIDDEN/);
+  });
+
+  it("one expense by its id alone, whatever its date: the same readers; another branch's or tenant's id is not found", async () => {
+    const old = await rec(MGR2, { funding: "bank", amount: 412_000, businessDate: wib(-40) }, null);
+    const read = (p: P, id: string) => as(p, (db) => readExpense(db, id));
+    for (const p of [OWN, FIN, AU, MGR2]) {
+      const r = await read(p, old.expenseId);
+      expect([r.e.id, Number(r.e.amount), r.e.branch.id, r.d.role], p.role).toEqual([old.expenseId, 412_000, A.b2, p.role]);
+      expect([r.e.recorded_by, r.e.recorded_as], "who recorded it, by name (0318)").toEqual([(await h.admin.query(`select display_name n from staff where id = $1`, [MGR2.staffId])).rows[0].n, "manager"]);
+    }
+    expect(await why(read(MGR, old.expenseId)), "a manager at another branch").toBe("ERR_NOT_FOUND:");
+    expect(await why(read(BOWN, old.expenseId)), "another tenant's owner").toBe("ERR_NOT_FOUND:");
+    for (const p of [AP, PUR, FO]) expect(await why(read(p, old.expenseId)), p.role).toBe("ERR_NOT_FOUND:");
+    expect(await why(read(OWN, crypto.randomUUID()))).toBe("ERR_NOT_FOUND:");
   });
 
   it("categories: owner and finance only; unique names; never deleted; tenants: B sees nothing of A and cannot reverse A's expense", async () => {

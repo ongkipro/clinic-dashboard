@@ -125,7 +125,7 @@ describe("T-091 scenario PR-43 inbox flag", () => {
   it("CS flags the message clinical: a task for the Kemang clinicians, the doctor reads it, CS sees only its status", async () => {
     const pid = await patient(A, "Pasien Laser Sintetis");
     const m = await inbound(WA, WA.pnBranch, "6281700000001", CLINICAL);
-    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid }));
+    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid, reason: "nomor_baru" }));
     const { taskId } = await as(CS, (db) => flagMessage(db, key(), m.id, { kind: "klinis", triage: "merah", summary: "Bengkak setelah laser, minta dinilai dokter" }));
     const t = (await h.admin.query(`select * from complaint_tasks where id = $1`, [taskId])).rows[0];
     expect(t).toMatchObject({ tenant_id: A.tenantId, branch_id: A.b1, patient_id: pid, message_id: m.id, visit_id: null, source: "message", kind: "klinis",
@@ -152,7 +152,7 @@ describe("T-091 scenario PR-43 inbox flag", () => {
   it("one unresolved task per message; the same key replays; a layanan flag goes to the manager", async () => {
     const pid = await patient(A, "Pasien Ulang Sintetis");
     const m = await inbound(WA, WA.pnBranch, "6281700000002", "antrean lama sekali tadi");
-    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid }));
+    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid, reason: "nomor_baru" }));
     const k = key();
     const f = { kind: "layanan" as const, category: "waktu_tunggu" as const, summary: "Mengeluh menunggu lama" };
     const first = await as(FO, (db) => flagMessage(db, k, m.id, f));
@@ -163,15 +163,15 @@ describe("T-091 scenario PR-43 inbox flag", () => {
       .toEqual(["facility_head", "manager"]);
     // the manager flags layanan only
     const m2 = await inbound(WA, WA.pnBranch, "6281700000002", CLINICAL);
-    expect(await code(as(MGR, (db) => flagMessage(db, key(), m2.id, { kind: "klinis", summary: "Klinis" })))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(MGR, (db) => flagMessage(db, key(), m2.id, { kind: "klinis", triage: "kuning", summary: "Klinis" })))).toBe("ERR_FORBIDDEN");
     expect(await code(as(MGR, (db) => flagMessage(db, key(), m2.id, { kind: "layanan", category: "lainnya", summary: "Layanan" })))).toBe("ok");
   });
 
   it("refusals: roles outside the inbox flaggers, another branch, unrouted, unmatched, outbound, another tenant", async () => {
     const pid = await patient(A, "Pasien Tolak Sintetis");
     const m = await inbound(WA, WA.pnBranch, "6281700000003", CLINICAL);
-    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid }));
-    const f = { kind: "klinis" as const, summary: "Keluhan klinis" };
+    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid, reason: "nomor_baru" }));
+    const f = { kind: "klinis" as const, triage: "kuning" as const, summary: "Keluhan klinis" };
     for (const p of [DOC, NURSE, OWN, MKT, AU, ADM, RO]) expect(await code(as(p, (db) => flagMessage(db, key(), m.id, f))), p.role).toBe("ERR_FORBIDDEN");
     // a Bintaro FO, and a two-branch FO acting at Bintaro, do not find a Kemang message
     expect(await code(as(FO2, (db) => flagMessage(db, key(), m.id, f)))).toBe("ERR_NOT_FOUND");
@@ -183,7 +183,7 @@ describe("T-091 scenario PR-43 inbox flag", () => {
     const um = await inbound(WA, WA.pnBranch, "6281700000005", CLINICAL);
     expect(await why(as(FO, (db) => flagMessage(db, key(), um.id, f)))).toBe("ERR_VERSION_CONFLICT:match_patient_first");
     // an outbound message is not a complaint source
-    const sent = await as(FO, (db) => sendInboxMessage(db, key(), m.conversation_id, { kind: "text", body: "Baik, kami teruskan ke dokter" }, { port: mockInboxPort() }));
+    const sent = await sendInboxMessage((fn) => as(FO, fn), key(), m.conversation_id, { kind: "text", body: "Baik, kami teruskan ke dokter" }, { port: mockInboxPort() });
     expect(await why(as(FO, (db) => flagMessage(db, key(), sent.messageId, f)))).toBe("ERR_INVALID_INPUT:inbound_message_required");
     // another tenant's message is not found
     const bm = await inbound(WB, WB.pnBranch, "6281700000006", CLINICAL);
@@ -198,9 +198,9 @@ describe("T-091 scenario PR-43 inbox flag", () => {
     const dup = await patient(A, "Duplikat Flag Sintetis");
     const surv = await patient(A, "Penyintas Flag Sintetis");
     const m = await inbound(WA, WA.pnBranch, "6281700000007", CLINICAL);
-    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: dup }));
+    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: dup, reason: "nomor_baru" }));
     await as(RO, (db) => mergePatients(db, key(), surv, dup, "Pasien ganda"));
-    const { taskId } = await as(CS, (db) => flagMessage(db, key(), m.id, { kind: "klinis", summary: "Keluhan pasien ganda" }));
+    const { taskId } = await as(CS, (db) => flagMessage(db, key(), m.id, { kind: "klinis", triage: "kuning", summary: "Keluhan pasien ganda" }));
     expect((await h.admin.query(`select patient_id from complaint_tasks where id = $1`, [taskId])).rows[0].patient_id).toBe(surv);
   });
 });
@@ -208,13 +208,13 @@ describe("T-091 scenario PR-43 inbox flag", () => {
 describe("T-091 invariants kept", () => {
   it("complaint_flag still refuses the message source; the guard freezes message_id; the CHECK couples source and message", async () => {
     const pid = await patient(A, "Pasien Invarian Sintetis");
-    expect(await why(as(DOC, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", source: "message", summary: "Lewat jalur lama" }))))
+    expect(await why(as(DOC, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", triage: "kuning", source: "message", summary: "Lewat jalur lama" }))))
       .toBe("ERR_INVALID_INPUT:message_source_not_ready");
-    const ok = await as(DOC, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", source: "staff_flag", summary: "Flag staf biasa" }));
+    const ok = await as(DOC, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", triage: "kuning", source: "staff_flag", summary: "Flag staf biasa" }));
     expect((await h.admin.query(`select message_id, source from complaint_tasks where id = $1`, [ok.taskId])).rows[0]).toEqual({ message_id: null, source: "staff_flag" });
     const m = await inbound(WA, WA.pnBranch, "6281700000008", CLINICAL);
-    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid }));
-    const { taskId } = await as(FO, (db) => flagMessage(db, key(), m.id, { kind: "klinis", summary: "Untuk uji guard" }));
+    await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid, reason: "nomor_baru" }));
+    const { taskId } = await as(FO, (db) => flagMessage(db, key(), m.id, { kind: "klinis", triage: "kuning", summary: "Untuk uji guard" }));
     const other = await inbound(WA, WA.pnBranch, "6281700000008", "pesan lain");
     expect(await raw(`update complaint_tasks set message_id = $2 where id = $1`, [taskId, other.id])).toBe("raw:42501");
     expect(await raw(`update complaint_tasks set message_id = $2 where id = $1`, [ok.taskId, other.id])).toBe("raw:42501");
@@ -235,7 +235,7 @@ describe("T-091 invariants kept", () => {
     }
     expect((await h.admin.query(`select has_function_privilege('clinic_app', 'public.complaint_flag_do(record,uuid,uuid,uuid,uuid,text,jsonb)', 'execute') ok`)).rows[0].ok).toBe(false);
     expect((await h.admin.query(`select has_function_privilege('clinic_app', 'public.complaint_flag_from_message(uuid,jsonb)', 'execute') ok`)).rows[0].ok).toBe(true);
-    expect((await h.admin.query(`select support_class from support_object_kinds where table_name = 'public.complaint_tasks'`)).rows[0].support_class).toBe("clinical");
+    expect((await h.admin.query(`select support_class from support_object_kinds where table_name = 'public.complaint_tasks'`)).rows[0].support_class).toBe("never");
     // CS reads no task row directly (RLS); the status comes only through the readers
     expect((await as(CS, (db) => db.query(`select id from complaint_tasks`))).rows).toHaveLength(0);
   });

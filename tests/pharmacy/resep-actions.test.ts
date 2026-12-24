@@ -52,6 +52,7 @@ const { saveItem } = await import("../../src/modules/inventory/stock");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const { renderedContext, STALE_CONTEXT } = await import("../../src/modules/org/context/context");
 const { addPrescriptionItem, createPrescription, getPrescription, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
+const { releaseMedicine } = await import("../../src/modules/pharmacy/product-bill");
 const { createHarness, testPool } = await import("../rls/harness");
 const a = await import("../../src/app/(app)/pemeriksaan/actions");
 const { loadSheet } = await import("../../src/app/(app)/pemeriksaan/data");
@@ -147,7 +148,7 @@ beforeAll(async () => {
   };
   serum = await prod("RS-SRM", "Serum Resep");
   toner = await prod("RS-TNR", "Toner Resep");
-}, 120_000);
+}, 300_000);
 afterAll(async () => {
   await app?.end();
   await owner?.end();
@@ -381,5 +382,16 @@ describe("Resep actions (D-06)", () => {
     expect((await sheetAs(NUR)).kind).toBe("forbidden");
     expect((await sheetAs(DOCB2)).kind).toBe("not-found");
     expect((await sheetAs(BDOC)).kind).toBe("not-found");
+  });
+
+  it("a medicine that may already go out before it is paid is named on the sheet (P03), so its button is not offered again", async () => {
+    const { v, rx } = await draft();
+    await add(DOC, v, rx);
+    await sign(DOC, v, rx);
+    const d = (await h.admin.query(`select d.id from dispensings d join prescription_items i on i.id = d.prescription_item_id where i.prescription_id = $1`, [rx])).rows[0].id as string;
+    const released = async (p: P) => { await acting(p); const s = await loadSheet(v); return s.kind === "ok" ? s.prescriptions?.find((r) => r.id === rx)?.released : s.kind; };
+    expect(await released(DOC)).toEqual([]);
+    await as(DOC, (db) => releaseMedicine(db, crypto.randomUUID(), d, { kind: "safety", reason: "Reaksi alergi" }));
+    expect([await released(DOC), await released(DOC2)]).toEqual([[d], [d]]);
   });
 });

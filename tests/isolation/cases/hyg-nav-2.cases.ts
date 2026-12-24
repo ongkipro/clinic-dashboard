@@ -17,7 +17,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { packageContents, setPackageContents } from "../../../src/modules/packages/packages";
 import { packageSharing, setPackageSharing } from "../../../src/modules/packages/sharing/sharing";
 import { enableMockPort } from "../../../src/modules/payments/payments";
-import { mergePatients, mergesOf, unmergePatients } from "../../../src/modules/patients/merge/merge";
+import { mergeCheck, mergePatients, mergesOf, mergeView, unmergePatients, unmergeWithMoney } from "../../../src/modules/patients/merge/merge";
 import { getPatient } from "../../../src/modules/patients/patients";
 import { searchPatients } from "../../../src/modules/patients/search/search";
 import { calendar } from "../../../src/modules/scheduling/appointments/appointments";
@@ -134,6 +134,13 @@ async function victim(env: IsolationEnv): Promise<V> {
   return v;
 }
 const marker = (env: IsolationEnv) => seeded.get(env.victim.tenantId)?.name ?? "";
+// An active merge of B into its patient, made by B's records officer (a fresh duplicate per run).
+async function victimMerge(env: IsolationEnv, survivor: string): Promise<string> {
+  const t = env.victim.tenantId;
+  const doc = await member(env, t, "doctor");
+  const dup = await patient(env, t, env.victim.branchId, `Duplikat ${crypto.randomUUID().slice(0, 6)}`, doc.staffId);
+  return (await as(env, t, "records_officer", (db) => mergePatients(db, k(), survivor, dup, "Duplikat pendaftaran uji"))).mergeId;
+}
 
 export default defineCases(
   // Daftar Reservasi and Booking Online read appointments_window of a branch: B's branch is not found for A.
@@ -151,6 +158,13 @@ export default defineCases(
         const p = await getPatient(db, v.pt);
         return p ? ok({ p, merges: await mergesOf(db, v.pt), search: await searchPatients(db, v.name) }) : { status: 404, body: null };
       });
+    } },
+  // Batalkan Penggabungan (P19): one merge by id, with both names and the money since; B's merge is not found.
+  { kind: "route", id: "/pasien/gabung/batal/[id]", expect: "not-found", marker,
+    async run(env) {
+      const v = await victim(env);
+      const mergeId = await victimMerge(env, v.pt);
+      return mine(env, "records_officer", (db) => mergeView(db, mergeId, [])).then(ok, nf);
     } },
   // Keluarga: the guardian list under RLS never holds B's guardians or patients.
   { kind: "route", id: "/pasien/keluarga", expect: "filtered", marker: (env) => seeded.get(env.victim.tenantId)?.guardian ?? "",
@@ -219,6 +233,16 @@ export default defineCases(
       const unmerge = await outcome(mine(env, "records_officer", (db) => unmergePatients(db, k(), mergeId, "Batal penggabungan uji")));
       const search = await mine(env, "records_officer", (db) => searchPatients(db, v.name));
       return { attempts: { merge, unmerge }, body: { merge, unmerge, search: JSON.parse(JSON.stringify(search)), pt: merge === "done" ? v.pt : null } };
+    } },
+  { kind: "action", id: "app/(app)/pasien/gabung/batal/[id]/actions", marker,
+    async run(env) {
+      const v = await victim(env);
+      const mergeId = await victimMerge(env, v.pt);
+      const { stamp } = (await as(env, env.victim.tenantId, "records_officer", (db) => mergeView(db, mergeId, []))).outcome!;
+      const undo = await outcome(mine(env, "records_officer", (db) => unmergeWithMoney(db, k(), mergeId, "Batal penggabungan uji", [], stamp)));
+      const view = await outcome(mine(env, "records_officer", (db) => mergeView(db, mergeId, [])));
+      const check = await outcome(mine(env, "records_officer", (db) => mergeCheck(db, v.pt, v.pt2)));
+      return { attempts: { undo, view, check }, body: { undo, view, check, name: view === "done" ? v.name : null } };
     } },
   { kind: "action", id: "app/(app)/layanan/paket/actions", marker: (env) => seeded.get(env.victim.tenantId)?.pkg ?? "",
     async run(env) {

@@ -1,0 +1,380 @@
+// Komisi pages (UX-16, package 13a), rendered with a fake context and database: a value and a total stand once, a batch's amount columns
+// add up, the draft form and the simulator are pages with the list's gate, and a refused page keeps its title. The real path is
+// tests/ui/komisi.spec.ts (browser) and tests/isolation/cases/komisi.cases.ts (cross-tenant).
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const io = vi.hoisted(() => ({ role: "finance", r: null as unknown, fail: "", fresh: [] as string[] }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { io.fresh.push(p); } }));
+vi.mock("../../src/modules/org/context/store", () => ({
+  appPool: async () => ({}),
+  requestContext: async () => ({ kind: "ok", active: { context: { tenantId: "00000000-0000-4000-8000-000000000001", actingRole: io.role, staffId: "00000000-0000-4000-8000-000000000021" } } }),
+}));
+vi.mock("../../src/db/rls/context", () => ({ withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ query: async (q: string) => { if (io.fail && /approval_decide|commission_attribute_sale|commission_batch_(send|pay)/.test(q)) throw new Error(io.fail); return { rows: [{ r: io.r }], rowCount: 1 }; } }) }));
+
+const ID = "00000000-0000-4000-8000-0000000000b1";
+const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+type El = { type: (p: unknown) => Promise<unknown>; props: { children: El } };
+// A list page is <main><Suspense><Body/>; a record page is <Suspense><Body/> (DetailPage brings its own <main>).
+async function render(mod: { default: (p: never) => unknown }, q: Record<string, string> = {}) {
+  const el = mod.default({ params: Promise.resolve({ id: ID, staf: ID, batch: ID }), searchParams: Promise.resolve(q) } as never) as El;
+  const body = (el.type as unknown) === "main" ? el.props.children.props.children : el.props.children;
+  return renderToStaticMarkup((await body.type(body.props)) as never);
+}
+const version = (over: object) => ({ id: crypto.randomUUID(), version: 1, kind: "percent", basis_points: 500, fixed_amount: null, effective_from: "2026-11-01T00:00:00Z", state: "active", ended_at: null, prepared_by: "Fina", in_force: true, ended: false, ...over });
+const rules = (role: string) => ({ role, can_prepare: role === "owner" || role === "finance", can_activate: role === "owner", items: [{ id: ID, name: "Facial" }],
+  staff: role === "owner" || role === "finance" ? [{ id: ID, name: "Ayu BC" }] : [],
+  rules: [{ id: ID, name: "Closing standar", contribution_type: "closing_bc", role: null, category: null, priority: 0, staff: null, item: null,
+    versions: [version({ version: 3, basis_points: 600, state: "draft", in_force: false }), version({ version: 2 }), version({ version: 1, basis_points: 400, state: "superseded", in_force: false, ended: true, ended_at: "2026-11-01T00:00:00Z" })] }] });
+const batch = (state: string, lines: object[]) => ({ role: "finance", can_submit: false, can_approve: false, can_pay: false, lines, branches: [] as object[], preview: [] as object[],
+  batch: { id: ID, period: "2026-11", period_start: "2026-10-31T17:00:00Z", period_end: "2026-11-30T17:00:00Z", closing_day: "month_end", state, approval_id: null, submitted_at: null,
+    paid_at: state === "paid" ? "2026-12-03T03:00:00Z" : null, paid_method: state === "paid" ? "transfer" : null, submitted_by_me: false, open_period: false, approval_state: null } });
+const line = (staff: string, over: object = {}) => ({ staff_id: staff, staff, gross: 100_000, adjustments: 0, carry_forward_in: 0, net_payable: 100_000, carry_forward_out: 0, lowered: 0, recovered: 0, set_off: 0, types: ["closing_bc"], ...over });
+const old = { lowered: null, recovered: null, set_off: null }; // a batch from before 0269
+const table = (html: string) => /<table[\s\S]*<\/table>/.exec(html)![0];
+const heads = (html: string) => [...table(html).matchAll(/<th[^>]*scope="col"[^>]*>([^<]*)/g)].map((m) => m[1]);
+
+beforeEach(() => { io.role = "finance"; io.fail = ""; });
+
+describe("Aturan Komisi", () => {
+  it("shows the value in force once, a draft with its own value, and no version numbers", async () => {
+    io.role = "owner";
+    io.r = rules("owner");
+    const t = text(await render(await import("../../src/app/(app)/komisi/aturan/page")));
+    expect(t.match(/(?<!\d)5%/g)).toHaveLength(1);
+    expect(t).toMatch(/6% · mulai/);
+    expect(t).toMatch(/4% · mulai/);
+    expect(t).not.toMatch(/versi/i);
+    expect(t).toContain("1 draf menunggu Anda berlakukan.");
+  });
+  it("P10: a rule that needs a doctor's and a lawyer's word says so and is not blocked; an ordinary one says nothing", async () => {
+    const page = await import("../../src/app/(app)/komisi/aturan/page");
+    const d = rules("finance");
+    const list = /Perlu diperhatikan/;
+    io.r = d;
+    expect(await render(page)).not.toMatch(list);
+    io.r = { ...d, rules: [{ ...d.rules[0], contribution_type: "performer", versions: [version({})] }] };
+    expect(text(await render(page))).toContain("nominal tetap lebih aman daripada persen");
+    io.r = { ...d, rules: [{ ...d.rules[0], role: "doctor", versions: [version({})] }] };
+    expect(text(await render(page))).toContain("Tenaga medis sebaiknya hanya mendapat komisi dari tindakan yang dikerjakan sendiri");
+  });
+  it("links the draft form and the simulator for who has them; a manager gets neither", async () => {
+    const page = await import("../../src/app/(app)/komisi/aturan/page");
+    io.r = rules("finance");
+    const f = await render(page);
+    expect(f).toContain('href="/komisi/aturan/baru"');
+    expect(f).toContain('href="/komisi/aturan/simulasi"');
+    io.role = "manager";
+    io.r = rules("manager");
+    const m = await render(page);
+    expect(m).not.toMatch(/aturan\/(baru|simulasi)/);
+    expect(text(m)).toContain("Mode baca");
+  });
+  it("/komisi/aturan/baru: the form for finance, a titled refusal for a reader who may not prepare and for a role without the page", async () => {
+    const page = await import("../../src/app/(app)/komisi/aturan/baru/page");
+    io.r = rules("finance");
+    const form = await render(page);
+    expect(form).toContain('aria-label="Siapkan aturan komisi"');
+    // 0255: percent or amount for every type; a sale starts with percent
+    expect(form).toContain('<input type="hidden" name="kind" value="percent"/>');
+    expect(form).not.toContain('type="radio"');
+    for (const role of ["manager", "auditor", "bc"]) {
+      io.role = role;
+      io.r = rules(role);
+      const html = await render(page);
+      expect(html, role).not.toContain("<form");
+      expect(html, role).toMatch(/<h1[^>]*>Siapkan Aturan Komisi/);
+      expect(text(html), role).toContain("Anda tidak memiliki akses ke penyusunan aturan komisi.");
+    }
+  });
+  it("/komisi/aturan/simulasi: the form for finance; without the staff list the page says why", async () => {
+    const page = await import("../../src/app/(app)/komisi/aturan/simulasi/page");
+    io.r = rules("finance");
+    expect(await render(page)).toContain('aria-label="Simulasi komisi"');
+    io.role = "manager";
+    io.r = rules("manager");
+    const m = await render(page);
+    expect(m).not.toContain("<form");
+    expect(text(m)).toContain("Simulasi butuh daftar staf");
+  });
+});
+
+describe("Aturan Komisi: ending a rule (0318)", () => {
+  it("only the owner gets the button, on the value in force or scheduled", async () => {
+    const page = await import("../../src/app/(app)/komisi/aturan/page");
+    io.role = "owner"; io.r = rules("owner");
+    expect((await render(page)).match(/aria-label="Akhiri Aturan Closing standar"/g)).toHaveLength(1);
+    io.role = "finance"; io.r = rules("finance");
+    expect(await render(page)).not.toContain("Akhiri Aturan");
+  });
+});
+
+describe("Rekap Komisi & Batch", () => {
+  it("a paid batch shows the day it was paid, not that no day was chosen", async () => {
+    io.r = { role: "finance", can_open: true, receivables: [], unbatched: { gross: 0, adjustments: 0 },
+      batches: [{ ...batch("paid", []).batch, recipients: 1, gross: 100_000, adjustments: 0, net_payable: 100_000, total: 100_000, pay_on: null }] };
+    const t = text(await render(await import("../../src/app/(app)/komisi/page")));
+    expect(t).toContain("3 Des 2026");
+    expect(t).not.toContain("Belum ditentukan");
+  });
+});
+
+describe("Koreksi Pelaksana (0255)", () => {
+  const task = (over: object = {}) => ({ execution_id: ID, treatment: "Facial", finished_at: "2026-12-20T03:00:00Z", timezone: "Asia/Jakarta", branch: "Kemang", invoice: "INV-1", from: "Budi", to: "Rina", to_id: ID, pending: false, ...over });
+  const page = () => import("../../src/app/(app)/komisi/pelaksana/page");
+  it("names both people, the bill and the next step; a waiting request offers none; nobody else gets the page", async () => {
+    io.r = [task()];
+    const one = await render(await page());
+    expect(text(one)).toContain("Komisi Budi, seharusnya Rina · Tagihan INV-1");
+    expect(one).toContain("Pindahkan komisi Facial dari Budi ke Rina");
+    io.r = [task({ pending: true, invoice: null })];
+    const two = await render(await page());
+    expect(text(two)).toContain("Menunggu persetujuan");
+    expect(text(two)).toContain("Sesi paket");
+    expect(two).not.toContain("Pindahkan komisi");
+    io.r = [];
+    expect(text(await render(await page()))).toContain("Tidak ada komisi yang perlu dipindahkan.");
+    for (const role of ["bc", "doctor", "owner", "auditor", "fo_cashier"]) {
+      io.role = role;
+      const html = await render(await page());
+      expect(html, role).not.toContain("<form");
+      expect(text(html), role).toContain("Anda tidak memiliki akses ke koreksi pelaksana.");
+    }
+  });
+});
+
+describe("Piutang Staf (0269)", () => {
+  const debt = (over: object = {}) => ({ role: "owner", id: ID, state: "open", closed_as: null, amount: 600_000, created_at: "2026-12-01T03:00:00Z", decided_at: null, staff: "Ayu BC", left_at: "2026-11-30T03:00:00Z",
+    today: "2026-12-24", since: "2026-11-01", waiting: false, can_decide: true, reason: null, debt: [{ branch: "Kemang", amount: 600_000 }], instalments: [], entries: [], ...over });
+  const page = () => import("../../src/app/(app)/komisi/piutang/[id]/page");
+  it("the owner gets the form, and hears whether a rest may wait", async () => {
+    io.role = "owner";
+    io.r = debt();
+    const a = await render(await page());
+    expect(a).toContain('aria-label="Keputusan piutang Ayu BC"');
+    expect(text(a)).toContain("harus sama dengan sisa utang");
+    io.r = debt({ instalments: [{ invoice: "INV-9", branch: "Kemang", unpaid: 900_000, may_earn: 45_000 }] });
+    const b = text(await render(await page()));
+    expect(b).toContain("INV-9");
+    expect(b).toContain("Sisanya boleh ditunda");
+  });
+  it("nobody else decides; a batch on its way says why; a closed case shows what was decided; other roles get no page", async () => {
+    io.r = debt({ role: "finance", can_decide: false });
+    const f = await render(await page());
+    expect([f.includes("<form"), text(f).includes("Menunggu keputusan Owner.")]).toEqual([false, true]);
+    io.role = "owner";
+    io.r = debt({ waiting: true });
+    const w = await render(await page());
+    expect([w.includes("<form"), text(w).includes("sudah diajukan dan belum dibayar")]).toEqual([false, true]);
+    io.r = debt({ state: "settled", closed_as: "decided", can_decide: false, debt: [], entries: [
+      { kind: "collected", amount: 500_000, branch: "Kemang", method: "salary", received_on: "2026-12-20", reference: "GAJI-12", reason: null, decided_at: "2026-12-24T03:00:00Z", by: "Olla" },
+      { kind: "waived", amount: 100_000, branch: "Kemang", method: null, received_on: null, reference: null, reason: "Kesepakatan", decided_at: "2026-12-24T03:00:00Z", by: "Olla" }] });
+    const c = text(await render(await page()));
+    expect(c).toContain("Dipotong dari gaji · 20 Des 2026 · Bukti GAJI-12");
+    expect(c).toContain("Rp500.000");
+    for (const role of ["bc", "manager", "doctor", "fo_cashier"]) {
+      io.role = role;
+      const html = await render(await page());
+      expect(html, role).not.toMatch(/<form|Rp/);
+      expect(text(html), role).toContain("Anda tidak memiliki akses ke piutang staf.");
+    }
+  });
+  it("the action keeps what was typed and names what is missing before anything is sent", async () => {
+    io.role = "owner";
+    const { decideDebtAction } = await import("../../src/app/(app)/komisi/actions");
+    const send = (o: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ ctx_t: "00000000-0000-4000-8000-000000000001", ctx_r: "owner", ctx_b: "", key: ID, receivable: ID, ...o })) f.set(k, v);
+      return decideDebtAction({}, f);
+    };
+    const s = await send({ collected: "500.000", method: "transfer", received_on: "2026-12-20" });
+    expect(s.error).toMatch(/^Isi nomor bukti/);
+    expect(s.values).toMatchObject({ collected: "500.000", method: "transfer", received_on: "2026-12-20" });
+    expect((await send({})).error).toMatch(/^Isi nominal/);
+    expect((await send({ collected: "1" })).error).toBe("Pilih cara uang diterima.");
+    expect((await send({ waived: "100.000" })).error).toMatch(/^Tulis alasan/);
+    const short = await send({ collected: "500.000", method: "transfer", received_on: "2026-12-20", reference: "TRF-1", reason: "ok" });
+    expect([short.error, short.values?.reason, short.n]).toEqual(["Tulis alasan (3–500 karakter).", "ok", 0]);
+  });
+  it("0274: a case whose rest waits for instalments is not shown as waiting for the owner", async () => {
+    const { debtState } = await import("../../src/app/(app)/komisi/piutang");
+    expect(debtState({ state: "open", closed_as: null })).toEqual(["Menunggu keputusan", "warning"]);
+    expect(debtState({ state: "open", closed_as: null, deferred: true })).toEqual(["Dipotong dari komisi berikutnya", "neutral"]);
+  });
+});
+
+describe("refusals of 0255 and 0265 say what to do", () => {
+  const form = (o: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ ctx_t: "00000000-0000-4000-8000-000000000001", ctx_r: io.role, ctx_b: "", key: ID, ...o })) f.set(k, v);
+    return f;
+  };
+  it("the record names somebody else by now; the bill already has a waiting request", async () => {
+    io.role = "owner";
+    io.fail = "ERR_VERSION_CONFLICT: record_differs";
+    const { decideAction } = await import("../../src/app/(app)/persetujuan/actions");
+    expect((await decideAction({}, form({ id: ID, decision: "approve" }))).error).toMatch(/^Rekam medis sekarang menyebut pelaksana lain\. Tolak permintaan ini/);
+    io.role = "finance";
+    io.fail = "ERR_VERSION_CONFLICT: attribution_pending";
+    vi.stubEnv("DEPLOY_ENV", "local");
+    const { attributeAction } = await import("../../src/app/(app)/kasir/actions");
+    expect((await attributeAction({}, form({ invoice: ID, closing_bc: ID }))).error).toMatch(/^BC tagihan ini sedang menunggu persetujuan\./);
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("one batch", () => {
+  const page = () => import("../../src/app/(app)/komisi/batch/[id]/page");
+  it("plain commission: one amount per recipient, the total once, the payment line, the export link", async () => {
+    io.r = batch("paid", [line("Ayu BC"), line("Rani BC", { gross: 40_000, net_payable: 40_000, types: ["guiding_bc"] })]);
+    const html = await render(await page());
+    expect(heads(html)).toEqual(["Penerima", "Jenis kontribusi", "Dibayarkan"]);
+    expect(text(table(html)).match(/Rp140\.000/g)).toHaveLength(1);
+    // the phone list's Total names only the columns that have one
+    expect(html.match(/<dt[^>]*>Jenis kontribusi/g)).toHaveLength(2);
+    expect(text(html)).toMatch(/Dibayar 3 Des 2026 · Transfer/);
+    expect(html).toContain(`href="/komisi/batch/${ID}/ekspor"`);
+    expect(text(html)).not.toContain("Langkah berikutnya");
+  });
+  it("a batch from before 0269: adjustments and carry-forward get columns that add up: komisi + penyesuaian + bawaan = dibayarkan − dibawa", async () => {
+    io.r = batch("approved", [line("Ayu BC", { ...old, adjustments: -30_000, carry_forward_in: 20_000, net_payable: 50_000 }),
+      line("Rani BC", { ...old, gross: 10_000, adjustments: -25_000, net_payable: 0, carry_forward_out: 15_000 })]);
+    const html = await render(await page());
+    expect(heads(html)).toEqual(["Penerima", "Jenis kontribusi", "Komisi", "Penyesuaian", "Bawaan bulan lalu", "Dibawa ke bulan berikutnya", "Dibayarkan"]);
+    const foot = /<tfoot[\s\S]*<\/tfoot>/.exec(html)![0];
+    const n = [...text(foot).matchAll(/([-−]?)Rp([\d.]+)/g)].map((m) => Number(m[2].replace(/\./g, "")) * (m[1] ? -1 : 1));
+    expect(n).toEqual([110_000, -55_000, -20_000, 15_000, 50_000]);
+    expect(n[0] + n[1] + n[2] + n[3]).toBe(n[4]);
+    expect(text(html)).toContain("Menunggu Keuangan menandai batch ini dibayar.");
+  });
+  it("0269: komisi + penurunan + potongan utang lama = dibayarkan, what is still owed beside it, the rule in words, the branches", async () => {
+    io.r = { ...batch("approved", [line("Ayu BC", { gross: 800_000, adjustments: -1_500_000, lowered: 500_000, recovered: 150_000, net_payable: 150_000, carry_forward_out: 850_000 }), line("Rani BC")]),
+      branches: [{ branch: "Kemang", earned: 500_000, lowered: 500_000, recovered: 150_000, paid: 0, between: -150_000 }, { branch: "Depok", earned: 400_000, lowered: 0, recovered: 0, paid: 250_000, between: 150_000 }] };
+    const html = await render(await page());
+    expect(heads(html).slice(0, 7)).toEqual(["Penerima", "Jenis kontribusi", "Komisi", "Penurunan", "Potongan utang lama", "Dibayarkan", "Sisa utang"]);
+    expect(heads(html).slice(7)).toEqual(["Cabang", "Komisi", "Potongan utang lama", "Antar cabang", "Dibayarkan"]);
+    const foot = /<tfoot[\s\S]*?<\/tfoot>/.exec(html)![0];
+    const n = [...text(foot).matchAll(/([-−]?)Rp([\d.]+)/g)].map((m) => Number(m[2].replace(/\./g, "")) * (m[1] ? -1 : 1));
+    expect(n).toEqual([900_000, -500_000, -150_000, 250_000, 850_000]);
+    expect(n[0] + n[1] + n[2]).toBe(n[3]);
+    expect(text(html)).toContain("paling banyak setengah dari komisi bulan itu");
+  });
+  it("0269: a draft shows names and amounts as they stand, and says they may still change", async () => {
+    io.r = { ...batch("draft", []), preview: [line("Ayu BC", { types: [] })] };
+    const t = text(await render(await page()));
+    expect(t).toContain("Ayu BC");
+    expect(t).toContain("masih bisa berubah sampai batch diajukan");
+  });
+  it("0278: a draft asks for the pay date and carries what was read; without anything to pay it asks no date", async () => {
+    const draft = { ...batch("draft", []), can_submit: true, preview: [line("Ayu BC")], seen: "abc", window: { first: "2026-12-24", last: "2026-12-31", suggested: "2026-12-24", late: false } };
+    io.r = draft;
+    const html = await render(await page());
+    expect(html).toContain('name="seen" value="abc"');
+    expect(html).toContain('name="pay_on"');
+    expect(text(html)).toContain("Paling lambat 31 Des 2026, satu bulan setelah bulan komisi ditutup.");
+    io.r = { ...draft, window: { ...draft.window, late: true } };
+    expect(text(await render(await page()))).toContain("Batas satu bulan sudah lewat.");
+    io.r = { ...draft, preview: [line("Ayu BC", { lowered: 100_000, net_payable: 0 })] };
+    expect(await render(await page())).not.toContain('name="pay_on"');
+  });
+  it("0278: the pay date stands on the page and says when it has passed; a paid batch leads to each slip; tax gets its columns", async () => {
+    const b = batch("approved", [line("Ayu BC")]);
+    io.r = { ...b, batch: { ...b.batch, pay_on: "2026-01-05" } };
+    expect(text(await render(await page()))).toContain("Tanggal bayar 5 Jan 2026, sudah lewat");
+    io.r = batch("paid", [line("Ayu BC", { withheld: 2_500 })]);
+    const html = await render(await page());
+    expect(html).toContain(`href="/komisi/batch/${ID}/slip/Ayu BC"`);
+    expect(heads(html)).toEqual(["Penerima", "Jenis kontribusi", "Sebelum pajak", "Pajak dipotong", "Diterima"]);
+    expect(text(table(html))).toContain("Rp97.500");
+  });
+  it("0278: with the accountant's answer the payment has its own page with a field per person; without it the short form stays and that page leads back", async () => {
+    const pay = await import("../../src/app/(app)/komisi/batch/[id]/bayar/page");
+    const b = { ...batch("approved", [line("Ayu BC"), line("Rani BC", { net_payable: 0, gross: 0 })]), can_pay: true };
+    io.r = { ...b, tax_on: false };
+    expect(await render(await page())).toContain('aria-label="Tandai dibayar"');
+    await expect(render(pay)).rejects.toThrow(`redirect /komisi/batch/${ID}`);
+    io.r = { ...b, tax_on: true };
+    const html = await render(await page());
+    expect([html.includes(`href="/komisi/batch/${ID}/bayar"`), html.includes('aria-label="Tandai dibayar"')]).toEqual([true, false]);
+    const form = await render(pay);
+    expect([...form.matchAll(/name="(tax_[^"]*)"/g)].map((m) => m[1])).toEqual(["tax_Ayu BC"]);
+    for (const role of ["owner", "auditor", "manager", "bc"]) {
+      io.role = role;
+      io.r = { ...b, role, tax_on: true };
+      const t = await render(pay);
+      expect(t, role).not.toContain("<form");
+      expect(text(t), role).toContain("Anda tidak memiliki akses ke pembayaran komisi.");
+    }
+  });
+  it("0278: the action asks for a date and for each tax before anything is sent, and keeps what was typed", async () => {
+    const { submitBatchAction, markPaidAction } = await import("../../src/app/(app)/komisi/actions");
+    const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ key: ID, batch: ID, ...o })) f.set(k, v); return f; };
+    expect((await submitBatchAction({}, form({ seen: "abc", pay_on: "" }))).error).toBe("Isi tanggal bayar.");
+    const s = await markPaidAction({}, form({ method: "cash", [`tax_${ID}`]: "", tax_x: "5.000" }));
+    expect([s.error, s.values?.tax_x, s.values?.method, s.n]).toEqual(["Isi pajak untuk setiap orang. Isi 0 bila tidak ada pajak yang dipotong.", "5.000", "cash", 0]);
+    expect((await markPaidAction({}, form({ method: "cash", tax_x: "-5" }))).error).toMatch(/^Pajak harus angka bulat/);
+  });
+  it("0285: tax that became due while the short form was open leads to the page that asks for it; a batch paid meanwhile says so; the pay date is offered again", async () => {
+    vi.stubEnv("DEPLOY_ENV", "local");
+    const { submitBatchAction, markPaidAction } = await import("../../src/app/(app)/komisi/actions");
+    const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ ctx_t: "00000000-0000-4000-8000-000000000001", ctx_r: "finance", ctx_b: "", key: ID, batch: ID, ...o })) f.set(k, v); return f; };
+    io.fail = "ERR_INVALID_INPUT: tax_missing";
+    await expect(markPaidAction({}, form({ method: "cash" }))).rejects.toThrow(`redirect /komisi/batch/${ID}/bayar`);
+    io.fail = "ERR_VERSION_CONFLICT: already_paid";
+    const paid = await markPaidAction({}, form({ method: "cash", [`tax_${ID}`]: "5.000" }));
+    expect([paid.error, paid.values?.method]).toEqual(["Batch ini sudah ditandai dibayar. Buka batchnya untuk melihat pajak yang tercatat.", "cash"]);
+    io.fresh.length = 0;
+    io.fail = "ERR_INVALID_INPUT: pay_date";
+    const late = await submitBatchAction({}, form({ seen: "abc", pay_on: "2026-12-23" }));
+    expect([late.error, late.values?.pay_on, io.fresh]).toEqual(["Tanggal bayar di luar batas yang boleh dipilih.", "2026-12-23", ["/komisi"]]);
+    io.fail = "ERR_VERSION_CONFLICT: not_approved";
+    io.fresh.length = 0;
+    await markPaidAction({}, form({ method: "cash" }));
+    expect(io.fresh).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+  it("a draft in the list says where its figures are, not that they do not exist", async () => {
+    const b = batch("draft", []).batch;
+    io.r = { role: "finance", staff_id: ID, can_open: true, can_pay: true, can_approve: false, unbatched: { gross: 0, adjustments: 0 }, receivables: [], batches: [{ ...b, pay_on: null, submitted_by: null, recipients: 0, net_payable: 0 }] };
+    const t = text(await render(await import("../../src/app/(app)/komisi/page")));
+    expect(t).toContain("Angka sementara di dalam batch");
+    expect(t).not.toMatch(/Dihitung saat diajukan/i);
+  });
+  it("a refused role gets the title", async () => {
+    io.role = "manager";
+    expect(await render(await page())).toMatch(/<h1[^>]*>Batch Komisi/);
+  });
+});
+
+describe("the slip (0278)", () => {
+  const slip = (over: object = {}) => ({ clinic: "Klinik Sintetis", staff: "Ayu BC", printed_by: "Fina", printed_at: "2026-12-24T03:00:00Z", timezone: "Asia/Makassar", period: "2026-11", period_start: "2026-10-31T17:00:00Z",
+    period_end: "2026-11-30T17:00:00Z", paid_on: "2026-12-05", paid_method: "transfer", gross: 800_000, adjustments: 0, carry_forward_in: 0, net_payable: 350_000, carry_forward_out: 50_000, lowered: 100_000, recovered: 350_000,
+    withheld: null, types: [{ type: "closing_bc", count: 2, amount: 500_000 }, { type: "performer", count: 1, amount: 300_000 }], recovered_months: [{ month: "2026-10", amount: 350_000 }], ...over });
+  const page = () => import("../../src/app/(app)/komisi/batch/[id]/slip/[staf]/page");
+  it("the rows add up to what was paid, with tax to what was received, and on a batch from before 0269 too", async () => {
+    const { slipRows } = await import("../../src/app/(app)/komisi/slip-rows");
+    const rows = (over: object) => slipRows(slip(over) as never, {}, (k) => k);
+    for (const [over, end] of [[{}, 350_000], [{ withheld: 8_750 }, 341_250], [{ lowered: null, recovered: null, adjustments: -500_000, carry_forward_in: 0, recovered_months: [], net_payable: 300_000, carry_forward_out: 0 }, 300_000]] as const) {
+      const r = rows(over);
+      expect([r.filter((x) => !x.total).reduce((a, x) => a + x.amount, 0), r.at(-1)!.amount]).toEqual([end, end]);
+    }
+  });
+  it("names the clinic, the days, the month of what was taken back and that the amount is before tax", async () => {
+    io.r = slip();
+    const t = text(await render(await page()));
+    for (const w of ["Klinik Sintetis", "Slip Komisi November 2026", "5 Des 2026, transfer", "Potongan utang lama (komisi yang dibayar Oktober 2026)", "sebelum pajak penghasilan", "Rp50.000", "WITA"]) expect(t).toContain(w);
+  });
+  it("a role that may not read others' slips gets no figures; the own slip has no such door and refuses who earns none", async () => {
+    for (const role of ["manager", "bc", "admin_pusat"]) {
+      io.role = role;
+      io.r = slip();
+      expect(text(await render(await page())), role).not.toMatch(/Rp/);
+    }
+    io.role = "bc";
+    const mine = await render(await import("../../src/app/(app)/saya/komisi/slip/[batch]/page"));
+    expect(mine).toContain('href="/saya/komisi"');
+    expect(text(mine)).toContain("Rp350.000");
+  });
+});

@@ -1,0 +1,105 @@
+// Kepatuhan & Pendapat Ahli (UX-58, PR-97, package P4), rendered with fake page data: the next step names only what this reader may do,
+// hidden evidence is explained, the validity shows once and only while it holds, the checksum stands under Detail teknis, and missing
+// evidence is work only for the clinic's own obligations. The real path is kepatuhan.spec.ts.
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { EvidenceStatus, RegisterRow } from "../../src/modules/compliance/compliance";
+
+const io = vi.hoisted(() => ({ list: {} as Record<string, unknown>, item: {} as Record<string, unknown> }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not found"); }, usePathname: () => "/kepatuhan", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("../../src/app/(app)/kepatuhan/data", () => ({ loadRegister: async () => io.list, loadItem: async () => io.item }));
+
+const row = (o: Partial<RegisterRow> = {}): RegisterRow => ({
+  obligationKey: "tax_advice", scope: "tenant", label: "Saran pajak", area: "tax", itemId: null, status: "missing", validUntil: null,
+  gates: ["coretax_export", "vat_on_invoices"], latestVersion: null, mayAct: true, mayRead: true, mayDecide: false, latestFileId: null, ...o,
+});
+const SHA = "a".repeat(64);
+const file = (version: number) => ({ id: `f${version}`, uploadedBy: "s1", version, fileName: `saran-${version}.pdf`, mediaType: "application/pdf", sizeBytes: 2048, sha256: SHA,
+  expertName: "Konsultan Sintetis", documentDate: "2026-10-01", uploadedName: "Dewi", uploadedAs: "finance", uploadedAt: new Date("2026-10-02T03:00:00Z") });
+const approval = { fileId: "f1", decision: "approved", reason: null, validUntil: "2027-10-02", decidedName: "Ratna", decidedAs: "owner", decidedAt: new Date("2026-10-02T04:00:00Z"), configVersion: null };
+const filed = (status: EvidenceStatus, o: Partial<RegisterRow> = {}) => row({ itemId: "i1", latestFileId: "f1", latestVersion: 1, status, ...o });
+
+type El = { type: (p: unknown) => Promise<unknown>; props: { children: El } };
+const html = async (page: unknown) => {
+  const body = (page as El).props.children.props.children;
+  return renderToStaticMarkup((await body.type(body.props)) as never);
+};
+async function detail(r: RegisterRow, o: Record<string, unknown> = {}) {
+  io.item = { kind: "ok", row: r, others: [], files: [], decisions: [], ctx: { t: "t", r: "owner", b: "" }, ...o };
+  const { default: Page } = await import("../../src/app/(app)/kepatuhan/[kewajiban]/page");
+  return html(Page({ params: Promise.resolve({ kewajiban: r.obligationKey }) }));
+}
+async function list(rows: RegisterRow[]) {
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  io.list = { kind: "ok", rows, filter: null, counts, total: rows.length };
+  const { default: Page } = await import("../../src/app/(app)/kepatuhan/page");
+  return html(Page({ searchParams: Promise.resolve({}) }));
+}
+const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+describe("Detail Kepatuhan", () => {
+  it("tells a handler to upload, and a reader who may not who does", async () => {
+    const own = text(await detail(row()));
+    expect(own).toContain("Fitur Ekspor Coretax dan PPN pada invoice terkunci sampai bukti ini disetujui.");
+    expect(own).toContain("Unggah bukti dari ahlinya. Setelah itu Owner atau Keuangan menyetujuinya; pengunggah tidak menyetujui berkasnya sendiri selama ada orang lain yang berwenang.");
+    expect(own).toContain("Unggah Bukti");
+    const auditor = text(await detail(row({ mayAct: false })));
+    expect(auditor).toContain("Owner atau Keuangan yang mengunggah dan menyetujuinya.");
+    expect(auditor).not.toContain("Unggah");
+  });
+  it("says who may see evidence this role cannot open, and never that there is none", async () => {
+    const h = text(await detail(filed("submitted", { itemId: null, latestFileId: null, mayAct: false, mayRead: false })));
+    expect(h).toContain("Berkas bukti dan keputusannya hanya dapat dilihat oleh Owner, Keuangan, Admin Pusat, dan Auditor Internal.");
+    expect(h).not.toContain("Belum ada bukti");
+  });
+  it("a vendor obligation asks nothing of the clinic", async () => {
+    const h = text(await detail(row({ scope: "vendor", area: "legal", gates: [], mayAct: false, mayRead: false })));
+    expect(h).toContain("Penyedia aplikasi yang melengkapinya; klinik tidak perlu melakukan apa pun.");
+    expect(h).not.toMatch(/hanya dapat dilihat|Unggah/);
+  });
+  it("shows the validity in force once and the checksum only under Detail teknis", async () => {
+    const h = await detail(filed("approved", { validUntil: "2027-10-02" }), { files: [file(1)], decisions: [approval], others: [{ key: "dpia", label: "Penilaian dampak" }] });
+    expect(text(h).match(/berlaku sampai/gi)).toHaveLength(1);
+    expect(h.split(SHA)).toHaveLength(2);
+    expect(/<details[\s\S]*?<\/details>/.exec(h)![0]).toContain(SHA);
+    expect(h).toContain('href="/kepatuhan/dpia"');
+    expect(text(h)).toContain("Cabut Persetujuan");
+  });
+  it("a stored date is not shown as valid once a newer file waits; its own decision keeps it", async () => {
+    const h = text(await detail(filed("submitted", { validUntil: "2027-10-02", latestFileId: "f2", mayDecide: true }), { files: [file(2), file(1)], decisions: [approval] }));
+    expect(h).not.toContain("Berlaku sampai 2 Okt 2027");
+    expect(h).toContain("berlaku sampai 2 Okt 2027");
+    expect(h).toContain("Tandai Disetujui");
+  });
+  it("an approved file that waits again says why (the approved configuration changed), and a newly filed one does not", async () => {
+    const why = "pengaturan yang disetujui sudah berubah";
+    expect(text(await detail(filed("submitted", { mayDecide: true }), { files: [file(1)], decisions: [approval] }))).toContain(why);
+    expect(text(await detail(filed("submitted", { mayDecide: true, latestFileId: "f2" }), { files: [file(2), file(1)], decisions: [approval] }))).not.toContain(why);
+    expect(text(await detail(filed("submitted", { mayDecide: true }), { files: [file(1)] }))).not.toContain(why);
+  });
+  it("a name that carries its role in brackets shows the role once; another bracket stays", async () => {
+    const at = async (uploadedName: string) => text((await detail(filed("submitted"), { files: [{ ...file(1), uploadedName, uploadedAs: "facility_head" }] })).replace(/<span class="sr-only">[^<]*<\/span>/g, ""));
+    expect(await at("dr. Hendra (Penanggung Jawab)")).toContain("Diunggah oleh dr. Hendra sebagai Penanggung Jawab Klinik");
+    expect(await at("dr. Hendra (Kemang)")).toContain("Diunggah oleh dr. Hendra (Kemang) sebagai Penanggung Jawab Klinik");
+  });
+  it("the uploader is told that somebody else approves, without the decision form", async () => {
+    const h = text(await detail(filed("submitted"), { files: [file(1)] }));
+    expect(h).toContain("Anda pengunggah berkas terbaru, jadi orang lain dengan peran Owner atau Keuangan yang menyetujuinya");
+    expect(h).not.toContain("Tandai Disetujui");
+  });
+});
+
+describe("Kepatuhan list", () => {
+  it("missing evidence warns for the clinic's own obligations only; filters carry counts", async () => {
+    const h = await list([row(), filed("approved", { obligationKey: "dpia", label: "DPIA", validUntil: "2028-12-23" }), row({ obligationKey: "vendor_pse", scope: "vendor", label: "Pendaftaran PSE", area: "legal", gates: [] })]);
+    const [clinic, vendor] = h.split(">Kewajiban penyedia aplikasi</h2>");
+    expect(clinic).toMatch(/data-tone="warning"[^>]*>(?:(?!<\/span>).)*<\/svg><span[^>]*>Belum ada bukti/);
+    expect(vendor).toMatch(/data-tone="neutral"/);
+    expect(vendor).not.toMatch(/data-tone="warning"/);
+    expect(text(clinic)).toContain("Berlaku sampai 23 Des 2028");
+    expect(text(clinic)).toMatch(/Semua\s*\(?3\)?/);
+  });
+});

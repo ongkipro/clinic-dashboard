@@ -191,6 +191,7 @@ async function run() {
     await po.p.waitForURL(`${VENDOR}/vendor/pengajuan-demo`);
     await po.p.getByRole("heading", { name: "Pengajuan Demo", exact: true }).waitFor();
     flow.push(["the empty state before any application", (await po.p.locator("main:visible").innerText()).includes("Belum ada pengajuan demo.")]);
+    flow.push(["the empty state opens the public form", (await po.p.getByRole("link", { name: "Lihat Formulir Ajukan Demo" }).getAttribute("href")) === `${SITE}/ajukan-demo`]);
     await po.p.setViewportSize({ width: 390, height: 900 });
     await measure(po.p, "vendor-empty-390", undefined, "vendor-empty-390");
     await po.p.setViewportSize({ width: 1440, height: 900 });
@@ -305,6 +306,11 @@ async function run() {
     flow.push(["a wrong WhatsApp number: the message names the field", (await site.locator("#pengajuan-galat").innerText()).includes("Nomor WhatsApp belum benar")]);
     flow.push(["the refused field takes focus, is marked and points at the message",
       refusedField.id === "pengajuan-whatsapp" && refusedField.invalid === "true" && refusedField.by.split(" ").includes("pengajuan-galat")]);
+    // The message stands inside the refused field's own block (label, field, message, help), so it is in view with the field that has focus.
+    flow.push(["the message stands at the refused field", await site.evaluate(() => {
+      const block = document.getElementById("pengajuan-whatsapp")?.parentElement;
+      return !!block && block.tagName !== "FORM" && block.querySelector(":scope > #pengajuan-galat") !== null;
+    })]);
     flow.push(["what was typed is kept", (await site.getByLabel("Nama klinik").inputValue()) === APPLICANT.klinik && (await site.getByLabel("Catatan").inputValue()) === APPLICANT.catatan]);
     await measure(site, "form-refused-1440", "body");
     await site.setViewportSize({ width: 390, height: 900 });
@@ -339,7 +345,7 @@ async function run() {
     const lead = await po.p.locator("main:visible").innerText();
     flow.push(["the list counts every application", lead.includes("8 pengajuan")]);
     flow.push(["newest first", (await po.p.locator("main:visible table tbody tr").first().innerText()).includes(APPLICANT.klinik)]);
-    flow.push(["the list shows no contact detail but the name", !lead.includes("+6281234567890") && !lead.includes(APPLICANT.email) && lead.includes(APPLICANT.nama)]);
+    flow.push(["the list shows no contact detail but the name", !/\+62|81234567890|812-3456/.test(lead) && !lead.includes(APPLICANT.email) && lead.includes(APPLICANT.nama)]);
     await po.p.getByRole("link", { name: /^Baru/ }).click();
     await po.p.waitForURL(/status=baru$/);
     flow.push(["filter Baru", (await po.p.locator("main:visible").innerText()).includes("8 pengajuan · Baru")
@@ -352,17 +358,18 @@ async function run() {
     await po.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();
     flow.push(["an unknown status is not found", true]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo/00000000-0000-7000-8000-000000000000`);
-    await po.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();
-    flow.push(["an unknown application is not found", true]);
+    await po.p.getByRole("heading", { name: "Pengajuan tidak ditemukan" }).waitFor();
+    flow.push(["an unknown application is not found, with the way back to the list",
+      (await po.p.locator("main:visible").getByRole("link", { name: "Buka Pengajuan Demo" }).getAttribute("href")) === "/vendor/pengajuan-demo"]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo`);
     await po.p.getByRole("link", { name: APPLICANT.klinik }).first().click();
     await po.p.waitForURL(/\/vendor\/pengajuan-demo\/[0-9a-f-]{36}$/);
     const detailUrl = po.p.url();
     await po.p.getByRole("heading", { name: APPLICANT.klinik, exact: true }).waitFor();
     const detail = await po.p.locator("main:visible").innerText();
-    flow.push(["detail: contact, clinic and consent", [APPLICANT.nama, "Owner", "+6281234567890", APPLICANT.email, APPLICANT.kota, "2–3 cabang", APPLICANT.sistem,
-      APPLICANT.catatan, VERSION, "Formulir Ajukan Demo di situs KlinikMu", "Belum ada perubahan status atau catatan."].every((v) => detail.includes(v))]);
-    const wa = po.p.locator("main:visible").getByRole("link", { name: "+6281234567890" });
+    flow.push(["detail: contact, clinic and consent", [APPLICANT.nama, "Owner", "+62 812-3456-7890", APPLICANT.email, APPLICANT.kota, "2–3 cabang", APPLICANT.sistem,
+      APPLICANT.catatan, "15 Desember 2026", "Formulir Ajukan Demo di situs KlinikMu", "Belum ada perubahan status atau catatan."].every((v) => detail.includes(v))]);
+    const wa = po.p.locator("main:visible").getByRole("link", { name: "+62 812-3456-7890" });
     flow.push(["detail: WhatsApp opens wa.me in a new tab without the referrer", (await wa.getAttribute("href")) === "https://wa.me/6281234567890"
       && (await wa.getAttribute("target")) === "_blank" && (await wa.getAttribute("rel")) === "noopener noreferrer"]);
     flow.push(["detail: email is a mailto link", (await po.p.locator("main:visible").getByRole("link", { name: APPLICANT.email }).getAttribute("href")) === `mailto:${APPLICANT.email}`]);
@@ -402,7 +409,7 @@ async function run() {
       await sup.p.goto(url);
       const denied = await sup.p.getByText("Anda tidak memiliki akses ke Pengajuan Demo.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
       const html = await sup.p.content();
-      flow.push([`support by URL (${what}): the permission state, no applicant data`, denied && !html.includes(APPLICANT.klinik) && !html.includes(APPLICANT.nama) && !html.includes("+6281234567890")]);
+      flow.push([`support by URL (${what}): the permission state, no applicant data`, denied && !html.includes(APPLICANT.klinik) && !html.includes(APPLICANT.nama) && !html.includes("6281234567890")]);
     }
     await sup.c.close();
     flow.push([`no CSP violation${csp.length ? ` (${csp.slice(0, 3).join("; ")})` : ""}`, csp.length === 0]);

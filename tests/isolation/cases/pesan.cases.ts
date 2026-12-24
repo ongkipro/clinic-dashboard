@@ -124,8 +124,8 @@ async function victim(env: IsolationEnv, pool: import("pg").Pool): Promise<Seed>
   await receiveMetaWebhook(pool, raw, signMeta(mockMetaAppSecret()!, raw));
   const conversation = (await env.owner.query(`select id from conversations where tenant_id = $1 and contact_wa_id = $2`, [t, from])).rows[0].id as string;
   const outId = `wamid.ISOOUT${Date.now()}`;
-  await as(env, t, env.victim.branchId, "fo_cashier", (db) => sendInboxMessage(db, crypto.randomUUID(), conversation, { kind: "text", body: "Balasan B" },
-    { port: { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: outId }) } }));
+  await sendInboxMessage((fn) => as(env, t, env.victim.branchId, "fo_cashier", fn), crypto.randomUUID(), conversation, { kind: "text", body: "Balasan B" },
+    { port: { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: outId }) } });
   // the live WABA's template (another case file may have left a revoked WABA with the same template name — T-096)
   const template = (await env.owner.query(`select x.id from wa_templates x join waba_accounts w on w.tenant_id = x.tenant_id and w.id = x.waba_id
       where x.tenant_id = $1 and x.name = 'pengingat_janji' and w.state <> 'revoked'`, [t])).rows[0].id as string;
@@ -135,7 +135,7 @@ async function victim(env: IsolationEnv, pool: import("pg").Pool): Promise<Seed>
        education, marital_status, registered_branch_id, created_by, created_as)
      values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Pesan Rahasia', '1990-01-01', 'female', 'nik', 'v1.1.aa.bb.cc',
        substr(md5(random()::text) || md5(random()::text), 1, 43), 'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id`, [t, env.victim.branchId, fo.staffId])).rows[0].id as string;
-  await as(env, t, env.victim.branchId, "fo_cashier", (db) => updateConversation(db, conversation, { action: "match", patientId: pid }));
+  await as(env, t, env.victim.branchId, "fo_cashier", (db) => updateConversation(db, conversation, { action: "match", patientId: pid, reason: "nomor_baru" }));
   // T-094: the patient's phone (an outbound reminder needs one)
   await env.owner.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', $3)`, [t, pid, `+${from}`]);
   // T-095: a booked appointment of B's patient with a sent H-1 reminder (rows written as the owner: the scan and dispatch are covered by
@@ -225,13 +225,13 @@ export default defineCases(
       await expectLive(env, "B's unflagged inbound message", `exists (select 1 from messages m where m.id = $1 and m.direction = 'in'
         and not exists (select 1 from complaint_tasks t where t.message_id = m.id and t.state <> 'resolved'))`, [inMsg]);
       const attempts = {
-        reply: await outcome(asMine(env, "fo_cashier", (db) => sendInboxMessage(db, k(), v.conversation, { kind: "text", body: "Coba lintas" }, { port }))),
-        template: await outcome(asMine(env, "fo_cashier", (db) => sendInboxMessage(db, k(), v.conversation, { kind: "template", templateId: v.template, params: ["A", "B"] }, { port }))),
+        reply: await outcome(sendInboxMessage((fn) => asMine(env, "fo_cashier", fn), k(), v.conversation, { kind: "text", body: "Coba lintas" }, { port })),
+        template: await outcome(sendInboxMessage((fn) => asMine(env, "fo_cashier", fn), k(), v.conversation, { kind: "template", templateId: v.template, params: ["A", "B"] }, { port })),
         assign: await outcome(asMine(env, "fo_cashier", (db) => updateConversation(db, v.conversation, { action: "assign", staffId: fo.staffId }))),
         // reversible: the positive control unassigns again so the next run finds B's conversation unassigned
         unassign: await outcome(asMine(env, "fo_cashier", (db) => updateConversation(db, v.conversation, { action: "unassign" }))),
         // T-091: the complaint flag on B's fresh inbound message
-        flag: await outcome(asMine(env, "fo_cashier", (db) => flagMessage(db, k(), inMsg, { kind: "klinis", summary: "Keluhan isolasi pesan" }))),
+        flag: await outcome(asMine(env, "fo_cashier", (db) => flagMessage(db, k(), inMsg, { kind: "klinis", triage: "kuning", summary: "Keluhan isolasi pesan" }))),
         // T-094: a care reminder to B's patient with B's template
         outbound: await outcome(asMine(env, "fo_cashier", (db) => enqueueOutbound(db, k(), { purpose: "care_reminder", patientId: v.patient,
           templateId: v.template, sourceKind: "appointment", sourceId: crypto.randomUUID() }))),

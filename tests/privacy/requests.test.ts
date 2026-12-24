@@ -262,9 +262,10 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
       [pendingCorrId, t.tenantId, t.branchId, examId, ap1, t.doc.staffId],
     );
 
+    // made before 0239: handed over without a checked task (the check itself: copy-tasks.test.ts)
     const copyReqId = (await h.admin.query<{ id: string }>(
-      `insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at)
-       values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour') returning id`,
+      `insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at, needs_check)
+       values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour', false) returning id`,
       [t.tenantId, t.branchId, patientId, t.ro.staffId],
     )).rows[0].id;
 
@@ -297,7 +298,7 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
 
     A = await setupTenant("A");
     B = await setupTenant("B");
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await vendorClient?.end();
@@ -588,6 +589,7 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
       logDsr(db, `dsr-erasure-${++n}`, { patientId: ptZero.id, requester: "patient", right: "erasure", channel: "in_person", receivedAt: received }),
     );
     await as(A.own, (db) => verifyDsrIdentity(db, erId, "ktp_in_person"));
+    await h.admin.query(`select pg_sleep(0.02)`); // the delivery has milliseconds, the verification microseconds
     expect(
       await errCode(as(A.own, (db) => closeDsr(db, erId, {
         outcome: "fulfilled",

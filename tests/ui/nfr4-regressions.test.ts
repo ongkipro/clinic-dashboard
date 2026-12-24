@@ -98,9 +98,11 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
   it("shell search slot builds accessible name via sr-only suffix (no aria-label mismatch) while keeping aria-keyshortcuts", () => {
     const src = readFileSync(resolve(ROOT, "src/components/shell/shell.tsx"), "utf8");
     expect(src).toContain(`aria-keyshortcuts="Control+K Meta+K"`);
-    expect(src).toContain(`Cari<span className="sr-only"> halaman, pasien atau aksi</span>`);
+    expect(src).toContain(`Cari<span className="sr-only"> halaman atau aksi</span>`);
     expect(src).toMatch(/<kbd[^>]*aria-hidden="true"[^>]*>⌘K<\/kbd>/);
-    expect(src).not.toContain(`aria-label="Cari halaman, pasien atau aksi"`);
+    // No aria-label on the trigger; the dialog's input has one, which also names patients for a role that may search them.
+    expect(src.match(/data-shell-search\n[\s\S]*?<\/button>/)?.[0]).not.toContain("aria-label=");
+    expect(src).toContain(`aria-label={props.patients ? "Cari halaman, aksi atau pasien" : "Cari halaman atau aksi"}`);
   });
 
   it("public booking accent text uses the tenant --tint token, no literal hex (default #0A6E86 >= 4.5:1 on white and --tint-soft)", () => {
@@ -111,9 +113,9 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
     expect(src).not.toMatch(/#[0-9A-Fa-f]{6}/);
     expect(src).toContain("text-[var(--tint)]");
     expect(tokens).toContain("--tint: #0A6E86;");
-    expect(tokens).toContain("--tint-soft: #E2EEF0;");
+    expect(tokens).toContain("--tint-soft: #D4F3FE;");
     expect(contrastRatio(hexToRgb("#0A6E86"), hexToRgb("#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(hexToRgb("#0A6E86"), hexToRgb("#E2EEF0"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hexToRgb("#0A6E86"), hexToRgb("#D4F3FE"))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("public home/treatments cards and patient saved-segment filters enforce wrapping and min-w-0 for 200% zoom reflow", () => {
@@ -134,9 +136,10 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
     const signIn = readFileSync(resolve(ROOT, "src/app/(auth)/masuk/sign-in-form.tsx"), "utf8");
 
     expect(tokensCss).toMatch(/input::placeholder,\s*textarea::placeholder\s*\{[\s\S]*color:\s*var\(--label-2\);[\s\S]*opacity:\s*1;/);
-    expect(authCss).toMatch(/\.input::placeholder\s*\{[^}]*color:\s*#636366;\s*opacity:\s*1;/);
+    expect(authCss).toMatch(/\.input::placeholder\s*\{[^}]*color:\s*var\(--label-2\);\s*opacity:\s*1;/);
     expect(vendorCss).toMatch(/\.input::placeholder\s*\{[^}]*color:\s*var\(--label-2\);\s*opacity:\s*1;/);
-    expect(contrastRatio(hexToRgb("#636366"), hexToRgb("#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
+    const label2 = /--label-2: (#[0-9A-F]{6});/.exec(tokensCss)![1];
+    expect(contrastRatio(hexToRgb(label2), hexToRgb("#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
 
     expect(signIn).toContain('placeholder="Masukkan email"');
     expect(signIn).toContain('placeholder="Masukkan kata sandi"');
@@ -205,7 +208,7 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
           <main class="mx-auto max-w-5xl px-4 py-4 space-y-6">
             <h1>Uji Aksesibilitas</h1>
             <button id="search-btn" type="button" data-shell-search aria-keyshortcuts="Control+K Meta+K">
-              <span>Cari<span class="sr-only"> halaman, pasien atau aksi</span></span>
+              <span>Cari<span class="sr-only"> halaman atau aksi</span></span>
               <kbd aria-hidden="true">⌘K</kbd>
             </button>
 
@@ -244,7 +247,7 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
           </main>
         </body></html>`);
 
-        // 1. Accessible name matches "Cari halaman, pasien atau aksi" and excludes decorative ⌘K
+        // 1. Accessible name matches "Cari halaman atau aksi" and excludes decorative ⌘K
         const acc = await page.evaluate(() => {
           const btn = document.getElementById("search-btn")!;
           const visibleNonHidden = Array.from(btn.childNodes)
@@ -256,7 +259,7 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
           return { hasAriaLabel: btn.hasAttribute("aria-label"), visibleNonHidden };
         });
         expect(acc.hasAriaLabel).toBe(false);
-        expect(acc.visibleNonHidden).toBe("Cari halaman, pasien atau aksi");
+        expect(acc.visibleNonHidden).toBe("Cari halaman atau aksi");
         expect(acc.visibleNonHidden).not.toContain("⌘K");
 
         // 1b. Run real axe-core WCAG 2.2 AA check (zero violations including label-content-name-mismatch & color-contrast)

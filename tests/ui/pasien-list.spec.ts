@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -85,7 +86,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -103,6 +104,8 @@ try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
   const main = (p: Page) => p.locator("main:visible").innerText();
   const form = (p: Page, label: string) => p.locator(`main:visible form[aria-label^="${label}"]`);
+  // The filters stand behind the Filter button; its open panel covers the row, so they are sent with its own Terapkan.
+  const openFilter = (p: Page) => form(p, "Cari pasien").locator("summary").filter({ hasText: "Filter" }).click();
   const ready = async (p: Page) => { await p.getByRole("heading", { name: "Daftar Pasien", level: 1 }).waitFor(); await p.locator("main:visible form, main:visible ul, main:visible p").first().waitFor(); };
 
   const fCtx = await ctxOf("203.0.113.161");
@@ -118,16 +121,17 @@ try {
   const sf = form(f, "Cari pasien");
   await sf.getByLabel("Cari nama, No. RM atau nomor HP").fill("0812-7700-1122");
   await sf.getByRole("button", { name: "Cari", exact: true }).click();
-  await f.locator("main:visible li").filter({ hasText: "Rina Telepon" }).waitFor();
-  const row = await f.locator("main:visible li").filter({ hasText: "Rina Telepon" }).innerText();
+  await f.locator("main:visible :is(tbody tr, li):visible").filter({ hasText: "Rina Telepon" }).waitFor();
+  const row = await f.locator("main:visible :is(tbody tr, li):visible").filter({ hasText: "Rina Telepon" }).innerText();
   flow.push(["scenario PR-76: search by phone shows name, masked phone, MRN and visit status; no diagnosis", row.includes("RM-") && row.includes("+62•••••••1122") && row.includes("Sedang berkunjung") && !/diagnos/i.test(await main(f))]);
   flow.push(["the query never appears in the URL", !f.url().includes("0812") && !f.url().includes("7700")]);
   await measure(f, "hasil-1440", "hasil-1440");
   // Filters: visiting now only (no text).
   await f.goto(`${BASE}/pasien`);
   await ready(f);
+  await openFilter(f);
   await form(f, "Cari pasien").getByLabel("Sedang berkunjung").check();
-  await form(f, "Cari pasien").getByRole("button", { name: "Cari", exact: true }).click();
+  await form(f, "Cari pasien").getByRole("button", { name: "Terapkan", exact: true }).click();
   await f.locator("main:visible h2").filter({ hasText: "Hasil" }).waitFor();
   const visiting = await main(f);
   flow.push(["the visiting-now filter lists only patients with an open visit", visiting.includes("Rina Telepon") && !visiting.includes("Halaman Pasien")]);
@@ -137,21 +141,22 @@ try {
   await f.getByText("Segmen disimpan.").waitFor();
   await f.goto(`${BASE}/pasien`);
   await ready(f);
-  const seg = f.locator("main:visible section").filter({ hasText: "Segmen tersimpan" });
+  const seg = f.locator("main:visible section").filter({ hasText: "Segmen tersimpan" }).last();
   flow.push(["the saved segment persists after a reload", (await seg.innerText()).includes("Sedang di klinik")]);
-  await seg.getByRole("button", { name: "Sedang di klinik", exact: true }).click();
-  await form(f, "Cari pasien").getByRole("button", { name: "Cari", exact: true }).click();
+  await seg.getByRole("button", { name: "Sedang di klinik", exact: true }).click(); // a segment searches at once
   await f.locator("main:visible h2").filter({ hasText: "Hasil" }).waitFor();
   flow.push(["applying the segment restores its filters", (await form(f, "Cari pasien").getByLabel("Sedang berkunjung").isChecked()) && (await main(f)).includes("Rina Telepon")]);
   // After a search, a segment and Hapus Filter still set the form (review r1 P2).
   await form(f, "Cari pasien").getByLabel("Cari nama, No. RM atau nomor HP").fill("Tidak Ada Yang Bernama Ini");
+  await openFilter(f);
   await form(f, "Cari pasien").getByLabel("Sedang berkunjung").uncheck();
-  await form(f, "Cari pasien").getByRole("button", { name: "Cari", exact: true }).click();
+  await form(f, "Cari pasien").getByRole("button", { name: "Terapkan", exact: true }).click();
   await f.getByText("Tidak ada pasien untuk pencarian atau filter ini.").waitFor();
   await f.getByRole("button", { name: "Hapus Filter" }).click();
   const cleared = (await form(f, "Cari pasien").getByLabel("Cari nama, No. RM atau nomor HP").inputValue()) === ""
     && !(await form(f, "Cari pasien").getByLabel("Sedang berkunjung").isChecked());
-  await f.locator("main:visible section").filter({ hasText: "Segmen tersimpan" }).getByRole("button", { name: "Sedang di klinik", exact: true }).click();
+  await f.locator("main:visible section").filter({ hasText: "Segmen tersimpan" }).last().getByRole("button", { name: "Sedang di klinik", exact: true }).click();
+  await f.locator("main:visible h2").filter({ hasText: "Hasil" }).waitFor();
   const reapplied = await form(f, "Cari pasien").getByLabel("Sedang berkunjung").isChecked();
   flow.push(["after a search, Hapus Filter clears the form and a segment sets its filters", cleared && reapplied]);
   // Pagination.
@@ -180,7 +185,7 @@ try {
   m.on("console", onConsole);
   await signIn(m, seed.people.mk.email, false);
   await m.goto(`${BASE}/pasien`);
-  await m.getByRole("heading", { name: "Daftar Pasien", level: 1 }).waitFor();
+  await m.getByRole("heading", { name: "Daftar Pasien", level: 1 }).waitFor(); await loaded(m);
   const mt = await main(m);
   flow.push(["marketing sees only consented contacts, masked, without profile links or search", mt.includes("Sinta Promo") && mt.includes("•") && !mt.includes("Rina Telepon")
     && (await m.locator('main:visible a[href^="/pasien/"]').count()) === 0 && (await m.getByLabel("Cari nama, No. RM atau nomor HP").count()) === 0]);
@@ -193,7 +198,7 @@ try {
   pu.on("console", onConsole);
   await signIn(pu, seed.people.pu.email, false);
   await pu.goto(`${BASE}/pasien`);
-  await pu.getByRole("heading", { name: "Daftar Pasien", level: 1 }).waitFor();
+  await pu.getByRole("heading", { name: "Daftar Pasien", level: 1 }).waitFor(); await loaded(pu);
   flow.push(["purchasing gets the permission state", !(await main(pu)).includes("Rina")]);
   await pCtx.close();
 } catch (e) {

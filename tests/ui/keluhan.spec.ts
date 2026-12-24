@@ -9,6 +9,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -21,7 +22,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branch: string; visits: Record<string, string>; tasks: Record<string, string> };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branch: string; visits: Record<string, string>; tasks: Record<string, string>; call: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -128,11 +129,17 @@ try {
   // FO: flags a klinis complaint for Sari from today's visits; sees "Laporan Saya" with status only.
   const fo = await open("fo", false, "203.0.113.211");
   await fo.p.goto(`${BASE}/keluhan/baru?visit=${seed.visits.sari}`);
-  await fo.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor();
+  await fo.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor(); await loaded(fo.p);
   // The patient field is a FormCombobox (button + hidden input name=target): the submitted value carries the visit.
   flow.push(["flag: the visit preselects the patient", (await fo.p.locator("form input[name=target]").first().inputValue()).endsWith(seed.visits.sari)]);
   flow.push(["flag: the patient field shows the preselected patient", /Sari Bengkak/.test((await fo.p.locator("form [role=combobox]").first().textContent()) ?? "")]);
   await layouts(fo.p, `/keluhan/baru?visit=${seed.visits.sari}`, "lapor");
+  // D1 (owner, 2026-12-23): no triage is chosen beforehand, and without one the form is not sent.
+  const triage = fo.p.locator("form input[name=triage]:checked");
+  const none = (await triage.count()) === 0;
+  await fo.p.getByLabel("Ringkasan keluhan").fill("Bengkak rahasia di bibir setelah filler");
+  await fo.p.getByRole("button", { name: "Laporkan Keluhan" }).click();
+  flow.push(["flag: no triage is preselected and the form asks for one", none && (await fo.p.locator("form input[name=triage]:invalid").count()) === 3 && (await fo.p.getByText("Keluhan dilaporkan.").count()) === 0]);
   await fo.p.getByRole("radio", { name: /Merah/ }).check();
   await fo.p.getByLabel("Ringkasan keluhan").fill("Bengkak rahasia di bibir setelah filler");
   await fo.p.getByRole("button", { name: "Laporkan Keluhan" }).click();
@@ -150,8 +157,8 @@ try {
   await doc.p.goto(`${BASE}/keluhan`);
   await doc.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
   const dl = await main(doc.p);
-  flow.push(["doctor: Klinis list with summaries, the overdue task flagged, no layanan", dl.includes("Bengkak rahasia di bibir") && /Tari Lama[\s\S]*Lewat target/.test(dl) && !dl.includes("Dewi Tunggu")]);
-  flow.push(["doctor: segments Klinis and Insiden only", (await doc.p.getByRole("link", { name: "Insiden", exact: true }).count()) === 1 && (await doc.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 0]);
+  flow.push(["doctor: Klinis list with summaries, the overdue task flagged, no layanan", dl.includes("Bengkak rahasia di bibir") && /Tari Lama[\s\S]*Lewat target \d+ (hari|jam|menit)/.test(dl) && !dl.includes("Dewi Tunggu")]);
+  flow.push(["doctor: the way to Insiden, no Layanan filter", (await doc.p.getByRole("link", { name: "Insiden", exact: true }).count()) === 1 && (await doc.p.getByRole("link", { name: /^Layanan/ }).count()) === 0]);
   await layouts(doc.p, "/keluhan", "klinis");
   await doc.p.goto(`${BASE}/keluhan/${seed.tasks.rina}`);
   await doc.p.getByRole("heading", { name: "Rina Gatal", level: 1 }).waitFor();
@@ -161,7 +168,9 @@ try {
   flow.push(["take: Tangani assigns the doctor and shows the result", true]);
   await doc.p.goto(`${BASE}/keluhan/${seed.tasks.rina}`);
   await doc.p.getByRole("heading", { name: "Rina Gatal", level: 1 }).waitFor();
-  await pickOption(doc.p.getByLabel("Triase", { exact: true }), "kuning");
+  // 0257: only a doctor lowers the level, with a reason
+  await pickOption(doc.p.getByLabel("Ubah triase", { exact: true }), "kuning");
+  await doc.p.getByLabel("Alasan menurunkan triase").fill("Sudah diperiksa, bengkak berkurang");
   await doc.p.getByRole("button", { name: "Ubah Triase" }).click();
   await doc.p.getByText(/^Triase diperbarui/).waitFor();
   await doc.p.getByLabel("Catatan penanganan").fill("Kompres dingin dan antihistamin");
@@ -188,6 +197,35 @@ try {
   flow.push(["escalation: the overdue task shows the system escalation", /Melewati target, diteruskan[\s\S]*sistem/.test(await main(doc.p))]);
   await doc.c.close();
 
+  // Telepon Pasien (0258, 0268): one call for today; one miss, then a danger sign shows what to do beside its question and after saving.
+  const nur = await open("nur", true, "203.0.113.218");
+  await nur.p.goto(`${BASE}/keluhan/telepon`);
+  await nur.p.getByRole("heading", { name: "Telepon Pasien", level: 1 }).waitFor();
+  await nur.p.getByText("Lia Telepon").first().waitFor();
+  flow.push(["nurse: Telepon Pasien is a tab of Keluhan and lists today's call", (await nur.p.getByRole("link", { name: "Telepon Pasien", exact: true }).count()) >= 1]);
+  await layouts(nur.p, "/keluhan/telepon", "telepon");
+  await nur.p.goto(`${BASE}/keluhan/telepon/${seed.call}`);
+  await nur.p.getByRole("heading", { name: "Lia Telepon", level: 1 }).waitFor(); await loaded(nur.p);
+  flow.push(["call: a patient without a number says where to add it", (await nur.p.getByText("Nomor telepon pasien belum ada").count()) === 1]);
+  await layouts(nur.p, `/keluhan/telepon/${seed.call}`, "telepon-detail");
+  await nur.p.getByRole("button", { name: "Tidak Terhubung" }).click();
+  await nur.p.getByText("Sudah 1 kali tidak terhubung.").waitFor();
+  const asked = nur.p.locator("form[aria-label='Catat jawaban pasien'] fieldset");
+  for (let i = 0; i < (await asked.count()); i++) await asked.nth(i).getByRole("radio", { name: i === 0 ? "Ya" : "Tidak", exact: true }).check();
+  flow.push(["call: a danger sign shows what to do beside its question", (await asked.first().locator("[data-testid=darurat]").count()) === 1 && (await nur.p.locator("[data-testid=darurat]").count()) === 1]);
+  await nur.p.getByRole("button", { name: "Simpan Jawaban" }).click();
+  await nur.p.getByRole("link", { name: "Lihat Keluhan" }).waitFor();
+  flow.push(["call: after saving, the emergency text and the complaint stay in sight", (await nur.p.locator("[data-testid=darurat]").count()) === 1 && /Ada keluhan/.test(await main(nur.p))]);
+  await nur.c.close();
+
+  // Owner (question 24, 0257): reads the service complaints, reports and handles nothing.
+  const own = await open("own", true, "203.0.113.219");
+  await own.p.goto(`${BASE}/keluhan`);
+  await own.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
+  const ol = await main(own.p);
+  flow.push(["owner: service complaints only, no report button", ol.includes("Dewi Tunggu") && !ol.includes("Rina Gatal") && !ol.includes("Sari Bengkak") && (await own.p.getByRole("link", { name: "Laporkan Keluhan" }).count()) === 0]);
+  await own.c.close();
+
   // Manager: Layanan only; resolves Dewi's waiting-time complaint at 390.
   const mgr = await open("mgr", true, "203.0.113.213");
   await mgr.p.goto(`${BASE}/keluhan`);
@@ -205,15 +243,16 @@ try {
   await mgr.p.screenshot({ path: `${OUT}/layanan-390.png`, fullPage: true });
   await mgr.c.close();
 
-  // Facility head: Klinis · Layanan · Insiden; Insiden is blocked until its module.
+  // Facility head: Klinis · Layanan as filters, Insiden as the sibling tab; the old address ?tab=insiden opens the register.
   const fh = await open("fh", true, "203.0.113.214");
   await fh.p.goto(`${BASE}/keluhan?tab=insiden`);
-  await fh.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
-  const fi = await main(fh.p);
-  // T-068 shipped the incident register: the Insiden segment now links to it (it was a "belum tersedia" block). HYG-AUDIT-70.
-  flow.push(["facility head: three segments; Insiden opens the register", fi.includes("dicatat dan ditangani di register insiden")
-    && (await fh.p.getByRole("link", { name: "Buka Register Insiden" }).count()) === 1 && (await fh.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 1]);
+  await fh.p.getByRole("heading", { name: "Insiden Keselamatan Pasien", level: 1 }).waitFor();
+  flow.push(["facility head: ?tab=insiden opens the incident register", new URL(fh.p.url()).pathname === "/keluhan/insiden"]);
   await fh.p.screenshot({ path: `${OUT}/insiden-1440.png`, fullPage: true });
+  await fh.p.goto(`${BASE}/keluhan`);
+  await fh.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
+  flow.push(["facility head: filters Klinis and Layanan, and the way to Insiden", (await fh.p.getByRole("link", { name: /^Klinis/ }).count()) === 1
+    && (await fh.p.getByRole("link", { name: /^Layanan/ }).count()) === 1 && (await fh.p.getByRole("link", { name: "Insiden", exact: true }).count()) === 1]);
   await fh.c.close();
 
   // Therapist: the permission state; no content.

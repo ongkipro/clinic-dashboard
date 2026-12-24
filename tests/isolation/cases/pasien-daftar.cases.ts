@@ -7,7 +7,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { deleteSegment, mySegments, saveSegment, searchPatients } from "../../../src/modules/patients/search/search";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { defineCases, type IsolationEnv } from "../case";
+import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -57,9 +57,10 @@ async function victim(env: IsolationEnv) {
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
-  {
+  // The search is a slot of its own beside the open patient (list-record.tsx): @daftar on the list's address, its default on a patient's.
+  ...["/pasien", "/pasien/@daftar", "/pasien/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/pasien",
+    id,
     expect: "filtered",
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
@@ -71,7 +72,7 @@ export default defineCases(
       }));
       return { status: 200, body: JSON.parse(JSON.stringify(body)) };
     },
-  },
+  })),
   {
     kind: "action",
     id: "app/(app)/pasien/_components/actions",

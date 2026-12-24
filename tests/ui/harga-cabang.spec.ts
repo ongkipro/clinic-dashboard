@@ -110,6 +110,8 @@ try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
   const main = (p: Page) => p.locator("main").innerText();
   const section = (p: Page, h: string) => p.locator("main section").filter({ has: p.getByRole("heading", { name: h, exact: true }) }).innerText();
+  // One table for all branches; a branch's row in the price table and in the history, as text.
+  const rowOf = async (p: Page, table: string, branch: string) => (await p.locator("main").getByRole("table", { name: table }).getByRole("row").filter({ hasText: branch }).allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join("\n");
   const later = (days: number, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() + days * 86_400_000));
 
   // The Owner.
@@ -144,10 +146,11 @@ try {
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   await o.getByText("Harga cabang tersimpan.").waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const mks = await section(o, "Cabang Makassar");
-  const kmg = await section(o, "Cabang Kemang");
-  flow.push(["the Owner's price from today is in effect at Makassar at once; Kemang keeps the normal price", mks.includes("Rp450.000 (harga khusus)") && mks.includes("Berlaku") && kmg.includes("Rp500.000 (harga normal)")]);
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const mks = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const mksPast = await rowOf(o, "Riwayat harga", "Cabang Makassar");
+  const kmg = await rowOf(o, "Harga per cabang", "Cabang Kemang");
+  flow.push(["the Owner's price from today is in effect at Makassar at once; Kemang keeps the normal price", mks.includes("Rp450.000 Harga khusus") && mksPast.includes("Berlaku") && kmg.includes("Rp500.000 Harga normal")]);
   // A scheduled return to the normal price from a later date (00:00 in WITA), then cancelled.
   const future = later(10, "Asia/Makassar");
   await pickOption(o.getByLabel("Cabang", { exact: true }), seed.makassar);
@@ -165,11 +168,12 @@ try {
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   await o.getByText("Harga cabang dijadwalkan kembali ke harga normal.").waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const sched = await section(o, "Cabang Makassar");
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const sched = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const schedRows = await rowOf(o, "Riwayat harga", "Cabang Makassar");
   const [y, mo, d] = future.split("-").map(Number);
   const futureLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, d)));
-  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 Makassar: kembali ke harga normal`) && sched.includes("Terjadwal")]);
+  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 Makassar: kembali ke harga normal`) && schedRows.includes("Terjadwal")]);
   await o.screenshot({ path: `${OUT}/scheduled-1440.png`, fullPage: true });
   await o.setViewportSize({ width: 390, height: 900 });
   await measure(o, "scheduled-390", "scheduled-390");
@@ -179,19 +183,25 @@ try {
   await cancel.getByRole("button", { name: "Batalkan", exact: true }).click();
   await cancel.getByRole("button", { name: "Ya, Batalkan" }).click();
   // The cancelled row is no longer scheduled, so its form (and message) leaves with the revalidation.
-  await o.locator("main section").filter({ has: o.getByRole("heading", { name: "Cabang Makassar", exact: true }) }).getByText("Dibatalkan", { exact: true }).waitFor();
+  await o.locator("main").getByRole("table", { name: "Riwayat harga" }).getByText("Dibatalkan", { exact: true }).waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const after = await section(o, "Cabang Makassar");
-  flow.push(["the Owner cancels the schedule; the price in effect stays", after.includes("Dibatalkan") && after.includes("Tidak ada perubahan terjadwal") && after.includes("Rp450.000 (harga khusus)")]);
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const after = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const afterRows = await rowOf(o, "Riwayat harga", "Cabang Makassar");
+  flow.push(["the Owner cancels the schedule; the price in effect stays", afterRows.includes("Dibatalkan") && after.includes("Tidak ada") && after.includes("Rp450.000 Harga khusus")]);
   // The list and the Master Layanan tab.
   await o.goto(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}`);
   await o.getByRole("heading", { name: "Harga Cabang" }).waitFor();
   const list = await main(o);
-  await o.goto(`${BASE}/layanan/${seed.facial}`);
+  // The search keeps the branch and answers with the items that match.
+  await o.goto(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}&cari=tidak-ada`);
+  await o.getByText('Tidak ada item yang cocok dengan "tidak-ada".').waitFor();
+  await o.getByRole("link", { name: "Hapus Filter" }).click();
+  await o.waitForURL(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}`);
+  await o.goto(`${BASE}/layanan/${seed.facial}?tab=harga`);
   await o.getByRole("heading", { name: "Harga Cabang", exact: true }).waitFor();
   const tab = await section(o, "Harga Cabang");
-  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur harga cabang", list.includes("Cabang Makassar: Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur harga cabang")]);
+  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur harga cabang", list.includes("Cabang Makassar") && !list.includes("Cabang Kemang") && list.includes("Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur harga cabang")]);
   await o.screenshot({ path: `${OUT}/layanan-tab-1440.png`, fullPage: true });
   await oCtx.close();
 
@@ -201,7 +211,7 @@ try {
   ap.on("console", onConsole);
   await signIn(ap, seed.people.ap.email);
   await ap.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await ap.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
+  await ap.getByRole("heading", { name: "Harga per cabang" }).waitFor();
   const apPage = await main(ap);
   flow.push(["Admin Pusat sees the prices but no form or cancel (owner only)", apPage.includes("Rp450.000") && apPage.includes("hanya dapat diubah oleh Owner") && (await ap.getByRole("button", { name: "Simpan Harga" }).count()) === 0 && (await ap.getByRole("button", { name: /Batalkan/ }).count()) === 0]);
   await ap.screenshot({ path: `${OUT}/admin-pusat-1440.png`, fullPage: true });
@@ -219,7 +229,7 @@ try {
   flow.push(["the cashier reads the branch price on the item and gets Lihat harga cabang", foTab.includes("Rp450.000 (harga khusus)") && foTab.includes("Lihat harga cabang")]);
   // Review r1 (Argon, P3): the cashier cannot open Master Layanan, so the item page links to Katalog.
   await f.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await f.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
+  await f.getByRole("heading", { name: "Harga per cabang" }).waitFor();
   flow.push(["the cashier's price page links to Katalog, not to Master Layanan", (await f.locator("main").getByRole("link", { name: "Buka item di Katalog" }).count()) === 1 && (await f.locator("main").getByRole("link", { name: "Buka di Master Layanan" }).count()) === 0]);
   await f.screenshot({ path: `${OUT}/cashier-390.png`, fullPage: true });
   await fCtx.close();

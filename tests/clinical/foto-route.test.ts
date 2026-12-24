@@ -122,9 +122,29 @@ describe("GET /pasien/foto/<id>", () => {
     await act(DOC);
     expect((await get(id)).status).toBe(200);
   });
+
+  // RATE-4 (RULES-BUILD P24, ACCESS-29)
+  it("a page with 48 photos opens whole; the 61st load in a minute is a bare 429 that says when to come back; a colleague is not held up; a minute later it opens", async () => {
+    const eager = await w.person(A, "doctor", A.b1); const colleague = await w.person(A, "nurse", A.b1);
+    await act(eager);
+    const page = await Promise.all(Array.from({ length: 48 }, () => get(photo, "?ukuran=kecil")));
+    expect(page.map((r) => r.status)).toEqual(Array(48).fill(200));
+    const more = await Promise.all(Array.from({ length: 16 }, () => get(photo)));
+    expect(more.filter((r) => r.status === 200)).toHaveLength(12);
+    const held = more.filter((r) => r.status === 429);
+    expect(held).toHaveLength(4);
+    expect([held[0].headers.get("retry-after"), held[0].headers.get("cache-control"), await held[0].text()]).toEqual(["60", "private, no-store", ""]);
+    await act(colleague);
+    expect((await get(photo)).status).toBe(200);
+    await w.h.admin.query(`alter table media_tokens disable trigger user`);
+    await w.h.admin.query(`update media_tokens set issued_at = issued_at - interval '1 minute', expires_at = expires_at - interval '1 minute' where staff_id = $1`, [eager.staffId]);
+    await w.h.admin.query(`alter table media_tokens enable trigger user`);
+    await act(eager);
+    expect((await get(photo)).status).toBe(200);
+  }, 120_000);
 });
 
-function uploadForm(p: P, k: string, o: { visit?: string; patient?: string; angle?: string; full?: Buffer; thumb?: Buffer } = {}) {
+function uploadForm(p: P, k: string, o: { visit?: string; patient?: string; angle?: string; area?: string; full?: Buffer; thumb?: Buffer } = {}) {
   const f = new FormData();
   const c = renderedContext(cur.ctx as ActingContext);
   f.set("ctx_t", c.t); f.set("ctx_r", c.r); f.set("ctx_b", c.b);
@@ -133,6 +153,7 @@ function uploadForm(p: P, k: string, o: { visit?: string; patient?: string; angl
   f.set("visit", o.visit ?? visit);
   f.set("patient", o.patient ?? patient);
   f.set("angle", o.angle ?? "serong_45");
+  f.set("area", o.area ?? "face"); // 0271: what the photo shows, asked for every photo
   f.set("full", new Blob([new Uint8Array(o.full ?? webpLossy(2048, 1536, 11))], { type: "image/webp" }), "foto.webp");
   f.set("thumb", new Blob([new Uint8Array(o.thumb ?? webpLossy(480, 360, 11))], { type: "image/webp" }), "kecil.webp");
   return f;
@@ -151,6 +172,13 @@ describe("Ambil Foto, Hapus Foto and Bandingkan actions", () => {
     expect(await rows(visit)).toBe(n0 + 1);
     const stored = (await w.h.admin.query(`select content_type, file_name, thumb_width from clinical_media where visit_id = $1 and angle = 'serong_45'`, [visit])).rows;
     expect(stored).toEqual([{ content_type: "image/webp", file_name: "foto-serong_45.webp", thumb_width: 480 }]);
+  });
+
+  it("refuses a photo whose area is not named or not known (nothing stored)", async () => {
+    await act(DOC);
+    const n0 = await rows(visit);
+    for (const area of ["", "wajah"]) expect((await uploadAction({ n: 0 }, uploadForm(DOC, key(), { area }))).error, area).toBeTruthy();
+    expect(await rows(visit)).toBe(n0);
   });
 
   it("refuses without the clinical_photo consent (nothing stored, fresh key)", async () => {

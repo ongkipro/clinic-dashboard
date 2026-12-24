@@ -9,9 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
+import { left, overdueBy, triageHint } from "../../src/app/(app)/keluhan/labels";
 import { CommandError } from "../../src/lib/command";
 import {
-  flagComplaint, flagOptions, getComplaint, listComplaints, noteComplaint, reopenComplaint, resolveComplaint, takeComplaint, triageComplaint,
+  complaintVisits, flagComplaint, flagOptions, getComplaint, listComplaints, noteComplaint, reopenComplaint, resolveComplaint, takeComplaint, triageComplaint,
   type FlagInput,
 } from "../../src/modules/clinical/complaints/complaints";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -67,7 +68,7 @@ async function visit(t: T, patientId: string, branch = t.b1): Promise<string> {
   )).rows[0].id as string;
 }
 const flag = (who: P, i: Partial<FlagInput> & { patientId: string }) =>
-  as(who, (db) => flagComplaint(db, key(), { kind: "klinis", source: "staff_flag", summary: "Kemerahan dan gatal setelah tindakan", ...i }));
+  as(who, (db) => flagComplaint(db, key(), { kind: "klinis", source: "staff_flag", summary: "Kemerahan dan gatal setelah tindakan", ...(i.kind === "layanan" ? {} : { triage: "kuning" as const }), ...i }));
 const row = async (id: string) => (await h.admin.query(`select * from complaint_tasks where id = $1`, [id])).rows[0];
 // The due time computed in the tenant's context at a given instant (branch-local hours, closures, settings).
 // The helper is not executable by the app: called as the migration owner with the tenant bound for the settings.
@@ -179,6 +180,16 @@ describe("CLIN-016 and CLIN-024: worse symptoms; a pharmacist's adverse-effect f
   });
 });
 
+describe("P11: the overdue badge says how long, never 0 minutes", () => {
+  it("names minutes, hours and days past the target", () => {
+    const now = Date.parse("2026-12-23T12:00:00Z");
+    const at = (min: number) => new Date(now + min * 60_000).toISOString();
+    expect([0, -25, -120, -934, -3000].map((m) => overdueBy(at(m), now))).toEqual(
+      ["Lewat target 1 menit", "Lewat target 25 menit", "Lewat target 2 jam", "Lewat target 15 jam 34 menit", "Lewat target 2 hari"]);
+    expect([left(at(100), now), left(at(-25), now)]).toEqual(["1 jam 40 menit lagi", "lewat 25 menit"]);
+  });
+});
+
 describe("due times: working hours", () => {
   it("hijau and layanan walk branch hours minus closures in the branch timezone; no hours → wall clock; bounded", async () => {
     const t = await tenant("live", "Asia/Makassar");
@@ -263,7 +274,7 @@ describe("roles, flaggers and projections", () => {
     }
     const pb1 = await patient(A, "Pasien Cabang Satu");
     const vb1 = await visit(A, pb1);
-    expect(await code(withTenantContext(app, wide, (db) => flagComplaint(db, key(), { patientId: pb1, visitId: vb1, kind: "klinis", source: "visit_note", summary: "Lintas cabang" }))))
+    expect(await code(withTenantContext(app, wide, (db) => flagComplaint(db, key(), { patientId: pb1, visitId: vb1, kind: "klinis", triage: "kuning", source: "visit_note", summary: "Lintas cabang" }))))
       .toBe("ERR_NOT_FOUND");
     // A session that still allows b1 for a doctor whose b1 role was removed reads nothing at b1 directly.
     const gone = await person(A, "doctor", A.b2);
@@ -309,12 +320,13 @@ describe("roles, flaggers and projections", () => {
 describe("resolve, reopen, escalation", () => {
   it("resolve assigns an open task; reopen clears the resolution and keeps history; overdue escalates once on read", async () => {
     const pid = await patient(A);
-    const { taskId } = await flag(FO, { patientId: pid, triage: "merah" });
+    const { taskId } = await flag(FO, { patientId: pid, triage: "hijau" });
     await as(NUR, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Edukasi perawatan diberikan"));
     let t = await row(taskId);
     expect([t.state, t.assigned_to, t.assigned_as, t.resolved_by]).toEqual(["resolved", NUR.staffId, "nurse", NUR.staffId]);
+    expect((await h.admin.query(`select count(*)::int as n from notifications where subject_id = $1 and type like 'complaint_%' and settled_at is null`, [taskId])).rows[0].n).toBe(0); // 0288
     expect(await code(as(NUR, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sekali lagi")))).toBe("ERR_VERSION_CONFLICT");
-    expect(await code(as(NUR, (db) => triageComplaint(db, key(), taskId, "hijau")))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(NUR, (db) => triageComplaint(db, key(), taskId, "merah")))).toBe("ERR_VERSION_CONFLICT");
     expect(await code(as(DOC, (db) => resolveComplaint(db, key(), taskId, "bukan" as never, "Hasil")))).toBe("ERR_INVALID_INPUT");
     await as(DOC, (db) => reopenComplaint(db, key(), taskId, "Keluhan kembali muncul"));
     t = await row(taskId);
@@ -371,6 +383,186 @@ describe("resolve, reopen, escalation", () => {
   }, 120_000); // ~25 context round-trips and a 1.1 s wait; the 30 s default timed out under host load
 });
 
+describe("found by the outside review", () => {
+  it("an open service complaint does not keep a clinical one of the same visit out; the same kind is flagged once", async () => {
+    const pid = await patient(A);
+    const v = await visit(A, pid);
+    await flag(FO, { patientId: pid, visitId: v, kind: "layanan", category: "waktu_tunggu" });
+    await flag(NUR, { patientId: pid, visitId: v, triage: "merah" });
+    expect(await reason(flag(NUR, { patientId: pid, visitId: v, triage: "merah" }))).toBe("already_flagged");
+  });
+  it("a page from before the complaint became MERAH neither lowers nor closes it", async () => {
+    const { taskId } = await flag(NUR, { patientId: await patient(A), triage: "kuning" });
+    await as(NUR, (db) => triageComplaint(db, key(), taskId, "merah"));
+    expect(await reason(as(DOC, (db) => triageComplaint(db, key(), taskId, "hijau", "Keluhan ringan", "kuning")))).toBe("triage_changed");
+    expect(await reason(as(DOC, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah diedukasi", "kuning")))).toBe("triage_changed");
+    expect(await row(taskId)).toMatchObject({ triage: "merah", state: "open" });
+    // not readable at another branch: says so first
+    expect(await code(as(DOCB2, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah diedukasi", "kuning")))).toBe("ERR_NOT_FOUND");
+    await as(DOC, (db) => triageComplaint(db, key(), taskId, "hijau", "Sudah diperiksa", "merah"));
+    await as(DOC, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah diedukasi", "hijau"));
+  });
+});
+
+describe("P21 (rulebook 114, 0257): who raises, lowers and closes a clinical complaint", () => {
+  it("whoever reported it raises it, the doctors are called again; only a doctor lowers it, with a note", async () => {
+    const { taskId } = await flag(FO, { patientId: await patient(A), triage: "hijau" });
+    await as(FO, (db) => triageComplaint(db, key(), taskId, "kuning"));
+    expect(await code(as(FO2, (db) => triageComplaint(db, key(), taskId, "merah")))).toBe("ERR_NOT_FOUND"); // not theirs
+    await as(FO, (db) => triageComplaint(db, key(), taskId, "merah"));
+    const t = await row(taskId);
+    expect([t.triage, t.was_red, (t.due_at.getTime() - t.created_at.getTime()) / 60_000]).toEqual(["merah", true, 15]);
+    const no = (await h.admin.query(`select recipient_role, count(*)::int as n from notifications where subject_id = $1 and type = 'complaint_klinis' group by 1 order by 1`, [taskId])).rows;
+    expect(no.map((x) => `${x.recipient_role}:${x.n}`)).toEqual(["doctor:2", "facility_head:2", "nurse:1", "pharmacist:1"]);
+    for (const who of [FO, NUR, PH]) expect(await reason(as(who, (db) => triageComplaint(db, key(), taskId, "hijau", "Sudah membaik"))), who.role).toBe("only_doctor_lowers");
+    expect(await reason(as(DOC, (db) => triageComplaint(db, key(), taskId, "hijau")))).toBe("lower_note");
+    const k = key();
+    await as(DOC, (db) => triageComplaint(db, k, taskId, "hijau", "Diperiksa, kemerahan ringan"));
+    expect((await as(DOC, (db) => triageComplaint(db, k, taskId, "hijau", "Diperiksa, kemerahan ringan"))).replayed).toBe(true); // a double click
+    const d = await as(DOC, (db) => getComplaint(db, taskId));
+    expect(d.events.map((e) => [e.kind, e.triage, e.note])).toEqual([["flagged", "hijau", null], ["triaged", "kuning", null], ["triaged", "merah", null], ["triaged", "hijau", "Diperiksa, kemerahan ringan"]]);
+    // the note of the doctor is content: the reporter outside the handlers does not read it
+    expect(JSON.stringify(await as(FO, (db) => getComplaint(db, taskId)))).not.toContain("kemerahan ringan");
+    await expect(h.admin.query(`update complaint_tasks set was_red = false where id = $1 returning was_red`, [taskId]).then((x) => x.rows[0].was_red)).resolves.toBe(true);
+    // Ever MERAH: a nurse or pharmacist never closes it, whatever the level is now.
+    for (const who of [NUR, PH]) expect(await reason(as(who, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah tenang"))), who.role).toBe("doctor_closes_red");
+    await as(FH, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah tenang"));
+  });
+
+  it("a nurse closes HIJAU; KUNING only after a doctor wrote about it, again after a reopening", async () => {
+    const pid = await patient(A);
+    const green = await flag(FO, { patientId: pid, triage: "hijau" });
+    await as(NUR, (db) => resolveComplaint(db, key(), green.taskId, "edukasi", "Kering biasa, diberi penjelasan"));
+    const { taskId } = await flag(FO, { patientId: pid, triage: "kuning" });
+    const close = () => reason(as(NUR, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah tenang")));
+    expect(await close()).toBe("doctor_looks_first");
+    await as(DOC, (db) => takeComplaint(db, key(), taskId)); // taking it is not a look
+    await as(NUR, (db) => noteComplaint(db, key(), taskId, "Sudah ditelepon"));
+    expect(await close()).toBe("doctor_looks_first");
+    await as(DOC, (db) => noteComplaint(db, key(), taskId, "Lepuh kecil, cukup salep"));
+    expect(await close()).toBe("ok");
+    await as(NUR, (db) => reopenComplaint(db, key(), taskId, "Lepuh membesar"));
+    expect(await close()).toBe("doctor_looks_first");
+    await as(DOC, (db) => noteComplaint(db, key(), taskId, "Dilihat lagi"));
+    expect(await close()).toBe("ok");
+    // what the doctor wrote while it was HIJAU is not a look at what it has become
+    const grown = await flag(FO, { patientId: pid, triage: "hijau" });
+    await as(DOC, (db) => noteComplaint(db, key(), grown.taskId, "Kering biasa"));
+    await as(NUR, (db) => triageComplaint(db, key(), grown.taskId, "kuning"));
+    const shut = () => reason(as(NUR, (db) => resolveComplaint(db, key(), grown.taskId, "edukasi", "Sudah tenang")));
+    expect(await shut()).toBe("doctor_looks_first");
+    await as(DOC, (db) => noteComplaint(db, key(), grown.taskId, "Lepuh kecil, cukup salep"));
+    expect(await shut()).toBe("ok");
+    // a doctor who reported it has seen it
+    const own = await flag(DOC, { patientId: pid, triage: "kuning" });
+    await as(NUR, (db) => resolveComplaint(db, key(), own.taskId, "edukasi", "Sudah tenang"));
+  });
+
+  it("MERAH never runs longer than 15 minutes, also with a longer value saved before", async () => {
+    const t = await tenant();
+    const fh = await person(t, "facility_head", t.b1);
+    await h.admin.query(`insert into setting_versions (tenant_id, branch_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+                         values ($1, null, 'SET-31', '{"merah":60,"kuning":120,"hijau":8}', now() - interval '1 day', 'active', $2, 'facility_head', 'X', 'Nilai lama')`, [t.tenantId, fh.staffId]);
+    expect((await dueAt(fh, t.b1, "klinis", "merah", "2030-11-04T10:00:00Z")).toISOString()).toBe("2030-11-04T10:15:00.000Z");
+    expect(["merah", "kuning"].map((x) => triageHint(x as "merah" | "kuning", { merah: 60, kuning: 120, hijau: 8 }))).toEqual(["Ditangani dalam 15 menit.", "Ditangani dalam 2 jam."]); // the form says what runs
+  });
+});
+
+describe("P21 (rulebook 115, 0257): a complaint at any branch", () => {
+  it("belongs to the branch of the treatment; the branch where the patient is now handles it with them", async () => {
+    const pid = await patient(A, "Pasien Dua Cabang");
+    const v = await visit(A, pid, A.b2);
+    const list = await as(FO, (db) => complaintVisits(db, pid));
+    expect(list.map((x) => [x.visit_id, x.branch_id, x.branch_name])).toEqual([[v, A.b2, "K2"]]);
+    expect(Object.keys(list[0]).sort()).toEqual(["branch_id", "branch_name", "doctor_name", "on", "visit_id"]); // nothing of the visit's content
+    for (const who of [TH, RO, OWN]) expect(await code(as(who, (db) => complaintVisits(db, pid))), who.role).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BDOC, (db) => complaintVisits(db, pid)))).toBe("ERR_NOT_FOUND");
+    const { taskId } = await flag(FO, { patientId: pid, visitId: v, triage: "kuning", summary: "Lepuh rahasia di lengan" });
+    const t = await row(taskId);
+    expect([t.branch_id, t.received_branch_id, t.visit_id]).toEqual([A.b2, A.b1, v]);
+    const no = (await h.admin.query(`select recipient_role, branch_id from notifications where subject_id = $1`, [taskId])).rows;
+    expect([A.b1, A.b2].map((b) => no.filter((x) => x.branch_id === b).length)).toEqual([4, 4]);
+    // past its target: both branches are told, once
+    await h.admin.query(`update complaint_tasks set due_at = created_at + interval '1 millisecond' where id = $1`, [taskId]);
+    for (const who of [DOC, DOCB2]) await as(who, (db) => listComplaints(db, null, null));
+    expect((await h.admin.query(`select recipient_role, branch_id from notifications where subject_id = $1 and type = 'complaint_overdue'`, [taskId])).rows.map((x) => `${x.recipient_role}:${x.branch_id}`).sort())
+      .toEqual([`facility_head:${A.b1}`, `facility_head:${A.b2}`].sort());
+    // doctors of both branches read and act; the reporter sees the status
+    for (const who of [DOC, DOCB2]) {
+      expect((await as(who, (db) => listComplaints(db, null, null))).tasks.find((x) => x.id === taskId)?.content, who.branch).toBe(true);
+      await as(who, (db) => noteComplaint(db, key(), taskId, "Dilihat dokter"));
+    }
+    expect((await as(DOC, (db) => getComplaint(db, taskId))).received_branch_name).toBe("K1");
+    expect(JSON.stringify(await as(FO, (db) => getComplaint(db, taskId)))).not.toContain("rahasia");
+    // a third branch, the other clinic: nothing
+    const b3 = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'K3', 'K3', 'Asia/Jakarta') returning id`, [A.tenantId])).rows[0].id as string;
+    const doc3 = await person(A, "doctor", b3);
+    expect(await code(as(doc3, (db) => getComplaint(db, taskId)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(doc3, (db) => noteComplaint(db, key(), taskId, "Catatan lintas")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BDOC, (db) => getComplaint(db, taskId)))).toBe("ERR_NOT_FOUND");
+    // another patient's visit stays unknown; the central CS names the branch where the patient is now
+    expect(await code(flag(FO, { patientId: await patient(A, "Pasien Lain Lagi"), visitId: v }))).toBe("ERR_NOT_FOUND");
+    const pid2 = await patient(A, "Pasien Pusat");
+    const cs = await flag(CS, { patientId: pid2, visitId: await visit(A, pid2, A.b2), branchId: A.b1, triage: "hijau" });
+    expect([(await row(cs.taskId)).branch_id, (await row(cs.taskId)).received_branch_id]).toEqual([A.b2, A.b1]);
+    await expect(h.admin.query(`update complaint_tasks set received_branch_id = null where id = $1`, [taskId])).rejects.toThrow(/keeps its patient/);
+  });
+
+  it("the clock is the treating branch's; when it is closed now, the receiving branch's", async () => {
+    const t = await tenant();
+    const fo = await person(t, "fo_cashier", t.b1);
+    const pid = await patient(t);
+    const v = await visit(t, pid, t.b2);
+    const set = async (branch: string, min: number) => h.admin.query(
+      `insert into setting_versions (tenant_id, branch_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+       values ($1, $2, 'SET-31', $3::jsonb, now() - interval '1 day', 'active', $4, 'owner', 'X', 'Uji cabang')`, [t.tenantId, branch, JSON.stringify({ merah: 5, kuning: min, hijau: 8 }), fo.staffId]);
+    await set(t.b1, 60);
+    await set(t.b2, 90);
+    const mins = async () => {
+      const { taskId } = await flag(fo, { patientId: pid, visitId: v });
+      const x = await row(taskId);
+      await h.admin.query(`update complaint_tasks set state = 'resolved', assigned_to = $2, assigned_as = 'doctor', resolved_at = now(), resolved_by = $2, resolved_as = 'doctor', resolution_outcome = 'edukasi',
+                           resolution_note = 'Selesai uji' where id = $1`, [taskId, fo.staffId]);
+      return (x.due_at.getTime() - x.created_at.getTime()) / 60_000;
+    };
+    expect(await mins()).toBe(90); // no opening hours: counts as open
+    for (let d = 0; d < 7; d++) await h.admin.query(`insert into branch_hours (tenant_id, branch_id, weekday, opens, closes) values ($1, $2, $3, '00:00', '23:59:59.999999')`, [t.tenantId, t.b2, d]);
+    expect(await mins()).toBe(90);
+    for (const d of [0, 1]) await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, reason, created_by) values ($1, $2, (now() at time zone 'Asia/Jakarta')::date + $3::int, 'Libur uji', $4)`, [t.tenantId, t.b2, d, fo.staffId]);
+    expect(await mins()).toBe(60);
+  });
+});
+
+describe("P21 (owner question 24, 0257): the owner reads service complaints", () => {
+  it("of every branch with content, never a clinical one, and changes nothing", async () => {
+    const pid = await patient(A);
+    const lay = await flag(MGR, { patientId: pid, kind: "layanan", category: "tagihan", summary: "Tagihan dihitung dua kali" });
+    const mgr2 = await person(A, "manager", A.b2);
+    const lay2 = await flag(mgr2, { patientId: pid, kind: "layanan", category: "sikap_staf", summary: "Staf kurang ramah di cabang dua" });
+    const kl = await flag(DOC, { patientId: pid, summary: "Ruam rahasia di leher" });
+    const own = await as(OWN, (db) => listComplaints(db, null, null));
+    const ids = own.tasks.map((x) => x.id);
+    expect(ids).toEqual(expect.arrayContaining([lay.taskId, lay2.taskId]));
+    expect(own.tasks.every((x) => x.kind === "layanan" && x.content)).toBe(true);
+    expect(JSON.stringify(own)).not.toContain("rahasia");
+    const d = await as(OWN, (db) => getComplaint(db, lay2.taskId));
+    expect([d.content, d.handler, d.summary]).toEqual([true, false, "Staf kurang ramah di cabang dua"]);
+    expect(await code(as(OWN, (db) => getComplaint(db, kl.taskId)))).toBe("ERR_NOT_FOUND");
+    for (const [name, fn] of [["take", (db: pg.PoolClient) => takeComplaint(db, key(), lay.taskId)], ["note", (db: pg.PoolClient) => noteComplaint(db, key(), lay.taskId, "Catatan owner")],
+      ["resolve", (db: pg.PoolClient) => resolveComplaint(db, key(), lay.taskId, "penjelasan", "Ditutup owner")], ["flag", (db: pg.PoolClient) => flagComplaint(db, key(), { patientId: pid, kind: "layanan", source: "staff_flag", category: "tagihan", summary: "Dari owner" })]] as const) {
+      expect(await code(as(OWN, fn)), name).toBe("ERR_FORBIDDEN");
+    }
+    for (const role of ["finance", "auditor", "admin_pusat", "marketing"] as const) {
+      const p = await person(A, role);
+      expect(await code(as(p, (db) => listComplaints(db, null, null))), role).toBe("ERR_FORBIDDEN");
+      expect(await code(as(p, (db) => getComplaint(db, lay.taskId))), role).toBe("ERR_FORBIDDEN");
+    }
+    const ownB = await person(B, "owner");
+    expect(await code(as(ownB, (db) => getComplaint(db, lay.taskId)))).toBe("ERR_NOT_FOUND");
+    expect((await as(ownB, (db) => listComplaints(db, null, null))).tasks).toEqual([]);
+  });
+});
+
 describe("guards, helpers, support classes, cross-tenant", () => {
   it("never deleted; identity frozen; opens open; resolved only reopens; history insert-only; triggers always", async () => {
     const pid = await patient(A);
@@ -389,14 +581,15 @@ describe("guards, helpers, support classes, cross-tenant", () => {
     await expect(h.admin.query(`update complaint_tasks set resolution_note = null where id = $1`, [taskId])).rejects.toThrow(/only reopens/);
     for (const t of TABLES) await expect(h.admin.query(`truncate ${t} cascade`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid = any($1::regclass[]) and not tgisinternal order by 1`, [TABLES])).rows;
-    expect(trig.map((r) => `${r.tgname}:${r.tgenabled}`)).toEqual(["complaint_events_guard:A", "complaint_events_no_truncate:A", "complaint_tasks_guard:A", "complaint_tasks_no_truncate:A"]);
+    expect(trig.map((r) => `${r.tgname}:${r.tgenabled}`)).toEqual(["complaint_events_guard:A", "complaint_events_no_truncate:A", "complaint_tasks_guard:A", "complaint_tasks_no_truncate:A", "complaint_tasks_settle_notices:O"]);
   });
 
   it("support classes; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical"]);
+    expect(kinds.map((k) => k.support_class)).toEqual(["never", "never"]); // 0226 (ACCESS-23)
     for (const f of ["complaint_guard()", "complaint_handler(text,text)", "complaint_due_at(uuid,uuid,text,text,timestamptz)", "complaint_escalate_due(uuid,uuid)",
-      "complaint_actor()", "complaint_reader()", "complaint_handled(record,uuid)", "complaint_logged(record,complaint_tasks,text,text,text,jsonb)", "complaint_json(complaint_tasks,boolean)"]) {
+      "complaint_actor()", "complaint_reader()", "complaint_handled(record,uuid)", "complaint_logged(record,complaint_tasks,text,text,text,jsonb)", "complaint_json(complaint_tasks,boolean)",
+      "complaint_sees(text,complaint_tasks)", "complaint_clock_branch(uuid,uuid,uuid,timestamptz)"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [r, `public.${f}`])).rows[0].ok, `${r} ${f}`).toBe(false);
       }

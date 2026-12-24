@@ -145,7 +145,7 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
   it("the same file again under a new key changes nothing (no new versions, no new price rows)", async () => {
     const d = await dry(OWN, FILE);
     expect(d.catalog!.counts).toEqual({ create: 0, update: 0, unchanged: 3, prices: 0 });
-    expect(await apply(OWN, FILE)).toMatchObject({ ok: expect.stringMatching(/0 item baru, 0 item diperbarui \(versi baru\), 0 harga cabang diubah; 3 item tetap/) });
+    expect(await apply(OWN, FILE)).toMatchObject({ ok: expect.stringMatching(/0 item baru, 0 item diperbarui, 0 harga cabang diubah; 3 item tetap/) });
     expect((await as(OWN, (db) => itemVersions(db, facial))).length).toBe(2);
     expect((await as(OWN, (db) => priceRows(db, facial))).length).toBe(1);
   });
@@ -166,6 +166,23 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
       "bahan,P-X3,Bahan X,barang kena pajak,Bahan,1000,KA1,900",
     ));
     expect(r.issues!.map((i) => `${i.rowNo}:${i.code}`)).toEqual(["2:unknown_branch_code", "3:kind_mismatch", "4:missing_tax", "5:material_no_branch_price"]);
+  });
+
+  it("LEDGER-21: a new service without a tax category starts taxable and not reviewed; one of the two alone, and a PKP clinic, are refused", async () => {
+    const one = csv("layanan,LAY-PJK,Layanan Tanpa Pajak,,,75000,,");
+    expect((await dry(OWN, csv("layanan,LAY-PJ2,Layanan Bebas,jasa medis,,75000,,"))).issues!.map((i) => i.code)).toEqual(["missing_tax"]);
+    // Only the fact matters here (tax_profile_set needs approved tax advice first): the guard is off for these two updates, as in m8-flow.test.ts.
+    await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
+    try {
+      await h.admin.query(`update tenants set is_pkp = true, pkp_effective_from = current_date + 30 where id = $1`, [OWN.tenantId]);
+      expect((await dry(OWN, one)).issues!.map((i) => i.code)).toEqual(["missing_tax"]);
+    } finally {
+      await h.admin.query(`update tenants set is_pkp = false, pkp_effective_from = null where id = $1`, [OWN.tenantId]);
+      await h.admin.query("alter table tenants enable always trigger tenants_tax_guard");
+    }
+    expect((await apply(OWN, one)).error).toBeUndefined();
+    const v = (await h.admin.query(`select v.tax_category, v.tax_basis from catalog_versions v join catalog_items i on i.id = v.item_id where i.tenant_id = $1 and i.code = 'LAY-PJK'`, [OWN.tenantId])).rows;
+    expect(v).toEqual([{ tax_category: "taxable_service", tax_basis: "Belum ditinjau penasihat pajak" }]);
   });
 });
 

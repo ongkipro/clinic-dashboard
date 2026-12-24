@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -97,7 +98,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -107,7 +108,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -128,7 +129,11 @@ try {
     return { c, p };
   };
   const list = (p: Page, name: string) => p.getByRole("list", { name });
-  const short = (id: string) => `…${id.slice(-8)}`;
+  // Tenaga kesehatan and Layanan are tables (their labelled list shows only where the box is narrow); a form of a row opens in a sheet
+  const table = (p: Page, name: string) => p.getByRole("region", { name });
+  const rowOf = (p: Page, name: string, text: string) => table(p, name).getByRole("row").filter({ hasText: text });
+  // no page names a visit by its id: the facility head reads the patient and the time, every other monitor role the time only
+  const ids = (t: string) => Object.values(seed.visits).some((id) => t.includes(id.slice(-8)));
 
   // Records officer: codes only, identity queue with Tinjau, no record link, no practitioner / code lists.
   const ro = await open("ro", "203.0.113.231");
@@ -136,10 +141,10 @@ try {
   await list(ro.p, "Data yang perlu ditangani").waitFor();
   const r0 = await main(ro.p);
   flow.push(["records officer: the rejected Encounter with code and path, no record link and no provider answer",
-    new RegExp(`Kunjungan ${short(seed.visits.rejected)}[\\s\\S]*Ditolak[\\s\\S]*kode invalid · bagian Encounter.period`).test(r0)
+    /Kunjungan · \d[\s\S]*Ditolak[\s\S]*Waktu kunjungan: Isinya tidak sesuai[\s\S]*Kode SATUSEHAT: invalid, Encounter\.period/.test(r0) && !/Siti Rahma/.test(r0) && !ids(r0)
       && (await ro.p.getByRole("link", { name: "Buka Profil Pasien" }).count()) === 0 && (await ro.p.getByRole("link", { name: "Lihat Jawaban SATUSEHAT" }).count()) === 0]);
   flow.push(["records officer: the identity queue (Bayi Sintetis, pasien tanpa NIK) with Tinjau; no practitioner or ICD-9 CM section; nothing secret",
-    /Bayi Sintetis[\s\S]*Perlu ditinjau[\s\S]*pasien tanpa NIK/.test(r0) && (await ro.p.getByText("Tinjau", { exact: true }).count()) === 1
+    /Bayi Sintetis[\s\S]*Perlu ditinjau/.test(r0) && /pasien tanpa NIK/.test(await list(ro.p, "Identitas perlu ditinjau").innerText()) && (await ro.p.getByText("Tinjau", { exact: true }).count()) === 1
       && !/Nomor IHS Tenaga Kesehatan|Kode Tindakan ICD-9 CM|Kredensial Cabang/.test(r0) && !leak(await ro.p.content())]);
   const held = list(ro.p, "Kunjungan ditahan");
   flow.push(["held for no room / identity: no Kirim Ulang, the way to the fix named instead",
@@ -154,7 +159,7 @@ try {
   const d0 = await main(doc.p);
   const mine = await list(doc.p, "Kunjungan saya").locator(":scope > li").count();
   flow.push(["doctor: his two visits named by patient, with per-type states and the rejected code (Kunjungan: Dikonfirmasi on the confirmed one), no counts, no exceptions, no other doctor's visits",
-    mine === 2 && /Kunjungan: Dikonfirmasi/.test(d0) && /Kunjungan: Ditolak \(kode invalid\)/.test(d0) && /Siti Rahma ·/.test(d0) && /Dewi Lestari ·/.test(d0) && !/Ringkasan|Perlu Ditangani/.test(d0) && !leak(await doc.p.content())]);
+    mine === 2 && /Kunjungan: Dikonfirmasi/.test(d0) && /Kunjungan: Ditolak \(kode invalid\)/.test(d0) && /Siti Rahma\s+\d/.test(d0) && /Dewi Lestari\s+\d/.test(d0) && !/Ringkasan|Perlu Ditangani/.test(d0) && !leak(await doc.p.content())]);
   await layouts(doc.p, "/satusehat", "dokter");
   await doc.c.close();
 
@@ -162,12 +167,19 @@ try {
   const fh = await open("fh", "203.0.113.232");
   await fh.p.goto(`${BASE}/satusehat`);
   await list(fh.p, "Data yang perlu ditangani").waitFor();
-  const rej = list(fh.p, "Data yang perlu ditangani").locator("li").filter({ hasText: short(seed.visits.rejected) });
+  const rej = list(fh.p, "Data yang perlu ditangani").locator("li").filter({ hasText: "Siti Rahma" });
   flow.push(["facility head: the rejected item opens the patient profile", ((await rej.getByRole("link", { name: "Buka Profil Pasien" }).getAttribute("href")) ?? "").startsWith("/pasien/")]);
+  flow.push(["facility head: the visit by patient and time with Buka Kunjungan, never by its id",
+    (await rej.getByRole("link", { name: "Buka Kunjungan" }).getAttribute("href")) === `/pemeriksaan/${seed.visits.rejected}` && !ids(await main(fh.p))]);
   await rej.getByRole("link", { name: "Lihat Jawaban SATUSEHAT" }).click();
   await fh.p.waitForURL(/\/satusehat\/galat\//);
   await fh.p.getByRole("heading", { name: "Jawaban SATUSEHAT" }).waitFor();
-  flow.push(["facility head: the provider answer page shows the OperationOutcome as text", /OperationOutcome/.test(await main(fh.p))]);
+  const j0 = await main(fh.p);
+  flow.push(["facility head: the answer in plain words (visit, data type, part, cause, what to do) with Buka Kunjungan and Kirim Ulang; the provider's JSON closed",
+    /Siti Rahma[\s\S]*Waktu kunjungan[\s\S]*Isinya tidak sesuai/.test(j0) && !/OperationOutcome|Encounter/.test(j0) && (await fh.p.getByRole("link", { name: "Buka Kunjungan" }).count()) === 1
+      && (await fh.p.getByRole("button", { name: "Kirim Ulang" }).count()) === 1]);
+  await fh.p.getByText("Detail teknis").click();
+  flow.push(["facility head: Detail teknis opens the OperationOutcome as text", /OperationOutcome/.test(await main(fh.p))]);
   await layouts(fh.p, fh.p.url().replace(BASE, ""), "jawaban");
   await fh.p.goto(`${BASE}/satusehat`);
   await list(fh.p, "Identitas perlu ditinjau").waitFor();
@@ -185,55 +197,37 @@ try {
   await fh.p.waitForURL(/\/satusehat\?ok=ruang/);
   await fh.p.getByText("Ruang periksa disimpan.").first().waitFor();
   flow.push(["success: the reporting room set; the no-room section is gone", !/Ruang Periksa Belum Dipilih/.test(await main(fh.p))]);
-  const nur = list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Ners Dita" });
-  flow.push(["the nurse without an IHS number shows Belum diisi; the section offers manual entry or a one-off NIK lookup (NIK deleted after use)",
-    /Belum diisi/.test(await nur.innerText()) && /atau cari sekali lewat NIK tenaga kesehatan/.test(await main(fh.p)) && /lalu dihapus/.test(await main(fh.p))]);
-  // T-102 increment 4 (TD-31): the NIK lookup for the nurse — a malformed NIK refused with fixed copy (never echoed), then a valid one sent;
-  // the field is a password input, empty again after the answer; the status shows the outcome words only (the worker is not run here)
-  await nur.getByText("Cari lewat NIK").click();
-  const nikField = nur.getByLabel("NIK tenaga kesehatan");
-  flow.push(["TD-31 lookup form: the NIK field is a password input with autocomplete off and empty",
-    (await nikField.getAttribute("type")) === "password" && (await nikField.getAttribute("autocomplete")) === "off" && (await nikField.inputValue()) === ""]);
-  await layouts(fh.p, "/satusehat", "nik-lookup", async () => { await list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Ners Dita" }).getByText("Cari lewat NIK").click(); });
-  await fh.p.goto(`${BASE}/satusehat`);
-  const nur2 = list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Ners Dita" });
-  await nur2.getByText("Cari lewat NIK").click();
-  const BAD = "3171-0112-0389-00X1";
-  await nur2.getByLabel("NIK tenaga kesehatan").evaluate((e: HTMLInputElement, v: string) => { e.removeAttribute("pattern"); e.value = v; }, BAD);
-  await nur2.getByRole("button", { name: "Cari Nomor IHS" }).click();
-  await nur2.getByRole("alert").waitFor();
-  const err = await nur2.innerText();
-  flow.push(["TD-31 lookup: a malformed NIK is refused with fixed copy (NIK harus 16 angka.) and never echoed", /NIK harus 16 angka\./.test(err) && !err.includes("00X1")
-    && (await nur2.getByLabel("NIK tenaga kesehatan").inputValue()) === ""]);
-  const GOOD = "3171011203890077"; // synthetic
-  await nur2.getByLabel("NIK tenaga kesehatan").fill(GOOD);
-  await nur2.getByRole("button", { name: "Cari Nomor IHS" }).click();
-  await fh.p.waitForURL(/\/satusehat\?ok=cari-nakes/);
-  await fh.p.getByText("Pencarian nomor IHS lewat NIK dikirim.").first().waitFor();
-  const sent = list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Ners Dita" });
-  const html = await fh.p.content();
-  flow.push(["TD-31 lookup sent: Pencarian dikirim on the nurse's card; the NIK appears nowhere in the page (text or markup)",
-    /Pencarian dikirim/.test(await sent.innerText()) && !html.includes(GOOD) && !html.includes(GOOD.slice(0, 10))]);
+  const nur = rowOf(fh.p, "Tenaga kesehatan", "Ners Dita");
+  // Nothing sends to SATUSEHAT yet (src/lib/sending.ts), so no NIK is taken for a lookup that would never run (TD-31); the form's own
+  // contract stays in tests/integrations/satusehat/lookup-unit.test.ts. Wiring the sender brings the browser flow back here.
+  flow.push(["the nurse without an IHS number shows Belum diisi; the section offers manual entry and says when the NIK lookup opens",
+    /Belum diisi/.test(await nur.innerText()) && /tersedia setelah kirim data ke SATUSEHAT aktif/.test(await main(fh.p)) && (await nur.getByText("Cari lewat NIK").count()) === 0]);
+  flow.push(["the page says sending is not active, without claiming a failure", /Kirim data ke SATUSEHAT belum aktif/.test(await main(fh.p))]);
   // the recorded outcome of an earlier lookup (seeded through the worker with the mock port): not found → the words, no IHS
-  const rina = list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Terapis Rina" });
-  flow.push(["TD-31 status: a finished lookup shows its outcome words (NIK tidak ditemukan di SATUSEHAT) and the card stays Belum diisi",
+  const rina = rowOf(fh.p, "Tenaga kesehatan", "Terapis Rina");
+  flow.push(["TD-31 status: a finished lookup shows its outcome words (NIK tidak ditemukan di SATUSEHAT) and the row stays Belum diisi",
     /NIK tidak ditemukan di SATUSEHAT/.test(await rina.innerText()) && /Belum diisi/.test(await rina.innerText())]);
-  await nur.getByLabel("Nomor IHS tenaga kesehatan").fill("N10000009");
-  await nur.getByRole("button", { name: "Simpan Nomor" }).click();
+  await fh.p.getByText(/^Isi nomor IHS \(/).click();
+  const pf = fh.p.getByRole("form", { name: "Nomor IHS tenaga kesehatan" });
+  await pf.getByRole("button", { name: "Simpan Nomor IHS" }).click();
+  await pf.getByText("Belum ada nomor yang diisi atau diubah.").waitFor();
+  flow.push(["one save for all: with nothing changed it says so and stays open", true]);
+  await pf.getByLabel("Ners Dita").fill("N10000009");
+  await pf.getByRole("button", { name: "Simpan Nomor IHS" }).click();
   await fh.p.waitForURL(/\/satusehat\?ok=nakes/);
   await fh.p.getByText("Nomor IHS tenaga kesehatan disimpan.").first().waitFor();
-  flow.push(["success: practitioner IHS entered by hand", /IHS N10000009/.test(await list(fh.p, "Tenaga kesehatan").locator("li").filter({ hasText: "Ners Dita" }).innerText())]);
-  const svc = list(fh.p, "Layanan").locator("li").filter({ hasText: "LSR-01" });
-  await svc.getByText("Isi kode").click();
+  flow.push(["success: practitioner IHS entered by hand", /IHS N10000009/.test(await rowOf(fh.p, "Tenaga kesehatan", "Ners Dita").innerText())]);
+  await rowOf(fh.p, "Layanan", "LSR-01").getByText("Isi kode").click();
+  const svc = fh.p.getByRole("form", { name: /^Pemetaan ICD-9 CM untuk/ });
   await svc.getByLabel("Kode ICD-9 CM", { exact: true }).fill("99.29");
   await svc.getByLabel("Nama tindakan ICD-9 CM", { exact: true }).fill("Injeksi terapi lain");
   await svc.getByRole("button", { name: "Simpan Kode" }).click();
   await fh.p.waitForURL(/\/satusehat\?ok=peta/);
   await fh.p.getByText("Kode ICD-9 CM disimpan.").first().waitFor();
-  flow.push(["success: ICD-9 CM map saved, shown unvalidated", /99\.29 · belum divalidasi/.test(await list(fh.p, "Layanan").innerText())]);
+  flow.push(["success: ICD-9 CM map saved, shown unvalidated", /99\.29 · belum divalidasi/.test(await table(fh.p, "Layanan").innerText())]);
   await layouts(fh.p, "/satusehat", "facility-head");
   // keyboard: choose the reason with the arrow keys, Tab to Kirim Ulang, Enter submits
-  const rs = list(fh.p, "Data yang perlu ditangani").locator("li").filter({ hasText: short(seed.visits.rejected) });
+  const rs = list(fh.p, "Data yang perlu ditangani").locator("li").filter({ hasText: "Siti Rahma" });
   await rs.getByLabel("Alasan kirim ulang").focus();
   await fh.p.keyboard.press("ArrowDown");
   await fh.p.keyboard.press("ArrowDown");
@@ -250,7 +244,7 @@ try {
   await fh.p.getByText("Item dimasukkan lagi ke antrean.").first().waitFor();
   const after = list(fh.p, "Data yang perlu ditangani");
   flow.push(["keyboard: reason by arrow keys, Tab reaches Kirim Ulang, Enter re-queues; the rejected card leaves the list",
-    focused === "Kirim Ulang" && (await after.locator("li").filter({ hasText: short(seed.visits.rejected) }).count()) === 0]);
+    focused === "Kirim Ulang" && (await after.locator("li").filter({ hasText: "Siti Rahma" }).count()) === 0]);
   // review r1 (Sol 13649c04): exceptions the command cannot repair carry guidance, never Kirim Ulang
   const dup = after.locator("li").filter({ hasText: "ditemukan ganda di SATUSEHAT" });
   const org = after.locator("li").filter({ hasText: "ID organisasi cabang berubah" });
@@ -265,12 +259,14 @@ try {
   await own.p.getByRole("heading", { name: "Kredensial Cabang" }).waitFor();
   const o0 = await main(own.p);
   flow.push(["owner: the active credential (organization, client id, Client secret tidak ditampilkan), never the secret; no identity form, no record link",
-    /Organisasi 10000123[\s\S]*Aktif · versi 1[\s\S]*Client ID client-kemang[\s\S]*Client secret tidak ditampilkan/.test(o0) && !leak(await own.p.content())
+    /Organisasi 10000123[\s\S]*Aktif[\s\S]*Client ID client-kemang[\s\S]*Client secret tidak ditampilkan/.test(o0) && !leak(await own.p.content())
       && (await own.p.getByText("Tinjau", { exact: true }).count()) === 0 && (await own.p.getByRole("link", { name: "Buka Profil Pasien" }).count()) === 0]);
-  await own.p.getByRole("navigation", { name: "Pilih cabang" }).getByRole("link", { name: "Cabang Bintaro" }).click();
+  await own.p.locator("[data-slot=branch-select]").click();
+  await own.p.getByRole("menuitem", { name: "Cabang Bintaro" }).click();
   await own.p.waitForURL(new RegExp(`cabang=${seed.branches.b2}`));
   await own.p.getByText("Kredensial cabang belum aktif.").waitFor();
-  flow.push(["blocked: Bintaro shows Kredensial cabang belum aktif with the way out (isi kredensial, then Kirim Ulang)", /Isi kredensial di bawah[\s\S]*pilih Kirim Ulang/.test(await main(own.p))]);
+  const bl = await main(own.p);
+  flow.push(["blocked: Bintaro shows Kredensial cabang belum aktif with the way out; with nothing held it names no Kirim Ulang", /Isi kredensial di bawah\. Data kunjungan belum bisa dikirim/.test(bl) && !/Kirim Ulang/.test(bl)]);
   flow.push(["empty: Bintaro has nothing rejected or held", /Tidak ada data yang ditolak atau ditahan/.test(await main(own.p))]);
   const cf = own.p.getByRole("form", { name: "Kredensial cabang" });
   await cf.getByLabel("ID organisasi").fill("99999999");
@@ -286,7 +282,7 @@ try {
   // Manager: codes read-only, Kirim Ulang offered on held items.
   const mgr = await open("mgr", "203.0.113.234");
   await mgr.p.goto(`${BASE}/satusehat`);
-  await list(mgr.p, "Layanan").waitFor();
+  await table(mgr.p, "Layanan").waitFor();
   const m0 = await main(mgr.p);
   flow.push(["manager: the ICD-9 CM list read-only (no Isi / Ubah kode); no practitioner list, no credentials",
     /LSR-01/.test(m0) && (await mgr.p.getByText(/^(Isi|Ubah) kode$/).count()) === 0 && /Kode diisi Owner atau penanggung jawab klinik/.test(m0)
@@ -306,7 +302,7 @@ try {
   // The nurse: no access.
   const n = await open("nur", "203.0.113.237", false);
   await n.p.goto(`${BASE}/satusehat`);
-  await n.p.getByRole("heading", { level: 1 }).waitFor();
+  await n.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(n.p);
   flow.push(["the nurse has no access: the title and the message only", /Anda tidak memiliki akses ke SATUSEHAT/.test(await main(n.p)) && (await n.p.getByRole("form").count()) === 0]);
   await layouts(n.p, "/satusehat", "tanpa-akses");
   await n.c.close();

@@ -18,7 +18,7 @@ import { saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import {
   allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods,
-  recordCreditNote, recordInvoice, recordPayment, reversePayable, savePurchaseOrder, sendPurchaseOrder, writeOffExpectation,
+  recordCreditNote, recordInvoice, recordPayment, requestWriteOff, reversePayable, savePurchaseOrder, sendPurchaseOrder,
 } from "../../src/modules/purchasing/payables/payables";
 import { returnToSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -282,8 +282,8 @@ describe("invoices, payments, credit notes, reversals (open points 3–7; r1 P2-
     expect((await h.admin.query(`select state, credit_note_id from supplier_credit_expectations where return_id = $1`, [returnId])).rows[0]).toEqual({ state: "received", credit_note_id: creditNoteId });
     expect(await why(as(PUR, (db) => recordCreditNote(db, key(), A.b1, { supplierId: SUP, number: "NK-RET-2", amount: 1, issuedOn: day(0), returnId })))).toBe("ERR_VERSION_CONFLICT:expectation received");
     expect(await why(as(PUR, (db) => recordCreditNote(db, key(), A.b1, { supplierId: SUP, number: "nk-ret", amount: 1, issuedOn: day(0), returnId: ret2 })))).toBe("ERR_VERSION_CONFLICT:duplicate_credit_note_number");
-    expect(await code(as(FIN, (db) => writeOffExpectation(db, key(), ret2, "x")))).toBe("ERR_INVALID_INPUT");
-    await as(FIN, (db) => writeOffExpectation(db, key(), ret2, "Pemasok menolak retur"));
+    expect(await code(as(FIN, (db) => requestWriteOff(db, key(), ret2, "x")))).toBe("ERR_INVALID_INPUT");
+    await as(OWN, (db) => requestWriteOff(db, key(), ret2, "Pemasok menolak retur")); // finance asks, the owner decides: tests/accounting/ledger-postings.test.ts
     expect((await h.admin.query(`select state, closed_reason from supplier_credit_expectations where return_id = $1`, [ret2])).rows[0]).toEqual({ state: "written_off", closed_reason: "Pemasok menolak retur" });
     // apply 50,000 to a 30,000 invoice: 30,000 taken, 20,000 left on the note
     const r2 = await received(SUP, "3", 10_000);
@@ -300,7 +300,7 @@ describe("invoices, payments, credit notes, reversals (open points 3–7; r1 P2-
     await as(FIN, (db) => reversePayable(db, key(), "credit_note", creditNoteId, "Nota salah nomor"));
     expect(await inv(invoiceId)).toMatchObject({ credited: 0, outstanding: 30_000, state: "open" });
     expect((await h.admin.query(`select state, available_amount::int a from supplier_credit_notes where id = $1`, [creditNoteId])).rows[0]).toEqual({ state: "reversed", a: 0 });
-    expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at`, [creditNoteId])).rows.map((e) => e.type)).toEqual(["SupplierCreditApplied", "SupplierCreditReversed"]);
+    expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at`, [creditNoteId])).rows.map((e) => e.type)).toEqual(["SupplierCreditNoteRecorded", "SupplierCreditApplied", "SupplierCreditReversed"]);
     // Review 2665ab81 P3: a supplier whose only payable row at a branch is a credit note still has a balance row (the
     // note's invoice was reversed, so no live invoice or payment remains there).
     const { supplierId: lone } = await as(PUR, (db) => saveSupplier(db, key(), null, { name: `PT Kredit Saja ${n}` }));
@@ -335,7 +335,7 @@ describe("authority, readers, guards", () => {
     const ghost = crypto.randomUUID();
     expect(await code(as(FIN, (db) => allocatePayment(db, key(), ghost, null)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(FIN, (db) => applyCredit(db, key(), ghost, invoiceId)))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(FIN, (db) => writeOffExpectation(db, key(), ghost, "Alasan uji")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FIN, (db) => requestWriteOff(db, key(), ghost, "Alasan uji lengkap")))).toBe("ERR_NOT_FOUND");
     for (const kind of ["invoice", "payment", "credit_note"] as const) expect(await code(as(FIN, (db) => reversePayable(db, key(), kind, ghost, "Alasan uji"))), kind).toBe("ERR_NOT_FOUND");
     expect(await code(as(BFIN, (db) => reversePayable(db, key(), "invoice", invoiceId, "Alasan uji")))).toBe("ERR_NOT_FOUND");
     const { poId: otherPo } = await as(PUR, (db) => savePurchaseOrder(db, key(), null, { supplierId: SUP, branchId: A.b2, lines: [{ itemId: item, quantity: "1", unitPrice: 1 }] }));

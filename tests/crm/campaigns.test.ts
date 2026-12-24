@@ -26,6 +26,7 @@ import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modu
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText, withdrawConsent } from "../../src/modules/patients/consents/consents";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
+import { noonWib } from "./promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -42,7 +43,6 @@ let seq = 0;
 type T = { tenantId: string; b1: string; b2: string };
 type P = { acc: string; staffId: string; tenantId: string; role: Role; branch?: string };
 const TENANT_WIDE = ["owner", "finance", "admin_pusat", "auditor", "marketing", "central_cs"];
-const H = 3_600_000;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 const dayPlus = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + d * 86_400_000));
 
@@ -88,7 +88,7 @@ async function visit(t: T, pt: string, at: Date, fo: P) {
 }
 // run every due row through the mock port at a far-future instant (an empty due queue for the next test)
 let flushAt = 400;
-const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(Date.now() + (flushAt += 30) * H) });
+const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: noonWib(flushAt += 2) });
 const outbox = async (campaignId: string) => (await h.admin.query(`select patient_id, state, skip_reason, deferred_reason, planned_for::text planned
   from outbound_messages where source_kind = 'campaign' and source_id = $1 order by patient_id`, [campaignId])).rows;
 
@@ -456,11 +456,11 @@ describe("T-100 review r1 (Sol 75a1a20a P2): the send result reaches the notice 
   it("zero queued (everyone excluded at send), partial exclusion, all queued; a tampered query shows the neutral notice", () => {
     const zero = parse(sentQuery({ queued: 0, skipped: { cap_horizon_exceeded: 1 } }));
     expect(zero).toEqual({ ok: "terkirim", q: "0", x: "1" });
-    expect(sentNotice(zero.q, zero.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(zero.q, zero.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dilewati.");
     const part = parse(sentQuery({ queued: 3, skipped: { cap_horizon_exceeded: 1, patient_phone_required: 2 } }));
-    expect(sentNotice(part.q, part.x)).toBe("3 pesan masuk antrean pengiriman; 3 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(part.q, part.x)).toBe("3 pesan masuk antrean; 3 pasien dilewati.");
     const all = parse(sentQuery({ queued: 2, skipped: {} }));
-    expect(sentNotice(all.q, all.x)).toBe("2 pesan masuk antrean pengiriman.");
+    expect(sentNotice(all.q, all.x)).toBe("2 pesan masuk antrean.");
     for (const [q, x] of [["-1", "0"], ["1e3", "0"], ["<b>", "0"], [undefined, "0"], ["01", "0"]] as const) {
       expect(sentNotice(q, x), String(q)).toBe("Kampanye diproses. Lihat jumlah antrean di daftar kampanye.");
     }
@@ -480,7 +480,7 @@ describe("T-100 review r1 (Sol 75a1a20a P2): the send result reaches the notice 
     const r = await as(GOWN, (db) => sendCampaign(db, key(), c));
     expect(r).toMatchObject({ queued: 0, skipped: { cap_horizon_exceeded: 1 } });
     const q = parse(sentQuery(r));
-    expect(sentNotice(q.q, q.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(q.q, q.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dilewati.");
     expect(await outbox(c)).toEqual([]);
   });
 });

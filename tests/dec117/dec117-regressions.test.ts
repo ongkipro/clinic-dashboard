@@ -17,6 +17,7 @@ import { measureLineWidthPt, PDF_MAX_LINE_PT, renderPdf } from "../../src/module
 import { otpHashOf, hashOf } from "../../src/modules/crm/aftercare/aftercare";
 import { buildManifest, MAX_FILE_BYTES } from "../../src/modules/export/export";
 import { buildTenantExportFiles, type TenantSnapshot } from "../../src/modules/export/tenant.export";
+import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { runOutboundDispatch } from "../../src/modules/messaging/outbound/outbound";
 import { evaluateGate, type GateInput } from "../../src/modules/platform/residency/gate";
 import { deployedLocations, envKey, type StorageKind } from "../../src/modules/platform/residency/config";
@@ -216,7 +217,8 @@ describe("DEC-117 consolidated security & correctness regressions (Rows 1–10 &
         return { rows: [{ s: "failed" }] };
       },
     };
-    const res = await runOutboundDispatch(fakeWorker as never);
+    setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 8)]]) }); // without a ring the dispatch stops before it claims (HYG-AUDIT-118)
+    const res = await runOutboundDispatch(fakeWorker as never).finally(() => setKekRingForTests(undefined));
     expect(completeCalls).toBe(2);
     expect(res).toEqual({ sent: 0, failed: 2 });
   });
@@ -418,7 +420,7 @@ describe("DEC-117 consolidated security & correctness regressions (Rows 1–10 &
           branchPrices: { jkt: 500_000 },
         },
       ],
-      templateVars: { "klinik.nama": "Klinik Uji", "klinik.alamat": "Jl. Uji", "klinik.kontak": "021", "klinik.email": "a@b.c", "vendor.nama": "Vendor" },
+      templateVars: { "klinik.nama": "Klinik Uji", "klinik.alamat": "Jl. Uji", "klinik.kontak": "+6281234567890", "klinik.email": "a@b.c", "vendor.nama": "Vendor" },
       now: new Date("2026-11-26T00:00:00Z"),
     });
     expect(badCat.ok).toBe(false);
@@ -452,7 +454,7 @@ describe("DEC-117 consolidated security & correctness regressions (Rows 1–10 &
           },
         },
       ],
-      templateVars: { "klinik.nama": "Klinik Uji", "klinik.alamat": "Jl. Uji", "klinik.kontak": "021", "klinik.email": "a@b.c", "vendor.nama": "Vendor" },
+      templateVars: { "klinik.nama": "Klinik Uji", "klinik.alamat": "Jl. Uji", "klinik.kontak": "+6281234567890", "klinik.email": "a@b.c", "vendor.nama": "Vendor" },
       now: new Date("2026-11-26T00:00:00Z"),
     });
     expect(okSnap.ok ? [] : okSnap.violations).toEqual([]);

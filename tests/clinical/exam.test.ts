@@ -172,14 +172,15 @@ describe("CLIN-004: the doctor verifies BC facts; the BC fact keeps its author",
   it("a reviewed prior fact (from another branch, before a merge) is verifiable; an unsent intake is not", async () => {
     const old = await patient(A, "Duplikat Lama");
     const bcB2 = await person(A, "bc", A.b2);
-    const prior = await intakeVisit(A, bcB2, old, [{ kind: "allergy", value: "Lateks" }], 20, A.b2);
+    const prior = await intakeVisit(A, bcB2, old, [{ kind: "allergy", value: "Lateks" }, { kind: "medication", value: "Retinoid" }], 20, A.b2);
     await close(prior.v);
     const p = await patient(A, "Duplikat Baru");
     await as(RO, (db) => mergePatients(db, key(), p, old, "Data ganda pasien yang sama"));
     const v = await visit(A, p);
     const { intakeId } = await as(BC, (db) => openIntake(db, key(), v));
     const { examId: early } = await as(DOC, (db) => openExam(db, key(), v));
-    expect(await code(as(DOC, (db) => verifyFact(db, key(), early, prior.fact.allergy, "confirmed")))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(DOC, (db) => verifyFact(db, key(), early, prior.fact.medication, "confirmed")))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(DOC, (db) => verifyFact(db, key(), early, prior.fact.allergy, "confirmed")))).toBe("ok"); // an allergy that stands does not wait for the BC (0218, rule 108)
     await as(BC, (db) => saveIntake(db, key(), intakeId, { complaint: "Kontrol", facts: [{ kind: "allergy", same_as: prior.fact.allergy }] }));
     await as(BC, (db) => sendIntake(db, key(), intakeId));
     expect(await as(DOC, (db) => verifyFact(db, key(), early, prior.fact.allergy, "confirmed"))).toMatchObject({ version: 1 });
@@ -359,9 +360,10 @@ describe("authority, lifecycle and the visit step", () => {
     // Another branch's doctor does not find the visit or the examination.
     expect(await code(as(DOCB2, (db) => openExam(db, key(), e.v)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(DOCB2, (db) => saveExam(db, key(), examId, {})))).toBe("ERR_NOT_FOUND");
-    // A closed visit refuses; a tenant in exit refuses the writers.
+    // A closed visit refuses a new examination and the care plan; the author still finishes the draft (0219, rule 111). A tenant in exit refuses the writers.
     await close(e.v);
-    expect(await code(as(DOC, (db) => saveExam(db, key(), examId, { assessment: "x" })))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(DOC, (db) => saveExam(db, key(), examId, { assessment: "x" })))).toBe("ok");
+    expect(await code(as(DOC, (db) => createPlan(db, key(), examId, "Program", "Kondisi")))).toBe("ERR_VERSION_CONFLICT");
     expect(await code(as(DOC, (db) => openExam(db, key(), e.v)))).toBe("ERR_VERSION_CONFLICT");
     const X = await tenant("exit");
     const xd = await person(X, "doctor", X.b1);
@@ -401,7 +403,7 @@ describe("authority, lifecycle and the visit step", () => {
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid = any($1::regclass[]) and not tgisinternal order by 1`, [TABLES])).rows;
     expect(trig.map((r) => `${r.tgname}:${r.tgenabled}`)).toEqual([
       "care_plans_commission_closed:A", "care_plans_guard:A", "care_plans_no_truncate:A", "examinations_commission_signed:A", "examinations_guard:A", "examinations_no_truncate:A", "face_map_marks_guard:A", "face_map_marks_no_truncate:A",
-      "intake_verifications_guard:A", "intake_verifications_no_truncate:A", "plan_items_guard:A", "plan_items_no_truncate:A"]);
+      "intake_verifications_guard:A", "intake_verifications_no_truncate:A", "intake_verifications_settle_notices:O", "plan_items_guard:A", "plan_items_no_truncate:A"]);
   });
 
   it("audit and events carry ids and codes only", async () => {
@@ -442,7 +444,7 @@ describe("readers on the wall clock (plan P1-4)", () => {
 
   it("vendor class clinical; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(Array(5).fill("clinical"));
+    expect(kinds.map((k) => k.support_class)).toEqual(Array(5).fill("never"));
     for (const f of ["examinations_guard()", "exam_parts_guard()", "plans_guard()", "exam_actor()", "exam_draft(uuid)", "exam_changed(uuid,text,text,uuid,text,jsonb)",
       "exam_version(uuid,uuid,text[])", "exam_plan(examinations,uuid)", "exam_plans_json(uuid,uuid,uuid,boolean)", "exam_cautions(uuid,uuid)"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {

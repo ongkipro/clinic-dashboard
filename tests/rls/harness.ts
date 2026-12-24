@@ -210,8 +210,25 @@ export function dropTestDatabase(server: pg.Client, name: string, opts: DdlLockO
 const lockKey = (name: string) => `hashtext('${name}')`;
 export const STALE_PATTERN = "^rls_[0-9a-f]{12}$";
 
-// Leftovers of crashed runs are dropped only when their lifetime lock is free, so a concurrent
-// run (parallel files, CI shards) is never swept. `pattern` is a test-only knob.
+// Takes the lifetime lock of database `d` for a sweep, or returns false when any other session of the server has it.
+// PostgreSQL keeps advisory locks per database, so the try alone succeeds beside an owner whose admin URL names another
+// database; pg_locks lists the locks of every database. The sweeper takes its own lock first, then looks: of two sweepers
+// in two databases at least one sees the other and leaves `d` (both may: a later sweep drops it). A hash collision only
+// keeps a leftover. scripts/ui-run.sh (cleanup) follows the same rule.
+async function claimLifetimeLock(server: pg.Client, d: string): Promise<boolean> {
+  const own = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
+  if (!own.rows[0].ok) return false;
+  const other = await server.query(
+    `select 1 from pg_locks where locktype = 'advisory' and objsubid = 1 and pid <> pg_backend_pid()
+        and ((classid::bigint << 32) | objid::bigint) = ${lockKey(d)}::bigint limit 1`,
+  );
+  if (other.rowCount === 0) return true;
+  await server.query(`select pg_advisory_unlock(${lockKey(d)})`);
+  return false;
+}
+
+// Leftovers of crashed runs are dropped only when no session of the server has their lifetime lock, so a
+// concurrent run (parallel files, CI shards, a run with another admin URL) is never swept. `pattern` is a test-only knob.
 export async function sweepStaleDatabases(
   server: pg.Client,
   opts: DdlLockOptions & { pattern?: string } = {},
@@ -219,8 +236,7 @@ export async function sweepStaleDatabases(
   const pattern = opts.pattern ?? STALE_PATTERN;
   const stale = await server.query<{ d: string }>(`select datname as d from pg_database where datname ~ $1`, [pattern]);
   for (const { d } of stale.rows) {
-    const free = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
-    if (!free.rows[0].ok) continue;
+    if (!(await claimLifetimeLock(server, d))) continue;
     let failed = false;
     try {
       await dropTestDatabase(server, d, opts);
@@ -242,8 +258,7 @@ export async function sweepStaleDatabases(
        and substring(rolname from '^(rls_[0-9a-f]{12})_') not in (select datname from pg_database)`,
   );
   for (const { r, d } of orphans.rows) {
-    const free = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
-    if (!free.rows[0].ok) continue;
+    if (!(await claimLifetimeLock(server, d))) continue;
     try {
       await server.query(`DROP ROLE IF EXISTS ${r}`);
     } finally {

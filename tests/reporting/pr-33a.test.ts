@@ -3,6 +3,7 @@
 // T-107 integrates). These assertions pin what the view owns: per-branch figures shown exactly as attributed by the
 // reader (K3 at the selling branch, K2 at the executing branch), unavailable ≠ Rp0, deltas against the tenant's own
 // previous period only, league ordering, one state per screen, drill-down links from caller props, and no clinical text.
+import { readFile } from "node:fs/promises";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type pg from "pg";
@@ -22,6 +23,8 @@ import { createHarness, type Harness, testPool } from "../rls/harness";
 import {
   type Amount, delta, K9_WINDOWS, LEAGUE_KEYS, LEAGUE_LABEL, type LeagueKey, type LeagueRow, openAttention, type OwnerSummaryData, type Period, rate, rp, sortLeague, TREND_H, trendDomain, trendFinding, trendY,
 } from "../../src/app/(app)/ringkasan/owner/model";
+import { AttentionStrip } from "../../src/components/dashboard/attention-strip";
+import { DashboardHeader } from "../../src/components/dashboard/page";
 import { BranchDetail, BranchLeague, OwnerSummary } from "../../src/app/(app)/ringkasan/owner/view";
 import { type Dims, k17ForBranch, k17Owed, k4Card, type KpiPayload, sumK17, UNBRANCHED } from "../../src/app/(app)/ringkasan/owner/consume";
 import * as C from "../../src/app/(app)/ringkasan/owner/compose";
@@ -30,7 +33,7 @@ import { reportIn, readersOf } from "../../src/app/(app)/laporan/_components/loa
 import { REPORTS } from "../../src/modules/reporting/reports/dictionary";
 import { existsSync } from "node:fs";
 import { CommandError } from "../../src/lib/command";
-import { addDays, daysBetween, monday, periods, weekLabel, WEEKS } from "../../src/app/(app)/ringkasan/owner/period";
+import { addDays, daysBetween, monday, parseKind, periods, periodTabs, weekLabel, WEEKS } from "../../src/app/(app)/ringkasan/owner/period";
 
 const v = (rp: number): Amount => ({ state: "value", rp });
 const na = (reason = "Pembacaan belum tersedia"): Amount => ({ state: "unavailable", reason });
@@ -77,8 +80,8 @@ describe("Scenario PR-33a K2 at executing branch (view shows reader attribution 
     expect(card(outA, "k2")).toContain("Rp0");
     expect(card(outB, "k2")).toContain("Rp500.000");
     expect(card(outB, "k3")).toContain("Rp0");
-    expect(card(outA, "k3")).toContain("Cabang penjual");
-    expect(card(outB, "k2")).toContain("Cabang pelaksana");
+    // which branch each figure belongs to is said once, in the line that ends the page
+    for (const o of [outA, outB]) expect(text(o)).toContain("Layanan selesai menurut cabang pelaksana, penjualan menurut cabang penjual, keduanya tanpa PPN.");
   });
 
   it("the league ranks B above A by K2 and A above B by K1 exactly as supplied", () => {
@@ -96,7 +99,11 @@ describe("unavailable is distinct from Rp0", () => {
     expect(k1).toContain("Belum tersedia");
     expect(k1).toContain("Riwayat sebelum cutover belum lengkap");
     expect(k1).not.toContain("Rp0");
-    expect(k1).toContain("Pembanding minggu lalu belum tersedia"); // no delta against an unknown value
+    expect(k1).not.toMatch(/dibanding|minggu lalu/i); // nothing to compare: the figure itself is unknown
+    const unknown = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", state: { kind: "ready", data: summary({ k1: { amount: v(1), previous: na(), href: "/k1" } }) } }));
+    const prev = unknown.slice(unknown.indexOf('id="kpi-k1"'), unknown.indexOf("</section>", unknown.indexOf('id="kpi-k1"')));
+    expect(text(prev)).toContain("Pembanding belum tersedia"); // an unknown previous period is said, with no direction
+    expect(prev).toContain('data-delta="tanpa"');
     const k6 = text(out.slice(out.indexOf('id="kpi-k6"'), out.indexOf("</section>", out.indexOf('id="kpi-k6"'))));
     expect(k6).toContain("Rp0");
     expect(k6).not.toContain("Belum tersedia");
@@ -116,18 +123,46 @@ describe("unavailable is distinct from Rp0", () => {
 });
 
 describe("deltas compare with the tenant's own previous period only (D-11)", () => {
-  it("states direction in words and percent; no percent against Rp0; none when unknown", () => {
+  it("states direction in words and percent; no rise claimed and no percent against Rp0, a negative or an unknown previous period; none when the figure is unknown", () => {
     expect(delta(v(18_400_000), v(16_000_000), "minggu lalu")).toEqual({ direction: "naik", text: "Naik 15% dibanding minggu lalu" });
     expect(delta(v(5), v(10), "minggu lalu")).toEqual({ direction: "turun", text: "Turun 50% dibanding minggu lalu" });
     expect(delta(v(7), v(7), "minggu lalu")).toEqual({ direction: "tetap", text: "Tetap dibanding minggu lalu" });
-    expect(delta(v(7), v(0), "minggu lalu")).toEqual({ direction: "naik", text: "Naik dari Rp0 minggu lalu" });
+    expect(delta(v(7), v(0), "minggu lalu")).toEqual({ direction: "tanpa", text: "Minggu lalu Rp0" });
+    expect(delta(v(0), v(0), "minggu lalu")).toEqual({ direction: "tetap", text: "Tetap dibanding minggu lalu" });
+    expect(delta(v(7), v(-200_000), "minggu lalu")).toEqual({ direction: "tanpa", text: `Minggu lalu ${rp(-200_000)}` });
     expect(delta(na(), v(1), "minggu lalu")).toBeNull();
-    expect(delta(v(1), na(), "minggu lalu")).toBeNull();
+    expect(delta(v(1), na(), "minggu lalu")).toEqual({ direction: "tanpa", text: "Pembanding belum tersedia" });
   });
   it("the rendered summary never mentions an external benchmark", () => {
     const out = text(html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", state: { kind: "ready", data: summary() } })));
     expect(out).toMatch(/Naik 15% dibanding minggu lalu/);
     expect(out).not.toMatch(/industri|benchmark|rata-rata klinik/i);
+  });
+});
+
+describe("dashboard kit: the strip on a phone and the chart code", () => {
+  const items = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, count: String(i + 1), label: `hal ${i}`, href: `/h${i}` }));
+  it("every matter is listed once, in one list: on a phone one row that scrolls, so many of them never push the figures down", () => {
+    const out = html(h(AttentionStrip, { items: [...items(5), { key: "x", label: "Kiriman", unavailable: "belum dibaca" }] }));
+    expect([...out.matchAll(/<li data-attention="(k\d)"/g)].map((m) => m[1])).toEqual(["k0", "k1", "k2", "k3", "k4"]);
+    for (let i = 0; i < 5; i++) expect(out.split(`href="/h${i}"`)).toHaveLength(2);
+    expect(out).toContain("max-[699px]:overflow-x-auto");
+    expect(out).toContain("max-[699px]:flex-nowrap");
+    expect(out).not.toContain("<details");
+    expect(text(out)).toContain("Perlu ditangani"); // the name stays for assistive technology on a phone
+    expect(text(out.slice(out.indexOf("</ul>")))).toContain("Kiriman: Belum tersedia (belum dibaca)."); // outside the scrolling row: always in view
+  });
+  it("the page's own tabs also stand in a button on the title line, which names the chosen one; only one of the two shows", () => {
+    const out = html(h(DashboardHeader, { title: "T", tabs: { label: "Periode", items: [{ label: "Minggu ini", href: "/a", active: true }, { label: "Bulan ini", href: "/b" }] } }));
+    expect(out).toMatch(/<button[^>]*aria-label="Periode: Minggu ini"/);
+    expect(out).toContain("group-has-data-[slot=page-tabs]/head:max-[699px]:hidden");
+    expect(out).toContain("group-has-data-[slot=page-tabs]/head:max-[699px]:inline-flex");
+    expect(html(h(DashboardHeader, { title: "T" }))).not.toContain("<button");
+  });
+  it("Recharts is loaded on demand: the chart wrapper imports neither it nor the plot statically", async () => {
+    const src = await readFile("src/components/dashboard/trend-chart.tsx", "utf8");
+    expect(src).toContain('import("./trend-plot")');
+    expect(src).not.toMatch(/^import (?!type).*(recharts|ui\/chart|trend-plot)"/m);
   });
 });
 
@@ -155,14 +190,32 @@ describe("UX-20 sections and drill-down", () => {
     const t = text(out);
     expect(t).toContain("Paket kedaluwarsa ≤ 30 hari: Rp6.000.000");
     expect(t).toContain("Lebih dari 90 hari");
-    expect(t).toContain("Kontribusi (K7): Rp4.000.000 · Estimasi");
+    expect(t).toContain("Kontribusi: Rp4.000.000 · Estimasi");
     expect(t).toMatch(/Lead 40 Booking 20 Datang 15 Bayar 12/);
     expect(t).toContain("Uang masuk melebihi layanan selesai di 2 dari 3 minggu");
     expect(out).toContain("Tabel data");
-    // the data table of the trend reflows by container width: the table from 24 em, one block per week below it (never a two-dimensional scroll)
-    expect(out).toContain("@min-[24em]:table");
-    expect(out).toContain("@min-[24em]:hidden");
-    expect(out).toContain('stroke-dasharray="6 4"'); // series differ by stroke, not colour alone
+    // the data table of the trend reflows by container width: the table from 22 em, one block per week below it (never a two-dimensional scroll)
+    const trend = out.slice(out.indexOf('<section id="tren"'), out.indexOf("</section>", out.indexOf('<section id="tren"')));
+    expect(trend).toContain("@min-[22em]:block");
+    expect(trend).toContain("@min-[22em]:hidden");
+    expect(t).not.toMatch(/\(K\d/); // no internal code in what the owner reads
+    expect(out).toContain('stroke-dasharray="4 4"'); // series differ by stroke, not colour alone
+  });
+
+  it("receivable aging is one hue that darkens with age (UX-20 section 4); each bucket keeps its words and value", () => {
+    const d = summary();
+    const o = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", state: { kind: "ready", data: { ...d, k4: { ...d.k4, aging: { d0_30: v(4), d31_60: v(3), d61_90: v(2), d90: v(1) } } } } }));
+    const umur = o.slice(o.indexOf('id="umur"'), o.indexOf("</section>", o.indexOf('id="umur"')));
+    expect([...umur.matchAll(/rounded-full bg-\(--c\)(?: (opacity-\d+))?"/g)].map((m) => m[1])).toEqual(["opacity-55", "opacity-70", "opacity-85", undefined]);
+    expect(umur).toContain('aria-label="Umur piutang" class="f2 '); // the colour of Piutang, on its card and on its bars
+  });
+
+  it("a KPI value is 24 px; only a long one follows its card's width, and money never breaks", () => {
+    const cls = (id: string) => out.slice(out.indexOf(`id="kpi-${id}"`)).match(/data-kpi="value" class="([^"]*)"/)?.[1] ?? "";
+    expect(cls("k18")).toContain("text-2xl"); // "2 item"
+    expect(cls("k6")).toContain("text-2xl"); // Rp0
+    expect(cls("k1")).toMatch(/text-\[clamp\(1\.125rem,[\d.]+cqi,1\.5rem\)\]/);
+    expect(cls("k1")).toContain("whitespace-nowrap");
   });
 
   it("the trend finding counts only weeks where both series are known", () => {
@@ -170,8 +223,20 @@ describe("UX-20 sections and drill-down", () => {
     expect(trendFinding([{ label: "a", k1: v(2), k2: v(1) }, { label: "b", k1: na(), k2: v(1) }])).toBe("Uang masuk melebihi layanan selesai di semua 1 minggu");
   });
 
-  it("compact layout stacks one column; regular adds columns at 700 and 1180 px", () => {
-    expect(out).toContain("grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-3");
+  it("the main figures come before every list, in the UX-20 order; columns follow the container, never the viewport", () => {
+    const at = ['id="perlu"', 'id="kpi-k1"', 'id="kpi-k2"', 'id="kpi-k4"', 'id="kpi-k5"', '<section id="tren"', '<section id="liga"', '<section id="mix"', '<section id="funnel"', 'id="kpi-k17"', 'id="kpi-k18"'].map((x) => out.indexOf(x));
+    expect(at.every((x) => x >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out).toMatch(/ @min-\[20em\]:grid-cols-2 [^"]*@min-\[52em\]:grid-cols-4/);
+    expect(out).not.toMatch(/ min-\[\d+px\]:grid-cols/);
+  });
+
+  it("the setup line sits under the main figures, closed, and only when something is missing", () => {
+    const page = (setup: { key: string; group: string; text: string; href?: string }[]) => html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", setup, state: { kind: "ready", data: summary() } }));
+    const some = page([{ key: "pajak", group: "Pajak dan uang", text: "Profil pajak belum diisi", href: "/pengaturan/pajak" }]);
+    expect(some.indexOf("data-setup=")).toBeGreaterThan(some.indexOf('id="kpi-k5"'));
+    expect(some.slice(some.indexOf("data-setup="))).toMatch(/<details(?![^>]*\sopen)[^>]*>/);
+    expect(page([])).not.toContain("data-setup=");
   });
 });
 
@@ -183,14 +248,23 @@ describe("UX-37 Cabang league and detail", () => {
     const out = html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort: "k12", sortHrefs, state: { kind: "ready", data: rows } }));
     expect(LEAGUE_KEYS).toEqual(["k1", "k2", "k7", "k8", "k9", "k10", "k11", "k12", "k16", "k17"]);
     for (const k of LEAGUE_KEYS) expect(out).toContain(`href="/ringkasan/owner/cabang?urut=${k}"`);
-    expect(out).toMatch(/aria-current="true"[^>]*>Tidak datang \/ batal &lt; 24 jam \(K12\)/);
+    expect(out).toMatch(/aria-current="true"[^>]*>(?:<[^>]+>)*Tidak datang \/ batal &lt; 24 jam<\/a>/);
     // one card per branch at every width: ten KPI columns never fit a row (WCAG 1.4.10), so no table, no scroll region, and the columns follow the container's text size
     expect(out).not.toContain("<table");
     // the sort chips scroll as one row on phones (LinkTabs, audit H-06a); the league data itself never scrolls
     const league = out.slice(out.indexOf('aria-label="Liga cabang'));
     expect(league).not.toContain("overflow-x-auto");
-    expect(out).toContain("@min-[40em]:grid-cols-2");
-    expect(out).toContain('aria-label="Liga cabang, urut menurut Tidak datang / batal &lt; 24 jam (K12)"');
+    expect(league).toMatch(/^[^>]*class="[^"]*@t2\/page:grid-cols-2/); // side by side from a tablet, by the page's own width
+    expect(out).toContain('aria-label="Liga cabang, urut menurut Tidak datang / batal &lt; 24 jam"');
+    // one KPI, one height: the cards share their rows (name, sorted KPI, the other nine, expansion), whatever a card has to explain
+    expect((league.match(/<li class="row-span-12 [^"]*grid-rows-subgrid/g) ?? []).length).toBe(rows.length);
+    expect((league.match(/<dl class="row-span-9 [^"]*grid-rows-subgrid/g) ?? []).length).toBe(rows.length);
+    // rulebook 20: what the clinic cancelled itself stands with the rate, zero included, wherever the rate stands in the card
+    const own = [{ ...rows[0], k12Clinic: 12 }, { ...rows[1], k12Clinic: 0 }];
+    for (const sort of ["k12", "k1"] as const) {
+      const said = text(html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort, sortHrefs, state: { kind: "ready", data: own } })));
+      expect(said, sort).toContain("Dibatalkan klinik: 12 janji"); expect(said, sort).toContain("Dibatalkan klinik: 0 janji");
+    }
     // lower no-show rate ranks first
     expect(out.indexOf("Cabang A")).toBeLessThan(out.indexOf("Cabang B"));
   });
@@ -217,7 +291,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada data untuk filter ini.", clearHref: "/ringkasan/owner" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/ringkasan/owner" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Periode belum ditutup", unblock: "Finance dapat menutup periode" }, "Periode belum ditutup."],
-    [{ kind: "permission", object: "ringkasan owner" }, "Anda tidak memiliki akses ke ringkasan owner."],
+    [{ kind: "permission", object: "ringkasan owner", page: "/ringkasan/owner" }, "Anda tidak memiliki akses ke ringkasan owner."],
   ] as const;
   it.each(cases)("%o renders its copy and no KPI", (state, copy) => {
     for (const out of [
@@ -313,7 +387,7 @@ describe("K17 Komisi terutang = accrued + adjusted + signed paid_net, each part 
     const out = html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort: "k17", sortHrefs,
       state: { kind: "ready", data: [row("b1", "Cabang 1", { k17: k17ForBranch(october, "b1") })] } }));
     // the sorted KPI (K17) is the card's one big value, right after its label: "Belum tersedia", never Rp; the K1/K2/K7 zeros listed below it come from the fixture row and are real figures
-    const k17Cell = text(out.match(/<p class="tabular m-0 text-\[1\.3rem\][^"]*">(.*?)<\/p>/)?.[1] ?? "").trim();
+    const k17Cell = text(out.match(/<p data-figure="" class="[^"]*">(.*?)<\/p>/)?.[1] ?? "").trim();
     expect(k17Cell).toBe("Belum tersedia");
     const card = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c",
       state: { kind: "ready", data: summary({ k17: { amount: k17Owed(october), href: "/komisi" } }) } }));
@@ -352,12 +426,14 @@ describe("K4 Piutang: incomplete when a cancellation cannot be dated (extra.unda
     expect(k4Card({ total: 1, by_dim: { "0-30": 0.5 }, extra: { undated_cancellations: 0 } }).aging.d0_30).toMatchObject({ state: "unavailable" });
   });
 
-  it("the unavailable state is what the owner sees on the card: 'Belum tersedia' + reason, aging all 'Belum tersedia', never Rp0", () => {
+  it("the unavailable state is what the owner sees: 'Belum tersedia' + reason on the card, the aging unavailable with it, never Rp0", () => {
     const c = k4Card({ total: null, by_dim: {}, extra: { undated_cancellations: 3, complete: false } });
     const out = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c",
       state: { kind: "ready", data: summary({ k4: { ...c, href: "/keuangan/kewajiban#piutang" } }) } }));
     const card = out.slice(out.indexOf('id="kpi-k4"'), out.indexOf("</section>", out.indexOf('id="kpi-k4"')));
-    expect((card.match(/Belum tersedia/g) ?? []).length).toBe(5); // balance + 4 buckets
+    expect(text(card)).toContain("Belum tersedia");
+    expect(out).not.toContain('id="umur"'); // no aging card with invented or empty buckets: the quiet line says why
+    expect(text(out)).toMatch(/Belum tersedia: Umur piutang \(Piutang belum lengkap/);
     expect(text(card)).toContain("belum lengkap");
     expect(card).not.toContain("Rp0");
   });
@@ -374,6 +450,12 @@ describe("periods: own previous period over the same elapsed days (D-11), calend
     expect(m.cur).toEqual({ from: "2026-03-01", to: "2026-03-31" });
     expect(m.prev).toEqual({ from: "2026-02-01", to: "2026-02-28" }); // 31 March against a 28-day February is capped, not rolled into March
     expect(periods("bulan", "2026-01-15").prev).toEqual({ from: "2025-12-01", to: "2025-12-15" });
+  });
+  it("today is one day beside the same weekday a week earlier; an unknown period is the week", () => {
+    const d = periods("hari", "2026-11-19"); // a Thursday
+    expect([d.kind, d.cur, d.prev, d.label, d.previousLabel]).toEqual(["hari", { from: "2026-11-19", to: "2026-11-19" }, { from: "2026-11-12", to: "2026-11-12" }, "Hari ini", "Kamis lalu"]);
+    expect(["hari", "minggu", "bulan", "x", undefined].map(parseKind)).toEqual(["hari", "minggu", "bulan", "minggu", "minggu"]);
+    expect(periodTabs("hari", (k) => `/x?periode=${k}`).map((t) => [t.label, t.href, t.active])).toEqual([["Hari ini", "/x?periode=hari", true], ["Minggu ini", "/x?periode=minggu", false], ["Bulan ini", "/x?periode=bulan", false]]);
   });
   it("the trend is the 8 calendar weeks ending today, oldest first, the last one cut at today", () => {
     const p = periods("minggu", "2026-11-19");
@@ -440,6 +522,10 @@ describe("compose: a figure no reader can prove is 'Belum tersedia' with a reaso
     const row = C.leagueRow({ id: A, name: "Cabang A" }, { k1: null, k2: null, k7: null, k8: null, k9: null, k10: null, k11: null, k12: null, k16: null, k17 }, "/x");
     expect(row.k17).toMatchObject({ state: "unavailable" });
     expect(k17Owed(k17)).toEqual({ state: "value", rp: 0 });
+    const cancelled = C.leagueRow({ id: A, name: "Cabang A" }, { k1: null, k2: null, k7: null, k8: null, k9: null, k10: null, k11: null, k16: null, k17: null,
+      k12: kp(null, {}, { [A]: { booked: 4, no_show: 1, clinic_cause: 2, doctor_decision: 1 } }) }, "/x");
+    expect([cancelled.k12, cancelled.k12Clinic]).toEqual([{ state: "value", num: 1, den: 4 }, 3]);
+    expect(row.k12Clinic).toBeUndefined(); // not read: nothing is said, never 0
     // unknown sorts after known (Sol decision 1)
     const known = { ...row, branchId: "z", name: "Cabang Z", k17: { state: "value" as const, rp: 5 } };
     expect(sortLeague([row, known], "k17").map((r) => r.branchId)).toEqual(["z", A]);
@@ -450,7 +536,9 @@ describe("compose: a figure no reader can prove is 'Belum tersedia' with a reaso
     const d = owner({});
     expect(d.mix).toMatchObject({ state: "unavailable" });
     const out = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", state: { kind: "ready", data: d } }));
-    const mix = out.slice(out.indexOf('id="mix"'), out.indexOf("</section>", out.indexOf('id="mix"')));
+    expect(out).not.toContain('id="mix"'); // no empty card: one quiet line at the end
+    const at = out.indexOf("Mix perawatan");
+    const mix = out.slice(out.lastIndexOf("<p", at), out.indexOf("</p>", at));
     expect(text(mix)).toContain("Belum tersedia");
     expect(text(mix)).toContain("kategori");
     expect(text(mix)).not.toContain("Rp0");
@@ -478,7 +566,7 @@ describe("compose: a figure no reader can prove is 'Belum tersedia' with a reaso
     for (const dead of ["/keuangan?kpi", "/laporan/perawatan", "/laporan/stok", "/laporan/marketing", "/stok?filter", "/lead\"", "/keuangan/kewajiban#piutang"]) expect(out).not.toContain(`href="${dead.replace('\\"', "")}`);
     expect(out).toContain('href="/keuangan/kewajiban"');
     expect(out).toContain(`href="${sales.replace(/&/g, "&amp;")}"`);
-    expect((out.match(/Lihat rincian/g) ?? []).length).toBe(5); // exactly K1, K2, K3, K5 and K17
+    expect((out.match(/lihat rincian/g) ?? []).length).toBe(5); // exactly K1, K2, K3, K5 and K17
   });
   it("drill-down contract (T-116 built): /laporan/penjualan exists, admits the owner (nav row), holds exactly K1, K2, K3; the K4/K6/K13/K18 report pages do not match the owner", () => {
     expect(existsSync("src/app/(app)/laporan/penjualan/page.tsx")).toBe(true);
@@ -506,7 +594,7 @@ type BoardAnswer = { today: string; timezone?: string; visits: VisitFact[] } | E
 const boardOf = (b: Exclude<BoardAnswer, Error>) => ({ now: "2026-11-19T05:00:00Z", timezone: b.timezone ?? "Asia/Jakarta", today: b.today, arrivals: [],
   visits: b.visits.map((x, i) => ({ id: `v${i}`, kind: "walk_in", checked_in_at: x.checkedIn, appointment_id: null, starts_at: null, patient_id: `p${i}`, patient_name: "Pasien Sintetis", patient_mrn: `RM-${1000000 + i}`,
     intake: "done", doctor: "done", selection: "done", consent: "done", payment: x.payment ?? "in_progress", preparation: "done", treatment: "done", dispensing: "done", blocker: null, closed_at: x.closed ?? null })) });
-function fakeDb(answers: { kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer }) {
+function fakeDb(answers: { kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer; transfers?: (b: string) => { id: string }[] | Error }) {
   const calls: Call[] = [];
   const db = {
     calls,
@@ -530,6 +618,11 @@ function fakeDb(answers: { kpi?: (k: string, from: string, to: string) => KpiPay
         const a = answers.board?.(String(args[0])) ?? { today: "2026-11-19", visits: [] };
         if (a instanceof Error) throw a;
         return { rows: [{ r: boardOf(a) }] };
+      }
+      if (sql.includes("transfer_difference_list")) {
+        const a = answers.transfers?.(String(args[0])) ?? [];
+        if (a instanceof Error) throw a;
+        return { rows: [{ r: a }] };
       }
       if (sql.includes("select set_config")) return { rows: [] };
       throw new Error(`unexpected sql: ${sql.slice(0, 80)}`);
@@ -610,12 +703,25 @@ describe("Perlu ditangani: the six UX-20 items, each measured by an authorized r
       register: [{ status: "expired" }, { status: "approved" }, { status: "expired" }], kpi: (k) => (k === "k18" ? { total: null, by_dim: { below_min: 4, expiring: 1 }, by_branch: {}, extra: null } as never : { total: null, by_dim: {}, by_branch: {}, extra: null } as never) });
     expect(a.persetujuan).toMatchObject({ count: 3, href: "/persetujuan" });
     expect(a.lead_sla).toMatchObject({ count: 2 });
-    expect((a.lead_sla as { href?: string }).href).toBeUndefined(); // /lead is not in the owner's menu
+    expect((a.lead_sla as { href?: string }).href).toBe("/lead"); // the clinic's open leads with the overdue ones marked; the owner reads it
     expect(a.satusehat).toMatchObject({ count: 3 }); // failed + exception over both branches
-    expect((a.satusehat as { href?: string }).href).toBeUndefined(); // /satusehat shows one branch
-    expect(a.stok_klinis).toMatchObject({ count: 4 });
+    expect((a.satusehat as { href?: string }).href).toBe(`/satusehat?cabang=${BR[0].id}`); // the page shows one branch: the first with a failure
+    expect(a.stok_klinis).toMatchObject({ count: 4, href: "/laporan/stok" }); // the same K18 reader, per branch
     expect(a.kepatuhan).toMatchObject({ count: 2, href: "/kepatuhan?status=expired" });
     expect(a.belum_bayar).toEqual({ key: "belum_bayar", count: 0 }); // a measured zero (hidden by the view), not unavailable; no link: /hari-ini shows one branch and is not in the owner's menu
+  });
+  it("a transfer difference is counted once although both branches list it; one alone opens itself; an unreadable branch gives no partial sum", async () => {
+    const [x, y] = [{ id: "33333333-3333-4333-8333-333333333333" }, { id: "44444444-4444-4444-8444-444444444444" }];
+    expect((await att({ transfers: () => [x] })).selisih_transfer).toEqual({ key: "selisih_transfer", count: 1, href: `/pembelian/transfer/${x.id}` });
+    expect((await att({ transfers: (b) => (b === BR[0].id ? [x] : [x, y]) })).selisih_transfer).toEqual({ key: "selisih_transfer", count: 2, href: "/pembelian/transfer" });
+    expect((await att({ transfers: (b) => (b === BR[1].id ? new CommandError("ERR_FORBIDDEN") : [x]) })).selisih_transfer).toMatchObject({ state: "unavailable" });
+    const r = await summaryIn(fakeDb({}) as never, "owner", BR, {}, NOW);
+    expect(r.kind === "ok" && r.data.attention.map((a) => a.key)).toEqual(["persetujuan", "belum_bayar", "stok_klinis", "selisih_transfer", "lead_sla", "satusehat", "kepatuhan"]);
+  });
+  it("the SATUSEHAT link opens the first branch that HAS a failure, not simply the first branch; no failure, no link", async () => {
+    const second = await att({ monitor: (b): Record<string, number> => (b === BR[1].id ? { exception: 1 } : { confirmed: 3 }) });
+    expect(second.satusehat).toEqual({ key: "satusehat", count: 1, href: `/satusehat?cabang=${BR[1].id}` });
+    expect((await att({ monitor: () => ({ confirmed: 3 }) })).satusehat).toEqual({ key: "satusehat", count: 0 });
   });
   it("a truncated list is not shown as a count: ≥ the cap is unavailable (200 approvals, 200 leads)", async () => {
     const a = await att({ inbox: 201, leads: Array.from({ length: 200 }, () => ({ sla_overdue: true })) });
@@ -630,7 +736,7 @@ describe("Perlu ditangani: the six UX-20 items, each measured by an authorized r
     const r = await summaryIn(fakeDb({ inbox: 0, board: (): BoardAnswer => new CommandError("ERR_FORBIDDEN") }) as never, "owner", BR, {}, NOW);
     if (r.kind !== "ok") throw new Error("not ok");
     const out = html(h(OwnerSummary, { scope: r.scope, period, leagueHref: "/c", league: r.league, state: { kind: "ready", data: r.data } }));
-    const block = out.slice(out.indexOf('id="perlu"'), out.indexOf("</ul>", out.indexOf('id="perlu"')));
+    const block = out.slice(out.indexOf('id="perlu"'), out.indexOf("</section>", out.indexOf('id="perlu"')));
     expect(text(block)).toContain("kunjungan belum bayar sebelum hari ini: Belum tersedia");
     expect(text(block)).toContain("Papan kunjungan belum dapat dibaca untuk semua cabang"); // the reason is text, not a tooltip
     expect(text(block)).not.toContain("persetujuan menunggu"); // measured zero → not listed
@@ -890,7 +996,7 @@ describe("T-109 wiring on the real T-107 reader (PostgreSQL)", () => {
     for (const y of all) { expect(y).toBeGreaterThanOrEqual(8); expect(y).toBeLessThanOrEqual(112); }
     expect(baselineY(out)).toBe(8); // every known week is ≤ 0: Rp0 is the top edge and the refund week the bottom edge
     expect(Math.max(...ys(pathOf(out, "chart-1")))).toBe(112);
-    expect(out).toContain('data-trend-note="negative"');
+    expect(out).toContain('Minggu di bawah garis dasar berarti');
     const b2 = await w.as(w.owner, (db) => detailIn(db, "owner", w.branches, w.b2, {}, new Date()));
     expect(b2.kind === "ok" && b2.data.k1.amount).toEqual(v(0)); // the other branch refunded nothing: a real Rp0, not the clinic's negative
   });
@@ -926,12 +1032,12 @@ describe("T-109 wiring on the real T-107 reader (PostgreSQL)", () => {
     expect(rowB.k9).toEqual(rt(0, 0)); // nothing recommended at B: a zero denominator
     const out = html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort: "k1", sortHrefs: C.sortHrefs("minggu"), state: { kind: "ready", data: lg.rows } }));
     const t = text(out);
-    expect(t).toContain("Rencana dipilih, jumlah 30 hari (K9) 33,3%"); // A: 1 of 3, labelled as the 30-day count
+    expect(t).toContain("Rencana dipilih, jumlah 30 hari 33,3%"); // A: 1 of 3, labelled as the 30-day count
     expect(t).toContain("30 hari Jumlah: 1 dari 3 (33,3%) Nilai: Rp600.000 dari Rp1.300.000 (46,2%)");
     expect(t).toContain("60 hari Jumlah: 2 dari 3 (66,7%) Nilai: Rp1.000.000 dari Rp1.300.000 (76,9%)");
     expect(t).toContain("90 hari Jumlah: 3 dari 3 (100%) Nilai: Rp1.300.000 dari Rp1.300.000 (100%)");
-    expect(t).toContain("Rencana dipilih, jumlah 30 hari (K9) Belum tersedia Belum ada rencana yang disarankan pada periode ini"); // B
-    expect(t).not.toMatch(/Rencana dipilih, jumlah 30 hari \(K9\) 0%/);
+    expect(t).toContain("Rencana dipilih, jumlah 30 hari Belum tersedia Belum ada rencana yang disarankan pada periode ini"); // B
+    expect(t).not.toMatch(/Rencana dipilih, jumlah 30 hari 0%/);
   });
 
   // The facts below come from the real writers: a walk-in check-in (visit_walk_in), an invoice opened on the visit and issued (the cashier's own kasir_visit_payment sets the payment step to
@@ -1184,8 +1290,7 @@ describe("finding 3 — the trend scale holds signed values (a refund-heavy week
     const k1 = ys(pathOf(out, "chart-1"));
     expect(k1[1]).toBeGreaterThan(base); // −300.000 is BELOW the baseline (a larger y is lower on screen)
     expect(k1[0]).toBeLessThan(base); // +500.000 is above it
-    expect(out).toContain('data-trend-note="negative"');
-    expect(out).toContain("Minggu di bawah garis dasar");
+    expect(out).toContain('Minggu di bawah garis dasar berarti');
     expect(text(out)).toContain(rp(-300_000)); // the data table still reports the actual (negative) value
   });
 
@@ -1195,13 +1300,13 @@ describe("finding 3 — the trend scale holds signed values (a refund-heavy week
     for (const y of all) { expect(y).toBeGreaterThanOrEqual(8); expect(y).toBeLessThanOrEqual(112); }
     expect(baselineY(out)).toBe(8);
     expect(Math.max(...all)).toBe(112); // −900.000 is the deepest
-    expect(out).toContain('data-trend-note="negative"');
+    expect(out).toContain('Minggu di bawah garis dasar berarti');
   });
 
   it("non-negative data keeps Rp0 on the bottom edge and shows no negative note; unavailable weeks are gaps in the line, never points at Rp0", () => {
     const out = trendHtml(wk([100, 40], [null, 60], [300, null], [200, 80]));
     expect(baselineY(out)).toBe(112);
-    expect(out).not.toContain('data-trend-note="negative"');
+    expect(out).not.toContain('Minggu di bawah garis dasar berarti');
     const k1 = pathOf(out, "chart-1");
     expect(k1.match(/M/g)).toHaveLength(2); // week 2 unavailable → the line breaks: M..., then M again for weeks 3–4
     expect(ys(k1)).toHaveLength(3); // three KNOWN K1 weeks, no point at zero for the gap
@@ -1262,7 +1367,7 @@ describe("finding 4 — the selected period travels on every link between summar
 describe("finding 5 — a league figure that is not a number says why, as text a keyboard / touch / zoom user reads", () => {
   const sortHrefs = C.sortHrefs("minggu");
   const lgHtml = (r: LeagueRow, sort: LeagueKey = "k1") => html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort, sortHrefs, state: { kind: "ready", data: [r] } }));
-  const K17_REASON = "Pembayaran komisi dicatat per batch, bukan per cabang, jadi komisi terutang per cabang belum dapat dipastikan";
+  const K17_REASON = "Ada batch komisi lama yang dibayar tanpa catatan cabang, jadi komisi terutang per cabang belum dapat dipastikan";
 
   it("an unallocated-payout K17 shows 'Belum tersedia' AND the reason in the card's own text — in the list and as the sorted figure — not only in a tooltip", () => {
     const r = row("b1", "Cabang 1", { k17: k17ForBranch({ total: 120_000, by_dim: { accrued: 230_000, adjusted: -10_000, paid_net: -100_000 }, by_branch: { b1: { accrued: 230_000, adjusted: -10_000 }, [UNBRANCHED]: { paid_net: -100_000 } } }, "b1") });
@@ -1299,15 +1404,15 @@ describe("finding 1 — K9 renders the whole result: count and value at 30 / 60 
   const lgOut = (r: LeagueRow, sort: LeagueKey = "k1") => html(h(BranchLeague, { scope: { label: "Semua Cabang", filtered: false }, period, sort, sortHrefs: C.sortHrefs("minggu"), state: { kind: "ready", data: [r] } }));
 
   it("the league label says '30 hari' and 'jumlah' (the count basis); the sort control carries the same label", () => {
-    expect(LEAGUE_LABEL.k9).toBe("Rencana dipilih, jumlah 30 hari (K9)");
+    expect(LEAGUE_LABEL.k9).toBe("Rencana dipilih, jumlah 30 hari");
     const out = lgOut(lg9(kp9));
-    expect(text(out)).toContain("Rencana dipilih, jumlah 30 hari (K9) 25%");
+    expect(text(out)).toContain("Rencana dipilih, jumlah 30 hari 25%");
     expect(out).toContain(`>${LEAGUE_LABEL.k9}</a>`); // the sort chip
   });
 
   it("an expansion shows every window as count AND value with its percentage — 30, 60, 90 — keyboard-reachable (<details>/<summary>)", () => {
     const out = lgOut(lg9(kp9));
-    expect(out).toMatch(/<details data-k9=""[^>]*><summary[^>]*>Rencana dipilih: 30, 60, 90 hari<span class="sr-only"> Cabang A<\/span><\/summary>/); // the branch is named for a screen reader
+    expect(out).toMatch(/<details data-k9=""[^>]*><summary[^>]*><svg[^]*?<\/svg><span[^>]*>Rencana dipilih: 30, 60, 90 hari<span class="sr-only"> Cabang A<\/span><\/span><\/summary>/); // the branch is named for a screen reader
     const t = text(out);
     expect(t).toContain("30 hari Jumlah: 1 dari 4 (25%) Nilai: Rp1.000.000 dari Rp4.000.000 (25%)");
     expect(t).toContain("60 hari Jumlah: 2 dari 4 (50%) Nilai: Rp2.500.000 dari Rp4.000.000 (62,5%)");
@@ -1319,7 +1424,7 @@ describe("finding 1 — K9 renders the whole result: count and value at 30 / 60 
     const empty = kp(null, {}, { [A]: {} });
     const out = lgOut(lg9(empty));
     const t = text(out);
-    expect(t).toContain("Rencana dipilih, jumlah 30 hari (K9) Belum tersedia Belum ada rencana yang disarankan pada periode ini");
+    expect(t).toContain("Rencana dipilih, jumlah 30 hari Belum tersedia Belum ada rencana yang disarankan pada periode ini");
     expect(t).toContain("30 hari Jumlah: Belum tersedia. Belum ada rencana yang disarankan pada periode ini Nilai: Belum tersedia. Belum ada nilai rencana yang disarankan pada periode ini");
     expect(t).not.toMatch(/(^|[^\d,.])0%/);
   });
@@ -1339,7 +1444,7 @@ describe("finding 1 — K9 renders the whole result: count and value at 30 / 60 
 });
 
 describe("finding 2 — K13 by source: separate channels stay visible; a branch is the reader's own branch answer, never the clinic's groups cut down", () => {
-  const funnelOnly = (out: string) => (out.match(/<section aria-labelledby="funnel"[\s\S]*?<\/section><\/div>/) ?? [out])[0];
+  const funnelOnly = (out: string) => (out.match(/<section id="funnel"[\s\S]*?<\/section>/) ?? [out])[0]; // unavailable: no card, the page's quiet line
   const clinic = {
     total: null as number | null, branch_id: null,
     by_dim: { lead: 5, booked: 2, arrived: 1, paid: 1 },
@@ -1349,15 +1454,15 @@ describe("finding 2 — K13 by source: separate channels stay visible; a branch 
   const sum = (k13: C.K13Payload | null, branchId: string | null, over: Partial<Parameters<typeof owner>[0]> = {}) =>
     html(h(OwnerSummary, { scope: { label: "x", filtered: branchId !== null }, period, leagueHref: "/c", state: { kind: "ready", data: owner({ k13, branchId, ...over }) } }));
 
-  it("renders one block per source with its own four counts (Indonesian labels), largest first; the totals above stay the clinic's", () => {
+  it("renders one row per source with its own four counts (Indonesian labels), largest first; the totals above stay the clinic's", () => {
     const out = funnelOnly(sum(clinic, null));
     const t = text(out);
     expect(t).toContain("Lead 5 Booking 2 Datang 1 Bayar 1"); // the totals
-    expect(t).toContain("Per sumber");
-    expect(out).toContain('data-source="instagram"'); expect(out).toContain('data-source="phone"'); expect(out).toContain('data-source="ads"');
-    expect(t).toContain("Instagram Lead 2 · Booking 2 · Datang 1 · Bayar 1");
-    expect(t).toContain("Telepon Lead 1 · Booking 0 · Datang 0 · Bayar 0");
-    expect(t).toContain("Iklan Lead 2 · Booking 0 · Datang 0 · Bayar 0");
+    expect(out).toContain("Semua sumber"); // the total row, first
+    expect(out).toContain('data-row="instagram"'); expect(out).toContain('data-row="phone"'); expect(out).toContain('data-row="ads"');
+    expect(t).toContain("Instagram Lead 2 Booking 2 Datang 1 Bayar 1");
+    expect(t).toContain("Telepon Lead 1 Booking 0 Datang 0 Bayar 0");
+    expect(t).toContain("Iklan Lead 2 Booking 0 Datang 0 Bayar 0");
     // most leads first; a tie is ordered by label ("Iklan" before "Instagram"); the 1-lead source last
     expect(t.indexOf("Iklan Lead")).toBeLessThan(t.indexOf("Instagram Lead"));
     expect(t.indexOf("Instagram Lead")).toBeLessThan(t.indexOf("Telepon Lead"));
@@ -1367,8 +1472,8 @@ describe("finding 2 — K13 by source: separate channels stay visible; a branch 
     const out = funnelOnly(sum(forBranchA as never, kpA));
     const t = text(out);
     expect(t).toContain("Lead 3 Booking 2 Datang 1 Bayar 1");
-    expect(out).toContain('data-source="instagram"'); expect(out).toContain('data-source="phone"');
-    expect(out).not.toContain('data-source="ads"'); // the clinic's ads leads belong to another branch
+    expect(out).toContain('data-row="instagram"'); expect(out).toContain('data-row="phone"');
+    expect(out).not.toContain('data-row="ads"'); // the clinic's ads leads belong to another branch
   });
 
   it("a branch view REFUSES the clinic-wide answer: it never reuses tenant-wide source groups for one branch (and a clinic view refuses a branch answer)", () => {

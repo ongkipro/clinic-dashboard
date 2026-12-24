@@ -74,7 +74,7 @@ async function victim(env: IsolationEnv): Promise<string> {
   );
   const disc = 19_200 + n * 11;
   await as(env, t, b, "fo_cashier", (db) =>
-    issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount: disc }]),
+    issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount: disc, why: { reason: "setia" } }]),
   );
   const invNum = (await env.owner.query(`select number from invoices where id = $1`, [invoiceId])).rows[0].number as string;
   env.victimSecret(invNum);

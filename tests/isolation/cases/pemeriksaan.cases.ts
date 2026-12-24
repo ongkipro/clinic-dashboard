@@ -14,6 +14,7 @@ import {
   addPlanItem, closePlan, createPlan, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact,
 } from "../../../src/modules/clinical/exam/exam";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { unsignedExams } from "../../../src/modules/clinical/exam/unsigned";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
 import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { saveItem } from "../../../src/modules/inventory/stock";
@@ -140,8 +141,13 @@ export default defineCases(
     expect: "not-found",
     marker,
     async run(env) {
-      await victim(env);
-      return asDoctor(env, (db) => examQueue(db as never, env.victim.branchId).then(ok, notFound));
+      // The page's second list (0198): B's draft on a visit now closed, on the branch the caller asks for.
+      const v = await victim(env);
+      await env.owner.query(`update visits set closed_at = clock_timestamp(), closed_by = checked_in_by where id = $1`, [v.visit]);
+      const unsigned = await asDoctor(env, (db) => unsignedExams(db as never, env.victim.branchId).then(ok, notFound));
+      const queue = await asDoctor(env, (db) => examQueue(db as never, env.victim.branchId).then(ok, notFound));
+      if (unsigned.status === 404 && queue.status === 404) return { status: 404, body: null };
+      return { status: 200, body: { unsigned: unsigned.body, queue: queue.body } };
     },
   },
   {

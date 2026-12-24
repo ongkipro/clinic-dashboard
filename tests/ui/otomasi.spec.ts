@@ -1,6 +1,6 @@
-// T-097 browser evidence (Otomasi, Pengingat & Aftercare, UX-55, PR-94) at 390/820/1180/1440 and 200 % text: the owner sees the four
-// sections — the SET-19 scenarios, Kemang's and Bintaro's reminder rules, each service's aftercare state (Facial Glow active, Peeling Ringan
-// waiting for clinical review) and the delivery log written by the real scan: Sari's third message of the day moved to tomorrow, shown as
+// T-097 browser evidence (Otomasi, Pengingat & Aftercare, UX-55, PR-94) at 390/820/1180/1440 and 200 % text: the owner opens the four
+// tabs (?bagian=) — the SET-19 scenarios, Kemang's and Bintaro's reminder rules, each service's aftercare state (Facial Glow active, Peeling Ringan
+// waiting for clinical review) and Log Pesan written by the real scan: Sari's third message of the day moved to tomorrow, shown as
 // "Batas pesan per pasien tercapai" (Scenario PR-94), Tono skipped for a missing phone; the log filters (capped; an empty scenario:
 // filtered-empty with Hapus Filter); marketing proposes a SET-19 change (blocked: one pending, its own Tarik Usulan) and reads the log
 // masked; Admin Pusat's Tolak without a reason is refused (error), then Setujui applies it; Admin Pusat saves Kemang's H-1 time; the
@@ -10,6 +10,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -96,7 +97,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -106,7 +107,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -125,48 +126,63 @@ try {
     return { c, p };
   };
   const scen = (p: Page) => p.getByRole("form", { name: "Skenario otomasi" });
-  const logList = (p: Page) => p.getByRole("list", { name: "Pengiriman" });
+  const logList = (p: Page) => p.getByRole("table", { name: "Log pesan" }); // from 48em; compact rows below that
+  const LOG = "/otomasi?bagian=log";
+  const tabs = (p: Page) => p.getByRole("navigation", { name: "Bagian Otomasi" });
 
-  // Owner: the four sections, the aftercare states, the log (Scenario PR-94), the filters.
+  // Owner: the four tabs, the aftercare states, the log (Scenario PR-94), the filters.
   const own = await open("own", "203.0.113.251", true);
   await own.p.goto(`${BASE}/otomasi`);
-  await logList(own.p).waitFor();
+  await scen(own.p).waitFor();
   const o0 = await main(own.p);
-  flow.push(["the owner sees the four sections: scenarios, branch reminder rules, aftercare texts, the delivery log",
-    /Skenario Otomasi/.test(o0) && /Aturan Pengingat Cabang/.test(o0) && /Teks Aftercare Layanan/.test(o0) && /Log Pengiriman/.test(o0)
-      && /Cabang Kemang/.test(o0) && /Cabang Bintaro/.test(o0)]);
   flow.push(["SET-19 defaults: kepuasan H+7, a daily cap of 2, the birthday greeting off",
     (await scen(own.p).locator("input[name=kepuasan]").inputValue()) === "7" && (await scen(own.p).locator("input[name=batas_harian]").inputValue()) === "2"
       && !(await own.p.evaluate(() => (document.querySelector("input[name=ulang_tahun]") as HTMLInputElement).checked))]);
-  const ac = own.p.getByRole("list", { name: "Layanan" });
+  await tabs(own.p).getByRole("link", { name: "Pengingat Cabang" }).click();
+  await own.p.getByRole("heading", { name: "Aturan Pengingat Cabang" }).waitFor();
+  const p0 = await main(own.p);
+  await tabs(own.p).getByRole("link", { name: "Teks Aftercare" }).click();
+  const ac = own.p.getByRole("table", { name: "Layanan" }); // from 48em; compact rows below that
+  await ac.waitFor();
   flow.push(["aftercare: Facial Glow active, Peeling Ringan waiting for clinical review; each links to its service",
     /Facial Glow\s*Teks aftercare aktif/.test(await ac.innerText()) && /Peeling Ringan\s*Teks aftercare belum direview klinis/.test(await ac.innerText())
       && (await ac.getByRole("link", { name: "Facial Glow" }).getAttribute("href")) === `/layanan/${seed.services.facial}`]);
+  await tabs(own.p).getByRole("link", { name: "Log Pesan" }).click();
+  await logList(own.p).waitFor();
+  flow.push(["the owner reaches the four tabs: scenarios, branch reminder rules, aftercare texts, the message log",
+    /Skenario Otomasi/.test(o0) && /Cabang Kemang/.test(p0) && /Cabang Bintaro/.test(p0) && (await tabs(own.p).getByRole("link").count()) === 4]);
   const lg = await logList(own.p).innerText();
   flow.push(["Scenario PR-94: Sari's third message of the day moves to tomorrow, shown as Batas pesan per pasien tercapai; Tono skipped (no phone)",
-    /Tindak lanjut kepuasan · Sari Pasien Sintetis[\s\S]*Antre[\s\S]*→[\s\S]*Batas pesan per pasien tercapai/.test(lg)
-      && /Tindak lanjut kepuasan · Tono Pasien Sintetis[\s\S]*Dilewati[\s\S]*Nomor telepon pasien belum ada/.test(lg)]);
-  await layouts(own.p, "/otomasi", "owner");
-  await own.p.goto(`${BASE}/otomasi?status=capped`);
+    /Sari Pasien Sintetis\s+Survei kunjungan[^\n]*→[\s\S]*Antre[\s\S]*Batas pesan per pasien tercapai/.test(lg)
+      && /Tono Pasien Sintetis\s+Survei kunjungan[\s\S]*Dilewati[\s\S]*Nomor telepon pasien belum ada/.test(lg)]);
+  for (const [path, name] of [["/otomasi", "owner"], ["/otomasi?bagian=pengingat", "owner-pengingat"], ["/otomasi?bagian=aftercare", "owner-aftercare"], [LOG, "owner-log"]]) await layouts(own.p, path, name);
+  await own.p.goto(`${BASE}${LOG}&status=capped`);
   await logList(own.p).waitFor();
   const c0 = await logList(own.p).innerText();
   flow.push(["the Batas tercapai filter shows Sari only", /Sari Pasien Sintetis/.test(c0) && !/Tono/.test(c0)
-    && (await own.p.getByRole("navigation", { name: "Saring status" }).getByRole("link", { name: "Batas tercapai" }).getAttribute("aria-current")) === "page"]);
-  await own.p.goto(`${BASE}/otomasi?skenario=isi_ulang`);
-  await own.p.getByText("Tidak ada pengiriman untuk filter ini.").first().waitFor();
-  flow.push(["an empty scenario filter: filtered-empty with Hapus Filter; the filter bars stay", (await own.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1
-    && (await own.p.getByRole("navigation", { name: "Saring skenario" }).count()) === 1]);
-  await layouts(own.p, "/otomasi?skenario=isi_ulang", "filter-kosong");
+    && (await own.p.getByRole("list", { name: "Filter aktif" }).getByRole("link", { name: "Hapus filter Batas tercapai" }).count()) === 1]);
+  await own.p.goto(`${BASE}${LOG}&skenario=isi_ulang`);
+  await own.p.getByText("Tidak ada pesan untuk filter ini.").first().waitFor();
+  flow.push(["an empty scenario filter: filtered-empty with Hapus Filter; the filters stay", (await own.p.getByRole("link", { name: "Hapus Filter", exact: true }).count()) === 1
+    && (await own.p.getByLabel("Skenario", { exact: true }).count()) === 1 && (await own.p.getByLabel("Status", { exact: true }).count()) === 1]);
+  await layouts(own.p, `${LOG}&skenario=isi_ulang`, "filter-kosong");
   await own.c.close();
 
   // Marketing: proposes a SET-19 change (one pending: the form becomes read-only, Tarik Usulan is its own); the log is masked.
   const mk = await open("mk", "203.0.113.252");
   await mk.p.goto(`${BASE}/otomasi`);
   await scen(mk.p).waitFor();
+  const proposes = (await scen(mk.p).getByRole("button", { name: "Ajukan" }).count()) === 1;
+  await mk.p.goto(`${BASE}/otomasi?bagian=pengingat`);
+  await mk.p.getByRole("heading", { name: "Aturan Pengingat Cabang" }).waitFor();
+  const ruleSaves = await mk.p.getByRole("button", { name: "Simpan" }).count();
+  await mk.p.goto(`${BASE}${LOG}`);
+  await logList(mk.p).waitFor();
   const m0 = await main(mk.p);
   flow.push(["marketing reads the log masked (no marketing consent) and cannot change the reminder rules",
-    /Kontak tersembunyi/.test(m0) && !/Sari Pasien|Tono Pasien/.test(m0) && (await mk.p.getByRole("button", { name: "Simpan" }).count()) === 0
-      && (await scen(mk.p).getByRole("button", { name: "Ajukan" }).count()) === 1]);
+    /Kontak tersembunyi/.test(m0) && !/Sari Pasien|Tono Pasien/.test(m0) && ruleSaves === 0 && proposes]);
+  await mk.p.goto(`${BASE}/otomasi`);
+  await scen(mk.p).waitFor();
   await scen(mk.p).locator("input[name=batas_harian]").fill("3");
   await scen(mk.p).getByLabel("Alasan usulan").fill("Naikkan batas harian untuk promo akhir tahun");
   await scen(mk.p).getByRole("button", { name: "Ajukan" }).click();
@@ -194,6 +210,7 @@ try {
   await scen(ap.p).waitFor();
   flow.push(["Setujui applies the proposal through the settings writer: the daily cap is now 3; no pending banner",
     (await scen(ap.p).locator("input[name=batas_harian]").inputValue()) === "3" && (await ap.p.getByText("menunggu keputusan Admin Pusat").count()) === 0]);
+  await ap.p.goto(`${BASE}/otomasi?bagian=pengingat`);
   const km = ap.p.getByRole("form", { name: "Pengingat Cabang Kemang" });
   // H-1 pukul is a FormTimePicker: type into its visible field (the name=h1 input is the hidden submitted value). HYG-AUDIT-70.
   await km.getByLabel("H-1 pukul").fill("09:30");
@@ -207,26 +224,34 @@ try {
     (await ap.p.getByRole("form", { name: "Pengingat Cabang Kemang" }).locator("input[name=h1]").inputValue()) === "09:30"
       && (await ap.p.getByRole("form", { name: "Pengingat Cabang Bintaro" }).locator("input[name=h1]").inputValue()) === "10:00"]);
   await layouts(ap.p, "/otomasi", "admin-pusat");
+  await layouts(ap.p, "/otomasi?bagian=pengingat", "admin-pusat-pengingat");
   await ap.c.close();
 
   // Kemang facility head: reads, no write buttons; Bintaro manager: none of Kemang's log; the FO: no access.
   const fh = await open("fh", "203.0.113.254", true);
   await fh.p.goto(`${BASE}/otomasi`);
+  await fh.p.getByRole("heading", { name: "Skenario Otomasi" }).waitFor();
+  const writes = () => fh.p.getByRole("button", { name: /Simpan|Ajukan|Setujui|Kembalikan/ }).count();
+  let writeButtons = await writes();
+  await fh.p.goto(`${BASE}/otomasi?bagian=pengingat`);
+  await fh.p.getByRole("heading", { name: "Aturan Pengingat Cabang" }).waitFor();
+  writeButtons += await writes();
+  await fh.p.goto(`${BASE}${LOG}`);
   await logList(fh.p).waitFor();
   const f0 = await main(fh.p);
   flow.push(["the Kemang facility head reads the page and Kemang's log, with no write buttons", /Sari Pasien Sintetis/.test(f0)
-    && (await fh.p.getByRole("button", { name: /Simpan|Ajukan|Setujui|Kembalikan/ }).count()) === 0]);
+    && writeButtons + (await writes()) === 0]);
   await layouts(fh.p, "/otomasi", "kepala-fasilitas");
   await fh.c.close();
   const mg = await open("mgr2", "203.0.113.249", true);
-  await mg.p.goto(`${BASE}/otomasi`);
-  await mg.p.getByRole("heading", { name: "Log Pengiriman" }).waitFor();
+  await mg.p.goto(`${BASE}${LOG}`);
+  await mg.p.getByText(/Belum ada pesan otomatis/).first().waitFor();
   const g0 = await main(mg.p);
   flow.push(["the Bintaro manager sees none of Kemang's log (empty state)", !/Sari|Tono/.test(g0) && /Belum ada pesan otomatis/.test(g0)]);
   await mg.c.close();
   const fo = await open("fo", "203.0.113.248");
   await fo.p.goto(`${BASE}/otomasi`);
-  await fo.p.getByRole("heading", { level: 1 }).waitFor();
+  await fo.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(fo.p);
   const x0 = await main(fo.p);
   flow.push(["the FO has no access: the title and the message only", /Anda tidak memiliki akses ke otomasi/.test(x0) && (await fo.p.getByRole("form").count()) === 0]);
   await layouts(fo.p, "/otomasi", "tanpa-akses");

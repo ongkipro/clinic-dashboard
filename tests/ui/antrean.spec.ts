@@ -1,6 +1,6 @@
 // Antrean browser evidence (UX-6 ▸ Antrean, PR-71, T-048; HYG-AUDIT-48 follow-up, HYG-AUDIT-56) at 390/820/1180/1440 and 200 % text.
 // The owner (DISPLAY, not a registrar) gets no Pendaftaran Pasien link and the "registered by FO or CS Pusat" copy; pairs a TV
-// display (the link is shown once) and the TV shows numbers only, never a patient name; "Cabut" asks first, Batal keeps the display
+// display (the link is shown once) and the TV shows numbers only, never a patient name, the time, and a lost connection; "Cabut" asks first, Batal keeps the display
 // and returns focus to Cabut, "Ya, Cabut" revokes it and the TV goes blank. FO/cashier (a registrar) gets the Pendaftaran Pasien
 // link to /pasien/baru and no Layar TV section. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/antrean.spec.ts out-dir
@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -38,12 +39,13 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string, o?: { exact?: boolean }): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  getAttribute(n: string): Promise<string | null>; waitFor(o?: { state?: "attached" | "detached" | "visible" | "hidden" }): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>;
+  getAttribute(n: string): Promise<string | null>; waitFor(o?: { state?: "attached" | "detached" | "visible" | "hidden"; timeout?: number }): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>;
   innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   reload(): Promise<unknown>;
+  route(u: string, f: (r: { fulfill(o: { status: number; body: string }): Promise<void> }) => Promise<void>): Promise<void>; unroute(u: string): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator; url(): string;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
@@ -91,7 +93,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1, name: "Antrean" }).waitFor();
+      await page.getByRole("heading", { level: 1, name: "Antrean" }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -117,7 +119,7 @@ try {
   o.on("console", onConsole);
   await signIn(o, seed.people.own.email, true);
   await o.goto(`${BASE}/antrean`);
-  await o.getByRole("heading", { level: 1, name: "Antrean" }).waitFor();
+  await o.getByRole("heading", { level: 1, name: "Antrean" }).waitFor(); await loaded(o);
   const ownerText = await main(o).innerText();
   flow.push(["owner: no Pendaftaran Pasien link, the FO/CS Pusat copy instead",
     (await regLink(o).count()) === 0 && ownerText.includes("Pasien baru didaftarkan oleh FO atau CS Pusat")]);
@@ -146,7 +148,19 @@ try {
   await tv.getByRole("heading", { level: 1, name: "Cabang Kemang" }).waitFor();
   const tvText = await tv.locator("main").innerText();
   flow.push(["TV shows the waiting number and never the patient name", tvText.includes(seed.number) && !tvText.includes(seed.patientName)]);
+  flow.push(["TV shows the time in WIB and no connection warning", /\d{2}\.\d{2} WIB/.test(tvText) && !tvText.includes("Sambungan terputus")]);
+  await tv.setViewportSize({ width: 1920, height: 1080 });
   await tv.screenshot({ path: `${OUT}/tv-paired.png` });
+  // A TV whose server stops answering keeps its page, says so, and goes on by itself (a page of its own: the refused checks log errors).
+  const lost = (await tvCtx.newPage()) as Page;
+  await lost.goto(tvUrl);
+  await lost.getByRole("heading", { level: 1, name: "Cabang Kemang" }).waitFor();
+  await lost.route("**/api/health", (r) => r.fulfill({ status: 503, body: "" }));
+  await lost.getByText("Sambungan terputus. Nomor di layar mungkin sudah berubah.").waitFor({ timeout: 40_000 });
+  const lostText = await lost.locator("main").innerText();
+  await lost.unroute("**/api/health");
+  await lost.getByText("Sambungan terputus. Nomor di layar mungkin sudah berubah.").waitFor({ state: "detached", timeout: 40_000 });
+  flow.push(["a lost connection is said on the board, which stays, and the notice goes when the server answers again", lostText.includes(seed.number)]);
 
   // Cabut asks first; Batal keeps the display and returns focus to Cabut.
   await o.setViewportSize({ width: 390, height: 844 });
@@ -175,7 +189,9 @@ try {
   flow.push(["Ya, Cabut removes the display from the list", (await main(o).locator("form[aria-label='Cabut TV Lobi']").count()) === 0]);
   await tv.reload();
   await tv.getByText("Layar ini belum dipasangkan atau sudah dicabut.").waitFor();
-  flow.push(["the revoked TV shows the neutral not-paired message", !(await tv.locator("main").innerText()).includes(seed.number)]);
+  const revoked = await tv.locator("main").innerText();
+  flow.push(["the revoked TV shows the neutral not-paired message and where staff pair it again",
+    !revoked.includes(seed.number) && revoked.includes("Buka Antrean › Layar TV di komputer staf, lalu pasangkan layar ini lagi.")]);
   await tv.screenshot({ path: `${OUT}/tv-revoked.png` });
   await tvCtx.close();
   await oCtx.close();
@@ -187,7 +203,7 @@ try {
   f.on("console", onConsole);
   await signIn(f, seed.people.fo.email, false);
   await f.goto(`${BASE}/antrean`);
-  await f.getByRole("heading", { level: 1, name: "Antrean" }).waitFor();
+  await f.getByRole("heading", { level: 1, name: "Antrean" }).waitFor(); await loaded(f);
   flow.push(["FO: Pendaftaran Pasien link to /pasien/baru", (await regLink(f).count()) === 1 && (await regLink(f).getAttribute("href")) === "/pasien/baru"]);
   flow.push(["FO: no Layar TV section", (await f.getByRole("heading", { level: 2, name: "Layar TV" }).count()) === 0]);
   await layouts(f, "/antrean", "fo");

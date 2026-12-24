@@ -10,6 +10,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -96,7 +97,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -155,6 +156,8 @@ try {
   await b.getByRole("heading", { name: "Sinta Foto", level: 1 }).waitFor();
   const form = b.getByRole("form", { name: "Ambil foto klinis" });
   await form.waitFor();
+  // 0271: BC take face photos only (until the facility head opens body photos), and are told so instead of being asked.
+  flow.push(["bc: face photos only, no area choice", (await form.innerText()).includes("foto wajah saja") && (await form.getByRole("radio", { name: "Area pribadi" }).count()) === 0]);
   flow.push(["bc: empty state before any photo", (await main(b)).includes("Belum ada foto klinis")]);
   const input = form.locator("input[type=file]");
   flow.push(["bc: camera input accepts JPEG/PNG and asks for the back camera",
@@ -225,8 +228,13 @@ try {
   const pair = await d.evaluate(() => [...document.querySelectorAll("main figure img")].map((i) => ({ eager: i.getAttribute("loading") === "eager", full: !(i.getAttribute("src") ?? "").includes("ukuran=kecil") })));
   flow.push(["doctor: the compare pair is two eager full images", pair.length === 2 && pair.every((p: { eager: boolean; full: boolean }) => p.eager && p.full)]);
   flow.push(["doctor: Ambil Foto on this open visit", (await d.getByRole("form", { name: "Ambil foto klinis" }).count()) === 1]);
+  // 0271: the doctor names what the photo shows; an intimate one asks for the patient's agreement, no face and the companion.
+  const take = d.getByRole("form", { name: "Ambil foto klinis" });
+  flow.push(["doctor: the area is asked, nothing chosen beforehand", (await take.innerText()).includes("Pilih dulu")]);
+  await take.getByRole("radio", { name: "Area pribadi" }).click();
+  flow.push(["doctor: an intimate photo waits for its three answers", (await take.innerText()).includes("Lengkapi ketiganya") && (await take.getByRole("button", { name: "Simpan Foto" }).getAttribute("aria-disabled")) === "true"]);
   await layouts(d, `/pemeriksaan/${seed.visits.consent}`, "pemeriksaan-foto");
-  await layouts(d, `/pasien/${seed.patients.consent}`, "profil-foto");
+  await layouts(d, `/pasien/${seed.patients.consent}?bagian=foto`, "profil-foto");
   // layouts() ends on a fresh goto that waits only for the h1; the photo panel streams after it (HYG-AUDIT-82).
   await d.locator("main img[src^='/pasien/foto/']").nth(1).waitFor({ state: "attached" });
   flow.push(["profile: Foto & Dokumen lists the photos", (await main(d)).includes("Foto & Dokumen") && (await d.locator("main img[src^='/pasien/foto/']").count()) >= 2]);

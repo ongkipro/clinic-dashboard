@@ -4,6 +4,7 @@
 // map version stamped on automatic entries and written where the accountant's approval binds (G4); RLS: owner / finance / auditor read,
 // other roles and other tenants read nothing, the app writes nothing directly. Then the posting rules (money scenarios 1–20, G1 b).
 // Synthetic data (MIG-2).
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -12,6 +13,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { ledgerPostingConsumer, LEDGER_CONSUMER, postEvent } from "../../src/modules/accounting/ledger/posting";
 import { exportJournal, handoverExceptions, journal as readJournal, lockPeriod as lockLedgerPeriod, postManual, report } from "../../src/modules/accounting/ledger/ledger";
+import { GoLiveBlockedError } from "../../src/modules/vendor/profile/profile";
 import { CommandError } from "../../src/lib/command";
 import { releaseAddition } from "../../src/modules/cashier/additions/additions";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
@@ -51,6 +53,8 @@ import { finishTreatment, startTreatment } from "../../src/modules/treatment/tre
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
+import { signGate } from "../support/gate";
+import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -190,7 +194,7 @@ afterAll(async () => {
 describe("T-105 database invariants", () => {
   it("every tenant gets the system chart (stable keys, Indonesian labels, five classes) and the posting map version where approvals bind", async () => {
     const a = (await h.admin.query(`select key, class, system from ledger_accounts where tenant_id = $1 order by key`, [A.tenantId])).rows;
-    expect(a.length).toBe(31);
+    expect(a.length).toBe(34); // 0273: cash_transit; 0278: income_tax_payable
     expect(new Set(a.map((r) => r.class))).toEqual(new Set(["asset", "liability", "equity", "revenue", "expense"]));
     expect(a.every((r) => r.system === "system")).toBe(true);
     for (const k of ["cash_shift", "bank", "gateway_clearing", "liability_paid_not_delivered", "liability_packages", "liability_patient_balance", "liability_booking_dp",
@@ -201,14 +205,14 @@ describe("T-105 database invariants", () => {
     // the map version is recorded where the accountant's approval binds, by the first automatic posting of the tenant
     expect((await h.admin.query(`select count(*)::int c from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].c).toBe(0);
     await post(B, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 1 }, { account: "other_income", credit: 1 }]);
-    expect((await h.admin.query(`select version from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].version).toBe("draft-11-2026-11-26-t128");
+    expect((await h.admin.query(`select version from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].version).toBe("draft-11-2026-12-24-p30");
     expect((await h.admin.query(`select count(*)::int c from ledger_activations`)).rows[0].c).toBe(0); // no activation writer (G-ACT)
   });
 
   it("an entry posts balanced with its map version; an unbalanced or one-line entry is refused at commit; a repeated posting key writes nothing", async () => {
     const k = `t-${crypto.randomUUID()}`;
     const id = await post(A, k, [{ account: "cash_shift", branch: A.b1, debit: 333_000 }, { account: "liability_paid_not_delivered", branch: A.b1, credit: 333_000 }]);
-    expect((await h.admin.query(`select map_version, period, original_period from journal_entries where id = $1`, [id])).rows[0]).toEqual({ map_version: "draft-11-2026-11-26-t128", period: "2026-11", original_period: "2026-11" });
+    expect((await h.admin.query(`select map_version, period, original_period from journal_entries where id = $1`, [id])).rows[0]).toEqual({ map_version: "draft-11-2026-12-24-p30", period: "2026-11", original_period: "2026-11" });
     expect(await post(A, k, [{ account: "cash_shift", debit: 1 }, { account: "bank", credit: 1 }])).toBeNull();
     expect((await h.admin.query(`select count(*)::int c from journal_entries where posting_key = $1`, [k])).rows[0].c).toBe(1);
     expect(await err(post(A, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 100 }, { account: "bank", credit: 99 }]))).toMatch(/not balanced/);
@@ -250,15 +254,15 @@ describe("T-105 database invariants", () => {
     const id = (await post(A, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 10_000 }, { account: "other_income", credit: 10_000 }]))!;
     for (const p of [OWN, FIN, AU]) {
       expect((await as(p, (db) => db.query(`select count(*)::int c from journal_lines where entry_id = $1`, [id]))).rows[0].c, p.role).toBe(2);
-      expect((await as(p, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c, p.role).toBe(31);
+      expect((await as(p, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c, p.role).toBe(34);
     }
     for (const p of [MGR, FO, BFIN]) {
       expect((await as(p, (db) => db.query(`select count(*)::int c from journal_entries where id = $1`, [id]))).rows[0].c, p.role).toBe(0);
     }
-    expect((await as(BFIN, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c).toBe(31); // B's own chart only
+    expect((await as(BFIN, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c).toBe(34); // B's own chart only
     expect(await err(as(FIN, (db) => db.query(`insert into ledger_periods (tenant_id, period, locked_by, command_key) values ($1, '2026-02', $2, 'lock-direct-1')`, [A.tenantId, FIN.staffId])))).toMatch(/permission denied/);
     expect(await err(as(FIN, (db) => db.query(`select ledger_post($1, 'manual', 'x-direct', 'TestPosted', 'test_fact', gen_random_uuid(), null, '2026-11-01', '[]'::jsonb, null, null, null)`, [A.tenantId])))).toMatch(/permission denied/);
-    expect(await err(as(OWN, (db) => db.query(`insert into ledger_activations (tenant_id, map_version) values ($1, 'draft-11-2026-11-26-t128')`, [A.tenantId])))).toMatch(/permission denied/);
+    expect(await err(as(OWN, (db) => db.query(`insert into ledger_activations (tenant_id, map_version) values ($1, 'draft-11-2026-12-24-p30')`, [A.tenantId])))).toMatch(/permission denied/);
   });
 });
 
@@ -425,7 +429,7 @@ describe("T-105 posting rules (money scenarios; the canonical matrix, draft map 
     expect(await accountBalance(T20, "merchant_fee_expense")).toBe(7_000);
     expect((await h.admin.query(`select coalesce(sum(basis), 0)::bigint b from commission_entitlements where tenant_id = $1`, [T20.tenantId])).rows[0].b).toBe(basis);
     const e = (await h.admin.query(`select map_version, kind from journal_entries where posting_key = $1`, [`gateway_settlement:${fact}`])).rows[0];
-    expect(e).toEqual({ map_version: "draft-11-2026-11-26-t128", kind: "auto" }); // a draft-map entry (preview; no activation)
+    expect(e).toEqual({ map_version: "draft-11-2026-12-24-p30", kind: "auto" }); // a draft-map entry (preview; no activation)
   });
 
   it("every posted entry of the run balances; nothing posts for simulated money; the app cannot call a rule directly, and an event of another tenant is refused", async () => {
@@ -543,10 +547,10 @@ describe("T-105 posting rules — remaining fixture scenarios and the purchasing
     expect(await journal(`commission_accrued:${ent.id}`)).toEqual(sorted([["commission_expense", 50_000, 0], ["commission_payable", 0, 50_000]]));
     const net = Number((await h.admin.query(`select coalesce(sum(net_payable), 0) n from payout_batch_lines where batch_id = $1`, [batchId])).rows[0].n);
     expect(net).toBeGreaterThanOrEqual(50_000);
-    expect(await journal(`commission_paid:${batchId}`)).toEqual(sorted([["bank", 0, net], ["commission_payable", net, 0]]));
+    expect(await journal(`commission_paid:${batchId}`)).toEqual(sorted([["bank", 0, net], ["commission_payable", net, 0]])); // no debt yet: with one see tests/commission/recovery.test.ts
     // month 2: the treatment refunded to balance after payout → adjustment −50,000 against a paid entitlement (staff receivable)
     const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id;
-    await as(FO, (db) => requestRefund(db, key(), line, { amount: 1_500_000, reason: "Pasien tidak puas" }));
+    await as(OWN, (db) => requestRefund(db, key(), line, { amount: 1_500_000, reason: "Pasien tidak puas" }));
     await drain();
     const adj = (await h.admin.query(`select id, amount::int a, after_payout from commission_adjustments where entitlement_id = $1`, [ent.id])).rows[0];
     expect([adj.a, adj.after_payout]).toEqual([-50_000, true]);
@@ -692,16 +696,20 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
       const a = await appointment(p2, quarter(6 * H));
       const r = await as(FO, (db) => receiveDeposit(db, key(), a, { method: "cash", cashTendered: 200_000 }));
       await h.admin.query(`alter table appointments disable trigger appointments_guard`);
-      await h.admin.query(`update appointments set starts_at = now() - interval '2 hours', ends_at = now() - interval '90 minutes' where id = $1`, [a]);
+      await h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '30 minutes' where id = $1`, [a]);
       await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
       return { ...r, apt: a };
     });
     const apt2 = (d2 as { apt?: string }).apt ?? a2;
+    // yesterday: with a DP a no-show cannot be marked before the last hour of the day (0277)
+    await h.admin.query(`alter table appointments disable trigger appointments_guard`);
+    await h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '30 minutes' where id = $1`, [apt2]);
+    await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
     await as(FO, (db) => markNoShow(db, key(), apt2));
     await drain();
     expect(await journal(`deposit_forfeited:${d2.deposit_id}`)).toEqual(sorted([["liability_booking_dp", 200_000, 0], ["other_income", 0, 200_000]]));
     expect((await h.admin.query(`select memo, map_version from journal_entries where posting_key = $1`, [`deposit_forfeited:${d2.deposit_id}`])).rows[0])
-      .toEqual({ memo: "PENDING A-10 / Q-05 (draft)", map_version: "draft-11-2026-11-26-t128" });
+      .toEqual({ memo: "PENDING A-10 / Q-05 (draft)", map_version: "draft-11-2026-12-24-p30" });
     const p3 = await patient(A, A.b1, "Pasien DP 6e");
     // the DP is received on a future slot, then the start is moved to now (fixture surgery, as 6c above): quarter(1 h) lands on
     // tomorrow's WIB date after 23:00 WIB and visit_check_in refuses a visit that is not today (T-107 gated close 1)
@@ -733,6 +741,21 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     const remainder = (await h.admin.query(`select a.id from payment_allocations a join invoice_lines l on l.id = a.invoice_line_id where l.invoice_id = $1 and a.booking_deposit_id is null and a.method = 'edc'`, [invoiceId])).rows[0].id;
     expect(await journal(`payment_allocated:${remainder}`)).toEqual(sorted([["gateway_clearing", 1_300_000, 0], ["liability_paid_not_delivered", 0, 1_300_000]]));
     expect(await journalTF(ex.executionId)).toEqual(sorted([["liability_paid_not_delivered", 1_500_000, 0], ["revenue_treatment", 0, 1_500_000]]));
+  });
+
+  it("a DP paid from the balance at another branch than the one it was paid in at passes through money between branches (rulebook 75), as the lists say", async () => {
+    const pt = await patient(A, A.b2, "Pasien DP Saldo");
+    await as(FOB2, (db) => topUpBalance(db, key(), pt, null, { method: "cash", amount: 200_000, cashTendered: 200_000 }));
+    const apt = await appointment(pt, quarter(80 * H));
+    const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "balance" }));
+    await drain();
+    expect(await journal(`deposit_received:${deposit_id}`)).toEqual(sorted([["liability_patient_balance", 200_000, 0], ["liability_booking_dp", 0, 200_000]]));
+    const entry = (await h.admin.query(`select b.id from balance_entries b join payments y on y.id = b.payment_id join payment_allocations al on al.payment_id = y.id where al.booking_deposit_id = $1`, [deposit_id])).rows[0].id as string;
+    const legs = (await h.admin.query(`select a.key, l.branch_id = $2 as origin, l.debit::int d, l.credit::int c from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id
+      where e.posting_key = $1 order by 1, 2`, [`balance_crossed:${entry}`, A.b2])).rows.map((r) => [r.key, r.origin, r.d, r.c]);
+    expect(legs).toEqual([["inter_branch_clearing", false, 200_000, 0], ["inter_branch_clearing", true, 0, 200_000], ["liability_patient_balance", false, 0, 200_000], ["liability_patient_balance", true, 200_000, 0]]);
+    const lists = (await h.admin.query(`select branch_id = $2 as origin, sum(amount)::int s from subledger_movements($1, array['inter_branch']) where term = 'balance_used' and source_id = $3 group by 1 order by 1`, [A.tenantId, A.b2, entry])).rows;
+    expect(lists).toEqual([{ origin: false, s: -200_000 }, { origin: true, s: 200_000 }]);
   });
 
   it("scenario 17: a clinic cancellation refunded in cash — S17-J2 Dr DP liability / Cr Kas (shift) 200,000", async () => {
@@ -796,6 +819,9 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     // S6P: received, moved ≥ 24 h, the balance pays a taxable product line of 222,000
     const p6 = await patient(C, C.b1, "Pasien DP PKP 6");
     const a6 = await book(p6, quarter(40 * H));
+    // rulebook 19: a DP that carries VAT waits for the tax adviser's written answer about DP
+    await expect(as(cfo, (db) => receiveDeposit(db, key(), a6, { method: "cash", cashTendered: 222_000 }))).rejects.toMatchObject({ code: "ERR_GATE_CLOSED" });
+    await signGate(as, "tax_advice_deposit", cfin, cown);
     const d6 = await as(cfo, (db) => receiveDeposit(db, key(), a6, { method: "cash", cashTendered: 222_000 }));
     await as(cfo, (db) => cancelAppointment(db, key(), a6, "Pasien ganti jadwal"));
     const { invoiceId } = await as(cfo, (db) => openKasirInvoice(db, key(), { counter: true, patientId: p6 }));
@@ -816,6 +842,18 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     expect(await journal(`payment_allocated:${(await allocOf(invoiceId))[0]}`)).toEqual(sorted([["liability_paid_not_delivered", 0, 200_000], ["liability_patient_balance", 222_000, 0], ["vat_payable", 0, 22_000]])); // S6P-J3
     expect(await journal(`deposit_refunded:${d17.deposit_id}`)).toEqual(sorted([["cash_shift", 0, 222_000], ["liability_booking_dp", 200_000, 0], ["vat_payable", 22_000, 0]])); // S17P-J2
     expect(await accountBalance(C, "vat_payable")).toBe(-22_000); // VAT once across S6P (the refunded S17P nets 0)
+    // 0256 (rulebook 19): forfeited, other income is the part without VAT; the VAT stays payable, as the VAT records say
+    const pf = await patient(C, C.b1, "Pasien DP PKP Hangus");
+    const af = await book(pf, quarter(6 * H));
+    const df = await as(cfo, (db) => receiveDeposit(db, key(), af, { method: "cash", cashTendered: 222_000 }));
+    await h.admin.query(`alter table appointments disable trigger appointments_guard`);
+    await h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '30 minutes' where id = $1`, [af]);
+    await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
+    await as(cfo, (db) => markNoShow(db, key(), af));
+    await drain();
+    expect(await journal(`deposit_forfeited:${df.deposit_id}`)).toEqual(sorted([["liability_booking_dp", 200_000, 0], ["other_income", 0, 200_000]]));
+    expect(await accountBalance(C, "vat_payable")).toBe(-44_000);
+    expect(Number((await h.admin.query(`select sum(amount) s from subledger_movements($1) where ledger = 'vat'`, [C.tenantId])).rows[0].s)).toBe(44_000);
   });
 
   it("scenarios 16 + 19 (PKP): a taxable package paid before PKP redeemed after (S16-J2: VAT 66,000 at delivery); a PKP package paid (S19-J1 VAT 330,000), expired with the VAT reversed (S19-J2)", async () => {
@@ -834,11 +872,11 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     const { fileId } = await as(cfin, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
     const ev = (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id;
     await as(cown, (db) => decideEvidence(db, ev, fileId, "approved"));
-    const buy = async (name: string) => {
+    const buy = async (name: string, paid = 3_330_000) => {
       const pid = await patient(C, C.b1, name);
       const { invoiceId } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: pid }));
       await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pv.itemId, quantity: 1 }]));
-      await as(cfo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 3_330_000, cashTendered: 3_330_000 }]));
+      await as(cfo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: paid, cashTendered: paid }]));
       return { pid, invoiceId, pkg: (await h.admin.query(`select id from packages where invoice_id = $1`, [invoiceId])).rows[0].id as string };
     };
     // 16: bought before PKP
@@ -895,6 +933,62 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     expect(await journal(`product_handed:${sd}`)).toEqual(sorted([["cogs", 1_500_000, 0], ["inventory", 0, 1_500_000], ["liability_paid_not_delivered", 3_000_000, 0], ["revenue_product", 0, 3_000_000]]));
     // S19: net VAT for the package + product = 330,000 once (credited J1, reversed J2, credited J3; J4 adds nothing); S16's 66,000 at delivery
     expect(await accountBalance(C, "vat_payable")).toBe(-(330_000 + 66_000));
+    // HYG-AUDIT-115 (0189): a package closed with a paid, unused dearer difference, both with VAT recognised at payment: each liability gives
+    // back its own net and the whole VAT is reversed. Package 3,330,000 = 3,000,000 + 330,000; difference 222,000 = 200,000 + 22,000
+    const cmgr = await person(C, "manager", C.b1);
+    const dv = await as(cown, (db) => publish(db, { kind: "service", code: "GLP-DEAR" }, {
+      name: "Layanan Pajak Mahal Buku Besar", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 888_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+      indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+    } as never, "Baru"));
+    if (dv.approvalId) await as(cfh, (db) => db.query(`select approval_decide($1, true, null)`, [dv.approvalId]));
+    const liabilities = async () => [await accountBalance(C, "liability_packages"), await accountBalance(C, "liability_paid_not_delivered"), await accountBalance(C, "vat_payable")];
+    const l0 = await liabilities();
+    const bd = await buy("Pasien Tutup Selisih Pajak");
+    const sd1 = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq limit 1`, [bd.pkg])).rows[0].id as string;
+    const { substitutionId } = await as(cfo, (db) => requestSubstitution(db, key(), sd1, dv.itemId, "Hasil lebih baik"));
+    await as(cdoc, (db) => decideSubstitution(db, key(), substitutionId, true, null));
+    const { invoiceId: di } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: bd.pid }));
+    await as(cfo, (db) => issueKasirInvoice(db, key(), di, [{ itemId: dv.itemId, quantity: 1, substitutionId }]));
+    await as(cfo, (db) => receivePayment(db, key(), di, [{ method: "cash", amount: 222_000, cashTendered: 222_000 }]));
+    await as(cmgr, (db) => cancelPackage(db, key(), bd.pkg, "Pasien pindah kota"));
+    await drain();
+    const mc = (await h.admin.query(`select id from balance_entries where source_id = $1 and kind = 'from_cancel'`, [bd.pkg])).rows[0].id;
+    expect(await journal(`balance_moved:${mc}`)).toEqual(sorted([["liability_packages", 3_000_000, 0], ["liability_paid_not_delivered", 200_000, 0], ["vat_payable", 352_000, 0], ["liability_patient_balance", 0, 3_552_000]]));
+    expect(await liabilities()).toEqual(l0);
+    // the same close when the package's own money is used up while VAT of it is still to be reversed: 1,332,000 paid (VAT 132,000), session 1
+    // swapped to a 444,000 service (222,000 to balance, no VAT back) and redeemed, session 3 redeemed, session 2 dearer with its difference
+    // paid. The close moves the 222,000 difference only and reverses 22,000 of each: package liability is credited, not debited
+    const lv = await as(cown, (db) => publish(db, { kind: "service", code: "GLP-CHEAP" }, {
+      name: "Layanan Pajak Murah Buku Besar", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 444_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+      indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+    } as never, "Baru"));
+    if (lv.approvalId) await as(cfh, (db) => db.query(`select approval_decide($1, true, null)`, [lv.approvalId]));
+    const bv = await buy("Pasien Tutup Uang Paket Habis", 1_332_000);
+    const ssv = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [bv.pkg])).rows.map((r) => r.id as string);
+    const swap = async (session: string, item: string) => {
+      const { substitutionId: u } = await as(cfo, (db) => requestSubstitution(db, key(), session, item, "Kondisi kulit berubah"));
+      await as(cdoc, (db) => decideSubstitution(db, key(), u, true, null));
+      return u;
+    };
+    const redeem = async ({ itemId, versionId }: { itemId: string; versionId: string }) => {
+      const w = await visitWith(C, bv.pid, C.b1, [versionId], cdoc, cfo);
+      await as(cfo, (db) => reserveSession(db, key(), bv.pkg, w.v, itemId));
+      const x = await as(cdoc, (db) => startTreatment(db, key(), w.v, { planItemId: w.items[0], performerId: cdoc.staffId, identityConfirmed: true }));
+      await as(cdoc, (db) => finishTreatment(db, key(), x.executionId, { outcome: "completed" }));
+    };
+    await swap(ssv[0], lv.itemId);
+    await redeem(lv);
+    const u2 = await swap(ssv[1], dv.itemId);
+    const { invoiceId: vi } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: bv.pid }));
+    await as(cfo, (db) => issueKasirInvoice(db, key(), vi, [{ itemId: dv.itemId, quantity: 1, substitutionId: u2 }]));
+    await as(cfo, (db) => receivePayment(db, key(), vi, [{ method: "cash", amount: 222_000, cashTendered: 222_000 }]));
+    await redeem(sv);
+    await as(cmgr, (db) => cancelPackage(db, key(), bv.pkg, "Pasien pindah kota"));
+    await drain();
+    const mu = (await h.admin.query(`select id from balance_entries where source_id = $1 and kind = 'from_cancel'`, [bv.pkg])).rows[0].id;
+    expect(await journal(`balance_moved:${mu}`)).toEqual(sorted([["liability_paid_not_delivered", 200_000, 0], ["vat_payable", 44_000, 0], ["liability_packages", 0, 22_000], ["liability_patient_balance", 0, 222_000]]));
+    // nothing of the package is left in either contract liability; the VAT of the two delivered sessions (44,000 + 66,000) stays payable
+    expect(await liabilities()).toEqual([l0[0], l0[1], l0[2] - 110_000]);
   });
 });
 
@@ -913,6 +1007,10 @@ describe("T-105 manual journals, period lock, statements, journal export (fail-c
     expect(e).toEqual({ kind: "manual", map_version: null, posted_by: FIN.staffId, memo: "Koreksi kas kecil uji sintetis" });
     expect(await code(as(FIN, (db) => postManual(db, key(), { date: now(), memo: "Tidak seimbang uji", lines: [{ account: "bank", debit: 10 }, { account: "cash_shift", credit: 9 }] })))).toBe("ERR_INVALID_INPUT:unbalanced");
     expect(await code(as(FIN, (db) => postManual(db, key(), { date: now(), memo: "pendek", lines })))).toBe("ERR_INVALID_INPUT:manual journal");
+    const env = process.env.DEPLOY_ENV;
+    process.env.DEPLOY_ENV = "production"; // as every other money command: nothing before the go-live gate
+    try { await expect(as(FIN, (db) => postManual(db, key(), { date: now(), memo: "Sebelum syarat go-live lengkap", lines }))).rejects.toBeInstanceOf(GoLiveBlockedError); }
+    finally { process.env.DEPLOY_ENV = env; }
     expect(await code(as(FIN, (db) => postManual(db, key(), { date: now(), memo: "Akun tidak dikenal uji", lines: [{ account: "nope_account", debit: 1 }, { account: "bank", credit: 1 }] })))).toBe("ERR_INVALID_INPUT:line");
     for (const p of [OWN, AU, MGR, FO]) expect(await code(as(p, (db) => postManual(db, key(), { date: now(), memo: "Bukan peran keuangan", lines }))), p.role).toMatch(/^ERR_FORBIDDEN/);
     await as(FIN, (db) => lockLedgerPeriod(db, key(), prevMonth()));
@@ -936,7 +1034,7 @@ describe("T-105 manual journals, period lock, statements, journal export (fail-c
 
   it("statements: trial balance balances, P&L and balance sheet by class, cash-flow by counter class; always the preview status; owner / finance / auditor only; not SAK-labelled", async () => {
     const r = await as(FIN, (db) => report(db, { from: monthStart(), to: now() }));
-    expect(r.status).toMatchObject({ state: "preview", map_version: "draft-11-2026-11-26-t128", activated: false });
+    expect(r.status).toMatchObject({ state: "preview", map_version: "draft-11-2026-12-24-p30", activated: false });
     expect(r.trial_balance.reduce((s, x) => s + x.closing, 0)).toBe(0);
     expect(r.balanced).toBe(true);
     const assets = r.balance_sheet.filter((x) => x.class === "asset").reduce((s, x) => s + x.amount, 0);
@@ -964,7 +1062,7 @@ describe("T-105 manual journals, period lock, statements, journal export (fail-c
     await as(FIN, (db) => decideEvidence(db, ev, fileId, "approved"));
     expect((await as(FIN, (db) => report(db, { from: monthStart(), to: now() }))).status).toMatchObject({ state: "preview", map_signed: true, activated: false });
     expect(await as(FIN, (db) => exportJournal(db, { from: monthStart(), to: now() }))).toEqual({ ok: false, refused: "ledger_not_activated" });
-    expect((await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and kind = 'auto' and map_version <> 'draft-11-2026-11-26-t128'`, [A.tenantId])).rows[0].c).toBe(0);
+    expect((await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and kind = 'auto' and map_version <> 'draft-11-2026-12-24-p30'`, [A.tenantId])).rows[0].c).toBe(0);
     for (const p of [OWN, AU]) expect(await code(as(p, (db) => exportJournal(db, { from: monthStart(), to: now() }))), p.role).toMatch(/^ERR_FORBIDDEN/);
     const denied = (await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and action = 'export' and object_kind = 'journal' order by at`, [A.tenantId])).rows.map((r) => r.reason_code);
     expect(denied).toEqual(expect.arrayContaining(["posting_map_unsigned", "ledger_not_activated"]));
@@ -1121,7 +1219,7 @@ describe("T-105 fixture coverage r2: S1 sunscreen, S1P, S2-J3/S7a-J1 materials, 
     const e = await as(DOC, (db) => startTreatment(db, key(), s.v, { planItemId: s.item, performerId: DOC.staffId, identityConfirmed: true }));
     await as(DOC, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" }));
     const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [s.invoiceId])).rows[0].id;
-    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 1_500_000, reason: "Pasien tidak puas" }));
+    const r = await as(OWN, (db) => requestRefund(db, key(), line, { amount: 1_500_000, reason: "Pasien tidak puas" }));
     await drain();
     expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 1_500_000, 0], ["revenue_treatment", 0, 1_500_000]]));
     const credit = (await h.admin.query(`select balance_entry_id from refunds where id = $1`, [r.refund_id])).rows[0].balance_entry_id;
@@ -1185,6 +1283,53 @@ describe("T-105 fixture coverage r2: S1 sunscreen, S1P, S2-J3/S7a-J1 materials, 
     await drain();
     expect(await journalTF(x.executionId)).toEqual([]);
     expect(await journal(`session_redeemed:${ss[1]}`)).toEqual(sorted([["liability_packages", 1_500_000, 0], ["revenue_treatment", 0, 1_500_000]]));
+  });
+
+  // HYG-AUDIT-115 (0189): the difference was credited to paid-not-delivered (S12a-J2), so the close takes it from there.
+  it("HYG-AUDIT-115 a package cancelled with paid, unused dearer differences: each difference leaves paid-not-delivered at the branch that billed it, less its own refund; the rest leaves package liability", async () => {
+    const dear = await as(OWN, (db) => publish(db, { kind: "service", code: "GL-DEAR2" }, {
+      name: "Layanan Mahal Tutup Paket", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 1_700_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+      indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+    } as never, "Baru"));
+    if (dear.approvalId) await as(FH, (db) => db.query(`select approval_decide($1, true, null)`, [dear.approvalId]));
+    const pv = await as(OWN, (db) => publish(db, { kind: "package", code: "GL-PCLS" }, { name: "Paket Tutup Selisih", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 7_500_000, installments_allowed: true } as never, "Paket"));
+    await as(OWN, (db) => setPackageContents(db, key(), pv.versionId, [{ serviceItemId: facial, count: 5 }]));
+    const pid = await patient(A, A.b1, "Pasien Tutup Selisih");
+    const at = async () => Object.fromEntries((await h.admin.query(
+      `select a.key || ':' || b.code k, sum(l.credit - l.debit)::int s from journal_lines l join ledger_accounts a on a.id = l.account_id join branches b on b.id = l.branch_id
+        where l.tenant_id = $1 and a.key in ('liability_packages', 'liability_paid_not_delivered', 'inter_branch_clearing', 'liability_patient_balance') group by 1`, [A.tenantId])).rows.map((r) => [r.k as string, r.s as number]));
+    await drain();
+    const before = await at();
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pv.itemId, quantity: 1 }]));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 7_500_000, cashTendered: 7_500_000 }]));
+    const pkg = (await h.admin.query(`select id from packages where invoice_id = $1`, [invoiceId])).rows[0].id;
+    const ss = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [pkg])).rows.map((r) => r.id as string);
+    const lines: string[] = [];
+    for (const [i, fo] of [FO, FOB2].entries()) { // the second difference is billed at branch 2
+      const { substitutionId } = await as(FO, (db) => requestSubstitution(db, key(), ss[i], dear.itemId, "Hasil lebih baik"));
+      await as(DOC, (db) => decideSubstitution(db, key(), substitutionId, true, null));
+      const { invoiceId: di } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pid }));
+      await as(fo, (db) => issueKasirInvoice(db, key(), di, [{ itemId: dear.itemId, quantity: 1, substitutionId }]));
+      await as(fo, (db) => receivePayment(db, key(), di, [{ method: "cash", amount: 200_000, cashTendered: 200_000 }]));
+      lines.push((await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [di])).rows[0].id as string);
+    }
+    // 50,000 of the first difference goes back before the close (its own BalanceMoved); 60,000 of the second is held by a pending cash refund
+    await as(OWN, (db) => requestRefund(db, key(), lines[0], { amount: 50_000, reason: "Sebagian selisih kembali" }));
+    const held = await as(FOB2, (db) => requestRefund(db, key(), lines[1], { amount: 60_000, reason: "Selisih diminta tunai", destination: "cash" }));
+    await as(MGR, (db) => cancelPackage(db, key(), pkg, "Pasien pindah kota"));
+    // the cash refund is paid before the close is posted: the entry still carries only what the close moved
+    await as(OWN, (db) => decideApproval(db, held.approval_id!, true));
+    await as(FOB2, (db) => payRefund(db, key(), held.refund_id, "cash"));
+    await drain();
+    const mv = (await h.admin.query(`select id from balance_entries where source_id = $1 and kind = 'from_cancel'`, [pkg])).rows[0].id;
+    expect(await journal(`balance_moved:${mv}`)).toEqual(sorted([
+      ["liability_packages", 7_500_000, 0], ["liability_paid_not_delivered", 150_000, 0], ["liability_paid_not_delivered", 140_000, 0],
+      ["inter_branch_clearing", 140_000, 0], ["inter_branch_clearing", 0, 140_000], ["liability_patient_balance", 0, 7_790_000]]));
+    // each branch's lines of the entry balance, and the package leaves nothing in either contract liability at either branch
+    expect((await h.admin.query(`select l.branch_id from journal_lines l join journal_entries e on e.id = l.entry_id where e.posting_key = $1 group by 1 having sum(l.debit) <> sum(l.credit)`, [`balance_moved:${mv}`])).rows).toEqual([]);
+    const after = await at();
+    for (const k of ["liability_packages:BB1", "liability_packages:BB2", "liability_paid_not_delivered:BB1", "liability_paid_not_delivered:BB2"]) expect(after[k] ?? 0, k).toBe(before[k] ?? 0);
   });
 
   it("S18: a QRIS charge paid, then the webhook delivered twice — one payment, one allocation, one journal", async () => {
@@ -1487,7 +1632,7 @@ describe("T-105 r4: deferred discount on a delivered line (HYG-023 S8) and void 
   }
   const billDiscounted = async (s: { pid: string; v: string; item: string }, discount?: number, qty = 1) => {
     const { invoiceId } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
-    await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: s.item, ...(discount ? { discount } : {}) }]));
+    await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: s.item, ...(discount ? { discount, why: { reason: "setia" as const } } : {}) }]));
     const l = (await h.admin.query(`select id, discount_approval_id a from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0];
     return { inv: invoiceId as string, line: l.id as string, approval: l.a as string | null };
   };
@@ -1724,6 +1869,7 @@ describe("T-105 G-Q4 U1–U4: Selisih penyerahan produk (read-only accounting ex
   };
   const hand = async (d: string, branch = C.b1) => {
     const ph = branch === C.b1 ? cph : cphb2; const apt = branch === C.b1 ? APT : APTB2;
+    await queuedBeforeGate(h.admin, d); // handed before billing: only a row from before 0232
     await as(ph, (db) => prepareDispensing(db, key(), d, apt));
     await as(ph, (db) => handOver(db, key(), d, { checks: all }));
   };
@@ -1838,7 +1984,7 @@ describe("T-105 r9: ledger report — cash flow attribution, booked period, bran
   it("cash flow: a PKP payment counts once; mixed classes share exactly (largest remainder); outflows by debit side; a cash-to-cash transfer adds nothing; the class amounts always sum to the net cash movement", async () => {
     const net = (x: { cash_flow: Partial<Record<string, number>> }) => Object.values(x.cash_flow).reduce((a: number, b) => a + (b ?? 0), 0);
     const cashNet = async (from: string, to: string) => Number((await h.admin.query(`select coalesce(sum(l.debit - l.credit), 0) s from journal_lines l join journal_entries e on e.id = l.entry_id
-       join ledger_accounts a on a.id = l.account_id where l.tenant_id = $1 and a.key in ('cash_shift','petty_cash','bank','gateway_clearing')
+       join ledger_accounts a on a.id = l.account_id where l.tenant_id = $1 and a.key in ('cash_shift','petty_cash','cash_transit','bank','gateway_clearing')
        and public.ledger_booked_date(e.business_date, e.period, e.original_period) between $2 and $3`, [R.tenantId, from, to])).rows[0].s);
     const k = () => `r9-${crypto.randomUUID()}`;
     // June — S1P-J1 shape: Dr cash 333,000 / Cr paid-not-delivered 300,000 + Cr VAT payable 33,000 (two liability lines) → liability 333,000 once
@@ -1934,6 +2080,39 @@ describe("T-105 r9: ledger report — cash flow attribution, booked period, bran
     expect([mj.business_date, mj.period, mj.original_period]).toEqual(["2026-03-20", "2026-05", "2026-03"]);
   });
 
+  // HYG-AUDIT-115 (0189): the export places an entry where the journal and the reports do. Own tenant: it is the only one ever activated here.
+  it("HYG-AUDIT-115 the journal export carries a late fact of a locked month in the period it was booked in, with its original date; the locked month's file never changes", async () => {
+    const E = await tenant("PT Buku Besar Ekspor");
+    const eown = await person(E, "owner"); const efin = await person(E, "finance");
+    const pair = (amount: number) => [{ account: "cash_shift", branch: E.b1, debit: amount }, { account: "other_income", branch: E.b1, credit: amount }];
+    await post(E, "ekspor-maret", pair(10_000), { date: "2026-03-10" });
+    // the accountant's sign-off binds to the map version the first posting recorded; then an activation row (no writer exists yet, G-ACT)
+    const pdf = Buffer.from("%PDF-1.7\nposting map sign-off\n%%EOF\n");
+    const { fileId } = await as(eown, (db) => uploadEvidence(db, { obligationKey: "posting_map_signoff", fileName: "map.pdf", content: pdf, expertName: "Akuntan Sintetis", documentDate: "2026-11-26" }));
+    await as(efin, async (db) => decideEvidence(db, (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id, fileId, "approved"));
+    await h.admin.query(`insert into ledger_activations (tenant_id, map_version) values ($1, ledger_map_version())`, [E.tenantId]);
+    const csv = async (from: string, to: string) => {
+      const r = await as(efin, (db) => exportJournal(db, { from, to }));
+      if (!r.ok) throw new Error(r.refused);
+      return r.csv.replace("\uFEFF", "").trim().split("\r\n").map((x) => x.split(","));
+    };
+    await lockPeriod(E, "2026-03", efin);
+    const march = await csv("2026-03-01", "2026-03-31");
+    // the two lines of one entry have no fixed order between them
+    expect([march[0], ...march.slice(1).sort((x, y) => (x[2] < y[2] ? -1 : 1))]).toEqual([["tanggal", "cabang", "akun", "debit", "kredit", "referensi", "tanggal_transaksi"],
+      ["2026-03-10", "BB1", "cash_shift", "10000", "0", "ekspor-maret", "2026-03-10"], ["2026-03-10", "BB1", "other_income", "0", "10000", "ekspor-maret", "2026-03-10"]]);
+    await post(E, "ekspor-april", pair(20_000), { date: "2026-04-15" });
+    await post(E, "ekspor-terlambat", pair(50_000), { date: "2026-03-31" }); // booked in April
+    expect(await csv("2026-03-01", "2026-03-31")).toEqual(march);
+    // April opens with the late entry (booked 1 April), dated as booked, its own date beside it
+    expect((await csv("2026-04-01", "2026-04-30")).slice(1).map((r) => [r[0], r[5], r[6]])).toEqual([
+      ["2026-04-01", "ekspor-terlambat", "2026-03-31"], ["2026-04-01", "ekspor-terlambat", "2026-03-31"],
+      ["2026-04-15", "ekspor-april", "2026-04-15"], ["2026-04-15", "ekspor-april", "2026-04-15"]]);
+    // the same entries as the on-screen journal of the period
+    const onScreen = (await as(efin, (db) => readJournal(db, { from: "2026-04-01", to: "2026-04-30" }))).entries;
+    expect(onScreen).toHaveLength(2);
+  });
+
   it("branch balance as it is: a globally balanced manual journal across two branches (Dr expense branch A / Cr bank branch B) — the tenant view balances, each branch view does not; no automatic clearing", async () => {
     const ids = (await as(rfin, (db) => postManual(db, key(), { date: "2026-10-05", memo: "Biaya cabang A dibayar dari bank cabang B (uji r9)",
       lines: [{ account: "branch_expense", branchId: R.b1, debit: 100_000 }, { account: "bank", branchId: R.b2, credit: 100_000 }] })));
@@ -1949,5 +2128,760 @@ describe("T-105 r9: ledger report — cash flow attribution, booked period, bran
     expect(r.ledger).toBeGreaterThan(0);
     // a counter sale's hand-over (its invoice line stored: 0186's counter arm) is reached here
     expect(r.sources.dispensing).toBeGreaterThan(0);
+  });
+});
+
+// After the HYG-AUDIT-108 comparison on purpose: 0188 changes the performance row of a line refunded before its delivery, and only that one.
+describe("HYG-AUDIT-114 (0188): performance net of an earlier refund", () => {
+  const liability = async (line: string) =>
+    Number((await h.admin.query(`select coalesce(sum(amount), 0) s from subledger_movements($1) where ledger = 'paid_not_delivered' and object_id = $2`, [A.tenantId, line])).rows[0].s);
+  // A visit with n facials planned and one paid line of n units.
+  async function billed(name: string, n: number) {
+    const pid = await patient(A, A.b1, name);
+    const { v, items } = await visitWith(A, pid, A.b1, Array.from({ length: n }, () => facialV), DOC, FO);
+    await as(BC, (db) => confirmSelection(db, key(), v, { items: items.map((planItemId) => ({ planItemId })) }));
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: n }]));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_500_000 * n, cashTendered: 1_500_000 * n }]));
+    const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+    return { v, items, line };
+  }
+  it("HYG-AUDIT-114: a goodwill refund before the performance leaves through the liability — the performance recognises only what is left (BILL-27), and the liability of the line ends at 0", async () => {
+    const pid = await patient(A, A.b1, "Pasien Potongan Sebelum Tindakan");
+    const { v, items } = await visitWith(A, pid, A.b1, [facialV], DOC, FO);
+    await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ planItemId: items[0] }] }));
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_500_000, cashTendered: 1_500_000 }]));
+    const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+    await as(OWN, (db) => requestRefund(db, key(), line, { amount: 300_000, reason: "Potongan karena menunggu lama" }));
+    const e = await as(DOC, (db) => startTreatment(db, key(), v, { planItemId: items[0], performerId: DOC.staffId, identityConfirmed: true }));
+    await as(DOC, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" }));
+    // a refund after the performance reverses revenue: the performance itself stays 1,200,000
+    await as(OWN, (db) => requestRefund(db, key(), line, { amount: 200_000, reason: "Hasil kurang memuaskan" }));
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 1_200_000, 0], ["revenue_treatment", 0, 1_200_000]]));
+    expect(await liability(line)).toBe(0);
+  });
+
+  it("a cash refund asked before the performance and paid after it: the performance recognises the whole price, the payment takes it out of revenue", async () => {
+    const { v, items, line } = await billed("Pasien Refund Tunai Tertunda", 1);
+    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 300_000, destination: "cash", reason: "Minta sebagian tunai" }));
+    const e = await as(DOC, (db) => startTreatment(db, key(), v, { planItemId: items[0], performerId: DOC.staffId, identityConfirmed: true }));
+    await as(DOC, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" }));
+    await as(OWN, (db) => decideApproval(db, r.approval_id!, true));
+    await as(FO, (db) => payRefund(db, key(), r.refund_id, "cash"));
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 1_500_000, 0], ["revenue_treatment", 0, 1_500_000]]));
+    const f = (await h.admin.query(`select delivered, balance_entry_id b from refunds where id = $1`, [r.refund_id])).rows[0];
+    expect(f.delivered).toBe(true);
+    expect(await journal(`balance_moved:${f.b}`)).toEqual(sorted([["liability_patient_balance", 0, 300_000], ["revenue_treatment", 300_000, 0]]));
+    expect(await liability(line)).toBe(0);
+  });
+
+  it("one of two units performed, the other refunded: revenue keeps the performed unit and the liability of the line ends at 0", async () => {
+    const { v, items, line } = await billed("Pasien Satu Dari Dua", 2);
+    const e = await as(DOC, (db) => startTreatment(db, key(), v, { planItemId: items[0], performerId: DOC.staffId, identityConfirmed: true }));
+    await as(DOC, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" }));
+    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 1_500_000, reason: "Yang kedua tidak jadi" }));
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 1_500_000, 0], ["revenue_treatment", 0, 1_500_000]]));
+    const b = (await h.admin.query(`select balance_entry_id b from refunds where id = $1`, [r.refund_id])).rows[0].b as string;
+    expect(await journal(`balance_moved:${b}`)).toEqual(sorted([["liability_paid_not_delivered", 1_500_000, 0], ["liability_patient_balance", 0, 1_500_000]]));
+    expect(await liability(line)).toBe(0);
+  });
+});
+
+// 0207: a package closed without any money to move, and a dearer difference refunded before its session. A PKP tenant whose first branch is on
+// WITA: every test ends with the journal and the sub-ledger saying the same per day and branch.
+describe("0207: a close that only reverses VAT, and a refunded dearer difference", () => {
+  let D: T; let own: P; let fin: P; let mgr: P; let fo: P; let doc: P;
+  type Item = { itemId: string; versionId: string };
+  let normal: Item; let cheap: Item; let dear: Item; let pack: Item;
+  const jakartaDay = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + d * 86_400_000));
+  // 16:30 UTC on the last day of last month: still that month in WIB, 00:30 of the first of this month in WITA
+  const firstOfMonth = () => `${new Date().toISOString().slice(0, 7)}-01`;
+  const edge = () => new Date(Date.parse(`${firstOfMonth()}T00:00:00Z`) - 7.5 * 3_600_000);
+
+  async function setAt(table: string, cols: string[], where: string, args: unknown[], at: Date) {
+    const triggers = (await h.admin.query(`select tgname from pg_trigger where tgrelid = $1::regclass and not tgisinternal and tgenabled <> 'D'`, [table])).rows.map((r) => r.tgname as string);
+    for (const t of triggers) await h.admin.query(`alter table ${table} disable trigger ${t}`);
+    try {
+      expect((await h.admin.query(`update ${table} set ${cols.map((c) => `${c} = $${args.length + 1}`).join(", ")} where ${where}`, [...args, at])).rowCount, table).toBeGreaterThan(0);
+    } finally {
+      for (const t of triggers) await h.admin.query(`alter table ${table} enable always trigger ${t}`);
+    }
+  }
+  // the contract liabilities (packages and paid-not-delivered together: the difference line sits in the first for the sub-ledger and in the
+  // second for the draft posting map, A-02), VAT payable, inter-branch clearing and the patient balance, credit positive, per day and branch;
+  // and every automatic entry balances inside each branch
+  const agree = async () => {
+    const books = (await h.admin.query(
+      `select case a.key when 'vat_payable' then 'vat' when 'inter_branch_clearing' then 'clearing' when 'liability_patient_balance' then 'balance' else 'contract' end k,
+              e.business_date::text d, l.branch_id b, sum(l.credit - l.debit)::int s
+         from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id
+        where e.tenant_id = $1 and a.key in ('liability_packages', 'liability_paid_not_delivered', 'vat_payable', 'inter_branch_clearing', 'liability_patient_balance') group by 1, 2, 3 having sum(l.credit - l.debit) <> 0 order by 1, 2, 3`, [D.tenantId])).rows;
+    const sub = (await h.admin.query(
+      `select case ledger when 'vat' then 'vat' when 'inter_branch' then 'clearing' when 'patient_balance' then 'balance' else 'contract' end k,
+              day::text d, branch_id b, sum(amount)::int s from subledger_movements($1)
+        where ledger in ('package_liability', 'paid_not_delivered', 'vat', 'inter_branch', 'patient_balance') group by 1, 2, 3 having sum(amount) <> 0 order by 1, 2, 3`, [D.tenantId])).rows;
+    expect(books.length).toBeGreaterThan(0);
+    expect(books).toEqual(sub);
+    expect((await h.admin.query(`select e.posting_key, l.branch_id from journal_entries e join journal_lines l on l.entry_id = e.id
+      where e.tenant_id = $1 and e.kind = 'auto' group by 1, 2 having sum(l.debit) <> sum(l.credit)`, [D.tenantId])).rows).toEqual([]);
+  };
+  async function buy(name: string, paid: number, what = pack) {
+    const pid = await patient(D, D.b1, name);
+    const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pid }));
+    await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: what.itemId, quantity: 1 }]));
+    await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: paid, cashTendered: paid }]));
+    const pkg = (await h.admin.query(`select id from packages where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+    const ss = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [pkg])).rows.map((r) => r.id as string);
+    return { pid, pkg, ss };
+  }
+  // who works where: the front desk and the doctor of a branch (branch 1 unless a test says so)
+  type Desk = { branch: string; fo: P; doc: P };
+  const home = (): Desk => ({ branch: D.b1, fo, doc });
+  async function swap(session: string, to: Item, at = home()) {
+    const { substitutionId } = await as(at.fo, (db) => requestSubstitution(db, key(), session, to.itemId, "Kondisi kulit berubah"));
+    await as(at.doc, (db) => decideSubstitution(db, key(), substitutionId, true, null));
+    return substitutionId;
+  }
+  async function redeem(pkg: string, pid: string, s: Item, at = home()) {
+    const { v, items } = await visitWith(D, pid, at.branch, [s.versionId], at.doc, at.fo);
+    await as(at.fo, (db) => reserveSession(db, key(), pkg, v, s.itemId));
+    const e = await as(at.doc, (db) => startTreatment(db, key(), v, { planItemId: items[0], performerId: at.doc.staffId, identityConfirmed: true }));
+    return { executionId: e.executionId, finish: () => as(at.doc, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" })) };
+  }
+  // 1,332,000 paid (VAT 132,000); one session swapped to a 444,000 service (222,000 to balance) and redeemed, one redeemed as sold: the money is
+  // used up, and 22,000 of the VAT belongs to nothing that was delivered
+  async function usedUp(name: string) {
+    const b = await buy(name, 1_332_000);
+    await swap(b.ss[0], cheap);
+    await (await redeem(b.pkg, b.pid, cheap)).finish();
+    await (await redeem(b.pkg, b.pid, normal)).finish();
+    return b;
+  }
+  // a package paid in full whose first session is swapped to the dearer service, its 222,000 difference (VAT 22,000) paid
+  async function dearer(name: string, bill = home()) {
+    const b = await buy(name, 3_330_000);
+    const substitutionId = await swap(b.ss[0], dear);
+    const { invoiceId } = await as(bill.fo, (db) => openKasirInvoice(db, key(), { patientId: b.pid }));
+    await as(bill.fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: dear.itemId, quantity: 1, substitutionId }]));
+    await as(bill.fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 222_000, cashTendered: 222_000 }]));
+    return { ...b, line: (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id as string };
+  }
+  const refund = (line: string, amount: number) => as(own, (db) => requestRefund(db, key(), line, { amount, reason: "Selisih dikembalikan" }));
+  const closeEvent = async (pkg: string) =>
+    (await h.admin.query(`select id from domain_events where aggregate_id = $1 and type in ('PackageExpired', 'PackageCancelled')`, [pkg])).rows[0].id as string;
+  const entry = async (k: string) => (await h.admin.query(`select event, business_date::text d, period, original_period from journal_entries where posting_key = $1`, [k])).rows;
+
+  beforeAll(async () => {
+    D = await tenant("PT Tutup Tanpa Uang");
+    await h.admin.query(`update branches set timezone = 'Asia/Makassar' where id = $1`, [D.b1]);
+    own = await person(D, "owner"); fin = await person(D, "finance"); mgr = await person(D, "manager", D.b1); fo = await person(D, "fo_cashier", D.b1);
+    doc = await person(D, "doctor", D.b1);
+    const fh = await person(D, "facility_head", D.b1);
+    await credential(D, doc, D.b1, fh, own);
+    const svc = async (code: string, price: number): Promise<Item> => {
+      const v = await as(own, (db) => publish(db, { kind: "service", code }, {
+        name: `Layanan ${code}`, tax_category: "taxable_service", tax_basis: "Jasa", normal_price: price, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+        indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+      } as never, "Baru"));
+      if (v.approvalId) await as(fh, (db) => decideApproval(db, v.approvalId!, true));
+      return v;
+    };
+    normal = await svc("TU-NRM", 666_000); cheap = await svc("TU-MRH", 444_000); dear = await svc("TU-MHL", 888_000);
+    pack = await as(own, (db) => publish(db, { kind: "package", code: "TU-PKT" }, { name: "Paket Tutup", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 3_330_000, installments_allowed: true } as never, "Paket"));
+    await as(own, (db) => setPackageContents(db, key(), pack.versionId, [{ serviceItemId: normal.itemId, count: 5 }]));
+    const { fileId } = await as(fin, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: Buffer.from("%PDF-1.7\nsaran\n%%EOF\n"), expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
+    await as(own, async (db) => decideEvidence(db, (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id, fileId, "approved"));
+    await h.admin.query("alter table tax_profile_changes disable trigger tax_profile_changes_guard");
+    await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
+    await as(own, (db) => setTaxProfile(db, key(), { isPkp: true, pkpEffectiveFrom: jakartaDay(1), npwp: "012345678901234", reason: "PKP" }));
+    await h.admin.query(`update tax_profile_changes set pkp_effective_from = $2::date - 60, changed_at = now() - interval '65 days' where tenant_id = $1`, [D.tenantId, jakartaDay(0)]);
+    await h.admin.query(`update tenants set pkp_effective_from = $2::date - 60 where id = $1`, [D.tenantId, jakartaDay(0)]);
+    await h.admin.query("alter table tax_profile_changes enable always trigger tax_profile_changes_guard");
+    await h.admin.query("alter table tenants enable always trigger tenants_tax_guard");
+  }, 300_000);
+
+  it("a cancelled package whose money is used up: the reversed VAT leaves VAT payable into package liability, once; another clinic cannot post it, and the app cannot call the rule", async () => {
+    const { pkg } = await usedUp("Pasien Uang Habis");
+    await drain();
+    const before = [await accountBalance(D, "liability_packages"), await accountBalance(D, "vat_payable")];
+    await as(mgr, (db) => cancelPackage(db, key(), pkg, "Pasien pindah kota"));
+    expect((await h.admin.query(`select count(*)::int c from balance_entries where source_id = $1`, [pkg])).rows[0].c).toBe(0); // no money moved
+    const ev = await closeEvent(pkg);
+    expect(await err(as(BFIN, (db) => postEvent(db, { id: ev })))).toMatch(/ERR_FORBIDDEN/);
+    expect(await err(as(fin, (db) => db.query(`select ledger_rule_package_closed($1, $2, $3)`, [D.tenantId, pkg, ev])))).toMatch(/permission denied/);
+    await drain();
+    expect(await journal(`package_closed:${pkg}`)).toEqual(sorted([["liability_packages", 0, 22_000], ["vat_payable", 22_000, 0]]));
+    expect(await as(fin, (db) => postEvent(db, { id: ev }))).toBeNull(); // the same event again
+    expect((await entry(`package_closed:${pkg}`)).length).toBe(1);
+    expect([await accountBalance(D, "liability_packages"), await accountBalance(D, "vat_payable")]).toEqual([before[0] - 22_000, before[1] + 22_000]);
+    expect(await accountBalance(D, "liability_packages")).toBe(0);
+    await agree();
+  });
+
+  it("an expired one at 00:30 WITA on the first of the month is that month's in the journal and in the sub-ledger, although it is still last month in WIB", async () => {
+    const { pkg } = await usedUp("Pasien Kedaluwarsa Tengah Malam");
+    await drain();
+    await setAt("packages", ["validity_end"], "id = $1", [pkg], new Date(Date.now() - 86_400_000));
+    await runPackageExpiryScan(worker);
+    await setAt("packages", ["closed_at"], "id = $1", [pkg], edge());
+    await setAt("vat_events", ["effective_at"], "source_id = $1 and cause = 'package_close_package'", [pkg], edge());
+    await drain();
+    expect(await journal(`package_closed:${pkg}`)).toEqual(sorted([["liability_packages", 0, 22_000], ["vat_payable", 22_000, 0]]));
+    expect(await entry(`package_closed:${pkg}`)).toEqual([{ event: "PackageExpired", d: firstOfMonth(), period: firstOfMonth().slice(0, 7), original_period: firstOfMonth().slice(0, 7) }]);
+    await agree();
+  });
+
+  it("a close that moves money keeps its one BalanceMoved entry, and a close with no money and no VAT posts nothing", async () => {
+    const paid = await buy("Pasien Tutup Dengan Uang", 3_330_000);
+    await as(mgr, (db) => cancelPackage(db, key(), paid.pkg, "Pasien pindah kota"));
+    const unpaid = await patient(D, D.b1, "Pasien Belum Bayar");
+    const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: unpaid }));
+    await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pack.itemId, quantity: 1 }]));
+    const none = (await h.admin.query(`select id from packages where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+    await as(mgr, (db) => cancelPackage(db, key(), none, "Tidak jadi membeli"));
+    await drain();
+    const mv = (await h.admin.query(`select id from balance_entries where source_id = $1`, [paid.pkg])).rows[0].id as string;
+    expect(await journal(`balance_moved:${mv}`)).toEqual(sorted([["liability_packages", 3_000_000, 0], ["vat_payable", 330_000, 0], ["liability_patient_balance", 0, 3_330_000]]));
+    for (const p of [paid.pkg, none]) expect(await entry(`package_closed:${p}`)).toEqual([]);
+    await agree();
+  });
+
+  it("a dearer difference refunded in full before its session is not revenue: only the session itself is", async () => {
+    const { pkg, pid, ss, line } = await dearer("Pasien Selisih Kembali Penuh");
+    await refund(line, 222_000);
+    const e = await redeem(pkg, pid, dear);
+    await e.finish();
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual([]);
+    expect(await journal(`session_redeemed:${ss[0]}`)).toEqual(sorted([["liability_packages", 600_000, 0], ["revenue_treatment", 0, 600_000]]));
+    expect(await accountBalance(D, "liability_paid_not_delivered")).toBe(0);
+    await agree();
+  });
+
+  it("a part refunded before the session: revenue is the rest, net of VAT; refunds whose VAT was rounded down end at zero to the rupiah", async () => {
+    const part = await dearer("Pasien Selisih Kembali Sebagian");
+    await refund(part.line, 111_000);
+    const e = await redeem(part.pkg, part.pid, dear);
+    await e.finish();
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 100_000, 0], ["revenue_treatment", 0, 100_000]]));
+    // 9,909 + 9,909 + 2,180 of the 22,000 VAT come back: 2 rupiah of VAT stay payable without money behind them
+    const cents = await dearer("Pasien Selisih Kembali Bertahap");
+    for (const a of [100_000, 100_000, 22_000]) await refund(cents.line, a);
+    const f = await redeem(cents.pkg, cents.pid, dear);
+    await f.finish();
+    await drain();
+    expect(await journalTF(f.executionId)).toEqual(sorted([["liability_paid_not_delivered", 0, 2], ["revenue_treatment", 2, 0]]));
+    expect(await accountBalance(D, "liability_paid_not_delivered")).toBe(0);
+    await agree();
+  });
+
+  it("only refunds paid up to the finish count, whenever the session is posted; at a WITA midnight both books use the branch's day", async () => {
+    const { pkg, pid, line } = await dearer("Pasien Selisih Sesudah Sesi");
+    await refund(line, 111_000);
+    const e = await redeem(pkg, pid, dear);
+    await e.finish();
+    await refund(line, 111_000); // after the session, before the consumer reads it
+    await setAt("treatment_executions", ["started_at", "finished_at"], "id = $1", [e.executionId], edge());
+    await setAt("package_sessions", ["redeemed_at"], "reserved_execution_id = $1", [e.executionId], edge());
+    await setAt("vat_events", ["effective_at"], "cause = 'session_attribution' and source_id in (select id from package_sessions where reserved_execution_id = $1)", [e.executionId], edge());
+    await setAt("payment_allocations", ["created_at"], "invoice_line_id = $1", [line], new Date(edge().getTime() - 60_000));
+    await setAt("refunds", ["paid_at"], "id = (select id from refunds where invoice_line_id = $1 order by paid_at limit 1)", [line], new Date(edge().getTime() - 30_000));
+    await setAt("balance_entries", ["created_at"], "source_id = (select id from refunds where invoice_line_id = $1 order by paid_at limit 1)", [line], new Date(edge().getTime() - 30_000));
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual(sorted([["liability_paid_not_delivered", 100_000, 0], ["revenue_treatment", 0, 100_000]]));
+    expect((await entry(`treatment_finished:${e.executionId}`))[0].d).toBe(firstOfMonth());
+    await agree();
+  });
+
+  it("a close while a cash refund of the only money left is waiting: the package VAT posts once from six sessions at the same time, and the refund paid later posts by itself", async () => {
+    const b = await buy("Pasien Refund Menunggu Saat Tutup", 1_332_000);
+    await swap(b.ss[0], cheap);
+    const substitutionId = await swap(b.ss[1], dear);
+    await (await redeem(b.pkg, b.pid, cheap)).finish();
+    await (await redeem(b.pkg, b.pid, normal)).finish();
+    const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: b.pid }));
+    await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: dear.itemId, quantity: 1, substitutionId }]));
+    await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 222_000, cashTendered: 222_000 }]));
+    const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+    const r = await as(fo, (db) => requestRefund(db, key(), line, { amount: 222_000, destination: "cash", reason: "Selisih dikembalikan tunai" }));
+    await as(own, (db) => decideApproval(db, (r as { approval_id: string }).approval_id, true));
+    await as(mgr, (db) => cancelPackage(db, key(), b.pkg, "Pasien pindah kota"));
+    expect((await h.admin.query(`select count(*)::int c from balance_entries where source_id = $1`, [b.pkg])).rows[0].c).toBe(0); // the refund holds the money
+    const ev = await closeEvent(b.pkg);
+    const ids = await Promise.all(Array.from({ length: 6 }, () => as(fin, (db) => postEvent(db, { id: ev }))));
+    expect(ids.filter((x) => x !== null).length).toBe(1);
+    await drain();
+    expect(await journal(`package_closed:${b.pkg}`)).toEqual(sorted([["liability_packages", 0, 22_000], ["vat_payable", 22_000, 0]]));
+    await agree();
+    await as(fo, (db) => payRefund(db, key(), r.refund_id, "cash"));
+    await drain();
+    expect((await entry(`package_closed:${b.pkg}`)).length).toBe(1);
+    await agree();
+  });
+
+  it("a refund still open in one session while the treatment finishes in another: the finish waits for it, so the refunded difference is not revenue", async () => {
+    const { pkg, pid, line } = await dearer("Pasien Refund Serentak");
+    const e = await redeem(pkg, pid, dear);
+    let release!: () => void; let started!: () => void; let finished = false;
+    const gate = new Promise<void>((r) => { release = r; });
+    const open = new Promise<void>((r) => { started = r; });
+    const refunding = as(own, async (db) => { await requestRefund(db, key(), line, { amount: 222_000, reason: "Selisih dikembalikan" }); started(); await gate; });
+    await Promise.race([open, refunding]);
+    const finishing = e.finish().then(() => { finished = true; });
+    await new Promise((r) => setTimeout(r, 500));
+    const early = finished;
+    release();
+    await Promise.all([refunding, finishing]);
+    expect(early).toBe(false);
+    await drain();
+    expect(await journalTF(e.executionId)).toEqual([]);
+    await agree();
+  });
+
+  it("closes from before 0207: the migration opens the receipt of a close that only reversed VAT, once, and it posts into the next open month when its own is locked", async () => {
+    const s = readFileSync(new URL("../../drizzle/0207_ledger_close_and_refund.sql", import.meta.url), "utf8");
+    const backfill = s.slice(s.indexOf("INSERT INTO public.event_receipts"), s.indexOf("ON CONFLICT (consumer, event_id) DO NOTHING;"));
+    const types = (await h.admin.query(`select event_types from event_consumers where name = 'ledger.posting'`)).rows[0].event_types as string[];
+    expect(types).toEqual(expect.arrayContaining(["PackageExpired", "PackageCancelled", "BalanceMoved"]));
+    const old = await usedUp("Pasien Tutup Lama");
+    const paid = await buy("Pasien Tutup Lama Dengan Uang", 3_330_000);
+    await drain();
+    await h.admin.query(`update event_consumers set event_types = array_remove(array_remove(event_types, 'PackageExpired'), 'PackageCancelled') where name = 'ledger.posting'`);
+    try {
+      for (const p of [old.pkg, paid.pkg]) await as(mgr, (db) => cancelPackage(db, key(), p, "Pasien pindah kota"));
+    } finally {
+      await h.admin.query(`update event_consumers set event_types = $1::text[] where name = 'ledger.posting'`, [types]);
+    }
+    // closed on the last day of last month, and that month is locked since
+    const at = new Date(edge().getTime() - 3_600_000);
+    await setAt("packages", ["closed_at"], "id = $1", [old.pkg], at);
+    await setAt("vat_events", ["effective_at"], "source_id = $1 and cause = 'package_close_package'", [old.pkg], at);
+    await drain();
+    expect(await entry(`package_closed:${old.pkg}`)).toEqual([]);
+    const month = at.toISOString().slice(0, 7);
+    await lockPeriod(D, month, fin);
+    const run = `${backfill} ON CONFLICT (consumer, event_id) DO NOTHING`;
+    expect((await h.admin.query(run)).rowCount).toBe(1); // not the one whose money moved: BalanceMoved posted it
+    expect((await h.admin.query(run)).rowCount).toBe(0);
+    await drain();
+    expect(await journal(`package_closed:${old.pkg}`)).toEqual(sorted([["liability_packages", 0, 22_000], ["vat_payable", 22_000, 0]]));
+    expect(await entry(`package_closed:${old.pkg}`)).toEqual([{ event: "PackageCancelled", d: at.toISOString().slice(0, 10), period: firstOfMonth().slice(0, 7), original_period: month }]);
+    await agree();
+  });
+
+  // 0211: the difference refunded after its session (A), the VAT of a cheaper swap (B), and sessions of another branch (C)
+  describe("0211: a difference refunded after its session, the VAT of a cheaper swap, and a session at another branch", () => {
+    let two: Desk; let three: Desk; let odd: Item;
+    const PND = "liability_paid_not_delivered"; const PKG = "liability_packages"; const REV = "revenue_treatment"; const BAL = "liability_patient_balance";
+    const CLR = "inter_branch_clearing"; const VAT = "vat_payable";
+    // the lines of an entry with their branch (1 or 2): [account, branch, debit, credit]
+    const legs = async (k: string) => (await h.admin.query(
+      `select a.key, case l.branch_id when $2 then 1 when $3 then 2 end b, l.debit::int d, l.credit::int c from journal_entries e join journal_lines l on l.entry_id = e.id
+         join ledger_accounts a on a.id = l.account_id where e.posting_key = $1 order by 1, 2, 3, 4`, [k, D.b1, D.b2])).rows.map((r) => [r.key, r.b, r.d, r.c]);
+    const byLeg = (x: (string | number)[][]) => [...x].sort((p, q) => String(p[0]).localeCompare(String(q[0])) || Number(p[1]) - Number(q[1]) || Number(p[2]) - Number(q[2]));
+    const movedKey = async (source: string) => `balance_moved:${(await h.admin.query(`select id from balance_entries where source_id = $1 and amount > 0`, [source])).rows[0].id as string}`;
+    const reversals = async (pkg: string) => (await h.admin.query(`select id, delta::int d from vat_events where object_id = $1 and cause = 'package_sync_reversal' order by effective_at`, [pkg])).rows as { id: string; d: number }[];
+    // the roll-forward of the tenant, whose package check reads the stored package state, not the movements
+    const checked = async () => {
+      await agree();
+      const r = (await as(fin, (db) => db.query(`select subledger_rollforward($1::date, $2::date, null) r`, [jakartaDay(-60), jakartaDay(2)]))).rows[0].r;
+      expect(r.checks.package_liability).toMatchObject({ ran: true, mismatches: 0, mismatched: [] });
+      expect(r.ledgers.inter_branch.closing).toBe(0);
+    };
+    const pnd = () => accountBalance(D, PND);
+
+    beforeAll(async () => {
+      const fh2 = await person(D, "facility_head", D.b2);
+      two = { branch: D.b2, fo: await person(D, "fo_cashier", D.b2), doc: await person(D, "doctor", D.b2) };
+      await credential(D, two.doc, D.b2, fh2, own);
+      // a third branch, two hours ahead of the second; and a package of 1,000,000 for five sessions: 600,000 paid recognises 59,459 of VAT, a
+      // rupiah less than its three sessions carry (3 x 19,820)
+      const b3 = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'BB3', 'BB3', 'Asia/Jayapura') returning id`, [D.tenantId])).rows[0].id as string;
+      const fh3 = await person(D, "facility_head", b3);
+      three = { branch: b3, fo: await person(D, "fo_cashier", b3), doc: await person(D, "doctor", b3) };
+      await credential(D, three.doc, b3, fh3, own);
+      odd = await as(own, (db) => publish(db, { kind: "package", code: "TU-GJL" }, { name: "Paket Ganjil", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 1_000_000, installments_allowed: true } as never, "Paket"));
+      await as(own, (db) => setPackageContents(db, key(), odd.versionId, [{ serviceItemId: normal.itemId, count: 5 }]));
+    }, 120_000);
+    const payRest = async (pkg: string, amount: number) => {
+      const { invoiceId } = (await h.admin.query(`select invoice_id as "invoiceId" from packages where id = $1`, [pkg])).rows[0];
+      await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount, cashTendered: amount }]));
+    };
+    // what a performed session got (+) or lost (-) of the package's VAT after its own day
+    const lateVat = async (pkg: string) => (await h.admin.query(
+      `select v.id, v.delta::int d, s.seq from vat_events v join package_sessions s on s.id = v.object_id
+        where s.package_id = $1 and v.object_kind = 'session' and v.cause = 'session_attribution' and v.effective_at > s.redeemed_at order by v.effective_at, v.id`, [pkg])).rows as { id: string; d: number; seq: number }[];
+
+    it("A: a difference refunded to balance after its session comes out of revenue, in parts too, and paid-not-delivered ends at zero", async () => {
+      const start = await pnd();
+      const x = await dearer("Pasien Selisih Sesudah Sesi Penuh");
+      const e = await redeem(x.pkg, x.pid, dear);
+      await e.finish();
+      await drain();
+      expect(await journalTF(e.executionId)).toEqual(sorted([[PND, 200_000, 0], [REV, 0, 200_000]]));
+      const r1 = await refund(x.line, 111_000);
+      const r2 = await refund(x.line, 111_000);
+      await drain();
+      for (const r of [r1, r2]) expect(await legs(await movedKey(r.refund_id))).toEqual(byLeg([[REV, 1, 100_000, 0], [VAT, 1, 11_000, 0], [BAL, 1, 0, 111_000]]));
+      expect(await pnd()).toBe(start);
+      await checked();
+    });
+
+    it("A: part of the difference refunded before the session and the rest after it: the first leaves the liability, the second the revenue", async () => {
+      const start = await pnd();
+      const x = await dearer("Pasien Selisih Dua Kali");
+      const r1 = await refund(x.line, 111_000);
+      const e = await redeem(x.pkg, x.pid, dear);
+      await e.finish();
+      const r2 = await refund(x.line, 111_000);
+      await drain(); // both refunds were there before the session was posted
+      expect(await legs(await movedKey(r1.refund_id))).toEqual(byLeg([[PND, 1, 100_000, 0], [VAT, 1, 11_000, 0], [BAL, 1, 0, 111_000]]));
+      expect(await journalTF(e.executionId)).toEqual(sorted([[PND, 100_000, 0], [REV, 0, 100_000]]));
+      expect(await legs(await movedKey(r2.refund_id))).toEqual(byLeg([[REV, 1, 100_000, 0], [VAT, 1, 11_000, 0], [BAL, 1, 0, 111_000]]));
+      expect(await pnd()).toBe(start);
+      await checked();
+    });
+
+    it("A: a cash refund asked before the session and paid after it comes out of revenue; one asked and paid before it does not", async () => {
+      const start = await pnd();
+      const cash = async (line: string) => {
+        const r = await as(fo, (db) => requestRefund(db, key(), line, { amount: 222_000, destination: "cash", reason: "Selisih dikembalikan tunai" }));
+        await as(own, (db) => decideApproval(db, r.approval_id!, true));
+        return r.refund_id;
+      };
+      const flag = async (id: string) => (await h.admin.query(`select delivered from refunds where id = $1`, [id])).rows[0].delivered as boolean;
+      const late = await dearer("Pasien Tunai Sesudah Sesi");
+      const a = await cash(late.line);
+      const e = await redeem(late.pkg, late.pid, dear);
+      await e.finish();
+      expect(await flag(a)).toBe(false);
+      await as(fo, (db) => payRefund(db, key(), a, "cash"));
+      expect(await flag(a)).toBe(true);
+      const early = await dearer("Pasien Tunai Sebelum Sesi");
+      const b = await cash(early.line);
+      await as(fo, (db) => payRefund(db, key(), b, "cash"));
+      const f = await redeem(early.pkg, early.pid, dear);
+      await f.finish();
+      await drain();
+      expect(await flag(b)).toBe(false);
+      expect(await legs(await movedKey(a))).toEqual(byLeg([[REV, 1, 200_000, 0], [VAT, 1, 22_000, 0], [BAL, 1, 0, 222_000]]));
+      expect(await legs(await movedKey(b))).toEqual(byLeg([[PND, 1, 200_000, 0], [VAT, 1, 22_000, 0], [BAL, 1, 0, 222_000]]));
+      expect(await journalTF(e.executionId)).toEqual(sorted([[PND, 200_000, 0], [REV, 0, 200_000]]));
+      expect(await journalTF(f.executionId)).toEqual([]);
+      expect(await pnd()).toBe(start);
+      await checked();
+    });
+
+    it("A: the refund waits for a treatment that is finishing in another session, so it is a refund of something delivered", async () => {
+      const x = await dearer("Pasien Selesai Serentak");
+      const { v, items } = await visitWith(D, x.pid, D.b1, [dear.versionId], doc, fo);
+      await as(fo, (db) => reserveSession(db, key(), x.pkg, v, dear.itemId));
+      const e = await as(doc, (db) => startTreatment(db, key(), v, { planItemId: items[0], performerId: doc.staffId, identityConfirmed: true }));
+      let release!: () => void; let started!: () => void; let refunded = false;
+      const gate = new Promise<void>((r) => { release = r; });
+      const open = new Promise<void>((r) => { started = r; });
+      const finishing = as(doc, async (db) => { await finishTreatment(db, key(), e.executionId, { outcome: "completed" }); started(); await gate; });
+      await Promise.race([open, finishing]);
+      const refunding = refund(x.line, 222_000).then((r) => { refunded = true; return r; });
+      await new Promise((r) => setTimeout(r, 500));
+      const early = refunded;
+      release();
+      const [, r] = await Promise.all([finishing, refunding]);
+      expect(early).toBe(false);
+      await drain();
+      expect(await legs(await movedKey(r.refund_id))).toEqual(byLeg([[REV, 1, 200_000, 0], [VAT, 1, 22_000, 0], [BAL, 1, 0, 222_000]]));
+      await checked();
+    });
+
+    it("B: a package part paid, swapped to a cheaper service and then paid in full: the VAT that belongs to nothing leaves VAT payable with that payment, once", async () => {
+      const b = await buy("Pasien Bayar Sebagian Lalu Lunas", 1_332_000);
+      const u = await swap(b.ss[0], cheap);
+      expect(await reversals(b.pkg)).toEqual([]);
+      const { invoiceId } = (await h.admin.query(`select invoice_id as "invoiceId" from packages where id = $1`, [b.pkg])).rows[0];
+      await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 998_000, cashTendered: 998_000 }, { method: "transfer", amount: 1_000_000, details: { bank: "BCA", reference: "TRF-0211" } }]));
+      const rev = await reversals(b.pkg);
+      expect(rev.map((r) => r.d)).toEqual([-22_000]);
+      const evs = (await h.admin.query(`select e.id from domain_events e join payment_allocations a on a.id = (e.payload ->> 'allocation_id')::uuid join invoice_lines l on l.id = a.invoice_line_id
+        where e.type = 'PaymentAllocated' and l.invoice_id = $1`, [invoiceId])).rows.map((r) => r.id as string);
+      expect(evs.length).toBe(3);
+      expect(await err(as(BFIN, (db) => postEvent(db, { id: evs[2] })))).toMatch(/ERR_FORBIDDEN/);
+      expect(await err(as(fin, (db) => db.query(`select ledger_rule_package_vat($1, $2, $3)`, [D.tenantId, b.pkg, evs[2]])))).toMatch(/permission denied/);
+      // the allocations of one receipt posted side by side, then each again: one VAT entry
+      await Promise.all(evs.map((id) => as(fin, (db) => postEvent(db, { id }))));
+      for (const id of evs) await as(fin, (db) => postEvent(db, { id }));
+      await drain();
+      expect(await legs(await movedKey(u))).toEqual(byLeg([[PKG, 1, 222_000, 0], [BAL, 1, 0, 222_000]]));
+      expect(await legs(`package_vat:${rev[0].id}`)).toEqual(byLeg([[VAT, 1, 22_000, 0], [PKG, 1, 0, 22_000]]));
+      expect((await h.admin.query(`select count(*)::int c from journal_entries where source_id = $1`, [rev[0].id])).rows[0].c).toBe(1);
+      await checked();
+      await as(mgr, (db) => cancelPackage(db, key(), b.pkg, "Pasien pindah kota"));
+      await drain();
+      await checked();
+    });
+
+    it("B: a package paid in full before the swap reverses its VAT at the swap, in the entry of the difference", async () => {
+      const b = await buy("Pasien Lunas Lalu Tukar", 3_330_000);
+      const u = await swap(b.ss[0], cheap);
+      const v = await swap(b.ss[1], cheap);
+      expect((await reversals(b.pkg)).map((r) => r.d)).toEqual([-22_000, -22_000]);
+      await drain();
+      for (const s of [u, v]) expect(await legs(await movedKey(s))).toEqual(byLeg([[PKG, 1, 200_000, 0], [VAT, 1, 22_000, 0], [BAL, 1, 0, 222_000]]));
+      await checked();
+    });
+
+    it("B: a payment of a month that is locked posts its VAT into the next open month; the locked month's entries stay as they were", async () => {
+      const b = await buy("Pasien Bulan Terkunci", 1_332_000);
+      await swap(b.ss[0], cheap);
+      await drain();
+      const { invoiceId } = (await h.admin.query(`select invoice_id as "invoiceId" from packages where id = $1`, [b.pkg])).rows[0];
+      await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_998_000, cashTendered: 1_998_000 }]));
+      const at = new Date(edge().getTime() - 3_600_000);
+      const month = at.toISOString().slice(0, 7);
+      const alloc = (await h.admin.query(`select a.id from payment_allocations a join invoice_lines l on l.id = a.invoice_line_id where l.invoice_id = $1 order by a.created_at desc limit 1`, [invoiceId])).rows[0].id as string;
+      await setAt("payment_allocations", ["created_at"], "id = $1", [alloc], at);
+      const [rev] = await reversals(b.pkg);
+      await setAt("vat_events", ["effective_at"], "id = $1", [rev.id], at);
+      if (!(await h.admin.query(`select 1 from ledger_periods where tenant_id = $1 and period = $2`, [D.tenantId, month])).rowCount) await lockPeriod(D, month, fin);
+      const locked = async () => (await h.admin.query(`select count(*)::int c, max(posted_at) t from journal_entries where tenant_id = $1 and period = $2`, [D.tenantId, month])).rows[0];
+      const before = await locked();
+      await drain();
+      const next = firstOfMonth().slice(0, 7);
+      expect(await entry(`package_vat:${rev.id}`)).toEqual([{ event: "PaymentAllocated", d: at.toISOString().slice(0, 10), period: next, original_period: month }]);
+      expect(await locked()).toEqual(before);
+      await checked();
+    });
+
+    it("B and C: a cheaper swap decided at another branch leaves the package at the branch that sold it, through clearing", async () => {
+      const b = await buy("Pasien Tukar Di Cabang Dua", 3_330_000);
+      const u = await swap(b.ss[0], cheap, two);
+      await drain();
+      expect(await legs(await movedKey(u))).toEqual(byLeg([[PKG, 1, 200_000, 0], [VAT, 1, 22_000, 0], [CLR, 1, 0, 222_000], [CLR, 2, 222_000, 0], [BAL, 2, 0, 222_000]]));
+      await checked();
+    });
+
+    it("C: a dearer session at another branch than the one that billed the difference: the money crosses through clearing, the VAT stays where it was billed", async () => {
+      const start = await pnd();
+      // billed at 1, performed at 2
+      const a = await dearer("Pasien Selisih Antar Cabang");
+      const e = await redeem(a.pkg, a.pid, dear, two);
+      await e.finish();
+      await drain();
+      expect(await legs(`treatment_finished:${e.executionId}`)).toEqual(byLeg([[PND, 1, 200_000, 0], [CLR, 1, 0, 200_000], [CLR, 2, 200_000, 0], [REV, 2, 0, 200_000]]));
+      expect(await legs(`session_redeemed:${a.ss[0]}`)).toEqual(byLeg([[PKG, 1, 600_000, 0], [CLR, 1, 0, 600_000], [CLR, 2, 600_000, 0], [REV, 2, 0, 600_000]]));
+      await checked();
+      // billed and performed at 2, the package sold at 1
+      const b = await dearer("Pasien Selisih Di Cabang Dua", two);
+      const f = await redeem(b.pkg, b.pid, dear, two);
+      await f.finish();
+      // billed at 2, performed at 1
+      const c = await dearer("Pasien Selisih Pulang Ke Cabang Satu", two);
+      const g = await redeem(c.pkg, c.pid, dear);
+      await g.finish();
+      await drain();
+      expect(await legs(`treatment_finished:${f.executionId}`)).toEqual(byLeg([[PND, 2, 200_000, 0], [REV, 2, 0, 200_000]]));
+      expect(await legs(`treatment_finished:${g.executionId}`)).toEqual(byLeg([[PND, 2, 200_000, 0], [CLR, 2, 0, 200_000], [CLR, 1, 200_000, 0], [REV, 1, 0, 200_000]]));
+      expect(await pnd()).toBe(start);
+      await checked();
+    });
+
+    it("A and C: the difference of a session of another branch refunded after it: revenue falls at the branch that earned it, the balance rises where it was billed", async () => {
+      const a = await dearer("Pasien Refund Antar Cabang");
+      const e = await redeem(a.pkg, a.pid, dear, two);
+      await e.finish();
+      const r = await refund(a.line, 222_000);
+      await drain();
+      expect(await legs(await movedKey(r.refund_id))).toEqual(byLeg([[REV, 2, 200_000, 0], [CLR, 2, 0, 200_000], [CLR, 1, 200_000, 0], [VAT, 1, 22_000, 0], [BAL, 1, 0, 222_000]]));
+      await checked();
+    });
+
+    it("C: a package cancelled with an unused difference of another branch, and one refunded before its session at a third place, agree per branch", async () => {
+      const a = await dearer("Pasien Batal Selisih Cabang Dua", two);
+      await refund(a.line, 111_000);
+      await as(mgr, (db) => cancelPackage(db, key(), a.pkg, "Pasien pindah kota"));
+      const b = await dearer("Pasien Selisih Kembali Lalu Sesi", two);
+      await refund(b.line, 111_000);
+      const e = await redeem(b.pkg, b.pid, dear);
+      await e.finish();
+      await drain();
+      expect(await legs(`treatment_finished:${e.executionId}`)).toEqual(byLeg([[PND, 2, 100_000, 0], [CLR, 2, 0, 100_000], [CLR, 1, 100_000, 0], [REV, 1, 0, 100_000]]));
+      await checked();
+    });
+
+    it("C: a session and a swap of branch 2 near its midnight: both books use the day of the branch that did it, at both branches", async () => {
+      // branch 1 is one hour ahead: 23:30 at branch 2 on the last day of the month is 00:30 of the next month at branch 1
+      const at = edge();
+      const day = new Date(at.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+      const before = new Date(at.getTime() - 3 * 3_600_000);
+      const x = await dearer("Pasien Tengah Malam Cabang Dua");
+      const e = await redeem(x.pkg, x.pid, dear, two);
+      await e.finish();
+      await setAt("treatment_executions", ["started_at", "finished_at"], "id = $1", [e.executionId], at);
+      await setAt("package_sessions", ["redeemed_at"], "id = $1", [x.ss[0]], at);
+      await setAt("vat_events", ["effective_at"], "cause = 'session_attribution' and source_id = $1", [x.ss[0]], at);
+      await setAt("payment_allocations", ["created_at"], "invoice_line_id = $1", [x.line], before);
+      const b = await buy("Pasien Tukar Tengah Malam", 3_330_000);
+      const u = await swap(b.ss[0], cheap, two);
+      await setAt("package_substitutions", ["decided_at"], "id = $1", [u], at);
+      await setAt("vat_events", ["effective_at"], "object_id = $1 and cause = 'package_sync_reversal'", [b.pkg], at);
+      await setAt("balance_entries", ["created_at"], "source_id = $1", [u], at);
+      await drain();
+      expect(day < firstOfMonth()).toBe(true);
+      for (const k of [`treatment_finished:${e.executionId}`, `session_redeemed:${x.ss[0]}`, await movedKey(u)]) expect((await entry(k))[0].d).toBe(day);
+      await checked();
+    });
+
+    it("B: reversals from before 0211: the migration posts each one that never followed, once; not one whose package is not in the journal", async () => {
+      const sql = readFileSync(new URL("../../drizzle/0211_package_ledger_branches.sql", import.meta.url), "utf8");
+      const backfill = sql.slice(sql.lastIndexOf("DO $$"));
+      // as before 0211: the VAT of the swap on a later instant than its decision, and its entry (with the payment's) already posted without it
+      const old = await buy("Pasien Tukar Lama", 3_330_000);
+      const u = await swap(old.ss[0], cheap);
+      const outside = await buy("Pasien Belum Dibukukan", 3_330_000);
+      await swap(outside.ss[0], cheap);
+      for (const k of [old, outside]) {
+        const t = (await h.admin.query(`select effective_at t from vat_events where object_id = $1 and cause = 'package_sync_reversal'`, [k.pkg])).rows[0].t as Date;
+        await setAt("vat_events", ["effective_at"], "object_id = $1 and cause = 'package_sync_reversal'", [k.pkg], new Date(t.getTime() + 3));
+      }
+      const rule = (await h.admin.query(`select pg_get_functiondef('ledger_rule_package_vat(uuid, uuid, uuid)'::regprocedure) d`)).rows[0].d as string;
+      const ids = (await h.admin.query(`select e.id from domain_events e where e.tenant_id = $1 and (e.type = 'BalanceMoved' and (e.payload ->> 'entry_id')::uuid in (select id from balance_entries where source_id = $2)
+        or e.type = 'PaymentAllocated' and (e.payload ->> 'allocation_id')::uuid in (select a.id from payment_allocations a join packages p on p.invoice_line_id = a.invoice_line_id where p.id = $3))`, [D.tenantId, u, old.pkg])).rows.map((r) => r.id as string);
+      expect(ids.length).toBe(2);
+      await h.admin.query(`create or replace function ledger_rule_package_vat(p_tenant uuid, p_package uuid, p_event uuid) returns void language sql as 'select null::void'`);
+      try {
+        for (const id of ids) await as(fin, (db) => postEvent(db, { id }));
+      } finally {
+        await h.admin.query(rule);
+      }
+      const [rev] = await reversals(old.pkg);
+      const [out] = await reversals(outside.pkg);
+      expect(await legs(await movedKey(u))).toEqual(byLeg([[PKG, 1, 222_000, 0], [BAL, 1, 0, 222_000]]));
+      expect(await entry(`package_vat:${rev.id}`)).toEqual([]);
+      const posted = async () => (await h.admin.query(`select count(*)::int c from journal_entries`)).rows[0].c as number;
+      const n0 = await posted();
+      await h.admin.query(backfill);
+      expect(await posted()).toBe(n0 + 1);
+      await h.admin.query(backfill);
+      expect(await posted()).toBe(n0 + 1);
+      expect(await legs(`package_vat:${rev.id}`)).toEqual(byLeg([[VAT, 1, 22_000, 0], [PKG, 1, 0, 22_000]]));
+      expect((await entry(`package_vat:${rev.id}`))[0].event).toBe("BalanceMoved");
+      expect(await entry(`package_vat:${out.id}`)).toEqual([]);
+      await drain(); // the receipts of the other package post its VAT themselves
+      expect((await entry(`package_vat:${out.id}`)).length).toBe(1);
+      await checked();
+    });
+
+    it("B: the rupiah of VAT a later payment gives to a session already performed leaves its revenue, at its branch, the same whether the session was posted before or after that payment", async () => {
+      for (const at of [home(), two]) for (const late of [false, true]) {
+        const b = await buy(`Pasien Ganjil ${late}`, 600_000, odd);
+        for (let i = 0; i < 3; i++) await (await redeem(b.pkg, b.pid, normal, at)).finish();
+        if (!late) { await drain(); await checked(); }
+        await payRest(b.pkg, 400_000);
+        const [v, ...more] = await lateVat(b.pkg);
+        expect([v.d, v.seq, more]).toEqual([1, 3, []]);
+        await drain();
+        const far = at.branch === D.b2;
+        const third = far ? [[PKG, 1, 180_181, 0], [CLR, 1, 0, 180_181], [CLR, 2, 180_181, 0], [REV, 2, 0, 180_181]] : [[PKG, 1, 180_181, 0], [REV, 1, 0, 180_181]];
+        const rupiah = far ? [[REV, 2, 1, 0], [CLR, 2, 0, 1], [CLR, 1, 1, 0], [PKG, 1, 0, 1]] : [[REV, 1, 1, 0], [PKG, 1, 0, 1]];
+        expect(await legs(`session_redeemed:${b.ss[2]}`)).toEqual(byLeg(third));
+        expect(await legs(`package_vat:${v.id}`)).toEqual(byLeg(rupiah));
+        await checked();
+      }
+    }, 60_000);
+
+    it("B: a session that takes the rupiah back from one performed before it posts it once, with its own entry", async () => {
+      const b = await buy("Pasien Urutan Terbalik", 600_000, odd);
+      const u = await swap(b.ss[2], dear); // same value in the package, so the third session can be performed first
+      const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: b.pid }));
+      await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: dear.itemId, quantity: 1, substitutionId: u }]));
+      await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 688_000, cashTendered: 688_000 }]));
+      for (const s of [dear, normal, normal]) { await (await redeem(b.pkg, b.pid, s)).finish(); await drain(); await checked(); }
+      const [v, ...more] = await lateVat(b.pkg);
+      expect([v.d, v.seq, more]).toEqual([-1, 3, []]);
+      expect(await legs(`package_vat:${v.id}`)).toEqual(byLeg([[PKG, 1, 1, 0], [REV, 1, 0, 1]]));
+      await payRest(b.pkg, 400_000);
+      await drain();
+      expect((await lateVat(b.pkg)).map((x) => x.d)).toEqual([-1, 1]);
+      await checked();
+    });
+
+    it("B: the same rupiah from before 0211: the migration posts it once when the session was posted first, and not when its entry already holds it", async () => {
+      const sql = readFileSync(new URL("../../drizzle/0211_package_ledger_branches.sql", import.meta.url), "utf8");
+      const backfill = sql.slice(sql.lastIndexOf("DO $$"));
+      const s0123 = readFileSync(new URL("../../drizzle/0123_ledger.sql", import.meta.url), "utf8");
+      const from = s0123.indexOf("CREATE FUNCTION public.ledger_rule_session_redeemed(");
+      const now = async (f: string) => (await h.admin.query(`select pg_get_functiondef($1::regprocedure) d`, [f])).rows[0].d as string;
+      const bodies = [await now("ledger_rule_session_redeemed(uuid, uuid, uuid)"), await now("ledger_rule_package_vat(uuid, uuid, uuid)")];
+      await drain();
+      const first = await buy("Pasien Ganjil Lama Dulu", 600_000, odd);
+      const after = await buy("Pasien Ganjil Lama Kemudian", 600_000, odd);
+      await h.admin.query(s0123.slice(from, s0123.indexOf("$$;", from) + 2).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"));
+      await h.admin.query(`create or replace function ledger_rule_package_vat(p_tenant uuid, p_package uuid, p_event uuid) returns void language sql as 'select null::void'`);
+      try {
+        for (let i = 0; i < 3; i++) await (await redeem(first.pkg, first.pid, normal)).finish();
+        await drain();
+        await payRest(first.pkg, 400_000);
+        for (let i = 0; i < 3; i++) await (await redeem(after.pkg, after.pid, normal)).finish();
+        await payRest(after.pkg, 400_000);
+        await drain();
+      } finally {
+        for (const b of bodies) await h.admin.query(b);
+      }
+      const rev = async (s: string) => (await legs(`session_redeemed:${s}`)).find((l) => l[0] === REV)![3];
+      expect([await rev(first.ss[2]), await rev(after.ss[2])]).toEqual([180_181, 180_180]);
+      const [f] = await lateVat(first.pkg);
+      const [a] = await lateVat(after.pkg);
+      const posted = async () => (await h.admin.query(`select count(*)::int c from journal_entries`)).rows[0].c as number;
+      const n0 = await posted();
+      await owner.query(backfill);
+      await owner.query(backfill);
+      expect(await posted()).toBe(n0 + 1);
+      expect(await legs(`package_vat:${f.id}`)).toEqual(byLeg([[REV, 1, 1, 0], [PKG, 1, 0, 1]]));
+      expect(await entry(`package_vat:${a.id}`)).toEqual([]);
+      await checked();
+    }, 60_000);
+
+    it("A and C: sold, billed and performed at three branches, refunded in odd parts with one key sent twice: the books agree at each branch and nothing posts twice", async () => {
+      const x = await dearer("Pasien Tiga Cabang", two);
+      await refund(x.line, 55_501);
+      await (await redeem(x.pkg, x.pid, dear, three)).finish();
+      await drain();
+      await checked();
+      await refund(x.line, 100_003);
+      const k = key();
+      const last = () => as(own, (db) => requestRefund(db, k, x.line, { amount: 66_496, reason: "Selisih dikembalikan" }));
+      const [p, q] = await Promise.all([last(), last()]);
+      expect(q.refund_id).toBe(p.refund_id);
+      await drain();
+      expect((await h.admin.query(`select count(*)::int c from refunds where invoice_line_id = $1`, [x.line])).rows[0].c).toBe(3);
+      await checked();
+      // a swap at the third branch and an unused difference of the second, then the close at the first
+      const y = await dearer("Pasien Tiga Cabang Batal", two);
+      await swap(y.ss[1], cheap, three);
+      await as(mgr, (db) => cancelPackage(db, key(), y.pkg, "Pasien pindah kota"));
+      await drain();
+      await checked();
+    });
+
+    it("tenancy: the new functions and the movements are not callable by the app, and another clinic sees and refunds nothing of it", async () => {
+      const x = await dearer("Pasien Klinik Lain");
+      const e = await redeem(x.pkg, x.pid, dear, two);
+      await e.finish();
+      await drain();
+      for (const q of [`select difference_delivered('${D.tenantId}', '${x.line}')`, `select ledger_rule_package_vat('${D.tenantId}', '${x.pkg}', null)`, `select * from subledger_movements('${D.tenantId}')`]) {
+        for (const p of [fin, BFIN]) expect(await err(as(p, (db) => db.query(q)))).toMatch(/permission denied/);
+      }
+      const bfo = await person(B, "fo_cashier");
+      expect(await err(as(bfo, (db) => requestRefund(db, key(), x.line, { amount: 1_000, reason: "Bukan klinik ini" })))).toMatch(/ERR_NOT_FOUND/);
+      expect((await as(BFIN, (db) => db.query(`select count(*)::int c from journal_entries where tenant_id = $1`, [D.tenantId]))).rows[0].c).toBe(0);
+      const r = (await as(BFIN, (db) => db.query(`select subledger_rollforward($1::date, $2::date, null) r`, [jakartaDay(-60), jakartaDay(2)]))).rows[0].r;
+      expect(Object.keys(r.ledgers.inter_branch.by_branch)).not.toEqual(expect.arrayContaining([D.b1]));
+      expect(await err(as(BFIN, (db) => db.query(`select subledger_rollforward($1::date, $2::date, $3) r`, [jakartaDay(-60), jakartaDay(2), D.b1])))).toMatch(/ERR_/);
+    });
   });
 });

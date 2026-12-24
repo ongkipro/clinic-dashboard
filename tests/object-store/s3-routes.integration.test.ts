@@ -91,7 +91,7 @@ describe.skipIf(!run)("object store through the photo route, Ambil Foto, the exp
     const f = new FormData();
     const c = renderedContext(cur.ctx as ActingContext);
     f.set("ctx_t", c.t); f.set("ctx_r", c.r); f.set("ctx_b", c.b);
-    f.set("key", key()); f.set("path", `/pemeriksaan/${visit}`); f.set("visit", visit); f.set("patient", patient); f.set("angle", "depan");
+    f.set("key", key()); f.set("path", `/pemeriksaan/${visit}`); f.set("visit", visit); f.set("patient", patient); f.set("angle", "depan"); f.set("area", "face");
     f.set("full", new Blob([new Uint8Array(full)], { type: "image/webp" }), "foto.webp");
     f.set("thumb", new Blob([new Uint8Array(thumb)], { type: "image/webp" }), "kecil.webp");
     expect(await uploadAction({ n: 0 }, f)).toMatchObject({ ok: "Foto tersimpan." });

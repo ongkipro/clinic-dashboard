@@ -269,7 +269,7 @@ describe("CLIN-021: non-clinical roles read no photos", () => {
   it("clinical readers list and open; BC photos only; pharmacist and non-clinical roles are forbidden; tables unreadable", async () => {
     const p = await patient(A, "Pasien Rahasia Foto");
     const v = await visit(A, p);
-    const { mediaId: ph } = await as(DOC, (db) => addMedia(db, key(), photo(v)));
+    const { mediaId: ph } = await as(DOC, (db) => addMedia(db, key(), { ...photo(v), area: "face" })); // 0271: BC open face photos
     const { mediaId: dc } = await as(DOC, (db) => addMedia(db, key(), { visitId: v, kind: "document", fileName: "hasil-lab.pdf", bytes: pdf("lab") }));
     for (const who of [DOC, NUR, TH, FH, RO]) {
       expect((await as(who, (db) => listMedia(db, p))).map((m) => m.id).sort(), who.role).toEqual([ph, dc].sort());
@@ -440,7 +440,7 @@ describe("removal, guards, audit, events, cross-tenant", () => {
     expect(ev.map((e) => e.type)).toEqual(["ClinicalMediaAdded", "ClinicalMediaRemoved"]);
     expect(JSON.stringify(ev)).not.toMatch(/rahasia|wajah\.png|[0-9a-f]{64}/i);
     const kinds = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name = any($1::text[]) order by 1`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => `${k.table_name}:${k.support_class}`)).toEqual(["public.clinical_media:clinical", "public.clinical_media_blobs:never", "public.media_tokens:never"]);
+    expect(kinds.map((k) => `${k.table_name}:${k.support_class}`)).toEqual(["public.clinical_media:never", "public.clinical_media_blobs:never", "public.media_tokens:never"]);
     for (const f of ["media_guard()", "media_sniff(bytea)", "media_reader()", "media_uploader()"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [r, `public.${f}`])).rows[0].ok, `${r} ${f}`).toBe(false);

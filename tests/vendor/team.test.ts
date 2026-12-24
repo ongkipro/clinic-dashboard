@@ -321,6 +321,7 @@ describe("history and privileges", () => {
       "vendor_console_checklist_set(text, text, uuid, uuid, text, text, text, uuid)",
       // HYG-AUDIT-94 (0185): Pengajuan Demo (platform_owner, onboarding): the list, one application, and its state change or note.
       "vendor_console_demo_application(text, text, uuid)",
+      "vendor_console_demo_application_clear(text, text, uuid, text)",
       "vendor_console_demo_application_set(text, text, uuid, text, text, text)",
       "vendor_console_demo_applications(text, text, text)",
       // HYG-AUDIT-2 (0146): vendor-level evidence (A-19).
@@ -342,7 +343,7 @@ describe("history and privileges", () => {
       "vendor_console_lifecycle_request(text, text, uuid, text, text)",
       "vendor_console_me(text, text)",
       "vendor_console_onboarding_access(text, text, uuid, text)",
-      "vendor_console_onboarding_invite(text, text, uuid, text, text, text[], uuid[])",
+      // 0241: vendor_console_onboarding_invite is closed; the clinic invites its own staff (owner question 35; tests/vendor/onboarding.test.ts).
       "vendor_console_owner_invite(text, text, uuid, text, text)",
       "vendor_console_owner_invite_approve(text, text, uuid, text)",
       "vendor_console_owner_invite_cancel(text, text, uuid)",

@@ -15,7 +15,7 @@ import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { openExam, saveExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../../src/modules/clinical/records/records";
 import { mockSatusehatPort, type MockSatusehat } from "../../../src/modules/integrations/satusehat/mock";
-import { errorBody, linkPractitioner, resend, runSatusehatSync, satusehatPage, setCredentials } from "../../../src/modules/integrations/satusehat/satusehat";
+import { errorDetail, linkPractitioner, resend, runSatusehatSync, satusehatPage, setCredentials, type SatusehatPage } from "../../../src/modules/integrations/satusehat/satusehat";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { IDENTITY_PURPOSE } from "../../../src/modules/patients/patients";
 import { resendable } from "../../../src/app/(app)/satusehat/labels";
@@ -159,6 +159,13 @@ afterAll(async () => {
 });
 
 const PROVIDER_BODY = /OperationOutcome|diagnostics|issue/;
+// 0203: every monitor role reads when the visit was signed; whose visit it is stays with the facility head.
+const noPatient = (p: SatusehatPage) => {
+  const rows = [...p.exceptions!, ...p.held_items!];
+  expect(rows).toHaveLength(3);
+  for (const x of rows) expect(x).toMatchObject({ visit_at: expect.any(String), patient_id: null, patient_name: null });
+  for (const x of p.no_room ?? []) expect(x).toMatchObject({ patient_id: null, patient_name: null });
+};
 const CLINICAL = /Akne rahasia klinis|L70\.0|assessment|icd10/;
 
 describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () => {
@@ -176,10 +183,11 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
     expect(p).toMatchObject({ role: "facility_head", branch_id: A.b1, environment: "sandbox", credential_active: true });
     expect(p.counts!.links).toMatchObject({ "failed:http_4xx": 1 });
     expect(p.exceptions).toEqual([expect.objectContaining({ visit_id: rejected, type: "Encounter", status: "failed", reason: "http_4xx", attempt_id: attempt,
-      error_code: "invalid", error_path: "Encounter.period", patient_id: rejectedPt })]);
+      error_code: "invalid", error_path: "Encounter.period", patient_id: rejectedPt, patient_name: "Siti Rahma", visit_at: expect.any(String) })]);
+    expect(p.held_items!.find((x) => x.visit_id === review)).toMatchObject({ patient_id: reviewPt, patient_name: "Bayi Sintetis", visit_at: expect.any(String) });
     expect(p.held_items!.map((x) => [x.visit_id, x.reason]).sort()).toEqual([[noRoom, "no_room"], [review, "identity_review"]].sort());
     expect(p.identity_queue).toEqual([expect.objectContaining({ patient_id: reviewPt, name: "Bayi Sintetis", state: "review", reason: "no_nik" })]);
-    expect(p.no_room).toEqual([expect.objectContaining({ visit_id: noRoom })]);
+    expect(p.no_room).toEqual([expect.objectContaining({ visit_id: noRoom, patient_name: "Siti Rahma" })]);
     expect(p.rooms).toEqual([{ id: room1, name: "Ruang P" }]);
     expect(p.practitioners!.filter((x) => x.ihs).map((x) => x.ihs).sort()).toEqual(["N60000001", "N60000002"]);
     expect(p.services).toEqual([expect.objectContaining({ code: "SP-LASER", map: null })]);
@@ -194,6 +202,7 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
     expect(p.exceptions!.map((e) => e.patient_id)).toEqual([null]);
     expect(p.identity_queue!.map((x) => x.patient_id)).toEqual([reviewPt]);
     expect(p.no_room!.map((x) => x.visit_id)).toEqual([noRoom]);
+    noPatient(p);
     expect(p.practitioners).toBeUndefined();
     expect(p.services).toBeUndefined();
     expect(JSON.stringify(p)).not.toMatch(PROVIDER_BODY);
@@ -211,7 +220,7 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
     expect(m.identity_queue!.map((x) => x.patient_id)).toEqual([reviewPt]);
     expect(m.services!.map((x) => x.code)).toEqual(["SP-LASER"]); // read only: the map writer refuses a manager
     for (const k of ["no_room", "rooms", "practitioners", "mine"] as const) expect(m[k], k).toBeUndefined();
-    for (const p of [o, m]) { expect(JSON.stringify(p)).not.toMatch(PROVIDER_BODY); expect(JSON.stringify(p)).not.toMatch(CLINICAL); }
+    for (const p of [o, m]) { noPatient(p); expect(JSON.stringify(p)).not.toMatch(PROVIDER_BODY); expect(JSON.stringify(p)).not.toMatch(CLINICAL); }
   });
 
   it("Admin Pusat: counts and the credential flag only", async () => {
@@ -234,6 +243,20 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
     for (const x of [p, q]) { expect(JSON.stringify(x)).not.toMatch(PROVIDER_BODY); expect(JSON.stringify(x)).not.toMatch(CLINICAL); }
   });
 
+  it("one save for several practitioners: derived keys, one transaction, all or none (the page's Simpan Nomor IHS)", async () => {
+    const [n1, n2, away] = [await person(A, "nurse"), await person(A, "nurse"), await person(A, "nurse", A.b2)];
+    const save = (k: string, list: [P, string][]) => as(FH, async (db) => { for (const [s, ihs] of list) await linkPractitioner(db, `${k}:${s.staffId}`, { staffId: s.staffId, ihs }); });
+    const now = async (s: P) => (await h.admin.query(`select ihs_practitioner_id i from satusehat_practitioner_links where staff_id = $1 and ended_at is null`, [s.staffId])).rows.map((r) => r.i);
+    // a person of another branch in the posted form is refused, and nobody else is saved either
+    expect(await code(save(key(), [[n1, "N61000001"], [away, "N61000009"]]))).toBe("ERR_NOT_FOUND");
+    expect([await now(n1), await now(away)]).toEqual([[], []]);
+    const k = key();
+    await save(k, [[n1, "N61000001"], [n2, "N61000002"]]);
+    await save(k, [[n1, "N61000001"], [n2, "N61000002"]]); // the same press again
+    expect([await now(n1), await now(n2)]).toEqual([["N61000001"], ["N61000002"]]);
+    expect((await h.admin.query(`select count(*)::int c from satusehat_practitioner_links where staff_id = any($1)`, [[n1.staffId, n2.staffId]])).rows[0].c).toBe(2);
+  });
+
   it("every other role is refused (nurse, FO, marketing, auditor, finance)", async () => {
     for (const p of [NUR, FO, MKT, AUD, FIN]) expect(await code(as(p, (db) => satusehatPage(db, A.b1))), p.role).toBe("ERR_FORBIDDEN");
   });
@@ -248,10 +271,10 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
     expect({ exceptions: p.exceptions, identity: p.identity_queue, credential: p.credential_active }).toEqual({ exceptions: [], identity: [], credential: false });
   });
 
-  it("the vendor reads nothing: the vendor role cannot execute either reader, and no support session reaches SATUSEHAT (support class never)", async () => {
+  it("the vendor reads nothing: the vendor role cannot execute any reader, and no support session reaches SATUSEHAT (support class never)", async () => {
     const vendor = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 1 }, VENDOR_GROUP_ROLE);
     try {
-      for (const sql of [`select satusehat_page($1)`, `select satusehat_error_body($1)`]) {
+      for (const sql of [`select satusehat_page($1)`, `select satusehat_error_body($1)`, `select satusehat_error_detail($1)`]) {
         expect(await vendor.query(sql, [A.b1]).then(() => "ok", (e) => `raw:${e.code}`), sql).toBe("raw:42501");
       }
     } finally {
@@ -261,22 +284,25 @@ describe("T-102 increment 3: the UX-23 page projection per role (07 :63)", () =>
   });
 });
 
-describe("T-102 increment 3: the provider's error body is the facility head's only", () => {
-  it("the facility head reads the body and the read is audited as a clinical read", async () => {
-    const b = await as(FH, (db) => errorBody(db, attempt));
-    expect(b).toMatchObject({ resourceType: "OperationOutcome" });
+describe("T-102 increment 3: the rejected answer with its visit is the facility head's only", () => {
+  it("the facility head reads the answer, its visit, data type and time, and the read is audited as a clinical read", async () => {
+    const b = await as(FH, (db) => errorDetail(db, attempt));
+    expect(b).toMatchObject({ body: { resourceType: "OperationOutcome" }, branch_id: A.b1, type: "Encounter", visit_id: rejected, visit_at: expect.any(String), patient_id: rejectedPt,
+      patient_name: "Siti Rahma", http_status: expect.any(Number), error_code: "invalid", error_path: "Encounter.period", status: "failed", reason: "http_4xx", latest: true });
+    expect(JSON.stringify(b)).not.toMatch(CLINICAL);
     expect((await h.admin.query(`select action, outcome, reason_code from audit_events where tenant_id = $1 and object_kind = 'satusehat_error' and staff_id = $2`,
       [A.tenantId, FH.staffId])).rows).toEqual([{ action: "clinical_read", outcome: "success", reason_code: "satusehat_error_body" }]);
   });
   it("every other role is refused; another tenant and an unknown attempt read nothing", async () => {
-    for (const p of [OWN, AP, MGR, RO, DOC, NUR, FO]) expect(await code(as(p, (db) => errorBody(db, attempt))), p.role).toBe("ERR_FORBIDDEN");
+    for (const p of [OWN, AP, MGR, RO, DOC, NUR, FO]) expect(await code(as(p, (db) => errorDetail(db, attempt))), p.role).toBe("ERR_FORBIDDEN");
     const BFH = await person(B, "facility_head");
-    expect(await code(as(BFH, (db) => errorBody(db, attempt)))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(FH, (db) => errorBody(db, "00000000-0000-7000-8000-000000000000")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFH, (db) => errorDetail(db, attempt)))).toBe("ERR_NOT_FOUND"); // cross-tenant
+    expect((await h.admin.query(`select count(*)::int c from audit_events where tenant_id = $1 and object_kind = 'satusehat_error'`, [B.tenantId])).rows[0].c).toBe(0);
+    expect(await code(as(FH, (db) => errorDetail(db, "00000000-0000-7000-8000-000000000000")))).toBe("ERR_NOT_FOUND");
   });
   it("a facility head of another branch reads nothing", async () => {
     const FH2 = await person(A, "facility_head", A.b2);
-    expect(await code(as(FH2, (db) => errorBody(db, attempt)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FH2, (db) => errorDetail(db, attempt)))).toBe("ERR_NOT_FOUND");
   });
 });
 

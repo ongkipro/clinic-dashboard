@@ -114,17 +114,11 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
       }),
     );
 
-    let tree = renderTree(AuditExportForm, { tenantId: T1 });
-    (findAll(tree, (el) => el.props.id === "audit-from")[0].props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "2026-11-26" },
-    });
-    (findAll(tree, (el) => el.props.id === "audit-to")[0].props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "2026-11-26" },
-    });
-
-    tree = renderTree(AuditExportForm, { tenantId: T1 });
+    // The period is the one the page has applied (?dari= / ?sampai=).
+    const applied = { tenantId: T1, from: "2026-11-26", to: "2026-11-26" };
+    const tree = renderTree(AuditExportForm, applied);
     await (tree.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => {} });
-    const html = htmlOf(renderTree(AuditExportForm, { tenantId: T1 }));
+    const html = htmlOf(renderTree(AuditExportForm, applied));
 
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe("/vendor/api/console/audit-export");
@@ -147,17 +141,11 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
-    let tree = renderTree(AuditExportForm, { tenantId: null });
-    (findAll(tree, (el) => el.props.id === "audit-from")[0].props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "2026-11-27" },
-    });
-    (findAll(tree, (el) => el.props.id === "audit-to")[0].props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "2026-11-26" },
-    });
-
-    tree = renderTree(AuditExportForm, { tenantId: null });
+    // The period is the one the page has applied (?dari= / ?sampai=).
+    const applied = { tenantId: null, from: "2026-11-27", to: "2026-11-26" };
+    const tree = renderTree(AuditExportForm, applied);
     await (tree.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => {} });
-    const html = htmlOf(renderTree(AuditExportForm, { tenantId: null }));
+    const html = htmlOf(renderTree(AuditExportForm, applied));
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(html).toContain('role="alert">Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.</p>');
@@ -240,6 +228,7 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     (findAll(tree, (el) => el.props.id === "tpl-kind")[0].props.onChange as (e: { target: { value: string } }) => void)({
       target: { value: "syarat-ketentuan" },
     });
+    tree = renderTree(TemplateSaveForm, {}); // the text belongs to the kind on screen
     (findAll(tree, (el) => el.props.id === "tpl-body")[0].props.onChange as (e: { target: { value: string } }) => void)({
       target: { value: "Syarat dan ketentuan resmi {{klinik.nama}} untuk pasien." },
     });
@@ -268,6 +257,20 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     expect(findAll(afterTree, (el) => el.props.id === "tpl-body")[0].props.value).toBe("");
     expect(html).toContain('role="status">Templat v2 berhasil disimpan dan diaktifkan.</p>');
     expect(html).not.toContain('role="alert"');
+  });
+
+  it("keeps what was typed when the kind changes, and shows the text in use again after a save", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, version: 3, isActive: false }), { status: 200, headers: { "content-type": "application/json" } })));
+    const props = { current: { "kebijakan-privasi": { version: 2, body: "Teks aktif privasi." }, "syarat-ketentuan": { version: null, body: "Teks bawaan syarat." } } };
+    const field = (id: string) => findAll(renderTree(TemplateSaveForm, props), (el) => el.props.id === id)[0].props as { value: string; onChange: (e: { target: { value: string } }) => void };
+    field("tpl-body").onChange({ target: { value: "Konsep privasi yang belum disimpan." } });
+    field("tpl-kind").onChange({ target: { value: "syarat-ketentuan" } });
+    expect(field("tpl-body").value).toBe("Teks bawaan syarat.");
+    field("tpl-kind").onChange({ target: { value: "kebijakan-privasi" } });
+    expect(field("tpl-body").value).toBe("Konsep privasi yang belum disimpan.");
+    await (renderTree(TemplateSaveForm, props).props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => {} });
+    expect(field("tpl-body").value).toBe("Teks aktif privasi."); // the line above it says "Isi awal dari versi aktif, v2."
+    expect(htmlOf(renderTree(TemplateSaveForm, props))).toContain("Templat v3 berhasil disimpan.");
   });
 
   it("translates HTTP 403 totp_not_verified through real post.ts and renders step-up alert without refreshing", async () => {

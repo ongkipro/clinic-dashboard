@@ -18,7 +18,7 @@ import { ensurePublishedSiteSeed, ensureSitusOwner } from "./situs.cases";
 
 const asJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 
-async function ensureConsentedDoctor(env: IsolationEnv, tenantId: string, branchId: string) {
+export async function ensureConsentedDoctor(env: IsolationEnv, tenantId: string, branchId: string) {
   const own = await ensureSitusOwner(env, tenantId);
   const short = tenantId.replace(/-/g, "").slice(-10).toLowerCase();
   const docSlug = `dr-${short}`;

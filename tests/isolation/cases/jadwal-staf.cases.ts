@@ -7,7 +7,7 @@ import { CommandError } from "../../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setHours } from "../../../src/modules/org/branches/branches";
 import { addLeave, branchLeave, cancelLeave, isStaffAvailable, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
-import { defineCases, type IsolationEnv } from "../case";
+import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
 async function ownerOf(env: IsolationEnv, tenantId: string): Promise<string> {
@@ -69,9 +69,10 @@ async function victim(env: IsolationEnv) {
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
-  {
+  // The printed doctor schedule (cetak/data.ts) reads through the roster's own loader, so both have the same case.
+  ...["/jadwal-staf", "/jadwal-staf/cetak"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/jadwal-staf",
+    id,
     expect: "filtered",
     marker: (env) => seeded.get(env.victim.tenantId)?.reason ?? "",
     async run(env) {
@@ -84,7 +85,7 @@ export default defineCases(
       }));
       return { status: 200, body: JSON.parse(JSON.stringify(body)) };
     },
-  },
+  })),
   {
     kind: "action",
     id: "app/(app)/jadwal-staf/actions",

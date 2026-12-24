@@ -10,6 +10,7 @@
 //   or price, no store word; no third-party script, no frame, no cookie.
 // - Vendor identity: with 0017's placeholder profile the footer and JSON-LD carry no legal name or contact; after the spec fills
 //   Profil Vendor in this throwaway database (BOOKING_OTP_DB_URL), they do, and the PSE number and NPWP never show.
+// - The answers under Tanya jawab are closed <details>, opened here before each read; on a phone the header's Menu lists every page.
 // - Zero horizontal overflow, named controls, target floors on header, main and footer (scope body), no console or page error.
 // Seed: tests/ui/seeds/site.seed.ts — run: pnpm ui:run tests/ui/site.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -59,6 +60,7 @@ type Page = {
   addStyleTag(opts: { content: string }): Promise<unknown>;
   screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
   keyboard: { press(key: string): Promise<unknown> };
+  click(selector: string): Promise<unknown>;
   on(e: string, cb: (m: { type(): string; text(): string } & Error) => void): void;
 };
 
@@ -97,7 +99,8 @@ async function run() {
     const r = await raw(SITE, host.site, p.path);
     const csp = String(r.headers["content-security-policy"] ?? "");
     const nonce = /'nonce-([^']+)'/.exec(csp)?.[1] ?? "";
-    flow.push([`${p.key}_served_on_site_host`, r.status === 200 && r.body.includes(p.h1)]);
+    // Tags removed: part of the Beranda heading is in a span that keeps "1–5 cabang" on one line.
+    flow.push([`${p.key}_served_on_site_host`, r.status === 200 && r.body.replace(/<[^>]+>/g, "").includes(p.h1)]);
     flow.push([
       `${p.key}_site_headers`,
       nonce.length >= 24 &&
@@ -187,6 +190,12 @@ async function run() {
         };
       });
 
+    // The answers under Tanya jawab are closed <details>: opened before every read and measure, so no check skips their text.
+    const openAnswers = () =>
+      page.evaluate(() => {
+        for (const d of document.querySelectorAll<HTMLDetailsElement>("main details")) d.open = true;
+      });
+
     async function measure(key: string, shot?: string) {
       (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => ({
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
@@ -198,6 +207,10 @@ async function run() {
     for (const p of PAGES) {
       await page.setViewportSize({ width: 1440, height: 900 });
       const res = await page.goto(`${SITE}${p.path}`, { waitUntil: "networkidle" });
+      if (p.key === "beranda") {
+        flow.push(["beranda_answers_are_disclosures", await page.evaluate(() => document.querySelectorAll("#tanya-jawab details > summary").length === 5)]);
+      }
+      await openAnswers();
       const m = await read();
       const titleLen = [...m.title].length;
       const descLen = [...m.description].length;
@@ -214,6 +227,8 @@ async function run() {
       flow.push([`${p.key}_no_referrer_lang_id`, m.referrer === "no-referrer" && m.lang === "id"]);
       const banned = BANNED.exec(m.text)?.[0];
       flow.push([`${p.key}_no_gated_claim${banned ? `:${banned}` : ""}`, banned === undefined]);
+      // The home and security pages are for clinic staff: no system vocabulary (the privacy policy keeps its versioned text).
+      if (p.key === "beranda" || p.key === "keamanan") flow.push([`${p.key}_plain_words`, !/endpoint|row-level|checksum|dirantai|konsol vendor|basis data/i.test(m.text)]);
       if (p.noWhatsApp) flow.push([`${p.key}_no_whatsapp_claim`, !/whatsapp/i.test(m.text)]);
       flow.push([`${p.key}_first_party_only`, m.frames === 0 && m.scripts.every((s) => s.startsWith(`${SITE}/_next/static/`))]);
       flow.push([`${p.key}_placeholder_identity_hidden`, !/\[|NIB|Dukungan|PT /.test(m.footer)]);
@@ -246,7 +261,7 @@ async function run() {
         flow.push([`${p.key}_no_jsonld`, m.ld.length === 0]);
       }
       if (p.key === "privasi") {
-        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 2026-12-15") && m.text.includes("Jangan kirim data pasien")]);
+        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 15 Desember 2026") && m.text.includes("Jangan kirim data pasien")]);
         flow.push(["privasi_no_turnstile_sentence_without_key", !m.text.includes("Turnstile")]);
       }
       for (const w of [390, 820, 1180, 1440]) {
@@ -256,10 +271,20 @@ async function run() {
       for (const w of [1180, 390]) {
         await page.setViewportSize({ width: w, height: 900 });
         await page.goto(`${SITE}${p.path}`, { waitUntil: "networkidle" });
+        await openAnswers();
         await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         await measure(`${p.key}_200pct_${w}`, `site-${p.key}-200pct-${w}.png`);
       }
     }
+    // On a phone the pages the header has no room for are in its Menu (a native disclosure).
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(`${SITE}/`, { waitUntil: "networkidle" });
+    const menuLinks = () =>
+      page.evaluate(() => [...document.querySelectorAll<HTMLElement>("header a")].filter((a) => a.checkVisibility()).map((a) => (a.textContent ?? "").trim()).join("|"));
+    flow.push(["phone_header_closed", (await menuLinks()) === "KlinikMu|Ajukan Demo"]);
+    await page.click("header summary");
+    flow.push(["phone_menu_lists_every_page", (await menuLinks()) === "KlinikMu|Ajukan Demo|Fitur|Keamanan|Biaya|Tanya Jawab|Masuk"]);
+    await measure("beranda_menu_390", "site-beranda-menu-390.png");
     const cookies = (await (ctx as unknown as { cookies(): Promise<unknown[]> }).cookies()).length;
     flow.push(["no_cookie_set", cookies === 0]);
 

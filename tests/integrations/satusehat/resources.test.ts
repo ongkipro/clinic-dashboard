@@ -227,6 +227,17 @@ describe("T-102 increment 2: all resource types end to end, dependency order, id
     expect((await outbox(f.v)).at(-1)!.state).toBe("done");
   });
 
+  it("a signed correction of the performer (0255): the Procedure names who the record names", async () => {
+    const port = mockSatusehatPort();
+    const f = await fullVisit(port, "P50000009");
+    await h.admin.query(`insert into treatment_performer_corrections (tenant_id, branch_id, visit_id, execution_id, seq, from_staff_id, to_staff_id, reason, signed_by, signed_as, content_hash, command_key)
+      values ($1, $2, $3, $4, 1, $5, $6, 'Salah pilih nama', $5, 'doctor', $7, $8)`, [A.tenantId, A.b1, f.v, f.exec, DOC.staffId, NUR.staffId, "0".repeat(64), `k-${key()}`]);
+    await sync(port);
+    const ihs = (await h.admin.query(`select satusehat_ihs($1, $2) i`, [A.tenantId, NUR.staffId])).rows[0].i as string;
+    expect(ihs).toMatch(/^N9/);
+    expect(remote(port, (await link(f.v, "Procedure")).remote_id)).toMatchObject({ performer: [{ actor: { reference: `Practitioner/${ihs}` } }] });
+  });
+
   it("per-link holds: no KFA code, an unmapped service, an unlinked dispenser — held per link while the rest of the visit sends; a map or link releases them", async () => {
     const port = mockSatusehatPort();
     const S2 = await as(OWN, (db) => publish(db, { kind: "service", code: "SR-SVC2" }, {

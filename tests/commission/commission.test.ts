@@ -21,7 +21,7 @@ import { captureConsent, consentText } from "../../src/modules/clinical/consent/
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
-import { assignGuidingBc, attributeSale, guidingBcManagePlans, guidingBcPlans, replaceGuidingBc, createRule, decideRuleVersion, decideStaffReceivable, exportBatch, exportCsv, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
+import { assignGuidingBc, attributeSale, guidingBcManagePlans, guidingBcPlans, replaceGuidingBc, createRule, decideRuleVersion, decideStaffDebt, exportBatch, exportCsv, getBatch, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { chargeConsultationFee } from "../../src/modules/cashier/consultation/consultation";
@@ -35,6 +35,8 @@ import { cancelPackage, decideSubstitution, interruptedToBalance, requestSubstit
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { closeVisit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
+import { signGate } from "../support/gate";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -227,7 +229,7 @@ describe("money scenario 10: one sale, four contributions", () => {
     const rows = (await h.admin.query(`select distinct invoice_line_id, sale_at = (select issued_at from invoices where id = $2) at_issue from commission_contributions where invoice_line_id = $1`, [s.line, s.invoiceId])).rows;
     expect(rows).toEqual([{ invoice_line_id: s.line, at_issue: true }]);
     // the refund of the delivered treatment to balance (month 2): −210,000
-    await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 2_000_000, reason: "Pasien tidak puas" }));
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 2_000_000, reason: "Pasien tidak puas" }));
     expect(total(await earned(s.invoiceId))).toBe(0);
     const adj = (await h.admin.query(`select cause, sum(a.amount)::int s from commission_adjustments a join commission_entitlements e on e.id = a.entitlement_id
       join commission_contributions c on c.id = e.contribution_id where c.invoice_line_id = $1 group by 1`, [s.line])).rows;
@@ -262,8 +264,8 @@ describe("money scenario 10: one sale, four contributions", () => {
     const steps = (await h.admin.query(`select e.amount::int a from commission_entitlements e join commission_contributions c on c.id = e.contribution_id
       where c.invoice_line_id = $1 and c.contribution_type = 'closing_bc' order by e.accrued_at, e.id`, [s.line])).rows.map((r) => r.a);
     expect(steps).toEqual([16_667, 16_666, 66_667]);
-    // a partial reduction (a move of 1,000,000 net basis → −50,000 on closing) is taken newest-first (LIFO): all of it from the last step
-    await h.admin.query(`select commission_line_moved($1, $2, 1000000, 'refund', 'invoice_line', gen_random_uuid())`, [A.tenantId, s.line]);
+    // a partial reduction (a refund of 1,000,000 → −50,000 on closing) is taken newest-first (LIFO): all of it from the last step
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
     const taken = (await h.admin.query(`select e.amount::int a, coalesce((select sum(x.amount) from commission_adjustments x where x.entitlement_id = e.id), 0)::int t
       from commission_entitlements e join commission_contributions c on c.id = e.contribution_id where c.invoice_line_id = $1 and c.contribution_type = 'closing_bc'
       order by e.accrued_at, e.id`, [s.line])).rows.map((r) => r.t);
@@ -355,6 +357,34 @@ describe("money scenario 12: substitution (BILL-11, B-10)", () => {
     // kept is what was delivered: 3,000,000 − 150,000 (substitution) − 1,800,000 = 1,050,000 → 52,500
     await as(MGR, (db) => cancelPackage(db, key(), k.pkg, "Pasien pindah kota"));
     expect(await closing()).toBe(142_500 - 90_000);
+  });
+
+  it("0211: the difference refunded after its session reverses its closing BC in proportion, the same as one refunded before it; the performer keeps 50,000 either way", async () => {
+    const run = async (name: string, when: "before" | "after") => {
+      const k = await soldPackage(name);
+      const { substitutionId } = await as(FO, (db) => requestSubstitution(db, key(), k.sessions[0], pricey, "Hasil lebih baik"));
+      await as(FH, (db) => decideSubstitution(db, key(), substitutionId, true, null));
+      const s = await packageVisit(k.pid, A.b1, priceyV, DOC, FO);
+      await as(FO, (db) => reserveSession(db, key(), k.pkg, s.v, pricey));
+      const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: k.pid, visitId: s.v }));
+      await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pricey, quantity: 1, substitutionId }]));
+      await as(FO, (db) => attributeSale(db, key(), invoiceId, { closingBcId: C.staffId }));
+      await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 200_000, cashTendered: 200_000 }]));
+      const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].id as string;
+      const refund = () => as(OWN, (db) => requestRefund(db, key(), line, { amount: 100_000, reason: "Selisih dikembalikan" }));
+      if (when === "before") await refund();
+      const e = await as(DOC, (db) => startTreatment(db, key(), s.v, { planItemId: s.itemId, performerId: DOC.staffId, identityConfirmed: true }));
+      await as(DOC, (db) => finishTreatment(db, key(), e.executionId, { outcome: "completed" }));
+      if (when === "after") await refund();
+      const delivered = (await h.admin.query(`select delivered from refunds where invoice_line_id = $1`, [line])).rows[0].delivered as boolean;
+      return { delivered, difference: await earned(invoiceId), sale: await perBranch(k.invoiceId) };
+    };
+    const before = await run("Pasien Selisih Kembali Sebelum", "before");
+    const after = await run("Pasien Selisih Kembali Sesudah", "after");
+    expect([before.delivered, after.delivered]).toEqual([false, true]);
+    expect(after.difference).toMatchObject({ "closing_bc:C": 5_000 });
+    expect(after.sale).toContainEqual(["performer", "KM1", 50_000]);
+    expect([after.difference, after.sale]).toEqual([before.difference, before.sale]);
   });
 });
 
@@ -460,8 +490,11 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     const c3 = await consultation("Pasien Konsul Tiga");
     await as(DOC, (db) => signRecord(db, key(), c3.examId, STEP));
     expect(await performerOf(c3.examId)).toBe(0); // not paid yet
+    const may = async () => (await h.admin.query(`select unpaid::int u, may_earn::int m from staff_open_instalments($1, $2) where invoice_id = $3`, [A.tenantId, DOC.staffId, c3.invoiceId])).rows;
+    expect(await may()).toEqual([{ u: 150_000, m: 25_000 }]); // 0274
     await as(FO, (db) => receivePayment(db, key(), c3.invoiceId, [{ method: "cash", amount: 150_000, cashTendered: 150_000 }]));
     expect(await performerOf(c3.examId)).toBe(25_000);
+    expect(await may()).toEqual([]);
     // the sales types still never match a consultation line
     expect(Object.keys(await earned(c3.invoiceId)).filter((k) => !k.startsWith("performer"))).toEqual([]);
     // (the consultation rule stays in force for the rest of the file: only consultation lines match it)
@@ -477,12 +510,13 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     expect((await lines(batchId)).C).toEqual([100_000, 0, 0, 100_000, 0]);
     // items and lines never change while sealed
     expect(await h.admin.query(`delete from payout_batch_lines where batch_id = $1`, [batchId]).then(() => "ok", (e) => e.message as string)).toMatch(/insert-only/);
+    expect(await as(OWN, (db) => shownSubject(db, "owner", ap1))).toMatchObject({ facts: expect.arrayContaining([{ label: "Dibayarkan", value: expect.stringMatching(/^Rp/) }]), link: { href: `/komisi/batch/${batchId}` } }); // 0196
     await as(OWN, (db) => decideApproval(db, ap1, false, "Periksa ulang"));
     expect((await h.admin.query(`select state from payout_batches where id = $1`, [batchId])).rows[0].state).toBe("draft");
     expect((await h.admin.query(`select (select count(*) from payout_batch_items where batch_id = $1)::int i, (select count(*) from payout_batch_lines where batch_id = $1)::int l`, [batchId])).rows[0])
       .toEqual({ i: 0, l: 0 });
     // a refund now (after the period's end, before payout) reduces the unpaid entitlement in this batch
-    await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
     expect((await h.admin.query(`select bool_and(not after_payout) b from commission_adjustments where ${adjOfLine}`, [s.line])).rows[0].b).toBe(true);
     const ap2 = await as(FIN, (db) => submitBatch(db, key(), batchId));
     expect((await lines(batchId)).C).toEqual([100_000, -50_000, 0, 50_000, 0]);
@@ -494,14 +528,66 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
   it("P2-1 an attribution set after a partial refund earns only on what stayed; a cheaper substitution adjusts a guiding BC with no closing BC", async () => {
     const s = await visitReady({ closing: null, guiding: null, name: "Pasien Atribusi Refund" });
     await pay(s);
-    await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
-    await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: C.staffId }));
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
+    await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: C.staffId, reason: "BC lupa dipilih saat bayar" }));
     expect((await earned(s.invoiceId))["closing_bc:C"]).toBe(50_000); // 5 % of the 1,000,000 that stayed
     const k = await soldPackage("Pasien Paket Pendamping");
     const { substitutionId } = await as(FO, (db) => requestSubstitution(db, key(), k.sessions[0], peel, "Kulit sensitif"));
     await as(DOC, (db) => decideSubstitution(db, key(), substitutionId, true, null));
     const g = (await perBranch(k.invoiceId)).filter(([t]) => t === "guiding_bc").reduce((a, [, , x]) => a + (x as number), 0);
     expect(g).toBe(60_000 - 3_000); // guiding 2 % of the 150,000 moved, from the package line's base
+  });
+
+  // HYG-AUDIT-115 (0189): the reduction re-applied to a newly attributed BC is not an attribution take-back and is never paid again.
+  it("HYG-AUDIT-115 a BC attributed after a cheaper substitution ends at the same commission as one attributed before it, whatever instalments and re-attributions follow", async () => {
+    const code = `KMP-${++n}`;
+    const pv = await as(OWN, (db) => publish(db, { kind: "package", code }, { name: `Paket ${code}`, tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 3_000_000, installments_allowed: true } as never, "Paket"));
+    await as(OWN, (db) => setPackageContents(db, key(), pv.versionId, [{ serviceItemId: facial, count: 5 }]));
+    const flow = async (order: "before" | "after" | "replaced") => {
+      const pid = await patient(A, A.b1, `Pasien Urutan ${order}`, REG);
+      const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));
+      await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pv.itemId, quantity: 1 }]));
+      const half = () => as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_500_000, cashTendered: 1_500_000 }]));
+      const attribute = () => as(FO, (db) => attributeSale(db, key(), invoiceId, { closingBcId: C.staffId, guidingBcId: G.staffId, reason: "BC lupa dipilih saat bayar" }));
+      const replace = async (to: P) => {
+        const { attributionId } = await as(FO, (db) => attributeSale(db, key(), invoiceId, { closingBcId: to.staffId, reason: "Koreksi closing BC" }));
+        const ap = (await h.admin.query(`select approval_id from commission_sale_attributions where id = $1`, [attributionId])).rows[0].approval_id as string;
+        await as(OWN, (db) => decideApproval(db, ap, true));
+      };
+      await half();
+      if (order === "before") await attribute();
+      const session = (await h.admin.query(`select s.id from package_sessions s join packages p on p.id = s.package_id where p.invoice_id = $1 order by s.seq limit 1`, [invoiceId])).rows[0].id as string;
+      const { substitutionId } = await as(FO, (db) => requestSubstitution(db, key(), session, peel, "Kulit sensitif"));
+      await as(DOC, (db) => decideSubstitution(db, key(), substitutionId, true, null));
+      if (order !== "before") await attribute();
+      const midway = await earned(invoiceId);
+      if (order === "replaced") {
+        await replace(BC1);
+        expect(await earned(invoiceId)).toMatchObject({ "closing_bc:C": 0, "closing_bc:BC1": 67_500 });
+        await replace(C); // a real take-back is still earned again
+        expect(await earned(invoiceId)).toMatchObject({ "closing_bc:C": 67_500, "closing_bc:BC1": 0 });
+      }
+      await half();
+      return { midway, final: await earned(invoiceId) };
+    };
+    // 5 % and 2 % of what stayed on the package line: 1,350,000 midway, 2,850,000 at the end
+    const right = { midway: { "closing_bc:C": 67_500, "guiding_bc:G": 27_000 }, final: { "closing_bc:C": 142_500, "guiding_bc:G": 57_000 } };
+    expect(await flow("before")).toEqual(right);
+    expect(await flow("after")).toEqual(right);
+    const r = await flow("replaced");
+    expect(r).toEqual({ midway: right.midway, final: { ...right.final, "closing_bc:BC1": 0 } });
+  });
+
+  it("HYG-AUDIT-115 after a partial refund, setting the other BC later does not earn and take back the first BC's removed commission again", async () => {
+    const s = await visitReady({ closing: null, guiding: null, name: "Pasien Refund Lalu Dua BC" });
+    await pay(s);
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
+    await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: C.staffId, reason: "BC lupa dipilih saat bayar" }));
+    await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { guidingBcId: G.staffId, reason: "BC lupa dipilih saat bayar" }));
+    expect(await earned(s.invoiceId)).toMatchObject({ "closing_bc:C": 50_000, "guiding_bc:G": 20_000 });
+    const rows = (await h.admin.query(`select count(distinct e.id)::int e, count(x.id)::int x from commission_contributions c join commission_entitlements e on e.contribution_id = c.id
+      left join commission_adjustments x on x.entitlement_id = e.id where c.invoice_line_id = $1 and c.contribution_type = 'closing_bc'`, [s.line])).rows[0];
+    expect(rows).toEqual({ e: 1, x: 0 }); // 0255: earned on what stayed, nothing to take back
   });
 
   it("P2-2 6e: a booking deposit applied on arrival accrues on its net amount; 3a: an execution finished before the rest is paid accrues the performer once paid", async () => {
@@ -550,6 +636,8 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     const a2 = await as(FO, (db) => assignGuidingBc(db, key(), s.planId, C.staffId, "Ganti pendamping"));
     expect(a2.state).toBe("pending_approval");
     const appr = (await h.admin.query(`select approval_id from guiding_bc_assignments where id = $1`, [a2.assignmentId])).rows[0].approval_id as string;
+    const nameOf = async (p: P) => (await h.admin.query(`select display_name from staff where id = $1`, [p.staffId])).rows[0].display_name as string;
+    expect(await as(OWN, (db) => shownSubject(db, "owner", appr))).toMatchObject({ changes: [{ label: "BC Pembimbing", before: await nameOf(BC1), after: await nameOf(C) }], link: { href: expect.stringMatching(/^\/pasien\//) } }); // 0196
     await as(OWN, (db) => decideApproval(db, appr, true));
     const rows = (await h.admin.query(`select staff_id, state, effective_to is not null ended from guiding_bc_assignments where care_plan_id = $1 order by assigned_at`, [s.planId])).rows;
     expect(rows.map((r) => [who(r.staff_id), r.state, r.ended])).toEqual([["BC1", "superseded", true], ["C", "active", false]]);
@@ -571,7 +659,7 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     for (const e of ev) for (const v of Object.values(e.payload)) expect(typeof v === "boolean" || /^[0-9a-f-]{36}$/.test(String(v))).toBe(true);
   });
 
-  it("HYG-AUDIT-42 BC Pendamping: guiding_bc_plans shows the plan's guiding BC to a BC of the branch; a BC sets itself once; only a BC reads it", async () => {
+  it("HYG-AUDIT-42 BC Pembimbing: guiding_bc_plans shows the plan's guiding BC to a BC of the branch; a BC sets itself once; only a BC reads it", async () => {
     const s = await visitReady({ guiding: null, name: "Pasien Pendamping Sendiri" });
     const plan = async (p: P) => (await as(p, (db) => guidingBcPlans(db, s.v))).find((x) => x.plan_id === s.planId);
     expect(await plan(G)).toEqual({ plan_id: s.planId, title: "Program Komisi", active: null, pending: null });
@@ -745,7 +833,7 @@ describe("attribution", () => {
     const s = await visitReady({ closing: null, guiding: null, name: "Pasien Atribusi" });
     await pay(s);
     expect(Object.keys(await earned(s.invoiceId))).toEqual(["new_patient:R"]);
-    const a1 = await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: C.staffId }));
+    const a1 = await as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: C.staffId, reason: "BC lupa dipilih saat bayar" }));
     expect(a1.state).toBe("active");
     expect((await earned(s.invoiceId))["closing_bc:C"]).toBe(100_000); // the settled basis accrues at once
     expect(await why(as(FO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: FO.staffId, reason: "Bukan BC" })))).toBe("ERR_INVALID_INPUT:not_a_bc");
@@ -754,6 +842,8 @@ describe("attribution", () => {
     expect(a2.state).toBe("pending_approval");
     expect((await earned(s.invoiceId))["closing_bc:C"]).toBe(100_000); // nothing moves until decided
     const appr = (await h.admin.query(`select approval_id from commission_sale_attributions where id = $1`, [a2.attributionId])).rows[0].approval_id as string;
+    const nameOf = async (p: P) => (await h.admin.query(`select display_name from staff where id = $1`, [p.staffId])).rows[0].display_name as string;
+    expect((await as(OWN, (db) => shownSubject(db, "owner", appr)))?.changes[0]).toEqual({ label: "BC Closing", before: await nameOf(C), after: await nameOf(G) }); // 0196
     expect(await code(as(FO, (db) => decideApproval(db, appr, true)))).not.toBe("ok");
     await as(OWN, (db) => decideApproval(db, appr, true));
     const e = await earned(s.invoiceId);
@@ -805,13 +895,17 @@ describe("PR-37 and BILL-23: a written-off receivable earns no commission", () =
     expect(await addPerformer()).toBe(0);
     // the collected share accrues the sales contributions (the patient's first visit: new patient too)
     expect(await earned(invoiceId)).toEqual({ "closing_bc:C": 25_000, "new_patient:R": 5_000 });
+    // 0274: treated, billed and collected in parts: what each may still earn, the performer included; nothing once it is written off
+    const may = async () => Promise.all([C, REG, DOC].map(async (p) => (await h.admin.query(`select unpaid::int u, may_earn::int m from staff_open_instalments($1, $2) where invoice_id = $3`, [A.tenantId, p.staffId, invoiceId])).rows.map((r) => [r.u, r.m])));
+    expect(await may()).toEqual([[[1_500_000, 75_000]], [[1_500_000, 15_000]], [[1_500_000, 50_000]]]);
     await as(OWN, (db) => writeOffAsOwner(db, key(), rc.receivable_id, "Pasien tidak dapat dihubungi"));
     expect(total(await earned(invoiceId))).toBe(0);
+    expect(await may()).toEqual([[], [], []]);
     expect((await h.admin.query(`select bool_and(blocked) b from commission_contributions where invoice_line_id = $1`, [line])).rows[0].b).toBe(true);
     // the first invoice's commission is untouched
     expect(total(await earned(s.invoiceId))).toBe(170_000);
     // a guiding BC attributed after the write-off earns nothing on the written-off line (BILL-23; mutation writeoff-accrues)
-    await as(FO, (db) => attributeSale(db, key(), invoiceId, { guidingBcId: BC1.staffId }));
+    await as(FO, (db) => attributeSale(db, key(), invoiceId, { guidingBcId: BC1.staffId, reason: "BC lupa dipilih saat bayar" }));
     expect(await earned(invoiceId)).not.toHaveProperty("guiding_bc:BC1");
     expect(total(await earned(invoiceId))).toBe(0);
     // a line on a written-off receivable never accrues again, even for a contribution never made before (BILL-23): the line's accrual
@@ -859,40 +953,41 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     expect(await lines(b1)).toEqual({ C: [100_000, 0, 0, 100_000, 0], G: [40_000, 0, 0, 40_000, 0], R: [20_000, 0, 0, 20_000, 0], P: [50_000, 0, 0, 50_000, 0] });
     expect((await h.admin.query(`select state, paid_method from payout_batches where id = $1`, [b1])).rows[0]).toEqual({ state: "paid", paid_method: "transfer" });
     const ex = await as(FIN, (db) => exportBatch(db, b1));
-    expect(ex.map((r) => [who(r.staff_id), r.net_payable]).sort()).toEqual([["C", 100_000], ["G", 40_000], ["P", 50_000], ["R", 20_000]]);
-    // PPh 21 input (NEEDS-REVIEW L9): every row carries the batch month
+    expect(ex.rows.map((r) => [who(r.staff_id), r.net_payable]).sort()).toEqual([["C", 100_000], ["G", 40_000], ["P", 50_000], ["R", 20_000]]);
+    // PPh 21 input (NEEDS-REVIEW L9): the batch month
     const b1Period = (await h.admin.query(`select period_key from payout_batches where id = $1`, [b1])).rows[0].period_key as string;
-    expect(new Set(ex.map((r) => r.period))).toEqual(new Set([b1Period]));
+    expect(ex.period).toBe(b1Period);
     expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at, id`, [b1])).rows.map((r) => r.type)).toEqual(["PayoutBatchApproved", "CommissionPaid"]);
     // month 2: the refund after payout
-    await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 2_000_000, reason: "Pasien tidak puas" }));
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 2_000_000, reason: "Pasien tidak puas" }));
     expect((await h.admin.query(`select bool_and(after_payout) b from commission_adjustments where ${adjOfLine}`, [s.line])).rows[0].b).toBe(true);
     await backdate("commission_adjustments", "adjusted_at", adjOfLine, [s.line], 2);
     const b2 = await runBatch(2);
     expect(await lines(b2)).toEqual({ C: [0, -100_000, 0, 0, 100_000], G: [0, -40_000, 0, 0, 40_000], R: [0, -20_000, 0, 0, 20_000], P: [0, -50_000, 0, 0, 50_000] });
     expect(await lines(b1)).toEqual({ C: [100_000, 0, 0, 100_000, 0], G: [40_000, 0, 0, 40_000, 0], R: [20_000, 0, 0, 20_000, 0], P: [50_000, 0, 0, 50_000, 0] });
-    // month 3: C closes a new sale paid 1,000,000 (50,000), R registers the new patient (10,000); the rest carries on
+    // month 3 (0269, rule 58: at most half): C closes a new sale paid 1,000,000 (50,000), R registers the new patient (10,000)
     const s3 = await visitReady({ guiding: null, name: "Pasien Batch 10b" });
     await pay(s3, 1_000_000);
     await backdate("commission_entitlements", "accrued_at", ofLine, [s3.line], 1);
     const b3 = await runBatch(1, false);
     // only finance marks a batch paid (mutation owner-pays)
     expect(await code(as(OWN, (db) => markBatchPaid(db, key(), b3, "cash")))).toBe("ERR_FORBIDDEN");
-    expect(await lines(b3)).toEqual({ C: [50_000, 0, 100_000, 0, 50_000], R: [10_000, 0, 20_000, 0, 10_000], G: [0, 0, 40_000, 0, 40_000], P: [0, 0, 50_000, 0, 50_000] });
+    expect(await lines(b3)).toEqual({ C: [50_000, 0, 100_000, 25_000, 75_000], R: [10_000, 0, 20_000, 5_000, 15_000], G: [0, 0, 40_000, 0, 40_000], P: [0, 0, 50_000, 0, 50_000] });
     await h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [REG.staffId]);
     expect((await h.admin.query(`select count(*)::int n from staff_commission_receivables where staff_id = $1`, [REG.staffId])).rows[0].n).toBe(0); // b3 not paid yet
     await as(FIN, (db) => markBatchPaid(db, key(), b3, "cash"));
-    expect((await h.admin.query(`select amount::int a from staff_commission_receivables where staff_id = $1`, [REG.staffId])).rows.map((r) => r.a)).toEqual([10_000]);
-    // G leaves: the remainder becomes an open staff receivable for the owner (B-21), and stops carrying
+    expect((await h.admin.query(`select amount::int a from staff_commission_receivables where staff_id = $1`, [REG.staffId])).rows.map((r) => r.a)).toEqual([15_000]);
+    // G leaves: the remainder becomes an open staff receivable for the owner (B-21); it stays in the batches until it is decided (rule 66)
     await h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [G.staffId]);
     const rec = (await h.admin.query(`select id, amount::int a, state from staff_commission_receivables where staff_id = $1`, [G.staffId])).rows;
     expect(rec.map((r) => [r.a, r.state])).toEqual([[40_000, "open"]]);
-    // the remainder left the batch flow: G no longer carries into a later batch (mutation receivable-keeps-carrying)
-    expect(Number((await h.admin.query(`select commission_carry_in($1, $2, now() + interval '1 year') c`, [A.tenantId, G.staffId])).rows[0].c)).toBe(0);
-    expect(Number((await h.admin.query(`select commission_carry_in($1, $2, now() + interval '1 year') c`, [A.tenantId, DOC.staffId])).rows[0].c)).toBe(50_000);
-    expect(await code(as(FIN, (db) => decideStaffReceivable(db, key(), rec[0].id, "waived", "Dihapuskan")))).toBe("ERR_FORBIDDEN");
-    await as(OWN, (db) => decideStaffReceivable(db, key(), rec[0].id, "waived", "Kebijakan pemilik"));
-    expect(await why(as(OWN, (db) => decideStaffReceivable(db, key(), rec[0].id, "settled", "Lagi")))).toBe("ERR_VERSION_CONFLICT:decided");
+    const carry = async (p: P) => Number((await h.admin.query(`select commission_carry_in($1, $2, now() + interval '1 year') c`, [A.tenantId, p.staffId])).rows[0].c);
+    expect([await carry(G), await carry(DOC)]).toEqual([40_000, 50_000]);
+    const waive = (reason: string) => ({ collected: 0, waived: 40_000, reason });
+    expect(await code(as(FIN, (db) => decideStaffDebt(db, key(), rec[0].id, waive("Dihapuskan"))))).toBe("ERR_FORBIDDEN");
+    await as(OWN, (db) => decideStaffDebt(db, key(), rec[0].id, waive("Kebijakan pemilik")));
+    expect(await carry(G)).toBe(0); // decided: it left the batch flow (mutation receivable-keeps-carrying)
+    expect(await why(as(OWN, (db) => decideStaffDebt(db, key(), rec[0].id, waive("Lagi"))))).toBe("ERR_VERSION_CONFLICT:decided");
     // Rekap: the owner reads the decision reason; the auditor reads it masked (r1 P2-3)
     const reasonOf = async (p: P) => (await as(p, (db) => listBatches(db))).receivables.find((r) => r.id === rec[0].id)?.decision_reason;
     expect([await reasonOf(OWN), await reasonOf(AU)]).toEqual(["Kebijakan pemilik", null]);
@@ -953,8 +1048,12 @@ describe("readers (r1 P2-3): own rows only, the batch roles, Admin Pusat none, t
     expect((await as(BOWN, (db) => db.query(`select count(*)::int n from commission_entitlements`))).rows[0].n).toBe(0);
     expect((await as(BOWN, (db) => listRules(db))).rules).toEqual([]);
     // export: a submitted batch only; CSV escapes a formula-leading name
-    expect(exportCsv([{ period: "2026-01", staff_id: "x", staff_name: "=SUM(A1)", gross: 1, adjustments: 0, carry_forward_in: 0, net_payable: 1, carry_forward_out: 0 }]))
-      .toBe("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar\r\n2026-01,'=SUM(A1),1,0,0,1,0\r\n");
+    const row = { staff_id: "x", staff_name: "=SUM(A1)", gross: 1, adjustments: 0, carry_forward_in: 0, net_payable: 1, carry_forward_out: 0, lowered: 0, recovered: 0, debt: 0, withheld: null, employment: null, recovered_months: [] };
+    const file = { period: "2026-01", approved_on: "2026-02-03", paid_on: "2026-02-05", paid_method: "transfer", rows: [row] };
+    expect(exportCsv(file)).toBe("Periode,Penerima,Status Kerja,Kotor,Penurunan,Utang Masuk,Potongan Utang,Potongan Pertama Dibayar,Sebelum Pajak,Utang Dibawa,Tanggal Disetujui,Tanggal Dibayar\r\n2026-01,'=SUM(A1),Belum dicatat,1,0,0,0,,1,0,2026-02-03,2026-02-05\r\n");
+    // tax only where it was recorded; a batch from before 0269 keeps its columns
+    expect(exportCsv({ ...file, rows: [{ ...row, net_payable: 100, withheld: 3 }] }).split("\r\n")[0]).toContain("Utang Dibawa,Pajak Dipotong,Diterima,Tanggal Disetujui");
+    expect(exportCsv({ ...file, rows: [{ ...row, lowered: null, recovered: null, debt: null }] }).split("\r\n")[0]).toBe("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar");
   });
 });
 
@@ -977,7 +1076,7 @@ describe("HYG-AUDIT-2 E1-07: keyed commission commands replay their stored answe
     expect(await code(as(BOWN, (db) => decideRuleVersion(db, key(), r.versionId, "cancel")))).toBe("ERR_NOT_FOUND");
   });
 
-  it("submitBatch, markBatchPaid and decideStaffReceivable with a key: the same key replays the stored answer, one record each, another body conflicts", async () => {
+  it("submitBatch, markBatchPaid and decideStaffDebt with a key: the same key replays the stored answer, one record each, another body conflicts", async () => {
     const records = async (k: string) => Number((await h.admin.query(`select count(*)::int n from idempotency_records where key = $1`, [k])).rows[0].n);
     const period = await periodKey(8);
     const { batchId } = await as(FIN, (db) => openBatch(db, key(), period));
@@ -1002,10 +1101,123 @@ describe("HYG-AUDIT-2 E1-07: keyed commission commands replay their stored answe
     const rec = (await h.admin.query(`select id from staff_commission_receivables where staff_id = $1 and state = 'open'`, [REG.staffId])).rows[0]?.id as string;
     expect(rec).toBeTruthy();
     const kr = key();
-    await as(OWN, (db) => decideStaffReceivable(db, kr, rec, "settled", "Dibayar staf"));
-    expect(await code(as(OWN, (db) => decideStaffReceivable(db, kr, rec, "settled", "Dibayar staf")))).toBe("ok"); // not "decided"
-    expect(await code(as(OWN, (db) => decideStaffReceivable(db, kr, rec, "waived", "Dibayar staf")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    const paid = { collected: 15_000, waived: 0, method: "transfer" as const, receivedOn: (await h.admin.query(`select to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') d`)).rows[0].d as string, reference: "TRF-1" };
+    await as(OWN, (db) => decideStaffDebt(db, kr, rec, paid));
+    expect(await code(as(OWN, (db) => decideStaffDebt(db, kr, rec, paid)))).toBe("ok"); // not "decided"
+    expect(await code(as(OWN, (db) => decideStaffDebt(db, kr, rec, { collected: 0, waived: 15_000, reason: "Dihapuskan" })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     expect(await records(kr)).toBe(1);
-    expect(await why(as(OWN, (db) => decideStaffReceivable(db, key(), rec, "settled", "Lagi")))).toBe("ERR_VERSION_CONFLICT:decided");
+    expect(await why(as(OWN, (db) => decideStaffDebt(db, key(), rec, paid)))).toBe("ERR_VERSION_CONFLICT:decided");
+  });
+});
+
+// P01 (0216) refused the pairs that paid nothing; since 0255 both forms pay for every type (tests/commission/earned.test.ts holds the amounts).
+describe("both forms of a commission value (0216, 0255)", () => {
+  it("an amount for a sale and a percentage for the performer are accepted on a new rule and on a new value; the same key twice stores one draft", async () => {
+    for (const type of ["closing_bc", "guiding_bc", "new_patient"] as const) {
+      expect(await why(as(FIN, (db) => createRule(db, key(), { contributionType: type, name: "Nominal penjualan", kind: "fixed", fixedAmount: 10_000 })))).toBe("ok");
+    }
+    expect(await why(as(FIN, (db) => createRule(db, key(), { contributionType: "performer", name: "Persen pelaksana", kind: "percent", basisPoints: 500 })))).toBe("ok");
+    const sale = await as(FIN, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Persen 0216", kind: "percent", basisPoints: 1, staffId: BC1.staffId }));
+    expect(await why(as(FIN, (db) => newRuleVersion(db, key(), sale.ruleId, { kind: "fixed", fixedAmount: 1_000 })))).toBe("ok");
+    expect(await why(as(FIN, (db) => newRuleVersion(db, key(), sale.ruleId, { kind: "fixed", fixedAmount: 0 })))).toMatch(/^ERR_INVALID_INPUT/);
+    const k = key();
+    const one = await as(FIN, (db) => newRuleVersion(db, k, sale.ruleId, { kind: "percent", basisPoints: 2 }));
+    expect((await as(FIN, (db) => newRuleVersion(db, k, sale.ruleId, { kind: "percent", basisPoints: 2 }))).versionId).toBe(one.versionId);
+    // the role and the clinic are judged before the value
+    expect(await code(as(MGR, (db) => newRuleVersion(db, key(), sale.ruleId, { kind: "fixed", fixedAmount: 1_000 })))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BOWN, (db) => newRuleVersion(db, key(), sale.ruleId, { kind: "fixed", fixedAmount: 1_000 })))).toBe("ERR_NOT_FOUND");
+  });
+
+  it("a treatment sold for Rp0 pays the performer no fixed amount; a line issued before the start keeps yesterday's result; a paid one still pays", async () => {
+    const free = async (name: string) => {
+      const pid = await patient(A, A.b1, name, REG);
+      const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+        [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+      const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+      const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program Gratis", "Catatan"));
+      const { itemId } = await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: facialV, qty: 1 }));
+      await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+      const t = await as(DOC, (db) => consentText(db, v, planId));
+      await as(DOC, (db) => captureConsent(db, key(), { visitId: v, planId, signer: "patient", expectedHash: t.content_hash, signature: png() }));
+      await as(FO, (db) => confirmSelection(db, key(), v, { items: [{ planItemId: itemId }], closingBcId: C.staffId, guidingBcId: null }));
+      const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+      await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1, discount: 2_000_000, why: { reason: "hadiah" } }]));
+      const ap = (await h.admin.query(`select id from approvals where tenant_id = $1 and state = 'pending' order by requested_at desc limit 1`, [A.tenantId])).rows[0]?.id as string | undefined;
+      if (ap) await as(OWN, (db) => decideApproval(db, ap, true));
+      const line = (await h.admin.query(`select id, line_total::int t from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0];
+      expect(line.t).toBe(0);
+      return { pid, v, planId, itemId, invoiceId, line: line.id as string };
+    };
+    const s = await free("Pasien Gratis");
+    await treat(s);
+    expect(await earned(s.invoiceId)).toEqual({});
+    // the rule starts when the migration ran: a line issued before it is still judged as it was
+    const start = (await h.admin.query(`select commission_zero_line_from() at`)).rows[0].at as Date;
+    expect(start.getTime()).toBeLessThan(Date.now());
+    const paid = async (line: string) => (await h.admin.query(`select commission_line_fully_paid($1, $2) p`, [A.tenantId, line])).rows[0].p as boolean;
+    expect(await paid(s.line)).toBe(false);
+    await h.admin.query(`begin`);
+    try {
+      await h.admin.query(`set local session_replication_role = replica`);
+      await h.admin.query(`alter table invoices disable trigger all`);
+      await h.admin.query(`update invoices set issued_at = $2 where id = $1`, [s.invoiceId, new Date(start.getTime() - 86_400_000)]);
+      expect(await paid(s.line)).toBe(true);
+    } finally { await h.admin.query(`rollback`); }
+    const full = await visitReady({ guiding: null, name: "Pasien Lunas 0216" });
+    await pay(full);
+    await treat(full);
+    expect((await earned(full.invoiceId))["performer:P"]).toBe(50_000);
+  });
+});
+
+// 0269, rulebook 56 (second check): 1,000,000 of a paid bill moves to the balance after its commission was paid; 800,000 of it is spent again.
+describe("commission on the same money (gate commission_same_money)", () => {
+  it("off: at most half of the 40,000. On, with the lawyer's written answer: 40,000 set off in full and 10,000 left", async () => {
+    const bc = await person(A, "bc", A.b1);
+    const s = await visitReady({ closing: bc, guiding: null, name: "Pasien Uang Sama" });
+    await pay(s);
+    await backdate("commission_entitlements", "accrued_at", ofLine, [s.line], 12);
+    await runBatch(12);
+    await as(OWN, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Dipindah ke saldo" }));
+    await backdate("commission_adjustments", "adjusted_at", adjOfLine, [s.line], 11);
+    const b11 = await runBatch(11);
+    const mine = async (b: string) => (await h.admin.query(`select gross::int g, recovered::int r, set_off::int s, net_payable::int n, carry_forward_out::int o from payout_batch_lines where batch_id = $1 and staff_id = $2`, [b, bc.staffId])).rows[0];
+    expect(await mine(b11)).toEqual({ g: 0, r: 0, s: 0, n: 0, o: 50_000 });
+    await as(FO, (db) => closeVisit(db, key(), s.v));
+    const again = await visitReady({ pid: s.pid, closing: bc, guiding: null });
+    await as(FO, (db) => receivePayment(db, key(), again.invoiceId, [{ method: "balance", amount: 800_000 }]));
+    await backdate("commission_entitlements", "accrued_at", ofLine, [again.line], 10);
+    const { batchId } = await as(FIN, async (db) => openBatch(db, key(), await periodKey(10)));
+    const preview = async () => (await as(FIN, (db) => getBatch(db, batchId))).preview.filter((l) => l.staff_id === bc.staffId).map((l) => [l.gross, l.recovered, l.set_off, l.net_payable, l.carry_forward_out]);
+    expect(await preview()).toEqual([[40_000, 20_000, 0, 20_000, 30_000]]);
+    const second = await person(A, "owner");
+    await signGate(as, "commission_same_money_advice", OWN, second);
+    expect(await preview()).toEqual([[40_000, 40_000, 40_000, 0, 10_000]]);
+    expect(await mine(await runBatch(10))).toEqual({ g: 40_000, r: 40_000, s: 40_000, n: 0, o: 10_000 });
+    // the same money is not set off a second time
+    expect(Number((await h.admin.query(`select commission_same_money($1, $2, $3) v`, [A.tenantId, bc.staffId, batchId])).rows[0].v)).toBe(0);
+  });
+});
+
+// 0274: the owner may let a rest wait only for bills that can still earn, so the list must name every way a person still earns; what it says is compared with what the
+// rest of the payment then really earns.
+describe("staff_open_instalments (0274): what a person can still earn from bills not fully paid", () => {
+  const may = async (p: P, invoice: string) => {
+    const r = await h.admin.query(`select unpaid::bigint u, may_earn::bigint m from staff_open_instalments($1, $2) where invoice_id = $3`, [A.tenantId, p.staffId, invoice]);
+    return r.rows[0] ? [Number(r.rows[0].u), Number(r.rows[0].m)] : null;
+  };
+  it("a sale half paid: seller, guide and registrar; the same as the last payment earns, and nothing is left after it", async () => {
+    const [guide, reg] = [await person(A, "bc", A.b1), await person(A, "fo_cashier", A.b1)]; // the file's own have left by now
+    const s = await visitReady({ pid: await patient(A, A.b1, "Pasien Cicil Semua", reg), guiding: guide });
+    await pay(s, 1_000_001);
+    const before = await earned(s.invoiceId);
+    const says = { "closing_bc:C": await may(C, s.invoiceId), [`guiding_bc:${guide.staffId}`]: await may(guide, s.invoiceId), [`new_patient:${reg.staffId}`]: await may(reg, s.invoiceId) };
+    expect(await may(DOC, s.invoiceId)).toBeNull(); // nothing treated yet
+    expect(says[`new_patient:${reg.staffId}`]![1]).toBe(10_000);
+    expect(await may(BC1, s.invoiceId)).toBeNull();
+    await pay(s, 999_999);
+    const after = await earned(s.invoiceId);
+    expect(Object.fromEntries(Object.keys(after).map((k) => [k, after[k] - (before[k] ?? 0)]))).toEqual(Object.fromEntries(Object.entries(says).map(([k, v]) => [k, v![1]])));
+    for (const p of [C, guide, reg, DOC]) expect(await may(p, s.invoiceId)).toBeNull();
   });
 });

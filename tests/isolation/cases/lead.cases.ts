@@ -18,7 +18,7 @@ import { campaignList, createLead, leadGet, leadList, saveCampaign, setLeadStage
 import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/crm/surveys/surveys";
 import { unsurveyed } from "../../../src/app/(app)/lead/survei/visits";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { defineCases, expectLive, type IsolationEnv } from "../case";
+import { defineCases, expectLive, type IsolationCase, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) });
@@ -128,7 +128,8 @@ const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instance
 const seeded = (env: IsolationEnv) => seeds.get(env.victim.tenantId);
 
 export default defineCases(
-  { kind: "route", id: "/lead", expect: "filtered", marker: (env) => seeded(env)?.name ?? "",
+  // the list is a slot of its own beside the open lead (list-record.tsx): @daftar on the list's address, its default on a lead's
+  ...["/lead", "/lead/@daftar", "/lead/@daftar#default"].map((id): IsolationCase => ({ kind: "route", id, expect: "filtered", marker: (env) => seeded(env)?.name ?? "",
     async run(env) {
       await victim(env);
       return ok({
@@ -140,7 +141,7 @@ export default defineCases(
         surveys: await asMine(env, "central_cs", (db) => surveyList(db)),
         surveySummary: await asMine(env, "central_cs", (db) => surveySummary(db)),
       });
-    } },
+    } })),
   { kind: "route", id: "/lead/[id]", expect: "not-found", marker: (env) => seeded(env)?.name ?? "",
     async run(env) {
       const v = await victim(env);

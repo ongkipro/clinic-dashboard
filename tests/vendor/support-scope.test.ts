@@ -162,6 +162,35 @@ describe("scenarios PR-60", () => {
     expect((await h.admin.query(`select staff_id from audit_events where object_id = $1 and reason_code = 'support_scope_approved'`, [s.id])).rows[0].staff_id).toBe(a.ownerStaff);
   });
 
+  it("ACCESS-23 (0226): a session cannot ask for a record, photo, consent or chat, and one approved before reads nothing of it", async () => {
+    const a = await clinic();
+    const count = async () => (await h.admin.query(`select count(*)::int c from support_sessions where tenant_id = $1`, [a.tenantId])).rows[0].c;
+    const had = await count();
+    for (const t of ["examinations", "record_versions", "clinical_media", "consents", "conversations", "messages", "prescriptions"]) {
+      expect(await code(open(supTok, a, [`public.${t}`])), t).not.toBe("ok");
+      expect(await code(open(supTok, a, ["public.branches", `public.${t}`])), t).not.toBe("ok");
+    }
+    expect(await count()).toBe(had);
+    // A session approved while the table was still readable stops at once when the class becomes 'never'.
+    await h.admin.query(`insert into ${CLINICAL} (tenant_id, note) values ($1, 'catatan klinis sintetis')`, [a.tenantId]);
+    const s = await open(supTok, a, ["public.branches", CLINICAL], 30);
+    await asOwner(a, (db) => decideScope(db, s.id, true));
+    expect(await read(supTok, s.id, `select note from ${CLINICAL}`)).toHaveLength(1);
+    const setClass = async (c: string) => {
+      await h.admin.query(`alter table support_object_kinds disable trigger support_object_kinds_immutable`);
+      await h.admin.query(`update support_object_kinds set support_class = $1 where table_name = '${CLINICAL}'`, [c]);
+      await h.admin.query(`alter table support_object_kinds enable trigger support_object_kinds_immutable`);
+    };
+    await setClass("never");
+    try {
+      expect(await read(supTok, s.id, `select note from ${CLINICAL}`)).toEqual([]);
+      expect(await read(supTok, s.id, `select id from branches`)).toHaveLength(1);
+      expect((await asOwner(a, (db) => sessionsForOwner(db))).find((x) => x.id === s.id)?.scope).toContainEqual({ table: CLINICAL, class: "never" });
+    } finally {
+      await setClass("clinical");
+    }
+  });
+
   it("expired grant: an onboarding grant created 31 days ago, tenant not live — the catalog is denied", async () => {
     // A tenant in provisioning moved to onboarding through the console (the grant comes from the
     // lifecycle); the processor agreement is approved by its Owner first (TEN-12).

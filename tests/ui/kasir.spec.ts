@@ -6,7 +6,7 @@
 // their reason; the owner reads a chosen branch; the auditor sees the tagihan masked. No console error.
 // HYG-AUDIT-17 (E1-17, at 390/1440): the cashier sells a package (a non-visit sale) with a closing BC, pays it, corrects the BC with a
 // reason, the manager approves the correction in Persetujuan, and the Atribusi BC card names the corrected BC; Paket & Saldo shows one
-// prominent button in every state reached (Jual Paket, Lanjut ke Pembayaran, and Jual Paket beside a package that can take Pesan Sesi).
+// prominent button in every state reached (Jual Paket, and Jual Paket beside a package that can take Pesan Sesi).
 // The seed adds a second BC and the package (tests/ui/seeds/kasir.seed.ts).
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
 // Seed: tests/ui/seeds/kasir.seed.ts — run: pnpm ui:run tests/ui/kasir.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -44,7 +44,7 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; uncheck(): Promise<void>;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; press(k: string): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
 };
 type Page = {
@@ -145,32 +145,41 @@ try {
   // FO/cashier: Siap Ditagih → Buat Tagihan → Terbitkan → Terima (split: cash with change + EDC) → Struk.
   const fo = await open("fo", "203.0.113.201");
   await fo.p.goto(`${BASE}/kasir`);
-  await fo.p.getByRole("heading", { name: /^Kasir · Cabang Kemang/, level: 1 }).waitFor();
-  flow.push(["Siap Ditagih lists the visit with a confirmed selection", /Dewi Lestari · RM-0000000072001/.test(await main(fo.p))]);
+  await fo.p.getByRole("heading", { name: "Kasir", exact: true, level: 1 }).waitFor();
+  flow.push(["Siap Ditagih lists the visit with a confirmed selection", /Dewi Lestari\s+RM-0000000072001/.test(await main(fo.p))]);
   await layouts(fo.p, "/kasir", "kasir");
   await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().click();
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
   flow.push(["Buat Tagihan prefills the selection at the branch price", /Serum Vitamin C[\s\S]*Rp333\.000 × 1/.test(await main(fo.p))]);
   await layouts(fo.p, `/kasir/kunjungan/${seed.visit}`, "buat-tagihan");
   // E1-02 (HYG-AUDIT-2 R3): each row offers a manual discount and a promo code; the "not available" copy is gone.
+  await fo.p.getByRole("button", { name: "Tambah diskon atau promo untuk Serum Vitamin C" }).click();
   flow.push(["Buat Tagihan offers Diskon and Kode promo per row", (await fo.p.getByLabel("Diskon Serum Vitamin C").count()) === 1
     && (await fo.p.getByLabel("Kode promo Serum Vitamin C").count()) === 1 && !/belum bisa diisi/.test(await main(fo.p))]);
   await fo.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  // The revalidated visit replaces the form with the "sudah ditagih" panel (HYG-AUDIT-1): it names the issued tagihan.
+  // N01: issuing opens the bill itself. The visit's page keeps saying that it is billed (HYG-AUDIT-1), with the way to that bill.
+  await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
+  await fo.p.goto(`${BASE}/kasir/kunjungan/${seed.visit}`);
   const billed = fo.p.getByRole("region", { name: "Tagihan kunjungan" });
   await billed.getByText("Kunjungan ini sudah ditagih.").waitFor();
-  const invLink = billed.getByRole("link", { name: /^INV-KMG-\d{6}-0001 ›$/ });
-  flow.push(["the visit shows Kunjungan ini sudah ditagih with the invoice number", (await invLink.count()) === 1]);
+  const invLink = billed.getByRole("link", { name: "Terima Pembayaran" });
+  flow.push(["the visit shows Kunjungan ini sudah ditagih with the invoice number", (await invLink.count()) === 1 && /INV-KMG-\d{6}-0001/.test(await billed.innerText())]);
   await invLink.click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan: frozen price, tax badge, remaining amount, unavailable tenders named",
-    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
+    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa\s+Rp333\.000/.test(t0) && /QRIS[^\n]*: Belum tersedia, menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
   flow.push(["QRIS, Link and Saldo chips are disabled",
     (await fo.p.getByRole("button", { name: "QRIS", exact: true }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
   await layouts(fo.p, inv, "tagihan");
   const tf = fo.p.getByRole("form", { name: "Terima pembayaran" });
+  // Over the remaining amount the button is held (aria-disabled): Enter in the amount must not post the payment.
+  await tf.getByLabel("Jumlah Tunai").fill("999000");
+  await tf.getByLabel("Jumlah Tunai").press("Enter");
+  await fo.p.waitForTimeout(800);
+  flow.push(["over the remaining amount: Enter in Jumlah posts nothing, the form says why", (await tf.getByText("Jumlah melebihi sisa tagihan.").count()) === 1
+    && (await tf.getByRole("button", { name: "Terima Rp999.000" }).getAttribute("aria-disabled")) === "true" && (await tf.locator("[data-slot=form-error]").count()) === 0]);
   await tf.getByLabel("Jumlah Tunai").fill("200000");
   await tf.getByLabel("Uang diterima").fill("250000");
   await tf.getByRole("button", { name: "Bagi Pembayaran" }).click();
@@ -196,15 +205,14 @@ try {
 
   // Jual Cepat: a tabir surya; pay; the pharmacist sees it in Siapkan.
   await fo.p.goto(`${BASE}/kasir/jual-cepat`);
-  await fo.p.getByRole("heading", { name: /^Jual Cepat · Cabang Kemang/, level: 1 }).waitFor();
+  await fo.p.getByRole("heading", { name: "Jual Cepat", exact: true, level: 1 }).waitFor();
   await layouts(fo.p, "/kasir/jual-cepat", "jual-cepat");
   const jf = fo.p.getByRole("form", { name: "Jual cepat" });
-  await pickOption(jf.getByLabel("Tambah produk"), { label: "Tabir Surya SPF 50 · Rp222.000" });
-  await jf.getByRole("button", { name: "Tambah", exact: true }).click();
+  // the products are tiles: one press adds one to the tagihan
+  await fo.p.getByRole("button", { name: "Tambah Tabir Surya SPF 50 Rp222.000" }).click();
+  await jf.getByLabel("Jumlah Tabir Surya SPF 50").waitFor();
   await jf.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  await ok(fo.p, /Tagihan INV-KMG-\d{6}-0002 diterbitkan/);
-  await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
-  await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
+  await fo.p.getByRole("heading", { name: /^INV-KMG-\d{6}-0002/, level: 1 }).waitFor(); // the bill opens at once
   flow.push(["the counter tagihan waits for the pharmacist", /Menunggu penyerahan apoteker/.test(await main(fo.p))]);
   // HYG-AUDIT-35: the counter sale is paid by manual QRIS (static sticker) with its reference; the struk names it.
   const qf = fo.p.getByRole("form", { name: "Terima pembayaran" });
@@ -239,22 +247,19 @@ try {
   await layouts(fo.p, paket, "paket-saldo-jual", undefined, [390, 1440]);
   const pf = fo.p.getByRole("form", { name: "Jual paket" });
   await pickOption(pf.getByLabel("Paket"), { label: "Paket 3x Facial · Rp1.800.000" });
-  await pickOption(pf.getByLabel("BC penutup (opsional)"), { label: "Maya BC" });
+  await pickOption(pf.getByLabel("BC Closing (opsional)"), { label: "Maya BC" });
   await pf.getByRole("button", { name: "Terbitkan Tagihan Paket" }).click();
-  await ok(fo.p, /diterbitkan/);
-  one.push(["lanjut ke pembayaran", await prominent(fo.p)]);
-  await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const pinv = fo.p.url().replace(BASE, "");
   const card = fo.p.getByRole("region", { name: "Atribusi BC" });
-  const closingBc = async () => (await card.innerText()).match(/BC penutup\s+(.+)/)?.[1]?.trim();
+  const closingBc = async () => (await card.innerText()).match(/BC Closing\s+(.+)/)?.[1]?.trim();
   flow.push(["E1-17: the package tagihan (no visit) is attributed to the closing BC chosen at sale", await closingBc() === "Maya BC"]);
   await fo.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp1.800.000" }).click();
   await ok(fo.p, /Pembayaran diterima/);
   // Correct the closing BC: replacing a set BC asks for a reason and waits for approval.
   const af = card.getByRole("form", { name: "Atribusi BC" });
-  await pickOption(af.getByLabel("BC penutup"), { label: "Nina BC" });
-  await af.getByLabel("Alasan koreksi").fill("Koreksi BC penutup paket");
+  await pickOption(af.getByLabel("BC Closing"), { label: "Nina BC" });
+  await af.getByLabel("Alasan koreksi").fill("Koreksi BC Closing paket");
   await af.getByRole("button", { name: "Simpan Atribusi" }).click();
   // revalidation replaces the form (and its status) with the pending badge: wait for the persisted view
   await card.getByText("Menunggu persetujuan koreksi").waitFor();
@@ -262,13 +267,13 @@ try {
   await card.getByText("Menunggu persetujuan koreksi").waitFor();
   flow.push(["E1-17: the correction waits for approval; the card keeps Maya BC until then", await closingBc() === "Maya BC"]);
   await layouts(fo.p, pinv, "atribusi-pending", undefined, [390, 1440]);
-  // The package is paid in full and Dewi is here today (open visit): Pesan Sesi shows beside Jual Paket, as a secondary button.
+  // The package is paid in full and Dewi is here today (open visit): Pesan Sesi shows beside Jual Paket, as an outline button.
   await fo.p.goto(`${BASE}${paket}`);
   await fo.p.getByRole("heading", { name: /^Dewi Lestari/, level: 1 }).waitFor();
   const pesan = fo.p.locator("article").filter({ hasText: "Paket 3x Facial" }).getByRole("button", { name: "Pesan Sesi" });
   await pesan.waitFor();
   one.push(["jual paket + pesan sesi", await prominent(fo.p)]);
-  flow.push(["Pesan Sesi beside Jual Paket is secondary", (await pesan.getAttribute("data-variant")) === "secondary"]);
+  flow.push(["Pesan Sesi beside Jual Paket is outline", (await pesan.getAttribute("data-variant")) === "outline"]);
   await layouts(fo.p, paket, "paket-saldo-pesan", undefined, [390, 1440]);
   for (const w of [390, 1440]) {
     await fo.p.setViewportSize({ width: w, height: 900 });
@@ -278,7 +283,7 @@ try {
   }
   report.prominent = one;
   flow.push(["Paket & Saldo: exactly one prominent button in every state", one.every(([, b]) => b.length === 1)
-    && one[0][1][0] === "Terbitkan Tagihan Paket" && one[1][1][0] === "Lanjut ke Pembayaran" && one.slice(2).every(([, b]) => b[0] === "Terbitkan Tagihan Paket")]);
+    && one[0][1][0] === "Terbitkan Tagihan Paket" && one.slice(1).every(([, b]) => b[0] === "Terbitkan Tagihan Paket")]);
   await fo.c.close();
 
   const ph = await open("ph", "203.0.113.202");
@@ -294,11 +299,9 @@ try {
   await fo2.p.goto(`${BASE}/kasir/jual-cepat`);
   await fo2.p.getByRole("heading", { name: /^Jual Cepat/, level: 1 }).waitFor();
   const jf2 = fo2.p.getByRole("form", { name: "Jual cepat" });
-  await pickOption(jf2.getByLabel("Tambah produk"), { label: "Serum Vitamin C · Rp333.000" });
-  await jf2.getByRole("button", { name: "Tambah", exact: true }).click();
+  await fo2.p.getByRole("button", { name: "Tambah Serum Vitamin C Rp333.000" }).click();
+  await jf2.getByLabel("Jumlah Serum Vitamin C").waitFor();
   await jf2.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  await ok(fo2.p, /diterbitkan/);
-  await fo2.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
   await fo2.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const vinv = fo2.p.url().replace(BASE, "");
   await layouts(fo2.p, vinv, "void-form", async () => { await fo2.p.getByRole("button", { name: "Ajukan Void" }).click(); await fo2.p.getByLabel("Alasan void").waitFor(); });
@@ -312,7 +315,7 @@ try {
   flow.push(["while the void is pending, no payment", /Void sedang diajukan/.test(await main(fo2.p)) && (await fo2.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 0]);
   await fo2.p.goto(`${BASE}/kasir/terbuka`);
   await fo2.p.getByRole("heading", { name: /^Tagihan Terbuka/, level: 1 }).waitFor();
-  flow.push(["Tagihan Terbuka shows the pending void", /void diajukan/.test(await main(fo2.p))]);
+  flow.push(["Tagihan Terbuka shows the pending void", /void diajukan/i.test(await main(fo2.p))]);
   await layouts(fo2.p, "/kasir/terbuka", "terbuka");
   await fo2.c.close();
 
@@ -320,7 +323,7 @@ try {
   await mgr.p.goto(`${BASE}/persetujuan`);
   await mgr.p.getByRole("heading", { level: 1 }).waitFor();
   // the row of the list (the filter chip of the same name is a link too)
-  await mgr.p.getByRole("list", { name: "Permintaan menunggu" }).locator("li").filter({ hasText: "Pasien batal membeli" }).first().locator("a").click();
+  await mgr.p.getByRole("list", { name: "Permintaan menunggu" }).getByRole("listitem").filter({ hasText: "Pasien batal membeli" }).first().getByRole("link").first().click();
   await mgr.p.getByRole("button", { name: "Setujui" }).first().waitFor();
   await mgr.p.getByRole("button", { name: "Setujui" }).first().click();
   await mgr.p.waitForTimeout(1500);
@@ -331,7 +334,7 @@ try {
   // E1-17: the manager approves the attribution correction (requester fo ≠ approver).
   await mgr.p.goto(`${BASE}/persetujuan`);
   await mgr.p.getByRole("heading", { level: 1 }).waitFor();
-  await mgr.p.getByRole("list", { name: "Permintaan menunggu" }).locator("li").filter({ hasText: "Koreksi BC penutup paket" }).first().locator("a").click();
+  await mgr.p.getByRole("list", { name: "Permintaan menunggu" }).getByRole("listitem").filter({ hasText: "Koreksi BC Closing paket" }).first().getByRole("link").first().click();
   await mgr.p.getByRole("button", { name: "Setujui" }).first().waitFor();
   await mgr.p.getByRole("button", { name: "Setujui" }).first().click();
   await mgr.p.waitForTimeout(1500);
@@ -344,15 +347,15 @@ try {
   const card3 = fo3.p.getByRole("region", { name: "Atribusi BC" });
   const t3 = await card3.innerText();
   flow.push(["E1-17: after approval the Atribusi BC card names the corrected BC (Nina BC), nothing pending",
-    t3.match(/BC penutup\s+(.+)/)?.[1]?.trim() === "Nina BC" && !/Menunggu persetujuan koreksi/.test(t3)]);
+    t3.match(/BC Closing\s+(.+)/)?.[1]?.trim() === "Nina BC" && !/Menunggu persetujuan koreksi/.test(t3)]);
   await layouts(fo3.p, pinv, "atribusi", undefined, [390, 1440]);
   await fo3.c.close();
 
   // Owner reads a chosen branch; the auditor sees the patient masked.
   const own = await open("own", "203.0.113.205", true);
   await own.p.goto(`${BASE}/kasir?cabang=${seed.branches.b1}`);
-  await own.p.getByRole("heading", { name: "Kasir · Cabang Kemang", level: 1 }).waitFor();
-  flow.push(["owner: branch chips and the Kemang queue", (await own.p.getByRole("group", { name: "Cabang" }).count()) === 1 && /INV-KMG-/.test(await main(own.p))]);
+  await own.p.getByRole("heading", { name: "Kasir", exact: true, level: 1 }).waitFor();
+  flow.push(["owner: the branch picker names Kemang, and the Kemang queue", (await own.p.getByRole("button", { name: "Cabang: Cabang Kemang" }).count()) === 1 && /INV-KMG-/.test(await main(own.p))]);
   await own.c.close();
   const au = await open("au", "203.0.113.206", true);
   await au.p.goto(`${BASE}${inv}`);

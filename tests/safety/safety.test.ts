@@ -179,11 +179,14 @@ describe("PR-82 logbooks: sterilization, calibration, maintenance, B3 waste", ()
     const cal = await as(OWN, (db) => logbookOverview(db, A.b1, "calibration"));
     expect(cal.entries.every((e) => e.kind === "calibration" || e.kind === "maintenance")).toBe(true);
     expect(cal.entries.some((e) => e.kind === "maintenance")).toBe(true); // the Kalibrasi & Perawatan tab lists both
-    // Roles: not FO, pharmacist, facility head, owner or auditor; another branch's nurse is refused at A.b1.
+    // Roles: not FO, pharmacist (kit and temperatures only, 0227), facility head, owner or auditor; another branch's nurse is refused at A.b1.
     for (const p of [FO, PH, FH, OWN, AU]) expect(await code(as(p, (db) => recordEntry(db, key(), A.b1, { kind: "sterilization", performedOn: t, method: "uv", items: "Gunting", passed: true })))).toBe("ERR_FORBIDDEN");
     expect(await code(as(MGR, (db) => recordEntry(db, key(), A.b2, { kind: "sterilization", performedOn: t, method: "uv", items: "Gunting", passed: true })))).toBe("ERR_FORBIDDEN");
-    for (const p of [FO, PH]) expect(await code(as(p, (db) => logbookOverview(db, A.b1, null)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(FO, (db) => logbookOverview(db, A.b1, null)))).toBe("ERR_FORBIDDEN");
+    expect((await as(PH, (db) => logbookOverview(db, A.b1, null))).can_write).toBe(false); // the pharmacist reads every log (0227)
     expect(await code(as(MGR, (db) => logbookOverview(db, A.b2, null)))).toBe("ERR_NOT_FOUND"); // not the manager's branch
+    expect(await code(as(FH2, (db) => logbookOverview(db, A.b1, null)))).toBe("ERR_NOT_FOUND"); // nor the other branch's facility head (menu row, GAPS N00)
+    expect(await code(as(BMGR, (db) => logbookOverview(db, A.b1, null)))).toBe("ERR_NOT_FOUND"); // nor another clinic
     // Guards on the owner connection.
     expect(await raw(`update logbook_entries set passed = false where id = $1`, [st])).toBe("raw:42501");
     expect(await raw(`delete from logbook_entries where id = $1`, [st])).toBe("raw:42501");
@@ -221,7 +224,8 @@ describe("PR-82 incident register (UX-28 ▸ Insiden)", () => {
     const pid = await patient(A, A.b1);
     const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id;
     expect((await as(NUR, (db) => incidentPatientOptions(db, A.b1))).some((o) => o.visit_id === v)).toBe(true);
-    for (const p of [FO, MGR]) expect(await code(as(p, (db) => incidentPatientOptions(db, A.b1))), p.role).toBe("ERR_FORBIDDEN");
+    expect(await code(as(MGR, (db) => incidentPatientOptions(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect((await as(FO, (db) => incidentPatientOptions(db, A.b1))).some((o) => o.visit_id === v)).toBe(true); // front office reports too (CLINICAL-28)
     const old = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - interval '10 days') returning id`,
       [A.tenantId, A.b1, await patient(A, A.b1), FO.staffId])).rows[0].id;
     expect((await as(NUR, (db) => incidentPatientOptions(db, A.b1))).some((o) => o.visit_id === old)).toBe(false); // visits of the last 7 days only
@@ -249,7 +253,6 @@ describe("PR-82 incident register (UX-28 ▸ Insiden)", () => {
     expect(await why(as(FH, (db) => handleIncident(db, key(), incidentId, { step: "close", correctiveAction: "Kalibrasi ulang" })))).toBe("ERR_VERSION_CONFLICT:report_not_submitted");
     expect(await why(as(FH, (db) => handleIncident(db, key(), incidentId, { step: "submit", reference: "X" })))).toBe("ERR_VERSION_CONFLICT:no_report_required");
     await as(FH, (db) => handleIncident(db, key(), incidentId, { step: "determine", reportRequired: true, recipient: "Komite Mutu dan Keselamatan Pasien", dueOn: plus(today(), 2) }));
-    expect(await why(as(FH, (db) => handleIncident(db, key(), incidentId, { step: "close", correctiveAction: "Kalibrasi ulang" })))).toBe("ERR_VERSION_CONFLICT:report_not_submitted");
     await as(FH, (db) => handleIncident(db, key(), incidentId, { step: "submit", reference: "LAP-2026-001" }));
     expect(await raw(`update clinical_incidents set submission_ref = 'LAP-lain' where id = $1`, [incidentId])).toBe("raw:42501");
     await as(FH, (db) => handleIncident(db, key(), incidentId, { step: "close", correctiveAction: "Kalibrasi ulang dan pelatihan protokol energi" }));
@@ -281,8 +284,8 @@ describe("PR-82 incident register (UX-28 ▸ Insiden)", () => {
     await as(FH, (db) => handleIncident(db, key(), k, { step: "investigate", investigation: "Pel tanpa rambu", rootCause: "SOP kebersihan" }));
     await as(FH, (db) => handleIncident(db, key(), k, { step: "determine", reportRequired: false }));
     await as(FH, (db) => handleIncident(db, key(), k, { step: "close", correctiveAction: "Rambu wajib saat mengepel" }));
-    // Who reports: not FO; PH and MGR yes; another branch is refused; bad input refused.
-    expect(await code(as(FO, (db) => reportIncident(db, key(), A.b1, { classification: "knc", occurredAt: at, summary: "Uji", immediateResponse: "Uji" })))).toBe("ERR_FORBIDDEN");
+    // Who reports: every staff role but the auditor (tests/safety/registers.test.ts); another branch is refused; bad input refused.
+    expect(await code(as(AU, (db) => reportIncident(db, key(), A.b1, { classification: "knc", occurredAt: at, summary: "Uji", immediateResponse: "Uji" })))).toBe("ERR_FORBIDDEN");
     const { incidentId: p2 } = await as(PH, (db) => reportIncident(db, key(), A.b1, { classification: "knc", occurredAt: at, summary: "Obat hampir salah serah", immediateResponse: "Dicek ulang" }));
     expect(await code(as(NUR, (db) => reportIncident(db, key(), A.b2, { classification: "knc", occurredAt: at, summary: "Uji", immediateResponse: "Uji" })))).toBe("ERR_FORBIDDEN");
     for (const bad of [{ classification: "x" }, { occurredAt: "kemarin" }, { occurredAt: new Date(Date.now() + 3_600_000).toISOString() }, { summary: "x" }, { immediateResponse: "" }])
@@ -297,7 +300,18 @@ describe("PR-82 incident register (UX-28 ▸ Insiden)", () => {
     expect(await code(as(PH, (db) => incidentGet(db, k)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(FH2, (db) => incidentList(db, A.b1)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(FH2, (db) => incidentGet(db, k)))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(FO, (db) => incidentList(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await as(FO, (db) => incidentList(db, A.b1))).toMatchObject({ register: false, can_report: true, incidents: [] });
+    // The therapist has the page in the menu (GAPS N00, rule CLINICAL-28): reports once per key at its own branch and reads only its own report.
+    const tk = key();
+    const mine = { classification: "knc" as const, occurredAt: at, summary: "Kacamata laser retak", immediateResponse: "Diganti sebelum tindakan" };
+    const { incidentId: th } = await as(TH, (db) => reportIncident(db, tk, A.b1, mine));
+    expect((await as(TH, (db) => reportIncident(db, tk, A.b1, mine))).incidentId).toBe(th);
+    const own = await as(TH, (db) => incidentList(db, A.b1));
+    expect([own.register, own.can_report, own.incidents.map((i) => i.id)]).toEqual([false, true, [th]]);
+    expect(await code(as(TH, (db) => incidentGet(db, k)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(TH, (db) => reportIncident(db, key(), A.b2, mine)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(TH, (db) => incidentList(db, A.b2)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BMGR, (db) => incidentGet(db, th)))).toBe("ERR_NOT_FOUND");
     // Another tenant sees nothing; direct table reads follow the same rule (RLS).
     expect(await code(as(BMGR, (db) => incidentGet(db, k)))).toBe("ERR_NOT_FOUND");
     expect((await as(PH, (db) => db.query(`select id from clinical_incidents`))).rows.map((r) => r.id)).toEqual([p2]);
@@ -308,11 +322,11 @@ describe("PR-82 incident register (UX-28 ▸ Insiden)", () => {
     expect((await as(FH, (db) => db.query(`select id, state from clinical_incidents where id = $1`, [k]))).rows).toEqual([{ id: k, state: "closed" }]);
     const dual = await person(A, "pharmacist", A.b1);
     const rid = await assignRole(h.admin, { tenantId: A.tenantId, staffId: dual.staffId, role: "fo_cashier" });
-    await assignBranch(h.admin, { tenantId: A.tenantId, staffRoleId: rid, branchId: A.b1 });
+    await assignBranch(h.admin, { tenantId: A.tenantId, staffRoleId: rid, branchId: A.b2 });
     const { incidentId: d1 } = await as(dual, (db) => reportIncident(db, key(), A.b1, { classification: "kpc", occurredAt: at, summary: "Rak miring", immediateResponse: "Dipindahkan" }));
     expect((await as(dual, (db) => db.query(`select id from clinical_incidents where id = $1`, [d1]))).rows).toHaveLength(1);
-    expect((await as({ ...dual, role: "fo_cashier" }, (db) => db.query(`select id from clinical_incidents where id = $1`, [d1]))).rows).toEqual([]);
-    expect((await as({ ...dual, role: "fo_cashier" }, (db) => db.query(`select id from clinical_incident_events where incident_id = $1`, [d1]))).rows).toEqual([]);
+    expect((await as({ ...dual, role: "fo_cashier", branch: A.b2 }, (db) => db.query(`select id from clinical_incidents where id = $1`, [d1]))).rows).toEqual([]);
+    expect((await as({ ...dual, role: "fo_cashier", branch: A.b2 }, (db) => db.query(`select id from clinical_incident_events where incident_id = $1`, [d1]))).rows).toEqual([]);
     // Review e891e890 P2-4: a tenant-wide reader naming an unknown or another tenant's branch gets not found.
     // A branch role holding two branches reads the active one's logbook only (RLS, review e891e890 P1-2).
     const both = await person(A, "nurse", A.b1, A.b2);

@@ -10,8 +10,9 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import {
-  attributeSale, createRule, decideRuleVersion, exportBatch, getBatch, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch,
+  attributeSale, createRule, decideRuleVersion, decideStaffDebt, exportBatch, getBatch, getSlip, getStaffDebt, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, sendBatch, simulateRule, submitBatch,
 } from "../../../src/modules/commission/commission";
+import { employmentOf, setEmployment } from "../../../src/modules/commission/employment";
 import { listTargets, myTarget, setStaffTarget } from "../../../src/modules/commission/targets/targets";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setPackageContents } from "../../../src/modules/packages/packages";
@@ -95,6 +96,9 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   } finally {
     await env.owner.query(`alter table commission_entitlements enable always trigger commission_entitlements_insert_only`);
   }
+  // an earlier month is not opened while a later batch waits for its approval (0304): the one a control run submitted is sent back first
+  for (const w of (await env.owner.query(`select approval_id a from payout_batches where tenant_id = $1 and state = 'pending_approval'`, [t])).rows)
+    await as(env, t, b, "owner", (db) => decideApproval(db, w.a as string, false, "Dikembalikan"));
   const approved = (await as(env, t, b, "finance", (db) => openBatch(db, k(), month(2 * n)))).batchId;
   const ap = await as(env, t, b, "finance", (db) => submitBatch(db, k(), approved));
   await as(env, t, b, "owner", (db) => decideApproval(db, ap, true));
@@ -104,6 +108,25 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   latest.set(t, r);
   return r;
 }
+// 0269: somebody of B who still has to give back 1,000: a line of a batch far ahead, written through the seeding pool, and its open case. Returns the case.
+let debts = 0;
+async function debtCase(env: IsolationEnv): Promise<string> {
+  const { tenantId: t, branchId: b } = env.victim;
+  // a new person each time: an earlier one is already in a batch on its way, and there a debt waits
+  const n = debts++;
+  const acc = (await env.owner.query(`insert into auth_user (name, email) values ('Staf', $1) returning id`, [`utang${n}.kms87.${t}@klinik-sintetis.test`])).rows[0].id as string;
+  const { staffId } = await createMembership(env.owner, { tenantId: t, accountId: acc, displayName: debtMarker(env) });
+  env.victimSecret(debtMarker(env));
+  const p = `${2100 + n}-01`;
+  const q = async (text: string, values: unknown[]) => (await env.owner.query(text, values)).rows[0]?.id as string;
+  const batch = await q(`insert into payout_batches (tenant_id, period_key, period_start, period_end, closing_day, created_by, command_key)
+    values ($1, $2, ($2 || '-01')::date, ($2 || '-28')::date, 'last', $3, 'uji-' || $2) returning id`, [t, p, staffId]);
+  const line = await q(`insert into payout_batch_lines (tenant_id, batch_id, staff_id, gross, adjustments, carry_forward_in, net_payable, carry_forward_out, lowered, recovered, set_off)
+    values ($1, $2, $3, 0, -1000, 0, 0, 1000, 0, 0, 0) returning id`, [t, batch, staffId]);
+  await q(`insert into payout_batch_branches (tenant_id, batch_id, staff_id, branch_id, earned, lowered, lowered_debt, debt_in, debt_new, recovered, paid) values ($1, $2, $3, $4, 0, 0, 0, 0, 1000, 0, 0)`, [t, batch, staffId, b]);
+  return q(`insert into staff_commission_receivables (tenant_id, staff_id, source_batch_line_id, amount) values ($1, $2, $3, 1000) returning id`, [t, staffId, line]);
+}
+const debtMarker = (env: IsolationEnv) => `Staf Komisi Rahasia utang ${env.victim.tenantId}`;
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
 const notFound = (e: unknown) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e));
@@ -113,6 +136,11 @@ const batchMarker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.batc
 const ruleMarker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.ruleName ?? "";
 const itemMarker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.itemName ?? "";
 const bcMarker = (env: IsolationEnv) => `Staf Komisi Rahasia bc ${env.victim.tenantId}`;
+/** B's approved batch, paid by B's finance; answers B's BC. */
+async function paidForBc(env: IsolationEnv, v: Seed) {
+  await as(env, env.victim.tenantId, env.victim.branchId, "finance", (db) => markBatchPaid(db as never, crypto.randomUUID(), v.approved, "transfer"));
+  return (await member(env, env.victim.tenantId, env.victim.branchId, "bc")).staffId;
+}
 const thisMonth = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }).slice(0, 7);
 
 export default defineCases(
@@ -124,14 +152,45 @@ export default defineCases(
   route("/komisi/batch/[id]", "not-found", batchMarker, (env, v) => asMine(env, "owner", (db) => getBatch(db as never, v.batch).then(ok, notFound))),
   route("/komisi/batch/[id]/ekspor#route", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => exportBatch(db as never, v.approved)
     .then((rows) => ({ status: 200, body: { batch: v.approved, rows } }), notFound))),
+  // 0278: the payment page reads the batch; the slips exist for a paid batch only, so B's own finance pays B's approved batch first
+  route("/komisi/batch/[id]/bayar", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved).then(ok, notFound))),
+  route("/komisi/batch/[id]/slip/[staf]", "not-found", bcMarker, async (env, v) => {
+    const bc = await paidForBc(env, v);
+    return asMine(env, "finance", (db) => getSlip(db as never, v.approved, bc).then(ok, notFound));
+  }),
+  route("/saya/komisi/slip/[batch]", "not-found", bcMarker, async (env, v) => {
+    await paidForBc(env, v);
+    return asMine(env, "bc", (db) => getSlip(db as never, v.approved).then(ok, notFound));
+  }),
+  // 0269: a person of B who left owing; the case is written by the seeding pool, read and decided through the commands
+  route("/komisi/piutang/[id]", "not-found", debtMarker, async (env) => {
+    const id = await debtCase(env);
+    return asMine(env, "owner", (db) => getStaffDebt(db as never, id).then(ok, notFound));
+  }),
   route("/komisi/aturan", "filtered", ruleMarker, async (env) => ok({
     owner: await asMine(env, "owner", (db) => listRules(db as never)), finance: await asMine(env, "finance", (db) => listRules(db as never)),
   })),
+  // The rule form (staff and item choices) and the simulator (the same choices) read the same rules reader.
+  ...(["/komisi/aturan/baru", "/komisi/aturan/simulasi"] as const).map((id) => route(id, "filtered", id.endsWith("baru") ? bcMarker : itemMarker, async (env) => ok({
+    owner: await asMine(env, "owner", (db) => listRules(db as never)), finance: await asMine(env, "finance", (db) => listRules(db as never)),
+  }))),
   // The caller's own BC: never B's commission (B's item name is the marker; as B's BC it is on the month's rows).
   route("/saya/komisi", "filtered", itemMarker, (env, v) => asMine(env, "bc", async (db) => ({ now: await myCommission(db as never, thisMonth()),
     old: await myCommission(db as never, v.approvedMonth),
     // T-088: Target Saya (no page yet) reads only the caller's own target
     target: await myTarget(db as never, thisMonth()) })).then(ok)),
+  {
+    // 0278: the working status of B's BC, recorded and read by the caller's own Owner
+    kind: "action",
+    id: "app/(app)/staf/status-kerja-actions",
+    marker: (env) => latest.get(env.victim.tenantId) ? "independent" : "",
+    async run(env) {
+      await victim(env);
+      const bc = await member(env, env.victim.tenantId, env.victim.branchId, "bc");
+      const set = await outcome(asMine(env, "owner", (db) => setEmployment(db as never, crypto.randomUUID(), bc.staffId, "independent", "2026-01-01")));
+      return { attempts: { set }, body: ok({ set, rows: await asMine(env, "owner", (db) => employmentOf(db as never, bc.staffId)) }).body };
+    },
+  },
   {
     kind: "action",
     id: "app/(app)/komisi/actions",
@@ -144,13 +203,17 @@ export default defineCases(
       await expectLive(env, "B's draft batch", `exists (select 1 from payout_batches where id = $1 and state = 'draft')`, [v.batch]);
       await expectLive(env, "B's approved batch", `exists (select 1 from payout_batches where id = $1 and state = 'approved')`, [v.approved]);
       const victimBc = await member(env, env.victim.tenantId, env.victim.branchId, "bc");
+      const debt = await debtCase(env);
+      await expectLive(env, "B's staff debt", `exists (select 1 from staff_commission_receivables where id = $1 and state = 'open')`, [debt]);
       const attempts = {
         // T-088: the caller's owner setting a target for B's BC
         target: await outcome(asMine(env, "owner", (db) => setStaffTarget(db as never, k(), victimBc.staffId, thisMonth(), { closingValueTarget: 1_000_000 }))),
         attribute: await outcome(asMine(env, "fo_cashier", (db) => attributeSale(db as never, k(), v.invoice, { closingBcId: bc.staffId, reason: "Coba lintas" }))),
         newVersion: await outcome(asMine(env, "finance", (db) => newRuleVersion(db as never, k(), v.rule, { kind: "percent", basisPoints: 900 }))),
         decide: await outcome(asMine(env, "owner", (db) => decideRuleVersion(db as never, k(), v.draft, "activate"))),
-        submit: await outcome(asMine(env, "finance", (db) => submitBatch(db as never, k(), v.batch))),
+        debt: await outcome(asMine(env, "owner", (db) => decideStaffDebt(db as never, k(), debt, { collected: 0, waived: 1000, reason: "Coba lintas" }))), // before the submit: a debt waits while a batch with it is on its way
+        submit: await as(env, env.victim.tenantId, env.victim.branchId, "finance", (db) => getBatch(db as never, v.batch))
+          .then((d) => outcome(asMine(env, "finance", (db) => sendBatch(db as never, k(), v.batch, { payOn: d.window?.suggested ?? null, seen: d.seen ?? "" })))),
         markPaid: await outcome(asMine(env, "finance", (db) => markBatchPaid(db as never, k(), v.approved, "transfer"))),
         simulate: await outcome(asMine(env, "finance", (db) => simulateRule(db as never, { itemId: v.item, price: 100_000, closingBcId: bc.staffId }))),
       };

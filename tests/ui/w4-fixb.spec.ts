@@ -171,9 +171,10 @@ async function run() {
     for (const w of [390, 1440]) {
       await op.setViewportSize({ width: w, height: 900 });
       await op.goto(`${BASE}/pasien/impor`);
-      const payload = { sourceSystem: "legacy_clinic_system", cutoverDate: "2026-11-25", packages: [], balances: [], receivables: [], bookingDps: [],
-        patients: [{ externalId: `PAT-W${w}`, fullName: `Pasien Sintetis ${w}`, phone: "+6281234567800", nik: "3171010101900009", birthDate: "1990-01-01", sex: "female", branchCode: "KMG" }] };
-      await op.getByLabel("Data awal (format JSON dari tim KlinikMu)").fill(JSON.stringify(payload));
+      const csv = `kode_pasien,nama,tanggal_lahir,jenis_kelamin,nik,no_hp,kode_cabang\nPAT-W${w},Pasien Sintetis ${w},1990-01-01,perempuan,3171010101900009,081234567800,KMG\n`;
+      await op.locator('input[type="hidden"][name="cutover"]').waitFor({ state: "attached" });
+      await op.getByLabel("Tanggal peralihan").fill("25/11/2026");
+      await op.getByLabel("Berkas Pasien").setInputFiles({ name: "pasien.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
       await op.getByLabel(/Berkas ini data contoh/).check();
       await op.getByRole("button", { name: "Jalankan Uji Coba" }).click();
       const save = op.getByRole("button", { name: "Simpan untuk Persetujuan" });
@@ -222,7 +223,8 @@ async function run() {
       const p = await ctx.newPage();
       p.on("console", onConsole);
       await signIn(p, seed.people.fo.email, false);
-      await p.goto(`${BASE}/pasien/baru`);
+      await p.goto(`${BASE}/pasien/baru`, { waitUntil: "networkidle" }); // hydrated: the step button works
+      await p.getByRole("button", { name: "Isi Data Pasien Baru" }).click();
       await p.getByRole("button", { name: "Buka kalender" }).first().click();
       await p.locator("[data-date]").first().waitFor();
       const m = await p.evaluate(() => {

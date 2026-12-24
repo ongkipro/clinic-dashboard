@@ -2,7 +2,7 @@
 // inbox lists waiting requests with requester and reason, filters by type (filtered-empty),
 // the detail offers Setujui only there and the decision leaves the inbox; a clinic with
 // nothing waiting shows the empty state; the manager's own request shows the blocked
-// state ("Anda pengaju — tidak dapat menyetujui") and a cash refund is not theirs to
+// state ("Anda pengaju, jadi tidak dapat menyetujui") and a cash refund is not theirs to
 // decide. Runs only on request (needs a running server and a seed):
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/persetujuan.spec.ts out-dir
 // Seed: tests/ui/seeds/persetujuan.seed.ts — run: pnpm ui:run tests/ui/persetujuan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -81,7 +81,7 @@ async function run() {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}${path}`);
-          await page.getByText(wait).first().waitFor();
+          await page.locator(`main >> text=${wait} >> visible=true`).first().waitFor(); // table and rows are both in the page, one of them shown
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           const shoot = (zoom === 1 && (w === 390 || w === 1180)) || (zoom === 2 && w === 390);
           await measure(page, `${name}-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `${name}-${w}${zoom === 2 ? "-200" : ""}` : undefined);
@@ -111,15 +111,33 @@ async function run() {
     ]);
     await page.goto(`${BASE}/persetujuan`);
     const list = await page.getByRole("list", { name: "Permintaan menunggu" }).innerText();
-    flow.push(["owner inbox lists requester and reason", list.includes("Penyesuaian stok") && list.includes("Sari Apoteker") && list.includes("Selisih opname 3 botol") && list.includes("Refund tunai") && list.includes("Rp1.250.000")]);
-    await page.getByRole("link", { name: "Refund tunai" }).first().waitFor();
+    flow.push(["owner inbox lists requester and reason", list.includes("Penyesuaian stok") && list.includes("Sari Apoteker") && list.includes("Selisih opname 3 botol") && list.includes("Refund") && list.includes("Rp1.250.000")]);
+    await page.getByRole("link", { name: "Refund", exact: true }).first().waitFor();
     await page.goto(`${BASE}/persetujuan?jenis=refund_exception`);
     const filtered = await page.getByRole("list", { name: "Permintaan menunggu" }).innerText();
-    flow.push(["type filter", filtered.includes("Refund tunai") && !filtered.includes("Penyesuaian stok")]);
+    flow.push(["type filter", filtered.includes("Refund") && !filtered.includes("Penyesuaian stok")]);
+    await page.locator('main summary:has-text("Filter")').first().click(); // the select stands behind Filter
+    flow.push(["one type select instead of a tab per type", (await page.getByRole("combobox", { name: "Jenis permintaan" }).count()) === 1 && (await page.locator('main a[href*="jenis="]:visible').count()) === 0]);
     flow.push(["rows have no decision buttons", (await page.locator("main").getByRole("button", { name: /Setujui|Tolak/ }).count()) === 0]);
+    // From t4 the open request stands beside the list, which stays as it was; under it the request is a page of its own.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/persetujuan?jenis=refund_exception`);
+    const pane = page.getByRole("list", { name: "Permintaan menunggu" });
+    const rowsBefore = await pane.innerText();
+    await page.getByText("Pilih permintaan").first().waitFor();
+    await pane.locator(`a[href="/persetujuan/${seed.refund}"]`).first().click();
+    await page.waitForURL(`${BASE}/persetujuan/${seed.refund}`);
+    await page.getByRole("button", { name: "Setujui" }).first().waitFor();
+    flow.push(["1440: the list keeps its filter beside the open request, whose row is current", (await pane.innerText()) === rowsBefore && (await pane.locator(`a[aria-current="page"][href="/persetujuan/${seed.refund}"]`).count()) === 1]);
+    flow.push(["1440: one main, one h1", (await page.locator("main:visible").count()) === 1 && (await page.locator("h1:visible").count()) === 1]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    flow.push(["390: the open request stands alone, with its way back", (await page.locator('[data-slot="record-list"]:visible').count()) === 0 && (await page.locator('[data-slot="page-back"]:visible').count()) === 1]);
     await page.goto(`${BASE}/persetujuan/${seed.stock}`);
     await page.getByRole("button", { name: "Setujui" }).click();
-    // The detail re-renders as decided (revalidated), naming who decided.
+    // FLOW-01: the next waiting request opens, saying what was just decided; the decided one names who decided.
+    await page.getByRole("status").getByText(/Penyesuaian stok disetujui\. Ini permintaan berikutnya\./).waitFor();
+    flow.push(["deciding opens the next request", !(await page.locator("main:visible").innerText()).includes("Selisih opname 3 botol") && (await page.getByRole("button", { name: "Setujui" }).count()) === 1]);
+    await page.getByRole("link", { name: "Lihat yang tadi" }).click();
     await page.getByText(/Disetujui oleh Ibu Ratna sebagai Owner/).waitFor();
     await page.goto(`${BASE}/persetujuan`);
     flow.push(["approved request leaves the inbox", !(await page.getByRole("list", { name: "Permintaan menunggu" }).innerText()).includes("Penyesuaian stok")]);
@@ -129,6 +147,8 @@ async function run() {
     await page.getByLabel("Alasan penolakan").fill("Bukti pembatalan belum ada");
     await page.screenshot({ path: `${OUT}/tolak-390.png`, fullPage: true });
     await page.getByRole("button", { name: "Tolak" }).click();
+    await page.getByRole("status").getByText(/Refund ditolak\. Ini permintaan berikutnya\./).waitFor();
+    await page.goto(`${BASE}/persetujuan/${seed.refund}`);
     await page.getByText(/Ditolak oleh Ibu Ratna sebagai Owner · .* · Bukti pembatalan belum ada/).waitFor();
     flow.push(["rejected with a reason", true]);
     // Error state: the inbox query fails (the test revokes the app's read on approvals via
@@ -148,7 +168,7 @@ async function run() {
         execSync(`${process.env.ERROR_HOOK} fix`);
       }
       await page.getByRole("button", { name: "Coba Lagi" }).click();
-      await page.getByRole("list", { name: "Permintaan menunggu" }).waitFor();
+      await page.getByRole("list", { name: "Permintaan menunggu" }).waitFor(); // 1440: the rows beside the empty place
       expectingRenderError = false;
       flow.push(["error state recovers with Coba Lagi", true]);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -174,10 +194,10 @@ async function run() {
     // The manager's inbox lists only types it decides: no cash refund.
     await pm.goto(`${BASE}/persetujuan`);
     await pm.locator("main h1").first().waitFor();
-    // The type filter lists every type by name (links too), so the check is on the waiting rows only.
+    // The type filter names the waiting types too, so the check is on the waiting rows only.
     const waiting = pm.getByRole("list", { name: "Permintaan menunggu" });
     await waiting.waitFor(); // never vacuous: the list is there, with the manager's own attribution correction
-    flow.push(["manager inbox without cash refunds", (await waiting.getByText("Koreksi atribusi staf").count()) > 0 && (await waiting.getByText("Refund tunai").count()) === 0]);
+    flow.push(["manager inbox without cash refunds", (await waiting.getByText("Koreksi atribusi staf").count()) > 0 && (await waiting.getByText("Refund", { exact: true }).count()) === 0]);
     await ctxM.close();
   } catch (e) {
     report.error = String(e).split("\n").slice(0, 3).join(" ");

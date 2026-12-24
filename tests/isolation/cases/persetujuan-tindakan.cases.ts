@@ -10,13 +10,16 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import {
   captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, reviewContraindication, withdrawConsent,
 } from "../../../src/modules/clinical/consent/consent";
+import { confirmExplanation, consentRules, setConsentRule, signWithdrawal, visitNotes, withdrawalText } from "../../../src/modules/clinical/consent/rules";
+import { consentDocument, endRefusal, refusalParts, refuseTreatment, visitConsents } from "../../../src/modules/clinical/consent/refusal";
+import { refusalText } from "../../../src/modules/clinical/consent/refusal-text";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
-type CaseRole = "doctor" | "owner";
+type CaseRole = "doctor" | "owner" | "facility_head";
 const accOf = new Map<string, string>();
 async function member(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole): Promise<string> {
   const k = `${tenantId}:${role}`;
@@ -89,6 +92,35 @@ async function victim(env: IsolationEnv) {
   latest.set(t, r);
   return r;
 }
+// B's branch uses the new text while a case of these pages runs, and the old one again after it: other cases sign consents in the same branch.
+const licensed = new Set<string>();
+async function withRule<T>(env: IsolationEnv, fn: () => Promise<T>): Promise<T> {
+  const t = env.victim.tenantId; const b = env.victim.branchId;
+  if (!licensed.has(t)) {
+    licensed.add(t);
+    // B's doctor holds a verified STR and SIP, so the positive control may confirm an explanation.
+    const doctor = await staffIdOf(env, t, b);
+    const decider = (await env.owner.query(`select s.id from staff s join memberships m on m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [await member(env, t, b, "facility_head"), t])).rows[0].id as string;
+    for (const [kind, branch, until] of [["str", null, null], ["sip", b, "2099-12-31"]] as const) {
+      const id = (await env.owner.query(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+         values ($1, $2, $3, $4, 'Konsil Kesehatan', 'dokter', $5, '2024-01-01', $6, $2) returning id`, [t, doctor, kind, `CE-${crypto.randomUUID().slice(0, 8)}`, branch, until])).rows[0].id;
+      await env.owner.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, decider]);
+    }
+  }
+  const today = (await env.owner.query(`select (clock_timestamp() at time zone timezone)::date::text as d from branches where id = $1`, [b])).rows[0].d as string;
+  const set = (from: string | null) => as(env, t, b, "facility_head", (db) => setConsentRule(db as never, crypto.randomUUID(), b, { rule: "text", from, reason: "Uji isolasi", readBy: from ? "Ahli Hukum Rahasia" : "", readOn: from ?? "" }));
+  await set(today);
+  try {
+    return await fn();
+  } finally {
+    await set(null);
+  }
+}
+async function withdrawn(env: IsolationEnv) {
+  const v = await victim(env);
+  await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => withdrawConsent(db as never, crypto.randomUUID(), v.consent, "Uji isolasi"));
+  return v;
+}
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "";
@@ -116,6 +148,64 @@ export default defineCases(
     },
   },
   {
+    kind: "route",
+    id: "/persetujuan-tindakan/[visitId]/menolak",
+    expect: "not-found",
+    marker: (env) => latest.get(env.victim.tenantId)?.item ?? "",
+    async run(env) {
+      const v = await victim(env);
+      return asDoctor(env, (db) => refusalParts(db as never, v.visit, v.plan).then(ok, notFound));
+    },
+  },
+  {
+    kind: "route",
+    id: "/persetujuan-tindakan/dokumen/[consentId]",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      const v = await victim(env);
+      return asDoctor(env, (db) => consentDocument(db as never, v.consent).then(ok, notFound));
+    },
+  },
+  {
+    // 0271: the withdrawn consent's paper. The rule is on in B (written as B's facility head), so the positive control reads the text.
+    kind: "route",
+    id: "/persetujuan-tindakan/[visitId]/penarikan",
+    expect: "not-found",
+    marker: () => "PENARIKAN PERSETUJUAN TINDAKAN",
+    async run(env) {
+      const v = await withdrawn(env);
+      return withRule(env, () => asDoctor(env, (db) => withdrawalText(db as never, v.consent).then(ok, notFound)));
+    },
+  },
+  {
+    // The reader answers for the caller's own active branch: what B set (who read its text) never shows in A.
+    kind: "route",
+    id: "/persetujuan-tindakan/aturan",
+    expect: "filtered",
+    marker: () => "Ahli Hukum Rahasia",
+    run: (env) => withRule(env, () => as(env, env.actor.tenantId, env.actor.branchId, "facility_head", (db) => consentRules(db as never).then(ok))),
+  },
+  {
+    kind: "action",
+    id: "app/(app)/persetujuan-tindakan/paper-actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.consent ?? "",
+    run: (env) => withRule(env, async () => {
+      const v = await withdrawn(env);
+      const k = () => crypto.randomUUID();
+      const b = <T>(fn: (db: never) => Promise<T>) => as(env, env.victim.tenantId, env.victim.branchId, "doctor", fn);
+      const paper = await b((db) => withdrawalText(db as never, v.consent));
+      const hash = (await b((db) => consentText(db as never, v.visit, v.plan))).base_hash!;
+      const attempts = {
+        explain: await outcome(asDoctor(env, (db) => confirmExplanation(db as never, k(), { visitId: v.visit, planId: v.plan, baseHash: hash, scopes: { [v.item]: "Produk uji, dahi" } }))),
+        withdrawal: await outcome(asDoctor(env, (db) => signWithdrawal(db as never, k(), { consentId: v.consent, expectedHash: paper.content_hash, signature: png() }))),
+        rule: await outcome(as(env, env.actor.tenantId, env.actor.branchId, "facility_head", (db) => setConsentRule(db as never, k(), env.victim.branchId, { rule: "bc_body_photos", from: null, reason: "Uji isolasi" }))),
+      };
+      const notes = await asDoctor(env, (db) => visitNotes(db as never, v.visit).then((x) => x.rule, () => null));
+      return { attempts, body: { ...attempts, notes, consent: notes === null ? null : v.consent } };
+    }),
+  },
+  {
     kind: "action",
     id: "app/(app)/persetujuan-tindakan/actions",
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
@@ -124,16 +214,22 @@ export default defineCases(
       const k = () => crypto.randomUUID();
       // The text (hash) of B's plan is read as B to make the capture attempt real; A then tries to sign with it.
       const hash = (await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => consentText(db as never, v.visit, v.plan))).content_hash;
+      const parts = await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => refusalParts(db as never, v.visit, v.plan));
       // Withdraw first (B's active consent), then capture a new one (allowed again once the previous is withdrawn).
       const attempts = {
         review: await outcome(asDoctor(env, (db) => reviewContraindication(db as never, k(), v.exam, v.item, "cleared"))),
         withdraw: await outcome(asDoctor(env, (db) => withdrawConsent(db as never, k(), v.consent, "Uji isolasi"))),
         capture: await outcome(asDoctor(env, (db) => captureConsent(db as never, k(), { visitId: v.visit, planId: v.plan, signer: "patient", expectedHash: hash, signature: png() }))),
+        // Pasien Menolak (0248), with B's own text; then the end of B's refusal, or of B's consent when A's refusal was refused.
+        refuse: await outcome(asDoctor(env, (db) => refuseTreatment(db as never, k(), { visitId: v.visit, planId: v.plan, items: [v.item], reason: "Uji isolasi", signer: "patient", shown: refusalText(parts, [v.item], "Uji isolasi"), signature: png() }))),
       };
+      const refusal = (await env.owner.query(`select id from procedure_consents where plan_id = $1 and state = 'refused'`, [v.plan])).rows[0]?.id as string | undefined;
+      const endRefused = await outcome(asDoctor(env, (db) => endRefusal(db as never, k(), v.visit, refusal ?? v.consent, "Uji isolasi")));
+      const listed = await asDoctor(env, (db) => visitConsents(db as never, v.visit).then((x) => (x.length ? x.length : null)));
       const read = await asDoctor(env, (db) => consentPage(db as never, v.visit).then((x) => x.patient.name, () => null));
       const gate = await asDoctor(env, (db) => checkTreatmentStart(db as never, v.visit, [v.item], v.staff).then((x) => x.blockers, () => null));
       const signature = await asDoctor(env, (db) => consentSignature(db as never, v.consent).then((x) => x.length, () => null));
-      return { attempts, body: { ...attempts, read, gate, signature } };
+      return { attempts: { ...attempts, endRefused }, body: { ...attempts, endRefused, listed, read, gate, signature } };
     },
   },
 );

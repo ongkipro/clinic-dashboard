@@ -83,9 +83,11 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           po.page.on("request", (req: { url(): string; method(): string }) => {
             if (req.url().includes("/vendor/api/console/audit-export") && req.method() === "POST") exportPosts += 1;
           });
-          await po.page.locator("#audit-from").fill("2026-11-27");
-          await po.page.locator("#audit-to").fill("2026-11-26");
-          await po.page.getByRole("button", { name: "Unduh CSV Audit" }).click();
+          await po.page.locator("#audit-dari").fill("2026-11-27");
+          await po.page.locator("#audit-sampai").fill("2026-11-26");
+          await po.page.getByRole("button", { name: "Terapkan" }).click();
+          await po.page.waitForURL(/dari=2026-11-27&sampai=2026-11-26/);
+          await po.page.getByRole("button", { name: "Unduh CSV" }).click();
           await po.page.locator('main [role="alert"]').waitFor();
           expect(await po.page.locator('main [role="alert"]').innerText()).toBe(
             "Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.",
@@ -93,11 +95,10 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           expect(exportPosts).toBe(0);
 
           // 1b. /vendor/audit: valid full-day range -> real POST to DB, real CSV download + DOM status notice
-          await po.page.locator("#audit-from").fill("2026-11-25");
-          await po.page.locator("#audit-to").fill("2026-11-26");
+          await po.page.goto(`${VENDOR}/vendor/audit?dari=2026-11-25&sampai=2026-11-26`);
           const [download] = await Promise.all([
             po.page.waitForEvent("download"),
-            po.page.getByRole("button", { name: "Unduh CSV Audit" }).click(),
+            po.page.getByRole("button", { name: "Unduh CSV" }).click(),
           ]);
           expect(download.suggestedFilename()).toBe("audit-vendor.csv");
           const dlPath = await download.path();
@@ -116,7 +117,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
               body: JSON.stringify({ ok: false, code: "ERR_FORBIDDEN", reason: "totp_not_verified" }),
             }),
           );
-          await po.page.getByRole("button", { name: "Unduh CSV Audit" }).click();
+          await po.page.getByRole("button", { name: "Unduh CSV" }).click();
           await po.page.locator('main [role="alert"]').waitFor();
           expect(await po.page.locator('main [role="alert"]').innerText()).toBe(
             "Verifikasi dua langkah Anda sudah lebih dari 10 menit. Keluar lalu masuk kembali untuk melanjutkan.",
@@ -127,7 +128,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           await po.page.route("**/vendor/api/console/audit-export", (route: { abort(r: string): Promise<void> }) =>
             route.abort("failed"),
           );
-          await po.page.getByRole("button", { name: "Unduh CSV Audit" }).click();
+          await po.page.getByRole("button", { name: "Unduh CSV" }).click();
           await po.page.locator('main [role="alert"]').waitFor();
           expect(await po.page.locator('main [role="alert"]').innerText()).toBe("Koneksi terputus. Coba Lagi.");
           await po.page.unroute("**/vendor/api/console/audit-export");
@@ -137,9 +138,10 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           await po.page.getByRole("heading", { name: "Templat Global" }).waitFor();
           await po.page.locator("#tpl-kind").selectOption("syarat-ketentuan");
           await po.page.locator("#tpl-body").fill("Syarat dan ketentuan resmi {{klinik.nama}} untuk publik.");
+          await po.page.getByLabel("Aktifkan versi ini untuk situs publik").check();
           await po.page.getByRole("button", { name: "Simpan Versi Templat" }).click();
           await po.page.locator('main form [role="status"]').getByText("Templat v1 berhasil disimpan dan diaktifkan.").waitFor();
-          await po.page.getByRole("cell", { name: "v1" }).waitFor();
+          await po.page.locator('li[data-kind="syarat-ketentuan"][data-version="1"]').waitFor();
           expect(await po.page.locator("main").innerText()).toContain("Aktif");
 
           // 2b. /vendor/templat: HTTP 403 totp_not_verified -> real post.ts translates & renders DOM alert
@@ -162,6 +164,11 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           const layoutReport: Record<string, number> = {};
           for (const [path, heading] of [
             ["/vendor/profil", "Profil Vendor"],
+            ["/vendor/profil?ubah=profil", "Profil Vendor"],
+            ["/vendor/profil?bagian=kepatuhan", "Profil Vendor"],
+            ["/vendor/profil?bagian=lokasi", "Profil Vendor"],
+            ["/vendor/profil?bagian=lokasi&ubah=lokasi", "Profil Vendor"],
+            ["/vendor/profil?bagian=jaringan", "Profil Vendor"],
             ["/vendor/flag", "Feature Flag Platform"],
             ["/vendor/audit", "Audit Vendor"],
             ["/vendor/templat", "Templat Global"],
@@ -170,7 +177,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
               await po.page.setViewportSize({ width, height: 900 });
               await po.page.goto(`${VENDOR}${path}`);
               await po.page.getByRole("heading", { name: heading }).waitFor();
-              if (path === "/vendor/profil" && width === 1440) {
+              if (path === "/vendor/profil?bagian=lokasi" && width === 1440) {
                 expect(await po.page.locator("main").innerText()).toContain("Lokasi Penyimpanan Data");
               }
               const overflow = await po.page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth));

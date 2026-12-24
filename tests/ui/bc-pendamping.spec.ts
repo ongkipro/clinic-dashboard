@@ -1,14 +1,15 @@
 // HYG-AUDIT-44 browser evidence (PR-23, PR-44, DEC-099 (2); migration 0182) at 390/820/1180/1440 and 200 % text: on Profil Pasien the
-// manager of the active branch sees "BC Pendamping" with the plan's current guiding BC and Ganti BC Pendamping; the form offers the
+// manager of the active branch sees "BC Pembimbing" with the plan's current guiding BC and Ganti BC Pembimbing; the form offers the
 // other BCs of the branch (BC pengganti) and a required Alasan; sending without Alasan shows the refusal and keeps the form; with a
 // reason the question names both BCs, "Ya" sends it and the plan shows the pending replacement (no form while it waits). The owner
-// approves it in Persetujuan and the manager then reads the new BC as active. FO/cashier, BC and doctor see no BC Pendamping section
+// approves it in Persetujuan and the manager then reads the new BC as active. FO/cashier, BC and doctor see no BC Pembimbing section
 // on the same patient; the BC's Pendampingan card names the current BC and tells the BC to ask the manager. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/bc-pendamping.spec.ts out-dir
 // Seed: tests/ui/seeds/bc-pendamping.seed.ts — run: pnpm ui:run tests/ui/bc-pendamping.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -96,15 +97,15 @@ try {
     return { c, p };
   };
   const PROFILE = `/pasien/${seed.patient}`;
-  const section = (p: Page) => p.getByRole("region", { name: "BC Pendamping" });
+  const section = (p: Page) => p.getByRole("region", { name: "BC Pembimbing" });
   const sectionText = (p: Page) => section(p).innerText();
   const profile = async (p: Page) => {
     await p.goto(`${BASE}${PROFILE}`);
     await p.getByRole("heading", { name: "Rina Pendamping", level: 1 }).waitFor();
   };
-  const form = (p: Page) => p.getByRole("form", { name: "Ganti BC Pendamping Program Jerawat" });
+  const form = (p: Page) => p.getByRole("form", { name: "Ganti BC Pembimbing Program Jerawat" });
   const openForm = async (p: Page) => {
-    await section(p).getByRole("button", { name: "Ganti BC Pendamping" }).click();
+    await section(p).getByRole("button", { name: "Ganti BC Pembimbing" }).click();
     await form(p).waitFor();
   };
   const REASON_ERR = "Tulis alasan penggantian (3–500 karakter).";
@@ -125,8 +126,8 @@ try {
   await profile(mgr.p);
   await section(mgr.p).waitFor();
   const s0 = await sectionText(mgr.p);
-  flow.push(["manager: BC Pendamping section names the plan and its current BC", s0.includes("Program Jerawat") && s0.includes("BC Pendamping: Ayu BC")]);
-  flow.push(["manager: Ganti BC Pendamping is offered", (await section(mgr.p).getByRole("button", { name: "Ganti BC Pendamping" }).count()) === 1]);
+  flow.push(["manager: BC Pembimbing section names the plan and its current BC", s0.includes("Program Jerawat") && s0.includes("BC Pembimbing: Ayu BC")]);
+  flow.push(["manager: Ganti BC Pembimbing is offered", (await section(mgr.p).getByRole("button", { name: "Ganti BC Pembimbing" }).count()) === 1]);
   for (const w of [390, 820, 1180, 1440]) {
     for (const zoom of [1, 2] as const) {
       await at(mgr.p, w, zoom, "bagian");
@@ -157,14 +158,14 @@ try {
   await form(mgr.p).getByLabel("Alasan").fill("Pasien meminta didampingi BC lain");
   await form(mgr.p).getByRole("button", { name: "Ajukan Penggantian" }).click();
   const q = await form(mgr.p).getByRole("alert").innerText();
-  flow.push(["the confirm step names the plan and both BCs", q.includes("Ganti BC Pendamping Program Jerawat dari Ayu BC ke Rani BC?")]);
+  flow.push(["the confirm step names the plan and both BCs", q.includes("Ganti BC Pembimbing Program Jerawat dari Ayu BC ke Rani BC?")]);
   await measure(mgr.p, "konfirmasi-390", "konfirmasi-390");
   await form(mgr.p).getByRole("button", { name: "Ya, Ajukan Penggantian" }).click();
-  await section(mgr.p).getByText("Penggantian BC Pendamping diajukan. Menunggu persetujuan di Persetujuan.").waitFor();
+  await section(mgr.p).getByText("Penggantian BC Pembimbing diajukan. Menunggu persetujuan di Persetujuan.").waitFor();
   await section(mgr.p).getByText("Menunggu persetujuan:").waitFor();
   const s1 = await sectionText(mgr.p);
-  flow.push(["after Ya: the pending replacement shows next to the current BC", s1.includes("BC Pendamping: Ayu BC") && s1.includes("penggantian ke Rani BC")]);
-  flow.push(["while it waits: no Ganti BC Pendamping", (await section(mgr.p).getByRole("button", { name: "Ganti BC Pendamping" }).count()) === 0]);
+  flow.push(["after Ya: the pending replacement shows next to the current BC", s1.includes("BC Pembimbing: Ayu BC") && s1.includes("penggantian ke Rani BC")]);
+  flow.push(["while it waits: no Ganti BC Pembimbing", (await section(mgr.p).getByRole("button", { name: "Ganti BC Pembimbing" }).count()) === 0]);
   await measure(mgr.p, "diajukan-390", "diajukan-390");
   for (const w of [390, 820, 1180, 1440]) for (const zoom of [1, 2] as const) await at(mgr.p, w, zoom, "menunggu");
   await mgr.p.setViewportSize({ width: 1440, height: 900 });
@@ -177,7 +178,7 @@ try {
   await row.waitFor();
   flow.push(["owner: the request is in Persetujuan as Koreksi atribusi staf", /Koreksi atribusi staf/.test(await own.p.locator("main").innerText())]);
   await own.p.goto(`${BASE}${(await row.getAttribute("href"))!}`);
-  await own.p.getByRole("heading", { level: 1 }).waitFor();
+  await own.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(own.p);
   flow.push(["owner: the detail carries the manager's reason", (await own.p.locator("main").innerText()).includes("Pasien meminta didampingi BC lain")]);
   await own.p.getByRole("button", { name: "Setujui" }).first().click();
   await own.p.getByText(/Disetujui oleh/).first().waitFor();
@@ -186,25 +187,25 @@ try {
   await own.c.close();
   await profile(mgr.p);
   const s2 = await sectionText(mgr.p);
-  flow.push(["after approval: Rani BC is the active BC, nothing pending", s2.includes("BC Pendamping: Rani BC") && !s2.includes("Menunggu persetujuan")]);
+  flow.push(["after approval: Rani BC is the active BC, nothing pending", s2.includes("BC Pembimbing: Rani BC") && !s2.includes("Menunggu persetujuan")]);
   await mgr.p.screenshot({ path: `${OUT}/setelah-disetujui-1440.png`, fullPage: true });
   await mgr.c.close();
 
-  // FO/cashier, BC, doctor: the same profile has no BC Pendamping section.
+  // FO/cashier, BC, doctor: the same profile has no BC Pembimbing section.
   for (const [who, ip, totpRole] of [["fo", "203.0.113.143", false], ["bc", "203.0.113.144", false], ["doc", "203.0.113.145", true]] as const) {
     const x = await open(who, ip, totpRole);
     await profile(x.p);
     await x.p.getByRole("heading", { level: 2 }).first().waitFor();
-    flow.push([`${who}: no BC Pendamping section on the profile`, (await section(x.p).count()) === 0 && (await x.p.locator("main #bc-pendamping").count()) === 0
-      && (await x.p.getByRole("button", { name: "Ganti BC Pendamping" }).count()) === 0]);
+    flow.push([`${who}: no BC Pembimbing section on the profile`, (await section(x.p).count()) === 0 && (await x.p.locator("main #bc-pendamping").count()) === 0
+      && (await x.p.getByRole("button", { name: "Ganti BC Pembimbing" }).count()) === 0]);
     await x.p.screenshot({ path: `${OUT}/profil-${who}-1440.png`, fullPage: true });
     if (who === "bc") {
       // Pendampingan: the BC's card names the current BC and sends a replacement to the manager.
       await x.p.goto(`${BASE}/pendampingan/${seed.visit}`);
       await x.p.getByRole("heading", { name: "Rina Pendamping", level: 1 }).waitFor();
-      const card = await x.p.getByRole("region", { name: "BC Pendamping" }).innerText();
-      flow.push(["BC Pendampingan card: current BC and ask the manager", card.includes("BC Pendamping: Rani BC")
-        && card.includes("Bila BC Pendamping perlu diganti, minta manajer cabang. Manajer mengajukannya dari Profil Pasien › BC Pendamping.")]);
+      const card = await x.p.getByRole("region", { name: "BC Pembimbing" }).innerText();
+      flow.push(["BC Pendampingan card: current BC and ask the manager", card.includes("BC Pembimbing: Rani BC")
+        && card.includes("Bila BC Pembimbing perlu diganti, minta manajer cabang. Manajer mengajukannya dari Profil Pasien › BC Pembimbing.")]);
       await x.p.setViewportSize({ width: 390, height: 900 });
       await x.p.goto(`${BASE}/pendampingan/${seed.visit}`);
       await x.p.getByRole("heading", { name: "Rina Pendamping", level: 1 }).waitFor();

@@ -5,7 +5,7 @@
 // - "Sari Datang": no visit yet; the spec checks her in through Pasien Datang tanpa janji and calls her.
 // - "Dewi Tindakan": walk-in (visit_walk_in), called to Ruang Periksa 1 (queue_call), and in treatment through the app's own
 //   definer path (round 2): the doctor opens the exam, plans the facial, signs (stepUpForTests: the HYG-026 test seam, as
-//   ruang.seed.ts), captures the consent and starts the treatment (treatment_start), which sets the visit's treatment step.
+//   ruang.seed.ts), captures the consent, the FO bills and takes the payment, and the doctor starts the treatment (treatment_start), which sets the visit's treatment step.
 // - "Maya Selesai": walk-in closed by the FO (visit_close), so her ticket is done.
 // Writes $UI_OUT/seed.json. Pools through the harness's testPool (no raw pg.Pool).
 import { writeFileSync } from "node:fs";
@@ -22,6 +22,7 @@ import { assignBranch, assignRole, createMembership, resolveContext, roleSource 
 import { startTreatment } from "../../../src/modules/treatment/treatment";
 import { callTicket, walkIn } from "../../../src/modules/visits/queue/queue";
 import { closeVisit } from "../../../src/modules/visits/visits";
+import { billAndPay } from "../../support/bill";
 import { stepUpForTests } from "../../support/step-up";
 import { createHarness, testPool } from "../../rls/harness";
 
@@ -105,6 +106,7 @@ it("seeds the antrean status browser check", { timeout: 300_000 }, async () => {
   await as("doc", (db) => signRecord(db, k(), examId, stepUpForTests()));
   const tx = await as("doc", (db) => consentText(db, d.visitId, planId));
   await as("doc", (db) => captureConsent(db, k(), { visitId: d.visitId, planId, signer: "patient", expectedHash: tx.content_hash, signature: png() }));
+  await billAndPay(h.admin, (fn) => as("fo", fn), d.visitId, [itemId]); // paid before it starts (0188)
   await as("doc", (db) => startTreatment(db, k(), d.visitId, { planItemId: itemId, performerId: people.doc.staffId, identityConfirmed: true }));
   const state = (await h.admin.query(`select treatment from visits where tenant_id = $1 and id = $2`, [t, d.visitId])).rows[0].treatment as string;
   if (state !== "in_progress") throw new Error(`treatment_start left the visit's treatment step at ${state}`);

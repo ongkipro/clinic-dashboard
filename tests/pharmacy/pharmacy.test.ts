@@ -6,7 +6,11 @@
 // items refused everywhere; FEFO per batch with open vials; readers per role and branch; guards; events content-free.
 // Synthetic data (MIG-2).
 import pg from "pg";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AllergyPanel } from "../../src/app/(app)/apotek/allergy";
+import { prepPatients } from "../../src/app/(app)/apotek/labels";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -15,6 +19,7 @@ import { decideApproval } from "../../src/modules/approvals/approvals";
 import { publish } from "../../src/modules/catalog/catalog";
 import { flagComplaint } from "../../src/modules/clinical/complaints/complaints";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
+import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
 import type { StepUp } from "../../src/modules/clinical/records/records";
 import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { issueMaterials } from "../../src/modules/inventory/materials/materials";
@@ -24,10 +29,17 @@ import {
   addPrescriptionItem, addSpecialItem, cancelDispensing, CHECKS, type Check, confirmSelection, createPrescription, getDispensing, getPrescription,
   handOver, handoverList, mapRecipe, prepareDispensing, prepareMaterials, prepList, printLabel, recallTrace, removePrescriptionItem, retireSpecialItem, signPrescription,
 } from "../../src/modules/pharmacy/pharmacy";
+import { cardPeriod } from "../../src/modules/inventory/card";
+import { issuedToday } from "../../src/modules/inventory/materials/issued";
+import { recallList } from "../../src/modules/inventory/recall";
+import { prescriptionCopy } from "../../src/modules/pharmacy/copy";
 import { closeVisit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
+import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
+import { releaseBatch } from "../../src/modules/inventory/transfers/transfers";
+import { EVIDENCE } from "../support/evidence";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -90,7 +102,13 @@ async function planned(versions: string[]) {
   return { v, examId, planId, items };
 }
 const stockQty = async (batch: string, depot: string) => num((await h.admin.query(`select coalesce((select quantity from batch_holdings where batch_id = $1 and depot_id = $2), 0) q`, [batch, depot])).rows[0].q);
-const dispensingsOf = async (v: string) => (await h.admin.query(`select id, state, quantity::float q, stock_item_id from dispensings where visit_id = $1 order by queued_at, id`, [v])).rows;
+// These tests are about the pharmacy itself: their products have no bill, so they are rows from before 0232. The billed way is tests/cashier/product-bill.test.ts.
+const dispensingsOf = async (v: string) => {
+  const rows = await dispensingRows(v);
+  await queuedBeforeGate(h.admin, rows.map((r) => r.id));
+  return rows;
+};
+const dispensingRows = async (v: string) => (await h.admin.query(`select id, state, quantity::float q, stock_item_id from dispensings where visit_id = $1 order by queued_at, id`, [v])).rows;
 const steps = async (v: string) => (await h.admin.query(`select selection, preparation, dispensing from visits where id = $1`, [v])).rows[0];
 const movements = async (source: string) => (await h.admin.query(`select kind, batch_id, quantity::float q from stock_movements where source_id = $1 order by batch_id`, [source])).rows;
 
@@ -173,6 +191,9 @@ describe("scenario PR-18: automatic list", () => {
     const list = await as(PH, prepList);
     const mine = list.treatments.filter((t) => t.patient.visit_id === s.v);
     expect(mine).toHaveLength(2);
+    // Ringkasan Apotek counts the cards of Siapkan: one patient here, whether it is a treatment's material or a product that waits
+    expect(prepPatients({ ...list, treatments: mine, products: [], unsigned: [] })).toBe(1);
+    expect(prepPatients({ ...list, treatments: mine.map((t) => ({ ...t, blocker: "no_recipe" as const })), products: [], unsigned: [] })).toBe(0);
     for (const t of mine) {
       expect(t.blocker).toBeNull();
       expect(t.room_depot?.id).toBe(ROOMDEP);
@@ -360,7 +381,7 @@ describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
     expect((await as(PH, handoverList)).prepared.find((x) => x.id === d.id)?.blocker).toBe("stock_unavailable");
     expect(await code(as(PH, (db) => holdBatch(db, key(), SERUM_B, "active", null)))).toBe("ERR_INVALID_INPUT"); // a release needs its reason
     expect(await code(as(PH, (db) => holdBatch(db, key(), SERUM_B, "quarantined", "Ubah status")))).toBe("ERR_VERSION_CONFLICT"); // released first
-    await as(PH, (db) => holdBatch(db, key(), SERUM_B, "active", "Uji stabilitas pemasok: aman"));
+    await as(PH, (db) => releaseBatch(db, key(), SERUM_B, "Uji stabilitas pemasok: aman", EVIDENCE));
     await as(PH, (db) => handOver(db, key(), d.id, { checks: ALL }));
     const holds = (await h.admin.query(`select from_state, to_state, reason from stock_batch_holds where batch_id = $1 order by at, id`, [SERUM_B])).rows;
     expect(holds).toEqual([
@@ -397,6 +418,104 @@ describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
     await as(ph, (db) => handOver(db, key(), d.id, { checks: ALL }));
     expect((await h.admin.query(`select batch_id, quantity::float q from dispensing_lines where dispensing_id = $1`, [d.id])).rows).toEqual([{ batch_id: batch, q: 15 }]);
     expect((await h.admin.query(`select state, remaining::float r from opened_vials where batch_id = $1`, [batch])).rows[0]).toEqual({ state: "finished", r: 0 });
+  });
+});
+
+// GAPS-NEXT N08 (migration 0221): the readers of the pharmacy and stock desk.
+describe("the desk readers (N08)", () => {
+  async function prescribed() {
+    const v = await examined(DOC, await visit(A, A.b1, FO));
+    const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v, { isAcute: false }));
+    for (const version of [serum, cream]) await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "1", signa: "2x sehari 1 tetes", externalUse: version === cream }));
+    return { v, prescriptionId };
+  }
+  const audits = async (reasonCode: string, id: string) => Number((await h.admin.query(`select count(*) c from audit_events where reason_code = $1 and object_id = $2`, [reasonCode, id])).rows[0].c);
+
+  it("salinan resep: the original with the pharmacist, det and nedet per medicine, no diagnosis; the pharmacist of the branch only; audited", async () => {
+    const x = await prescribed();
+    await as(DOC, (db) => signPrescription(db, key(), x.prescriptionId, STEP));
+    const [a, b] = await dispensingsOf(x.v);
+    const first = await as(PH, (db) => prescriptionCopy(db, a.id));
+    expect(first.items.map((i) => i.handed)).toEqual([false, false]);
+    expect(first).toMatchObject({ id: x.prescriptionId, patient: { name: "Pasien Apotek" }, birth_date: "1990-01-01", pharmacist: (await h.admin.query(`select display_name n from staff where id = $1`, [PH.staffId])).rows[0].n,
+      pharmacist_sipa: null, items: [{ signa: "2x sehari 1 tetes", quantity: 1 }, { external_use: true }] });
+    expect(JSON.stringify(first)).not.toMatch(/diagnos|icd|condition|complaint|kfa/i);
+    expect(await audits("prescription_copied", x.prescriptionId)).toBe(1);
+    await as(PH, (db) => prepareDispensing(db, key(), a.id));
+    await as(PH, (db) => handOver(db, key(), a.id, { checks: ALL }));
+    expect((await as(PH, (db) => prescriptionCopy(db, a.id))).items.map((i) => i.handed)).toEqual([true, false]); // det, nedet
+    expect((await as(PH, (db) => prescriptionCopy(db, b.id))).id).toBe(x.prescriptionId); // any medicine of the prescription opens the same copy
+    for (const p of [DOC, FH, RO, MGR, NUR, FO, OWN]) expect(await code(as(p, (db) => prescriptionCopy(db, a.id))), p.role).toBe("ERR_FORBIDDEN");
+    for (const p of [PHB2, BPH]) expect(await code(as(p, (db) => prescriptionCopy(db, a.id))), p.role).toBe("ERR_NOT_FOUND");
+  });
+
+  it("an unsigned prescription has no copy, and neither has a product without a prescription", async () => {
+    const s = await planned([laser]);
+    await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }, { catalogVersionId: serum, quantity: "1" }] }));
+    const [d] = await dispensingsOf(s.v);
+    expect(await code(as(PH, (db) => prescriptionCopy(db, d.id)))).toBe("ERR_NOT_FOUND");
+  });
+
+  it("the hand-over says when nobody ever asked about allergies, when the patient did not know, and when there is an answer", async () => {
+    const history = async (value: string | null) => {
+      const v = await visit(A, A.b1, FO);
+      if (value) {
+        const { intakeId } = await as(BC, (db) => openIntake(db, key(), v));
+        await as(BC, (db) => saveIntake(db, key(), intakeId, { complaint: "Kulit kusam", facts: [{ kind: "allergy", value }] }));
+        await as(BC, (db) => sendIntake(db, key(), intakeId));
+      }
+      await as(FO, (db) => confirmSelection(db, key(), v, { items: [{ catalogVersionId: serum, quantity: "1" }] }));
+      const d = await as(PH, async (db) => getDispensing(db, (await dispensingsOf(v))[0].id));
+      return [d.allergy_history, d.cautions.length];
+    };
+    expect(await history(null)).toEqual(["never", 0]);
+    expect(await history("Tidak tahu")).toEqual(["unknown", 0]);
+    expect(await history("Tidak ada alergi")).toEqual(["asked", 0]);
+    expect(await history("Penisilin")).toEqual(["asked", 1]);
+  });
+
+  it("what left for the rooms today names item, amount and batch; the pharmacist's own branch only", async () => {
+    const s = await planned([laser]);
+    await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }] }));
+    const t = (await as(PH, prepList)).treatments.find((x) => x.patient.visit_id === s.v)!;
+    const { requestId } = await as(PH, (db) => prepareMaterials(db, key(), t.selection_item_id));
+    await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+    const mine = (await as(PH, issuedToday)).find((x) => x.request_id === requestId)!;
+    expect(mine).toMatchObject({ patient: "Pasien Apotek", to: "Depot Ruang Laser" });
+    expect(mine.lines.map((l) => [l.name, num(l.quantity), l.unit, l.batch_no]).sort()).toEqual([["Gel Apotek", 5, "ml", "GEL-1"], ["Sarung Tangan Apotek", 2, "pcs", "GLV-1"]]);
+    for (const p of [PHB2, BPH]) expect(await as(p, issuedToday), p.role).toEqual([]);
+    for (const p of [NUR, MGR, FH, OWN]) expect(await code(as(p, issuedToday)), p.role).toBe("ERR_FORBIDDEN");
+  });
+
+  it("the facility head finds and traces a batch and cannot change it; no patient on the list", async () => {
+    await as(PH, (db) => holdBatch(db, key(), CREAM_1, "quarantined", "Surat produsen"));
+    const l = await as(FH, (db) => recallList(db, ""));
+    expect(l.rows.find((r) => r.id === CREAM_1)).toMatchObject({ batch_no: "CRM-1", state: "quarantined", hold: { reason: "Surat produsen" } });
+    expect(JSON.stringify(l)).not.toMatch(/Pasien|patient/);
+    expect(l.rows.some((r) => r.id === SERUM_B)).toBe(false); // not held: only by searching
+    expect((await as(FH, (db) => recallList(db, "srm-b"))).rows.map((r) => r.batch_no)).toEqual(["SRM-B"]);
+    expect((await as(PH, (db) => recallList(db, "Krim"))).rows.map((r) => r.id)).toContain(CREAM_1);
+    expect((await as(FH, (db) => recallTrace(db, CREAM_1))).batch_no).toBe("CRM-1");
+    expect(await code(as(FH, (db) => releaseBatch(db, key(), CREAM_1, "Lepas saja", EVIDENCE)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(FH, (db) => recallList(db, "x".repeat(81))))).toBe("ERR_INVALID_INPUT");
+    for (const p of [MGR, DOC, NUR, OWN]) expect(await code(as(p, (db) => recallList(db, ""))), p.role).toBe("ERR_FORBIDDEN");
+    for (const p of [PHB2, BPH]) expect((await as(p, (db) => recallList(db, "srm"))).rows, p.role).toEqual([]);
+    await as(PH, (db) => releaseBatch(db, key(), CREAM_1, "Sudah diperiksa produsen", EVIDENCE));
+  });
+
+  it("the stock card of a period: balances before and after, the other depot of a transfer; branch roles their own branch", async () => {
+    const all = await as(MGR, (db) => cardPeriod(db, serumItem, null, null, null, 500));
+    expect(all.opening).toBeNull();
+    expect(all.closing).toBe(num((await h.admin.query(`select sum(quantity) q from stock_batches where item_id = $1 and branch_id = $2`, [serumItem, A.b1])).rows[0].q));
+    const out = all.rows.find((r) => r.kind === "transfer_out")!; const into = all.rows.find((r) => r.kind === "transfer_in")!;
+    expect([out.other, into.depot, into.other === out.depot, into.returned]).toEqual(["Apotek Utama", "Apotek Utama", true, false]);
+    const today = await as(MGR, (db) => cardPeriod(db, serumItem, null, day(0), day(0), 500));
+    expect([today.opening, today.closing, today.rows.length]).toEqual([0, all.closing, all.rows.length]);
+    expect(await as(MGR, (db) => cardPeriod(db, serumItem, null, day(-9), day(-1), 500))).toEqual({ opening: 0, closing: 0, rows: [] });
+    expect(await code(as(MGR, (db) => cardPeriod(db, serumItem, null, day(0), day(-1), 500)))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(MGR, (db) => cardPeriod(db, serumItem, A.b2, null, null, 500)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BPH, (db) => cardPeriod(db, serumItem, null, null, null, 500)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FH, (db) => cardPeriod(db, serumItem, null, null, null, 500)))).toBe("ERR_FORBIDDEN");
   });
 });
 
@@ -457,11 +576,49 @@ describe("prescription (DATA-26, SET-48) and special items", () => {
   });
 });
 
+// The allergy panel of Rincian Penyerahan, from the BC's intake to the screen: red only for a real allergy, and a "no" never hides one.
+describe("Rincian Penyerahan: allergy answers", () => {
+  const answered = async (v: string, value: string) => {
+    const { intakeId } = await as(BC, (db) => openIntake(db, key(), v));
+    expect((await as(BC, (db) => saveIntake(db, key(), intakeId, { complaint: "Kulit kusam", facts: [{ kind: "allergy", value }] }))).ok).toBe(true);
+    await as(BC, (db) => sendIntake(db, key(), intakeId));
+  };
+  const again = async (v: string) => {
+    await h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1`, [v]);
+    return (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by)
+    select tenant_id, branch_id, patient_id, 'walk_in', checked_in_by from visits where id = $1 returning id`, [v])).rows[0].id as string;
+  };
+  const panel = async (v: string) => {
+    await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ catalogVersionId: serum, quantity: "1" }] }));
+    const [d] = await dispensingsOf(v);
+    const { cautions, allergy_history: history } = await as(PH, (db) => getDispensing(db, d.id));
+    const out = renderToStaticMarkup(createElement(AllergyPanel, { item: "Serum", cautions, open: true, history }));
+    return { red: out.includes("bg-danger-soft"), text: out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+  };
+  it("with an allergy, without one, with both kinds of answer, and with a doubtful one", async () => {
+    const withOne = await visit(A, A.b1, FO);
+    await answered(withOne, "Amoksisilin");
+    expect(await panel(withOne)).toEqual({ red: true, text: "Alergi tercatat Amoksisilin" });
+    const without = await visit(A, A.b1, FO);
+    await answered(without, "Tidak ada riwayat alergi obat");
+    expect(await panel(without)).toEqual({ red: false, text: "Alergi Jawaban tercatat: Tidak ada riwayat alergi obat" });
+    const first = await visit(A, A.b1, FO);
+    await answered(first, "Lateks");
+    const both = await again(first);
+    await answered(both, "Tidak ada riwayat alergi obat"); // a later "no" hides nothing (0149)
+    expect(await panel(both)).toEqual({ red: true, text: "Alergi tercatat Lateks Jawaban lain yang tercatat: Tidak ada riwayat alergi obat" });
+    const doubtful = await visit(A, A.b1, FO);
+    await answered(doubtful, "Tidak tahu");
+    expect(await panel(doubtful)).toEqual({ red: false, text: "Alergi Pasien tidak tahu riwayat alerginya. Tanyakan ke pasien sebelum menyerahkan." }); // 0218: an open question, not an allergy
+    expect(await panel(await visit(A, A.b1, FO))).toEqual({ red: false, text: "Alergi Riwayat alergi belum ditanyakan. Tanyakan ke pasien sebelum menyerahkan." });
+  });
+});
+
 describe("CLIN-024 and CLIN-025", () => {
   it("CLIN-024: the pharmacist's adverse-effect flag from the handover becomes a clinical task for the branch's clinician", async () => {
     const v = await visit(A, A.b1, FO);
     const pid = (await h.admin.query(`select patient_id from visits where id = $1`, [v])).rows[0].patient_id;
-    const { taskId } = await as(PH, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", source: "pharmacist", summary: "Ruam setelah pemakaian serum", visitId: v }));
+    const { taskId } = await as(PH, (db) => flagComplaint(db, key(), { patientId: pid, kind: "klinis", triage: "kuning", source: "pharmacist", summary: "Ruam setelah pemakaian serum", visitId: v }));
     const t = (await h.admin.query(`select kind, source, triage, branch_id, visit_id from complaint_tasks where id = $1`, [taskId])).rows[0];
     expect(t).toEqual({ kind: "klinis", source: "pharmacist", triage: "kuning", branch_id: A.b1, visit_id: v });
   });

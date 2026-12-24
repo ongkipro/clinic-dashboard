@@ -6,7 +6,7 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { catalogItem, commercialCatalog, publish } from "../../../src/modules/catalog/catalog";
-import { cancelBranchPrice, effectivePrice, priceBranches, priceRows, setBranchPrice } from "../../../src/modules/catalog/prices/prices";
+import { cancelBranchPrice, effectivePrice, priceBranches, priceRows, setBranchPrice, summarise } from "../../../src/modules/catalog/prices/prices";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
 
@@ -69,6 +69,22 @@ export default defineCases(
         rows: (await priceRows(db as never)).map((r) => [r.id, r.itemId, r.branchId, r.reason]),
         branches: (await priceBranches(db as never)).map((b) => [b.id, b.name]),
       }));
+      return { status: 200, body };
+    },
+  },
+  {
+    // Daftar Harga: the same readers for the front office, one branch at a time.
+    kind: "route",
+    id: "/katalog/harga",
+    expect: "filtered",
+    marker: (env) => seeded.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      await victimItem(env);
+      const body = await as(env, env.actor.tenantId, async (db) => {
+        const branches = await priceBranches(db as never);
+        const rows = await priceRows(db as never);
+        return (await commercialCatalog(db as never)).map((r) => [r.itemId, r.name, summarise(rows.filter((x) => x.itemId === r.itemId), branches.map((b) => b.id), r.normalPrice).map((s) => s.now)]);
+      });
       return { status: 200, body };
     },
   },

@@ -14,6 +14,7 @@ import { createHarness, type Harness } from "../rls/harness";
 const ROOT = join(import.meta.dirname, "../..");
 const PASSPHRASE = "lentera pagi menyala 2026"; // synthetic
 let h: Harness;
+let h2: Harness; // a second fresh database: the first owner can be made once per database
 let authPool: pg.Pool;
 let vendor: Auth;
 
@@ -27,7 +28,7 @@ const argv = (email: string, cidr = "203.0.113.0/24") => ["--email", email, "--n
 const count = async (sql: string) => (await h.admin.query<{ n: number }>(`select count(*)::int n from ${sql}`)).rows[0].n;
 
 beforeAll(async () => {
-  h = await createHarness();
+  [h, h2] = await Promise.all([createHarness(), createHarness()]);
   authPool = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 2 }, AUTH_GROUP_ROLE);
   vendor = createAuth({
     pool: authPool, baseURL: "https://vendor.test", surface: "vendor", secret: randomBytes(32).toString("base64"),
@@ -37,6 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await authPool?.end();
   await h?.close();
+  await h2?.close();
 });
 
 // Each case spawns Node and hashes a password (scrypt): allow time under a busy full suite.
@@ -102,15 +104,10 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
   });
 
   it("without --cidr/--label (DEC-141: enforcement off by default) the owner is created with no allowlist entry", async () => {
-    const h2 = await createHarness();
-    try {
-      const r = run(["--email", "dewi@vendor-sintetis.test", "--nama", "Dewi Pemilik Platform"], `${PASSPHRASE}\n${PASSPHRASE}\n`, { DATABASE_URL: h2.ownerUrl() });
-      expect(r.code, r.out).toBe(0);
-      expect((await h2.admin.query(`select count(*)::int n from vendor_staff`)).rows[0].n).toBe(1);
-      expect((await h2.admin.query(`select count(*)::int n from vendor_ip_allowlist`)).rows[0].n).toBe(0);
-    } finally {
-      await h2.close();
-    }
+    const r = run(["--email", "dewi@vendor-sintetis.test", "--nama", "Dewi Pemilik Platform"], `${PASSPHRASE}\n${PASSPHRASE}\n`, { DATABASE_URL: h2.ownerUrl() });
+    expect(r.code, r.out).toBe(0);
+    expect((await h2.admin.query(`select count(*)::int n from vendor_staff`)).rows[0].n).toBe(1);
+    expect((await h2.admin.query(`select count(*)::int n from vendor_ip_allowlist`)).rows[0].n).toBe(0);
   });
 
   it("without DATABASE_URL it refuses before touching anything", async () => {

@@ -9,7 +9,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval, ownerSelfApprove, requestApproval } from "../../src/modules/approvals/approvals";
-import { APPROVAL_TYPES, decidableTypes, INBOX_LIMIT, inboxDetail, listInbox, rupiah } from "../../src/modules/approvals/inbox";
+import { APPROVAL_TYPES, decidableTypes, INBOX_LIMIT, inboxCounts, inboxDetail, listInbox, rupiah } from "../../src/modules/approvals/inbox";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -111,8 +111,22 @@ describe("Persetujuan inbox rules (UX-26)", () => {
     expect((await as(mgr, (db) => listInbox(db, mgr.role))).rows.map((r) => r.id)).not.toContain(refund);
     expect((await as(mgr, (db) => listInbox(db, mgr.role, { type: "refund_exception" }))).rows).toEqual([]);
     // Opened by link it still shows why there is no Setujui.
-    expect(await as(mgr, (db) => inboxDetail(db, actor(mgr), refund))).toMatchObject({ blocked: "not-approver", approverRoles: ["owner", "manager"] }); // SET-11 default owner (T-078)
+    expect(await as(mgr, (db) => inboxDetail(db, actor(mgr), refund))).toMatchObject({ blocked: "not-approver", approverRoles: ["owner"] }); // SET-11 default owner (T-078); 0196: names who decides instead, not the manager again
     expect(await code(as(mgr, (db) => decideApproval(db, refund, true)))).toBe("ERR_FORBIDDEN");
+  });
+
+  it("the counts of the type filter are what the list shows, per type and per role", async () => {
+    const mgr = await person(A, ["manager"], A.b1);
+    const own = await person(A, ["owner"]);
+    const ph = await person(A, ["pharmacist"], A.b1);
+    await as(ph, (db) => requestApproval(db, { type: "stock_adjustment", subjectKind: "stock_count", subjectId: subject() }));
+    for (const p of [own, mgr, await person(A, ["facility_head"], A.b1), await person(B, ["owner"])]) {
+      const { rows } = await as(p, (db) => listInbox(db, p.role));
+      const expected: Record<string, number> = {};
+      for (const r of rows) expected[r.type] = (expected[r.type] ?? 0) + 1;
+      expect(await as(p, (db) => inboxCounts(db, p.role)), p.role).toEqual(expected);
+    }
+    expect((await as(own, (db) => inboxCounts(db, own.role))).stock_adjustment).toBeGreaterThan(0);
   });
 
   it("another tenant's approval is not listed and not found; a malformed id is not found", async () => {
@@ -173,7 +187,7 @@ describe("Persetujuan inbox rules (UX-26)", () => {
       Object.fromEntries(Object.entries(APPROVAL_TYPES).sort().map(([k, v]) => [k, { label: v.label, approverRoles: [...v.approverRoles] }])),
     );
     expect(rupiah(1_250_000)).toBe("Rp1.250.000");
-    expect(decidableTypes("manager").sort()).toEqual(["attribution_correction", "cash_shift_variance", "disposal", "invoice_void", "manual_discount", "refund_exception", "stock_adjustment"]); // invoice void: T-072; refund under SET-11: T-078; manual discount within the manager limit: T-080; cash variance within SET-13: T-085
+    expect(decidableTypes("manager").sort()).toEqual(["attribution_correction", "cash_shift_variance", "disposal", "invoice_void", "manual_discount", "petty_cash_variance", "refund_exception", "stock_adjustment", "transfer_loss"]); // invoice void: T-072; refund under SET-11: T-078; manual discount within the manager limit: T-080; cash variance within SET-13: T-085
     expect(decidableTypes("facility_head")).toEqual(["setting_change_fh", "catalog_clinical_review", "catalog_materials_review", "record_late_correction"]); // SET-48 drafts (T-017), catalog review (T-033), materials fallback (T-034), late record correction (T-053)
     expect(decidableTypes("pharmacist")).toEqual(["catalog_materials_review"]); // T-034 (DEC-047 (2))
     expect(decidableTypes("records_officer")).toEqual(["record_late_correction"]); // T-053 (PR-13)

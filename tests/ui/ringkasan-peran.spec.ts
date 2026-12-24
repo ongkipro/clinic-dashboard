@@ -1,7 +1,7 @@
 // T-107 browser evidence (Ringkasan per peran, UX-60, 19 §2.1, PR-33) at 390/820/1180/1440 and 200 % text. One route, /ringkasan/peran,
 // dispatched by acting role: the facility head (Ringkasan Klinis), marketing, the pharmacist (Apotek), purchasing (Pembelian), the auditor
 // (Audit), the nurse and the therapist (Ruang Saya). Each home shows its seeded widgets with the drill-down links to pages that exist; the
-// manager (no UX-60 home) gets the permission state. Ruang Saya: the room schedule grouped by room, the next arriving patient, the own
+// manager (no UX-60 home) gets the permission state. Ruang Saya: the room schedule grouped by room, the next patient (checked in, PLAN rank 7) and the next booking apart, the own
 // commission this month (the therapist has none: Rp0 with its basis, never "belum tersedia"). Keyboard: Tab reaches a home link and Enter
 // opens it. Every page: no horizontal overflow, targets ≥ 44 px, named controls, no console error, and the clinical sentinel never appears.
 // HYG-AUDIT-30 (wave 18, seed ringkasan-peran-w18 adds Finance "fin"): Laporan Operasional, Stok and Marketing open for the Owner with
@@ -12,6 +12,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -96,7 +97,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -105,7 +106,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 // A 404 is the shell navigation prefetching a page not built yet (as the other specs); each one's URL is recorded and none may be a link
 // a home renders (checked in the flows below).
@@ -128,14 +129,14 @@ try {
     p.on("response", onResponse);
     await signIn(p, who);
     await p.goto(`${BASE}/ringkasan/peran`);
-    await p.getByRole("heading", { level: 1 }).waitFor();
+    await p.getByRole("heading", { level: 1 }).waitFor(); await loaded(p);
     return { c, p };
   };
   const main = (p: Page) => p.locator("main:visible").innerText();
   // HYG-AUDIT-30: a report page as one role — its title, whether Unduh is offered, and the permission state.
   const report30 = async (p: Page, slug: string) => {
     await p.goto(`${BASE}/laporan/${slug}`);
-    await p.getByRole("heading", { level: 1 }).waitFor();
+    await p.getByRole("heading", { level: 1 }).waitFor(); await loaded(p);
     const unduh = p.locator("main a[download]").filter({ hasText: "Unduh" });
     const n = await unduh.count();
     return { h1: (await p.getByRole("heading", { level: 1 }).innerText()).trim(), unduh: n, href: n ? await unduh.first().getAttribute("href") : null,
@@ -147,6 +148,8 @@ try {
     return r.status() === 200 && /text\/csv/.test(r.headers()["content-type"] ?? "");
   };
   const h1 = (p: Page) => p.getByRole("heading", { level: 1 }).innerText();
+  // a card's label, then its value
+  const fig = (t: string, label: string, value: string) => new RegExp(`${label}\\s*${value}`).test(t);
   const linkTo = (p: Page, href: string) => p.locator(`main a[href="${href}"]`).count();
 
   // HYG-AUDIT-1 (29b4d2bc) moved the drill-downs to their filtered pages (/persetujuan?jenis=…, /staf?segmen=kredensial,
@@ -155,9 +158,10 @@ try {
   const fh = await open("fh");
   const k0 = await main(fh.p);
   flow.push(["facility head: Ringkasan Klinis with complaint 1, incident 1, SATUSEHAT rejected 1, the pending correction by dr. Maya, the nurse's SIPP expiring",
-    (await h1(fh.p)) === "Ringkasan Klinis" && /Keluhan klinis terbuka\s*1/.test(k0) && /Insiden terbuka\s*1/.test(k0) && /SATUSEHAT ditolak\s*1/.test(k0)
+    (await h1(fh.p)) === "Ringkasan Klinis" && fig(k0, "Keluhan klinis terbuka", "1") && fig(k0, "Insiden terbuka", "1") && fig(k0, "SATUSEHAT ditolak", "1") && fig(k0, "Persetujuan menunggu", "1")
       && /dr\. Maya/.test(k0) && /Ners Dita[\s\S]*SIPP · habis/.test(k0)]);
-  flow.push(["facility head: the SATUSEHAT link keeps the acronym (Lihat SATUSEHAT ditolak)", /Lihat SATUSEHAT ditolak/.test(k0) && /Lihat keluhan klinis terbuka/.test(k0)]);
+  flow.push(["facility head: each count card is one named link (SATUSEHAT ditolak, Keluhan klinis terbuka)",
+    (await fh.p.getByRole("link", { name: "SATUSEHAT ditolak, lihat rincian" }).count()) === 1 && (await fh.p.getByRole("link", { name: "Keluhan klinis terbuka, lihat rincian" }).count()) === 1]);
   flow.push(["facility head: drill-down links to /keluhan, /keluhan/insiden, /satusehat, /persetujuan, /staf; no clinical sentinel",
     (await linkTo(fh.p, "/keluhan")) >= 1 && (await linkTo(fh.p, "/keluhan/insiden")) >= 1 && (await linkTo(fh.p, "/satusehat")) >= 1
       && (await linkTo(fh.p, "/persetujuan?jenis=record_late_correction")) >= 1 && (await linkTo(fh.p, "/staf?segmen=kredensial")) >= 1 && !leaked(await fh.p.content())]);
@@ -179,15 +183,15 @@ try {
   const mk = await open("mk");
   const m0 = await main(mk.p);
   flow.push(["marketing: Ringkasan Marketing with lead stages (Baru 1, Dihubungi 4), the survey (1, average 3, low 0), Lihat lead → /lead; no sentinel",
-    (await h1(mk.p)) === "Ringkasan Marketing" && /Baru\s*1/.test(m0) && /Dihubungi\s*4/.test(m0) && /Survei bulan ini\s*1/.test(m0) && /Rata-rata 3/.test(m0) && /skor ≤ 2: 0/.test(m0)
+    (await h1(mk.p)) === "Ringkasan Marketing" && /Baru\s*1/.test(m0) && /Dihubungi\s*4/.test(m0) && fig(m0, "Survei bulan ini", "1") && /Rata-rata 3/.test(m0) && /skor ≤ 2: 0/.test(m0)
       && (await linkTo(mk.p, "/lead")) === 1 && !leaked(await mk.p.content())]);
   flow.push(["marketing: empty promo state is written (no fabricated rows)", /Belum ada kode promo terpakai bulan ini/.test(m0)]);
   // r3 (review 3ba1bf52 F5; 19 :40): source (K13) with the stated window, and response (K14). r4 (re-review 3dcdb005 #3): populated with
   // mixed effective SLAs (seed: SET-20 15 → 30 two hours ago) — the SLA count is labelled by the thresholds in effect at entry, never
   // today's 30; the fixed 15-minute count stays. K14's empty state is asserted by the render test in tests/reporting/dashboards.test.ts.
-  const src = await mk.p.getByRole("list", { name: "Sumber lead" }).innerText();
+  const src = await mk.p.locator("main #rm-sumber table").innerText();
   flow.push(["marketing: Sumber lead (K13) for the stated window — Instagram 3 lead, Iklan 2 lead",
-    /Sumber lead/.test(m0) && /Instagram[\s\S]*3 lead · 0 buat janji · 0 datang · 0 bayar/.test(src) && /Iklan[\s\S]*2 lead · 0 buat janji/.test(src)
+    /Sumber lead/.test(m0) && /Sumber\s+Lead\s+Booking\s+Datang\s+Bayar/.test(src) && /Semua sumber\s+5\s+0\s+0\s+0/.test(src) && /Instagram\s+3\s+0\s+0\s+0/.test(src) && /Iklan\s+2\s+0\s+0\s+0/.test(src)
       && /lead dibuat pada periode ini/.test(m0)]);
   flow.push(["marketing: Respons lead (K14) — SLA count labelled by the SLA in effect at entry (SLA 15: 0 of 1 · SLA 30: 3 of 4), no '≤ 30 menit' label; ≤ 15 menit 2 of 5",
     /Respons lead/.test(m0) && /Dijawab sesuai SLA saat lead masuk\s*3\s*SLA 15 menit: 0 dari 1 · SLA 30 menit: 3 dari 4/.test(m0)
@@ -201,8 +205,8 @@ try {
   const ph = await open("ph");
   const a0 = await main(ph.p);
   flow.push(["pharmacist: Ringkasan Apotek with Siapkan 1, Hampir kedaluwarsa 1, Karantina 1, Penerimaan hari ini 1; links to /apotek/siapkan and /pembelian/po",
-    (await h1(ph.p)) === "Ringkasan Apotek" && /Siapkan\s*1/.test(a0) && /Hampir kedaluwarsa\s*1/.test(a0) && /Karantina\s*1/.test(a0) && /Penerimaan hari ini\s*1/.test(a0)
-      && (await linkTo(ph.p, "/apotek/siapkan")) === 1 && (await linkTo(ph.p, "/pembelian/po")) === 1 && !leaked(await ph.p.content())]);
+    (await h1(ph.p)) === "Ringkasan Apotek" && fig(a0, "Siapkan", "1") && fig(a0, "Hampir kedaluwarsa", "1") && fig(a0, "Karantina", "1") && fig(a0, "Penerimaan hari ini", "1")
+      && fig(a0, "Pengembalian bahan", "0") && (await linkTo(ph.p, "/apotek/siapkan")) === 1 && (await linkTo(ph.p, "/apotek/pengembalian")) === 1 && (await linkTo(ph.p, "/pembelian/po")) === 1 && !leaked(await ph.p.content())]);
   await layouts(ph.p, "/ringkasan/peran", "apotek");
   const phr = await report30(ph.p, "stok");
   flow.push(["HYG-AUDIT-30: pharmacist opens Laporan Stok without Unduh", phr.h1 === "Laporan Stok" && !phr.denied && phr.unduh === 0]);
@@ -212,8 +216,8 @@ try {
   const pu = await open("pu");
   const p0 = await main(pu.p);
   flow.push(["purchasing: Ringkasan Pembelian with Di bawah minimum 1, PO terbuka 1, Utang jatuh tempo Rp1.250.000 (1 faktur); links to /stok, /pembelian/po, /pembelian/utang",
-    (await h1(pu.p)) === "Ringkasan Pembelian" && /Di bawah minimum\s*1/.test(p0) && /PO terbuka\s*1/.test(p0) && /Rp1\.250\.000/.test(p0) && /1 faktur/.test(p0)
-      && (await linkTo(pu.p, "/stok/item?tampil=rendah")) === 1 && (await linkTo(pu.p, "/pembelian/utang")) === 1 && !leaked(await pu.p.content())]);
+    (await h1(pu.p)) === "Ringkasan Pembelian" && fig(p0, "Di bawah minimum", "1") && fig(p0, "PO terbuka", "1") && /Rp1\.250\.000/.test(p0) && /1 faktur/.test(p0)
+      && (await linkTo(pu.p, "/stok/item?tampil=rendah")) >= 1 && (await linkTo(pu.p, "/pembelian/utang")) >= 1 && !leaked(await pu.p.content())]);
   await layouts(pu.p, "/ringkasan/peran", "pembelian");
   await pu.c.close();
 
@@ -221,7 +225,7 @@ try {
   const au = await open("au");
   const d0 = await main(au.p);
   flow.push(["auditor: Ringkasan Audit with Diskon manual Rp15.000 (1 baris), Void 1, Hapus buku Rp0; no sentinel",
-    (await h1(au.p)) === "Ringkasan Audit" && /Diskon manual\s*Rp15\.000/.test(d0) && /1 baris tagihan/.test(d0) && /Tagihan dibatalkan\s*1\s*Void bulan ini/.test(d0) && /Hapus buku\s*Rp0/.test(d0)
+    (await h1(au.p)) === "Ringkasan Audit" && fig(d0, "Diskon manual", "Rp15\\.000") && /1 baris tagihan/.test(d0) && fig(d0, "Tagihan dibatalkan", "1\\s*Bulan ini") && fig(d0, "Hapus buku", "Rp0")
       && !leaked(await au.p.content())]);
   await layouts(au.p, "/ringkasan/peran", "audit");
   await au.c.close();
@@ -231,8 +235,11 @@ try {
   const r0 = await main(nur.p);
   flow.push(["nurse: Ruang Saya — Ruang Tindakan 1 groups both visits (Siti Rahma, Dewi Lestari), each linking to /ruang/<visit>",
     (await h1(nur.p)) === "Ruang Saya" && /Ruang Tindakan 1/.test(r0) && r0.includes(seed.patients.treated) && r0.includes(seed.patients.waiting)
-      && (await nur.p.locator("main a[href^='/ruang/']").count()) === 2]);
-  flow.push(["nurse: the next arriving patient (Ani Wijaya) links to the Jadwal day", r0.includes(seed.patients.next) && (await nur.p.locator("main a[href^='/jadwal?cabang=']").count()) === 1]);
+      && (await nur.p.getByRole("list", { name: "Ruang Tindakan 1" }).locator("a[href^='/ruang/']").count()) === 2]);
+  const nextUp = await nur.p.getByRole("region", { name: "Pasien berikutnya" }).innerText();
+  flow.push(["nurse: the next patient is the one who checked in and waits (Dewi Lestari), never the booking; the booking (Ani Wijaya) is a separate figure that opens the Jadwal day",
+    nextUp.includes(seed.patients.waiting) && !nextUp.includes(seed.patients.next) && (await nur.p.getByRole("region", { name: "Janji berikutnya" }).innerText()).includes(seed.patients.next)
+      && (await nur.p.getByRole("region", { name: "Janji berikutnya" }).locator("a[href^='/jadwal?cabang=']").count()) === 1]);
   flow.push(["nurse: own commission this month Rp75.000 (the performer rule on the counted treatment) with its basis, never 'belum tersedia'",
     /Komisi saya bulan ini[\s\S]*Rp75\.000/.test(r0) && !/belum tersedia/.test(r0) && !leaked(await nur.p.content())]);
   await layouts(nur.p, "/ringkasan/peran", "ruang-saya");
@@ -258,6 +265,58 @@ try {
     flow.push([`HYG-AUDIT-30: owner opens ${title} with Unduh (CSV 200)`, r.h1 === title && !r.denied && r.unduh === 1 && (await csv(own.p, r.href))]);
     await layouts(own.p, `/laporan/${slug}`, `laporan-${slug}`);
   }
+  // UX4D-09: Laporan Penjualan at 820 px with the rail — tables that fit, one sorted column, the KPI's own total, a head that stays.
+  await layouts(own.p, "/laporan/penjualan", "laporan-penjualan");
+  await own.p.setViewportSize({ width: 820, height: 300 });
+  await own.p.waitForTimeout(400); // the menu is the icon rail by itself below 1024 px
+  const tables = await own.p.evaluate(() => {
+    const all = [...document.querySelectorAll("main table")].filter((t) => t.getBoundingClientRect().width > 0);
+    const kpi = document.querySelector('main [data-kpi="K1"]')!.textContent!;
+    const branch = all.find((t) => t.querySelector("caption")!.textContent === "Per cabang")!;
+    const method = all.find((t) => t.querySelector("caption")!.textContent === "Uang masuk per metode")!;
+    const fits = all.every((t) => t.scrollWidth <= t.parentElement!.clientWidth && t.getBoundingClientRect().right <= innerWidth);
+    const total = [branch.querySelectorAll("tfoot td")[1], method.querySelector("tfoot td")!].map((c) => c.textContent!.trim());
+    scrollBy({ top: branch.getBoundingClientRect().top - 44, behavior: "instant" });
+    const nav = document.querySelector('nav[aria-label="Menu utama"]')!.getBoundingClientRect().width;
+    return { nav, count: all.length, fits, total, kpi, sorted: all.map((t) => t.querySelectorAll("[aria-sort]").length), tableTop: Math.round(branch.getBoundingClientRect().top) };
+  });
+  await own.p.waitForTimeout(150);
+  const headTop = await own.p.evaluate(() => Math.round(document.querySelector("main table th")!.getBoundingClientRect().top));
+  report.penjualan = { ...tables, headTop };
+  flow.push(["UX4D-09: Laporan Penjualan at 820 px with the rail shows two tables without sideways scroll", tables.nav > 0 && tables.nav < 100 && tables.count === 2 && tables.fits]);
+  flow.push(["UX4D-09: Total equals the K1 tile in both tables", tables.total.every((v: string) => /^Rp500\.000$/.test(v) && tables.kpi.includes(v))]);
+  flow.push(["UX4D-09: the head stays under the top bar (y 56) after scrolling", tables.tableTop <= 50 && headTop === 56]);
+  await own.p.screenshot({ path: `${OUT}/laporan-penjualan-rail-sticky-820.png` });
+  const methodRows = () => own.p.evaluate(() => {
+    const t = [...document.querySelectorAll("main table")].find((x) => x.querySelector("caption")!.textContent === "Uang masuk per metode")!;
+    return { rows: [...t.querySelectorAll("tbody th")].map((x) => x.textContent!.trim()).join(), sort: [...t.querySelectorAll("[aria-sort]")].map((x) => x.getAttribute("aria-sort")).join(),
+      all: document.querySelectorAll("main [aria-sort]").length };
+  });
+  const nilai = own.p.locator("main table", { hasText: "Metode" }).getByRole("link", { name: "Nilai" });
+  await nilai.click();
+  await own.p.waitForURL(/urut=rincian2\.nilai\.turun/);
+  await own.p.locator('main [aria-sort="descending"]').waitFor();
+  const down = await methodRows();
+  await nilai.click();
+  await own.p.locator('main [aria-sort="ascending"]').waitFor();
+  const up = await methodRows();
+  flow.push(["UX4D-09: Nilai sorts highest first, then lowest; exactly one aria-sort", down.rows === "Tunai,QRIS Manual" && down.sort === "descending" && down.all === 1
+    && up.rows === "QRIS Manual,Tunai" && up.sort === "ascending" && up.all === 1]);
+  // On a phone the table is a list: the same sort links stand above it, the current one marked.
+  await own.p.setViewportSize({ width: 390, height: 844 });
+  await own.p.goto(`${BASE}/laporan/penjualan`);
+  const sorts = own.p.getByRole("group", { name: "Urutkan Uang masuk per metode" });
+  const listed = () => own.p.evaluate(() => [...document.querySelectorAll('main ul[aria-label="Uang masuk per metode"] > li > p')].map((x) => x.textContent!.trim()).join());
+  await sorts.getByRole("link", { name: "Nilai" }).click();
+  await own.p.waitForURL(/urut=rincian2\.nilai\.turun/);
+  await sorts.getByRole("link", { name: "Nilai menurun" }).waitFor();
+  const phoneDown = await listed();
+  await measure(own.p, "laporan-penjualan-urut-390", "laporan-penjualan-urut-390");
+  await sorts.getByRole("link", { name: "Nilai menurun" }).click();
+  await sorts.getByRole("link", { name: "Nilai menaik" }).waitFor();
+  const phoneUp = await listed();
+  report.phoneSort = { phoneDown, phoneUp };
+  flow.push(["UX4D-09: at 390 px the list sorts both ways from its own links", phoneDown.startsWith("Tunai,QRIS Manual") && phoneUp.startsWith("QRIS Manual,Tunai")]);
   await own.c.close();
   const fin = await open("fin");
   const fs = await report30(fin.p, "stok");
@@ -269,7 +328,7 @@ try {
   }
   await fin.c.close();
   // every link a home renders resolves (no 404 among them)
-  const homeLinks = ["/keluhan", "/keluhan/insiden", "/satusehat", "/persetujuan", "/staf", "/lead", "/apotek/siapkan", "/apotek/serahkan", "/stok", "/pembelian/po", "/pembelian/utang"];
+  const homeLinks = ["/keluhan", "/keluhan/insiden", "/satusehat", "/persetujuan", "/staf", "/lead", "/apotek/siapkan", "/apotek/serahkan", "/apotek/pengembalian", "/stok", "/pembelian/po", "/pembelian/utang"];
   flow.push(["no home link is a 404 (the 404s are shell prefetches only)", homeLinks.every((l) => !notFound.has(l)) && ![...notFound].some((u) => u.startsWith("/ruang/") || u.startsWith("/jadwal") || u === "/ringkasan/peran")]);
 } catch (e) {
   report.error = String(e).slice(0, 400);

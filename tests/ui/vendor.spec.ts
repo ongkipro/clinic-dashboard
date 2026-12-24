@@ -142,7 +142,7 @@ async function run() {
     // HYG-AUDIT-50 Profil › IP allowlist editor: the range holding the caller's address is marked; removing it (the only one) is
     // refused after the confirm; a narrower covering range is added.
     type L = Locator & { getByRole(r: string, o?: object): L; filter(o: object): L; getByLabel(t: string): L };
-    await page.goto(`${VENDOR}/vendor/profil`);
+    await page.goto(`${VENDOR}/vendor/profil?bagian=jaringan`);
     const ranges = page.getByRole("list", { name: "Rentang alamat terdaftar" }) as L;
     const mine = ranges.getByRole("listitem").filter({ hasText: "203.0.113.0/24" });
     flow.push(["allowlist: the caller's range is marked Alamat Anda saat ini", (await mine.innerText()).includes("Alamat Anda saat ini")]);
@@ -162,7 +162,7 @@ async function run() {
     await add.getByLabel("Rentang alamat (CIDR)").fill("203.0.113.0/25");
     await add.getByLabel("Nama rentang").fill("Kantor vendor lantai 2");
     await add.getByRole("button", { name: "Tambah Rentang" }).click();
-    await page.waitForURL(/\/vendor\/profil\?ok=rentang$/);
+    await page.waitForURL(/\/vendor\/profil\?bagian=jaringan&ok=rentang$/);
     await page.locator("main").getByText("Rentang alamat ditambahkan.").waitFor();
     flow.push(["allowlist: Tambah Rentang adds a covering range", (await ranges.getByRole("listitem").count()) === 2 && (await ranges.innerText()).includes("203.0.113.0/25")]);
     await cspOf(page, "profil");
@@ -245,6 +245,7 @@ async function run() {
 
     // Sign out ends only the vendor session.
     await page.goto(`${VENDOR}/vendor/tenant`);
+    await page.getByLabel(/^Menu akun/).click(); // the account menu of the header holds Keluar
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.waitForURL(`${VENDOR}/vendor/masuk`);
     flow.push(["Keluar returns to the vendor sign-in", true]);

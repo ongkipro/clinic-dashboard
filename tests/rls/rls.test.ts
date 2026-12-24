@@ -370,8 +370,12 @@ describe("functions (TEN-16)", () => {
     "approval_ph_available(uuid)", // T-034: the inbox offers a materials review only where approval_decide accepts it
     "approval_owner_self(text,text,uuid,text,uuid,bigint)",
     "approval_request(text,text,uuid,text,uuid,bigint)",
+    "branch_home_today(uuid)", // 0200 the manager's home counts (dashboard_actor guard: a manager at the active branch; no table)
+    "own_overdue_complaints()", // 0200 the CS home: a count of the caller's own reports (approval_actor)
+    "own_requests(text,uuid[],integer)", // 0200 Permintaan Saya: only rows the bound, active staff member requested in the bound tenant
     "audit_append(text,text,uuid,text,text,text,uuid)",
     "branch_closure_add(uuid,date,time without time zone,time without time zone,text)", // T-036 branch master (PR-2)
+    "branch_closure_add(uuid,date,time without time zone,time without time zone,text,boolean)", // HYG-AUDIT-117: over live appointments
     "branch_closure_remove(uuid)",
     "branch_create(text,text,text)",
     "branch_is_open(uuid,timestamp with time zone,timestamp with time zone)",
@@ -392,12 +396,22 @@ describe("functions (TEN-16)", () => {
     "marketing_contacts()",
     "patient_consents(uuid)",
     "appointment_cancel(uuid,text)", // T-045: appointment states and the calendar (PR-83, DEC-055)
+    "appointment_cancel_clinic_shown(uuid,text,text)",
+    "appointment_cancel_clinic_cause(uuid,text,text,text)", // 0235: with the cause (Kendala klinik / Keputusan dokter)
+    "appointment_cancel_shown(uuid,text,text)", // 0201: the appointment pages (PLAN ranks 17 to 19)
+    "appointment_detail(uuid)",
+    "appointment_reschedule_shown(uuid,timestamp with time zone,uuid,text)",
+    "booking_permits_expired(uuid,date)",
+    "booking_resources_down(uuid)",
     "appointment_confirm(uuid)",
     "appointment_no_show(uuid)",
     "appointment_reschedule(uuid,timestamp with time zone,uuid)",
     "appointments_window(uuid,date,date)",
     "patient_merge(uuid,uuid,text)", // T-042: duplicate merge (PR-85, DEC-061)
     "patient_unmerge(uuid,text)",
+    "patient_unmerge_money(uuid,text,jsonb,text)", // P19: the undo with its money, its page, and the check before a merge
+    "patient_unmerge_view(uuid,jsonb)",
+    "patient_merge_check(uuid,uuid)",
     "intake_open(uuid)", // T-051: BC Pendampingan intake (PR-9, CLIN-001–003)
     "intake_save(uuid,jsonb)",
     "intake_send(uuid)",
@@ -407,6 +421,7 @@ describe("functions (TEN-16)", () => {
     "exam_open(uuid)", // T-052: Lembar Pemeriksaan (PR-10, CLIN-004, CLIN-012)
     "exam_save(uuid,jsonb)",
     "intake_verify(uuid,uuid,text,text)",
+    "intake_verify(uuid,uuid,text,text,timestamp with time zone)", // 0206: refuses a value changed since the page showed it
     "mark_set(uuid,jsonb)",
     "mark_remove(uuid,uuid)",
     "plan_create(uuid,text,text)",
@@ -414,8 +429,19 @@ describe("functions (TEN-16)", () => {
     "plan_item_remove(uuid,uuid)",
     "plan_close(uuid,uuid,text)",
     "pemeriksaan_visits(uuid)",
+    "pemeriksaan_unsigned(uuid)", // PLAN rank 10 (0198): own drafts of the doctor, the branch's for the facility head
     "exam_sheet(uuid)",
+    "allergy_add(uuid,text)", // P20 (0218): record an allergy outside the intake — tenant_actor_lock, six care roles, open visit of the branch (a doctor: any)
+    "allergy_decide(uuid,uuid,text,text,text,timestamp with time zone)", // P20 (0218): exam_actor (doctor), visit of the branch, shown version, reason to clear
+    "exam_hand_over(uuid,uuid,uuid,text)", // P20 (0219): author doctor or facility head, open visit, draft, licensed receiver
+    "exam_take_over(uuid,uuid,text,text)", // P20 (0219): another licensed doctor of the branch, contact note
+    "exam_close_unfinished(uuid,uuid,text)", // P20 (0219): facility head, enrolled factor, closed visit, not their own draft
+    "exam_hand_over_options(uuid)", // P20 (0219): approval_actor, doctor / facility head of the branch, names only
+    "visit_unsigned_doctor(uuid)", // P20 (0219): approval_actor, the closing roles of the visit's branch, a doctor's name only
+    "exam_answers_save(uuid,jsonb)", // P20 (0219): the author's draft only
     "plan_options(uuid)",
+    "record_sign(uuid,timestamp with time zone)", // HYG-AUDIT-90 (0191): the version the page showed
+    "letter_sign(uuid,timestamp with time zone)",
     "record_sign(uuid)", // T-053: signing, corrections, patient copy, retention (PR-13, PR-49)
     "record_correct(uuid,jsonb,text)",
     "record_addendum_add(uuid,text,text)", // HYG-AUDIT-55 (0169): signed addendum after 2x24 h — actor lock, Dokter at the exam's branch, 2FA enrolled, record_correction capability
@@ -442,6 +468,26 @@ describe("functions (TEN-16)", () => {
     "consent_visits(uuid)",
     "consent_visit(uuid)",
     "consent_signature(uuid)",
+    // N05 (0248): refusal of a treatment, the signed document, what still holds the start. consent_actor (doctor, nurse at the active branch) for the
+    // commands and the text; consent_readable (record readers of the branch) for the document; exam readers for the open points.
+    "procedure_refusal_text(uuid,uuid)",
+    "procedure_refusal_capture(uuid,uuid,jsonb,bytea)",
+    "procedure_refusal_end(uuid,uuid,text)",
+    "consent_document(uuid)",
+    // P23 (0271): the rules of the consent sheet (facility_head), "sudah menjelaskan" (a doctor of the branch with STR and SIP), the written withdrawal (consent_actor),
+    // the warnings of a visit (who treats there), and what a photo shows (media_area_open also decides the row security of clinical_media).
+    "consent_rule_set(uuid,jsonb)",
+    "consent_rules()",
+    "procedure_explanation_confirm(uuid,uuid,jsonb)",
+    "consent_withdrawal_text(uuid)",
+    "consent_withdrawal_sign(uuid,jsonb,bytea)",
+    "consent_visit_notes(uuid)",
+    "media_area_open(uuid,uuid,uuid,text,uuid)",
+    "media_area_set(uuid,text)",
+    "treatment_open_points(uuid)",
+    // P25 (0248): the medicines for whoever may read the allergies; the copy with the patient's consent date (record_copy_actor).
+    "patient_medicines(uuid)",
+    "record_copy_request(uuid,text,date)",
     "complaint_readable(uuid,uuid,text)", // T-057: Keluhan Klinis and Layanan (PR-43)
     "complaint_flag(uuid,jsonb)",
     "complaint_take(uuid)",
@@ -488,6 +534,23 @@ describe("functions (TEN-16)", () => {
     "stock_count_record(uuid,uuid,numeric)",
     "stock_count_submit(uuid,text)",
     "stock_count_cancel(uuid)",
+    // 0217 (P16): line reasons, found stock, count report, due list, unmarked costly items, opening totals, disposal papers, single-patient vial
+    "stock_count_line_note(uuid,uuid,text)",
+    "stock_count_add_batch(uuid,jsonb)",
+    "stock_count_report(uuid)",
+    "stock_count_due(uuid)",
+    "stock_unmarked_costly()",
+    "stock_opening_totals()",
+    "stock_disposal_paper_save(uuid,boolean,text,text)",
+    "stock_disposal_report(uuid)",
+    "material_vial_notice(uuid)",
+    "material_vial_reason(uuid,uuid,text)",
+    "material_return_decide(uuid,text,uuid,boolean)",
+    // 0221 (N08): salinan resep, what left for the rooms today, batches to trace, the stock card of a period
+    "prescription_copy(uuid)",
+    "material_issued_today()",
+    "stock_recall_list(text)",
+    "stock_card_period(uuid,uuid,date,date,integer)",
     // T-061 (PR-89): depot and transfer definers.
     "depot_save(uuid,jsonb)",
     "depot_transfer(text,jsonb)",
@@ -512,6 +575,14 @@ describe("functions (TEN-16)", () => {
     "stock_dispose(text,uuid,numeric,uuid,text)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok request
     "stock_disposal_view(uuid)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok list
     "stock_vial_dispose(text,uuid,uuid,text)", // HYG-AUDIT-45 (0165): Buang Sisa Vial
+    "material_leftover_list()", // PLAN rank 25 (0199): Sisa Bahan, its detail and the pharmacist's waiting list
+    "material_leftover_get(uuid)",
+    "material_return_split(text,uuid,jsonb)",
+    "material_return_list()",
+    "stock_alert_tenants()", // PLAN rank 26 (0199): the daily stock alert scan, Peringatan Stok and Nilai Stok
+    "stock_alert_scan_tenant(uuid,timestamp with time zone)",
+    "stock_alert_list(uuid)",
+    "stock_branch_overview()",
     "material_request_get(uuid)",
     "material_requests_for_visit(uuid)",
     "material_issue_queue()",
@@ -525,6 +596,7 @@ describe("functions (TEN-16)", () => {
     "treatment_finish(text,uuid,jsonb)",
     "treatment_room_list()",
     "treatment_get(uuid)",
+    "treatment_waits()", // PLAN rank 7 (0198): who can start now, codes only
     // T-065 (PR-18): Siapkan & Serahkan definers and the batch-hold writer re-created.
     "selection_confirm(text,uuid,jsonb)",
     "recipe_map_set(uuid,integer,jsonb)",
@@ -557,6 +629,10 @@ describe("functions (TEN-16)", () => {
     "package_reserve(text,uuid,uuid,jsonb)",
     "package_release(uuid)",
     "package_cancel(uuid,text)",
+    // P18 (0220, 0222): Perpanjang, Pulihkan, Akan Berakhir, Koreksi Sesi Paket
+    "package_extend(text,uuid,jsonb)", "package_restore(text,uuid,jsonb)", "package_extension_get(uuid)", "package_expiring()",
+    "package_session_reversal_get(uuid)", "package_session_reversal_request(text,uuid,text)", "package_session_reversal_answer(uuid,boolean,text,jsonb)",
+    "package_session_reversal_decide(uuid,boolean,text)", "package_session_reversal_list()",
     "package_expiry_scan(date)",
     "interrupted_to_balance(text,uuid)",
     "package_substitution_request(text,uuid,jsonb)",
@@ -564,6 +640,7 @@ describe("functions (TEN-16)", () => {
     "balance_top_up(text,uuid,uuid,jsonb)",
     "package_contents_set(uuid,jsonb)",
     "package_patient_get(uuid)",
+    "package_sessions_left(uuid[])", // PLAN rank 8 (0198), RULES-BUILD P24 (0214): doctor, BC, nurse, therapist; sessions and expiry only
     "package_patient_search(text)",
     "package_contents_get(uuid)",
     // T-077 (PR-22): the booking deposit writers (each takes the actor lock first).
@@ -599,6 +676,7 @@ describe("functions (TEN-16)", () => {
     "cash_shift_submit(text,uuid,jsonb)",
     "cash_shift_list(uuid,text)",
     "cash_shift_get(uuid)",
+    "cash_shift_unbilled(uuid)",
     "cash_shift_mine(uuid)",
     "approval_manager_decides_shift(uuid)",
     // T-100 (PR-94): the bound campaign writers and readers (the actor lock first).
@@ -631,6 +709,8 @@ describe("functions (TEN-16)", () => {
     // T-102 increment 3: the UX-23 page reader and the facility head's error-body reader (the actor lock first).
     "satusehat_page(uuid)",
     "satusehat_error_body(uuid)",
+    // PAGE-FIXES P16 (0203): the same answer with its visit, data type and time; same role, scope and audit entry.
+    "satusehat_error_detail(uuid)",
     // T-102 increment 4 (TD-31): the NIK lookup — the bound request and status reader (the actor lock first) and the unbound worker claim / record
     // (refuse a bound connection). The table itself is never granted.
     "satusehat_practitioner_lookup_request(uuid,text,uuid,uuid,text)",
@@ -672,6 +752,12 @@ describe("functions (TEN-16)", () => {
     "report_k25(date,date,uuid)",
     "report_k26(date,date,uuid)",
     "report_k27(date,date,uuid)",
+    // P29 (0236): the report details and the list of unusual money actions (dashboard_actor guard, as above; read only, no table, no patient).
+    "report_treatments(date,date,uuid)",
+    "report_treatment_stops(date,date,uuid)",
+    "report_clinic_cancellations(date,date,uuid)",
+    "report_lead_assignees(date,date,uuid)",
+    "audit_unusual(date,date,uuid,text[],integer)",
     // T-117 (PR-80, 0131): the owner digest job — claim / dispatch / delivered / complete on a fully unbound worker connection only; the facts
     // only for the claimed run's tenant bound with no staff and no role, with the claimed generation, while the lease holds (TEN-5). Aggregates only.
     "digest_claim(timestamp with time zone,integer)",
@@ -714,6 +800,23 @@ describe("functions (TEN-16)", () => {
     // T-095 (PR-69): the unbound reminder scan and the webhook's reminder reply handler (both refuse a bound connection).
     "reminder_scan(timestamp with time zone)",
     "reminder_reply_handle(jsonb)",
+    // HYG-AUDIT-118 (0193, 0194): the unbound dispatch per clinic (due clinics, claim, release) and the worker scans per clinic; each
+    // refuses a bound connection.
+    "outbound_claim_tenants(timestamp with time zone)",
+    "outbound_claim_tenant(uuid,timestamp with time zone,integer)",
+    "outbound_release(uuid,integer,text,timestamp with time zone)",
+    "outbound_complete_attempt(uuid,integer,text,text,timestamp with time zone)",
+    "worker_scan_tenants(boolean)",
+    "followup_scan_tenant(uuid,date)",
+    "automation_scan_tenant(uuid,timestamp with time zone)",
+    "reminder_scan_tenant(uuid,timestamp with time zone)",
+    "package_expiry_scan_tenant(uuid,date)",
+    "instalment_reminder_scan_tenant(uuid,date)",
+    "credential_alert_scan_tenant(uuid,date)",
+    "logbook_due_scan_tenant(uuid,date)",
+    "commission_exit_scan_tenant(uuid,date)", // 0304
+    // GAPS N14 (0208): the unbound worker clears sealed NIKs past their 15 minutes, per clinic (refuses a bound connection).
+    "satusehat_practitioner_lookup_expire_tenant(uuid)",
     // T-094 (PR-31): the outbound writers and reader (the actor lock first), the RLS predicate, and the unbound two-step dispatch.
     "outbound_enqueue(text,jsonb)",
     "outbound_bill(text,uuid)",
@@ -741,6 +844,7 @@ describe("functions (TEN-16)", () => {
     "inbox_sealed_token(uuid)",
     "inbox_send_queue(text,uuid,jsonb)",
     "inbox_send_record(uuid,text)",
+    "inbox_send_fail(uuid)", // HYG-AUDIT-118 (0193): the same actor check; a send that surely did not go out
     "inbox_conversation_update(uuid,jsonb)",
     "inbox_list(text,uuid)",
     "inbox_thread_get(uuid)",
@@ -779,12 +883,26 @@ describe("functions (TEN-16)", () => {
     "commission_batch_submit(uuid)",
     "commission_batch_mark_paid(uuid,text)",
     "staff_commission_receivable_decide(uuid,text,text)",
+    "staff_debt_get(uuid)", // P11 (0269)
+    "staff_debt_decide(text,uuid,jsonb)",
+    // P30 (0278): submit with the pay date and the amounts read, paid with the tax withheld, the slip, the adviser's file, the working status
+    "commission_batch_send(uuid,date,text)",
+    "commission_batch_pay(uuid,text,jsonb)",
+    "commission_slip(uuid,uuid)",
+    "commission_batch_file(uuid)",
+    "staff_employment_set(text,uuid,text,date)",
     "commission_batches_list()",
     "commission_batch_get(uuid)",
     "commission_batch_export(uuid)",
     "commission_mine(text)",
     "commission_rules_list()",
     "commission_rule_simulate(jsonb)",
+    // P10 (0255): the warnings of a rule (its readers), the wrong performer: the request and its list (manager, cashier, finance), the signed record.
+    "commission_rule_cautions()",
+    "commission_performer_correct(text,uuid,uuid,text)",
+    "commission_performer_tasks()",
+    "treatment_performer_correct(text,uuid,uuid,text)",
+    "treatment_performer_choices(uuid)",
     // T-084 (PR-79): the expense writers and readers (each takes the actor lock first).
     "expense_category_save(uuid,jsonb)",
     "expense_record(text,uuid,jsonb,bytea)",
@@ -808,6 +926,12 @@ describe("functions (TEN-16)", () => {
     "piutang_get(uuid)",
     "refund_line_options(uuid)",
     "refund_invoice_picks()",
+    // 0249 (P02, P05): Batalkan Item, Cairkan Saldo, Tarik Refund and their readers.
+    "invoice_line_take_off(text,uuid,jsonb)",
+    "balance_payout_request(text,uuid,uuid,jsonb)",
+    "refund_withdraw(uuid)",
+    "refund_get(uuid)",
+    "balance_payout_options(uuid)",
     "approval_manager_decides_refund(uuid)",
     // T-075 (PR-21): the patient balance reader.
     "balance_get(uuid)",
@@ -826,6 +950,45 @@ describe("functions (TEN-16)", () => {
     "payment_mock_status(uuid)",
     "simulasi_set(uuid,text)",
     "simulasi_list(uuid)",
+    // P03 (0232, 0233): "tidak diambil" (front office marks, pharmacist takes off), a medicine before it is paid (pharmacist, doctor), samples.
+    "product_decline(text,uuid)",
+    "product_decline_withdraw(uuid)",
+    "product_decline_settle(uuid,boolean)",
+    "dispensing_release(text,uuid,jsonb)",
+    "dispensing_release_options(uuid)",
+    "stock_sample_out(text,uuid,uuid,numeric,uuid,text)",
+    "stock_sample_list(uuid,date)",
+    // P27 (0243): the days one cosmetic lasts (pharmacist, purchasing, Admin Pusat write; the stock readers read), the promo gate (yes or no for any
+    // bound staff member) and the stop word of the unbound webhook
+    "stock_refill_days_set(text,uuid,integer)",
+    "stock_refill_days_get(uuid)",
+    // P17 (0253): product groups and the clinic's own start date (pharmacist, owner; stock readers read), days and parts of a hand-over, the rest and the
+    // repeats of a prescription (pharmacist asks, cashier roles bill), why a copy was made, compounded medicines (pharmacist). Actor lock first in each.
+    "stock_item_profile_set(text,uuid,jsonb)",
+    "stock_item_profile_get(uuid)",
+    "stock_item_profile_list()",
+    "pharmacy_rules_set(text,date,boolean)",
+    "dispensing_days_set(uuid,integer)",
+    "dispensing_split(text,uuid,numeric)",
+    "prescription_pickup_list(text)",
+    "prescription_pickup_get(uuid)",
+    "prescription_pickup_request(text,uuid,jsonb)",
+    "prescription_pickup_cancel(uuid,text)",
+    "prescription_pickup_waiting(uuid)",
+    "prescription_pickup_bill(text,uuid[])",
+    "prescription_copy_make(text,uuid,text)",
+    "medicine_compound(text,uuid,jsonb)",
+    "compounding_options(uuid)",
+    "stock_card_documents(uuid,uuid,date,date)", // the paper behind each line of the printed stock card; the readers of the card
+    "promo_gate_open()",
+    "promo_stop_handle(jsonb)",
+    "promo_preference_handle(jsonb)", // 0263: the stop button of WhatsApp itself, unbound webhook path only
+    // N01 (0215): the BC's package choice and "Pasien Tidak Membeli" (role bc, active branch, actor lock first).
+    "visit_package_choose(text,uuid,uuid)",
+    "visit_package_unchoose(uuid,uuid)",
+    "visit_no_purchase_record(text,uuid,text)",
+    "visit_no_purchase_withdraw(uuid)",
+    "visit_choices_get(uuid)",
     // T-072 (PR-19): the Kasir writers and readers, and the inbox's SET-43 void rule.
     "payment_receive(text,uuid,jsonb)",
     "invoice_void_request(uuid,text)",
@@ -833,6 +996,7 @@ describe("functions (TEN-16)", () => {
     "kasir_invoice_get(uuid)",
     "kasir_visit_lines(uuid)",
     "kasir_counter_items(uuid,text)",
+    "kasir_former_prices(uuid,uuid[])", // P09 (0284): the old prices of a printed list
     "receipt_get(uuid)",
     "approval_manager_decides_void(uuid)",
     // T-071 (PR-24): tax profile and the invoice foundation.
@@ -865,6 +1029,11 @@ describe("functions (TEN-16)", () => {
     "purchasing_context()",
     "po_list(uuid,text)",
     "po_get(uuid)",
+    // 0196 (SET-43, FLOW-01): the owner's approval of a PO, and the record behind an approval.
+    "po_request_approval(text,uuid,text)",
+    "po_approval_get(uuid)",
+    "approval_subject(uuid)",
+    "approval_manager_decides_disposal(uuid)", // 0196: whether a manager may approve this disposal; a boolean, own tenant
     "goods_receipt_list(uuid,integer)",
     "payable_overview(uuid)",
     "clinical_request_options(uuid)",
@@ -875,6 +1044,7 @@ describe("functions (TEN-16)", () => {
     "credential_decidable(uuid[])",
     "credential_alert_scan(date)",
     "patient_search(text,jsonb,uuid)", // T-041: Daftar Pasien search and segments (PR-76, DEC-060)
+    "patient_search_invoice(text)", // 0202 (PLAN 21, PR-76): the patient of one tagihan, same roles, count and limits as patient_search
     "segment_delete(uuid)",
     "segment_save(text,jsonb)",
     "breach_assess(uuid)", // T-039: privacy workspace (PR-92, DEC-059)
@@ -909,12 +1079,17 @@ describe("functions (TEN-16)", () => {
     "export_release_commit(uuid)",
     "export_release_load(uuid)",
     "export_request(text)",
+    // RULES-BUILD P24 (0214): the export limit (RATE-5), and the facility head's monthly look at who opened a record.
+    "export_allowance()",
+    "record_access_sample(date)",
+    "record_access_check(date,text)",
     "export_snapshot_read(uuid,integer)",
     // T-128 (PR-85, DATA-58, MIG-3, DEC-133; migration 0141): opening-data import
     // (owner UI bound definers on clinic_app; stage/read/apply/purge are strictly clinic_executor only).
     "import_approve(uuid,integer,text)",
     "import_batches_list()",
-    "import_opening_deposit_match(uuid,uuid)",
+    "import_opening_deposit_match(uuid,uuid,jsonb)",
+    "import_opening_deposit_options(uuid)", // HYG-AUDIT-114 (0188): owner, manager, FO at their branch; the patient's unmatched imported deposits (tests/import/import.test.ts)
     "import_rollback(uuid,text)",
     // T-125 (PR-66, UX-50, UX-51, DEC-130; migration 0138): doctor listing consent & immediate purge
     // (bound grant/withdraw/list behind tenant_actor_lock / approval_actor + unbound public_doctors_by_slug / public_doctor_detail / public_doctor_photo).
@@ -927,6 +1102,7 @@ describe("functions (TEN-16)", () => {
     // T-126 (PR-67, UX-24, DATA-56, OD-1 Option B; migration 0137): narrow unbound public booking seam
     // (server resolves live published counsel-valid tenant from slug; enforces real_patient_gate_assert + scheduled purge).
     "public_booking_catalog(text)",
+    "public_booking_confirmation(text,text,text)", // P22 (0205): slugs of one finished booking, by its intent and command key
     "public_booking_otp_abort(text,text)",
     "public_booking_otp_request(text,text,text,timestamp with time zone,text,text,text,text,text,date,text,text,text,text)",
     "public_booking_otp_resend_commit(text,text,text)",
@@ -958,6 +1134,11 @@ describe("functions (TEN-16)", () => {
     "queue_patient_search(text)",
     "queue_skip(uuid)",
     "visit_walk_in(uuid,uuid)",
+    "visit_walk_in(uuid,uuid,boolean)", // HYG-AUDIT-117: the explicit separate visit
+    "visit_walk_in(uuid,uuid,boolean,text)", // GAPS N02 (0229): the optional Keperluan, and the readers of arrival, closing and duty
+    "visit_arrival_facts(uuid)",
+    "visit_closing_open(uuid)",
+    "duty_today(uuid)",
     "visit_check_in(uuid)", // T-047: visits and Hari Ini (PR-7, DEC-057)
     "visit_close(uuid)",
     "visits_today(uuid)",
@@ -996,8 +1177,6 @@ describe("functions (TEN-16)", () => {
     "notification_ack(uuid)",
     "notification_labels()",
     "notification_raise(text,text,uuid,uuid,text,uuid,uuid)",
-    "onboarding_draft_confirm(uuid,text)",
-    "onboarding_draft_decline(uuid)",
     "onboarding_grant_renew()",
     "onboarding_grant_status()",
     "role_assign(uuid,text)",
@@ -1014,6 +1193,16 @@ describe("functions (TEN-16)", () => {
     "staff_duty_set(uuid,text,boolean)",
     "staff_manager_visible(uuid)", // HYG-AUDIT-6 (0151): manager branch scope in the identity read policies; boolean only
     "staff_end_membership(uuid)",
+    // P28 (0241): someone leaves. Staff admins plan or withdraw the last day and read the counts; the manager of the branch, Owner and Admin Pusat work
+    // the list; the booking writers give an appointment to somebody else. Refusals: tests/org/staff-leaving-refusals.test.ts.
+    "staff_end_membership_on(uuid,date)",
+    "staff_end_membership_withdraw(uuid)",
+    "staff_leaving_counts(uuid,text,uuid)",
+    "staff_left_work(uuid,uuid)",
+    "staff_left_release(uuid,uuid,text)",
+    "appointments_unstaffed(uuid,date,date)",
+    "appointment_staff_options(uuid)",
+    "appointment_replace_staff(uuid,uuid)",
     "staff_invite(text,text,text[],uuid[],text,integer)",
     "staff_invite_accept(text,uuid)",
     "staff_invite_cancel(uuid)",
@@ -1057,6 +1246,184 @@ describe("functions (TEN-16)", () => {
     "guiding_bc_replace(text,uuid,uuid,text)", // HYG-AUDIT-44 (0182): Ganti BC Pendamping — manager only, delegates to guiding_bc_assign (attribution_correction approval)
     "object_gc_unreferenced(text[])", // HYG-AUDIT-78 (0183): orphan-object GC — unbound worker only, returns a subset of the given media keys
     "site_demo_application_submit(text,text,text,text,text,text,text,text,text,text,boolean,text,text)", // HYG-AUDIT-94 (0185): Ajukan Demo on SITE_HOST — unbound only, every field checked, IP-hash and site quota, write-only (tests/vendor/demo-applications.test.ts)
+    "credential_verify_alone(uuid,jsonb,bytea)", // N07 (0213): the only Owner checks the facility head's permit — tenant_actor_lock, only while nobody else can, file and note (tests/org/clinic-opening.test.ts)
+    "credential_proof_list(uuid[])", // N07 (0213): note and file name of those checks — readers of the credential only, no bytes
+    "credential_proof_content(uuid)", // N07 (0213): that file — readers of the credential only, audited export
+    "branch_paper_record(uuid,jsonb,bytea)", // N07 (0213): Dokumen Cabang — Owner and Admin Pusat, own tenant's branch, type by content
+    "branch_paper_list()", // N07 (0213): Dokumen Cabang — Owner, Admin Pusat, Auditor; the facility head their branches; no bytes
+    "branch_paper_content(uuid)", // N07 (0213): one paper file — the same readers, audited export
+    // GAPS N15 / P22 (0227): incidents, logbook. Each takes the actor lock and names its roles and branch; the scan refuses a bound connection.
+    "incident_report_line_add(uuid,jsonb)",
+    "incident_report_line_step(uuid,uuid,text,jsonb)",
+    "incident_prefill(uuid,uuid)",
+    "incident_print(uuid,boolean)",
+    "complaint_incident_state(uuid)",
+    "complaint_incident_decline(uuid,jsonb)",
+    "emergency_kit_notice()",
+    "emergency_kit_list_set(uuid,jsonb)",
+    "temperature_place_set(uuid,jsonb)",
+    "logbook_overview(uuid,text,integer)",
+    "safety_reminder_scan_tenant(uuid,date)",
+    // P22 (0231): delegation, device line, competence. The same shape: actor lock, named roles, active branch; the scan refuses a bound connection.
+    "delegation_record(uuid,jsonb)",
+    "delegation_revoke(uuid,jsonb)",
+    "delegation_hold_set(uuid,jsonb)",
+    "delegation_overview()",
+    "treatment_confirm(uuid,jsonb)",
+    "device_line_record(uuid,jsonb)",
+    "treatment_room_notes(uuid)",
+    "staff_competence_record(uuid,jsonb)",
+    "staff_practice_places_set(uuid,integer)",
+    "staff_competence_overview()",
+    "staff_paper_scan_tenant(uuid,date)",
+    // N04 (0238): the treatment record. The room actor (doctor, nurse, therapist at the active branch), the record readers, or front office and Central CS.
+    "treatment_record(uuid)",
+    "treatment_note_write(uuid,jsonb)",
+    "treatment_notes_due()",
+    // 0257: complaints. A nurse or doctor sets the level (three arguments: the note a doctor writes when lowering it); the visits of the last 30 days for the form.
+    "complaint_triage(uuid,text,text)",
+    // 0303: both with the level the page showed; they call the ones above, which check role, branch and clinic.
+    "complaint_triage(uuid,text,text,text)",
+    "complaint_resolve(uuid,text,text,text)",
+    "complaint_visits(uuid)",
+    // 0258: the time between treatments, the follow-up calls and the free controls; each checks role, branch and clinic itself.
+    "interval_rule_get(uuid)",
+    "interval_days_now()",
+    "interval_rule_set(uuid,jsonb)",
+    "interval_booking_check(uuid,uuid,date)",
+    "interval_visit(uuid)",
+    "treatment_interval_reason(uuid,text)",
+    "followup_call_list(text)",
+    "followup_call_record(uuid,jsonb)",
+    "followup_call_decide(uuid,jsonb)",
+    "control_move(text,uuid,jsonb)",
+    "control_lines(uuid)",
+    "patient_treatment_records(uuid)",
+    "treatment_room_set(uuid,jsonb)",
+    "treatment_control_ask(uuid,text)",
+    "control_request_close(uuid,text)",
+    "control_request_list(uuid)",
+    "control_requests_booked(uuid[],uuid)", // 0280: front office and Central CS, with the booking of the same transaction
+    // N09 / P14 (0234): purchasing rules. Commands take the stock or payables actor (named roles, branch, lock); readers the stock or cost reader.
+    "receipt_review_ask(text,uuid,text)",
+    "purchasing_rules_set(text,uuid,date,boolean)",
+    "supplier_licence_record(text,uuid,jsonb)",
+    "po_sign(text,uuid,text)",
+    "receiving_delegation_record(text,uuid,jsonb,bytea)",
+    "receiving_delegation_revoke(uuid,text)",
+    "goods_receipt_submit(text,uuid,jsonb)",
+    "goods_receipt_draft_close(uuid,text)",
+    "goods_receipt_reverse(text,uuid,text)",
+    "supplier_invoice_paper_add(text,uuid,jsonb,bytea)",
+    "purchasing_paper(text,uuid)",
+    "receiving_facts(uuid)",
+    "supplier_licence_get(uuid)",
+    "po_facts(uuid)",
+    "supplier_week_list(uuid)",
+    "goods_receipt_get(uuid)",
+    "goods_receipt_draft_list(uuid)",
+    "goods_receipt_draft_get(uuid)",
+    "receiving_delegation_list(uuid)",
+    "payable_get(uuid)",
+    "supplier_return_get(uuid)",
+    // P15 (0247): a transfer received short or damaged, and the release of a held batch with a file. Commands take the stock actor (named roles, branch, lock),
+    // readers the stock reader; the scan refuses a bound connection.
+    "branch_transfer_receive_checked(text,uuid,jsonb,bytea)",
+    "transfer_difference_decide(text,uuid,jsonb)",
+    "approval_decides_transfer_loss(uuid)",
+    "transfer_damage_release(text,uuid,jsonb,bytea)",
+    "transfer_damage_dispose(text,uuid,jsonb)",
+    "transfer_loss_move(text,uuid,text,text)",
+    "transfer_request_note(text,uuid,jsonb,bytea)",
+    "stock_batch_release(text,uuid,text,jsonb,bytea)",
+    "transfer_case(uuid)",
+    "transfer_difference_list(uuid)",
+    "stock_release_list(uuid,uuid)",
+    "transfer_file(text,uuid)",
+    "transfer_difference_scan_tenant(uuid,timestamp with time zone)",
+    "branch_paper_scan_tenant(uuid,date)", // N07 (0213): daily reminder — unbound worker connection only
+    // 0226 (N03): a caller registered with four facts, whether registration is open, and what a patient paid for and has not had.
+    "patient_register_caller(jsonb,text)",
+    "patient_registration_state()",
+    "patient_paid_not_done(uuid)",
+    // 0228 (P26): contacts who never became a patient (inbox and lead roles ask, privacy officers decide), the copy task, the breach letter's print.
+    "contact_clearing_request(text,uuid,uuid,timestamp with time zone)",
+    "contact_clearing_list(uuid)",
+    "contact_clearing_due()", // 0264: clearing by time, privacy officers only; refused to clear while data_clearing_rules has no rule in force
+    "contact_clearing_expire(uuid,uuid,jsonb)",
+    "contact_clearing_due_phone(uuid,uuid)", // the number of one person who is due, for the officer who tells them first
+    "demo_application_clear_due()", // 0264: the daily job, unbound only, platform rows only
+    "contact_clearing_decide(uuid,jsonb)",
+    "contact_do_not_contact(text)",
+    "record_copy_task_for(uuid)",
+    "record_copy_task_send(uuid,uuid)",
+    "record_copy_task_list()",
+    "record_copy_task_approve(uuid,uuid)",
+    "record_copy_task_move(uuid,uuid)",
+    "breach_letter_printed(uuid)",
+    "clinic_go_live_points()", // N07 (0213): Daftar buka klinik — Owner only, the go-live blockers of the own clinic, null once live
+    // 0256 (P12): finance asks to give up an expected supplier credit (the owner decides), records money the supplier paid back, and settles a hand-over without a bill
+    "supplier_write_off_request(text,uuid,text)",
+    "supplier_credit_refund_record(text,uuid,jsonb)",
+    "handover_settle(text,uuid,text,text,uuid)",
+    // 0261 (c-led-1): the official start of the books, the turnover from before the software, and bills with their own tax invoice; each decides role and tenant itself
+    "ledger_start_get(date)",
+    "ledger_opening_save(text,jsonb)",
+    "ledger_activate(text,uuid)",
+    "tax_turnover_opening_record(text,bigint,text)",
+    "invoice_tax_document_record(text,text,text,date)",
+    "invoice_tax_document_remove(uuid,text)",
+    "ledger_handover_list(date,date,uuid)",
+    "ledger_close_check(text)", // 0286 (N10 point 4): what is open for a month that is over; finance and the owner of the own clinic
+    // 0273 (P13): the cash of a shift, petty cash, month-end bank balances, payouts, the stock file. Each checks role, branch and clinic itself.
+    "cash_shift_hand_over(text,uuid,jsonb)",
+    "cash_shift_cash(uuid)",
+    "cash_shift_float(uuid)",
+    "cash_move_record(text,uuid,jsonb,bytea)",
+    "cash_move_reverse(text,uuid,text)",
+    "cash_move_receipt(uuid)",
+    "petty_cash_count(text,uuid,jsonb)",
+    "petty_cash_get(uuid,date,date)",
+    "bank_account_save(text,text,text)",
+    "bank_account_close(uuid)",
+    "bank_balance_record(text,uuid,text,bigint,text)",
+    "bank_compare(text)",
+    "gateway_settlement_desk(date,date,uuid)",
+    "stock_journal_export(date,date,uuid)",
+    // 0282 (P13 repairs): counted cash nobody divided; it checks role, branch and clinic itself.
+    "cash_shift_undivided(uuid)",
+    "approval_manager_decides_petty(uuid)",
+    // 0259 (P06): touch-up candidates (cashier roles), free care by a doctor or nurse, the report of free work (owner, auditor). Each checks role, branch and clinic.
+    "touch_up_options(uuid)",
+    "free_care_mark(text,uuid,jsonb)",
+    "free_care_withdraw(uuid,uuid)",
+    "free_care_get(uuid)",
+    "free_work_list(date,date,uuid)",
+    // 0262 (P07): what becomes of a DP. Cashier roles, the booking writers, or the doctor of the visit; each checks role, branch and clinic itself.
+    "deposit_stop(uuid,text)",
+    "deposit_stop_get(uuid)",
+    "deposit_stop_withdraw(uuid)",
+    "deposit_choose(text,uuid,jsonb)",
+    "deposit_settle(uuid,jsonb)",
+    "deposit_visited(uuid,jsonb)",
+    "deposit_correct(uuid,text,text)",
+    "deposit_correct_undo(uuid,text)",
+    "deposit_desk(uuid)",
+    "appointment_reschedule_clinic(uuid,timestamp with time zone,uuid,text,text)",
+    // 0277 (P08): the lawyer's answer about the DP terms (owner), a late patient, an unpaid online hold. Each checks role, branch and clinic itself.
+    "deposit_legal_get()",
+    "deposit_legal_record(text,jsonb)",
+    "appointment_late_options(uuid)",
+    "appointment_slot_release(uuid)",
+    "appointment_arrive_late(uuid,timestamp with time zone)",
+    "appointment_no_room(uuid)",
+    "booking_hold_proof(uuid,jsonb)",
+    "booking_hold_end(uuid,text)",
+    "booking_hold_waive(uuid,text)",
+    "booking_hold_again(uuid)",
+    "booking_hold_late_money(uuid,jsonb)",
+    "appointment_desk_facts(uuid)",
+    "booking_hold_desk(uuid)",
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

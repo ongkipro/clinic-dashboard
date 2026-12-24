@@ -13,6 +13,7 @@ import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
+import { myShift, openShift, unbilledVisits } from "../../src/modules/cashier/shifts/shifts";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
@@ -264,6 +265,25 @@ describe("scenario PR-12 and money scenario 4c: the fee waived by a purchase is 
     // A consultation line is never refunded (r1 P1-3).
     expect(await why(as(FO, (db) => requestRefund(db, key(), f1.fee_line_id, { amount: 1_000, reason: "Coba refund biaya" })))).toBe("ERR_VERSION_CONFLICT:consultation_line");
   });
+
+  it("0249 (rulebook 24): the clinic's or the doctor's cause gives the whole price back and the waived fee stays waived", async () => {
+    for (const cause of ["clinic", "doctor"] as const) {
+      const c = await consultVisit("Pasien Alat Rusak");
+      const inv = await buy(c, [{ item: serum, price: 333_000 }]);
+      expect(await close(c.v)).toBe("ok");
+      const line = (await lineOf(inv)).id as string;
+      const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 333_000, reason: "Alat rusak", cause, patientAgreed: true }));
+      expect([r.fee_deducted, await balance(c.pid), (await fee(c.v)).state]).toEqual([0, 333_000, "waived"]);
+    }
+    // before the close too: a visit left without a treatment by the clinic owes no fee, one left by the patient does
+    for (const [cause, closes] of [["clinic", true], ["patient", false]] as const) {
+      const c = await consultVisit("Pasien Belum Ditutup");
+      const inv = await buy(c, [{ item: serum, price: 333_000 }]);
+      const line = (await lineOf(inv)).id as string;
+      await as(FO, (db) => requestRefund(db, key(), line, { amount: 333_000, reason: "Tidak jadi", cause, patientAgreed: true }));
+      expect((await close(c.v)) === "ok", cause).toBe(closes);
+    }
+  });
 });
 
 describe("money scenario 4a and 4b: consultation only; no retroactive waiver", () => {
@@ -428,7 +448,8 @@ describe("exemptions and controls (BILL-4/5, PR-43; r1 P1-5)", () => {
     // and still the visit it was bought on owes the fee.
     const c9 = await consultVisit("Pasien Kontrol Sendiri");
     const { invoiceId: inv9 } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: c9.pid, visitId: c9.v }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), inv9, [{ itemId: ctlFacial, quantity: 1, discount: 300_000 }]));
+    await as(FO, (db) => issueKasirInvoice(db, key(), inv9, [{ itemId: ctlFacial, quantity: 1, discount: 300_000, why: { reason: "hadiah" } }]));
+    await as(OWN, async (db) => decideApproval(db, (await h.admin.query(`select discount_approval_id a from invoice_lines where invoice_id = $1`, [inv9])).rows[0].a, true)); // the whole price always waits for the owner (P06)
     const line9 = (await lineOf(inv9)).id as string;
     const own = await as(FO, (db) => scheduleControl(db, key(), line9, day(1)));
     expect((await as(FO, (db) => getConsultationFee(db, c9.v))).status).toBe("due");
@@ -576,5 +597,17 @@ describe("roles, branches, tenants, PR-63, idempotency and the guards", () => {
     expect(await raw(`delete from consultation_fee_purchases where fee_id = $1`, [f.id])).not.toBe("ok");
     const inv = (await h.admin.query(`select id from invoices where visit_id = $1 and not consultation limit 1`, [c.v])).rows[0].id;
     expect(await raw(`update invoices set consultation = true where id = $1`, [inv])).toMatch(/frozen/);
+  });
+});
+
+// PLAN rank 2 (0197): a finished consultation that owes the fee is named at the shift close until the fee is billed.
+describe("shift close: the unbilled consultation fee", () => {
+  it("named from the signed examination until the fee is charged", async () => {
+    const shiftId = (await as(MGR, (db) => myShift(db)))?.id ?? (await as(MGR, (db) => openShift(db, key(), { openingFloat: 0 }))).shiftId;
+    const mine = async (v: string) => (await as(MGR, (db) => unbilledVisits(db, shiftId))).filter((x) => x.visit_id === v).map((x) => x.why);
+    const c = await consultVisit("Pasien Konsultasi Tutup Kasir");
+    expect(await mine(c.v)).toEqual(["consultation"]);
+    await as(FO, (db) => chargeConsultationFee(db, key(), c.v));
+    expect(await mine(c.v)).toEqual([]);
   });
 });

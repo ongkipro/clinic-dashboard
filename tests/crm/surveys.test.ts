@@ -118,12 +118,12 @@ describe("T-098 Scenario PR-78 (low score)", () => {
 });
 
 describe("T-098 survey rules", () => {
-  it("score 5 eligible, 3 neither, 1 low; one survey per visit (same key replays, another key conflicts); open visit, bounds", async () => {
+  it("no score decides about a review (P27): 5 and 3 make nothing, 1 makes the task; one survey per visit (same key replays, another key conflicts); open visit, bounds", async () => {
     const pt = await patient(A, "Pasien Skor Lain");
     const v5 = await visit(A, pt, FO); const v3 = await visit(A, pt, FO); const v1 = await visit(A, pt, FO);
     const k5 = key();
     const s5 = await as(MGR1, (db) => recordSurvey(db, k5, { visitId: v5, score: 5 }));
-    expect(await survey(s5.surveyId)).toMatchObject({ score: 5, review_eligible: true, followup_id: null, recorded_as: "manager" });
+    expect(await survey(s5.surveyId)).toMatchObject({ score: 5, review_eligible: false, followup_id: null, recorded_as: "manager" });
     expect(await as(MGR1, (db) => recordSurvey(db, k5, { visitId: v5, score: 5 }))).toMatchObject({ surveyId: s5.surveyId, replayed: true });
     expect(await code(as(CS, (db) => recordSurvey(db, key(), { visitId: v5, score: 4 })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     // the definer's own replay (granted to clinic_app; runCommand answers TS replays before reaching it): a direct second call with the

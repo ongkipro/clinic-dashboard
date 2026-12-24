@@ -1,5 +1,6 @@
 // T-123 browser evidence (UX-50 Situs Klinik + UX-51 Public Site on BOOKING_HOST, PR-64/PR-65) at 390/820/1180/1440 and 200% text:
-// - APP_HOST: Owner opens /situs and /situs/promo; sees Q-15 gate status, slug lock, services; FO sees BlockedState.
+// - APP_HOST: Owner opens /situs and /situs/promo; each tab of /situs, one treatment and the promo forms
+//   render; a refused treatment text keeps what was typed.
 // - BOOKING_HOST: Visitor opens /{slug}, /{slug}/perawatan, /{slug}/perawatan/{treatment}, /{slug}/cabang, /{slug}/cabang/{branch},
 //   /{slug}/kebijakan-privasi, and neutral 404 on unknown slug.
 // - Verifies Cache-Control: private, no-store, X-Content-Type-Options: nosniff, Referrer-Policy: no-referrer on BOOKING_HOST,
@@ -180,21 +181,57 @@ async function run() {
     for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs", w);
     await checkLayout(appPage, "app-situs", 390, 2);
     flows.push("app:situs:200");
+    for (const tab of ["perawatan", "penerbitan"]) {
+      await appPage.goto(`${APP_BASE}/situs?bagian=${tab}`, { waitUntil: "networkidle" });
+      for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, `app-situs-${tab}`, w);
+      await checkLayout(appPage, `app-situs-${tab}`, 390, 2);
+      flows.push(`app:situs-${tab}`);
+    }
 
     const promoRes = await appPage.goto(`${APP_BASE}/situs/promo`, { waitUntil: "networkidle" });
     if (!promoRes || promoRes.status() !== 200) throw new Error(`/situs/promo returned ${promoRes?.status()}`);
-    await checkLayout(appPage, "app-situs-promo", 390);
-    await checkLayout(appPage, "app-situs-promo", 1440);
+    for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs-promo", w);
+    await checkLayout(appPage, "app-situs-promo", 390, 2);
     flows.push("app:situs-promo:200");
 
     // HYG-AUDIT-48: Nonaktifkan answers with a role=status success; Turunkan Situs asks first and Batal keeps the site up.
-    type Loc = { first(): Loc; click(): Promise<void>; waitFor(): Promise<void>; innerText(): Promise<string>; getByRole(r: string, o?: object): Loc; locator(s: string): Loc };
-    const ap = appPage as unknown as { getByRole(r: string, o?: object): Loc; locator(s: string): Loc };
+    type Loc = { first(): Loc; click(): Promise<void>; waitFor(): Promise<void>; innerText(): Promise<string>; fill(v: string): Promise<void>; inputValue(): Promise<string>; getByRole(r: string, o?: object): Loc; locator(s: string): Loc };
+    const ap = appPage as unknown as { getByRole(r: string, o?: object): Loc; getByLabel(t: string): Loc; locator(s: string): Loc; waitForURL(re: RegExp): Promise<void> };
     await ap.getByRole("button", { name: "Nonaktifkan" }).first().click();
     const ok = ap.locator("main form:has(input[name=promoId]) [role=status]").first();
     await ok.waitFor();
     flows.push(`app:situs-promo:toggle-feedback:${(await ok.innerText()).trim()}`);
-    await appPage.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    // The two promo forms have their own pages.
+    await ap.getByRole("link", { name: /^Ubah / }).first().click();
+    await ap.getByRole("button", { name: "Simpan Syarat Baru" }).waitFor();
+    for (const w of [390, 1440]) await checkLayout(appPage, "app-situs-promo-ubah", w);
+    await appPage.goto(`${APP_BASE}/situs/promo/baru`, { waitUntil: "networkidle" });
+    await ap.getByRole("button", { name: "Simpan Kode Promo" }).waitFor();
+    for (const w of [390, 1440]) await checkLayout(appPage, "app-situs-promo-baru", w);
+    flows.push("app:situs-promo:create-and-edit-pages");
+
+    // One treatment: a refused text names the reason and keeps what was typed; a saved one waits for a new review, and the Owner approves it.
+    await appPage.goto(`${APP_BASE}/situs?bagian=perawatan`, { waitUntil: "networkidle" });
+    await ap.getByRole("link", { name: "Peeling Medis" }).first().click();
+    await ap.waitForURL(/\/situs\/perawatan\//);
+    for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs-perawatan-detail", w);
+    await checkLayout(appPage, "app-situs-perawatan-detail", 390, 2);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    await appPage.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    const teks = ap.locator("main form:has(textarea[name=purpose])");
+    await ap.getByLabel("Tujuan tindakan").fill("ab");
+    await ap.getByRole("button", { name: "Simpan Teks Perawatan" }).click();
+    await teks.locator("[data-slot=form-error]").first().waitFor();
+    if ((await ap.getByLabel("Tujuan tindakan").inputValue()) !== "ab") throw new Error("a refused treatment text did not keep what was typed");
+    await ap.getByLabel("Tujuan tindakan").fill("Membantu mengangkat sel kulit mati di permukaan kulit.");
+    await ap.getByRole("button", { name: "Simpan Teks Perawatan" }).click();
+    await teks.locator("[data-slot=form-ok]").first().waitFor();
+    await ap.getByRole("button", { name: "Setujui Teks Ini" }).click();
+    await ap.locator("main section [data-slot=form-ok]").first().waitFor();
+    await ap.locator("main header [data-tone=success]").first().waitFor();
+    flows.push("app:situs-perawatan:refusal-keeps-text-save-asks-review-approve");
+
+    await appPage.goto(`${APP_BASE}/situs?bagian=penerbitan`, { waitUntil: "networkidle" });
     await ap.getByRole("button", { name: "Turunkan Situs" }).first().click();
     const q = ap.locator("main p[role=alert]").first();
     await q.waitFor();
@@ -221,7 +258,7 @@ async function run() {
     type Res = { status(): number; headers(): Record<string, string>; body(): Promise<Buffer> };
     type Req = { method(): string; headers(): Record<string, string>; postDataBuffer(): Buffer | null };
     type L = { first(): L; waitFor(o?: object): Promise<void>; click(): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
-      setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>; getByRole(r: string, o?: object): L; getByText(t: string | RegExp): L };
+      setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>; getByRole(r: string, o?: object): L; getByText(t: string | RegExp): L; locator(s: string): L };
     const ap = appPage as unknown as { getByLabel(t: string): L; getByRole(r: string, o?: object): L; getByText(t: string | RegExp): L; locator(s: string): L; goto(u: string, o?: object): Promise<unknown>;
       route(u: string, h: (r: { request(): Req; continue(o?: object): Promise<void> }) => Promise<void>): Promise<void>; unroute(u: string): Promise<void>;
       evaluate<R, A>(f: (a: A) => R, a: A): Promise<R> };
@@ -240,7 +277,7 @@ async function run() {
       return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
     };
     const row = (title: string) => ap.locator(`main form:has(h3:text-is("${title}"))`);
-    const answer = async (title: string) => { const st = row(title).getByRole("status").first(); await st.waitFor({ timeout: 20_000 }); return (await st.innerText()).trim(); };
+    const answer = async (title: string) => { const st = row(title).locator("[data-slot=form-error], [data-slot=form-ok]").first(); await st.waitFor({ timeout: 20_000 }); return (await st.innerText()).trim(); };
     const pick = async (title: string, file: { name: string; mimeType: string; buffer: Buffer }) => {
       await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
       await ap.getByLabel(`Pilih berkas ${title}`).setInputFiles(file);
@@ -304,7 +341,7 @@ async function run() {
     for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs-media", w);
     await checkLayout(appPage, "app-situs-media", 390, 2);
     await appPage.setViewportSize({ width: 1440, height: 900 });
-    await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    await ap.goto(`${APP_BASE}/situs?bagian=penerbitan`, { waitUntil: "networkidle" });
     await ap.getByRole("button", { name: "Terbitkan Versi Baru" }).first().click();
     const pubOk = ap.getByText(/^Situs klinik diterbitkan \(versi \d+\)/).first();
     flow.push(["publish: Terbitkan Versi Baru answers with the new version", await pubOk.waitFor({ timeout: 20_000 }).then(() => true, () => false)]);

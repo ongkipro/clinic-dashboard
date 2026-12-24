@@ -1,14 +1,16 @@
 // T-045 browser evidence (UX-5, PR-83) at 390/820/1180/1440 and 200 % text. Done when: scenario PR-83
 // no-show without DP (in tests/scheduling) and the browser check of the UX-5 phone agenda and desktop
-// week. FO opens Kalender from the menu (Hari Ini), marks the past appointment Tidak Datang (enabled after
-// its time; an upcoming one is disabled with the time shown), confirms one, cancels one with a reason
-// (destructive sheet, DP notice), reschedules one through the slot sheet, books a new appointment
-// through Buat Janji with the on-demand patient search, switches to Minggu and filters by room; the
+// week. FO opens Kalender from the menu (Hari Ini), marks the past appointment Tidak Datang (in the
+// row's "..." menu, enabled after its time; an upcoming one is disabled with the time shown), confirms one, cancels one with a reason and
+// reschedules one on the appointment's page (the row links there; the DP result is shown first), books a new appointment
+// through Buat Janji (/jadwal/baru) with the on-demand patient search, switches to Minggu and filters by room; the
 // doctor reads without actions; finance has no access. No console error.
 // Seed: tests/ui/seeds/jadwal.seed.ts — run: pnpm ui:run tests/ui/jadwal.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select.ts";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/jadwal.spec.ts out-dir
 
@@ -88,7 +90,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -106,7 +108,10 @@ try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
   const main = (p: Page) => p.locator("main:visible").innerText();
   const form = (p: Page, label: string) => p.locator(`main:visible form[aria-label^="${label}"]`);
-  const item = (p: Page, name: string) => p.locator("main:visible li").filter({ hasText: name });
+  // a row of a list, or of the table that the list is from 48em (both are in the page, one of them shown)
+  const item = (p: Page, name: string) => p.locator("main:visible :is(li, tbody tr):visible").filter({ hasText: name });
+  // the row's "..." menu
+  const more = async (p: Page, name: string) => { await item(p, name).getByRole("button", { name: `Tindakan lain untuk ${name}` }).click(); return p.getByRole("menu"); };
 
   const fCtx = await ctxOf("203.0.113.101");
   const f = await fCtx.newPage();
@@ -124,22 +129,50 @@ try {
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
   await f.goto(pastDay);
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
+  await item(f, "Sinta Pasien").waitFor(); // the title is also in the loading fallback: wait for the rows
   const first = await main(f);
   flow.push(["FO opens Jadwal and, on the past appointment's day, sees the appointments with state words and the zone", first.includes("Sinta Pasien") && first.includes("Terjadwal") && first.includes("WIB")]);
   await layouts(f, "/jadwal", "hari");
   await layouts(f, "/jadwal?tampilan=minggu", "minggu");
   // Daftar Reservasi: branch chips and the segment bar (the chip class is 44 px on compact; HYG-AUDIT-60).
   await layouts(f, "/jadwal/daftar", "daftar");
+  // UX4D-06: the header's primary is one element in the page's header at every width: under the title on a phone, at its right from
+  // 700 px. It never stands over the page, and the tab bar never covers the end of the page.
+  for (const [w, zoom] of [[390, 1], [390, 2], [820, 1], [1440, 1]] as const) {
+    await f.setViewportSize({ width: w, height: 844 });
+    await f.goto(pastDay);
+    await item(f, "Sinta Pasien").waitFor();
+    if (zoom === 2) await f.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const once = (await f.getByRole("link", { name: "Buat Janji" }).count()) === 1;
+    await f.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
+    await f.waitForTimeout(200);
+    const at = await f.evaluate(() => {
+      const box = (e: Element) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+      const main = document.querySelector("main")!;
+      const primary = main.querySelector("[data-slot=page-primary]")!;
+      const bar = document.querySelector('nav[aria-label="Tab"]')!;
+      return { fixed: getComputedStyle(primary).position === "fixed", primary: box(primary), tabs: box(bar), h1: box(main.querySelector("h1")!), end: box(main).bottom };
+    });
+    await f.screenshot({ path: `${OUT}/primary-${w}${zoom === 2 ? "-200" : ""}.png` });
+    const right = !at.fixed && (w < 700
+      ? at.primary.height >= 44 && at.primary.top >= at.h1.bottom && at.primary.left === at.h1.left && at.end <= at.tabs.top
+      : at.primary.left >= at.h1.right && at.primary.top < at.h1.bottom);
+    flow.push([`UX4D-06: Buat Janji once, ${w < 700 ? "under the title, the last row clear of the tab bar" : "right of the title"} at ${w}${zoom === 2 ? " @200%" : ""}`, once && right]);
+    if (!(once && right)) flow.push([`UX4D-06 ${w}@${zoom} (detail)`, JSON.stringify({ once, ...at })]);
+  }
+  await f.setViewportSize({ width: 1440, height: 900 });
   // Tidak Datang: disabled with the time for an upcoming one, enabled for the past one.
   await f.goto(laterDay);
-  const upcoming = item(f, "Rudi Pasien");
-  const disabled = await upcoming.getByRole("button", { name: "Tandai Tidak Datang" }).isDisabled();
+  const upcoming = await more(f, "Rudi Pasien");
+  const disabled = await upcoming.getByRole("menuitem", { name: "Tandai Tidak Datang" }).isDisabled();
   const hint = (await upcoming.innerText()).includes("Tidak Datang tersedia mulai");
   await f.goto(pastDay);
-  await item(f, "Sinta Pasien").getByRole("button", { name: "Tandai Tidak Datang" }).click();
+  await (await more(f, "Sinta Pasien")).getByRole("menuitem", { name: "Tandai Tidak Datang" }).click();
+  const question = f.getByRole("alertdialog");
+  await question.waitFor();
   // HYG-AUDIT-48: the first press only asks (naming the DP effect); "Ya" posts.
-  const asks = (await item(f, "Sinta Pasien").innerText()).includes("Tandai Sinta Pasien");
-  await item(f, "Sinta Pasien").getByRole("button", { name: "Ya, Tandai Tidak Datang" }).click();
+  const asks = (await question.innerText()).includes("Tandai Sinta Pasien");
+  await question.getByRole("button", { name: "Ya, Tandai Tidak Datang" }).click();
   // The row re-renders from the server with its new state (its action forms are gone once no-show).
   await item(f, "Sinta Pasien").getByText("Tidak Datang", { exact: true }).waitFor();
   flow.push(["Tidak Datang asks first, then marks the past appointment no-show; an upcoming one is disabled with its time", asks && disabled && hint && (await item(f, "Sinta Pasien").innerText()).includes("Tidak Datang")]);
@@ -148,50 +181,59 @@ try {
   await item(f, "Rudi Pasien").getByRole("button", { name: "Konfirmasi" }).click();
   await item(f, "Rudi Pasien").getByText("Dikonfirmasi", { exact: true }).waitFor();
   flow.push(["Konfirmasi turns an appointment into Dikonfirmasi", (await item(f, "Rudi Pasien").innerText()).includes("Dikonfirmasi")]);
-  // Batalkan: reason required, destructive; the DP notice shows only when SET-10 dp_booking is on (default false here).
-  await item(f, "Maya Pasien").getByRole("button", { name: "Batalkan", exact: true }).click();
-  const sheet = form(f, "Batalkan Maya Pasien");
-  const noDpNotice = !(await sheet.innerText()).includes("Aturan DP");
+  // Batalkan: the row opens the appointment's page; what happens to the DP is shown, a reason is required.
+  await (await more(f, "Maya Pasien")).getByRole("menuitem", { name: "Batalkan Maya Pasien" }).click();
+  await f.getByRole("heading", { name: "Batalkan Janji" }).waitFor();
+  const sheet = form(f, "Batalkan janji");
+  const noDpNotice = (await sheet.innerText()).includes("Tidak ada DP yang ditahan untuk janji ini.");
   await sheet.getByRole("button", { name: "Batalkan Janji" }).click();
   await sheet.locator("p[role=alert]").waitFor();
   const needReason = (await sheet.locator("p[role=alert]").innerText()).includes("alasan");
-  await form(f, "Batalkan Maya Pasien").getByLabel("Alasan pembatalan", { exact: true }).fill("Pasien berhalangan");
-  await form(f, "Batalkan Maya Pasien").getByRole("button", { name: "Batalkan Janji" }).click();
+  await sheet.getByLabel("Alasan pembatalan", { exact: true }).fill("Pasien berhalangan");
+  await sheet.getByRole("button", { name: "Batalkan Janji" }).click();
+  await sheet.getByRole("button", { name: "Ya, Batalkan Janji" }).click();
+  await f.waitForURL(/hasil=dibatalkan/);
+  await f.goto(laterDay);
   await item(f, "Maya Pasien").getByText("Dibatalkan", { exact: true }).waitFor();
-  flow.push(["Batalkan (DP booking off: no DP notice) needs a reason, then cancels", noDpNotice && needReason && (await item(f, "Maya Pasien").innerText()).includes("Dibatalkan")]);
+  flow.push(["Batalkan from the row opens the appointment's page (no DP held, said so), needs a reason, then cancels", noDpNotice && needReason && (await item(f, "Maya Pasien").innerText()).includes("Dibatalkan")]);
   // Ubah Jadwal: pick a slot on the next day.
-  await item(f, "Rudi Pasien").getByRole("button", { name: "Ubah Jadwal" }).click();
-  const slot = f.locator("main:visible form[aria-label='Cari slot']").first();
-  await slot.getByLabel("Tanggal", { exact: true }).fill(next);
-  await slot.getByRole("button", { name: "Lihat slot" }).click();
-  await f.getByRole("group", { name: "Slot tersedia" }).first().waitFor().catch(() => undefined);
-  await f.locator("main:visible input[type=radio][name=start]").nth(40).check();
-  await form(f, "Ubah jadwal Rudi Pasien").getByRole("button", { name: "Simpan Jadwal Baru" }).click();
+  // The slots of `next` only: the group names its date.
+  const nextSlots = f.getByRole("group", { name: `Slot kosong ${new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${next}T00:00:00Z`))}` });
+  await (await more(f, "Rudi Pasien")).getByRole("menuitem", { name: "Ubah Jadwal Rudi Pasien" }).click();
+  await f.getByRole("heading", { name: "Ubah Jadwal" }).waitFor();
+  await f.locator("main:visible").getByLabel("Tanggal baru", { exact: true }).fill(next);
+  await nextSlots.waitFor();
+  await nextSlots.locator("input[type=radio][name=start]").nth(40).check();
+  await form(f, "Ubah jadwal").getByRole("button", { name: "Simpan Jadwal Baru" }).click();
+  await f.waitForURL(/hasil=diubah/);
+  await f.goto(laterDay);
   await item(f, "Rudi Pasien").getByText("Dijadwal Ulang", { exact: true }).waitFor();
   flow.push(["Ubah Jadwal moves the appointment to a slot the next day (Dijadwal Ulang on its old day)", (await item(f, "Rudi Pasien").innerText()).includes("Dijadwal Ulang")]);
-  // Buat Janji with the patient search (POST; no list).
+  // Buat Janji (its own page, /jadwal/baru) with the patient search (POST; no list).
   await f.getByRole("link", { name: "Buat Janji" }).click();
-  await f.getByRole("heading", { name: "Buat Janji" }).waitFor();
+  await f.getByRole("heading", { name: "Janji Baru" }).waitFor(); await loaded(f);
   const urlBefore = f.url();
   await form(f, "Cari pasien").getByLabel("Cari pasien", { exact: true }).fill("Budi");
   await form(f, "Cari pasien").getByRole("button", { name: "Cari" }).click();
   await f.getByRole("list", { name: "Hasil pencarian pasien" }).waitFor();
   const masked = (await f.getByRole("list", { name: "Hasil pencarian pasien" }).innerText()).includes("•");
   await f.getByRole("list", { name: "Hasil pencarian pasien" }).getByRole("button").first().click();
-  const s2 = f.locator("main:visible section[aria-labelledby='buat-janji'] form[aria-label='Cari slot']");
-  await s2.getByLabel("Tanggal", { exact: true }).fill(next);
-  await s2.getByRole("button", { name: "Lihat slot" }).click();
-  await f.locator("main:visible section[aria-labelledby='buat-janji'] input[type=radio][name=start]").first().waitFor();
-  await f.locator("main:visible section[aria-labelledby='buat-janji'] input[type=radio][name=start]").nth(20).check();
+  await pickOption(f.locator("main:visible").getByLabel("Layanan", { exact: true }), { label: "Konsultasi Dokter" });
+  await f.locator("main:visible").getByLabel("Tanggal", { exact: true }).fill(next);
+  await nextSlots.waitFor();
+  await nextSlots.locator("input[type=radio][name=start]").nth(20).check();
+  await pickOption(form(f, "Simpan janji").getByLabel("Janji dibuat lewat", { exact: true }), { label: "Datang langsung" });
+  const unsent = f.url() === urlBefore;
   await form(f, "Simpan janji").getByRole("button", { name: "Simpan Janji" }).click();
   await f.getByText("Janji tersimpan.").waitFor();
-  flow.push(["Buat Janji: on-demand patient search (masked phone, query not in the URL), slot, saved", masked && !f.url().includes("Budi") && f.url() === urlBefore]);
+  flow.push(["Buat Janji: on-demand patient search (masked phone, query not in the URL), slot, saved on the appointment's page", masked && unsent && !f.url().includes("Budi") && /\/jadwal\/[0-9a-f-]{36}\?hasil=dibuat$/.test(f.url())]);
   // Minggu and a room filter.
   await f.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${next}`);
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
+  await item(f, "Budi Baru").waitFor();
   const week = await main(f);
-  await f.getByRole("navigation", { name: "Saring ruang dan alat" }) // LinkTabs pills render a <nav> (HYG-AUDIT-1)
-    .getByRole("link", { name: "Ruang Konsul 1" }).click();
+  await f.locator("main:visible").getByRole("button", { name: /^Ruang dan alat:/ }).click(); // a menu of links (jadwal/filter-select.tsx)
+  await f.getByRole("menuitem", { name: "Ruang Konsul 1", exact: true }).click();
   await f.waitForURL(/ruang=/);
   flow.push(["Minggu shows the week (Budi and Rudi on the next day); the room filter keeps them", week.includes("Budi Baru") && week.includes("Rudi Pasien") && (await main(f)).includes("Budi Baru")]);
   await f.screenshot({ path: `${OUT}/minggu-filter-1440.png`, fullPage: true });
@@ -210,7 +252,8 @@ try {
   await signIn(d, seed.people.doc1.email);
   await d.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${next}`);
   await d.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
-  flow.push(["the doctor reads the calendar without any action or Buat Janji", (await main(d)).includes("Budi Baru") && (await d.locator("main:visible button").filter({ hasText: /Konfirmasi|Batalkan|Ubah Jadwal|Tidak Datang/ }).count()) === 0 && (await d.getByRole("link", { name: "Buat Janji" }).count()) === 0]);
+  await item(d, "Budi Baru").waitFor();
+  flow.push(["the doctor reads the calendar without any action or Buat Janji", (await main(d)).includes("Budi Baru") && (await d.locator("main:visible button").filter({ hasText: /Konfirmasi|Batalkan|Ubah Jadwal|Tidak Datang/ }).count()) === 0 && (await d.getByRole("button", { name: /^Tindakan lain/ }).count()) === 0 && (await d.getByRole("link", { name: "Buat Janji" }).count()) === 0]);
   await dCtx.close();
 
   // Finance has no Jadwal.
@@ -220,7 +263,7 @@ try {
   n.on("console", onConsole);
   await signIn(n, seed.people.fin.email);
   await n.goto(`${BASE}/jadwal`);
-  await n.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
+  await n.getByRole("heading", { name: "Jadwal", exact: true }).waitFor(); await loaded(n);
   flow.push(["finance sees the permission state", (await main(n)).includes("Anda tidak memiliki akses ke jadwal")]);
   await nCtx.close();
 } catch (e) {

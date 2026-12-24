@@ -9,6 +9,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -94,7 +95,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -104,7 +105,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -141,25 +142,35 @@ try {
     /Perempuan Kemang[\s\S]*2 pasien/.test(s0) && /terdaftar di Cabang Kemang · perempuan/.test(s0) && !/Sari|Maya|Lina|Budi/.test(m0)]);
   await layouts(mk.p, "/kampanye", "marketing");
   // the segment remains editable while sending is locked: widen it to every branch (still 2 consented women)
-  await mk.p.getByText("Ubah segmen").first().click();
+  await mk.p.getByRole("button", { name: "Ubah segmen Perempuan Kemang" }).click();
   const edit = mk.p.getByRole("form", { name: "Ubah segmen Perempuan Kemang" });
   await edit.getByLabel("Nama segmen").fill("Perempuan Semua Cabang");
   await pickOption(edit.getByLabel("Cabang terdaftar"), "");
   await edit.getByRole("button", { name: "Simpan Segmen" }).click();
-  // the form's name follows the segment name, so after the rename the notice is found on the page (browser run 1 diagnosis)
+  // the sheet closes and the notice stays beside its button
   await mk.p.getByText("Segmen disimpan.").first().waitFor();
   await mk.p.reload();
   await segs(mk.p).waitFor();
   flow.push(["success: the segment is edited while sending is locked (renamed, every branch)", /Perempuan Semua Cabang[\s\S]*2 pasien/.test(await segs(mk.p).innerText())]);
   // error: a new segment without any criterion is refused
   const fresh = mk.p.getByRole("form", { name: "Segmen baru" });
-  await mk.p.getByText("Segmen baru").first().click();
+  await mk.p.getByRole("button", { name: "Segmen Baru" }).click();
   await fresh.getByLabel("Nama segmen").fill("Tanpa Kriteria");
   await fresh.getByRole("button", { name: "Simpan Segmen" }).click();
   await fresh.getByRole("alert").filter({ hasText: "Pilih minimal satu kriteria segmen." }).waitFor();
-  flow.push(["error: a segment without criteria is refused; nothing saved", !/Tanpa Kriteria/.test(await segs(mk.p).innerText())]);
+  const typedStays = (await fresh.getByLabel("Nama segmen").inputValue()) === "Tanpa Kriteria";
+  await fresh.getByRole("button", { name: "Tutup" }).click(); // the list is behind the sheet
+  await fresh.waitFor({ state: "hidden" });
+  flow.push(["error: a segment without criteria is refused; nothing saved, the typed name stays", !/Tanpa Kriteria/.test(await segs(mk.p).innerText()) && typedStays]);
+  // the campaign is made on this page too (its form in a sheet), not only on Lead
+  await mk.p.getByRole("button", { name: "Tambah Kampanye" }).click();
+  await mk.p.getByRole("form", { name: "Tambah kampanye" }).getByLabel("Nama").waitFor();
+  flow.push(["Tambah Kampanye opens here", (await mk.p.getByRole("form", { name: "Tambah kampanye" }).getByRole("button", { name: "Simpan" }).count()) === 1]);
+  await mk.p.getByRole("button", { name: "Tutup" }).click();
+  await mk.p.getByRole("form", { name: "Tambah kampanye" }).waitFor({ state: "hidden" });
   // marketing schedules the draft campaign to the segment
   const draftItem = camps(mk.p).locator("li").filter({ hasText: "Sapaan Pelanggan Lama" });
+  await draftItem.getByRole("button", { name: "Jadwalkan" }).click(); // the row's next step opens the form under it
   const sch = draftItem.getByRole("form", { name: "Jadwalkan kampanye" });
   await pickOption(sch.getByLabel("Segmen"), { label: "Perempuan Semua Cabang" });
   await pickOption(sch.getByLabel("Templat promosi"), { label: "promo_kampanye" });
@@ -171,6 +182,9 @@ try {
   await mk.p.goto(`${BASE}/kampanye`);
   await camps(mk.p).waitFor();
   const kbItem = camps(mk.p).locator("li").filter({ hasText: "Sapaan Pelanggan Lama" });
+  const kbMenu = kbItem.getByRole("button", { name: "Aksi lain untuk Sapaan Pelanggan Lama" });
+  await kbMenu.click();
+  await mk.p.getByRole("menuitem", { name: "Ubah Jadwal" }).click();
   await kbItem.getByLabel("Tanggal kirim").focus();
   const kbFocus = () => mk.p.evaluate(() => (document.activeElement?.textContent ?? "").trim() || document.activeElement?.getAttribute("name") || "");
   // the native date input is three keyboard segments (month / day / year), each a Tab stop (diagnostic trace, failure-probe3): Tab until
@@ -181,12 +195,17 @@ try {
   await mk.p.keyboard.press("Enter");
   await mk.p.waitForURL(/\/kampanye\?ok=dijadwalkan/);
   await mk.p.getByText("Kampanye dijadwalkan.").first().waitFor();
-  // Kirim is disabled while locked: Tab from the scheduled campaign's Jadwalkan skips it (lands on Kembalikan ke Draf)
-  const promoItem = camps(mk.p).locator("li").filter({ hasText: "Sapaan Pelanggan Lama" });
-  await promoItem.getByRole("button", { name: "Jadwalkan" }).focus();
-  await mk.p.keyboard.press("Tab");
-  flow.push(["keyboard: Tab reaches Jadwalkan from the date field and Enter submits (success notice); the disabled Kirim is skipped by Tab",
-    reachedSchedule && (await kbFocus()) === "Kembalikan ke Draf"]);
+  // Kirim is disabled while locked: it stands right before the "..." button, and Shift+Tab from there skips it. The menu opens with Enter.
+  await mk.p.goto(`${BASE}/kampanye`);
+  await kbMenu.focus();
+  await mk.p.keyboard.press("Shift+Tab");
+  const skipsKirim = (await kbItem.getByRole("button", { name: "Kirim", exact: true }).count()) === 1 && (await kbFocus()) !== "Kirim";
+  await kbMenu.focus();
+  await mk.p.keyboard.press("Enter");
+  await mk.p.getByRole("menuitem", { name: "Kembalikan ke Draf" }).waitFor();
+  await mk.p.keyboard.press("Escape");
+  flow.push(["keyboard: Tab reaches Jadwalkan from the date field and Enter submits (success notice); the disabled Kirim is skipped by Tab; Kembalikan ke Draf is in the row's menu",
+    reachedSchedule && skipsKirim]);
   await mk.c.close();
 
   // Owner: the missing evidence and the Kepatuhan link (who can unblock).
@@ -207,7 +226,7 @@ try {
   const n1 = await notice("ok=terkirim&q=3&x=2");
   const n2 = await notice("ok=terkirim&q=%3Cb%3E&x=1");
   flow.push(["the send notice is truthful and count-only: none queued, partial exclusion, a tampered query shows the neutral notice",
-    n0 === "Tidak ada pesan yang masuk antrean: 1 pasien dikecualikan saat pengiriman." && n1 === "3 pesan masuk antrean pengiriman; 2 pasien dikecualikan saat pengiriman."
+    n0 === "Tidak ada pesan yang masuk antrean: 1 pasien dilewati." && n1 === "3 pesan masuk antrean; 2 pasien dilewati."
       && n2 === "Kampanye diproses. Lihat jumlah antrean di daftar kampanye." && !(await main(own.p)).includes("<b>")]);
   await own.c.close();
 
@@ -215,7 +234,8 @@ try {
   const ap = await open("ap", "203.0.113.243", true);
   await ap.p.goto(`${BASE}/kampanye`);
   const promo = camps(ap.p).locator("li").filter({ hasText: "Promo Akhir Tahun" });
-  await promo.getByRole("button", { name: "Batalkan", exact: true }).click();
+  await promo.getByRole("button", { name: "Aksi lain untuk Promo Akhir Tahun" }).click();
+  await ap.p.getByRole("menuitem", { name: "Batalkan" }).click();
   // Batalkan asks first ("Batalkan kampanye X? …"); the destructive confirm ends the campaign.
   await promo.getByRole("form", { name: "Batalkan kampanye" }).getByText("Batalkan kampanye Promo Akhir Tahun?").waitFor();
   await promo.getByRole("form", { name: "Batalkan kampanye" }).getByRole("button", { name: "Batalkan Kampanye" }).click();
@@ -237,7 +257,7 @@ try {
   await au.c.close();
   const fo = await open("fo", "203.0.113.245");
   await fo.p.goto(`${BASE}/kampanye`);
-  await fo.p.getByRole("heading", { level: 1 }).waitFor();
+  await fo.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(fo.p);
   flow.push(["the FO has no access: the title and the message only", /Anda tidak memiliki akses ke kampanye/.test(await main(fo.p)) && (await fo.p.getByRole("form").count()) === 0]);
   await layouts(fo.p, "/kampanye", "tanpa-akses");
   await fo.c.close();

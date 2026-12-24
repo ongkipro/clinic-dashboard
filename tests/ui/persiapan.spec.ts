@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -94,7 +95,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -104,7 +105,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -126,6 +127,9 @@ try {
   const own = await open("own", "203.0.113.241");
   await own.p.goto(`${BASE}${L}`);
   await card(own.p).waitFor();
+  const summary = card(own.p).locator("summary");
+  flow.push(["one closed line with the count; its items are hidden until opened", /Persiapan klinik: 8 hal belum lengkap/.test(await summary.innerText()) && !/Profil pajak/.test(await card(own.p).innerText())]);
+  await summary.press("Enter"); // native details: opens by keyboard
   const t = await card(own.p).innerText();
   const items = await card(own.p).locator("li[data-setup-item]").count();
   flow.push(["owner: Persiapan klinik lists the clinic gaps (pajak, metode bayar, katalog, barang stok) and the branch gaps (jam, ruang, layanan, izin; the manager is the branch's staff)",
@@ -133,18 +137,19 @@ try {
       && /Barang stok belum didaftarkan/.test(t) && /Jam buka belum diisi/.test(t) && /Ruang belum diisi/.test(t)
       && /Data izin belum lengkap/.test(t) && !/Belum ada staf/.test(t) && items === 8]);
   flow.push(["read-only: the card has no button or form", (await card(own.p).locator("button, form, input").count()) === 0]);
-  await layouts(own.p, L, "persiapan", async () => { await card(own.p).waitFor(); });
+  await layouts(own.p, L, "persiapan", async () => { await card(own.p).waitFor(); await card(own.p).locator("summary").click(); });
+  await card(own.p).locator("summary").click();
   await card(own.p).getByRole("link", { name: /Profil pajak/ }).click();
   await own.p.waitForURL(`${BASE}/pengaturan/pajak`);
   flow.push(["Lengkapi on the tax profile opens Pengaturan › Pajak", own.p.url() === `${BASE}/pengaturan/pajak`]);
   await own.p.goto(`${BASE}${L}?cabang=${seed.branches.b1}`);
-  await own.p.getByRole("heading", { level: 1 }).waitFor();
+  await own.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(own.p);
   flow.push(["a branch filter shows no setup card", (await card(own.p).count()) === 0]);
   await own.c.close();
 
   const mgr = await open("mgr", "203.0.113.242");
   await mgr.p.goto(`${BASE}${L}`);
-  await mgr.p.getByRole("heading", { level: 1 }).waitFor();
+  await mgr.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mgr.p);
   flow.push(["manager: no access to the Owner home and no setup card", (await card(mgr.p).count()) === 0 && /tidak memiliki akses/.test(await mgr.p.locator("main").innerText())]);
   await mgr.c.close();
 } catch (e) {

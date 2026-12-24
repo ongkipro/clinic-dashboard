@@ -2,11 +2,14 @@
 // UNIQUE(tenant_id, id) on every tenant table, composite tenant FKs between
 // tenant tables, ON DELETE RESTRICT on every business FK.
 import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
-import { LOCAL_DATABASE_URL, MIGRATION_LOCK_KEY, MigrationDriftError, runMigrations } from "../../src/db/migrate";
+import { LOCAL_DATABASE_URL, MIGRATION_LOCK_KEY, MIGRATIONS_FOLDER, MigrationDriftError, runMigrations } from "../../src/db/migrate";
 import { contractViolations } from "./contract";
+import { migrationsUpTo } from "./migrations-up-to";
 import { createTestDatabase, dropTestDatabase, testClient } from "../rls/harness";
 
 // Tests create a throwaway database on TEST_DATABASE_URL's server. Only loopback hosts
@@ -117,6 +120,42 @@ describe("fresh database migration", () => {
     } finally {
       await db.query(`delete from drizzle.__drizzle_migrations where created_at = 1`);
     }
+  });
+
+  // HYG-AUDIT-113 (DEL-4): an application-only rollback redeploys the previous image, whose migrate step runs on the newer database.
+  describe("a rollback: an older image's migrate on a database a newer release migrated", () => {
+    const tags = (JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8")) as { entries: { tag: string }[] }).entries.map((e) => e.tag);
+    const applied = () => rows<{ hash: string }>(`select hash, created_at from drizzle.__drizzle_migrations order by created_at`);
+
+    it("passes, applies nothing and leaves the migration record as it was, one and three releases back", async () => {
+      const before = await applied();
+      expect(before).toHaveLength(tags.length);
+      for (const back of [1, 3]) {
+        const folder = migrationsUpTo(tags[tags.length - 1 - back]);
+        try {
+          await expect(runMigrations(testUrl, { folder }), `${back} back`).resolves.toBeUndefined();
+        } finally {
+          rmSync(folder, { recursive: true, force: true });
+        }
+        expect(await applied()).toEqual(before);
+      }
+    });
+
+    it("still refuses there an edited migration, and an applied one missing below the image's newest file", async () => {
+      const folder = migrationsUpTo(tags[tags.length - 2]);
+      const [row] = (await db.query(`select id, hash from drizzle.__drizzle_migrations order by created_at limit 1`)).rows;
+      try {
+        await db.query(`update drizzle.__drizzle_migrations set hash = 'edited' where id = $1`, [row.id]);
+        await expect(runMigrations(testUrl, { folder })).rejects.toThrow("was edited");
+        await db.query(`update drizzle.__drizzle_migrations set hash = $2 where id = $1`, [row.id, row.hash]);
+        await db.query(`insert into drizzle.__drizzle_migrations (hash, created_at) values ('x', 1)`);
+        await expect(runMigrations(testUrl, { folder })).rejects.toThrow("has no file");
+      } finally {
+        await db.query(`delete from drizzle.__drizzle_migrations where created_at = 1`);
+        await db.query(`update drizzle.__drizzle_migrations set hash = $2 where id = $1`, [row.id, row.hash]);
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
   });
 
   it("re-running migrations is a no-op", async () => {

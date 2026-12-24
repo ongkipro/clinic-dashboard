@@ -17,7 +17,7 @@ const cfg = { app: "app.example.test", booking: "booking.example.test", vendor: 
 const allowed = (host: string, path: string) => resolveRequest(cfg, host, path).allow;
 
 // Host-routing probes: paths need not exist. "/api/v1/staff/visits" is synthetic (no such route, DEC-137); it stands for any staff API path.
-const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta",
+const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta", "/api/v1/activity",
   "/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci", "/api/auth/sign-in/email", "/api/auth/two-factor/verify-totp"];
 const PUBLIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/aftercare/abc", "/api/v1/public/otp", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock",
   `/media/public/klinik-a/${"a".repeat(64)}.webp`]; // HYG-AUDIT-10 public hero photo / logo
@@ -120,6 +120,20 @@ describe("host resolver", () => {
     }
     expect(folders.has("layar-antrean")).toBe(true);
     expect([...folders].filter((f) => !RESERVED_SEGMENTS.has(f))).toEqual([]);
+  });
+
+  // HYG-AUDIT-97: Next matches routes exactly, so a first segment that is no slug can only reach the public /{slug} routes.
+  it("app host: a first segment without the slug shape is refused; staff paths and static assets are not", () => {
+    for (const p of ["/ads.txt", "/.env", "/.well-known/security.txt", "/wp_login", "/wp_login/x", "/Masuk", "/masuk.php", "/a.b/perawatan", "/klinik\u00e9",
+      "/klinik%C3%A9", "/-a", "/a-", `/${"a".repeat(65)}`, "/_next/image", "/_next/data/x/saya.json", "/favicon.ico"]) {
+      expect(resolveRequest(cfg, cfg.app, p), p).toEqual({ allow: false, reason: "not an app-host route" });
+    }
+    for (const p of [...STAFF, "/masuk/", "/_next/static/chunks/a.js", "/pasien/ABC_123.x", `/${"a".repeat(64)}/x`]) expect(allowed(cfg.app, p), p).toBe(true);
+    for (const s of RESERVED_SEGMENTS) expect(s).toMatch(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/); // every route folder is reserved (above)
+  });
+
+  it("no host serves /favicon.ico while the build has no icon (HYG-AUDIT-97)", () => {
+    for (const h of Object.values(cfg)) expect(allowed(h, "/favicon.ico"), h).toBe(false);
   });
 
   it("development-only /dev pages are refused in production on every host", () => {

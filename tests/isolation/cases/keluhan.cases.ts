@@ -6,10 +6,11 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
-  flagComplaint, flagOptions, getComplaint, listComplaints, noteComplaint, reopenComplaint, resolveComplaint, takeComplaint, triageComplaint,
+  complaintVisits, flagComplaint, flagOptions, getComplaint, listComplaints, noteComplaint, reopenComplaint, resolveComplaint, takeComplaint, triageComplaint,
 } from "../../../src/modules/clinical/complaints/complaints";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { defineCases, type IsolationEnv } from "../case";
+import { incidentPatientOptions } from "../../../src/modules/safety/safety";
+import { type IsolationCase, defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -55,7 +56,7 @@ async function victim(env: IsolationEnv) {
   )).rows[0].id as string;
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, staff])).rows[0].id as string;
   const { taskId: task } = await doc((db) => flagComplaint(db, crypto.randomUUID(), { patientId: patient, visitId: visit, kind: "klinis", source: "visit_note", summary: "Keluhan rahasia isolasi", triage: "kuning" }));
-  const { taskId: resolved } = await doc((db) => flagComplaint(db, crypto.randomUUID(), { patientId: patient, kind: "klinis", source: "staff_flag", summary: "Keluhan rahasia selesai" }));
+  const { taskId: resolved } = await doc((db) => flagComplaint(db, crypto.randomUUID(), { patientId: patient, kind: "klinis", triage: "kuning", source: "staff_flag", summary: "Keluhan rahasia selesai" }));
   await doc((db) => resolveComplaint(db, crypto.randomUUID(), resolved, "edukasi", "Penyelesaian rahasia"));
   for (const s of [name, patient, visit, task, resolved]) env.victimSecret(s);
   const r = { name, patient, visit, task, resolved };
@@ -68,16 +69,17 @@ const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "
 const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
 
 export default defineCases(
-  {
+  // The list is a slot of its own beside the open record (list-record.tsx): @daftar on the list's address, its default on a record's.
+  ...["/keluhan", "/keluhan/@daftar", "/keluhan/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/keluhan",
+    id,
     expect: "not-found",
     marker,
     async run(env) {
       await victim(env);
       return asDoctor(env, (db) => listComplaints(db as never, env.victim.branchId, null).then(ok, notFound));
     },
-  },
+  })),
   {
     kind: "route",
     id: "/keluhan/[id]",
@@ -98,6 +100,17 @@ export default defineCases(
       return asDoctor(env, (db) => flagOptions(db as never, env.victim.branchId).then(ok, notFound));
     },
   },
+  // Catat Insiden offers the patients of the branch's visits of the last days.
+  {
+    kind: "route",
+    id: "/keluhan/insiden/baru",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      await victim(env);
+      return asDoctor(env, (db) => incidentPatientOptions(db as never, env.victim.branchId).then(ok, notFound));
+    },
+  },
   {
     kind: "action",
     id: "app/(app)/keluhan/actions",
@@ -106,9 +119,10 @@ export default defineCases(
       const v = await victim(env);
       const k = () => crypto.randomUUID();
       const attempts = {
-        flag: await outcome(asDoctor(env, (db) => flagComplaint(db as never, k(), { patientId: v.patient, visitId: v.visit, kind: "klinis", source: "visit_note", summary: "Coba lintas" }))),
+        flag: await outcome(asDoctor(env, (db) => flagComplaint(db as never, k(), { patientId: v.patient, visitId: v.visit, kind: "klinis", triage: "kuning", source: "visit_note", summary: "Coba lintas" }))),
         take: await outcome(asDoctor(env, (db) => takeComplaint(db as never, k(), v.task))),
         triage: await outcome(asDoctor(env, (db) => triageComplaint(db as never, k(), v.task, "merah"))),
+        visits: await outcome(asDoctor(env, (db) => complaintVisits(db as never, v.patient))),
         note: await outcome(asDoctor(env, (db) => noteComplaint(db as never, k(), v.task, "Catatan lintas"))),
         resolve: await outcome(asDoctor(env, (db) => resolveComplaint(db as never, k(), v.task, "edukasi", "Selesai lintas"))),
         reopen: await outcome(asDoctor(env, (db) => reopenComplaint(db as never, k(), v.resolved, "Buka lintas"))),

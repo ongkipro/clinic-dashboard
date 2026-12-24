@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -96,7 +97,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -105,7 +106,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -203,13 +204,13 @@ try {
     }
     const mgr = await open("mgr", "203.0.113.34");
     await mgr.p.goto(`${BASE}/saya/tagihan-server`);
-    await mgr.p.getByRole("heading", { level: 1 }).waitFor();
+    await mgr.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mgr.p);
     flow.push(["a manager has no access (permission state)", /Anda tidak memiliki akses ke tagihan server/.test(await main(mgr.p)) && (await mgr.p.getByRole("form").count()) === 0]);
     await layouts(mgr.p, "/saya/tagihan-server", "tanpa-akses");
     await mgr.c.close();
     const ob = await open("ownb", "203.0.113.35");
     await ob.p.goto(`${BASE}/saya/tagihan-server`);
-    await ob.p.getByRole("heading", { level: 1 }).waitFor();
+    await ob.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(ob.p);
     flow.push(["a clinic without invoices sees the empty state", /Belum ada tagihan biaya server dari vendor/.test(await main(ob.p))]);
     await ob.c.close();
   } else {

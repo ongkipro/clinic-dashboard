@@ -22,7 +22,10 @@ import {
   requestVoid,
 } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
+import { getShift, openShift, submitShiftCount, unbilledVisits } from "../../src/modules/cashier/shifts/shifts";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
+import { refusalParts, refuseTreatment } from "../../src/modules/clinical/consent/refusal";
+import { refusalText } from "../../src/modules/clinical/consent/refusal-text";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
@@ -364,7 +367,7 @@ describe("the payment rule at start (B-01, BILL-1, BILL-3; plan r1 P1-1)", () =>
     expect(await blocked(start(s.v, itemId))).toEqual([]);
   });
 
-  it("BILL-1: a confirmed selection without an issued initial bill blocks the start; no selection yet still allows it (DEC-074)", async () => {
+  it("BILL-1: an item without a paid initial bill blocks the start, before and after the selection (0188)", async () => {
     const pid = await patient(A, A.b1, "Pasien Tanpa Tagihan");
     const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
       [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
@@ -373,7 +376,7 @@ describe("the payment rule at start (B-01, BILL-1, BILL-3; plan r1 P1-1)", () =>
     const { itemId } = await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: facialV, qty: 1 }));
     await as(DOC, (db) => signRecord(db, key(), examId, STEP));
     await consent(v, planId);
-    expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual([]); // not_started: allowed until the cashier
+    expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual(["payment_unpaid"]); // not_started: nothing billed yet
     await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ planItemId: itemId }] }));
     expect(await blocked(start(v, itemId))).toEqual(["payment_unpaid"]);
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
@@ -446,6 +449,23 @@ describe("the release (BILL-22, B-18; plan r1 P1-4)", () => {
     expect(await why(release(FO, a2.itemId))).toBe("ERR_VERSION_CONFLICT:visit_closed");
   });
 
+  it("an addition the patient refuses in writing (0248): shown as not agreed, never released, and not started when it was released before", async () => {
+    const refuse = async (s: S, itemId: string) => {
+      const parts = await as(DOC, (db) => refusalParts(db, s.v, s.planId));
+      await as(DOC, (db) => refuseTreatment(db, key(), { visitId: s.v, planId: s.planId, items: [itemId], reason: "Tidak jadi", signer: "patient", shown: refusalText(parts, [itemId], "Tidak jadi"), signature: png() }));
+    };
+    const s = await visitReady();
+    const { itemId } = await addition(s);
+    await refuse(s, itemId);
+    expect(await why(release(FO, itemId))).toBe("ERR_VERSION_CONFLICT:consent_not_active");
+    expect((await as(FO, (db) => visitAdditions(db, s.v))).additions.find((x) => x.plan_item_id === itemId)?.consent_active).toBe(false);
+    expect(await code(start(s.v, s.itemId))).toBe("ok"); // the first treatment keeps its own consent
+    const s2 = await visitReady();
+    const { itemId: later } = await addition(s2);
+    await release(FO, later);
+    await refuse(s2, later);
+    expect(await blocked(start(s2.v, later))).toEqual(["consent_refused"]);
+  });
   it("the record is insert-only; the table is read by the cashier readers at the branch only, and never across tenants", async () => {
     const s = await visitReady();
     const { itemId } = await addition(s);
@@ -591,5 +611,75 @@ describe("HYG-AUDIT-2 E1-05: the Kasir reaches an approved addition (0148 reader
     expect(Number((await h.admin.query(`select count(*)::int n from addition_releases where plan_item_id = $1`, [itemId])).rows[0].n)).toBe(0);
     expect(Number((await h.admin.query(`select count(*)::int n from commission_sale_attributions where invoice_id = $1 and source = 'command'`, [s.invoiceId])).rows[0].n)).toBe(0);
     expect(Number((await h.admin.query(`select count(*)::int n from outbound_messages where source_id = $1`, [s.v])).rows[0].n)).toBe(0);
+  });
+});
+
+// PLAN rank 2 (0197): the shift close names the open visits with something finished and no tagihan; it warns and never blocks.
+describe("shift close: finished visits without a tagihan", () => {
+  // MGR closes; each test asks only about its own visit
+  const row = async (p: P, shift: string, v: string) => (await as(p, (db) => unbilledVisits(db, shift))).find((x) => x.visit_id === v) ?? null;
+  // a walk-in with a signed exam, one planned facial and the consent; no selection, no bill
+  async function unbilled(name: string) {
+    const pid = await patient(A, A.b1, name);
+    const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+    const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+    const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program", "Kondisi"));
+    const { itemId } = await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: facialV, qty: 1 }));
+    await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+    await consent(v, planId);
+    return { pid, v, examId, planId, itemId, invoiceId: "" };
+  }
+
+  // Since 0188 a treatment does not start unpaid; one that began before that migration does stand open and unbilled. Written past the gate.
+  async function startPast(v: string, itemId: string) {
+    const executionId = (await h.admin.query(`insert into treatment_executions (tenant_id, branch_id, visit_id, plan_item_id, performer_staff_id, identity_confirmed, started_by, started_as, start_command_key)
+      values ($1, $2, $3, $4, $5, true, $5, 'doctor', $6) returning id`, [A.tenantId, A.b1, v, itemId, DOC.staffId, key()])).rows[0].id as string;
+    await h.admin.query(`update visits set treatment = 'in_progress' where id = $1`, [v]);
+    return { executionId };
+  }
+
+  it("names the visit with its patient while the treatment is done and unbilled, not before; after billing the line is gone; the shift closes with it listed", async () => {
+    const { shiftId } = await as(FO2, (db) => openShift(db, key(), { openingFloat: 0 }));
+    const s = await unbilled("Pasien Belum Ditagih");
+    expect(await row(FO2, shiftId, s.v)).toBeNull(); // nothing finished, nothing chosen
+    const { executionId } = await startPast(s.v, s.itemId);
+    expect(await row(FO2, shiftId, s.v)).toBeNull(); // still in the room
+    await finish(executionId);
+    expect(await row(FO2, shiftId, s.v)).toMatchObject({ why: "unselected", draft_id: null, patient: { id: s.pid, name: "Pasien Belum Ditagih" } });
+    await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.itemId }] }));
+    expect(await row(FO2, shiftId, s.v)).toMatchObject({ why: "treatment" });
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
+    expect(await row(FO2, shiftId, s.v)).toMatchObject({ draft_id: invoiceId }); // a draft is not a tagihan yet
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
+    expect(await row(FO2, shiftId, s.v)).toBeNull();
+    // a second one, unbilled: named, and the shift closes anyway; a closed shift names nothing
+    const t = await unbilled("Pasien Kedua");
+    await finish((await startPast(t.v, t.itemId)).executionId);
+    expect(await row(FO2, shiftId, t.v)).not.toBeNull();
+    await as(FO2, (db) => submitShiftCount(db, key(), shiftId, { countedCash: 0, first: true }));
+    expect((await as(FO2, (db) => getShift(db, shiftId))).shift.state).toBe("closed");
+    expect(await as(FO2, (db) => unbilledVisits(db, shiftId))).toEqual([]);
+  });
+
+  it("a confirmed selection and a performed addition count too; the readers are the shift's: another cashier, branch and tenant find nothing; the auditor's names are masked", async () => {
+    const { shiftId } = await as(FO2, (db) => openShift(db, key(), { openingFloat: 0 }));
+    const sel = await unbilled("Pasien Sudah Pilih");
+    await as(BC, (db) => confirmSelection(db, key(), sel.v, { items: [{ planItemId: sel.itemId }] }));
+    expect(await row(FO2, shiftId, sel.v)).toMatchObject({ why: "selection" });
+    const add = await visitReady({ name: "Pasien Tambahan Selesai" });
+    expect(await row(FO2, shiftId, add.v)).toBeNull(); // billed and paid
+    const { itemId } = await addition(add);
+    await release(FO, itemId);
+    await finish((await start(add.v, itemId)).executionId);
+    expect(await row(FO2, shiftId, add.v)).toMatchObject({ why: "addition" });
+    await billAddition(add, itemId);
+    expect(await row(FO2, shiftId, add.v)).toBeNull();
+    for (const p of [OWN, FIN, MGR]) expect((await row(p, shiftId, sel.v))?.patient?.name, p.role).toBe("Pasien Sudah Pilih");
+    expect(JSON.stringify(await row(AU, shiftId, sel.v))).not.toContain("Pasien Sudah Pilih");
+    for (const p of [FO, FOB2, BFO]) expect(await why(as(p, (db) => unbilledVisits(db, shiftId)))).toBe("ERR_NOT_FOUND:shift not found");
+    for (const p of [DOC, NUR, BC, PH]) expect(await code(as(p, (db) => unbilledVisits(db, shiftId))), p.role).toBe("ERR_FORBIDDEN");
+    // no clinical content on the wire
+    expect(JSON.stringify(await as(FO2, (db) => unbilledVisits(db, shiftId)))).not.toMatch(/Facial|Filler|Kondisi|Program/);
   });
 });

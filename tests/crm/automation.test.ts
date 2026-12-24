@@ -14,6 +14,7 @@ import type { KekRing } from "../../src/lib/keys/envelope";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { publish } from "../../src/modules/catalog/catalog";
 import { saveItem } from "../../src/modules/inventory/stock";
+import { setRefillDays } from "../../src/modules/inventory/refill";
 import { issueKasirInvoice, openKasirInvoice } from "../../src/modules/cashier/kasir/kasir";
 import { automationDraft, automationLog, cancelScenarioDraft, decideScenarioDraft, proposeScenarioDraft, runAutomationScan } from "../../src/modules/crm/automation/automation";
 import { RECORDED_TEMPLATES } from "../../src/modules/messaging/inbox/fixtures";
@@ -25,12 +26,16 @@ import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modu
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents";
 import { changeSetting, settingValue } from "../../src/modules/settings/settings";
+import { openPromoGate } from "./promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
 const RING: KekRing = { current: 1, keys: new Map([[1, Buffer.alloc(32, 3)]]) };
 const TEMPLATES: RemoteTemplate[] = [...RECORDED_TEMPLATES,
   { name: "tindak_lanjut_perawatan", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, kami ingin tahu kabar Anda setelah kunjungan di {{2}}.", paramCount: 2 },
+  { name: "survei_kunjungan", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, bagaimana kunjungan Anda di {{2}} pada {{3}}?", paramCount: 3 },
+  { name: "kontrol_dokter", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, dokter meminta Anda kontrol di {{2}}.", paramCount: 2 },
+  { name: "rencana_perawatan", language: "id", category: "marketing", status: "approved", body: "Halo {{1}}, rencana Anda di {{2}} masih tersimpan.", paramCount: 2 },
   { name: "isi_ulang_produk", language: "id", category: "marketing", status: "approved", body: "Halo {{1}}, saatnya isi ulang produk Anda di {{2}}.", paramCount: 2 },
   { name: "sapaan_ulang_tahun", language: "id", category: "marketing", status: "approved", body: "Selamat ulang tahun, {{1}}! Salam dari {{2}}.", paramCount: 2 }];
 
@@ -148,7 +153,8 @@ beforeAll(async () => {
   await as(OWN, (db) => addWaNumber(db, key(), wabaId, { branchId: A.b1, phoneNumber: "+6281299900001", phoneNumberId: "990000000001" }, { port: g }));
   await as(OWN, (db) => syncTemplates(db, { port: { ...mockInboxPort(), fetchTemplates: async () => TEMPLATES.map((x) => ({ ...x })) } }));
   serum = (await as(OWN, (db) => publish(db, { kind: "product", code: "AU-SRM" }, { name: "Serum Glow", tax_category: "non_object", tax_basis: "Barang", normal_price: 250_000 } as never, "Produk"))).itemId;
-  await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: serum, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+  await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: serum, unit: "pcs", storage: "ruang", highValue: false, active: true, registrationNo: "NA18200100999" }));
+  await openPromoGate(h.admin, A.tenantId, (fn) => as(OWN, fn)); // P27: the promo scenarios run only with the open legal gate
   marketingText = (await as(OWN, (db) => publishConsentText(db, { purpose: "marketing_wa", body: "Saya setuju menerima promosi klinik." }))).id;
 }, 300_000);
 afterAll(async () => {
@@ -247,7 +253,7 @@ describe("T-097 Scenario PR-94 (frequency cap)", () => {
 });
 
 // A handed product dispensing at `handed` from a patient's counter invoice line (no visit → the line is required, 0087:104-105; no
-// prescription: SET-48's masa, default 30 days).
+// prescription). P27: the product lasts 30 days from before its handover.
 async function handedProduct(t: T, pt: string, handed: Date) {
   const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pt }));
   await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: serum, quantity: 1 }]));
@@ -260,6 +266,11 @@ async function handedProduct(t: T, pt: string, handed: Date) {
     [t.tenantId, t.b1, pt, si, handed, PH.staffId, `pk-${key()}`, depot, `hk-${key()}`, line])).rows[0].id as string);
 }
 const consent = async (pt: string) => as(FO, (db) => grantConsent(db, key(), { patientId: pt, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
+
+// the doctor asked for a check-up at every visit of the patient, and nobody booked it yet
+const askControl = (pt: string) => h.admin.query(`insert into control_visit_requests (tenant_id, branch_id, visit_id, execution_id, wanted_on, asked_by, asked_as)
+  select e.tenant_id, e.branch_id, e.visit_id, e.id, (e.finished_at + interval '30 days')::date, e.performer_staff_id, 'doctor' from treatment_executions e join visits v on v.id = e.visit_id
+   where v.patient_id = $1`, [pt]);
 
 describe("T-097 scenarios", () => {
   it("pengingat H-3, rencana H+14 (an unselected item), belum_jadwal H+21 (no next booking), aftercare H+1; off and quiet hours", async () => {
@@ -288,12 +299,14 @@ describe("T-097 scenarios", () => {
       (select cp.id from care_plans cp join examinations e on e.id = cp.created_exam_id where e.visit_id = $1)`, [v5]));
     await runAutomationScan(worker, wib(154, 9));
     expect(await occ(pt5)).toEqual([]);
-    // belum_jadwal H+21: no open visit, no live appointment, the latest visit → yes; a newer visit → no
+    // belum_jadwal H+21 (P27: the doctor asked for a check-up): no open visit, no live appointment, the latest visit → yes; a newer visit → no
+    await askControl(pt2);
     await runAutomationScan(worker, wib(90, 9));
     expect((await occ(pt2)).map((x) => x.scenario)).toContain("belum_jadwal");
     const pt3 = await patient(A, "Pasien Sudah Kembali");
     await closedVisit(A, pt3, wib(100, 15), DOC, FO, svc);
     await closedVisit(A, pt3, wib(110, 15), DOC, FO, svc);
+    await askControl(pt3);
     // day 121 = the older visit + 21: a newer visit exists → nothing; day 131 = the latest visit + 21 → one
     await runAutomationScan(worker, wib(121, 9));
     expect((await occ(pt3)).filter((x) => x.scenario === "belum_jadwal")).toHaveLength(0);
@@ -313,6 +326,8 @@ describe("T-097 scenarios", () => {
     const withC = await patient(A, "Pasien Isi Ulang");
     await consent(withC);
     const noC = await patient(A, "Pasien Tanpa Persetujuan");
+    const si = (await h.admin.query(`select id from stock_items where tenant_id = $1 and catalog_item_id = $2`, [A.tenantId, serum])).rows[0].id as string;
+    await as(PH, (db) => setRefillDays(db, key(), si, 30));
     await handedProduct(A, withC, wib(150, 10));
     await handedProduct(A, noC, wib(150, 10));
     await runAutomationScan(worker, wib(175, 9)); // 150 + 30 - 5

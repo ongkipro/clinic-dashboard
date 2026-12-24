@@ -33,6 +33,7 @@ import { setTaxProfile } from "../../src/modules/tax/tax";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
+import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -186,7 +187,7 @@ const perform = async (v: string, item: string, outcome: "completed" | "medical_
 };
 const bill = async (pid: string, v: string, item: string, qty = 1, discount?: number) => {
   const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
-  await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: item, ...(discount ? { discount } : {}) }]));
+  await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: item, ...(discount ? { discount, why: { reason: "setia" as const } } : {}) }]));
   return invoiceId as string;
 };
 const lineOf = async (inv: string) => (await h.admin.query(
@@ -424,6 +425,7 @@ describe("HYG-023: no-ops and the stated limit", () => {
     await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ catalogVersionId: serum.versionId, quantity: "1" }] }));
     const d = (await h.admin.query(`select id, invoice_line_id from dispensings where visit_id = $1`, [v])).rows[0];
     expect(d.invoice_line_id).toBeNull();
+    await queuedBeforeGate(h.admin, d.id); // only a row from before 0232 leaves before its bill
     await as(PH, (db) => prepareDispensing(db, key(), d.id));
     const all = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean>;
     await as(PH, (db) => handOver(db, key(), d.id, { checks: all })); // the visit has no invoice yet: payment not_started

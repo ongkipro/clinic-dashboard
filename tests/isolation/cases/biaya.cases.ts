@@ -4,7 +4,7 @@
 // write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { expenseBranchTotals, expenseReceipt, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from "../../../src/modules/expenses/expenses";
+import { expenseBranchTotals, expenseReceipt, listExpenses, readExpense, recordExpense, reverseExpense, saveExpenseCategory } from "../../../src/modules/expenses/expenses";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
@@ -85,14 +85,15 @@ const period = () => ({ from: today(), to: today() });
 
 export default defineCases(
   // The list of the caller's owner (tenant-wide) and branch totals; the manager's list at the active branch.
-  route("/keuangan/biaya", "filtered", marker, async (env) => {
+  // The list beside an open expense (parallel slot) reads the same as the page.
+  ...["/keuangan/biaya", "/keuangan/biaya/@daftar", "/keuangan/biaya/@daftar#default"].map((id) => route(id, "filtered", marker, async (env) => {
     const owner = await asMine(env, "owner", async (db) => ({ list: await listExpenses(db as never, period()), totals: await expenseBranchTotals(db as never, today(), today()) }));
     const manager = await asMine(env, "manager", (db) => listExpenses(db as never, period()));
     return ok({ ...owner, manager });
-  }),
-  // One expense reads through the list of its date; the caller's list never holds B's row (a missing row is a 404).
-  route("/keuangan/biaya/[id]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => listExpenses(db as never, period())
-    .then((d) => (d.rows.find((x) => x.id === v.expense) ? ok(d.rows.find((x) => x.id === v.expense)) : { status: 404, body: null })))),
+  })),
+  // One expense reads by its id alone (the page's own reader): B's id is not found for A.
+  route("/keuangan/biaya/[id]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => readExpense(db as never, v.expense)
+    .then((r) => ok(r.e), notFound))),
   route("/keuangan/biaya/bukti/[id]#route", "not-found", idMarker, (env, v) => asMine(env, "owner", (db) => expenseReceipt(db as never, v.expense)
     .then((f) => (f ? { status: 200, body: { expense: v.expense, size: f.content.length } } : { status: 404, body: null }), notFound))),
   {

@@ -16,7 +16,8 @@ const { CreatePromoForm } = await import("../../src/app/(app)/situs/promo/forms"
 
 describe("Tandai Tidak Datang question", () => {
   it("names the held DP amount, else the rule, else that it is final", () => {
-    expect(noShowQuestion("Sinta Pasien 09.00", { amount: 150000 }, true)).toBe("Tandai Sinta Pasien 09.00 tidak datang? DP Rp150.000 hangus dan tidak bisa dikembalikan.");
+    expect(noShowQuestion("Sinta Pasien 09.00", { amount: 150000 }, true)).toBe("Tandai Sinta Pasien 09.00 tidak datang? DP Rp150.000 hangus, menjadi hak klinik.");
+    expect(noShowQuestion("Sinta", { amount: 150000, opening: true }, true)).toBe("Tandai Sinta tidak datang? DP Rp150.000 dari data awal klinik masuk saldo pasien, tidak hangus."); // 0262
     expect(noShowQuestion("Sinta", null, true)).toMatch(/DP yang ditahan \(bila ada\) hangus/);
     expect(noShowQuestion("Sinta", null, false)).toMatch(/tidak bisa dibatalkan\.$/);
   });

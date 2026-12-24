@@ -10,7 +10,7 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { checkIn, closeVisit, today } from "../../../src/modules/visits/visits";
+import { arrivalFacts, checkIn, closeVisit, closingOpen, today } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -106,7 +106,7 @@ const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instance
 const board = async (env: IsolationEnv) => {
   await victim(env);
   return as(env, env.actor.tenantId, (db) => today(db as never, env.victim.branchId).then(
-    (x) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) }),
+    async (x) => ({ status: 200, body: JSON.parse(JSON.stringify({ ...x, facts: await arrivalFacts(db as never, env.victim.branchId) })) }), // 0229
     (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
   ));
 };
@@ -124,10 +124,11 @@ export default defineCases(
     async run(env) {
       const v = await victim(env);
       const me = env.actor.tenantId;
+      const left = await outcome(as(env, me, (db) => closingOpen(db, v.visit))); // 0229: before the visit closes below
       const c = as(env, me, (db) => checkIn(db, crypto.randomUUID(), v.appt));
       const check = await outcome(c);
       const close = await outcome(as(env, me, (db) => closeVisit(db, crypto.randomUUID(), v.visit)));
-      return { attempts: { check, close }, body: { check, close, appt: check === "done" ? v.appt : null } };
+      return { attempts: { left, check, close }, body: { left, check, close, appt: check === "done" ? v.appt : null } };
     },
   },
 );

@@ -11,7 +11,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
+import { approvalSubject, inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { publish } from "../../src/modules/catalog/catalog";
 import {
   batchWatch, cancelCount, getCount, getItem, holdBatch, itemOptions, listCounts, listItems, openVial, receiveStock, recordCount, saveItem, setLevel,
@@ -19,7 +19,9 @@ import {
 } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 import { wibDay } from "../support/dates";
+import { explain } from "./explain";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -54,7 +56,7 @@ const day = wibDay; // HYG-018: the Asia/Jakarta calendar date (the branch-local
 const qtyOf = async (batch: string) => Number((await h.admin.query(`select quantity from stock_batches where id = $1`, [batch])).rows[0].quantity);
 
 let A: T; let B: T;
-let OWN: P; let AP: P; let FIN: P; let PU: P; let AU: P; let MGR: P; let PH: P; let PH2: P; let PHB2: P; let DOC: P; let FO: P; let NUR: P; let BPH: P;
+let OWN: P; let AP: P; let FIN: P; let PU: P; let AU: P; let MGR: P; let PH: P; let PH2: P; let PHB2: P; let DOC: P; let FO: P; let NUR: P; let BPH: P; let BOWN: P;
 let toxinCat: string; let gauzeCat: string; let serumCat: string;
 let toxin: string; let gauze: string;
 
@@ -67,7 +69,7 @@ beforeAll(async () => {
   OWN = await person(A, "owner"); AP = await person(A, "admin_pusat"); FIN = await person(A, "finance"); PU = await person(A, "purchasing");
   AU = await person(A, "auditor"); MGR = await person(A, "manager", A.b1); PH = await person(A, "pharmacist", A.b1); PH2 = await person(A, "pharmacist", A.b1);
   PHB2 = await person(A, "pharmacist", A.b2); DOC = await person(A, "doctor", A.b1); FO = await person(A, "fo_cashier", A.b1); NUR = await person(A, "nurse", A.b1);
-  BPH = await person(B, "pharmacist", B.b1);
+  BPH = await person(B, "pharmacist", B.b1); BOWN = await person(B, "owner");
   const pub = async (kind: "material" | "product", c: string, name: string) =>
     (await as(OWN, (db) => publish(db, { kind, code: c }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
   toxinCat = await pub("product", "STK-TOX", "Toksin Botulinum 100U");
@@ -240,6 +242,8 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     expect(c.lines.map((l) => [l.batch_no, l.system_qty])).toEqual([["KAS-1", 50]]);
     expect(await code(as(PH, (db) => submitCount(db, key(), countId, "Opname mingguan")))).toBe("ERR_INVALID_INPUT"); // uncounted
     await as(PH, (db) => recordCount(db, key(), countId, c.lines[0].id, "49"));
+    expect(await reason(as(PH, (db) => submitCount(db, key(), countId, "Opname mingguan")))).toBe("a line that differs needs a reason");
+    await as(PH, (db) => explain(db, countId));
     expect((await as(PH, (db) => submitCount(db, key(), countId, "Opname mingguan"))).state).toBe("applied");
     expect(await qtyOf(gb)).toBe(49);
     const m = (await as(PH, (db) => stockCard(db, gauze, null)))[0];
@@ -263,7 +267,24 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     expect(await code(as(PH2, (db) => decideApproval(db, row.id, true)))).toBe("ERR_NOT_FOUND"); // a pharmacist neither reads nor decides it
     const det = await as(OWN, (db) => inboxDetail(db, { staffId: OWN.staffId, role: "owner" }, row.id));
     expect(det?.blocked).toBeNull();
+    // 0196: the item, batch and quantities the decision changes, with the count to open; another branch's pharmacist reads nothing
+    const shown = await as(OWN, (db) => shownSubject(db, "owner", row.id));
+    expect(shown?.lines).toMatchObject([{ detail: expect.stringContaining("Batch KAS-1"), before: expect.stringMatching(/^49 /), after: expect.stringMatching(/^40 /), note: expect.stringMatching(/^Selisih −9 /) }]);
+    expect(shown?.link?.href).toBe(`/stok/opname/${countId}`);
+    expect(await as(PH2, (db) => shownSubject(db, "pharmacist", row.id))).toBeNull();
+    // another clinic reads neither the request nor the count behind it, and cannot decide it
+    for (const p of [BOWN, BPH]) {
+      expect(await as(p, (db) => approvalSubject(db, row.id)), p.role).toBeNull();
+      expect(await as(p, (db) => inboxDetail(db, { staffId: p.staffId, role: p.role }, row.id)), p.role).toBeNull();
+      expect(await code(as(p, (db) => decideApproval(db, row.id, true))), p.role).toBe("ERR_NOT_FOUND");
+    }
+    // the count was blind: the pharmacist who asked sees neither what the system holds, nor the difference, nor which batches differ
+    const mine = (await as(PH, (db) => approvalSubject(db, row.id)))!;
+    expect(mine).toMatchObject({ kind: "stock_count", blind: true, hidden: true, total: 1, lines: [] });
+    expect(JSON.stringify(mine)).not.toMatch(/system_qty|counted_qty|value/);
+    expect((await as(PH, (db) => shownSubject(db, "pharmacist", row.id)))).toMatchObject({ lines: [], changes: [], amount: null });
     expect(await as(OWN, (db) => decideApproval(db, row.id, true))).toBe("approved");
+    expect(await as(PH, (db) => approvalSubject(db, row.id))).toMatchObject({ hidden: false, lines: [{ system_qty: 49, counted_qty: 40 }] }); // decided: as the count page
     expect(await qtyOf(gb)).toBe(40);
     expect((await as(PH, (db) => getCount(db, countId))).lines[0]).toMatchObject({ system_qty: 49, counted_qty: 40, difference: -9 });
     const m = (await as(MGR, (db) => stockCard(db, gauze, null)))[0];
@@ -274,8 +295,12 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     const one = await as(PH, (db) => startCount(db, key(), false, [gauze]));
     const l1 = (await as(PH, (db) => getCount(db, one.countId))).lines[0].id;
     await as(PH, (db) => recordCount(db, key(), one.countId, l1, "10"));
+    await as(PH, (db) => explain(db, one.countId));
     await as(PH, (db) => submitCount(db, key(), one.countId, "Banyak hilang"));
     const ap1 = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [one.countId])).rows[0].approval_id;
+    // not blind: the one who asked saw the system quantity while counting, and sees the same lines as the approver
+    const [asked, decides] = [await as(PH, (db) => approvalSubject(db, ap1)), await as(MGR, (db) => approvalSubject(db, ap1))];
+    for (const s of [asked, decides]) expect(s).toMatchObject({ blind: false, lines: [{ batch_no: "KAS-1", system_qty: 40, counted_qty: 10 }] });
     expect(await as(MGR, (db) => decideApproval(db, ap1, false, "Hitung ulang"))).toBe("rejected");
     expect([await qtyOf(gb), (await as(PH, (db) => getCount(db, one.countId))).state]).toEqual([40, "rejected"]);
     // moved after submit: the approval fails, nothing applied, the count stays pending
@@ -283,6 +308,7 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     const l2 = (await as(PH, (db) => getCount(db, two.countId))).lines[0].id;
     expect(await code(as(PH2, (db) => startCount(db, key(), false, [gauze])))).toBe("ERR_VERSION_CONFLICT"); // overlapping open count
     await as(PH, (db) => recordCount(db, key(), two.countId, l2, "20"));
+    await as(PH, (db) => explain(db, two.countId));
     await as(PH, (db) => submitCount(db, key(), two.countId, "Kasa rusak"));
     await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "KAS-1", expiry: day(400), quantity: "5", reason: "stok_awal" }));
     const ap2 = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [two.countId])).rows[0].approval_id;
@@ -364,7 +390,7 @@ describe("the batch ↔ movement invariant and the guards (plan P1-2)", () => {
 describe("readers and roles (open point 8)", () => {
   it("tenant-wide readers name a branch; branch readers see their branch only; others are refused; RLS on the wall clock", async () => {
     expect((await as(AU, (db) => listItems(db, A.b1))).length).toBeGreaterThan(1);
-    expect((await as(FIN, (db) => batchWatch(db, A.b1))).near_expiry_days).toBe(30);
+    expect((await as(FIN, (db) => batchWatch(db, A.b1))).near_expiry_days).toBe(180);
     expect(await code(as(AU, (db) => listItems(db, null)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(PH, (db) => listItems(db, A.b2)))).toBe("ERR_NOT_FOUND");
     for (const p of [DOC, NUR, FO]) expect(await code(as(p, (db) => stockContext(db)))).toBe("ERR_FORBIDDEN");

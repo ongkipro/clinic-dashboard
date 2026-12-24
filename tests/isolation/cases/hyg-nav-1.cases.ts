@@ -206,6 +206,8 @@ export default defineCases(
       return ok({ sum, list });
     } },
   staticRoute("/saya/tampilan", () => "device-local switch only"),
+  // Its text is fixed. Its links to Ganti Peran and Ganti Cabang also read the caller's own waiting Owner grants: that reader
+  // (role_owner_grants_mine) has its cross-tenant case in staff.cases.ts.
   staticRoute("/saya/bantuan", () => HELP),
   staticRoute("/persetujuan/koreksi", () => KOREKSI_HREF),
   staticRoute("/lead/tindak-lanjut", () => TINDAK_LANJUT_HREF),

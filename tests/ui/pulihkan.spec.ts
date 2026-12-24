@@ -132,6 +132,9 @@ async function run() {
     await p2.getByRole("button", { name: "Pulihkan Akses" }).click();
     await p2.waitForURL(/\/masuk\?pulihkan=selesai/);
     await p2.getByText(/Akses dipulihkan\./).waitFor();
+    // The recovery page stays in the document, hidden (Activity). Its form is still there until the action's refresh remounts the
+    // page empty (no token), and "Ulangi kata sandi" also matches "Kata sandi": wait until the form has gone.
+    await p2.getByLabel(/Ulangi/).waitFor({ state: "detached" });
     await p2.screenshot({ path: `${OUT}/masuk-pulih-390.png`, fullPage: true });
     flow.push(["used → Masuk with confirmation", true]);
     await p2.getByLabel("Email").fill(seed.people.fo.email);

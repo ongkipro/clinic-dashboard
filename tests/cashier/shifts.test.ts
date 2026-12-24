@@ -11,7 +11,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
-import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
+import { approvalSubject, inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { topUpBalance } from "../../src/modules/packages/packages";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { payRefund, requestRefund } from "../../src/modules/cashier/receivables/receivables";
@@ -21,6 +21,7 @@ import { saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -98,7 +99,7 @@ const shift = async (id: string) => (await h.admin.query(`select * from cash_shi
 async function closeOpen(p: P) {
   const open = (await h.admin.query(`select id from cash_shifts where cashier_id = $1 and state = 'open'`, [p.staffId])).rows[0]?.id as string | undefined;
   if (!open) return;
-  const exp = (await as(p, (db) => getShift(db, open))).expected.find((e) => e.method === "cash")!.expected;
+  const exp = Number((await h.admin.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [p.tenantId, open])).rows[0].expected); // the cashier is not told (0197)
   await as(p, (db) => submitShiftCount(db, key(), open, { countedCash: exp }));
 }
 const approvalOf = async (countId: string) => (await h.admin.query(`select approval_id from cash_shift_counts where id = $1`, [countId])).rows[0].approval_id as string;
@@ -109,19 +110,20 @@ describe("Done-when: a non-zero variance always waits; above SET-13 it escalates
     const { shiftId } = await as(FO, (db) => openShift(db, key(), { openingFloat: 200_000 }));
     expect((await sell(FO, 1)).shift_id).toBe(shiftId);
     expect((await sell(FO, 2)).shift_id).toBe(shiftId);
-    const live = await as(FO, (db) => getShift(db, shiftId));
+    const live = await as(OWN, (db) => getShift(db, shiftId)); // the owner may not count this drawer, so reads it live
     expect(live.expected.find((e) => e.method === "cash")).toMatchObject({ payments: 2, received: 300_000, paid_out: 0, expected: 500_000 });
     // Zero variance: closed, no approval.
     const c0 = await as(FO, (db) => submitShiftCount(db, key(), shiftId, { countedCash: 500_000 }));
     expect([(await shift(shiftId)).state, await approvalOf(c0.countId)]).toEqual(["closed", null]);
-    // Within SET-13 (default 50,000): a short count of 15,000 waits; the reason is required.
+    // Within SET-13 (default 50,000): a short count of 15,000 waits; a correction needs its reason (the blind first count: below).
     const s2 = (await as(FO2, (db) => openShift(db, key(), { openingFloat: 0 }))).shiftId;
     await sell(FO2, 1);
-    expect(await why(as(FO2, (db) => submitShiftCount(db, key(), s2, { countedCash: 85_000 })))).toBe("ERR_INVALID_INPUT:reason");
     const c1 = await as(FO2, (db) => submitShiftCount(db, key(), s2, { countedCash: 85_000, reason: "Kembalian salah hitung" }));
     expect((await shift(s2)).state).toBe("pending_approval");
     const ap1 = await approvalOf(c1.countId);
     expect((await h.admin.query(`select type, amount_rupiah::int a, requested_by from approvals where id = $1`, [ap1])).rows[0]).toEqual({ type: "cash_shift_variance", a: 15_000, requested_by: FO2.staffId });
+    // 0196: the money that should be there, the counted money, the difference, and the shift
+    expect(await as(MGR, (db) => shownSubject(db, "manager", ap1!))).toMatchObject({ changes: [{ before: "Rp100.000", after: "Rp85.000" }], impact: [expect.stringContaining("Selisih −Rp15.000")], link: { href: `/kasir/tutup/${s2}` } });
     await as(MGR, (db) => decideApproval(db, ap1, true));
     expect((await shift(s2)).state).toBe("closed");
     // Above SET-13: 60,000 over → escalated; the manager may not decide (approve or reject), the owner does.
@@ -204,7 +206,7 @@ describe("stamping and the expectation", () => {
     await as(OWN, (db) => decideApproval(db, r.approval_id!, true));
     await as(FO2, (db) => payRefund(db, key(), r.refund_id, "cash"));
     expect((await h.admin.query(`select shift_id from refunds where id = $1`, [r.refund_id])).rows[0].shift_id).toBe(s);
-    const d = await as(FO2, (db) => getShift(db, s));
+    const d = await as(OWN, (db) => getShift(db, s));
     const by = Object.fromEntries(d.expected.map((e) => [e.method, e]));
     expect(by.cash).toMatchObject({ received: 300_000, paid_out: 50_000, expected: 350_000 });
     expect(by.edc).toMatchObject({ payments: 1, expected: 100_000 });
@@ -322,7 +324,7 @@ describe("review r1: simulated and port payments, cash-out stamping, the inbox, 
     const inv2 = (await as(FO, (db) => openKasirInvoice(db, key(), { counter: true, patientId: pid }))).invoiceId;
     await as(FO, (db) => issueKasirInvoice(db, key(), inv2, [{ itemId: serum, quantity: 1 }]));
     await as(FO, (db) => receivePayment(db, key(), inv2, [{ method: "balance", amount: 100_000 }]));
-    const d = await as(FO, (db) => getShift(db, s));
+    const d = await as(OWN, (db) => getShift(db, s));
     const by = Object.fromEntries(d.expected.map((e) => [e.method, e]));
     expect(by.cash).toMatchObject({ payments: 2, received: 300_000, expected: 310_000 });
     expect(by.balance).toMatchObject({ payments: 1, expected: 100_000 });
@@ -385,7 +387,7 @@ describe("review r1: simulated and port payments, cash-out stamping, the inbox, 
     expect((await shift(s)).auto_opened).toBe(true);
     // received = the shift's own payments; sales = the invoices it took payment for (issued after FO3's previous close) — the auto-open
     // invoice of 200,000 included (before the fix it was dropped: issued just before the payment that opened the shift)
-    const k23 = (await as(FO3, (db) => getShift(db, s))).k23;
+    const k23 = (await as(OWN, (db) => getShift(db, s))).k23;
     expect(k23.received).toBe(200_000);
     expect(k23.sales).toBe(k23.received);
     const c1 = await as(FO3, (db) => submitShiftCount(db, key(), s, { countedCash: 190_000, reason: "Kurang sepuluh ribu" }));
@@ -428,8 +430,144 @@ describe("review r1: simulated and port payments, cash-out stamping, the inbox, 
       const exp = (await h.admin.query(`select expected_cash::int e from cash_shift_counts where shift_id = $1 order by seq desc limit 1`, [s])).rows[0].e as number;
       expect(exp).toBe(200_000);
     }
-    expect(["closed", "pending_approval", "open"]).toContain(st.state);
+    expect(["closed", "recount", "open"]).toContain(st.state); // recount: the count missed the payment that came before it
     if (!inClosing) expect((await shift(stamped)).auto_opened).toBe(true);
+  });
+});
+
+// PLAN rank 2, owner decision 2026-12-23: the cash is counted before the expected amount is shown (0197).
+describe("blind first count", () => {
+  const SALE = 100_000;
+  it("no cash figure of an open shift reaches whoever may count it, nor anything to subtract it from; others read it live", async () => {
+    await closeOpen(FO);
+    const s = (await as(FO, (db) => openShift(db, key(), { openingFloat: 7_000 }))).shiftId;
+    await sell(FO, 3); await sell(FO, 1, "edc");
+    for (const p of [FO, MGR]) {
+      const d = await as(p, (db) => getShift(db, s));
+      expect(d.blind).toBe(true);
+      expect(d.expected.find((e) => e.method === "cash")).toMatchObject({ payments: 1, received: null, paid_out: null, expected: null });
+      expect(d.expected.find((e) => e.method === "edc")).toMatchObject({ received: SALE, expected: SALE });
+      expect(d.payments.map((x) => [x.method, x.amount]).sort()).toEqual([["cash", null], ["edc", SALE]]);
+      expect(d.k23).toEqual({ received: null, sales: null });
+      // the wire itself: neither the cash received, nor with the float, nor with the EDC sale
+      expect(JSON.stringify({ ...d, open_tagihan: null })).not.toMatch(/300000|307000|400000/);
+    }
+    const live = await as(FIN, (db) => getShift(db, s));
+    expect([live.blind, live.expected.find((e) => e.method === "cash")?.expected]).toEqual([false, 307_000]);
+    // a refusal never tells whether the typed amount is right: the reason's shape is refused for the exact amount and for a wrong one alike
+    for (const countedCash of [307_000, 1_000]) expect(await why(as(FO, (db) => submitShiftCount(db, key(), s, { countedCash, reason: "x" })))).toBe("ERR_INVALID_INPUT:reason");
+    expect((await shift(s)).state).toBe("open");
+    // equal: closed at once, and the figures are readable
+    await as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 307_000, first: true }));
+    const after = await as(FO, (db) => getShift(db, s));
+    expect([after.shift.state, after.blind, after.expected.find((e) => e.method === "cash")?.expected, after.k23.received]).toEqual(["closed", false, 307_000, 400_000]);
+  });
+
+  it("a first count with a difference is stored and kept; then the expectation shows; the next count needs a reason and approval; after a rejection with a newer shift open it is explained", async () => {
+    await closeOpen(FO);
+    const s = (await as(FO, (db) => openShift(db, key(), { openingFloat: 0 }))).shiftId;
+    await sell(FO, 1);
+    const k = key();
+    const c1 = await as(FO, (db) => submitShiftCount(db, k, s, { countedCash: 85_000, first: true }));
+    expect((await as(FO, (db) => submitShiftCount(db, k, s, { countedCash: 85_000, first: true }))).countId).toBe(c1.countId); // replay
+    const row = await shift(s);
+    expect([row.state, row.closed_at !== null, row.settled_at]).toEqual(["recount", true, null]);
+    const d = await as(FO, (db) => getShift(db, s));
+    expect([d.blind, d.can_count, d.expected.find((e) => e.method === "cash")?.expected]).toEqual([false, true, 100_000]);
+    expect(d.counts.map((c) => [c.seq, c.counted_cash, c.variance, c.reason, c.approval])).toEqual([[1, 85_000, -15_000, null, null]]);
+    expect(d.undecided).toBe(15_000);
+    // left like this it stays in Hitung Ulang on the manager's list, who may finish it
+    expect((await as(MGR, (db) => listShifts(db, { state: "recount" }))).rows.map((x) => x.id)).toContain(s);
+    expect((await as(MGR, (db) => getShift(db, s))).can_count).toBe(true);
+    expect((await h.admin.query(`select payload from domain_events where type = 'ShiftClosed' and aggregate_id = $1`, [s])).rows.map((r) => r.payload))
+      .toEqual([{ shift_id: s, count_id: c1.countId, variance: true, escalated: false }]);
+    // money after the first count goes to the next shift, so the expectation the correction is held to does not move
+    const next = await sell(FO, 1);
+    expect(next.shift_id).not.toBe(s);
+    // a blind form left open in another tab is not taken as the correction; the correction keeps the reason and approval rules
+    expect(await why(as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 100_000, first: true })))).toBe("ERR_VERSION_CONFLICT:shift_counted");
+    expect(await why(as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 90_000 })))).toBe("ERR_INVALID_INPUT:reason");
+    const c2 = await as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 90_000, reason: "Kembalian salah hitung" }));
+    expect((await shift(s)).state).toBe("pending_approval");
+    const ap = await approvalOf(c2.countId);
+    expect(await as(MGR, (db) => approvalSubject(db, ap))).toMatchObject({ kind: "cash_shift_count", counted: 90_000, expected: 100_000, first: 85_000 }); // the blind count, for who decides
+    await as(MGR, (db) => decideApproval(db, ap, false, "Hitung ulang"));
+    expect((await as(FO, (db) => getShift(db, s))).undecided).toBeNull(); // a reviewer saw it: the rule of 0101 again
+    // 0273 (rulebook 38): the next shift of this cashier opened, so the drawer is no longer what was counted: the same amount with a fuller reason, no recount
+    expect(await why(as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 100_000 })))).toBe("ERR_VERSION_CONFLICT:explain_only");
+    const c3 = await as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 90_000, reason: "Kembalian sepuluh ribu kelebihan untuk pasien pagi" }));
+    await as(MGR, async (db) => decideApproval(db, await approvalOf(c3.countId), true));
+    expect((await shift(s)).state).toBe("closed");
+    expect((await h.admin.query(`select seq, counted_cash::int c from cash_shift_counts where shift_id = $1 order by seq`, [s])).rows).toEqual([{ seq: 1, c: 85_000 }, { seq: 2, c: 90_000 }, { seq: 3, c: 90_000 }]);
+    expect(await raw(`update cash_shift_counts set counted_cash = 100000 where id = $1`, [c1.countId])).toBe("raw:42501");
+    expect(await raw(`delete from cash_shift_counts where id = $1`, [c1.countId])).toBe("raw:42501");
+  });
+
+  it("after a rejection an exact recount closes the shift while no newer shift opened and the cash was not divided", async () => {
+    await closeOpen(FO);
+    const s = (await as(FO, (db) => openShift(db, key(), { openingFloat: 0 }))).shiftId;
+    await sell(FO, 1);
+    const c = await as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 90_000, reason: "Kembalian salah hitung" }));
+    await as(MGR, async (db) => decideApproval(db, await approvalOf(c.countId), false, "Hitung ulang"));
+    await as(FO, (db) => submitShiftCount(db, key(), s, { countedCash: 100_000 }));
+    expect((await shift(s)).state).toBe("closed");
+  });
+  it("BILL-18: typing the amount shown after a wrong first count never closes the shift alone; the request carries the first difference and its approver", async () => {
+    await closeOpen(FO);
+    const count = (s: string, countedCash: number, reason?: string) => as(FO, (db) => submitShiftCount(db, key(), s, { countedCash, reason }));
+    const amount = async (id: string) => Number((await h.admin.query(`select amount_rupiah from approvals where id = $1`, [id])).rows[0].amount_rupiah);
+    const open = async (sold: number) => { const { shiftId } = await as(FO, (db) => openShift(db, key(), { openingFloat: 0 })); await sell(FO, sold); return shiftId; };
+    // the reviewer's case: 300,000 counted of 500,000, then 500,000 typed
+    const s = await open(5);
+    await count(s, 300_000);
+    expect(await why(count(s, 500_000))).toBe("ERR_INVALID_INPUT:reason");
+    const c2 = await count(s, 500_000, "Satu bundel belum terhitung");
+    const ap = await approvalOf(c2.countId);
+    expect([(await shift(s)).state, await amount(ap)]).toEqual(["pending_approval", 200_000]);
+    // above SET-13 (50,000): the owner's, everywhere the manager looks
+    expect(await why(as(MGR, (db) => decideApproval(db, ap, true)))).toMatch(/^ERR_FORBIDDEN/);
+    const ids = async (p: P, role: Role) => (await as(p, (db) => listInbox(db, role, { type: "cash_shift_variance" }))).rows.map((r) => r.id);
+    expect([(await ids(MGR, "manager")).includes(ap), (await ids(OWN, "owner")).includes(ap)]).toEqual([false, true]);
+    const m = await as(MGR, (db) => getShift(db, s));
+    expect([m.manager_decides, m.counts.map((c) => c.escalated)]).toEqual([false, [true, true]]);
+    expect((await as(MGR, (db) => listShifts(db))).rows.find((r) => r.id === s)?.escalated).toBe(true);
+    // the requester's own cancel is no review: the reason and the approval are asked again, also for the exact amount
+    await as(FO, (db) => cancelApproval(db, ap));
+    expect(await why(count(s, 500_000))).toBe("ERR_INVALID_INPUT:reason");
+    const c3 = await count(s, 500_000, "Satu bundel belum terhitung");
+    const ap3 = await approvalOf(c3.countId);
+    await as(OWN, (db) => decideApproval(db, ap3, true));
+    expect([(await shift(s)).state, (await as(FO, (db) => getShift(db, s))).undecided]).toEqual(["closed", null]);
+    // a smaller second difference does not take the first one away from the owner; one within SET-13 is the manager's
+    const s2 = await open(3);
+    await count(s2, 100_000);
+    const big = await approvalOf((await count(s2, 290_000, "Kurang sepuluh ribu")).countId);
+    expect([await amount(big), (await ids(MGR, "manager")).includes(big)]).toEqual([200_000, false]);
+    await as(OWN, (db) => decideApproval(db, big, true));
+    const s3 = await open(1);
+    await count(s3, 80_000);
+    const small = await approvalOf((await count(s3, 100_000, "Salah hitung pecahan")).countId);
+    expect(await amount(small)).toBe(20_000);
+    await as(MGR, (db) => decideApproval(db, small, true));
+    expect((await shift(s3)).state).toBe("closed");
+  });
+
+  it("the table keeps a difference without approval for the first count of an open shift only", async () => {
+    await closeOpen(FO2);
+    const s = (await as(FO2, (db) => openShift(db, key(), { openingFloat: 0 }))).shiftId;
+    const ins = (seq: number, reason: string | null) => raw(`insert into cash_shift_counts (id, tenant_id, branch_id, shift_id, seq, counted_cash, expected_cash, reason, threshold, approval_id, command_key, counted_by, counted_as)
+      values (gen_random_uuid(), $1, $2, $3, $4, 10, 0, $5, 50000, null, 'k-blind-' || gen_random_uuid(), $6, 'fo_cashier')`, [A.tenantId, A.b1, s, seq, reason, FO2.staffId]);
+    expect(await ins(2, null)).toMatch(/^raw:(42501|23514)$/);
+    expect(await ins(1, "Dengan alasan")).toBe("raw:42501");
+    await as(FO2, (db) => submitShiftCount(db, key(), s, { countedCash: 5_000 }));
+    expect((await shift(s)).state).toBe("recount");
+    expect(await ins(1, null)).toMatch(/^raw:/); // a second first count
+    // nor may a count equal to the expectation skip the reviewer
+    expect(await raw(`insert into cash_shift_counts (id, tenant_id, branch_id, shift_id, seq, counted_cash, expected_cash, reason, threshold, approval_id, command_key, counted_by, counted_as)
+      values (gen_random_uuid(), $1, $2, $3, 2, 0, 0, null, 50000, null, 'k-blind-equal-1', $4, 'fo_cashier')`, [A.tenantId, A.b1, s, FO2.staffId])).toBe("raw:42501");
+    const c = await as(FO2, (db) => submitShiftCount(db, key(), s, { countedCash: 0, reason: "Salah ketik" }));
+    const ap = await approvalOf(c.countId);
+    await as(MGR, (db) => decideApproval(db, ap, true));
   });
 });
 

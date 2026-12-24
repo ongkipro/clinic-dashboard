@@ -23,6 +23,7 @@ import { recallTrace } from "../../src/modules/pharmacy/pharmacy";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
+import { billAndPay } from "../support/bill";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -83,8 +84,8 @@ async function patient(phone: boolean): Promise<string> {
   return pid;
 }
 // A visit with a signed exam, a one-item plan of `version` and an active consent.
-async function ready(version: string, phone = true) {
-  const pid = await patient(phone);
+async function ready(version: string, phone = true, known?: string) {
+  const pid = known ?? await patient(phone);
   const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
   const { examId } = await as(DOC, (db) => openExam(db, key(), v));
@@ -93,6 +94,7 @@ async function ready(version: string, phone = true) {
   await as(DOC, (db) => signRecord(db, key(), examId, STEP));
   const t = await as(DOC, (db) => consentText(db, v, planId));
   await as(DOC, (db) => captureConsent(db, key(), { visitId: v, planId, signer: "patient", expectedHash: t.content_hash, signature: png() }));
+  await billAndPay(h.admin, (fn) => as(FO, fn), v, [item]);
   return { pid, v, item };
 }
 const start = (v: string, item: string, materialRequestId?: string) =>
@@ -214,6 +216,65 @@ describe("GAP-10: the recall follow-up and its queued reminder", () => {
     const e2 = (await start(s2.v, s2.item)).executionId;
     await as(DOC, (db) => finishTreatment(db, key(), e2, { outcome: "patient_stop", reason: "Pasien memilih berhenti" }));
     expect(await recalls(e2)).toHaveLength(0);
+  });
+
+  it("PLAN 23: the work list holds no recall of a patient with a booking ahead; the recall is back once the booking is cancelled or past, and a second treatment replaces it", async () => {
+    const book = async (pid: string, state: string, when: string) => {
+      await h.admin.query(`alter table appointments disable trigger appointments_guard`);
+      try {
+        return (await h.admin.query(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as,
+            state_changed_at, state_changed_by, state_reason)
+          values ($1, $2, $3, $4, $5, now() + $6::interval, now() + $6::interval + interval '30 minutes', $7, 'phone', $5, 'fo_cashier',
+            case when $7 <> 'booked' then now() end, case when $7 <> 'booked' then $5::uuid end, case when $7 = 'cancelled' then 'Uji batal' end) returning id`, [A.tenantId, A.b1, pid, facial, DOC.staffId, when, state])).rows[0].id as string;
+      } finally {
+        await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
+      }
+    };
+    const alter = async (sql: string, args: unknown[]) => {
+      await h.admin.query(`alter table appointments disable trigger appointments_guard`);
+      try {
+        await h.admin.query(sql, args);
+      } finally {
+        await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
+      }
+    };
+    const treat = async (s: { v: string; item: string }) => {
+      const e = (await start(s.v, s.item)).executionId;
+      expect(await code(as(DOC, (db) => finishTreatment(db, key(), e, { outcome: "completed" })))).toBe("ok");
+      expect((await h.admin.query(`select 1 from domain_events where type = 'RecallFollowUpFailed' and aggregate_id = $1`, [e])).rowCount).toBe(0);
+      const rows = await recalls(e);
+      expect(rows).toHaveLength(1); // the finish always records it
+      return rows[0].id as string;
+    };
+    const listed = async (id: string) => (await as(BC, (db) => followupList(db, "open", "all", "recall"))).followups.some((f) => f.id === id);
+    // the control visit of next week, booked before the treatment ends, only holds the recall back while it lies ahead
+    const s = await ready(await activeOf(botoxItem));
+    const control = await book(s.pid, "booked", "7 days");
+    const r = await treat(s);
+    expect(await listed(r)).toBe(false);
+    expect((await as(BC, (db) => followupList(db, "all", "all", "recall"))).followups.some((f) => f.id === r)).toBe(true);
+    await alter(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '30 minutes' where id = $1`, [control]);
+    expect(await listed(r)).toBe(true);
+    // a booking made later, at another branch and confirmed, counts too; cancelled, it does not
+    const later = await book(s.pid, "confirmed", "40 days");
+    await alter(`update appointments set branch_id = $2 where id = $1`, [later, A.b2]);
+    expect(await listed(r)).toBe(false);
+    await alter(`update appointments set state = 'cancelled', state_changed_at = now(), state_changed_by = $2, state_reason = 'Uji batal' where id = $1`, [later, DOC.staffId]);
+    expect(await listed(r)).toBe(true);
+    await book(await patient(false), "booked", "5 days");
+    expect(await listed(r)).toBe(true); // somebody else's
+    // the same service done again: the older recall is closed by the system, the new one is open; another patient's stays
+    const mate = await treat(await ready(await activeOf(botoxItem)));
+    await h.admin.query(`alter table visits disable trigger visits_guard`);
+    try {
+      await h.admin.query(`update visits set closed_at = clock_timestamp(), closed_by = $2 where id = $1`, [s.v, FO.staffId]);
+    } finally {
+      await h.admin.query(`alter table visits enable always trigger visits_guard`);
+    }
+    const next = await treat(await ready(await activeOf(botoxItem), false, s.pid));
+    const states = async (id: string) => (await h.admin.query(`select state, outcome, closed_by from followups where id = $1`, [id])).rows[0];
+    expect(await states(r)).toEqual({ state: "dismissed", outcome: "diganti", closed_by: null });
+    expect([(await states(next)).state, (await states(mate)).state]).toEqual(["open", "open"]);
   });
 
   it("a recall failure never blocks the finish: the finish commits, no task, an ids-only RecallFollowUpFailed event", async () => {

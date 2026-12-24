@@ -72,14 +72,14 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
+    const ctl = [...document.querySelectorAll(":is(main, [role=dialog]) :is(a, button, input:not([type=hidden]), textarea, select, summary)")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       smallest: ctl.map((e) => { const t = (["checkbox", "radio"].includes((e as HTMLInputElement).type) && (e.closest("label") ?? e.closest("li")) ? (e.closest("label") ?? e.closest("li"))! : e); return [Math.round(t.getBoundingClientRect().height), `${t.tagName}.${(t.getAttribute("type") ?? "")}:${(t.textContent ?? "").trim().slice(0, 30)}`] as const; })
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
       // Text squeezed to a sliver: a block narrower than four characters of its own font that breaks onto more than
       // three lines (one letter per line at 200 %); visually hidden text (sr-only) is not laid out for reading.
-      squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
+      squeezed: [...document.querySelectorAll(":is(main, [role=dialog]) :is(dd, p, span)")].filter((e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         const em = parseFloat(cs.fontSize);
@@ -90,7 +90,7 @@ async function measure(page: Page, key: string, shot?: string) {
       overflowBy: document.documentElement.scrollWidth > innerWidth
         ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth).slice(0, 4).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 50)}@${e.getBoundingClientRect().right.toFixed(1)}`)
         : [],
-      wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
+      wide: [...document.querySelectorAll(":is(main, [role=dialog]) *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
   Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -151,19 +151,20 @@ try {
   await fin.p.getByRole("region", { name: "Total biaya periode" }).waitFor();
   const l0 = await main(fin.p);
   flow.push(["finance reads the period: three expenses of both branches, total Rp980.000 with per-branch totals",
-    /Rp980\.000/.test(l0) && /Cabang Kemang Rp735\.000/.test(l0) && /Cabang BSD Rp245\.000/.test(l0) && /Ongkos kurir/.test(l0) && /Kertas dan tinta/.test(l0) && /Utang lunas/.test(l0)]);
+    /Rp980\.000/.test(l0) && /Cabang Kemang\s+Rp735\.000/.test(l0) && /Cabang BSD\s+Rp245\.000/.test(l0) && /Ongkos kurir/.test(l0) && /Kertas dan tinta/.test(l0) && /Utang lunas/.test(l0)]);
   await layouts(fin.p, L, "biaya");
   await fin.p.goto(`${BASE}${L}?dana=petty_cash`);
   await fin.p.getByRole("region", { name: "Total biaya periode" }).waitFor();
   const l1 = await main(fin.p);
   await fin.p.goto(`${BASE}${L}?dana=cash`);
   await fin.p.getByText("Tidak ada biaya yang cocok dengan filter.").waitFor();
+  const emptyReset = await fin.p.getByRole("link", { name: "Hapus Filter" }).count();
   await layouts(fin.p, `${L}?dana=cash`, "biaya-filtered-empty");
   await fin.p.goto(`${BASE}${L}?cabang=${seed.branches.b2}`);
   await fin.p.getByRole("region", { name: "Total biaya periode" }).waitFor();
   const l2 = await main(fin.p);
   flow.push(["funding and branch filters: Kas Kecil only the courier fare; Tunai filtered-empty with Hapus Filter; BSD only its paper",
-    /Ongkos kurir/.test(l1) && !/Kertas dan tinta/.test(l1) && (await fin.p.getByRole("link", { name: "Hapus Filter" }).count()) === 0
+    /Ongkos kurir/.test(l1) && !/Kertas dan tinta/.test(l1) && emptyReset === 1 && (await fin.p.getByRole("link", { name: "Hapus filter Cabang: ", exact: false }).count()) === 1
     && /Kertas dan tinta/.test(l2) && !/Ongkos kurir/.test(l2)]);
 
   // Catat Biaya: petty cash without a receipt refused; then with the receipt.
@@ -177,18 +178,47 @@ try {
   await f.getByLabel("Keterangan").fill("Parkir dan tol antar sampel lab");
   // The browser's own required check would stop the submit: drop it to prove the server refuses too.
   await fin.p.evaluate(() => document.querySelectorAll("input[name=receipt]").forEach((e) => e.removeAttribute("required")));
+  // UX4D-10: the post is held for a second, so the pressed button is seen pending.
+  await fin.p.route("**/keuangan/biaya*", async (r: { request(): { method(): string }; continue(): Promise<void> }) => { if (r.request().method() === "POST") await new Promise((d) => setTimeout(d, 1000)); await r.continue(); });
   await f.getByRole("button", { name: "Simpan Biaya" }).click();
+  const busy = f.getByRole("button", { name: "Menyimpan…" });
+  await busy.waitFor();
+  flow.push(["UX4D-10: while the save runs the button says Menyimpan…, aria-busy and aria-disabled",
+    (await busy.getAttribute("aria-busy")) === "true" && (await busy.getAttribute("aria-disabled")) === "true"]);
   await fin.p.getByRole("alert").filter({ hasText: "wajib dilampiri bukti" }).first().waitFor();
+  await fin.p.unroute("**/keuangan/biaya*");
+  await f.getByRole("button", { name: "Simpan Biaya" }).waitFor();
+  // UX4D-01: the refusal is a bordered danger panel with an icon. UX4D-10: the file input is invalid, described by the message and focused.
+  const refused = await fin.p.evaluate(() => {
+    const form = document.querySelector('form[aria-label="Catat biaya"]')!;
+    const panel = form.querySelector('[data-slot="form-error"]');
+    const file = form.querySelector<HTMLInputElement>("input[name=receipt]")!;
+    const by = (file.getAttribute("aria-describedby") ?? "").split(" ").map((i) => document.getElementById(i)?.textContent ?? "");
+    const field = (n: string) => form.querySelector<HTMLInputElement>(`[name=${n}]`)?.value ?? "";
+    return {
+      panel: panel?.getAttribute("role") === "alert" && parseFloat(getComputedStyle(panel).borderTopWidth) >= 1 && !!panel.querySelector("svg[aria-hidden=true]"),
+      fileInvalid: file.getAttribute("aria-invalid") === "true", described: /wajib dilampiri bukti/.test(by[0] ?? "") && /maksimal 5 MB/.test(by[1] ?? ""), focused: document.activeElement === file,
+      othersValid: form.querySelectorAll("[aria-invalid=true]").length === 1, amount: field("amount"), description: field("description"), branch: field("branch"), category: field("category"),
+    };
+  });
+  flow.push(["UX4D-01: a refused Catat Biaya answers in [data-slot=form-error]: role=alert, a border and an icon", refused.panel]);
+  flow.push(["UX4D-10: the missing receipt marks only its input: aria-invalid, described by the message then the help, focused",
+    { invalid: refused.fileInvalid, described: refused.described, focused: refused.focused, onlyIt: refused.othersValid }]);
+  flow.push(["UX4D-10: the typed values stay after the refusal", {
+    amount: refused.amount.replace(/\D/g, "") === "120000", description: refused.description === "Parkir dan tol antar sampel lab",
+    branch: refused.branch === seed.branches.b1, category: refused.category === seed.categories.transport,
+  }]);
   await measure(fin.p, "biaya-form-error-1440", "biaya-form-error-1440");
   flow.push(["a petty-cash expense without a receipt is refused; the sheet stays open with the description kept",
     (await fin.p.getByRole("form", { name: "Catat biaya" }).getByLabel("Keterangan").inputValue()) === "Parkir dan tol antar sampel lab"]);
-  // HYG-AUDIT-95: while an error shows, Tutup leaves the form and its idempotency key (reopening would draw a fresh one).
+  // HYG-AUDIT-95: Tutup closes the sheet, but its idempotency key and what was typed stay: opened again, it holds both.
   const keyOf = () => fin.p.getByRole("form", { name: "Catat biaya" }).locator("input[name=key]").inputValue();
   const keyBefore = await keyOf();
-  await fin.p.getByRole("region", { name: "Catat Biaya" }).getByRole("button", { name: "Tutup" }).click();
-  const kept = (await fin.p.getByRole("form", { name: "Catat biaya" }).count()) === 1;
-  flow.push(["HYG-AUDIT-95: after a refusal Tutup keeps the Catat Biaya form and its idempotency key", kept && (await keyOf()) === keyBefore]);
+  await fin.p.getByRole("dialog", { name: "Catat Biaya" }).getByRole("button", { name: "Tutup" }).click();
+  await fin.p.getByRole("form", { name: "Catat biaya" }).waitFor({ state: "detached" });
   f = await openSheet(fin.p);
+  flow.push(["HYG-AUDIT-95: after a refusal and Tutup, Catat Biaya opens again with the same idempotency key and the typed description",
+    (await keyOf()) === keyBefore && (await f.getByLabel("Keterangan").inputValue()) === "Parkir dan tol antar sampel lab"]);
   await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
   await pickOption(f.getByLabel("Kategori"), seed.categories.transport);
   await f.getByLabel("Jumlah (Rp)").fill("120.000");
@@ -255,9 +285,9 @@ try {
   await fin.p.goto(`${BASE}/pembelian/utang?cabang=${seed.branches.b1}`);
   await fin.p.getByRole("heading", { level: 1 }).waitFor();
   await fin.p.waitForTimeout(300);
-  const u2 = await main(fin.p);
+  const u2 = await fin.p.getByRole("region", { name: "Daftar faktur pemasok" }).getByRole("listitem").filter({ hasText: "SAS/2026/131" }).first().innerText();
   flow.push(["reversing the unpaid expense reverses its payable: Dibatalkan, no Batalkan form, no longer open in Pembelian › Utang",
-    /Dibatalkan/.test(d3) && (await fin.p.getByRole("form", { name: "Batalkan biaya" }).count()) === 0 && !/SAS\/2026\/131[^\n]*\n?[^\n]*sisa/.test(u2)]);
+    /Dibatalkan/.test(d3) && (await fin.p.getByRole("form", { name: "Batalkan biaya" }).count()) === 0 && /Dibatalkan/.test(u2) && !/Belum lunas|Lewat jatuh tempo/.test(u2)]);
   // A paid expense: no reverse form, the reason shown.
   await fin.p.goto(`${BASE}${L}/${seed.expenses.paid}?tanggal=${seed.early}`);
   await fin.p.getByRole("heading", { name: "Utang pemasok" }).waitFor();
@@ -280,7 +310,8 @@ try {
   await f.getByRole("button", { name: "Simpan Biaya" }).click();
   await fin.p.waitForURL(/\/keuangan\/biaya\/[0-9a-f-]{36}\?tanggal=.*&baru=1/);
   await fin.p.getByRole("heading", { level: 1 }).waitFor();
-  const d5 = await main(fin.p);
+  // The back link carries the menu name "Biaya Operasional & Kas Kecil"; anywhere else "Kas Kecil" means the wrong funding.
+  const d5 = (await main(fin.p)).replace("Biaya Operasional & Kas Kecil", "");
   flow.push(["HYG-AUDIT-96: Bank survives the refused zero amount; the expense is recorded from Bank (not Kas Kecil)", {
     bankKept, recordedFromBank: /Biaya dicatat/.test(d5) && /Sumber dana\s+Bank/.test(d5) && !/Kas Kecil/.test(d5) && /Biaya administrasi transfer bank/.test(d5),
   }]);
@@ -295,15 +326,16 @@ try {
   const pickers = await f.getByLabel("Cabang").count();
   await pickOption(f.getByLabel("Kategori"), seed.categories.atk);
   await f.getByLabel("Jumlah (Rp)").fill("35000");
-  await f.getByLabel("Tunai").check();
+  const noDrawer = (await f.getByLabel("Tunai", { exact: true }).count()) === 0; // 0273: a new cost is never paid from the drawer
+  await f.getByLabel("Kas Kecil").check();
   await f.getByLabel("Keterangan").fill("Map dan klip berkas");
   await f.getByLabel("Bukti (wajib)").setInputFiles({ name: "atk.png", mimeType: "image/png", buffer: png() });
   await f.getByRole("button", { name: "Simpan Biaya" }).click();
   await mgr.p.waitForURL(/baru=1/);
   await mgr.p.getByRole("heading", { level: 1 }).waitFor();
   const m2 = await main(mgr.p);
-  flow.push(["the manager reads only Kemang (not BSD's paper), records cash at the active branch without a branch picker",
-    !/Kertas dan tinta/.test(m1) && /Ongkos kurir/.test(m1) && pickers === 0 && /Cabang Kemang/.test(m2) && /Tunai/.test(m2)]);
+  flow.push(["the manager reads only Kemang (not BSD's paper), is not offered Tunai, records petty cash at the active branch without a branch picker",
+    !/Kertas dan tinta/.test(m1) && /Ongkos kurir/.test(m1) && pickers === 0 && noDrawer && /Cabang Kemang/.test(m2) && /Sumber dana\s+Kas Kecil/.test(m2)]);
   await layouts(mgr.p, L, "biaya-manager");
   await mgr.c.close();
 
@@ -314,15 +346,15 @@ try {
   const a1 = await main(au.p);
   flow.push(["the auditor reads both branches read-only (no Catat Biaya, no Kategori Biaya)", /Kertas dan tinta/.test(a1) && /Mode baca/.test(a1)
     && (await au.p.getByRole("button", { name: "Catat Biaya" }).count()) === 0 && (await au.p.getByRole("button", { name: "Kategori Biaya" }).count()) === 0]);
-  await au.p.goto(`${BASE}${L}/${seed.expenses.petty}?tanggal=${seed.early}`);
+  await au.p.goto(`${BASE}${L}/${seed.expenses.petty}`);
   await au.p.getByRole("img", { name: /Bukti biaya/ }).waitFor();
-  flow.push(["the auditor sees the receipt preview, no reverse form", (await au.p.getByRole("form").count()) === 0]);
+  flow.push(["the auditor opens one expense by its address alone (no date): the receipt preview, no reverse form", (await au.p.getByRole("form").count()) === 0]);
   await au.c.close();
 
   // Admin pusat: no access (DEC-097).
   const ap = await open("ap", "203.0.113.244", true);
   await ap.p.goto(`${BASE}${L}`);
-  await ap.p.getByText("Anda tidak memiliki akses ke biaya operasional.").waitFor();
+  await ap.p.getByText("Anda tidak memiliki akses ke biaya operasional.").filter({ visible: true }).waitFor();
   await layouts(ap.p, L, "biaya-blocked-role");
   await ap.p.evaluate(new Function(`document.documentElement.dataset.probe = "${seed.expenses.petty}"`) as () => void);
   const r = await ap.p.evaluate(async () => (await fetch(location.origin + "/keuangan/biaya/bukti/" + document.documentElement.dataset.probe)).status).catch(() => -1);
@@ -334,15 +366,19 @@ try {
   await o2.p.goto(`${BASE}${L}`);
   await o2.p.getByText("Belum ada kategori biaya.").waitFor();
   await layouts(o2.p, L, "biaya-no-category");
+  await o2.p.getByRole("button", { name: "Kategori Biaya" }).click();
   const c = o2.p.getByRole("form", { name: "Tambah kategori biaya" });
   await c.getByLabel("Kategori baru").fill("Listrik & Air");
   await c.getByRole("button", { name: "Tambah Kategori" }).click();
+  const sheet = o2.p.getByRole("dialog", { name: "Kategori Biaya" });
+  await sheet.getByRole("status").filter({ hasText: "Kategori ditambahkan." }).waitFor();
+  // The category list edits names in place (an input's value is not in innerText), so the new one is found by its input.
+  await sheet.locator("input[value='Listrik & Air']").waitFor();
+  await sheet.getByRole("button", { name: "Tutup" }).click();
   await o2.p.getByRole("button", { name: "Catat Biaya" }).waitFor();
   const n1 = await main(o2.p);
   flow.push(["no category: blocked state, the owner adds Listrik & Air, Catat Biaya appears, the empty state reads Belum ada biaya di periode ini",
-    // The category list edits names in place (an input's value is not in innerText), so the new one is found by its input.
-    /Belum ada biaya di periode ini/.test(n1) && /Kategori ditambahkan\./.test(n1)
-      && (await o2.p.locator("main input[value='Listrik & Air']").count()) === 1]);
+    /Belum ada biaya di periode ini/.test(n1) && !/Belum ada kategori biaya/.test(n1)]);
   await o2.c.close();
 } catch (e) {
   report.error = String(e).slice(0, 400);

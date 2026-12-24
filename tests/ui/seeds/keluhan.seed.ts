@@ -63,8 +63,11 @@ it("seeds the T-057 browser check", { timeout: 300_000 }, async () => {
   const dewiT = (await as("fo", (db) => flagComplaint(db, k(), { patientId: dewiP, visitId: dewi, kind: "layanan", source: "visit_note", category: "waktu_tunggu", summary: "Menunggu 90 menit di ruang tunggu" }))).taskId;
   const tariT = (await as("nur", (db) => flagComplaint(db, k(), { patientId: tariP, visitId: tari, kind: "klinis", source: "staff_flag", triage: "kuning", summary: "Nyeri di area suntikan sejak kemarin" }))).taskId;
   await h.admin.query(`update complaint_tasks set due_at = created_at + interval '1 millisecond' where id = $1`, [tariT]);
+  // One follow-up call for today (0258), as a confirmed "telepon" day plans it.
+  const lia = await visit(await patient("Lia Telepon"));
+  const call = (await h.admin.query(`insert into followup_calls (tenant_id, branch_id, visit_id, first_due_on, due_on) values ($1, $2, $3, (now() at time zone 'Asia/Jakarta')::date, (now() at time zone 'Asia/Jakarta')::date) returning id`, [t, b, lia])).rows[0].id as string;
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branch: b, visits: { sari, rina, dewi, tari }, tasks: { rina: rinaT, dewi: dewiT, tari: tariT }, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branch: b, visits: { sari, rina, dewi, tari }, tasks: { rina: rinaT, dewi: dewiT, tari: tariT }, call, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

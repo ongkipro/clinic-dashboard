@@ -20,7 +20,8 @@ import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, EXECUTOR_GROUP_ROLE, OPERATOR_GROUP_RO
 import { withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { hmacHex } from "../../src/modules/public-site/booking/db";
-import { type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
+import { clearDemoApplication, clearDueDemoApplications, type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
+import { CLEARED_WHATSAPP, pastKeep } from "../../src/modules/vendor/demo/labels";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -142,7 +143,7 @@ describe("site_demo_application_submit (the public write)", () => {
     expect(all).not.toContain("198.51.100.77");
     // No column could hold an address or a tenant.
     const cols = (await h.admin.query(`select array_agg(column_name::text order by column_name) c from information_schema.columns where table_name = 'site_demo_applications'`)).rows[0].c;
-    expect(cols).toEqual(["branch_band", "city", "clinic_name", "consent_at", "contact_name", "contact_role", "created_at", "current_system", "email", "id",
+    expect(cols).toEqual(["branch_band", "city", "cleared_at", "clinic_name", "consent_at", "contact_name", "contact_role", "created_at", "current_system", "email", "id",
       "ip_hash", "notes", "privacy_version", "source", "state", "state_changed_at", "whatsapp"]);
   });
 
@@ -469,6 +470,61 @@ describe("Ubah Status (vendor_console_demo_application_set)", () => {
     expect(await setDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant", st, "")).toMatchObject({ ok: true, data: { state: "jadi_tenant" } });
     const list = await demoApplications(consoleDb, as(poTok), "jadi_tenant");
     expect(list.ok && list.data.rows.map((x) => x.id)).toEqual([a.id]);
+  });
+});
+
+describe("clearing on request (0228, ACCESS-14)", () => {
+  it("platform owner and onboarding clear the person; state, dates and consent stay; every outcome logged", async () => {
+    expect(await submitDemoApplication(appDb, valid({ name: "Citra Dihapus", clinic: "Klinik Dihapus Sintetis" }), "198.51.100.77", VERSION, ENV)).toEqual({ ok: true });
+    const a = await newest();
+    expect((await setDemoApplication(consoleDb, as(poTok), a.id, "dihubungi", "baru", "Citra minta ditelepon")).ok).toBe(true);
+    for (const t of [supTok, finTok, audTok]) expect(await clearDemoApplication(consoleDb, as(t), a.id, "dihubungi")).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" });
+    expect(await clearDemoApplication(consoleDb, as(await session(ONB, "11 minutes")), a.id, "dihubungi")).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" }); // step-up
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "baru")).toMatchObject({ ok: false, reason: "stale_state" });
+    expect(await clearDemoApplication(consoleDb, as(onbTok), randomUUID(), "baru")).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await row(a.id)).toMatchObject({ contact_name: "Citra Dihapus", cleared_at: null });
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "dihubungi")).toMatchObject({ ok: true });
+    const first = await row(a.id);
+    expect(first).toMatchObject({ contact_name: "Data dihapus", clinic_name: "Data dihapus", city: "Data dihapus", whatsapp: CLEARED_WHATSAPP, email: null, current_system: null, notes: null, state: "dihubungi", branch_band: a.branch_band });
+    expect([first.created_at, first.consent_at, first.privacy_version]).toEqual([a.created_at, a.consent_at, a.privacy_version]);
+    expect(first.ip_hash).toBe("0".repeat(64));
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "dihubungi")).toMatchObject({ ok: true }); // double click
+    expect((await row(a.id)).cleared_at).toEqual(first.cleared_at);
+    expect((await h.admin.query(`select note from site_demo_application_events where application_id = $1 and note is not null`, [a.id])).rows).toEqual([{ note: "Data dihapus" }]);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "cleared", object_id: a.id });
+    const d = await demoApplication(consoleDb, as(poTok), a.id);
+    expect(d.ok && JSON.stringify(d.data)).not.toMatch(/Citra|Klinik Dihapus/);
+    await expect(appDb.query(`select vendor_console_demo_application_clear('x', '203.0.113.10', $1, 'baru')`, [a.id])).rejects.toMatchObject({ code: "42501" });
+  });
+  it("an application that became a customer is not cleared here", async () => {
+    expect(await submitDemoApplication(appDb, valid({ clinic: "Klinik Jadi Sintetis" }), "198.51.100.78", VERSION, ENV)).toEqual({ ok: true });
+    const a = await newest();
+    expect((await setDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant", "baru", "")).ok).toBe(true);
+    expect(await clearDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant")).toMatchObject({ ok: false, reason: "became_tenant" });
+    expect((await row(a.id)).clinic_name).toBe("Klinik Jadi Sintetis");
+  });
+  it("by time (0264): nothing without a rule; with one, only what is past its period and no customer; a longer rule never reaches an older application", async () => {
+    const make = async (clinic: string, months: number) => {
+      expect(await submitDemoApplication(appDb, valid({ clinic }), `198.51.100.${90 + months}`, VERSION, ENV)).toEqual({ ok: true });
+      const a = await newest();
+      await h.admin.query(`update site_demo_applications set created_at = created_at - make_interval(months => $2), consent_at = consent_at - make_interval(months => $2), state_changed_at = state_changed_at - make_interval(months => $2) where id = $1`, [a.id, months]);
+      return a.id as string;
+    };
+    const rule = (months: number, startsOn: string) => h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('demo_application', $1, (now() ${startsOn})::date, 'Uji sintetis, bukan jawaban penasihat hukum')`, [months]);
+    const [old, young, customer] = [await make("Klinik Lama Sintetis", 13), await make("Klinik Baru Sintetis", 11), await make("Klinik Pelanggan Sintetis", 14)];
+    await h.admin.query(`update site_demo_applications set state = 'jadi_tenant' where id = $1`, [customer]);
+    expect(await clearDueDemoApplications(appDb)).toBe(0);
+    expect((await row(old)).clinic_name).toBe("Klinik Lama Sintetis");
+    await rule(12, "- interval '20 months'"); // in force when all three were sent
+    await rule(36, "- interval '1 month'");
+    expect((await Promise.all([clearDueDemoApplications(appDb), clearDueDemoApplications(appDb)])).sort()).toEqual([0, 1]); // two workers at once
+    expect(await row(old)).toMatchObject({ clinic_name: "Data dihapus", whatsapp: CLEARED_WHATSAPP, state: "baru" });
+    expect([(await row(young)).clinic_name, (await row(customer)).clinic_name]).toEqual(["Klinik Baru Sintetis", "Klinik Pelanggan Sintetis"]);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "expired", object_id: old });
+    await expect(consoleDb.query(`select demo_application_clear_due()`)).rejects.toMatchObject({ code: "42501" });
+  });
+  it("is past its keeping period 12 months after the last change", () => {
+    expect([pastKeep("2026-01-10T00:00:00Z", new Date("2027-01-09T23:59:00Z")), pastKeep("2026-01-10T00:00:00Z", new Date("2027-01-10T00:00:00Z"))]).toEqual([false, true]);
   });
 });
 

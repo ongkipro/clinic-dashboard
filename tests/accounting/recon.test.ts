@@ -7,7 +7,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -24,6 +24,11 @@ import { days, type Fact, type Posting, type ReconInput, reconcile, type Ref } f
 import { readRecon, toReconInput } from "../../src/modules/accounting/recon/report";
 import { filters as rekonFilters, PATH as REKON, periodLabel, READ_FAILED, READERS as REKON_READERS, rekonIn } from "../../src/app/(app)/keuangan/rekon/load";
 import { explain, type RekonProps } from "../../src/app/(app)/keuangan/rekon/model";
+// The branch menu (BranchSelect) rendered open, so its links are in the markup.
+vi.mock("../../src/components/ui/dropdown-menu", () => {
+  const Open = ({ children }: { children?: unknown }) => children;
+  return { DropdownMenu: Open, DropdownMenuTrigger: Open, DropdownMenuContent: Open, DropdownMenuItem: Open };
+});
 import { Rekon } from "../../src/app/(app)/keuangan/rekon/view";
 
 const A = "branch-a";
@@ -221,7 +226,7 @@ describe("handover exceptions and unavailable inputs", () => {
     const c = r.rows.find((x) => x.day === "2026-11-01" && x.branchId === A)!.cells.find((x) => x.metric === "k2")!;
     expect(c).toEqual({ metric: "k2", fact: null, ledger: null, difference: null, status: "tidak_tersedia", reason: "Pembacaan K2 belum tersedia (T-107)" });
     const out = text(html(props(r)));
-    expect(out).toContain("Layanan selesai (K2): Pembacaan K2 belum tersedia (T-107)");
+    expect(out).toContain("Layanan selesai: Pembacaan K2 belum tersedia (T-107)");
     expect(out).toContain("Belum lengkap");
   });
 });
@@ -235,15 +240,23 @@ describe("clean days and view layout", () => {
     expect(r.verdict).toBe("bersih");
     const out = html(props(r));
     expect(text(out)).toContain("Semua cocok");
-    expect(text(out)).toContain("5 hari-cabang tanpa transaksi dan tanpa selisih tidak ditampilkan.");
+    expect(text(out)).toContain("5 baris lain tanpa transaksi dan tanpa selisih tidak ditampilkan.");
     expect(out).toContain("Rp75.000");
   });
   it("table on regular, cards on compact; branch segments keep the period", () => {
     const out = html(props(r));
-    expect(out).toContain("@min-[48em]:block"); // container query: 200 % text reflows to cards (WCAG 1.4.10)
-    expect(out).toContain("@min-[48em]:hidden");
+    expect(out).toContain("@min-[40em]:block"); // container query: 200 % text reflows to cards (WCAG 1.4.10)
+    expect(out).toContain("@min-[40em]:hidden");
     expect(out).toContain('href="/keuangan/rekon?dari=2026-11-01&amp;sampai=2026-11-03&amp;cabang=branch-b"');
     expect(out).toContain('href="/keuangan/buku-besar"');
+  });
+  it("the period bar (UX4C-06): Bulan lalu is the whole last calendar month, keeps the branch, and shows the month it opens", () => {
+    const out = html(props(r, { scope: { ...scope, branch: B, today: "2026-12-23" } }));
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-11-01&amp;sampai=2026-11-30&amp;cabang=branch-b"[^>]*>Bulan lalu</);
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-12-01&amp;sampai=2026-12-23&amp;cabang=branch-b"[^>]*>Bulan ini</);
+    expect(out).toContain('<input type="hidden" name="cabang" value="branch-b"/>');
+    const f = rekonFilters({ dari: "2026-11-01", sampai: "2026-11-30" }, new Date("2026-12-23T03:00:00Z"));
+    expect(periodLabel(f)).toBe("1 November 2026 – 30 November 2026");
   });
   it("a reference without a page renders as text, not a dead link", () => {
     const x = reconcile(input({ facts: [fact("k2", exe("s9"), "2026-11-01", A, 1)] }));
@@ -260,7 +273,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada transaksi untuk filter ini.", clearHref: "/keuangan/rekon" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/keuangan/rekon" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Peta posting belum ditandatangani", unblock: "Finance dapat meminta tanda tangan akuntan" }, "Peta posting belum ditandatangani."],
-    [{ kind: "permission", object: "rekonsiliasi" }, "Anda tidak memiliki akses ke rekonsiliasi."],
+    [{ kind: "permission", object: "rekonsiliasi", page: "/keuangan/rekon" }, "Anda tidak memiliki akses ke rekonsiliasi."],
   ] as const;
   it.each(cases)("%o renders its copy and no report", (state, copy) => {
     const out = html(props(reconcile(input()), { state }));

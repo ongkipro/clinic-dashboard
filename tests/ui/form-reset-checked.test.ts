@@ -51,22 +51,18 @@ function controlledInputs(text: string, file = "scan.tsx"): { key: string; inRes
 const KNOWN: Record<string, string> = {
   "src/app/(app)/_impor/sheet-view.tsx checked={synthetic}": "safe: the apply form stops the reset (onReset preventDefault, HYG-AUDIT-96)",
   "src/app/(app)/pasien/impor/view.tsx checked={synthetic}": "safe: its form stops the reset (onReset preventDefault, HYG-AUDIT-62)",
+  "src/app/(app)/situs/dokter/forms.tsx checked={showPhoto}": "safe: an onSubmit form that calls its action in a transition; no form action, no reset",
+  "src/app/(app)/jadwal/janji-forms.tsx checked={x.value === value}": "safe: useSend's onSubmit prevents React's own submission and posts the state, so no reset",
+  "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.agreed}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
+  "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.noFace}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/templat/actions.tsx checked={activate}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/tim/team-view.tsx checked={picked.includes(r)}": "safe: not in a form; Ubah Peran posts the state",
-  "src/app/(app)/katalog/forms.tsx checked={dp}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "normal"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "price"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/keluhan/forms.tsx checked={kind === k}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/layanan/forms.tsx checked={dp}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
   "src/app/(app)/pendampingan/forms.tsx checked={isSame}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer (no name: only the screen diverges)",
-  "src/app/(app)/pendampingan/forms.tsx checked={none}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
-  "src/app/(app)/pengaturan/editor.tsx checked={k === o.k}": "HYG-AUDIT-103: rendered by Field in the SettingEditor form, not keyed on n: it stays mounted after a refusal (a save closes it)",
-  "src/app/(app)/pengaturan/editor.tsx checked={on}": "HYG-AUDIT-103: rendered by Field in the SettingEditor form, not keyed on n: it stays mounted after a refusal (a save closes it)",
   "src/app/(app)/persetujuan-tindakan/forms.tsx checked={signer === v}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/privasi/forms.tsx checked={cross}": "HYG-AUDIT-103: survives only an unknown outcome (its action keeps n there)",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "resolve"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "unresolvable"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/satusehat/forms.tsx checked={sure}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
 };
 
 describe("HYG-AUDIT-96: no controlled checkbox or radio in a form React resets after its action", () => {

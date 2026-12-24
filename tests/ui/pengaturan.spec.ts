@@ -95,8 +95,8 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 });
   }
 
-  // Within the card of one setting (its heading names it).
-  const card = (page: Page, label: string | RegExp) => page.locator("main section").filter({ has: page.getByRole("heading", { name: label }) }).first();
+  // Within the row of one setting (its heading names it).
+  const card = (page: Page, label: string | RegExp) => page.locator("main [data-setting]").filter({ has: page.getByRole("heading", { name: label }) }).first();
 
   let expectingRenderError = false;
   const onConsole = (m: { type(): string; text(): string }) =>
@@ -110,32 +110,64 @@ async function run() {
     page.on("console", onConsole);
     await signIn(page, seed.ownerEmail);
     await layouts(page, [
-      ["/pengaturan", "Uang & Kasir", "index"],
-      ["/pengaturan/uang", "Masa berlaku paket default", "uang"],
-      ["/pengaturan/uang", "Masa berlaku paket default", "uang-edit", async () => {
-        await card(page, "Masa berlaku paket default").getByRole("button", { name: "Ubah" }).click();
-        await card(page, "Masa berlaku paket default").getByLabel("Alasan").waitFor();
+      ["/pengaturan", "Nama tampil dan warna utama klinik", "index"], // the first section, beside the column of the others
+      ["/pengaturan/uang", "Masa berlaku paket", "uang"],
+      ["/pengaturan/uang", "Masa berlaku paket", "uang-edit", async () => {
+        await card(page, "Masa berlaku paket").getByRole("button", { name: "Ubah" }).click();
+        await card(page, "Masa berlaku paket").getByLabel("Alasan").waitFor();
+      }],
+      ["/pengaturan/komunikasi", "Batas kirim harian WhatsApp", "komunikasi-edit", async () => { // the longest unit beside a field
+        await card(page, "Batas kirim harian WhatsApp").getByRole("button", { name: "Ubah" }).click();
+        await card(page, "Batas kirim harian WhatsApp").getByLabel("Alasan").waitFor();
       }],
     ]);
+    // The other sections: a column on a wide page, one button with the same list on a phone.
+    await page.goto(`${BASE}/pengaturan`);
+    await page.getByRole("button", { name: "Bagian pengaturan: Klinik & Cabang" }).click();
+    await page.getByRole("menuitem", { name: "Uang & Kasir" }).click();
+    await page.waitForURL(`${BASE}/pengaturan/uang`);
+    await page.getByRole("button", { name: "Bagian pengaturan: Uang & Kasir" }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const column = page.getByRole("navigation", { name: "Bagian pengaturan" });
+    await column.waitFor();
+    flow.push(["the column marks the open section", (await column.locator('[aria-current="page"]').innerText()).trim() === "Uang & Kasir"]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // After a refusal a switch still sends what it shows (React resets the form): the corrected DP minimum was sent as "Tidak ditentukan".
     await page.goto(`${BASE}/pengaturan/uang`);
-    const pkg = card(page, "Masa berlaku paket default");
+    const dp = card(page, "DP minimum dan cicilan paket");
+    await dp.getByRole("button", { name: "Ubah" }).click();
+    await dp.getByLabel(/^DP minimum/).check();
+    await dp.getByLabel("Nilai DP minimum").fill("150");
+    await dp.getByLabel("Alasan").fill("Coba di luar batas");
+    await dp.getByRole("button", { name: "Simpan" }).click();
+    await dp.getByText("DP minimum harus 0–100 %.").waitFor();
+    await dp.getByLabel("Nilai DP minimum").fill("50");
+    await dp.getByRole("button", { name: "Simpan" }).click();
+    await dp.getByText("Riwayat (1)").waitFor();
+    flow.push(["a value corrected after a refusal is the value saved", (await dp.innerText()).includes("DP minimum: 50 %")]);
+    await page.goto(`${BASE}/pengaturan/uang`);
+    const pkg = card(page, "Masa berlaku paket");
     await pkg.getByRole("button", { name: "Ubah" }).click();
-    await pkg.getByLabel("Masa berlaku paket default").fill("1500");
+    await pkg.getByRole("textbox", { name: "Masa berlaku paket" }).fill("1500");
     await pkg.getByLabel("Alasan").fill("Coba di luar batas");
     await pkg.getByRole("button", { name: "Simpan" }).click();
-    await pkg.getByText("Masa berlaku paket default harus 30–1095 hari.").waitFor();
+    await pkg.getByText("Masa berlaku paket harus 30–1095 hari.").waitFor();
     await page.screenshot({ path: `${OUT}/out-of-bounds-390.png`, fullPage: true });
-    flow.push(["out of bounds named, value kept", (await pkg.innerText()).includes("365 hari")]);
-    await pkg.getByLabel("Masa berlaku paket default").fill("730");
+    await pkg.getByRole("button", { name: "Batal" }).click();
+    const kept = await pkg.innerText();
+    flow.push(["out of bounds named, value kept", kept.includes("365 hari") && !kept.includes("1500")]);
+    await pkg.getByRole("button", { name: "Ubah" }).click();
+    await pkg.getByRole("textbox", { name: "Masa berlaku paket" }).fill("730");
     await pkg.getByLabel("Alasan").fill("Paket dua tahun");
     await pkg.getByRole("button", { name: "Simpan" }).click();
-    // The card re-renders with the new value (the editor remounts closed).
+    // The card re-renders with the new value (the form closes).
     await pkg.getByText("Riwayat (1)").waitFor();
+    flow.push(["a save closes the form and says so", (await pkg.getByText("Disimpan.").isVisible()) && (await pkg.getByRole("button", { name: "Simpan" }).count()) === 0]);
     await page.goto(`${BASE}/pengaturan/uang`);
-    const after = await card(page, "Masa berlaku paket default").innerText();
+    const after = await card(page, "Masa berlaku paket").innerText();
     flow.push(["valid change in value and history", after.includes("730 hari") && after.includes("Riwayat (1)")]);
-    await card(page, "Masa berlaku paket default").getByText("Riwayat (1)").click();
-    flow.push(["history shows old → new, who and reason", (await card(page, "Masa berlaku paket default").innerText()).includes("365 hari → 730 hari")]);
+    await card(page, "Masa berlaku paket").getByText("Riwayat (1)").click();
+    flow.push(["history shows old → new, who and reason", (await card(page, "Masa berlaku paket").innerText()).includes("365 hari → 730 hari")]);
 
     // Admin Pusat: reminder time to 08:00, then Kembalikan ke default; propose a money setting.
     const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -145,14 +177,14 @@ async function run() {
     await pa.goto(`${BASE}/pengaturan/komunikasi`);
     const rem = card(pa, "Jam kirim pengingat janji");
     await rem.getByRole("button", { name: "Ubah" }).click();
-    await rem.getByLabel("H-1 pukul").fill("08:00");
+    await rem.getByLabel("Sehari sebelum jadwal, pukul").fill("08:00");
     await rem.getByLabel("Alasan").fill("Pasien pagi");
     // HYG-AUDIT-87: a refused save (a past Berlaku mulai) keeps the typed time and date. The pickers follow the returned values,
     // not the defaults they captured before the answer (the stored 10:00 and an empty date).
     await rem.getByLabel("Berlaku mulai").fill("2026-01-05");
     await rem.getByRole("button", { name: "Simpan" }).click();
     await rem.getByText("Tanggal berlaku tidak boleh di masa lalu.").waitFor();
-    const keptTyped = { h1: await rem.getByLabel("H-1 pukul").inputValue(), effective: await rem.locator("input[type=hidden][name=effective]").inputValue() };
+    const keptTyped = { h1: await rem.getByLabel("Sehari sebelum jadwal, pukul").inputValue(), effective: await rem.locator("input[type=hidden][name=effective]").inputValue() };
     flow.push(["HYG-AUDIT-87: a refused save keeps the typed time and the typed date", keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05"]);
     if (!(keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05")) flow.push(["HYG-AUDIT-87 pengaturan (detail)", keptTyped]);
     await rem.getByLabel("Berlaku mulai").fill("");
@@ -161,7 +193,9 @@ async function run() {
     await pa.goto(`${BASE}/pengaturan/komunikasi`);
     const remText = await card(pa, "Jam kirim pengingat janji").innerText();
     report.reminderCard = remText.slice(0, 600);
-    flow.push(["reminder changed to 08:00", remText.includes("H-1 pukul: 08:00")]);
+    flow.push(["reminder changed to 08:00", remText.includes("Sehari sebelum jadwal, pukul: 08:00")]);
+    // The restore stands in the form Ubah opens, beside the default it goes back to.
+    await card(pa, "Jam kirim pengingat janji").getByRole("button", { name: "Ubah" }).click();
     await card(pa, "Jam kirim pengingat janji").getByRole("button", { name: "Kembalikan ke default" }).click();
     await card(pa, "Jam kirim pengingat janji").getByLabel("Alasan").fill("Kembali ke jam riset");
     await pa.screenshot({ path: `${OUT}/restore-confirm-390.png`, fullPage: true });
@@ -170,10 +204,13 @@ async function run() {
     await pa.goto(`${BASE}/pengaturan/komunikasi`);
     const restored = await card(pa, "Jam kirim pengingat janji").innerText();
     report.restoredCard = restored.slice(0, 600);
-    flow.push(["restore default → H-1 10:00, audited version", restored.includes("H-1 pukul: 10:00") && restored.includes("Nilai sekarang · bawaan") && restored.includes("Riwayat (2)")]);
+    flow.push(["restore default → H-1 10:00, audited version", restored.includes("Sehari sebelum jadwal, pukul: 10:00") && restored.includes("Riwayat (2)")]);
+    // Back at its default, the form offers no restore.
+    await card(pa, "Jam kirim pengingat janji").getByRole("button", { name: "Ubah" }).click();
+    flow.push(["no restore at the default", (await card(pa, "Jam kirim pengingat janji").getByRole("button", { name: "Kembalikan ke default" }).count()) === 0]);
     await pa.goto(`${BASE}/pengaturan/uang`);
     const fee = card(pa, "Kontrol gratis per item");
-    await fee.getByRole("button", { name: "Usulkan Perubahan" }).click();
+    await fee.getByRole("button", { name: "Usulkan perubahan" }).click();
     await fee.getByLabel("Jumlah kontrol").fill("2");
     await fee.getByLabel("Alasan").fill("Dua kontrol gratis");
     await fee.getByRole("button", { name: "Kirim Usulan" }).click();
@@ -206,7 +243,7 @@ async function run() {
     await signIn(pm, seed.managerEmail);
     await layouts(pm, [["/pengaturan/jadwal", "Peringatan pasien menunggu", "manager-jadwal"]]);
     const mj = await pm.locator("main").innerText();
-    flow.push(["manager sees its branch rows only", mj.includes("Cabang Kemang") && mj.includes("Lepas slot bila terlambat") && !mj.includes("Booking online")]);
+    flow.push(["manager sees its branch rows only", mj.includes("Untuk Cabang Kemang") && mj.includes("Peringatan pasien menunggu") && !mj.includes("Lepas slot") && !mj.includes("Booking online")]);
     await pm.goto(`${BASE}/pengaturan/uang`);
     await pm.getByText("Anda tidak memiliki akses ke pengaturan ini.").waitFor();
     flow.push(["manager has no money settings", true]);

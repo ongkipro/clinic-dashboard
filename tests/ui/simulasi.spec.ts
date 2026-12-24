@@ -124,7 +124,7 @@ try {
   await mgr.p.goto(`${BASE}/simulasi`);
   await mgr.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor();
   const s0 = await main(mgr.p);
-  flow.push(["Simulasi: the SIMULASI banner and 'simulasi pembayaran belum diaktifkan'", /SIMULASI — mode simulasi: pembayaran tiruan/.test(s0) && /Simulasi pembayaran belum diaktifkan/.test(s0)]);
+  flow.push(["Simulasi: the SIMULASI banner and 'simulasi pembayaran belum diaktifkan'", /SIMULASI\. Pembayaran di sini tiruan/.test(s0) && /Simulasi pembayaran belum diaktifkan/.test(s0)]);
   await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).click();
   await mgr.p.getByText(/Belum ada tagihan QRIS, VA, atau Link/).first().waitFor();
   flow.push(["the manager enables the payment simulation", (await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).count()) === 0]);
@@ -135,14 +135,12 @@ try {
   await fo.p.goto(`${BASE}/kasir/kunjungan/${seed.visit}`);
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
   await fo.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  // The issue answer shows "Lanjut ke Pembayaran"; when the revalidated page lands first (a slower runner, HYG-AUDIT-70) the
-  // visit already reads "Kunjungan ini sudah ditagih." with the invoice link. Both open the same tagihan.
-  await fo.p.getByRole("link", { name: /^Lanjut ke Pembayaran$|^INV-KMG-/ }).first().click();
+  // N01: issuing a visit's bill opens that bill (one path to the payment).
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan offers Pembayaran Online with SIMULASI; the tender sheet points QRIS/VA/Link there",
-    /Pembayaran Online/.test(t0) && /SIMULASI — tidak ada uang sungguhan/.test(t0) && /QRIS, VA, dan Link: gunakan Pembayaran Online di bawah/.test(t0)]);
+    /Pembayaran Online/.test(t0) && /Simulasi: tidak ada uang sungguhan/.test(t0) && /QRIS, VA, dan Link: gunakan Pembayaran Online di bawah/.test(t0)]);
   await layouts(fo.p, inv, "tagihan-port");
   const pf = fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" });
   await pf.getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
@@ -157,7 +155,7 @@ try {
   // Simulasi: the charge listed; Lunas sends a signed webhook → applied; Kirim Ulang Webhook → duplicate, ignored.
   await fo.p.goto(`${BASE}/simulasi`);
   await fo.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor();
-  flow.push(["Simulasi lists the pending QRIS charge with the gateway state and its tagihan", /QRIS Rp333\.000[\s\S]*Menunggu[\s\S]*gateway: pending[\s\S]*Buka INV-KMG-/.test(await main(fo.p))]);
+  flow.push(["Simulasi lists the pending QRIS charge with the gateway state and its tagihan", /QRIS Rp333\.000[\s\S]*Menunggu[\s\S]*status di gateway tiruan: Menunggu[\s\S]*Buka INV-KMG-/.test(await main(fo.p))]);
   await layouts(fo.p, "/simulasi", "simulasi");
   await fo.p.getByRole("group", { name: /^Simulasi QRIS/ }).getByRole("button", { name: "Lunas" }).click();
   await ok(fo.p, "Webhook diterima dan diterapkan.");
@@ -170,7 +168,7 @@ try {
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const t1 = await main(fo.p);
   flow.push(["one receipt marked SIMULASI; the remaining amount unchanged (simulated money never counts)",
-    (t1.match(/SIMULASI · QRIS Rp333\.000/g) ?? []).length === 1 && /Sisa Rp333\.000/.test(t1)]);
+    (t1.match(/Simulasi · QRIS Rp333\.000/g) ?? []).length === 1 && /Sisa\s+Rp333\.000/.test(t1)]);
   await fo.p.getByRole("link", { name: /^KW-KMG-/ }).first().click();
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
   flow.push(["the struk begins with SIMULASI and names QRIS", /^SIMULASI[\s\S]*QRIS Rp333\.000/.test((await fo.p.locator("main pre").innerText()).trim())]);
@@ -184,7 +182,7 @@ try {
   await fo.p.getByRole("group", { name: /^Simulasi QRIS/ }).first().getByRole("button", { name: "Kedaluwarsa" }).click();
   await ok(fo.p, "Webhook diterima dan diterapkan.");
   await fo.p.goto(`${BASE}/simulasi`);
-  flow.push(["Kedaluwarsa closes the charge (gateway and clinic)", /Kedaluwarsa[\s\S]*gateway: expired/.test(await main(fo.p))]);
+  flow.push(["Kedaluwarsa closes the charge (gateway and clinic)", /Kedaluwarsa[\s\S]*status di gateway tiruan: Kedaluwarsa/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}${inv}`);
   await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByRole("button", { name: "Batalkan" }).click();

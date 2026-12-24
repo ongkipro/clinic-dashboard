@@ -188,6 +188,52 @@ describe("signing (PR-13, PR-3)", () => {
     expect(await code(as(xd, (db) => signRecord(db, key(), crypto.randomUUID(), STEP)))).toBe("ERR_TENANT_SUSPENDED");
   });
 
+  // HYG-AUDIT-90 (0191): the page posts the version it showed; a draft saved since is refused inside the signing transaction.
+  it("signs only the version the page showed: a stale one is refused and changes nothing, the current one signs", async () => {
+    const { v, examId } = await draft(A, DOC, await patient(A));
+    const shown = async () => (await as(DOC, (db) => examSheet(db, v))).examination!.updated_at;
+    const stale = await shown();
+    await as(DOC, (db) => saveExam(db, key(), examId, { subjective: "Diubah dari tab lain", assessment: "Akne vulgaris sedang" }));
+    expect(await why(as(DOC, (db) => signRecord(db, key(), examId, STEP, stale)))).toBe("ERR_VERSION_CONFLICT:stale_version");
+    expect((await h.admin.query(`select state, (select count(*)::int from record_versions where examination_id = e.id) n from examinations e where id = $1`, [examId])).rows[0]).toEqual({ state: "draft", n: 0 });
+    const current = await shown();
+    expect(current).not.toBe(stale);
+    // The other checks keep their own codes with any version; a missing version is not a pass.
+    expect(await code(as(DOC2, (db) => signRecord(db, key(), examId, STEP, stale)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(DOCB2, (db) => signRecord(db, key(), examId, STEP, current)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BDOC, (db) => signRecord(db, key(), examId, STEP, current)))).toBe("ERR_NOT_FOUND"); // another tenant
+    expect(await code(as(DOC, (db) => db.query(`select record_sign($1, null::timestamptz)`, [examId])))).toBe("raw:22023");
+    const k = key();
+    const { versionId } = await as(DOC, (db) => signRecord(db, k, examId, STEP, current));
+    expect(await as(DOC, (db) => signRecord(db, k, examId, STEP, current))).toEqual({ versionId, replayed: true });
+    // Already signed: a retry with the signed version returns it; a page that showed the older text is told, not congratulated.
+    expect((await as(DOC, (db) => signRecord(db, key(), examId, STEP, current))).versionId).toBe(versionId);
+    expect(await why(as(DOC, (db) => signRecord(db, key(), examId, STEP, stale)))).toBe("ERR_VERSION_CONFLICT:stale_version");
+    expect((await as(DOC, (db) => getRecord(db, examId))).current).toMatchObject({ subjective: "Diubah dari tab lain", assessment: "Akne vulgaris sedang" });
+  });
+
+  it("a save that commits while the signature waits for the row is seen: the signature is refused", async () => {
+    const { v, examId } = await draft(A, DOC, await patient(A));
+    const shown = (await as(DOC, (db) => examSheet(db, v))).examination!.updated_at;
+    const holder = testPool({ connectionString: h.ownerUrl(), max: 1 });
+    const c = await holder.connect();
+    try {
+      await c.query("begin");
+      await c.query(`select set_config('app.tenant_id', $1, true)`, [A.tenantId]);
+      const r = await c.query(`update examinations set subjective = 'Tersimpan lebih dulu', updated_at = clock_timestamp() where id = $1`, [examId]);
+      expect(r.rowCount).toBe(1);
+      const sign = why(as(DOC, (db) => signRecord(db, key(), examId, STEP, shown)));
+      await expect.poll(async () => (await h.admin.query(`select count(*)::int n from pg_stat_activity where wait_event_type = 'Lock' and query like '%record_sign%'`)).rows[0].n, { timeout: 10_000 }).toBeGreaterThan(0);
+      await c.query("commit");
+      expect(await sign).toBe("ERR_VERSION_CONFLICT:stale_version");
+    } finally {
+      await c.query("rollback").catch(() => {});
+      c.release();
+      await holder.end();
+    }
+    expect((await h.admin.query(`select state from examinations where id = $1`, [examId])).rows[0].state).toBe("draft");
+  });
+
   it("scenario PR-3: an owner who also holds Dokter switches to Dokter and signs; signature and audit say Dokter", async () => {
     const sel = await switchContext(app, OD.acc, { tenantId: A.tenantId, role: "owner" }, { kind: "role", role: "doctor" });
     expect(sel.role).toBe("doctor");
@@ -339,11 +385,22 @@ describe("corrections (PR-13, CLIN-023)", () => {
   });
 });
 
+// The fixture's visit is 30 days old but signed now: signed_late (0219, no correction window). This record stands for one signed on its day.
+async function signedOnTheDay(examId: string) {
+  await h.admin.query(`alter table examinations disable trigger examinations_guard`);
+  try {
+    await h.admin.query(`update examinations set signed_late = false where id = $1`, [examId]);
+  } finally {
+    await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
+  }
+}
+
 describe("CLIN-014: a new assessment is a new timepoint; the old record is unchanged", () => {
   it("a later visit's examination is its own record; the earlier signed record and its versions stay", async () => {
     const p = await patient(A, "Titik Waktu");
     const first = await draft(A, DOC, p, "Akne vulgaris ringan", 30);
     await as(DOC, (db) => signRecord(db, key(), first.examId, STEP));
+    await signedOnTheDay(first.examId);
     await close(first.v);
     const before = await as(DOC, (db) => getRecord(db, first.examId));
     const second = await draft(A, DOC2, p, "Akne vulgaris membaik");
@@ -479,7 +536,7 @@ describe("retention, guards, readers, events, cross-tenant", () => {
 
   it("vendor class clinical; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical", "clinical"]);
+    expect(kinds.map((k) => k.support_class)).toEqual(["never", "never", "never", "never"]); // 0226 (ACCESS-23)
     for (const f of ["records_guard()", "record_correction_sync()", "record_addenda_json(uuid,uuid)", "record_content(examinations)", "record_hash(jsonb)", "record_apply(jsonb,jsonb)",
       "record_delta(jsonb,jsonb)", "record_current(uuid,uuid)", "record_write_version(examinations,jsonb,text,uuid,text,uuid)", "record_copy_rows(uuid,uuid)", "record_copy_actor()"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {

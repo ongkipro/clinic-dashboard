@@ -19,6 +19,7 @@ import {
   count, drill, isRole, money, projectSummary, resolveView, scopeFor, show, utilization, type Viewer, type ViewState, VIEWERS,
 } from "../../src/app/(app)/ringkasan/cabang/model";
 import { BranchSummaryView } from "../../src/app/(app)/ringkasan/cabang/view";
+import { type BranchToday, NOT_WATCHED, type StaffToday } from "../../src/app/(app)/ringkasan/cabang/today";
 import { ROLES, type Role } from "../../src/auth/policy";
 import pg from "pg";
 import { afterAll, beforeAll } from "vitest";
@@ -57,22 +58,35 @@ function payload(over: Record<string, unknown> = {}) {
     branch_id: A.id,
     today: "2026-11-19",
     wait_minutes: 20,
-    chase: { unpaid_bills: 2, unpaid_additions: 0, receivables_due: "3", no_shows_to_rebook: 1, waiting_long: 0, approvals: 4, complaints: 0,
+    chase: { no_shows_to_rebook: 1, waiting_long: 0, approvals: 4, complaints: 0,
       patients: [{ name: SENTINEL.patient, phone: SENTINEL.phone }] },
-    today_counts: { appointments: 12, arrived: 7, in_treatment: 2, waiting_payment: 1, no_shows: 1, rooms_in_use: 3, devices_in_use: 0, staff_on_duty: 6 },
+    today_counts: { appointments: 12, arrived: 7, in_treatment: 2, waiting_payment: 1, no_shows: 1 },
     hours: [{ hour: 9, booked: 3, arrived: 3, patient_name: SENTINEL.patient }, { hour: 10, booked: 4, arrived: 2 }],
-    tomorrow: { appointments: 9, leave_conflicts: 1, gaps: [{ staff_id: NURSE, name: "Perawat Sintetis", booked_minutes: 240, rostered_minutes: 480 }] },
+    tomorrow: { appointments: 9, gaps: [{ staff_id: NURSE, name: "Perawat Sintetis", booked_minutes: 240, rostered_minutes: 480 }] },
     stock: { expiring_30d: 2, count_variance: 0, pending_po: 1,
       below_min: [{ item_id: ITEM, name: "Kasa Steril Sintetis", on_hand: 3, min_qty: 10, unit: "pak", supplier_price: 999_999 }] },
     staff: [
-      { staff_id: BC, name: "BC Sintetis", role: "bc", completions: 5, k17_rupiah: "1250000", k19: { closing_rupiah: 30_000_000, target_rupiah: 50_000_000 } },
+      { staff_id: BC, name: "BC Sintetis", role: "bc", completions: 5, k17_rupiah: "1250000", k19: { closing_rupiah: "30000000", target_rupiah: 50_000_000 } },
       { staff_id: NURSE, name: "Perawat Sintetis", role: "nurse", completions: 8, k17_rupiah: 0, k19: null, nik: SENTINEL.nik },
     ],
     diagnosis: SENTINEL.diagnosis, clinical_note: SENTINEL.note, photo_url: SENTINEL.photo, last_message: SENTINEL.message,
     ...over,
   };
 }
-const ok = (raw: unknown, filter: "semua" | "perlu" = "semua", viewer = manager) => resolveView({ viewer, filter, read: { ok: true, raw } });
+// what readBranchToday gives (its numbers are proved against the pages in home-readers.test.ts)
+const person = (n: number, over: Partial<StaffToday> = {}): StaffToday => ({ staffId: `0193a000-0000-7000-8000-0000000001${10 + n}`, name: `Staf Sintetis ${n}`, roles: ["nurse"], hours: [{ starts: "08:00", ends: "16:00" }], ...over });
+const listed = (n: number, href: string) => ({ n, href });
+function nowOf(over: Partial<BranchToday> = {}): BranchToday {
+  return {
+    today: "2026-11-19",
+    staff: { present: [person(1, { name: "Dokter Sintetis", roles: ["doctor", "facility_head"], hours: [{ starts: "09:00", ends: "12:00" }, { starts: "13:00", ends: "17:00" }] })], absent: [person(2)], href: `/jadwal-staf?cabang=${A.id}` },
+    cash: { open: [{ id: "s1", cashier: "Kasir Satu", openedAt: "2026-11-19T01:15:00+00:00", openingFloat: 300_000 }], waiting: listed(1, "/kasir/tutup?status=pending_approval"), recount: listed(2, "/kasir/tutup?status=recount"),
+      last: { id: "s0", cashier: "Kasir Dua", closedAt: "2026-11-18T13:00:00+00:00", variance: -10_000 }, href: "/kasir/tutup" },
+    overdueComplaints: listed(1, "/keluhan?tab=layanan&lewat=1"), openBills: listed(2, "/kasir/terbuka"), unbilledAdditions: listed(0, "/kasir"), openReceivables: listed(3, "/piutang"),
+    unconfirmed: listed(4, `/jadwal/daftar?cabang=${A.id}&hari=7&status=dibuat`), ...over,
+  };
+}
+const ok = (raw: unknown, filter: "semua" | "perlu" = "semua", viewer = manager, now: BranchToday | undefined = nowOf()) => resolveView({ viewer, filter, read: { ok: true, raw, now } });
 const html = (s: ViewState) => renderToStaticMarkup(BranchSummaryView({ state: s }));
 const hrefs = (h: string) => [...h.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
 
@@ -97,9 +111,9 @@ describe("PR-33b branch scope", () => {
     expect(h).not.toMatch(/\d+.*Janji hari ini/);
   });
 
-  it("drill-down links carry no branch parameter (the target page scopes to the active branch)", () => {
+  it("a drill-down link names no branch but the active one (Jadwal Staf and Daftar Reservasi take it in the address)", () => {
     const h = html(ok(payload()));
-    expect(hrefs(h).filter((x) => /cabang=/.test(x))).toEqual([]);
+    expect([...new Set(hrefs(h).filter((x) => /cabang=/.test(x)))].sort()).toEqual([`/jadwal-staf?cabang=${A.id}`, `/jadwal/daftar?cabang=${A.id}&hari=7&status=dibuat`]);
   });
 });
 
@@ -110,40 +124,60 @@ describe("KPI presentation and drill-down (PR-33)", () => {
   it("every value tile is a link to its records", () => {
     const d = drill("2026-11-19");
     if (v.kind !== "ok") throw new Error(v.kind);
-    for (const t of [...v.summary.todayTiles, ...v.summary.tomorrowTiles, ...v.summary.stockTiles]) {
-      expect(h).toMatch(new RegExp(`data-metric="${t.key}"[^>]*href="${t.href.replaceAll("&", "&amp;").replace(/[?]/g, "\\?")}"`));
-    }
+    // a KPI card carries data-metric on its section and the link inside; a count row in a card is the link itself
+    const linked = (part: string, t: { key: string; href: string }) => {
+      const at = part.indexOf(`data-metric="${t.key}"`);
+      expect(at, t.key).toBeGreaterThan(-1);
+      const el = part.slice(part.lastIndexOf("<", at));
+      expect(hrefs(el.split(el.startsWith("<a ") ? ">" : "</section>")[0])[0], t.key).toBe(t.href);
+    };
+    const [today, rest] = h.split('<section id="besok"');
+    for (const t of v.summary.todayTiles) if (t.metric.kind !== "unavailable") linked(today.slice(today.indexOf('aria-label="Hari ini"')), t);
+    for (const t of [...v.summary.tomorrowTiles, ...v.summary.stockTiles]) linked(rest, t);
     expect(v.summary.todayTiles.find((t) => t.key === "appointments")?.href).toBe(d.today);
     expect(v.summary.tomorrowTiles.find((t) => t.key === "appointments")?.href).toBe("/jadwal?tampilan=hari&tanggal=2026-11-20");
-    expect(v.summary.chase.find((t) => t.key === "receivables_due")?.href).toBe("/piutang");
+    const strip = h.slice(h.indexOf('id="perlu"'), h.indexOf('aria-label="Hari ini"'));
+    for (const [key, words, href] of [
+      ["unpaid_bills", "2 tagihan belum dibayar", "/kasir/terbuka"], ["receivables_due", "3 piutang pasien belum lunas", "/piutang"],
+      ["complaints_overdue", "1 keluhan lewat target", "/keluhan?tab=layanan&lewat=1"], ["unconfirmed", "4 janji belum dikonfirmasi (7 hari)", `/jadwal/daftar?cabang=${A.id}&hari=7&status=dibuat`],
+    ]) {
+      const item = strip.split(`data-attention="${key}"`)[1].split("</li>")[0];
+      expect(item.replace(/<[^>]+>/g, ""), key).toContain(words);
+      expect(hrefs(item), key).toEqual([href]);
+    }
+    expect(strip).not.toContain("tindakan tambahan"); // a measured zero is hidden
+    expect(v.summary.chase.find((t) => t.key === "unpaid_additions")).toMatchObject({ metric: { kind: "count", value: 0 }, href: "/kasir" });
+    expect(v.summary.chase.find((t) => t.key === "complaints")?.href).toBe("/keluhan?tab=layanan");
     expect(v.summary.chase.find((t) => t.key === "no_shows")?.href).toBe("/jadwal?tampilan=hari&tanggal=2026-11-19");
     for (const x of hrefs(h)) expect(x.startsWith("/")).toBe(true);
   });
 
-  it("formats counts, integer rupiah, K15 and K19", () => {
-    expect(h).toContain("Tagihan belum dibayar");
-    expect(h).toMatch(/data-metric="receivables_due"[^>]*>.*?>3</);
-    expect(h).toContain("Rp1.250.000"); // K17 from a bigint string
-    expect(h).toContain("Rp30.000.000 dari Rp50.000.000"); // K19 for the BC
+  it("formats counts, integer rupiah, K15 and K19; no commission on this page (DEC-152)", () => {
+    expect(h).toContain("tagihan belum dibayar");
+    expect(h).toMatch(/data-attention="receivables_due"[^>]*>.*?>3</);
+    expect(h).not.toMatch(/1\.250\.000|1250000|Komisi/); // a K17 the reader might add is dropped
+    expect(h).toContain("Rp30.000.000 dari Rp50.000.000"); // K19 for the BC, one side from a bigint string
     expect(h).toContain("50%"); // K15: 240 of 480 rostered minutes
-    expect(h).toContain("240 menit");
+    expect(h).toContain("240 dari 480"); // open of rostered minutes
+    expect(h).toContain("Menit belum terisi");
     expect(utilization({ staffId: NURSE, name: "x", bookedMin: 10, rosteredMin: 0 })).toEqual({ kind: "unavailable", reason: "no_roster" });
     if (v.kind !== "ok") throw new Error(v.kind);
-    expect(v.summary.chase.find((t) => t.key === "waiting_long")?.label).toBe("Menunggu lebih dari 20 menit"); // SET-38 value
+    expect(v.summary.chase.find((t) => t.key === "waiting_long")?.label).toBe("pasien menunggu lebih dari 20 menit"); // SET-38 value
     const p = payload({ wait_minutes: null });
     const pv = projectSummary(p, A);
     if (pv.kind !== "ok") throw new Error(pv.kind);
-    expect(pv.summary.chase.find((t) => t.key === "waiting_long")?.label).toBe("Pasien menunggu terlalu lama");
+    expect(pv.summary.chase.find((t) => t.key === "waiting_long")?.label).toBe("pasien menunggu terlalu lama");
   });
 
   it("Perlu Ditangani hides a zero; the filter shows only it", () => {
     if (v.kind !== "ok") throw new Error(v.kind);
     const perlu = h.split('id="perlu"')[1].split("</section>")[0];
-    expect(perlu).toContain("Menunggu persetujuan");
-    expect(perlu).not.toContain("Keluhan terbuka"); // 0 → hidden
+    expect(perlu).toContain("menunggu persetujuan");
+    expect(perlu).not.toContain("keluhan terbuka"); // 0 → hidden
     const f = html(ok(payload(), "perlu"));
     expect(f).toContain('id="perlu"');
-    expect(f).not.toContain('id="hari-ini"');
+    expect(f).not.toContain('aria-label="Hari ini"');
+    expect(f).not.toContain("data-metric=");
     expect(f).toContain('aria-current="true"');
   });
 
@@ -152,8 +186,80 @@ describe("KPI presentation and drill-down (PR-33)", () => {
     expect(row).toContain("Kasa Steril Sintetis");
     expect(row).toContain("Sisa 3 pak · minimum 10 pak");
     expect(row).toContain(`href="/stok/item/${ITEM}"`);
-    expect(row).toContain('href="/pembelian/po"');
+    expect(row).toContain('href="/pembelian/po/baru?dari=menipis"');
     expect(row).toContain("Buat PO untuk Kasa Steril Sintetis");
+  });
+
+  it("a long gaps table shows five rows and opens the rest in place", () => {
+    const gaps = (n: number) => Array.from({ length: n }, (_, i) => ({ staff_id: NURSE.slice(0, -2) + String(10 + i), name: `Tenaga Sintetis ${i + 1}`, booked_minutes: 0, rostered_minutes: 480 }));
+    const card = (n: number) => html(ok(payload({ tomorrow: { appointments: 1, gaps: gaps(n) } }))).split('<section id="besok"')[1].split("</section>")[0];
+    const rows = (x: string) => new Set([...x.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])).size; // a row is in the table and in its narrow list
+    expect(card(5)).not.toContain("<details");
+    const [shown, more] = card(12).split("<details");
+    expect([rows(shown), rows(more)]).toEqual([5, 7]);
+    expect(more).toContain("Tampilkan 7 lainnya");
+    expect(more).toContain("Tenaga Sintetis 12");
+  });
+
+  it("a long below-minimum list shows five items and opens the rest in place, each with its item and PO link", () => {
+    const low = (n: number) => Array.from({ length: n }, (_, i) => ({ item_id: ITEM.slice(0, -2) + String(10 + i), name: `Item Sintetis ${i + 1}`, on_hand: 1, min_qty: 5, unit: "pcs" }));
+    const card = (n: number) => html(ok(payload({ stock: { expiring_30d: 0, count_variance: 0, pending_po: 0, below_min: low(n) } }))).split('<section id="stok"')[1].split("</section>")[0];
+    expect(card(5)).not.toContain("<details");
+    const [shown, more] = card(14).split("<details");
+    expect(shown.match(/data-item=/g)).toHaveLength(5);
+    expect(more.match(/data-item=/g)).toHaveLength(9);
+    expect(more).toContain("Tampilkan 9 lainnya");
+    for (const i of low(14)) {
+      const r = card(14).split(`data-item="${i.item_id}"`)[1].split("</li>")[0];
+      expect(r).toContain(`href="/stok/item/${i.item_id}"`);
+      expect(r).toContain(`aria-label="Buat PO untuk ${i.name}"`);
+    }
+  });
+});
+
+describe("Staf hari ini and Kas (rank 15)", () => {
+  const card = (now: BranchToday, id: string) => html(ok(payload(), "semua", manager, now)).split(`<section id="${id}"`)[1].split("</section>")[0];
+  const words = (x: string) => x.replace(/^[^>]*>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  it("staff: name, roles and hours; someone away says only that", () => {
+    const c = card(nowOf(), "staf-hari-ini");
+    expect(words(c)).toContain("Dokter Sintetis Dokter, Penanggung Jawab");
+    expect(words(c)).toContain("09.00–12.00, 13.00–17.00");
+    const away = c.split('aria-label="Tidak hadir hari ini"')[1];
+    expect(words(away)).toMatch(/Staf Sintetis 2 Perawat Tidak hadir/);
+    expect(words(away)).not.toContain("08.00");
+    expect(hrefs(c)).toEqual([`/jadwal-staf?cabang=${A.id}`]);
+    // one page, one name: the roster link in Besok says the same
+    expect(words(html(ok(payload())).split('<section id="besok"')[1].split("</section>")[0])).toMatch(/Buka Jadwal Staf\s*$/);
+    expect(words(card(nowOf({ staff: { present: [], absent: [], href: "/jadwal-staf" } }), "staf-hari-ini"))).toContain("Belum ada staf terjadwal hari ini.");
+  });
+  it("a long roster shows five and opens the rest in place; the people away always show", () => {
+    const c = card(nowOf({ staff: { present: Array.from({ length: 8 }, (_, i) => person(i + 10)), absent: [person(2)], href: "/jadwal-staf" } }), "staf-hari-ini");
+    const [shown, more] = c.split("<details");
+    expect(shown.match(/data-staff=/g)).toHaveLength(5);
+    expect(more.split("</details>")[0].match(/data-staff=/g)).toHaveLength(3);
+    expect(more).toContain("Tampilkan 3 lainnya");
+    expect(more.split("</details>")[1]).toContain("Tidak hadir");
+  });
+  it("cash: open shifts with their start, shifts that wait, the last difference; each opens its own page", () => {
+    const c = card(nowOf(), "kas");
+    expect(words(c)).toContain("Shift Kasir Satu dibuka 08.15 WIB · modal awal Rp300.000");
+    expect(words(c)).toContain("1 shift menunggu persetujuan");
+    expect(words(c)).toContain("2 shift perlu dihitung ulang");
+    expect(words(c)).toContain("Tutup terakhir Kasir Dua, 18 Nov 2026: selisih −Rp10.000");
+    expect(words(c)).toContain("Lihat Shift Kasir"); // the page's own name; "Buka" would read as opening a shift
+    expect(hrefs(c)).toEqual(["/kasir/tutup", "/kasir/tutup?status=pending_approval", "/kasir/tutup?status=recount", "/kasir/tutup/s0"]);
+    const cash = nowOf().cash;
+    const quiet = words(card(nowOf({ cash: { ...cash, open: [], waiting: listed(0, "/a"), recount: listed(0, "/b"), last: { ...cash.last!, variance: 0 } } }), "kas"));
+    expect(quiet).toContain("Belum ada shift kasir yang dibuka.");
+    expect(quiet).toContain("tidak ada selisih");
+    expect(quiet).not.toMatch(/menunggu persetujuan|dihitung ulang/);
+    // left open since an earlier day: the time alone would read as today
+    expect(words(card(nowOf({ cash: { ...cash, open: [{ ...cash.open[0], openedAt: "2026-11-18T01:15:00+00:00" }] } }), "kas"))).toContain("dibuka 18 Nov 2026, 08.15 WIB");
+  });
+  it("complaints past their target are left out while clinical data may not be read, never 0", () => {
+    const h = html(ok(payload(), "semua", manager, nowOf({ overdueComplaints: undefined })));
+    expect(h).not.toContain("complaints_overdue");
+    expect(h).not.toContain("keluhan lewat target");
   });
 });
 
@@ -171,27 +277,42 @@ describe("unavailable is not zero", () => {
     expect(show(count(0))).toBe("0");
   });
 
-  it("a missing K17, K19, list and tile renders Belum tersedia, a real 0 renders 0 / Rp0", () => {
+  it("a missing K19, list and tile renders Belum tersedia, a real 0 renders 0", () => {
     const p = payload();
-    delete (p.today_counts as Record<string, unknown>).devices_in_use;
+    p.today_counts = { ...p.today_counts, in_treatment: undefined as never, no_shows: 0 };
+    p.tomorrow = { ...p.tomorrow, appointments: undefined as never };
     p.staff = [{ staff_id: BC, name: "BC Sintetis", role: "bc", completions: 0, k17_rupiah: null, k19: null } as never,
       { staff_id: NURSE, name: "Perawat Sintetis", role: "nurse", completions: 2, k17_rupiah: 0, k19: null } as never];
     delete (p as Record<string, unknown>).hours;
     const v = ok(p);
     if (v.kind !== "ok") throw new Error(v.kind);
     const h = html(v);
-    expect(h).toMatch(/data-metric="devices_in_use" data-state="unavailable"[^>]*>.*?Belum tersedia/);
-    expect(h).toMatch(/data-metric="rooms_in_use" data-state="value"[^>]*>.*?>3</);
+    expect(h).toMatch(/data-metric="in_treatment" data-state="unavailable"/);
+    expect(h).toMatch(/data-metric="no_shows" data-state="value"[^>]*>.*?>0</);
+    expect(h.split('<section id="besok"')[1].split("</section>")[0]).toMatch(/data-metric="appointments" data-state="unavailable"/);
+    // what nothing watches is one quiet line of words, never a card
+    expect(h).toContain(`Belum tersedia:</span> ${NOT_WATCHED.join("; ")}.`);
     const staff = h.split('id="staf"')[1].split("</section>")[0];
     const bcRow = staff.split("BC Sintetis")[1].split("</tr>")[0];
-    expect(bcRow).toContain("Belum tersedia"); // K17 null and K19 pending: not Rp0
+    expect(bcRow).toContain("Belum tersedia"); // K19 pending: not Rp0
     expect(bcRow).not.toContain("Rp0");
     const nurseRow = staff.split("Perawat Sintetis")[1].split("</tr>")[0];
-    expect(nurseRow).toContain("Rp0"); // a real zero
     expect(nurseRow).toContain("—"); // K19 does not apply to a nurse
-    const hari = h.split('id="hari-ini"')[1].split("</section>")[0];
+    const hari = h.split('id="jam"')[1].split("</section>")[0];
     expect(hari).toContain('data-state="unavailable"');
+    expect(hari).toContain("Belum tersedia.");
     expect(hari).not.toContain("Belum ada janji hari ini.");
+  });
+
+  it("a day without appointments draws no chart and leaves no tall empty card beside Besok; every section stays", () => {
+    expect(html(ok(payload()))).toContain('aria-label="Keterangan grafik"');
+    const h = html(ok(payload({ hours: [] })));
+    expect(h).toContain("Belum ada janji hari ini.");
+    expect(h).not.toContain('aria-label="Keterangan grafik"');
+    expect(h).toMatch(/data-span="12 12 12 12 12"[^>]*><section id="jam"/); // its one sentence has a line of its own
+    const at = ["jam", "besok", "stok", "staf"].map((id) => h.indexOf(`<section id="${id}"`));
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
   });
 
   it("an unset target is not 0 %", () => {
@@ -202,7 +323,7 @@ describe("unavailable is not zero", () => {
   it("an untrusted list is shown as invalid, not as an empty list", () => {
     const p = payload({ hours: [{ hour: 30, booked: 1, arrived: 0 }] });
     const h = html(ok(p));
-    expect(h.split('id="hari-ini"')[1].split("</section>")[0]).toContain("Data tidak valid.");
+    expect(h.split('id="jam"')[1].split("</section>")[0]).toContain("Data tidak valid.");
   });
 });
 
@@ -247,17 +368,21 @@ describe("no clinical or identity content (PR-33, SEC-2)", () => {
 describe("T-110 mount defect (200 % text): the staff list switches table ↔ cards on its CONTAINER, never on the viewport", () => {
   const out = html(ok(payload()));
   const staff = out.slice(out.indexOf('id="staf"'), out.indexOf("</section>", out.indexOf('id="staf"')));
-  it("the staff section is a size container; the table shows only from a wide container (@min-[64em]) and the cards hide there; no viewport breakpoint in it", () => {
+  it("the staff section is a size container; the money table shows only from a wide container (@min-[40em]) and the rows-as-blocks hide there; no viewport breakpoint in it", () => {
     expect(staff).toContain("@container");
-    expect(staff).toContain("@min-[64em]:block");
-    expect(staff).toContain("@min-[64em]:hidden");
+    expect(staff).toContain("@min-[40em]:block");
+    expect(staff).toContain("@min-[40em]:hidden");
     expect(staff).not.toMatch(/min-\[\d+px\]:(block|hidden)/);
   });
-  it("same content as before: a table (caption, five column headers, a row per staff member) and the compact cards with the same values", () => {
+  it("same content as before: a table (caption, column headers, a row per staff member with its role) and the compact cards with the same values", () => {
     expect(staff).toContain('<caption class="sr-only">Staf cabang bulan ini</caption>');
-    for (const h of ["Nama", "Peran", "Layanan selesai", "Target BC (K19)", "Komisi terutang (K17)"]) expect(staff).toContain(`>${h}</th>`);
+    for (const h of ["Nama dan peran", "Layanan selesai", "Target BC"]) expect(staff).toContain(`>${h}</th>`);
+    for (const role of ["BC", "Perawat"]) expect(staff).toContain(`>${role}</span>`);
     expect((staff.match(/<th scope="row"/g) ?? []).length).toBe((staff.match(/<li /g) ?? []).length);
     expect((staff.match(/<li /g) ?? []).length).toBeGreaterThan(0);
+  });
+  it("no commission and no KPI code is shown anywhere", () => {
+    expect(out).not.toMatch(/Komisi|\(K/);
   });
   it("no staff: the empty message, never an empty table", () => {
     const e = html(ok(payload({ staff: [] })));
@@ -277,20 +402,23 @@ describe("T-110 route mount: page, error boundary and page body (no database)", 
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a figure", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cabang/page");
     gate.rc = ctxOf("manager");
-    const el = (await m.default({ searchParams: Promise.resolve({}) })) as { props: { fallback: unknown } };
+    const el = m.default({ searchParams: Promise.resolve({}) }) as { props: { fallback: unknown } };
     const out = renderToStaticMarkup(el.props.fallback as never);
     expect(out).toContain('aria-busy="true"');
     expect(out).toContain("Ringkasan Cabang");
     expect(out).not.toMatch(/Perlu Ditangani|Buat PO|data-kpi/);
   });
-  it("owner and admin_pusat are routed before the page Suspense boundary and the tenant transaction; sign-in redirect too", async () => {
+  it("owner and admin_pusat are routed inside the page Suspense boundary, before the tenant transaction; sign-in redirect too", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cabang/page");
+    gate.pool = null; // no pool: a tenant transaction would throw another error
+    const el = m.default({ searchParams: Promise.resolve({}) }) as { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } };
+    const body = () => el.props.children.type(el.props.children.props);
     gate.rc = ctxOf("owner");
-    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /ringkasan/owner/cabang");
+    await expect(body()).rejects.toThrow("NEXT_REDIRECT /ringkasan/owner/cabang");
     gate.rc = ctxOf("admin_pusat");
-    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /pengaturan/cabang");
+    await expect(body()).rejects.toThrow("NEXT_REDIRECT /pengaturan/cabang");
     gate.rc = { kind: "redirect", to: "/masuk" };
-    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /masuk");
+    await expect(body()).rejects.toThrow("NEXT_REDIRECT /masuk");
   });
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/cabang/error");
@@ -334,31 +462,39 @@ describe("states (10 State Copy Patterns)", () => {
     expect(html(err)).toMatch(/role="alert".*Ringkasan cabang belum bisa dimuat\..*href="\/ringkasan\/cabang"[^>]*>Coba Lagi/);
     expect(ok({ branch_id: A.id, today: "19-11-2026" })).toEqual({ kind: "error" });
 
+    const idle = nowOf({ staff: { present: [], absent: [], href: "/jadwal-staf" }, cash: { open: [], waiting: listed(0, "/a"), recount: listed(0, "/b"), last: null, href: "/kasir/tutup" },
+      overdueComplaints: listed(0, "/k"), openBills: listed(0, "/kasir/terbuka"), openReceivables: listed(0, "/piutang"), unconfirmed: listed(0, "/j") });
     const zeros = {
       branch_id: A.id, today: "2026-11-19", wait_minutes: 20,
-      chase: { unpaid_bills: 0, unpaid_additions: 0, receivables_due: 0, no_shows_to_rebook: 0, waiting_long: 0, approvals: 0, complaints: 0 },
+      chase: { no_shows_to_rebook: 0, waiting_long: 0, approvals: 0, complaints: 0 },
       // visits: the "Kunjungan hari ini" tile (HYG-AUDIT-1 F1-07); without it the tile is unavailable and the summary is not "empty"
-      today_counts: { appointments: 0, arrived: 0, visits: 0, in_treatment: 0, waiting_payment: 0, no_shows: 0, rooms_in_use: 0, devices_in_use: 0, staff_on_duty: 0 },
-      hours: [], tomorrow: { appointments: 0, leave_conflicts: 0, gaps: [] }, stock: { expiring_30d: 0, count_variance: 0, pending_po: 0, below_min: [] }, staff: [],
+      today_counts: { appointments: 0, arrived: 0, visits: 0, in_treatment: 0, waiting_payment: 0, no_shows: 0 },
+      hours: [], tomorrow: { appointments: 0, gaps: [] }, stock: { expiring_30d: 0, count_variance: 0, pending_po: 0, below_min: [] }, staff: [],
     };
-    const empty = ok(zeros);
+    const empty = ok(zeros, "semua", manager, idle);
     expect(empty.kind).toBe("empty");
     expect(html(empty)).toContain("Belum ada aktivitas di cabang ini.");
     // all zero but one value unavailable: not "empty" (unknown is not nothing)
-    expect(ok({ ...zeros, staff: undefined }).kind).toBe("ok");
+    expect(ok({ ...zeros, staff: undefined }, "semua", manager, idle).kind).toBe("ok");
+    // people at work, or a shift that is open, are activity even before the first patient
+    expect(ok(zeros, "semua", manager, { ...idle, staff: nowOf().staff }).kind).toBe("ok");
+    expect(ok(zeros, "semua", manager, { ...idle, cash: { ...idle.cash, open: nowOf().cash.open } }).kind).toBe("ok");
 
     const quiet = { ...zeros, today_counts: { ...zeros.today_counts, appointments: 5 } };
-    const fe = ok(quiet, "perlu");
+    const fe = ok(quiet, "perlu", manager, idle);
     expect(fe.kind).toBe("filtered-empty");
     expect(html(fe)).toMatch(/Tidak ada yang perlu ditangani untuk filter ini\..*href="\/ringkasan\/cabang"[^>]*>Hapus Filter/);
-    expect(ok(quiet, "semua").kind).toBe("ok");
+    expect(ok(quiet, "semua", manager, idle).kind).toBe("ok");
   });
 
-  it("compact and regular layouts: cards below 700 px, a table at ≥ 700 px, four tiles across at ≥ 1180 px", () => {
+  it("the numbers come before every list, and the layout follows the container, never the viewport", () => {
     const h = html(ok(payload()));
-    expect(h).toContain("min-[700px]:block"); // ReportTable table
-    expect(h).toContain("min-[700px]:hidden"); // ReportTable cards
-    expect(h).toContain("min-[1180px]:grid-cols-4");
+    const at = (x: string) => { const i = h.indexOf(x); expect(i, x).toBeGreaterThan(-1); return i; };
+    expect(at('id="perlu"')).toBeLessThan(at('data-metric="visits"'));
+    for (const id of ["staf-hari-ini", "kas", "jam", "besok", "stok", "staf"]) expect(at('data-metric="no_shows"')).toBeLessThan(at(`<section id="${id}"`));
+    expect(h).toContain("@min-[68em]:grid-cols-6"); // the main row
+    expect(h).not.toMatch(/[ "]min-\[\d+px\]:grid-cols/);
+    expect(h).toContain("Janji terbanyak pukul 10.00");
     expect(h.match(/<main/g)).toHaveLength(1);
     expect(h.match(/<h1/g)).toHaveLength(1);
   });
@@ -520,14 +656,10 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     expect(out).toMatch(/aria-label="Buat PO untuk Kasa Steril Sintetis"/);
     const s = (v as Extract<typeof v, { kind: "ok" }>).summary;
     const tile = (k: string) => [...s.chase, ...s.todayTiles, ...s.tomorrowTiles, ...s.stockTiles].find((x) => x.key === k)!.metric;
-    expect(tile("unpaid_bills")).toEqual({ kind: "unavailable", reason: "reader_pending" });
+    expect(s.chase.find((c) => c.key === "unpaid_bills")).toBeUndefined(); // readBranchToday's: this reader never says 0 for it
     expect(tile("waiting_payment")).toEqual({ kind: "count", value: 3 });
-    expect(out).toMatch(/Menunggu pembayaran[\s\S]{0,400}?>3</); // the UX-21 tile shows the number, not "Belum tersedia"
-    expect(tile("staff_on_duty")).toEqual({ kind: "unavailable", reason: "reader_pending" });
+    expect(out).toMatch(/data-metric="waiting_payment" data-state="value"(?:(?!<\/section>)[\s\S])*Menunggu pembayaran(?:(?!<\/section>)[\s\S])*>3</); // the UX-21 tile shows the number, not "Belum tersedia"
     expect(tile("variance")).toEqual({ kind: "count", value: 0 }); // a real zero stays 0
-    const bc = s.staff.kind === "rows" ? s.staff.rows.find((r) => r.staffId === BC.staffId)! : null;
-    expect(bc?.k17).toEqual({ kind: "unavailable", reason: "reader_pending" }); // no per-branch owed reader: never Rp0
-    expect(show(bc!.k17)).toBe("Belum tersedia");
   });
 
   it("manager-own-branch scoping: the manager of A cannot read B (refused by the readers, no payload); the manager of B reads B only", async () => {
@@ -545,10 +677,11 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     expect(await code(as(MGR, (db) => readBranchSummary(db, crypto.randomUUID())))).toBe("ERR_NOT_FOUND");
   });
 
-  it("a widget whose reader refuses the role is unavailable, not zero; the others still read (owner: no complaint reader, K18 tenant-wide)", async () => {
+  it("a widget whose reader refuses the role is unavailable, not zero; the others still read (owner: service complaints since 0257, K18 tenant-wide)", async () => {
     const raw = await as(OWN, (db) => readBranchSummary(db, A.b1)) as Raw;
-    // complaint_list refuses the owner → left out → Belum tersedia; the waiting-long count (board + SET-38) admits the owner (audit X6)
-    expect(raw.chase).toEqual({ waiting_long: expect.any(Number) });
+    // the owner reads service complaints (owner question 24, 0257): the open one of this branch; the waiting-long count (board + SET-38) admits the owner (audit X6)
+    expect(raw.chase).toEqual({ complaints: 1, waiting_long: expect.any(Number) });
+    delete raw.chase.complaints; // as the reader leaves it out for a role complaint_list refuses → Belum tersedia
     expect(raw.today_counts.appointments).toBe(3);
     const v = resolveView({ viewer: { role: "manager", activeBranchId: A.b1, branches: [{ id: A.b1, name: "RC-A" }] }, filter: "semua", read: { ok: true, raw } });
     const s = (v as Extract<typeof v, { kind: "ok" }>).summary;
@@ -676,10 +809,23 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     expect(JSON.stringify(raw)).not.toContain("Pasien Sentinel Rahasia");
   });
   it("MISSING names exactly the payload fields left for the next reader scope", () => {
-    expect(MISSING).toEqual([
-      "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook",
-      "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
-      "tomorrow.leave_conflicts", "staff[].k17_rupiah",
-    ]);
+    expect(MISSING).toEqual(["chase.no_shows_to_rebook"]);
+  });
+  it("the page gives the counts of readBranchToday, and the reads that hold the staff_access lock come last (DEC-220)", async () => {
+    await as(MGR, async (db) => {
+      const reads: { sql: string; locked: boolean }[] = []; // locked: the transaction holds an advisory lock once this statement ran
+      const spy = { query: async (sql: string, args?: unknown[]) => {
+        const q = await db.query(sql, args);
+        if (!/savepoint/.test(sql)) reads.push({ sql, locked: (await db.query(`select 1 from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`)).rows.length > 0 });
+        return q;
+      } } as unknown as typeof db;
+      const r = await cabangIn(spy, "manager", MGR.branch!, {});
+      if (r.kind !== "ok" || r.state.kind !== "ok") throw new Error(r.kind);
+      expect(r.state.now).toMatchObject({ staff: { present: [], absent: [] }, openBills: { n: 0, href: "/kasir/terbuka" } });
+      expect(r.state.summary.chase.find((c) => c.key === "unconfirmed")!.metric.kind).toBe("count");
+      expect(reads.findIndex((q) => q.sql.includes("branch_home_today"))).toBe(1); // after the branch list
+      expect(reads.filter((q) => q.locked).map((q) => /select (\w+)\(/.exec(q.sql)?.[1])).toEqual(["stock_item_list", "po_list", "target_list", "complaint_list", "transfer_difference_list"]);
+      expect(reads.slice(0, -5).some((q) => q.locked)).toBe(false);
+    });
   });
 });

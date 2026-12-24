@@ -12,7 +12,7 @@ import { openExam, saveExam } from "../../src/modules/clinical/exam/exam";
 import { addRecordAddendum, signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { mergePatients, unmergePatients } from "../../src/modules/patients/merge/merge";
-import { contactView, CONTACT_MASKED, loadTabs, type Tabs } from "../../src/app/(app)/pasien/[id]/tabs";
+import { contactView, CONTACT_MASKED, loadTabs, profileTabs, tabOf, type Tabs } from "../../src/app/(app)/pasien/[id]/tabs";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
 
@@ -110,17 +110,17 @@ afterAll(async () => {
 describe("Profil Pasien 360° tabs per role (07)", () => {
   it("each role gets exactly the tabs its readers admit", async () => {
     const expected: Partial<Record<Role, Record<string, string>>> = {
-      owner: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      finance: { visits: "none", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "none" },
-      manager: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      fo_cashier: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      central_cs: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "ok" },
-      bc: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "ok" },
-      doctor: { visits: "ok", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      nurse: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "none" },
-      records_officer: { visits: "none", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      facility_head: { visits: "none", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      pharmacist: { visits: "none", records: "none", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
+      owner: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      finance: { visits: "none", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "none" },
+      manager: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      fo_cashier: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      central_cs: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "ok" },
+      bc: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "ok" },
+      doctor: { visits: "ok", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      nurse: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      records_officer: { visits: "none", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      facility_head: { visits: "none", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      pharmacist: { visits: "none", records: "none", treatments: "none", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
     };
     for (const [role, want] of Object.entries(expected)) expect(kinds(await tabs(R[role as Role]!, patientId)), role).toEqual(want);
   });
@@ -156,6 +156,29 @@ describe("Profil Pasien 360° tabs per role (07)", () => {
       expect(JSON.stringify(t), r).not.toMatch(/Akne|L70|Kontrol dua|Jerawat/);
     }
     expect(await recordViews(examId)).toBe(before + 2); // the two doctor opens above
+  });
+
+  it("only the open tab is read: the overview and the other tabs open no record, Rekam Medis does", async () => {
+    const before = await recordViews(examId);
+    const show = (role: Role, section?: string) => { const t = tabOf(profileTabs(role), section); return as(R[role]!, (db) => loadTabs(db, role, patientId, R[role]!.branch ?? null, t.sections)); };
+    expect((await show("doctor")).records.kind).toBe("none");
+    expect((await show("doctor", "persetujuan")).records.kind).toBe("none");
+    const money = await show("fo_cashier", "tagihan");
+    expect([money.packages.kind, money.invoices.kind, money.visits.kind]).toEqual(["ok", "ok", "none"]);
+    expect(await recordViews(examId)).toBe(before);
+    expect((await show("doctor", "resep")).records.kind).toBe("ok");
+    expect(await recordViews(examId)).toBe(before + 1);
+    // An address that names a section of another role opens the overview and reads no record.
+    expect((await show("fo_cashier", "rekam-medis")).records.kind).toBe("none");
+  });
+
+  it("the tabs of a role hold each of its sections once, the overview first; an unknown section opens the overview", () => {
+    const of = (role: Role) => profileTabs(role).map((t) => `${t.label}: ${t.sections.join(" ")}`);
+    expect(of("doctor")).toEqual(["Ringkasan: ringkasan wali", "Kunjungan: kunjungan", "Rekam Medis: rekam-medis tindakan resep salinan", "Foto & Dokumen: foto", "Paket & Saldo: paket-saldo", "Persetujuan: persetujuan"]);
+    expect(of("manager")).toEqual(["Ringkasan: ringkasan wali bc-pendamping", "Kunjungan: kunjungan", "Paket & Tagihan: paket-saldo belum-dikerjakan tagihan", "Persetujuan: persetujuan", "Komunikasi: komunikasi"]);
+    const tabs = profileTabs("fo_cashier");
+    expect(tabOf(tabs, "tagihan").id).toBe("paket-saldo");
+    for (const x of [undefined, "", "rekam-medis", "constructor"]) expect(tabOf(tabs, x).id).toBe("ringkasan");
   });
 
   it("another tenant's owner, finance, doctor and FO get nothing for this patient id on any tab", async () => {

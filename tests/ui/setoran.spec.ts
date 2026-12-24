@@ -1,4 +1,4 @@
-// HYG-AUDIT-37 browser evidence (Piutang & Kewajiban Layanan ▸ Kas, bank dan kliring; migration 0174) at 390/820/1180/1440 and 200 %
+// HYG-AUDIT-37 browser evidence (Piutang & Kewajiban Layanan ▸ Rincian saldo; migration 0174) at 390/820/1180/1440 and 200 %
 // text: finance sees Kliring gateway Rp800.000 (manual QRIS + EDC), opens Catat Setoran QRIS/EDC, sees the MDR fee as it types, is asked
 // once with the figures before saving (Enter only asks), a payout above the open clearing is refused with the form kept, then records
 // the manual-QRIS payout (Rp300.000 cleared, Rp297.900 in the bank, MDR Rp2.100): Kliring gateway shows the Setoran QRIS/EDC term and
@@ -67,14 +67,14 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
+    const ctl = [...document.querySelectorAll(":is(main, [role=dialog]) :is(a, button, input:not([type=hidden]), textarea, select, summary)")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       smallest: ctl.map((e) => { const t = (["checkbox", "radio"].includes((e as HTMLInputElement).type) && (e.closest("label") ?? e.closest("li")) ? (e.closest("label") ?? e.closest("li"))! : e); return [Math.round(t.getBoundingClientRect().height), `${t.tagName}.${(t.getAttribute("type") ?? "")}:${(t.textContent ?? "").trim().slice(0, 30)}`] as const; })
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
       // Text squeezed to a sliver: a block narrower than four characters of its own font that breaks onto more than
       // three lines (one letter per line at 200 %); visually hidden text (sr-only) is not laid out for reading.
-      squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
+      squeezed: [...document.querySelectorAll(":is(main, [role=dialog]) :is(dd, p, span)")].filter((e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         const em = parseFloat(cs.fontSize);
@@ -85,7 +85,7 @@ async function measure(page: Page, key: string, shot?: string) {
       overflowBy: document.documentElement.scrollWidth > innerWidth
         ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth).slice(0, 4).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 50)}@${e.getBoundingClientRect().right.toFixed(1)}`)
         : [],
-      wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
+      wide: [...document.querySelectorAll(":is(main, [role=dialog]) *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
   Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -125,8 +125,13 @@ try {
   };
   const L = "/keuangan/kewajiban";
   const FORM = "Catat Setoran QRIS/EDC";
-  const card = (p: Page) => p.locator("section[aria-labelledby=h-gateway_clearing]");
-  const bank = (p: Page) => p.locator("section[aria-labelledby=h-cash_bank]");
+  // a ledger is one row of the list that opens to its movements: open it, then read the whole of it
+  const row = async (p: Page, ledger: string) => {
+    const r = p.locator(`details#${ledger}`);
+    await r.waitFor();
+    if ((await r.getAttribute("open")) === null) await r.locator("summary").click();
+    return r.innerText();
+  };
   const openForm = async (p: Page) => {
     if ((await p.getByRole("form", { name: FORM }).count()) === 0) await p.getByRole("button", { name: FORM }).click();
     await p.getByRole("form", { name: FORM }).waitFor();
@@ -135,10 +140,9 @@ try {
 
   const fin = await open("fin", "203.0.113.251", true);
   await fin.p.goto(`${BASE}${L}`);
-  await card(fin.p).waitFor();
-  const c0 = await card(fin.p).innerText();
+  const c0 = await row(fin.p, "gateway_clearing");
   flow.push(["finance: Kliring gateway closes at Rp800.000 with QRIS Manual Rp300.000 and EDC Rp500.000; the settlement button is offered",
-    /Saldo akhir\s*Rp800\.000/.test(c0) && /QRIS Manual Rp300\.000/.test(c0) && /EDC Rp500\.000/.test(c0) && (await fin.p.getByRole("button", { name: FORM }).count()) === 1]);
+    /Saldo akhir\s*Rp800\.000/.test(c0) && /QRIS Manual\s*Rp300\.000/.test(c0) && /EDC\s*Rp500\.000/.test(c0) && (await fin.p.getByRole("button", { name: FORM }).count()) === 1]);
   await layouts(fin.p, L, "kewajiban");
   await layouts(fin.p, L, "setoran-form", async () => { await openForm(fin.p); });
 
@@ -146,8 +150,8 @@ try {
   let f = await openForm(fin.p);
   await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
   await pickOption(f.getByLabel("Metode"), "qris_manual");
-  await f.getByLabel("Referensi mutasi / settlement").fill("STL-UI-0001");
-  await f.getByLabel("Dicairkan dari kliring (Rp)").fill("400000");
+  await f.getByLabel("Nomor referensi di rekening koran").fill("STL-UI-0001");
+  await f.getByLabel("Jumlah transaksi yang dicairkan (Rp)").fill("400000");
   await f.getByLabel("Masuk rekening (Rp)").fill("397200");
   const fee1 = /Biaya MDR: Rp2\.800/.test(await f.innerText());
   await f.getByLabel("Masuk rekening (Rp)").press("Enter");
@@ -163,20 +167,20 @@ try {
   await fin.p.getByRole("alert").filter({ hasText: "melebihi kliring yang belum cair" }).first().waitFor();
   f = await openForm(fin.p);
   flow.push(["a payout above the open clearing is refused in Bahasa Indonesia; the reference is kept",
-    (await f.getByLabel("Referensi mutasi / settlement").inputValue()) === "STL-UI-0001"]);
+    (await f.getByLabel("Nomor referensi di rekening koran").inputValue()) === "STL-UI-0001"]);
   await measure(fin.p, "setoran-error-1440", "setoran-error-1440");
 
   // the real payout: Rp300.000 cleared, Rp297.900 in the bank, MDR Rp2.100
   await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
   await pickOption(f.getByLabel("Metode"), "qris_manual");
-  await f.getByLabel("Dicairkan dari kliring (Rp)").fill("300.000");
+  await f.getByLabel("Jumlah transaksi yang dicairkan (Rp)").fill("300.000");
   await f.getByLabel("Masuk rekening (Rp)").fill("297.900");
   await f.getByRole("button", { name: "Simpan Setoran" }).click();
   await fin.p.getByRole("button", { name: "Ya, Simpan Setoran" }).click();
   await fin.p.getByRole("status").filter({ hasText: "Setoran dicatat" }).first().waitFor();
   const ok = await fin.p.getByRole("status").filter({ hasText: "Setoran dicatat" }).first().innerText();
-  const c1 = await card(fin.p).innerText();
-  const b1 = await bank(fin.p).innerText();
+  const c1 = await row(fin.p, "gateway_clearing");
+  const b1 = await row(fin.p, "cash_bank");
   flow.push(["recorded: Setoran dicatat with the MDR; Kliring gateway shows Setoran QRIS/EDC −Rp300.000 and closes at Rp500.000; Kas & Bank Rp297.900",
     /Rp300\.000 dicairkan dari kliring, biaya MDR Rp2\.100/.test(ok) && /Setoran QRIS\/EDC\s*-?−?Rp300\.000/.test(c1) && /Saldo akhir\s*Rp500\.000/.test(c1)
       && /Setoran QRIS\/EDC\s*Rp297\.900/.test(b1)]);
@@ -187,8 +191,7 @@ try {
   for (const [who, ip] of [["own", "203.0.113.252"], ["au", "203.0.113.253"]] as const) {
     const x = await open(who, ip, true);
     await x.p.goto(`${BASE}${L}`);
-    await card(x.p).waitFor();
-    const t = await card(x.p).innerText();
+    const t = await row(x.p, "gateway_clearing");
     flow.push([`${who}: reads Kliring gateway Rp500.000 without the settlement button`, /Saldo akhir\s*Rp500\.000/.test(t) && (await x.p.getByRole("button", { name: FORM }).count()) === 0]);
     await x.c.close();
   }

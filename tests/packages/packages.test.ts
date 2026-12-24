@@ -13,9 +13,11 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { patientBalance } from "../../src/modules/balance/balance";
 import { attributeSale } from "../../src/modules/commission/commission";
 import { issueKasirInvoice, kasirPatientSaleOptions, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { refundOptions, requestRefund } from "../../src/modules/cashier/receivables/receivables";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
@@ -33,6 +35,7 @@ import { createCharge, enableMockPort, receiveMockWebhook, simulate } from "../.
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { blockersOf, finishTreatment, getTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { closeVisit } from "../../src/modules/visits/visits";
+import { cashRefundHold } from "../../src/app/(app)/piutang/refund-limit";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
 
@@ -286,10 +289,12 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     const { pkg } = await sell(FO, pid, item, 3_000_000);
     const run = async (outcome: "completed" | "medical_stop" | "clinic_stop" | "patient_stop") => {
       const { v, items } = await visitWith(pid, A.b1, [facialV]);
-      expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual([]); // no selection: allowed (DEC-074)
+      expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual(["payment_unpaid"]); // no bill and no session yet (0188)
       await as(FO, (db) => reserveSession(db, key(), pkg, v));
       const e = await start(v, items[0]);
       await finish(e.executionId, outcome);
+      // HYG-AUDIT-114: a visit whose treatment a package session paid closes without a bill, performed or stopped and returned
+      expect(await why(as(FO, (db) => closeVisit(db, key(), v))), outcome).toBe("ok");
       return { v, e: e.executionId };
     };
     const c = await run("completed");
@@ -450,6 +455,8 @@ describe("money scenario 12: substitution (BILL-11)", () => {
     expect(await code(as(FO, (db) => decideSubstitution(db, key(), u1, true, null)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(BC, (db) => decideSubstitution(db, key(), u1, true, null)))).toBe("ERR_FORBIDDEN");
     await as(DOC, (db) => decideSubstitution(db, key(), u1, true, null));
+    const told = async (id: string) => (await h.admin.query(`select type, recipient_staff_id from notifications where subject_kind = 'package_substitution' and subject_id = $1 and type in ('request_approved','request_declined')`, [id])).rows;
+    expect(await told(u1)).toEqual([{ type: "request_approved", recipient_staff_id: FO.staffId }]); // 0200: the proposer learns the decision
     expect(await balance(pid)).toBe(150_000);
     expect((await sessions(pkg))[0].v).toBe(450_000);
     expect(Number((await pkgRow(pkg)).moved_to_balance)).toBe(150_000);
@@ -468,9 +475,20 @@ describe("money scenario 12: substitution (BILL-11)", () => {
     const { substitutionId: u3 } = await as(FO, (db) => requestSubstitution(db, key(), ss[2], pricey, "Coba lebih mahal"));
     const { invoiceId: di3 } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));
     expect(await why(as(FO, (db) => issueKasirInvoice(db, key(), di3, [{ itemId: pricey, quantity: 1, substitutionId: u3 }])))).toBe("ERR_NOT_FOUND:substitution not found");
+    await as(DOC, (db) => decideSubstitution(db, key(), u3, false, "Alasan klinis rahasia"));
+    expect(await told(u3)).toEqual([{ type: "request_declined", recipient_staff_id: FO.staffId }]);
+    const own = (await as(FO, (db) => ownRequests(db, { ids: [u3] }))).rows; // the refusal reason may be clinical: not shown, the person asks the doctor
+    expect(own).toMatchObject([{ source: "package_substitution", state: "declined", decisionReason: null }]);
+    expect(JSON.stringify([own, (await h.admin.query(`select to_jsonb(n) j from notifications n where subject_id = $1 union all select to_jsonb(e) from domain_events e where aggregate_id = $1`, [u3])).rows])).not.toContain("rahasia");
+    for (const p of [BC, DOC, BFO]) expect((await as(p, (db) => ownRequests(db, { ids: [u3] }))).rows, p.role).toEqual([]); // a colleague, the decider, another clinic
+    expect((await as(FO, (db) => ownRequests(db, { ids: [u1] }))).rows).toMatchObject([{ state: "approved", decidedAs: "doctor", amount: -150_000 }]);
     await as(FO, (db) => issueKasirInvoice(db, key(), di, [{ itemId: pricey, quantity: 1, substitutionId: u2 }]));
     expect(Number((await h.admin.query(`select line_total from invoice_lines where invoice_id = $1`, [di])).rows[0].line_total)).toBe(200_000);
     await pay(FO, di, 200_000);
+    // 0210: a cash refund of the difference that waits does not hold the start back (the session covers it), so the refund form says nothing of it
+    const diff = (await as(FO, (db) => refundOptions(db, di))).lines[0];
+    expect([diff.kind, diff.substitution, cashRefundHold(diff)]).toEqual(["service", true, null]);
+    await as(FO, (db) => requestRefund(db, key(), diff.id, { amount: 200_000, destination: "cash", reason: "Pasien minta tunai" }));
     const e = await start(v, items[0]);
     await finish(e.executionId);
     // Close the package: paid 3,000,000 − moved 150,000 − redeemed 600,000 = 2,250,000 to balance (the 150,000 not twice).

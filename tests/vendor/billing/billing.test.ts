@@ -8,12 +8,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { APP_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { CommandError } from "../../../src/lib/command";
-import { applyFeeChange, applyWaiver, bayar, finish, issue, recover, reminders, runAdvice, tenantView } from "../../../src/modules/vendor/billing/billing";
+import { applyApprovedRequests, applyFeeChange, applyWaiver, bayar, finish, issue, recover, reminders, runAdvice, tenantView } from "../../../src/modules/vendor/billing/billing";
 import { adviceDelivered, adviceExpired, advicePending, adviceRc02WithSettledFields, adviceSettled, createRc07, createVaOk, EXPIRED_STATUS,
   SETTLED_STATUS, SOURCE, timeout } from "../../../src/modules/vendor/billing/fixtures";
 import { mockAutolarisPort } from "../../../src/modules/vendor/billing/mock";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { bootstrapVendor, createVendorStaff, decideVendorRequest, requestVendorAction, type VendorCaller, VendorStaffError } from "../../../src/modules/vendor/staff/staff";
+import { parseWorkerConfig, runWorkerCycle } from "../../../src/workers/runner";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
 
 let h: Harness;
@@ -594,5 +595,130 @@ describe("T-103 fail-closed Bayar gate, reminders, roles", () => {
     for (const t of ["vendor_invoices", "vendor_payment_attempts", "vendor_credit_notes", "autolaris_settlement_rules", "vendor_billing_policy"]) {
       expect(await code(withTenantContext(app, await ctx(c, "ownerAcc", "owner"), (db) => db.query(`select 1 from ${t} limit 1`))), t).toBe("raw:42501");
     }
+  });
+});
+
+// GAPS N14 (0208): an approval was stored and nothing applied it.
+describe("the worker applies approved fee changes and waivers", () => {
+  const month = (d: number) => {
+    const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + d, 1)).toISOString().slice(0, 7);
+  };
+  const ask = async (c: Clinic, p: Parameters<typeof requestVendorAction>[3], approve = true) => {
+    const id = await requestVendorAction(op, caller(FIN), c.tenantId, p, "Permintaan uji penerapan otomatis");
+    if (approve) await decideVendorRequest(op, caller(PO), id, true);
+    return id;
+  };
+  const fee = (amountRupiah: number, effectiveMonth: string) => ({ kind: "server_fee_change", amountRupiah, effectiveMonth }) as const;
+  const consumed = async (id: string) => (await h.admin.query(`select consumed_at is not null c from vendor_requests where id = $1`, [id])).rows[0].c as boolean;
+  const versions = async (c: Clinic) => (await h.admin.query(`select amount_rupiah a, effective_month m from server_fee_versions where tenant_id = $1 order by effective_month`, [c.tenantId])).rows;
+  const notes = async (c: Clinic) => (await h.admin.query(`select kind, amount_rupiah a from vendor_credit_notes where tenant_id = $1`, [c.tenantId])).rows;
+  const cfg = parseWorkerConfig({ WORKER_ID: "n14-billing", WORKER_HEARTBEAT_FILE: "" });
+  const cycle = async () =>
+    (await runWorkerCycle(app, cfg, { tick: 0, lastMaintenanceAt: 0, lastDailyAt: Date.now() }, exec)).errors.filter((e) => e.job === "vendor.billing_apply");
+
+  it("a fee applies from its month and once, also when the job runs twice; what is not approved, or can no longer be applied, changes nothing", async () => {
+    const [c, other] = [await clinic(`${month(-1)}-01`), await clinic(`${month(-1)}-01`)];
+    const day = (d: number) => WIB(`${month(d)}-01`);
+    await issue(exec, day(0));
+    const before = await invoices(c.tenantId);
+    const req = await ask(c, fee(1_500_000, month(2)));
+    const twin = await ask(c, fee(1_700_000, month(2))); // the same month again: the first approval stands
+    const rejected = await ask(c, fee(9_000_000, month(3)), false);
+    await decideVendorRequest(op, caller(PO), rejected, false, "Tidak disetujui untuk uji");
+    const pending = await ask(c, fee(9_000_000, month(3)), false);
+    const gone = await ask(other, fee(1_800_000, month(2)));
+    await h.admin.query(`alter table vendor_requests disable trigger user`);
+    await h.admin.query(`update vendor_requests set requested_at = requested_at - interval '31 days', decided_at = decided_at - interval '31 days' where id = $1`, [gone]); // approval too old
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_guard`);
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_no_truncate`);
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_lifecycle_seq`);
+
+    expect(await cycle()).toEqual([]);
+    expect(await cycle()).toEqual([]);
+    expect(await versions(c)).toEqual([{ a: 1_500_000, m: month(2) }]);
+    expect(await versions(other)).toEqual([]);
+    expect([await consumed(req), await consumed(twin), await consumed(pending), await consumed(rejected), await consumed(gone)]).toEqual([true, false, false, false, false]);
+    expect(await invoices(c.tenantId)).toEqual(before); // no invoice was issued or changed by the job
+    // the month before keeps the old fee, the month itself has the new one
+    await issue(exec, day(1));
+    await issue(exec, day(2));
+    const byPeriod = new Map((await invoices(c.tenantId)).map((i) => [i.period, i.fee_amount]));
+    expect([byPeriod.get(month(0)), byPeriod.get(month(1)), byPeriod.get(month(2))]).toEqual([1_000_000, 1_000_000, 1_500_000]);
+    expect((await invoices(other.tenantId)).map((i) => i.fee_amount)).not.toContain(1_500_000);
+  });
+
+  it("a waiver is credited once with two workers at once; one clinic's error leaves the other clinic's work and reaches the heartbeat", async () => {
+    const [a, b] = [await clinic("2022-03-01"), await clinic("2022-03-01")];
+    await issue(exec, WIB("2022-03-01"));
+    const [ia, ib] = [(await invoices(a.tenantId))[0], (await invoices(b.tenantId))[0]];
+    const ra = await ask(a, { kind: "invoice_waiver", invoiceId: ia.id, amountRupiah: await outstanding(ia.id) });
+    const rb = await ask(b, { kind: "invoice_waiver", invoiceId: ib.id, amountRupiah: 100_000 });
+    const stale = await ask(b, { kind: "invoice_waiver", invoiceId: ib.id, amountRupiah: (await outstanding(ib.id)) + 1 }); // more than is open: never applied
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await h.admin.query(`create function n14_fault() returns trigger language plpgsql as $f$ begin
+      if new.tenant_id = '${a.tenantId}' then raise exception 'x' using errcode = 'P0001'; end if; return new; end $f$`);
+    await h.admin.query(`create trigger n14_fault before insert on vendor_credit_notes for each row execute function n14_fault()`);
+    try {
+      expect(await cycle()).toEqual([{ phase: "maintenance", job: "vendor.billing_apply", code: "tenant_failed" }]);
+      expect(quiet).toHaveBeenCalledWith("billing: apply failed", { request: ra, code: "P0001" });
+    } finally {
+      quiet.mockRestore();
+      await h.admin.query(`drop trigger n14_fault on vendor_credit_notes`);
+      await h.admin.query(`drop function n14_fault()`);
+    }
+    expect([await notes(a), await consumed(ra)]).toEqual([[], false]); // rolled back with its consumption
+    expect([await notes(b), await consumed(rb), await consumed(stale)]).toEqual([[{ kind: "credit", a: 100_000 }], true, false]);
+
+    // both workers listed A's request; the second gets the lock after the first applied it
+    const lock = await owner.connect();
+    try {
+      await lock.query("begin");
+      await lock.query(`select pg_advisory_xact_lock(hashtextextended('vendor_billing:' || $1::text, 0))`, [a.tenantId]);
+      const both = [applyApprovedRequests(exec), applyApprovedRequests(exec)];
+      await vi.waitFor(async () => expect((await h.admin.query(`select count(*)::int c from pg_locks l join pg_database d on d.oid = l.database
+        where d.datname = current_database() and l.locktype = 'advisory' and not l.granted`)).rows[0].c).toBe(2), { timeout: 10_000, interval: 20 });
+      await lock.query("commit");
+      const r = await Promise.all(both);
+      expect([r[0].applied + r[1].applied, r[0].refused + r[1].refused]).toEqual([1, 1]);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
+    expect(await notes(a)).toEqual([{ kind: "waiver", a: ia.total_rupiah }]);
+    expect((await invoices(a.tenantId))[0].state).toBe("waived");
+    expect((await invoices(b.tenantId))[0].state).toBe("issued");
+    expect(await cycle()).toEqual([]);
+    expect(await notes(b)).toHaveLength(1);
+  });
+
+  it("issue, Advice, recover and reminders stay off (DEC-114): a cycle writes none of their rows", async () => {
+    const c = await clinic("2022-01-01");
+    const count = async () => (await h.admin.query(`select (select count(*)::int from vendor_invoices) i, (select count(*)::int from vendor_advice_observations) a,
+      (select count(*)::int from vendor_reminders) r, (select count(*)::int from vendor_payment_attempts) p`)).rows[0];
+    const before = await count();
+    await cycle();
+    expect(await count()).toEqual(before);
+    expect(await invoices(c.tenantId)).toEqual([]);
+  });
+
+  it("the list is for the executor login on an unbound connection, one clinic per call", async () => {
+    const [c, other] = [await clinic("2022-01-01"), await clinic("2022-01-01")];
+    const req = await ask(c, fee(1_250_000, month(4)));
+    const due = async (t: string) => (await exec.query(`select id from vendor_billing_apply_due($1)`, [t])).rows.map((r) => r.id);
+    expect([await due(c.tenantId), await due(other.tenantId), await due(crypto.randomUUID())]).toEqual([[req], [], []]);
+    expect(await code(applyFeeChange(exec, req, other.tenantId))).toMatch(/not_found/); // another clinic's id
+    expect(await code(app.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId]))).toBe("raw:42501");
+    expect(await code(withTenantContext(app, await ctx(c, "ownerAcc", "owner"), (db) => db.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId])))).toBe("raw:42501");
+    const bound = await exec.connect();
+    try {
+      await bound.query("begin");
+      await bound.query(`select set_config('app.tenant_id', $1, true)`, [other.tenantId]);
+      expect(await code(bound.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId]))).toBe("raw:42501");
+    } finally {
+      await bound.query("rollback");
+      bound.release();
+    }
+    expect(await consumed(req)).toBe(false);
   });
 });

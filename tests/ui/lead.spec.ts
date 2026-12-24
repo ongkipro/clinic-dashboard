@@ -1,8 +1,9 @@
 // T-092 browser evidence (Lead & Pipeline, UX-18, PR-29) at 390/820/1180/1440 and 200 % text: the Kemang BC sees Kemang's open leads,
 // takes Rina (Ambil), marks her contacted, then cannot mark her booked without an appointment ("Belum ada janji temu"); Citra arrived with an
 // unpaid invoice: "Belum ada pembayaran untuk konversi" and Tandai Bayar refused (Scenario PR-29); Dewi paid: converts (Bayar); Eka lost with
-// a reason, then reopened; Tambah Lead; the Hilang filter empty (filtered-empty, the segment bar stays); Tindak Lanjut is an honest blocked
-// state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked and adds a campaign (Kampanye); the auditor reads
+// a reason, then reopened; Tambah Lead; the Hilang filter empty (filtered-empty, the filter row stays); Tindak Lanjut is an honest blocked
+// state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked, reaches Tindak Lanjut with one tap on a phone and adds a
+// campaign (Kampanye); the auditor reads
 // masked without forms; the owner reads names without forms.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/lead.spec.ts out-dir
 // Seed: tests/ui/seeds/lead.seed.ts — run: pnpm ui:run tests/ui/lead.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -10,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -41,7 +43,7 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>; getAttribute(n: string): Promise<string | null>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>;
 };
 type Page = {
@@ -96,7 +98,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -106,7 +108,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -130,7 +132,7 @@ try {
   // Kemang BC: the list, Ambil, the next steps and their facts (Scenario PR-29), lost and reopen, Tambah Lead, filters.
   const bc = await open("bc", "203.0.113.241");
   await bc.p.goto(`${BASE}/lead`);
-  await bc.p.getByRole("list", { name: "Lead" }).waitFor();
+  await bc.p.getByRole("list", { name: "Daftar lead" }).waitFor(); // from t4 the list is rows, beside the place of the open lead; a table on a tablet
   const l0 = await main(bc.p);
   flow.push(["the Kemang BC sees Kemang's open leads with stage, source, campaign and the response SLA",
     /Rina Sintetis/.test(l0) && /Budi Sintetis/.test(l0) && /Citra Pasien Sintetis/.test(l0) && /Dewi Pasien Sintetis/.test(l0) && /Eka Sintetis/.test(l0)
@@ -166,7 +168,7 @@ try {
   await stageForm(bc.p).waitFor();
   const c0 = await main(bc.p);
   flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Belum ada pembayaran untuk konversi", /Datang/.test(c0) && /Belum ada pembayaran untuk konversi/.test(c0)
-    && /Citra Pasien Sintetis/.test(c0) && /No\. RM RM-/.test(c0)]);
+    && /Citra Pasien Sintetis/.test(c0) && /No\. RM\s*RM-/.test(c0)]);
   await layouts(bc.p, `/lead/${L.citra}`, "detail-unpaid");
   await stageForm(bc.p).getByRole("button", { name: "Tandai Bayar" }).click();
   await bc.p.getByRole("alert").filter({ hasText: "Belum ada pembayaran untuk konversi" }).first().waitFor();
@@ -195,8 +197,9 @@ try {
   flow.push(["Buka Kembali returns the lead to Baru", /Baru/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);
   await bc.p.goto(`${BASE}/lead?tahap=lost`);
   await bc.p.getByText("Tidak ada lead untuk filter ini.").first().waitFor();
-  flow.push(["Hilang with none: filtered-empty with a clear link; the segment bar stays", (await bc.p.getByRole("link", { name: "Hapus Filter" }).count()) >= 1
-    && (await bc.p.getByRole("navigation", { name: "Bagian Lead" }).count()) === 1]);
+  flow.push(["Hilang with none: filtered-empty with a clear link; the filter row stays, with no second bar", (await bc.p.getByRole("link", { name: "Hapus Filter" }).count()) >= 1
+    && (await bc.p.getByRole("navigation", { name: "Tahap" }).getByRole("link", { name: /^Hilang/ }).getAttribute("aria-current")) === "page"
+    && (await bc.p.getByLabel("Penanganan", { exact: true }).count()) === 1 && (await bc.p.getByRole("navigation", { name: "Bagian Lead" }).count()) === 0]);
   await bc.p.goto(`${BASE}/lead`);
   await bc.p.getByRole("button", { name: "Tambah Lead" }).click();
   const nf = bc.p.getByRole("form", { name: "Tambah lead" });
@@ -207,7 +210,7 @@ try {
   await bc.p.getByText("Lead disimpan.").first().waitFor();
   const f1 = await main(bc.p);
   flow.push(["Tambah Lead: the new lead opens, assigned to the BC who added it", /Fajar Sintetis/.test(f1) && /TikTok/.test(f1) && /Ditangani Anda/.test(f1)
-    // the Kontak card groups the number for reading ("+62 813-0000-0199"), so compare it without the spacing (HYG-AUDIT-70)
+    // the page head groups the number for reading ("+62 813-0000-0199"), so compare it without the spacing (HYG-AUDIT-70)
     && f1.replace(/[\s-]/g, "").includes("+6281300000199")]);
   await layouts(bc.p, "/lead?segmen=tindak-lanjut", "tindak-lanjut");
   const fu = await main(bc.p);
@@ -218,7 +221,7 @@ try {
   // Bintaro manager: none of Kemang's leads.
   const mg = await open("mgr2", "203.0.113.242", true);
   await mg.p.goto(`${BASE}/lead?tahap=all`);
-  await mg.p.getByRole("heading", { level: 1 }).waitFor();
+  await mg.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mg.p);
   const m0 = await main(mg.p);
   flow.push(["the Bintaro manager sees none of Kemang's leads", !/Rina Sintetis|Citra|Dewi|Fajar/.test(m0) && /Tidak ada lead untuk filter ini/.test(m0)]);
   await mg.c.close();
@@ -226,12 +229,20 @@ try {
   // Marketing: masked leads; Kampanye.
   const mk = await open("mk", "203.0.113.243");
   await mk.p.goto(`${BASE}/lead`);
-  await mk.p.getByRole("list", { name: "Lead" }).waitFor();
+  await mk.p.getByRole("list", { name: "Daftar lead" }).waitFor();
   const k0 = await main(mk.p);
   flow.push(["marketing reads masked (no names without marketing consent), no forms", /Kontak tersembunyi/.test(k0) && !/Rina Sintetis|Citra Pasien|Fajar/.test(k0)
     && /Mode baca/.test(k0) && (await mk.p.getByRole("form").count()) === 0]);
+  await mk.p.setViewportSize({ width: 390, height: 844 });
+  await mk.p.goto(`${BASE}/lead`);
+  await mk.p.getByRole("list", { name: "Daftar lead" }).waitFor();
+  await mk.p.locator("main:visible").getByRole("link", { name: "Tindak Lanjut", exact: true }).click(); // one tap: no menu first
+  await mk.p.waitForURL(/segmen=tindak-lanjut/);
+  await mk.p.getByRole("heading", { level: 1, name: "Tindak Lanjut" }).waitFor();
+  flow.push(["marketing on a phone: Tindak Lanjut is one tap from Lead, and links back", (await mk.p.locator("main:visible").getByRole("link", { name: "Lead & Pipeline" }).count()) === 1]);
+  await mk.p.setViewportSize({ width: 1440, height: 900 });
   await mk.p.goto(`${BASE}/lead?segmen=kampanye`);
-  await mk.p.getByRole("list", { name: "Kampanye" }).waitFor();
+  await mk.p.getByRole("table", { name: "Kampanye" }).waitFor();
   await mk.p.getByRole("button", { name: "Tambah Kampanye" }).click();
   const cf = mk.p.getByRole("form", { name: "Tambah kampanye" });
   await cf.getByLabel("Nama").fill("Promo Desember");
@@ -240,22 +251,22 @@ try {
   await cf.getByRole("button", { name: "Simpan" }).click();
   await mk.p.getByText("Kampanye disimpan.").first().waitFor();
   await mk.p.reload();
-  await mk.p.getByRole("list", { name: "Kampanye" }).waitFor();
+  await mk.p.getByRole("table", { name: "Kampanye" }).waitFor();
   const k1 = await main(mk.p);
-  flow.push(["marketing adds a campaign; Kampanye lists both with their lead counts", /Promo Desember/.test(k1) && /promo-des · TikTok · 0 lead/.test(k1) && /glow-nov · Instagram · 2 lead/.test(k1)]);
+  flow.push(["marketing adds a campaign; Kampanye lists both with their lead counts", /Promo Desember/.test(k1) && /promo-des\s+TikTok\s+0/.test(k1) && /glow-nov\s+Instagram\s+2/.test(k1)]);
   await layouts(mk.p, "/lead?segmen=kampanye", "kampanye");
   await mk.c.close();
 
   // Auditor: masked, no forms; owner: names, no forms.
   const au = await open("au", "203.0.113.244", true);
   await au.p.goto(`${BASE}/lead/${L.citra}`);
-  await au.p.getByRole("heading", { level: 1 }).waitFor();
+  await au.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(au.p);
   const a0 = await main(au.p);
-  flow.push(["the auditor reads masked: no name, the MRN tail only, no forms", /Kontak tersembunyi/.test(a0) && !/Citra/.test(a0) && /No\. RM \*\*\*/.test(a0) && (await au.p.getByRole("form").count()) === 0]);
+  flow.push(["the auditor reads masked: no name, the MRN tail only, no forms", /Kontak tersembunyi/.test(a0) && !/Citra/.test(a0) && /No\. RM\s*\*\*\*/.test(a0) && (await au.p.getByRole("form").count()) === 0]);
   await au.c.close();
   const own = await open("own", "203.0.113.245", true);
   await own.p.goto(`${BASE}/lead`);
-  await own.p.getByRole("list", { name: "Lead" }).waitFor();
+  await own.p.getByRole("list", { name: "Daftar lead" }).waitFor();
   const o0 = await main(own.p);
   // the observed page text and screen are kept as evidence (run 2's cause was inferred only)
   writeFileSync(`${OUT}/owner-list.txt`, o0);

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import type pg from "pg";
 import { expect } from "vitest";
 import { MIGRATIONS_FOLDER } from "../../src/db/migrate";
+import { CUT } from "./reader-rewrite";
 
 function body(file: string, head: string): string {
   const s = readFileSync(join(MIGRATIONS_FOLDER, file), "utf8");
@@ -21,6 +22,29 @@ function body(file: string, head: string): string {
   if (i < 0) throw new Error(`${head} is not in ${file}`);
   return s.slice(i, s.indexOf("$$;", s.indexOf("AS $$", i) + 5) + 3);
 }
+
+// 0211 moves money of a package between two branches (a difference billed, a session performed or a swap decided at another branch than the
+// seller) and dates it by the branch whose fact it is; what a fact is worth does not change. The rows of such a package are compared per
+// fact, summed over the branches; every other row stays compared as it is. `rows` is a query of the twelve ledger columns, $1 the tenant.
+export const branchBlind = (rows: string) => `
+  with r as (${rows}),
+  two as (
+    select p.id from public.packages p where p.tenant_id = $1 and (
+      exists (select 1 from public.package_sessions s where s.tenant_id = p.tenant_id and s.package_id = p.id and s.redeemed_branch_id <> p.sold_branch_id)
+      or exists (select 1 from public.package_substitutions u left join public.invoice_lines l on l.tenant_id = u.tenant_id and l.substitution_id = u.id
+                  where u.tenant_id = p.tenant_id and u.package_id = p.id and (u.branch_id <> p.sold_branch_id or l.branch_id <> p.sold_branch_id)))),
+  k as (
+    select r.*, r.ledger in ('package_liability', 'inter_branch', 'vat') and (r.object_id in (select id from two)
+             or r.object_id in (select s.id from public.package_sessions s where s.tenant_id = $1 and s.package_id in (select id from two))) as moved from r)
+  select ledger, term, day, at, branch_id, dim, amount, source_kind, source_id, object_kind, object_id, incomplete from k where moved is not true
+  union all
+  select ledger, term, null, at, null, dim, sum(amount)::bigint, source_kind, source_id, object_kind, object_id, incomplete from k where moved
+   group by ledger, term, at, dim, source_kind, source_id, object_kind, object_id, incomplete having sum(amount) <> 0`;
+
+// 0256 (rulebook 75) books a balance used at another branch through clearing from its start date on, which the bodies before it do not know. Inside the
+// comparison (rolled back after it) that rule has not started, so every other row is compared.
+export const BEFORE_0256 = `create or replace function public.ledger_rule_since(p_rule text) returns date language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select case when p_rule = 'balance_branches' then date '9999-01-01' when p_rule in ('deposit_forfeit_net','supplier_credit') then date '2026-12-24' end $$`;
 
 export type RewriteCheck = {
   ledger: number; // old ledger rows compared, all tenants, before the edits
@@ -33,8 +57,12 @@ export type RewriteCheck = {
 };
 
 export async function expectLedgerRewriteUnchanged(db: pg.Client): Promise<RewriteCheck> {
+  let cut = false;
   const movements = body("0174_gateway_settlement.sql", "CREATE OR REPLACE FUNCTION public.subledger_movements(p_tenant uuid)")
-    .replace("public.subledger_movements(", "public.subledger_movements_0174(");
+    .replace("public.subledger_movements(", "public.subledger_movements_0174(")
+    // 0235 cuts the VAT of an interruption before the cutover to whole rupiah, as its writer does (HYG-AUDIT-110); the old body rounded it
+    .replace(CUT[0], () => { cut = true; return CUT[1]; });
+  if (!cut) throw new Error("the 0174 reversal of an interruption moved");
   const k2 = body("0131_owner_digest.sql", "CREATE FUNCTION public.kpi_k2_facts(p_tenant uuid)")
     .replace("public.kpi_k2_facts(", "public.kpi_k2_facts_0131(")
     .replaceAll("public.subledger_movements(", "public.subledger_movements_0174(");
@@ -46,7 +74,7 @@ export async function expectLedgerRewriteUnchanged(db: pg.Client): Promise<Rewri
   const OLD = "select * from public.subledger_movements_0174($1)";
   const OLD_K2 = "select * from public.kpi_k2_facts_0131($1)";
   const same = async (id: string, what: string) => {
-    expect(await differ(OLD, "select * from public.subledger_movements($1)", [id]), `ledger of ${id} ${what}`).toEqual([0, 0]);
+    expect(await differ(branchBlind(OLD), branchBlind("select * from public.subledger_movements($1)"), [id]), `ledger of ${id} ${what}`).toEqual([0, 0]);
     expect(await differ(OLD_K2, "select * from public.kpi_k2_facts($1)", [id]), `K2 facts of ${id} ${what}`).toEqual([0, 0]);
     const days = (await db.query<{ day: string }>(
       `select distinct (f.day + n)::text as day from public.kpi_k2_facts_0131($1) f cross join generate_series(-1, 1) n order by 1`, [id])).rows.map((r) => r.day);
@@ -60,6 +88,7 @@ export async function expectLedgerRewriteUnchanged(db: pg.Client): Promise<Rewri
   };
   const out: RewriteCheck = { ledger: 0, k2: 0, sources: {}, returned: false, edge: false };
   await db.query("begin");
+  await db.query(BEFORE_0256);
   try {
     await db.query(movements);
     await db.query(k2);

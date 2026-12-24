@@ -80,6 +80,13 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
     expect(formatDateTimeId("2026-11-30T14:30")).toBe("30 Nov 2026, 14:30");
     expect(parseUserDateTimeInput("30 Nov 2026, 14:30")).toBe("2026-11-30T14:30");
     expect(parseUserDateTimeInput("30/11/2026 08:15:30")).toBe("2026-11-30T08:15:30");
+    // The app prints times with a dot, so a copied time reads back.
+    expect(parseUserDateTimeInput("23/12/2026 10.00")).toBe("2026-12-23T10:00");
+    expect(parseUserDateTimeInput("23 Des 2026, 9.05")).toBe("2026-12-23T09:05");
+    expect(parseUserDateTimeInput("23/12/2026 10.00.30")).toBe("2026-12-23T10:00:30");
+    expect(parseUserDateTimeInput("23/12/2026 24.00")).toBeNull();
+    expect(parseUserDateTimeInput("23/12/2026 10.0")).toBeNull();
+    expect(parseUserDateTimeInput("31/02/2026 10.00")).toBeNull();
     expect(parseIsoTime("07:30")).toEqual({ hh: 7, mm: 30, ss: 0, hasSec: false });
     expect(parseIsoTime("24:00")).toBeNull();
     expect(parseIsoTime("24:00", { allowMidnightEnd: true })).toEqual({ hh: 24, mm: 0, ss: 0, hasSec: false });

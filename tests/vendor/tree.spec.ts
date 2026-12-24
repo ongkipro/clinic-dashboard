@@ -82,6 +82,7 @@ vi.mock("../../src/app/vendor/_lib/server", () => ({
 vi.mock("../../src/app/vendor/_lib/sign-out", () => ({ VendorSignOut: () => null }));
 
 import { POST as consolePost } from "../../src/app/vendor/api/console/[action]/route";
+import { actionLabel, reasonLabel } from "../../src/app/vendor/audit/labels";
 import AuditPage from "../../src/app/vendor/audit/page";
 import FlagPage from "../../src/app/vendor/flag/page";
 import IntegrasiPage from "../../src/app/vendor/integrasi/page";
@@ -308,6 +309,10 @@ describe("the six pages (plus Onboarding and Tagihan Server for the gate and rol
         // The state names the roles the page is for and offers the way back to Tenant (visual /vendor/integrasi, /vendor/sesi).
         const text = html.replace(/<[^>]+>/g, "").trim();
         expect(text, role).toMatch(new RegExp(`^${p.title}Anda tidak memiliki akses ke ${p.title}\\.Halaman ini untuk peran .+\\.Buka Tenant$`));
+        const named = p.roles.map((r) => VENDOR_ROLE_LABEL[r]);
+        if (named.length > 1) expect(text, role).toMatch(new RegExp(` atau (${named.join("|")})\\.Buka Tenant$`));
+        // DESIGN.md Illustration: never a drawing on a money or audit page.
+        if (["/vendor/tagihan", "/vendor/audit"].includes(p.href)) expect(html, role).not.toContain("data-art");
         for (const r of p.roles) expect(text, `${role}: names ${r}`).toContain(VENDOR_ROLE_LABEL[r]);
       }
       expect(h.tenantCalls + h.queries.length).toBe(0);
@@ -367,7 +372,7 @@ describe("Sesi Dukungan (existing reader, safe fields only)", () => {
     h.sessions = { ok: true, rows };
     const html = main(await open(SesiPage));
     for (const bad of ["SENTINEL", "Budi", "penisilin", "public.", "patients"]) expect(html, bad).not.toContain(bad);
-    for (const good of ["PT Sintetis Satu", "Belum ada nama badan usaha", "Aktif", "Menunggu Owner", "Selesai", "2 jenis objek", "1 jenis objek", "Setelah disetujui", "25 Nov 2026, 09.00 WIB", rows[0].id]) {
+    for (const good of ["PT Sintetis Satu", "Belum ada nama badan usaha", "Aktif", "Menunggu Owner", "Selesai", "2 jenis data", "1 jenis data", "Setelah disetujui", "25 Nov 2026, 09.00 WIB", rows[0].id]) {
       expect(html, good).toContain(good);
     }
     expect(h.queries).toHaveLength(1);
@@ -463,13 +468,15 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     h.gate = signedIn("vendor_auditor");
     const audHtml = main(await open(AuditPage));
     expect(audHtml).toContain("Belum ada catatan aksi vendor pada cakupan ini.");
-    expect(audHtml).toContain("Unduh CSV Audit");
-    expect(audHtml).toContain('id="audit-from"');
-    expect(audHtml).toContain('id="audit-to"');
+    expect(audHtml).toContain("Unduh CSV");
+    // One pair of dates: the export uses the period the page has applied.
+    expect(audHtml.match(/type="date"/g)).toHaveLength(2);
+    expect(audHtml).toContain('id="audit-dari"');
+    expect(audHtml).toContain('id="audit-sampai"');
 
     h.gate = signedIn("platform_owner");
     const tplHtml = main(await open(TemplatPage));
-    expect(tplHtml).toContain("Belum ada versi templat legal global tersimpan.");
+    expect(tplHtml).toContain("Belum ada versi tersimpan.");
     expect(tplHtml).toContain("Simpan Versi Templat");
     expect(tplHtml).toContain('id="tpl-kind"');
     expect(tplHtml).toContain('id="tpl-body"');
@@ -480,17 +487,98 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     h.gate = signedIn("platform_owner");
     const html = main(await open(ProfilPage));
     expect(html).toContain("PT Vendor Sintetis");
-    expect(html).toContain("Lokasi Penyimpanan Data");
-    expect(html).toContain("vultr · sgp (SG)");
-    expect(html).toContain("Terpenuhi");
-    expect([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/vendor/onboarding"]);
+    expect(html).not.toContain("<form"); // facts first; a form opens with ?ubah=
+    const hrefs = (x: string) => [...x.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
+    const tabs = ["/vendor/profil", "/vendor/profil?bagian=kepatuhan", "/vendor/profil?bagian=lokasi", "/vendor/profil?bagian=jaringan"];
+    expect(hrefs(html)).toEqual(["/vendor/onboarding", ...tabs, "/vendor/profil?ubah=profil"]);
     expect(mayOpen(["platform_owner"], "/vendor/onboarding")).toBe(true);
+    const place = main(await open(ProfilPage, { bagian: "lokasi" }));
+    expect(place).toContain("Lokasi Penyimpanan Data");
+    expect(place).toContain("vultr · sgp (SG)");
+    expect(hrefs(place)).toEqual(["/vendor/onboarding", ...tabs, "/vendor/profil?bagian=lokasi&ubah=pendapat", "/vendor/profil?bagian=lokasi&ubah=lokasi"]);
+    // Each form opens alone, with one submit button.
+    for (const [q, button] of [
+      [{ ubah: "profil" }, "Simpan Profil"], [{ bagian: "lokasi", ubah: "lokasi" }, "Simpan Lokasi"], [{ bagian: "lokasi", ubah: "pendapat" }, "Catat Pendapat Hukum"],
+    ] as [Query, string][]) {
+      const form = main(await open(ProfilPage, q));
+      expect(form.match(/type="submit"/g), button).toHaveLength(1);
+      expect(form, button).toContain(`>${button}</button>`);
+    }
+    // An unknown tab or form is the first tab's facts.
+    expect(main(await open(ProfilPage, { bagian: "x", ubah: "x" }))).toBe(html);
+  });
+
+  it("Profil Vendor: the profile line and the evidence line are separate answers; a decider never receives the submitted checksum", async () => {
+    h.gate = signedIn("platform_owner");
+    const base = h.profile as { evidence: unknown[] };
+    const row = (obligation: string, x: object) => ({ obligation, label: obligation, state: "missing", validUntil: null, sha256: null, decidedBy: null, updatedAt: null, current: false, mine: false, gates: [], ...x });
+    const sum = { a: "a".repeat(64), b: "b".repeat(64), c: "c".repeat(64) };
+    try {
+      h.profile = { ...base, evidence: [
+        row("ok", { state: "approved", current: true, sha256: sum.a, validUntil: "2099-12-31", decidedBy: "Bima" }),
+        row("lapsed", { state: "approved", current: true, sha256: sum.a, validUntil: "2020-01-31" }),
+        row("changed", { state: "approved", current: false, sha256: sum.a }),
+        row("theirs", { state: "submitted", current: true, sha256: sum.b }),
+        row("own", { state: "submitted", current: true, sha256: sum.c, mine: true }),
+        row("none", {}),
+      ] };
+      const tree = await ProfilPage({ searchParams: Promise.resolve({ bagian: "kepatuhan" }) });
+      const html = main(renderToStaticMarkup(tree));
+      expect(html).toContain("Profil dan lokasi data");
+      expect(html).toContain("Lengkap");
+      expect(html).toContain("1 dari 6 disetujui"); // not the lapsed one, nor the one approved for another configuration
+      expect(html).not.toContain("Terpenuhi");
+      const of = (k: string) => new RegExp(`<li[^>]*data-obligation="${k}">([\\s\\S]*?)</li>`).exec(html)![1];
+      expect(of("ok")).toContain("Berlaku sampai 31 Desember 2099 · diputuskan oleh Bima");
+      expect(of("lapsed")).toContain("Masa berlaku lewat");
+      expect(of("changed")).toContain("Perlu diajukan ulang");
+      expect(of("theirs")).toContain("Periksa Bukti");
+      expect(of("own")).toContain("Menunggu persetujuan Pemilik Platform lain.");
+      expect(of("own")).not.toContain("Periksa Bukti");
+      expect(of("none").replace(/<svg[\s\S]*?<\/svg>|<[^>]+>/g, "")).toBe("noneBelum adaAjukan Bukti");
+      expect(html).not.toContain("<form");
+      // Neither the markup nor the props sent to the browser carry the checksum the decider has to match.
+      expect(html).not.toContain(sum.b);
+      const seen = new Set<unknown>();
+      const props = JSON.stringify(tree, (_k, v) => (typeof v !== "object" || v === null ? v : seen.has(v) ? undefined : (seen.add(v), v)));
+      expect(props).toContain(sum.c);
+      expect(props).not.toContain(sum.b);
+      expect(html).toContain(sum.c);
+    } finally {
+      h.profile = base;
+    }
+  });
+
+  it("Profil Vendor names what blocks go-live in the words of its own fields, never by code", async () => {
+    h.gate = signedIn("platform_owner");
+    const base = h.profile as { goLiveBlockers: string[] };
+    try {
+      h.profile = { ...base, goLiveBlockers: ["placeholder:legal_name", "storage_undeclared:error_tracking", "residency_opinion_required", "vendor_staff_maker_checker"] };
+      const html = main(await open(ProfilPage));
+      for (const good of ["4 belum lengkap", "Badan usaha masih contoh", "Lokasi pelacakan error belum diisi", "Pendapat hukum lokasi data belum dicatat", "Tim Vendor belum punya"]) expect(html, good).toContain(good);
+      for (const bad of ["legal_name", "error_tracking", "placeholder", "2FA"]) expect(html, bad).not.toContain(bad);
+    } finally {
+      h.profile = base;
+    }
+  });
+
+  it("Audit Vendor labels never show a stored code: a known one has words, an unknown one points to the CSV", () => {
+    for (const c of ["awaiting_owner", "approved_by_owner", "vendor_pse", "kebijakan_privasi", "invalid_nib", "not_in_grant_patients", "kind_branches", "state_suspended", "authority_role_not_held", "ended_unheard_of", "never_seen_code", "constructor"]) {
+      expect(reasonLabel(c), c).toMatch(/^[A-Z]/);
+      expect(reasonLabel(c), c).not.toMatch(/_|never|unheard/);
+    }
+    expect(reasonLabel("state_suspended")).toBe("Status: Nonaktif");
+    expect(reasonLabel("authority_role_not_held")).toBe("Peran tidak memiliki akses");
+    expect(reasonLabel("never_seen_code")).toContain("CSV");
+    for (const c of ["list", "read", "exported", "ticket_issued", null]) expect(reasonLabel(c)).toBeNull();
+    expect(actionLabel("never_seen_action")).toBe("Aksi lain, kodenya ada di CSV");
   });
 
   it("Feature Flag Platform shows the empty Release 1 catalogue and nothing to switch", async () => {
     h.gate = signedIn("platform_owner");
     const html = main(await open(FlagPage));
-    expect(html).toContain("Belum ada fitur khusus tender.");
+    expect(html).toContain("Belum ada fitur khusus yang bisa diaktifkan.");
+    expect(html).not.toContain("Rilis");
     expect(html).toContain('data-state="empty"');
     expect(html).not.toMatch(/href=|<input|role="switch"|checkbox/);
   });

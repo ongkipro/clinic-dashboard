@@ -85,6 +85,7 @@ import { VENDOR_GROUP_ROLE } from "../../../src/db/rls/context";
 import { createHarness, type Harness, testPool } from "../../../tests/rls/harness";
 import { expectLedgerRewriteUnchanged } from "../../accounting/ledger-rewrite";
 import { dbWibDay, type WibAnchor, wibAnchor } from "./wib-anchor";
+import { signGate } from "../../support/gate";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 const STEP: StepUp = stepUpForTests(); // the auth factory mints the real proof (HYG-026), as the M2 / M3 flows
@@ -180,7 +181,7 @@ async function visitWith(pid: string, branch: string, versions: string[], fo: P,
 // movement by its day); the M8 fixture month has no locked period, so booked date = business date (a late fact is T-108's timing case). cash_bank = Kas (shift) + Kas kecil + Bank; signs: assets
 // debit − credit, liabilities credit − debit (the sub-ledgers carry the liability as a positive balance).
 const PAIRS: { sub: Ledger; accounts: string[]; side: "debit" | "credit" }[] = [
-  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "bank"], side: "debit" },
+  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "cash_transit", "bank"], side: "debit" },
   { sub: "gateway_clearing", accounts: ["gateway_clearing"], side: "debit" },
   { sub: "receivables", accounts: ["patient_receivable"], side: "debit" },
   { sub: "paid_not_delivered", accounts: ["liability_paid_not_delivered"], side: "credit" },
@@ -555,7 +556,11 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
   });
 
   it("T-111 PR-33c: Hari Ini shift summary — the b1 cashier's shift of this month, totals per tender", async () => {
-    const r = await as(FO, (db) => shiftSummaryIn(db, "fo_cashier", b1, {}, anchor.noon));
+    // 0197: whoever may count the open drawer is not told its cash; the figures are read as the owner
+    const own = await as(FO, (db) => shiftSummaryIn(db, "fo_cashier", b1, {}, anchor.noon));
+    if (own.kind !== "ok" || own.props.state.kind !== "ready" || own.props.state.data.tenders.state !== "value") throw new Error(`cashier's summary ${own.kind}`);
+    expect(own.props.state.data.tenders.rows.find((x) => x.method === "cash")).toMatchObject({ payments: 3, received: { state: "unavailable" } });
+    const r = await as(OWN, (db) => shiftSummaryIn(db, "owner", null, { cabang: b1 }, anchor.noon));
     if (r.kind !== "ok" || r.props.state.kind !== "ready") throw new Error(`shift summary ${r.kind}`);
     const data = r.props.state.data;
     if (data.tenders.state !== "value") throw new Error("tenders unavailable");
@@ -646,7 +651,7 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     expect(mail.recipients).toEqual(["owner", "finance"]);
     const lines = mail.text.split("\n");
     // K1 / K2 of the anchor day = the T-108 cells: b1 6,900,000 / 2,500,000; b2 0 / 600,000
-    expect(lines).toEqual(expect.arrayContaining(["Uang masuk (K1): Rp6.900.000", "Layanan selesai (K2): Rp3.100.000",
+    expect(lines).toEqual(expect.arrayContaining(["Uang masuk: Rp6.900.000", "Layanan selesai: Rp3.100.000",
       "• M8-KMG: uang masuk Rp6.900.000, layanan selesai Rp2.500.000", "• M8-BSD: uang masuk Rp0, layanan selesai Rp600.000",
       "• Stok klinis menipis: 1", "• Lead melewati batas respons: 1"]));
     for (const s of ["Pasien M8", "RM-", "Lipatan", "Kondisi sintetis"]) expect(JSON.stringify(store.outbox), s).not.toContain(s);
@@ -693,12 +698,13 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     try { await h.admin.query(`update tenants set npwp = $2, is_pkp = true, pkp_effective_from = $3::date - 30 where id = $1`, [tenantId, NPWP, today()]); }
     finally { await h.admin.query("alter table tenants enable always trigger tenants_tax_guard"); }
     const period = today().slice(0, 7);
-    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["Saran pajak (PPN per jenis layanan)"] });
+    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["Jawaban konsultan pajak: penjualan digunggung dan masa pajaknya", "Saran pajak (PPN per jenis layanan)"] });
     // the owner approves the tax advice (PR-97), the profile history says PKP since 70 days (as tests/accounting/coretax.test.ts makePkp)
     const pdf = Buffer.from("%PDF-1.7\nsaran M8\n%%EOF\n");
     const { fileId } = await as(FIN, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: monthStart() }));
     const ev = (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id as string;
     await as(OWN, (db) => decideEvidence(db, ev, fileId, "approved"));
+    await signGate(as, "coretax_retail_advice", FIN, OWN); // 0261
     await h.admin.query("alter table tax_profile_changes disable trigger tax_profile_changes_guard");
     await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
     try {
@@ -858,7 +864,7 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     const pkg = (await h.admin.query(`select p.id, p.patient_id from packages p join invoices i on i.id = p.invoice_id where p.tenant_id = $1 and p.state = 'active'
                                       and exists (select 1 from package_sessions s where s.package_id = p.id and s.state = 'redeemed')`, [tenantId])).rows[0];
     await h.admin.query(`alter table packages disable trigger packages_guard`);
-    try { await h.admin.query(`update packages set validity_end = now() - interval '1 minute' where id = $1`, [pkg.id]); }
+    try { await h.admin.query(`update packages set validity_end = now() - interval '1 day' where id = $1`, [pkg.id]); }
     finally { await h.admin.query(`alter table packages enable always trigger packages_guard`); }
     expect(await runPackageExpiryScan(worker)).toBeGreaterThanOrEqual(1);
     await drain();

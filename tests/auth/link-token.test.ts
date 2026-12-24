@@ -88,6 +88,7 @@ afterAll(() => {
   for (const s of spies) s.mockRestore();
 });
 
+const { CommandError } = await import("../../src/lib/command");
 const invitation = await import("../../src/app/(auth)/undangan/actions");
 const recovery = await import("../../src/app/(auth)/masuk/pulihkan/actions");
 const { POST } = await import("../../src/app/vendor/api/console/[action]/route");
@@ -327,6 +328,9 @@ describe("the server actions accept the posted token; one neutral answer otherwi
       error: "Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.",
     });
     expect(await invitation.acceptAction({}, form({ password: pw, confirm: pw }))).toEqual({ error: "Undangan tidak valid." });
+    // ACCESS-01: an invitation with two roles that one person may not hold says so, instead of "no longer valid"
+    m.acceptWithNewAccount.mockRejectedValue(new CommandError("ERR_ROLE_CONFLICT"));
+    expect(await invitation.acceptAction({}, form({ token: TOKEN, password: pw, confirm: pw }))).toEqual({ error: expect.stringContaining("dua peran yang tidak boleh dipegang satu orang") });
 
     m.session = { gate: "ok", userId: "u-1" } as never;
     expect(await redirected(invitation.acceptSignedInAction({}, form({ token: TOKEN })))).toBe("/saya/klinik");

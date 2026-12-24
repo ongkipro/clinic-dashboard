@@ -1,7 +1,7 @@
 // T-037 browser evidence (UX-4, PR-5) at 390/820/1180/1440 and 200 % text. Done when: scenario PR-5 in the
 // browser and the NIK never shown back. FO searches first (nothing), registers an adult with a NIK (MRN
 // shown); registers a minor without a guardian (refused with its copy), then with a guardian; registers
-// another person with the same phone (UX-4 copy "Nomor HP dipakai pasien lain — pilih atau buat baru",
+// another person with the same phone (UX-4 copy "Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama. Pilih atau buat baru.",
 // both listed with masked phones; the NIK field shows only a mask and is never refilled; Buat Baru
 // registers); a duplicate NIK is refused with the existing record offered and no Buat Baru; the search by
 // phone lists both; the doctor gets no registration page; central CS on Semua Cabang picks a branch.
@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pasien-baru.spec.ts out-dir
 
@@ -90,7 +91,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -113,6 +114,14 @@ try {
   const html = (p: Page) => p.evaluate(() => document.documentElement.outerHTML);
   const noNik = async (p: Page) => { const h = await html(p); return ![NIK_1, NIK_2, NIK_CHILD].some((n) => h.includes(n)); };
   const reg = (p: Page) => p.locator("main form[aria-label='Pasien baru']");
+  const shown = (p: Page) => reg(p).evaluate((e: Element) => e.getClientRects().length > 0);
+  // Step 2 (the form) opens from step 1 (the search); a press before hydration does nothing, so it is pressed until the form shows.
+  const step2 = async (p: Page) => {
+    const next = p.getByRole("button", { name: "Isi Data Pasien Baru" });
+    await next.waitFor();
+    for (let i = 0; i < 40 && !(await shown(p)); i++) { await next.click(); await p.waitForTimeout(250); }
+    await reg(p).getByLabel("Nama lengkap", { exact: true }).waitFor();
+  };
   async function fill(p: Page, f: Record<string, string>) {
     const form = reg(p);
     for (const [label, value] of Object.entries(f)) {
@@ -138,6 +147,38 @@ try {
   await f.getByRole("button", { name: "Cari Dulu" }).click();
   await f.getByText("Belum ada pasien yang cocok").waitFor();
   flow.push(["Cari dulu by phone finds nothing on an empty clinic", true]);
+  flow.push(["the searched text stays in its field", (await f.getByLabel("Kata pencarian").evaluate((e: Element) => (e as HTMLInputElement).value)) !== ""]);
+  flow.push(["step 1 shows the search only", !(await shown(f))]);
+  await step2(f);
+  flow.push(["step 2 shows the form only, with what is required and its legal source behind Kenapa wajib?",
+    (await f.locator("main form[aria-label='Cari pasien dulu']").evaluate((e: Element) => e.getClientRects().length)) === 0
+    && (await main(f)).includes("Semua isian wajib, kecuali yang bertanda (opsional).") && !(await main(f)).includes("Permenkes")]);
+  flow.push(["the number that was searched stands in the form",
+    (await reg(f).getByLabel("Nomor HP (WhatsApp)", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value)) === "081211112222"]);
+  await reg(f).getByLabel("Nama lengkap", { exact: true }).fill("Tetap Ada");
+  await f.getByRole("button", { name: "Kembali ke Pencarian" }).click();
+  await step2(f);
+  flow.push(["going back to the search keeps the typed fields",
+    (await reg(f).getByLabel("Nama lengkap", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value)) === "Tetap Ada"]);
+  for (const w of [390, 820, 1180, 1440]) { await f.setViewportSize({ width: w, height: 900 }); await measure(f, `langkah-2-${w}`, `langkah-2-${w}`); }
+  // UX4D-10: two missing social fields: both marked, listed as links in the refusal, and the first one focused; a link focuses its field.
+  await fill(f, Object.fromEntries(Object.entries(adult).filter(([k]) => k !== "Jenis kelamin" && k !== "Agama")));
+  await reg(f).getByRole("button", { name: "Daftarkan" }).click();
+  await reg(f).locator("[data-slot=form-error]").waitFor();
+  const focusLabel = () => f.evaluate(() => document.querySelector(`label[for="${document.activeElement?.id || "-"}"]`)?.textContent ?? "");
+  const first = await focusLabel();
+  const marked = await f.evaluate(() => [...document.querySelectorAll("form[aria-label='Pasien baru'] [aria-invalid=true]")].map((e) => document.querySelector(`label[for="${e.id}"]`)?.textContent).join(","));
+  await f.setViewportSize({ width: 390, height: 900 });
+  await f.waitForTimeout(150);
+  await measure(f, "fields-refused-390", "fields-refused-390");
+  await f.setViewportSize({ width: 1440, height: 900 });
+  await f.waitForTimeout(150);
+  await measure(f, "fields-refused-1440", "fields-refused-1440");
+  await reg(f).locator("[data-slot=form-error]").getByRole("link", { name: "Pilih agama." }).click();
+  flow.push(["UX4D-10: two missing fields are both marked, the first is focused, and a link in the refusal focuses its field",
+    marked === "Jenis kelamin,Agama" && first === "Jenis kelamin" && (await focusLabel()) === "Agama"]);
+  await f.goto(`${BASE}/pasien/baru`);
+  await step2(f);
   // An adult with a NIK.
   await fill(f, adult);
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
@@ -145,9 +186,13 @@ try {
   const done1 = await main(f);
   flow.push(["an adult with a NIK registers and the MRN is shown, never the NIK", /RM-0{5}1/.test(done1) && (await noNik(f))]);
   await f.screenshot({ path: `${OUT}/registered-1440.png`, fullPage: true });
+  await f.getByRole("button", { name: "Daftarkan Pasien Lain" }).click();
+  await f.getByRole("button", { name: "Cari Dulu" }).waitFor();
+  flow.push(["Daftarkan Pasien Lain starts again at step 1, empty", !(await main(f)).includes("Pasien terdaftar") && !(await shown(f))
+    && (await reg(f).getByLabel("Nama lengkap", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value)) === ""]);
   // A minor without a guardian is refused, then registered with one.
   await f.goto(`${BASE}/pasien/baru`);
-  await reg(f).getByLabel("Nama lengkap", { exact: true }).waitFor();
+  await step2(f);
   const minorBirth = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() - 10 * 365 * 86_400_000));
   await fill(f, { ...adult, "Nama lengkap": "Adik Kecil", "Tanggal lahir": minorBirth, "Nomor HP (WhatsApp)": "0812-3333-4444", "NIK (16 digit)": NIK_CHILD, "Pendidikan": "sd", "Status perkawinan": "belum_kawin", "Pekerjaan": "Pelajar" });
   flow.push(["the guardian section appears for a minor", (await reg(f).getByLabel("Nama wali").count()) === 1]);
@@ -163,10 +208,11 @@ try {
   flow.push(["with a guardian the minor registers", (await main(f)).includes("Adik Kecil")]);
   // The same phone as Sinta, a different person: the explicit decision (PR-5, UX-4).
   await f.goto(`${BASE}/pasien/baru`);
-  await reg(f).getByLabel("Nama lengkap", { exact: true }).waitFor();
+  await step2(f);
   await fill(f, { ...adult, "Nama lengkap": "Rudi Suami", "Tanggal lahir": "1985-01-01", "Jenis kelamin": "male", "NIK (16 digit)": NIK_2 });
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
-  await f.getByText("Nomor HP dipakai pasien lain — pilih atau buat baru").waitFor();
+  await f.getByText("Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama. Pilih atau buat baru.").waitFor();
+  flow.push(["the duplicate step takes the focus, so it is in view", await reg(f).locator("div[role=alert]").evaluate((e: Element) => e === document.activeElement)]);
   const pauseText = await main(f);
   const masked = await reg(f).getByLabel("Nomor identitas", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value);
   flow.push(["the same phone pauses with the UX-4 copy, lists Sinta with a masked phone, shows the NIK masked and never in the page", pauseText.includes("Sinta Dewi") && /\+62•+2222/.test(pauseText) && masked.endsWith("0002") && masked.startsWith("•") && (await noNik(f))]);
@@ -181,9 +227,19 @@ try {
   flow.push(["Buat Baru registers the second person with the sealed NIK", (await main(f)).includes("Rudi Suami")]);
   // A duplicate NIK: refused, the existing record offered, no Buat Baru.
   await f.goto(`${BASE}/pasien/baru`);
-  await reg(f).getByLabel("Nama lengkap", { exact: true }).waitFor();
+  await step2(f);
   await fill(f, { ...adult, "Nama lengkap": "Orang Lain", "Nomor HP (WhatsApp)": "0812-5555-6666" });
+  // While the answer is held, the button is sending (aria-busy, solid fill), never the empty dashed look of one that cannot be used.
+  let release = () => {};
+  const held = new Promise<void>((ok) => { release = ok; });
+  await f.route("**/pasien/baru*", async (r: { request(): { method(): string }; continue(): Promise<void> }) => { if (r.request().method() === "POST") await held; await r.continue(); });
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
+  await reg(f).locator("button[aria-busy='true']").waitFor();
+  flow.push(["a sending Daftarkan keeps a solid fill", await reg(f).getByRole("button", { name: "Daftarkan" }).evaluate((e: Element) => {
+    const c = getComputedStyle(e);
+    return e.getAttribute("aria-busy") === "true" && c.borderStyle === "solid" && c.backgroundColor !== "rgba(0, 0, 0, 0)";
+  })]);
+  release();
   await f.getByText("Nomor identitas ini sudah terdaftar").waitFor();
   flow.push(["a duplicate NIK is refused with the existing record and no Buat Baru", (await main(f)).includes("Sinta Dewi") && (await reg(f).getByRole("button", { name: "Buat Baru" }).count()) === 0 && (await noNik(f))]);
   // Scenario PR-5: the search by that phone lists both.
@@ -203,7 +259,7 @@ try {
   d.on("console", onConsole);
   await signIn(d, seed.people.doc.email);
   await d.goto(`${BASE}/pasien/baru`);
-  await d.getByRole("heading", { level: 1 }).waitFor();
+  await d.getByRole("heading", { level: 1 }).waitFor(); await loaded(d);
   flow.push(["the doctor gets the permission state on Pendaftaran Pasien (title, no form)", (await reg(d).count()) === 0 && (await main(d)).includes("tidak memiliki akses")]);
   await dCtx.close();
 
@@ -213,12 +269,16 @@ try {
   current = c;
   c.on("console", onConsole);
   await signIn(c, seed.people.cs.email);
-  await c.goto(`${BASE}/pasien/baru`);
+  const LEAD = "01a00000-0000-7000-8000-00000000000a"; // the id only travels through the address into the link back
+  await c.goto(`${BASE}/pasien/baru?lead=${LEAD}`);
+  await step2(c);
   await reg(c).getByLabel("Cabang pendaftaran", { exact: true }).waitFor();
   await fill(c, { ...adult, "Cabang pendaftaran": seed.makassar, "Nama lengkap": "Pasien Makassar", "Nomor HP (WhatsApp)": "0813-7777-8888", "NIK (16 digit)": "3171010101800004" });
   await reg(c).getByRole("button", { name: "Daftarkan" }).click();
   await c.getByText("Pasien terdaftar").waitFor();
   flow.push(["central CS on Semua Cabang picks a branch and registers", (await main(c)).includes("Pasien Makassar")]);
+  const back = await c.getByRole("link", { name: "Lanjutkan Janji dari Lead" }).getAttribute("href");
+  flow.push(["registering from a lead leads back to its booking with the new patient", new RegExp(`^/lead/${LEAD}/janji\\?pasien=[0-9a-f-]{36}$`).test(back ?? "")]);
   await c.screenshot({ path: `${OUT}/cs-1440.png`, fullPage: true });
   await cCtx.close();
 } catch (e) {

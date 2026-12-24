@@ -10,6 +10,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -98,7 +99,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -108,7 +109,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -135,7 +136,7 @@ try {
   const l0 = await main(fo.p);
   flow.push(["the Kemang FO sees Kemang's open conversations and the unrouted brand-wide one, not the closed one",
     /Sari Sintetis/.test(l0) && /Mega Sintetis/.test(l0) && /Lia Sintetis/.test(l0) && /Belum diarahkan ke cabang/.test(l0) && !/Ika Sintetis/.test(l0)
-      && /Menunggu balasan/.test(l0) && /Hanya template/.test(l0) && /Jendela 24 jam terbuka/.test(l0) && !/slot facial/.test(l0)]);
+      && /Menunggu balasan/.test(l0) && /Hanya templat/.test(l0) && /Jendela 24 jam terbuka/.test(l0) && !/slot facial/.test(l0)]);
   await layouts(fo.p, "/pesan", "list");
   await fo.p.goto(`${BASE}/pesan?filter=closed`);
   await fo.p.getByRole("list", { name: "Percakapan" }).waitFor();
@@ -165,7 +166,7 @@ try {
   await fo.p.getByRole("list", { name: "Percakapan" }).waitFor();
   flow.push(["Milikku now lists the taken conversation", /Sari Sintetis/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}/pesan/${C.closedWindow}`);
-  await fo.p.getByText("Jendela 24 jam habis — pilih templat.").waitFor();
+  await fo.p.getByText("Jendela 24 jam habis. Pilih templat.").waitFor();
   // Pilih Templat is a FormCombobox (a4593751, DEC-135), not a native <select>: open it and read its options (W20 round 3; the
   // old `locator("option")` count read 0 under the button). 3 approved templates besides the placeholder, never the unapproved one.
   await fo.p.getByLabel("Pilih Templat").click();
@@ -202,53 +203,50 @@ try {
   const own = await open("own", "203.0.113.254", true);
   await own.p.goto(`${BASE}/pesan/${C.open}`);
   await own.p.getByRole("heading", { level: 1 }).waitFor();
+  await own.p.getByText(/Mode baca/).first().waitFor(); // the title is there before the thread streams in
   flow.push(["the owner reads the thread without a composer (Mode baca)", /Mode baca/.test(await main(own.p)) && (await own.p.getByRole("form").count()) === 0]);
   await layouts(own.p, "/pesan/nomor", "nomor");
   const n0 = await main(own.p);
   flow.push(["Nomor: the WABA, verification, the budget and both numbers, no token or PIN",
-    /Terverifikasi/.test(n0) && /Batas kirim harian klinik 800/.test(n0) && /PT Klinik Pesan Sintetis – Cabang Kemang/.test(n0) && /Nomor brand/.test(n0) && !/EAAFIXTURE|v1\.1\./.test(n0)]);
+    /Terverifikasi/.test(n0) && /Batas kirim harian klinik\s*800/.test(n0) && /PT Klinik Pesan Sintetis – Cabang Kemang/.test(n0) && /Nomor brand/.test(n0) && !/EAAFIXTURE|v1\.1\./.test(n0)]);
   await own.c.close();
 
   // Marketing: templates; no threads.
   const mk = await open("mk", "203.0.113.255");
   await mk.p.goto(`${BASE}/pesan/templat`);
-  await mk.p.locator("summary", { hasText: "Buat Draf Templat" }).waitFor();
+  const makeDraft = mk.p.getByRole("button", { name: "Buat Draf Templat" });
+  await makeDraft.waitFor();
   await layouts(mk.p, "/pesan/templat", "templat");
-  // The draft form sits behind the "Buat Draf Templat" disclosure; an error keeps it open.
-  await mk.p.locator("summary", { hasText: "Buat Draf Templat" }).click();
-  await mk.p.getByRole("form", { name: "Draf templat" }).waitFor();
+  // The draft form is in the "Buat Draf Templat" sheet; a refusal keeps it open with its message inside.
   const df = mk.p.getByRole("form", { name: "Draf templat" });
+  await makeDraft.click();
   await df.getByLabel("Nama").fill("hasil_klinis");
   await df.getByLabel("Isi").fill("Hasil diagnosis Anda sudah siap.");
   await df.getByRole("button", { name: "Simpan Draf" }).click();
-  await mk.p.getByRole("alert").filter({ hasText: "Templat tidak boleh berisi diagnosis" }).first().waitFor();
-  const df2 = mk.p.getByRole("form", { name: "Draf templat" });
-  await df2.getByLabel("Nama").fill("salam_pagi");
-  await df2.getByLabel("Isi").fill("Selamat pagi dari klinik kami.");
-  await df2.getByRole("button", { name: "Simpan Draf" }).click();
-  await mk.p.getByText("Draf templat disimpan.").first().waitFor();
-  // W20 round 4 (M2): every answer shows its message in an open sheet, a second save after folding the sheet included.
-  const sheet = mk.p.locator("details", { has: mk.p.locator("summary", { hasText: "Buat Draf Templat" }) });
-  await mk.p.evaluate(() => { (window as unknown as { __sheet?: Element | null }).__sheet = [...document.querySelectorAll("details")].find((d) => d.textContent?.includes("Buat Draf Templat")) ?? null; });
-  await sheet.locator("summary").click(); // fold
-  await sheet.locator("summary").click(); // open again to type
-  const df3 = mk.p.getByRole("form", { name: "Draf templat" });
-  await df3.getByLabel("Nama").fill("salam_sore");
-  await df3.getByLabel("Isi").fill("Selamat sore dari klinik kami.");
-  await df3.getByRole("button", { name: "Simpan Draf" }).click();
-  // The first answer's message is still inside the reopened sheet, so wait for the second answer itself: a new sheet element.
-  const second = () => mk.p.evaluate(() => {
-    const d = [...document.querySelectorAll("details")].find((x) => x.textContent?.includes("Buat Draf Templat")) as HTMLDetailsElement | undefined;
-    return Boolean(d?.open) && d !== (window as unknown as { __sheet?: Element | null }).__sheet && Boolean(d?.querySelector("[role=status]")?.textContent?.includes("Draf templat disimpan."));
-  });
-  let fresh = false;
-  for (let i = 0; i < 60 && !(fresh = await second()); i++) await mk.p.waitForTimeout(250);
-  flow.push(["marketing: a second save shows Draf templat disimpan. in an open, freshly mounted sheet", fresh]);
+  await df.getByRole("alert").filter({ hasText: "Templat tidak boleh berisi diagnosis" }).waitFor();
+  flow.push(["marketing: a refused draft keeps what was typed", (await df.getByLabel("Nama").inputValue()) === "hasil_klinis"]);
+  await df.getByLabel("Nama").fill("salam_pagi");
+  await df.getByLabel("Isi").fill("Selamat pagi dari klinik kami.");
+  await df.getByRole("button", { name: "Simpan Draf" }).click();
+  // W20 round 4 (M2): every answer shows its message, a second save included. A saved draft closes the sheet and says so beside the button;
+  // an open sheet hides that notice, so the second one can only come from the second save.
+  const saved = mk.p.getByText("Draf templat disimpan.").first();
+  await df.waitFor({ state: "hidden" });
+  await saved.waitFor();
+  await makeDraft.click();
+  await df.waitFor();
+  const goneWhileOpen = (await mk.p.getByText("Draf templat disimpan.").count()) === 0;
+  await df.getByLabel("Nama").fill("salam_sore");
+  await df.getByLabel("Isi").fill("Selamat sore dari klinik kami.");
+  await df.getByRole("button", { name: "Simpan Draf" }).click();
+  await df.waitFor({ state: "hidden" });
+  await saved.waitFor();
+  flow.push(["marketing: a second save shows Draf templat disimpan. again", goneWhileOpen]);
   await mk.p.reload();
   await mk.p.getByRole("list", { name: "Templat" }).waitFor();
-  flow.push(["marketing: a clinical draft is refused (W-05), a neutral one saved as Draf", /salam_pagi · id[\s\S]*Draf/.test(await main(mk.p)) && /salam_sore · id/.test(await main(mk.p))]);
+  flow.push(["marketing: a clinical draft is refused (W-05), a neutral one saved as Draf", /salam_pagi[\s\S]*Draf/.test(await main(mk.p)) && /salam_sore/.test(await main(mk.p))]);
   await mk.p.goto(`${BASE}/pesan/${C.open}`);
-  await mk.p.getByRole("heading", { level: 1 }).waitFor();
+  await mk.p.getByText(/Anda tidak memiliki akses ke percakapan WhatsApp/).first().waitFor(); // not the heading: the loading state has one too
   flow.push(["marketing has no thread access", /Anda tidak memiliki akses ke percakapan WhatsApp/.test(await main(mk.p))]);
   await mk.c.close();
 
@@ -258,7 +256,7 @@ try {
   await au.p.getByRole("list", { name: "Templat" }).waitFor();
   flow.push(["the auditor reads Templat without forms", /Mode baca/.test(await main(au.p)) && (await au.p.getByRole("form").count()) === 0]);
   await au.p.goto(`${BASE}/pesan/${C.open}`);
-  await au.p.getByRole("heading", { level: 1 }).waitFor();
+  await au.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(au.p);
   flow.push(["the auditor has no thread access (W-10)", /Anda tidak memiliki akses ke percakapan WhatsApp/.test(await main(au.p))]);
   await au.c.close();
 } catch (e) {

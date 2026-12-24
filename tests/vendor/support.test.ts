@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_GROUP_ROLE, OPERATOR_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
@@ -17,6 +17,7 @@ import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src
 import {
   endSession, endSessionAsOwner, expireSessions, extendSession, listSessions, openSession, SupportBindError, withSupportSession,
 } from "../../src/modules/vendor/support/support";
+import { parseWorkerConfig, runWorkerCycle } from "../../src/workers/runner";
 import { projectRows } from "../../src/app/vendor/sesi/model";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -292,6 +293,76 @@ describe("review round 1: revocation, reads recorded, pool safety, pending and c
       worker.release();
     }
     expect((await h.admin.query(`select id, end_reason from support_sessions where id in ($1, $2) order by id`, [s.id, p.id])).rows.map((r) => r.end_reason)).toEqual(["tenant_closed", "tenant_closed"]);
+  });
+
+  // GAPS N14 (0208): no process called the sweep; the worker now runs it per clinic.
+  it("the worker ends expired sessions per clinic and once; a running session, and one an extension saved while the sweep waited, stay", async () => {
+    const [a, b] = [await clinic(), await clinic()].sort((x, y) => (x.tenantId < y.tenantId ? -1 : 1));
+    const [sa, sb, live] = [await open(supTok, a, ["public.branches"], 30), await open(supTok, b, ["public.branches"], 30), await open(sup2Tok, b, ["public.branches"], 30)];
+    const past = `activated_at = activated_at - interval '31 minutes', ends_at = ends_at - interval '31 minutes'`;
+    for (const s of [sa, sb]) await setEnds(s.id, past);
+    const state = async (id: string) => (await h.admin.query(`select state, end_reason from support_sessions where id = $1`, [id])).rows[0];
+    const ends = async (id: string) => (await h.admin.query(`select count(*)::int c from audit_events where object_id = $1 and reason_code = 'ended_expired'`, [id])).rows[0].c;
+    const cfg = parseWorkerConfig({ WORKER_ID: "n14-support", WORKER_HEARTBEAT_FILE: "" });
+    const cycle = async () => (await runWorkerCycle(app, cfg, { tick: 0, lastMaintenanceAt: 0, lastDailyAt: Date.now() }, exec2)).errors.filter((e) => e.job === "vendor.support_expiry");
+    const exec2 = testPool({ connectionString: h.urlAs(await h.createLoginRole("", ["clinic_executor"])), max: 2 });
+    const c = await owner.connect();
+    try {
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await h.admin.query(`create function n14_fault() returns trigger language plpgsql as $f$ begin
+        if new.tenant_id = '${a.tenantId}' then raise exception 'x' using errcode = 'P0001'; end if; return new; end $f$`);
+      await h.admin.query(`create trigger n14_fault before update on support_sessions for each row execute function n14_fault()`);
+      try {
+        expect(await cycle()).toEqual([{ phase: "maintenance", job: "vendor.support_expiry", code: "tenant_failed" }]);
+      } finally {
+        quiet.mockRestore();
+        await h.admin.query(`drop trigger n14_fault on support_sessions`);
+        await h.admin.query(`drop function n14_fault()`);
+      }
+      expect([(await state(sa.id)).state, await state(sb.id)]).toEqual(["active", { state: "ended", end_reason: "expired" }]);
+
+      // two workers wait for A's lock: the session is ended once
+      await c.query("begin");
+      await c.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [a.tenantId]);
+      const both = [expireSessions(exec), expireSessions(exec2)];
+      await vi.waitFor(async () => expect((await h.admin.query(`select count(*)::int c from pg_locks l join pg_database d on d.oid = l.database
+        where d.datname = current_database() and l.locktype = 'advisory' and not l.granted`)).rows[0].c).toBe(2), { timeout: 10_000, interval: 20 });
+      await c.query("commit");
+      expect((await Promise.all(both)).reduce((x, y) => x + y)).toBe(1);
+      expect(await state(sa.id)).toEqual({ state: "ended", end_reason: "expired" });
+      expect(await cycle()).toEqual([]);
+      expect([await ends(sa.id), await ends(sb.id)]).toEqual([1, 1]);
+      expect((await state(live.id)).state).toBe("active");
+
+      // judged again after the lock
+      const late = await open(supTok, a, ["public.branches"], 30);
+      await setEnds(late.id, past);
+      await c.query("begin");
+      await c.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [a.tenantId]);
+      const sweep = expireSessions(exec);
+      await vi.waitFor(async () => expect((await h.admin.query(`select count(*)::int c from pg_locks l join pg_database d on d.oid = l.database
+        where d.datname = current_database() and l.locktype = 'advisory' and not l.granted`)).rows[0].c).toBe(1), { timeout: 10_000, interval: 20 });
+      await setEnds(late.id, `ends_at = now() + interval '10 minutes'`);
+      await c.query("commit");
+      expect(await sweep).toBe(0);
+      expect((await state(late.id)).state).toBe("active");
+
+      // the clinic login and a bound connection are refused
+      expect(await code(app.query(`select support_session_expire_tenant($1)`, [a.tenantId]))).toBe("42501");
+      const bound = await exec2.connect();
+      try {
+        await bound.query("begin");
+        await bound.query(`select set_config('app.tenant_id', $1, true)`, [a.tenantId]);
+        expect(await code(bound.query(`select support_session_expire_tenant($1)`, [b.tenantId]))).toBe("42501");
+      } finally {
+        await bound.query("rollback");
+        bound.release();
+      }
+    } finally {
+      await c.query("rollback");
+      c.release();
+      await exec2.end();
+    }
   });
 
   it("a bound transaction cannot be held open: statement and idle time are capped", { timeout: 90_000 }, async () => {

@@ -65,12 +65,13 @@ describe("HYG-009 B2-1: a form rendered in another context (or without one) is r
     const depot = await import("../../src/app/(app)/stok/depot/actions");
     const paket = await import("../../src/app/(app)/layanan/paket/actions");
     const gabung = await import("../../src/app/(app)/pasien/gabung/actions");
+    const batal = await import("../../src/app/(app)/pasien/gabung/batal/[id]/actions");
     const calls: [string, string, string | undefined, (c: Record<string, string>) => Promise<{ error?: string }>][] = [
       ["depot create", "pharmacist", "b1", (c) => depot.createDepotAction({}, form({ name: "Apotek Baru", kind: "apotek", branch: "", key: U(41), ...c }))],
       ["depot move", "pharmacist", "b1", (c) => depot.moveAction({}, form({ from: U(51), to: U(52), batch: U(53), quantity: "1", key: U(42), ...c }))],
       ["paket sharing", "owner", undefined, (c) => paket.sharingAction({}, form({ item: U(61), key: U(43), enabled: "1", reason: "Keluarga inti", ...c }))],
       ["gabung merge", "records_officer", "b1", (c) => gabung.mergeAction({}, form({ pair_a: U(71), pair_b: U(72), survivor: U(71), reason: "Data ganda pendaftaran", key: U(44), ...c }))],
-      ["gabung unmerge", "records_officer", "b1", (c) => gabung.unmergeAction({}, form({ merge: U(73), reason: "Ternyata pasien berbeda", key: U(45), ...c }))],
+      ["gabung unmerge", "records_officer", "b1", (c) => batal.undoAction({}, form({ merge: U(73), reason: "Ternyata pasien berbeda", key: U(45), do: "batal", ...c }))],
     ];
     for (const [what, role, branch, call] of calls) {
       io.ctx = ctx(role, branch);
@@ -80,6 +81,22 @@ describe("HYG-009 B2-1: a form rendered in another context (or without one) is r
         expect(io.sql, `${what} ${v}`).toEqual([]);
       }
     }
+  });
+});
+
+describe("Gabung: a refusal gives back what was chosen, so the record to keep never turns back to Pasien A", () => {
+  it("merge returns the survivor and the reason, the undo the reason and the answers", async () => {
+    const gabung = await import("../../src/app/(app)/pasien/gabung/actions");
+    const batal = await import("../../src/app/(app)/pasien/gabung/batal/[id]/actions");
+    io.ctx = ctx("records_officer", "b1");
+    const c = rendered("records_officer", "b1");
+    const merge = await gabung.mergeAction({}, form({ pair_a: U(71), pair_b: U(72), survivor: U(72), reason: "singkat", key: U(44), ...c }));
+    expect(merge).toMatchObject({ survivor: U(72), reason: "singkat", n: 1 });
+    expect(merge.error).toBeTruthy();
+    const undo = await batal.undoAction({}, form({ merge: U(73), reason: "singkat", key: U(45), do: "batal", row: `visit:${U(74)}`, [`who:visit:${U(74)}`]: "merged", ...c }));
+    expect(undo).toMatchObject({ reason: "singkat", answers: { [`visit:${U(74)}`]: "merged" }, n: 1 });
+    expect(undo.error).toBeTruthy();
+    expect(io.sql).toEqual([]);
   });
 });
 
@@ -106,7 +123,7 @@ describe("SharingForm: a fresh idempotency key per completed attempt (review r1 
 });
 
 describe("Gabung ?ok=: literal codes only (review r1 P2)", () => {
-  it("merged / unmerged render their notice; __proto__, constructor, toString, unknown and repeated values render nothing", async () => {
+  it("merged renders its notice; __proto__, constructor, toString, unknown and repeated values render nothing", async () => {
     io.ctx = ctx("records_officer", "b1");
     const page = (await import("../../src/app/(app)/pasien/gabung/page")).default;
     const body = async (ok: unknown) => {
@@ -115,8 +132,7 @@ describe("Gabung ?ok=: literal codes only (review r1 P2)", () => {
       return renderToStaticMarkup((await b.type(b.props)) as never);
     };
     expect(await body("merged")).toContain("Data pasien digabung.");
-    expect(await body("unmerged")).toContain("Penggabungan dibatalkan.");
-    for (const bad of ["__proto__", "constructor", "toString", "hasOwnProperty", "x", ["merged", "merged"]]) {
+    for (const bad of ["unmerged", "__proto__", "constructor", "toString", "hasOwnProperty", "x", ["merged", "merged"]]) {
       const out = await body(bad);
       expect(out, String(bad)).not.toContain('role="status" class="m-0 rounded');
       expect(out, String(bad)).not.toMatch(/Data pasien digabung\.|Penggabungan dibatalkan\./);

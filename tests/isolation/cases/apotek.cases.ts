@@ -16,8 +16,12 @@ import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import {
   addPrescriptionItem, CHECKS, type Check, cancelDispensing, confirmSelection, createPrescription, getDispensing, handOver, handoverList, mapRecipe,
-  prepareDispensing, prepareMaterials, prepList, printLabel,
+  prepareDispensing, prepareMaterials, prepList, printLabel, signPrescription,
 } from "../../../src/modules/pharmacy/pharmacy";
+import { prescriptionCopy } from "../../../src/modules/pharmacy/copy";
+import { declineProduct, releaseMedicine, releaseOptions, settleDecline, withdrawDecline } from "../../../src/modules/pharmacy/product-bill";
+import { queuedBeforeGate } from "../../support/product-gate";
+import { stepUpForTests } from "../../support/step-up";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -54,7 +58,7 @@ const ALL = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, bo
 let runs = 0;
 type Setup = { service: string; serum: string; gudang: string; gel: string; ruang: string };
 const setup = new Map<string, Setup>();
-const latest = new Map<string, { name: string; visit: string; service: string; queued: string; prepared: string; rx: string; toIssue: string; toCancel: string }>();
+const latest = new Map<string, { name: string; visit: string; service: string; queued: string; prepared: string; unbilled: string; rx: string; toIssue: string; toCancel: string }>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -94,8 +98,9 @@ async function victim(env: IsolationEnv) {
      values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1990-01-01', 'female', 'nik', $5, $6, 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier') returning id`,
     [t, name, b, docStaff, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)])).rows[0].id as string;
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, docStaff])).rows[0].id as string;
-  await as(env, t, b, "fo_cashier", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: s!.service, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }] }));
+  await as(env, t, b, "fo_cashier", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: s!.service, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }] }));
   const rows = (await env.owner.query(`select d.id from dispensings d where d.visit_id = $1 order by d.queued_at, d.id`, [visit])).rows.map((r) => r.id as string);
+  await queuedBeforeGate(env.owner, rows.slice(0, 2)); // no bill in this seed; the third row stays under the rule of 0232
   const service = (await env.owner.query(`select id from selection_items where visit_id = $1 and kind = 'service'`, [visit])).rows[0].id as string;
   await as(env, t, b, "pharmacist", (db) => prepareDispensing(db, k(), rows[1]));
   await as(env, t, b, "doctor", (db) => openExam(db, k(), visit)); // 0154: only the examining doctor prescribes
@@ -104,8 +109,8 @@ async function victim(env: IsolationEnv) {
   const room = () => as(env, t, b, "nurse", (db) => requestMaterials(db, k(), { visitId: visit, roomDepotId: s!.ruang, lines: [{ itemId: s!.gel, quantity: "1" }] }));
   const { requestId: toIssue } = await room();
   const { requestId: toCancel } = await room();
-  for (const x of [name, patient, visit, service, rows[0], rows[1], rx, toIssue, toCancel]) env.victimSecret(x);
-  const r = { name, visit, service, queued: rows[0], prepared: rows[1], rx, toIssue, toCancel };
+  for (const x of [name, patient, visit, service, rows[0], rows[1], rows[2], rx, toIssue, toCancel]) env.victimSecret(x);
+  const r = { name, visit, service, queued: rows[0], prepared: rows[1], unbilled: rows[2], rx, toIssue, toCancel };
   latest.set(t, r);
   return r;
 }
@@ -157,6 +162,19 @@ export default defineCases(
     },
   },
   {
+    kind: "route",
+    id: "/apotek/serahkan/[id]/salinan",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      const v = await victim(env);
+      await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => signPrescription(db as never, crypto.randomUUID(), v.rx, stepUpForTests()));
+      const id = (await env.owner.query(`select d.id from dispensings d join prescription_items i on i.tenant_id = d.tenant_id and i.id = d.prescription_item_id where i.prescription_id = $1`, [v.rx])).rows[0].id as string;
+      env.victimSecret(id);
+      return asMine(env, (db) => prescriptionCopy(db as never, id).then(ok, notFound));
+    },
+  },
+  {
     kind: "action",
     id: "app/(app)/apotek/actions",
     marker,
@@ -164,7 +182,18 @@ export default defineCases(
       const v = await victim(env);
       const s = setup.get(env.victim.tenantId)!;
       const k = () => crypto.randomUUID();
+      await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => signPrescription(db as never, k(), v.rx, stepUpForTests()));
+      const medicine = (await env.owner.query(`select d.id from dispensings d join prescription_items i on i.tenant_id = d.tenant_id and i.id = d.prescription_item_id where i.prescription_id = $1`, [v.rx])).rows[0].id as string;
+      env.victimSecret(medicine);
+      const desk = <T>(fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "fo_cashier", fn);
       const attempts = {
+        // P03 (0232): "tidak diambil" from the cashier, taken off by the pharmacist, and a medicine before it is paid
+        decline: await outcome(desk((db) => declineProduct(db, k(), v.unbilled))),
+        withdraw: await outcome(desk((db) => withdrawDecline(db, k(), v.unbilled))),
+        declineAgain: await outcome(desk((db) => declineProduct(db, k(), v.unbilled))),
+        settle: await outcome(asMine(env, (db) => settleDecline(db, k(), v.unbilled, false))),
+        options: await outcome(asMine(env, (db) => releaseOptions(db, medicine))),
+        release: await outcome(asMine(env, (db) => releaseMedicine(db, k(), medicine, { kind: "safety", reason: "Coba lintas" }))),
         map: await outcome(asMine(env, (db) => mapRecipe(db as never, k(), s.service, 0, { stockItemId: s.gel, quantity: "1" }))),
         materials: await outcome(asMine(env, async (db) => {
           const { requestId } = await prepareMaterials(db as never, k(), v.service);

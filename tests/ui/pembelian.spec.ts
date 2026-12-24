@@ -21,7 +21,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; po: string; branches: Record<string, string> };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; po: string; transfers: { way: string; short: string }; branches: Record<string, string> };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -37,11 +37,11 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; inputValue(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
 };
 type Page = {
-  goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
+  goto(u: string): Promise<unknown>; url(): string; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
@@ -128,19 +128,42 @@ try {
   await pur.p.getByRole("heading", { name: /^Purchase Order/, level: 1 }).waitFor();
   // a tenant-wide role picks the branch: the seeded PO is at Cabang Kemang
   await pur.p.goto(`${BASE}/pembelian/po${q}`);
-  await pur.p.getByRole("heading", { name: "Purchase Order · Cabang Kemang", level: 1 }).waitFor();
-  flow.push(["purchasing lands on PO; the sent PO listed with its total", /PO-\d{6}-\d{4}[\s\S]*Terkirim[\s\S]*PT Farma Nusantara[\s\S]*Rp/.test(await main(pur.p))]);
+  await pur.p.getByRole("heading", { name: "Purchase Order", level: 1 }).waitFor();
+  flow.push(["purchasing lands on PO; the sent PO listed with its total", /PO-\d{6}-\d{4}[\s\S]*PT Farma Nusantara[\s\S]*Rp[\s\S]*Terkirim/.test(await main(pur.p))]);
   await layouts(pur.p, `/pembelian/po${q}`, "po");
-  await pur.p.getByRole("button", { name: "Buat PO" }).click();
+  await pur.p.getByRole("link", { name: "Buat PO" }).click();
+  await pur.p.waitForURL(/\/pembelian\/po\/baru/);
   const poForm = pur.p.getByRole("form", { name: "Buat PO" });
   await pickOption(poForm.getByLabel("Pemasok"), { label: "CV Medika Jaya" });
   await pickOption(poForm.getByLabel("Item 1"), { label: "Kasa Steril (lembar)" });
   await poForm.getByLabel("Jumlah").fill("50");
   await poForm.getByLabel("Harga satuan (Rp)").fill("1500");
   await poForm.getByRole("button", { name: "Simpan Draf" }).click();
+  await pur.p.waitForURL(/\/pembelian\/po\/[0-9a-f-]{36}\?ok=po$/);
   await ok(pur.p, "PO dibuat sebagai draf.");
-  await pur.p.reload();
-  flow.push(["a new PO saved as a draft", /Draf[\s\S]*CV Medika Jaya/.test(await main(pur.p))]);
+  flow.push(["a new PO saved as a draft: it opens with Tandai Terkirim in its header", /Draf[\s\S]*CV Medika Jaya/.test(await main(pur.p)) && (await pur.p.getByRole("button", { name: "Tandai Terkirim" }).count()) === 1]);
+  // Next keeps the last pages mounted: Buat PO opened again by its link is a blank form, not the saved one leaving again.
+  await pur.p.getByRole("link", { name: "Purchase Order & Penerimaan" }).first().click();
+  await pur.p.getByRole("link", { name: "Buat PO" }).click();
+  await pur.p.waitForURL(/\/pembelian\/po\/baru/);
+  await pur.p.getByRole("form", { name: "Buat PO" }).waitFor();
+  await pur.p.waitForTimeout(500);
+  flow.push(["Buat PO again: still on the form, and blank", (await pur.p.getByRole("form", { name: "Buat PO" }).getByLabel("Jumlah").inputValue()) === "" && (await pur.p.getByRole("form", { name: "Buat PO" }).count()) === 1]);
+  await layouts(pur.p, `/pembelian/po/baru${q}`, "po-baru");
+  // 0247: Terima Transfer counts the parcel per batch
+  const terima = `/pembelian/transfer/${seed.transfers.way}/terima`;
+  await pur.p.goto(`${BASE}${terima}`);
+  const tf = pur.p.getByRole("form", { name: "Terima transfer" });
+  await tf.waitFor();
+  await tf.getByLabel("Datang baik").fill("1");
+  await tf.getByText("1 btl tidak datang.").waitFor();
+  await tf.getByLabel("Foto paket").waitFor({ state: "attached" });
+  await layouts(pur.p, terima, "transfer-terima");
+  await pur.p.goto(`${BASE}${terima}`);
+  await tf.getByRole("checkbox").check();
+  await tf.getByRole("button", { name: "Simpan Penerimaan" }).click();
+  await pur.p.waitForURL(`${BASE}/pembelian/transfer/${seed.transfers.way}?ok=terima-transfer`);
+  flow.push(["a whole transfer is received", /Transfer diterima/.test(await main(pur.p))]);
   await pur.c.close();
 
   // Pharmacist: receive the sent PO with batch, expiry, quantity (no price shown), then a missing expiry is refused.
@@ -148,28 +171,33 @@ try {
   await ph.p.goto(`${BASE}/pembelian/po/${seed.po}`);
   await ph.p.getByRole("heading", { level: 1 }).waitFor();
   const det = await main(ph.p);
-  flow.push(["pharmacist reads the PO without money", /Serum Hialuronat: dipesan 10/.test(det) && !/Rp/.test(det)]);
+  flow.push(["pharmacist reads the PO without money", /Dipesan[\s\S]*Serum Hialuronat\s+10 /.test(det) && !/Rp/.test(det)]);
   await layouts(ph.p, `/pembelian/po/${seed.po}`, "po-rinci");
-  await ph.p.getByRole("button", { name: "Terima Barang" }).click();
+  await ph.p.getByRole("link", { name: "Terima Barang" }).click();
+  await ph.p.waitForURL(/\/pembelian\/penerimaan\/baru\?po=/);
   const rf = ph.p.getByRole("form", { name: "Terima barang" });
   await rf.getByLabel("Nomor batch").first().fill("SRM-25B");
   await rf.getByLabel("Jumlah diterima").first().fill("4");
   await rf.getByRole("button", { name: "Simpan Penerimaan" }).click();
   await ph.p.getByRole("alert").filter({ hasText: "Batch tanpa tanggal kedaluwarsa tidak dapat diterima" }).first().waitFor();
   flow.push(["UX-52 blocked copy: a batch without expiry is refused", true]);
-  // the form remounts after every answer (a fresh key): fill it again
-  await rf.getByLabel("Nomor batch").first().fill("SRM-25B");
+  flow.push(["a refused receipt keeps what was typed", (await rf.getByLabel("Nomor batch").first().inputValue()) === "SRM-25B" && (await rf.getByLabel("Jumlah diterima").first().inputValue()) === "4"]);
   await rf.getByLabel("Kedaluwarsa").first().fill(new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10));
-  await rf.getByLabel("Jumlah diterima").first().fill("4");
   await rf.getByRole("button", { name: "Simpan Penerimaan" }).click();
-  await ph.p.getByText("Diterima sebagian").first().waitFor();
-  flow.push(["partial receipt against the PO: partially received", /diterima 4/.test(await main(ph.p))]);
+  await ph.p.waitForURL(`${BASE}/pembelian/po/${seed.po}?ok=terima`);
+  await ph.p.locator("main:visible").getByText("Diterima sebagian").first().waitFor();
+  flow.push(["partial receipt against the PO: partially received", /Serum Hialuronat\s+10 \S+\s+4 /.test(await main(ph.p))]);
   await ph.p.goto(`${BASE}/pembelian/utang`);
-  await ph.p.getByText("Anda tidak memiliki akses ke pembelian.").waitFor();
+  await ph.p.getByText("Anda tidak memiliki akses ke halaman Utang Pemasok.").waitFor();
   flow.push(["pharmacist: no access to Utang", true]);
   await ph.p.goto(`${BASE}/pembelian/transfer`);
   await ph.p.getByRole("heading", { name: /^Transfer/, level: 1 }).waitFor();
   await layouts(ph.p, "/pembelian/transfer", "transfer");
+  // 0247: the sender's page of a transfer that came short and damaged
+  await ph.p.goto(`${BASE}/pembelian/transfer/${seed.transfers.short}`);
+  await ph.p.getByRole("heading", { name: /^Transfer ke Cabang BSD/, level: 1 }).waitFor();
+  flow.push(["a short transfer: what is missing and damaged, and who decides", /Datang rusak/.test(await main(ph.p)) && /Tidak datang/.test(await main(ph.p)) && /Yang memutuskan Manajer Cabang Kemang atau Owner/.test(await main(ph.p))]);
+  await layouts(ph.p, `/pembelian/transfer/${seed.transfers.short}`, "transfer-selisih");
   await ph.c.close();
 
   // Finance: Utang lands; record the invoice from the uninvoiced receipt (Rp5,000,000), pay Rp2,000,000 → Rp3,000,000.
@@ -178,34 +206,43 @@ try {
   await fin.p.waitForURL(`${BASE}/pembelian/utang`);
   await fin.p.getByRole("heading", { name: /^Utang Pemasok/, level: 1 }).waitFor();
   await fin.p.goto(`${BASE}/pembelian/utang${q}`); // a tenant-wide role picks the branch
-  await fin.p.getByRole("heading", { name: "Utang Pemasok · Cabang Kemang", level: 1 }).waitFor();
+  await fin.p.getByRole("heading", { name: "Utang Pemasok", level: 1 }).waitFor();
   flow.push(["finance lands on Utang; the uninvoiced receipt and the expected credit shown", /Belum difakturkan[\s\S]*Serum Hialuronat[\s\S]*Rp\s?5\.000\.000/.test(await main(fin.p)) && /Nota kredit ditunggu/.test(await main(fin.p))]);
-  await fin.p.getByRole("button", { name: "Catat Faktur" }).click();
+  await fin.p.getByRole("link", { name: "Catat Faktur" }).click();
+  await fin.p.waitForURL(/\/pembelian\/utang\/baru/);
   const inv = fin.p.getByRole("form", { name: "Catat faktur" });
   await pickOption(inv.getByLabel("Pemasok"), { label: "PT Farma Nusantara" });
   await inv.getByLabel("Nomor faktur").fill("INV/FN/0091");
   // the scenario's receipt only (Rp5,000,000): leave the pharmacist's partial kasa receipt for another invoice
-  await inv.getByLabel(/Kasa Steril/).uncheck();
+  await inv.getByRole("checkbox", { name: /Kasa Steril/ }).uncheck(); // its amount field names the item too
   await inv.getByRole("button", { name: "Simpan Faktur" }).click();
-  // the form is replaced by the invoice row (wait for the new view, not the form's status)
-  await fin.p.getByText("INV/FN/0091").first().waitFor();
-  flow.push(["the invoice recorded from the receipt at its GRNI", /INV\/FN\/0091[\s\S]*total Rp\s?5\.000\.000/.test(await main(fin.p))]);
-  await fin.p.getByRole("heading", { name: /^Utang Pemasok/, level: 1 }).waitFor();
-  await fin.p.getByRole("button", { name: "Bayar" }).first().click();
+  // the recorded invoice opens on its own page
+  await fin.p.waitForURL(/\/pembelian\/utang\/[0-9a-f-]{36}\?.*ok=faktur$/);
+  await fin.p.getByRole("heading", { name: "Faktur INV/FN/0091", level: 1 }).waitFor();
+  flow.push(["the invoice recorded from the receipt at its GRNI", /Total\s+Rp\s?5\.000\.000/.test(await main(fin.p))]);
+  await layouts(fin.p, fin.p.url().slice(BASE.length), "faktur");
   const pay = fin.p.getByRole("form", { name: "Bayar faktur" });
+  // a refused payment keeps what was typed; put back to the whole remainder, a second press would pay it all
+  await pay.getByLabel("Jumlah (Rp)").fill("0");
+  await pay.getByLabel("Referensi (opsional)").fill("TRF-0091");
+  await pay.getByRole("button", { name: "Simpan Pembayaran" }).click();
+  await fin.p.getByRole("alert").filter({ hasText: "Tulis jumlah pembayaran." }).first().waitFor();
+  flow.push(["a refused payment keeps its amount and reference", (await pay.getByLabel("Jumlah (Rp)").inputValue()) === "0" && (await pay.getByLabel("Referensi (opsional)").inputValue()) === "TRF-0091"]);
   await pay.getByLabel("Jumlah (Rp)").fill("2000000");
   await pay.getByRole("button", { name: "Simpan Pembayaran" }).click();
-  // the invoice row re-renders with the new outstanding (the Bayar sheet goes with it)
-  await fin.p.getByText(/sisa Rp\s?3\.000\.000/).first().waitFor();
-  const ut = await main(fin.p);
-  flow.push(["PR-90: the payable shows Rp3,000,000 outstanding", /INV\/FN\/0091[\s\S]*sisa Rp\s?3\.000\.000/.test(ut)]);
-  // HYG-AUDIT-46: finance may close an expected credit the supplier never issues; the first press only asks (two-step confirm).
-  const wo = fin.p.getByRole("button", { name: "Hapus Harapan Kredit…" }).first();
+  await fin.p.getByText(/^Sisa Rp\s?3\.000\.000$/).first().waitFor();
+  flow.push(["PR-90: the payable shows Rp3,000,000 outstanding", /Dibayar\s+Rp\s?2\.000\.000[\s\S]*Sisa\s+Rp\s?3\.000\.000/.test(await main(fin.p))]);
+  flow.push(["the next payment starts from the new remainder", (await pay.getByLabel("Jumlah (Rp)").inputValue()) === "3000000"]);
+  await fin.p.goto(`${BASE}/pembelian/utang${q}`);
+  await fin.p.getByRole("heading", { name: "Utang Pemasok", level: 1 }).waitFor();
+  flow.push(["the list shows the same outstanding amount", /INV\/FN\/0091[\s\S]*?Rp\s?3\.000\.000/.test(await main(fin.p))]);
+  // HYG-AUDIT-46: finance asks to give up an expected credit the supplier never issues (0256: the owner decides); the first press only asks (two-step confirm).
+  const wo = fin.p.locator("main:visible summary").filter({ hasText: "Minta Hapus Tagihan" }).first();
   await wo.click();
-  const woForm = fin.p.getByRole("form", { name: /^Hapus harapan kredit/ }).first();
+  const woForm = fin.p.getByRole("form", { name: /^Minta Hapus Tagihan/ }).first();
   await woForm.getByLabel("Alasan").fill("Pemasok menolak menerbitkan nota kredit");
-  await woForm.getByRole("button", { name: "Hapus Harapan Kredit", exact: true }).click();
-  flow.push(["write-off asks before posting (names the amount)", await woForm.getByRole("alert").filter({ hasText: /Hapus harapan nota kredit[\s\S]*Rp/ }).isVisible()]);
+  await woForm.getByRole("button", { name: "Minta Hapus Tagihan", exact: true }).click();
+  flow.push(["write-off asks before posting (names the amount)", await woForm.getByRole("alert").filter({ hasText: /Minta Hapus Tagihan ke[\s\S]*Rp/ }).isVisible()]);
   await woForm.getByRole("button", { name: "Batal" }).click();
   await layouts(fin.p, `/pembelian/utang${q}`, "utang");
   await fin.c.close();
@@ -214,7 +251,7 @@ try {
   const own = await open("own", "203.0.113.184", true);
   await own.p.goto(`${BASE}/pembelian/pemasok${q}`);
   await own.p.getByRole("heading", { name: "Pemasok", level: 1 }).waitFor();
-  flow.push(["owner: the supplier master with terms", /PT Farma Nusantara[\s\S]*Syarat bayar 30 hari/.test(await main(own.p))]);
+  flow.push(["owner: the supplier master with terms", /Syarat bayar[\s\S]*PT Farma Nusantara\s+30 hari/.test(await main(own.p))]);
   await layouts(own.p, `/pembelian/pemasok${q}`, "pemasok");
   await own.p.goto(`${BASE}/pembelian/retur${q}`);
   await own.p.getByRole("heading", { name: /^Retur/, level: 1 }).waitFor();

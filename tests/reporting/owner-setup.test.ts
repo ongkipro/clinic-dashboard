@@ -14,7 +14,7 @@ vi.mock("../../src/db/rls/context", async (orig) => ({
     fn({ query: async (sql: string) => { io.sql.push(sql); return { rows: [] }; } }),
 }));
 
-const { setupItems, readOwnerSetup } = await import("../../src/app/(app)/ringkasan/owner/setup");
+const { setupGroups, setupItems, readOwnerSetup } = await import("../../src/app/(app)/ringkasan/owner/setup");
 const { SetupCard } = await import("../../src/app/(app)/ringkasan/owner/view");
 const { loadSetup } = await import("../../src/app/(app)/ringkasan/owner/data");
 type Facts = import("../../src/app/(app)/ringkasan/owner/setup").SetupFacts;
@@ -42,7 +42,7 @@ describe("GAP-17 setup completeness (pure)", () => {
       branch: branchFacts({ hours: {}, branches: [{ id: "a", code: "A01", name: "Cabang A", timezone: "Asia/Jakarta", licenceComplete: false, published: false }] }),
     }));
     expect(items.map((i) => [i.key, i.href])).toEqual([
-      ["pajak", "/pengaturan/pajak"], ["metode-bayar", "/pengaturan/uang"],
+      ["pajak", "/pengaturan/pajak"], ["metode-bayar", "/pengaturan/uang#SET-14-t"],
       ["a-jam", "/pengaturan/cabang/a#jam"], ["a-izin", "/pengaturan/cabang/a#izin"], ["a-stok", undefined],
     ]);
     expect(items.find((i) => i.key === "a-stok")!.text).toBe("Stok awal belum diisi (Apoteker atau Pembelian)");
@@ -51,9 +51,16 @@ describe("GAP-17 setup completeness (pure)", () => {
     const b2 = { id: "b", code: "B01", name: "Cabang B", timezone: "Asia/Jakarta", licenceComplete: true, published: true };
     const items = setupItems(complete({ stockItems: 0, branch: branchFacts({ activeServiceIds: [], branches: [...branchFacts().branches, b2], hours: { a: 7, b: 7 }, rooms: { a: 1, b: 1 }, services: { a: ["s1"], b: ["s1"] } }) }));
     expect(items.map((i) => i.key)).toEqual(["katalog", "barang", "a-harga", "b-harga", "b-staf"]);
-    expect(items.find((i) => i.key === "b-staf")!.text).toBe("Cabang B: Belum ada staf");
+    expect(items.find((i) => i.key === "b-staf")).toMatchObject({ group: "Cabang B", text: "Belum ada staf" }); // the branch is the group, not a prefix on every row
+    expect(setupGroups(items).map((g) => [g.title, g.items.length])).toEqual([["Layanan dan stok", 2], ["Cabang A", 1], ["Cabang B", 2]]); // subjects first, then branches; no item lost
     expect(items.find((i) => i.key === "katalog")!.href).toBe("/layanan");
     expect(items.find((i) => i.key === "barang")!.href).toBeUndefined(); // stock is not the owner's page
+  });
+  it("a service nobody may do, no consent text and no planned shift are named; a missing permit names the person (d-start)", () => {
+    const items = setupItems(complete({ servicesWithoutStaff: 2, careTextPublished: false, shiftsPlanned: false, branch: branchFacts({ credentials: [] }) }));
+    expect(items.map((i) => [i.key, i.href])).toEqual([["pelaksana", "/layanan"], ["teks-persetujuan", "/privasi"], ["jadwal", "/jadwal-staf"], ["a-kredensial", "/staf?segmen=kredensial"]]);
+    expect(items[0].text).toBe("2 layanan belum punya staf yang boleh mengerjakannya");
+    expect(items[3].text).toContain("STR dan SIP yang sudah diperiksa: Dokter A.");
   });
   it("a fact that could not be read is left out, never reported as missing", () => {
     expect(setupItems({ branch: null, taxProfileSet: null, paymentMethodsConfirmed: null, stockItems: null, branchesWithStock: null })).toEqual([]);
@@ -62,11 +69,13 @@ describe("GAP-17 setup completeness (pure)", () => {
 });
 
 describe("GAP-17 card (view)", () => {
-  it("renders nothing when complete; otherwise a titled list with Lengkapi links and plain text for others' work", () => {
+  it("renders nothing when complete; otherwise one closed line that opens natively to grouped items with Lengkapi links and plain text for others' work", () => {
     expect(renderToStaticMarkup(h(SetupCard, { items: [] }))).toBe("");
-    const out = renderToStaticMarkup(h(SetupCard, { items: [{ key: "pajak", text: "Profil pajak (NPWP, status PKP) belum diisi", href: "/pengaturan/pajak" }, { key: "barang", text: "Barang stok belum didaftarkan (Apoteker atau Pembelian)" }] }));
+    const out = renderToStaticMarkup(h(SetupCard, { items: [{ key: "pajak", group: "Pajak dan uang", text: "Profil pajak (NPWP, status PKP) belum diisi", href: "/pengaturan/pajak" }, { key: "barang", group: "Layanan dan stok", text: "Barang stok belum didaftarkan (Apoteker atau Pembelian)" }] }));
     expect(text(out)).toContain("Persiapan klinik");
     expect(text(out)).toContain("2 hal belum lengkap");
+    expect(out).toMatch(/<details(?![^>]*\sopen)[^>]*><summary/); // closed at first, no script needed
+    expect(text(out)).toMatch(/Pajak dan uang .*Layanan dan stok/);
     expect(out).toContain('href="/pengaturan/pajak"');
     expect(text(out)).toContain("Lengkapi");
     expect(out).toMatch(/data-setup-item="barang"[^]*<p[^>]*>Barang stok/);
@@ -126,7 +135,7 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
     const a = await world("A");
     const b = await world("B");
     const keys = async () => (await a.as()).map((i) => i.key.replace(a.branch, "br"));
-    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
+    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
     // tenant B confirms everything clinic-level: A's card is unchanged (RLS; TEN-1)
     const confirm = async (w: typeof a) => {
       await hn.admin.query(`insert into tax_profile_changes (tenant_id, is_pkp, reason, command_key, changed_by, changed_as) values ($1, false, 'Onboarding', $2, $3, 'owner')`, [w.t, `tax-key-${++seq}`, w.staffId]);
@@ -135,10 +144,18 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
       const item = (await hn.admin.query(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'product', $2, $3) returning id`, [w.t, `PR-${++seq}`, w.staffId])).rows[0].id;
       await hn.admin.query(`insert into stock_items (tenant_id, catalog_item_id, unit, created_by, updated_by) values ($1, $2, 'botol', $3, $3)`, [w.t, item, w.staffId]);
     };
+    // tenant B also has a consent text, a planned shift and an active service nobody may do
+    const first = async (w: typeof a) => {
+      await hn.admin.query(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as) values ($1, 'care_notice', 1, 'Teks contoh sintetis', clock_timestamp(), $2, 'owner')`, [w.t, w.staffId]);
+      await hn.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, current_date + 1, '09:00', '17:00', 'work', $3)`, [w.t, w.branch, w.staffId]);
+    };
+    await first(b);
     await confirm(b);
-    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
+    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
     expect(JSON.stringify(await a.as())).not.toContain(b.branch);
     await confirm(a);
+    expect(await keys()).toEqual(["katalog", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
+    await first(a);
     expect(await keys()).toEqual(["katalog", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
   });
 });

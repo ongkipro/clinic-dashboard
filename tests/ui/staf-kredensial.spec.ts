@@ -138,41 +138,34 @@ try {
   flow.push(["owner: filtered-empty offers a reset", (await o.locator("main:visible a[href='/staf?segmen=kredensial']").count()) > 0]);
   await o.screenshot({ path: `${OUT}/filtered-empty-1440.png`, fullPage: true });
 
-  // Owner records an SIPP for Ners Citra on Senopati (Tambah Kredensial sheet).
+  // Owner records an SIPP for Ners Citra on Senopati (Tambah Kredensial, its own page since N07).
   await o.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
   await o.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
   flow.push(["detail: blocked notice for a clinical staff member without credentials", (await main(o)).includes("Kredensial belum diverifikasi")]);
-  await o.getByRole("button", { name: "Tambah Kredensial" }).click();
-  const sheet = o.getByRole("dialog");
-  // Where the sheet sits after each step (a sheet pushed off-screen by an input would hide its button).
-  const box = async (step: string) => (report.sheet as unknown[]).push([step, await sheet.evaluate((e: Element) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), innerHeight, getComputedStyle(e).transform]; })]);
-  report.sheet = [];
+  await o.getByRole("link", { name: "Tambah Kredensial" }).click();
+  await o.waitForURL(/\/kredensial\/baru$/);
+  const sheet = o.locator("main");
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).waitFor();
-  await o.waitForTimeout(600);
-  await box("open");
-  flow.push(["sheet: Simpan Kredensial fully inside the viewport", await sheet.getByRole("button", { name: "Simpan Kredensial" }).evaluate((e: Element) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })]);
   // Profession options follow the kind (review r1 P1-2): SIPP offers Perawat only.
   await pickOption(sheet.getByLabel("Jenis"), "sipp");
   // Profesi is a FormSelect (a trigger button, its options in a listbox while open), so read the open list (HYG-AUDIT-70).
   await sheet.getByLabel("Profesi").click();
   await o.locator('[role="option"]').first().waitFor();
   const profs = (await o.locator('[role="option"]').allInnerTexts()).map((t: string) => t.trim()).join("|");
-  await o.locator('[role="option"]').first().click(); // closes the list on the only (current) option; Escape would also close the sheet
-  flow.push(["sheet: SIPP offers only Perawat", profs === "Perawat"]);
+  await o.locator('[role="option"]').first().click(); // closes the list on the only (current) option
+  flow.push(["form: SIPP offers only Perawat", profs === "Perawat"]);
   await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("SIPP-CITRA-SNP");
   await sheet.getByLabel("Penerbit").fill("Dinas Kesehatan Jakarta Selatan");
   await pickOption(sheet.getByLabel("Cabang"), { label: "Cabang Senopati" });
   await sheet.getByLabel("Berlaku sejak").fill("2025-01-01");
   await sheet.getByLabel(/^Berlaku sampai/).fill("2030-01-01");
-  await box("filled");
-  // A viewport shot: a full-page shot resizes the viewport, and the drawer (vaul) re-anchors to the resized visual viewport and is
-  // left below the fold, so Simpan was "outside of the viewport" (HYG-AUDIT-70). The fixed sheet is all in the viewport anyway.
   await o.screenshot({ path: `${OUT}/tambah-1440.png` });
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
-  await sheet.getByText("Kredensial dicatat. Menunggu verifikasi Penanggung Jawab Klinik.").waitFor();
+  await sheet.getByText("Kredensial dicatat dan menunggu pemeriksaan. Buka halaman staf untuk melihat siapa yang memeriksanya.").waitFor();
   flow.push(["owner: an SIPP recorded pending", true]);
-  // A second credential from the same open sheet, without a reload (review r1 P1-2: a fresh key per attempt).
+  // A second credential from the same page, without a reload (review r1 P1-2: a fresh key per attempt).
+  await sheet.getByRole("button", { name: "Tambah Lagi" }).click();
   await pickOption(sheet.getByLabel("Jenis"), "str");
   await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("STR-CITRA-0003");
@@ -182,7 +175,7 @@ try {
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
   await o.waitForTimeout(1500);
   const second = await sheet.innerText();
-  flow.push(["owner: a second record in the same sheet succeeds", second.includes("Kredensial dicatat") && !second.includes("isi berbeda")]);
+  flow.push(["owner: a second record from the same page succeeds", second.includes("Kredensial dicatat") && !second.includes("isi berbeda")]);
   await o.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
   await o.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
   const citra = await main(o);

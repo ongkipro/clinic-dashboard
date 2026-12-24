@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -110,7 +111,7 @@ async function run() {
     await pFin.setViewportSize({ width: 1180, height: 900 });
     await signIn(pFin as unknown as BrowserPage, seed.people.finance.email, "/keuangan/mutasi", true);
     await pFin.getByRole("heading", { name: "Mutasi Pembayaran" }).waitFor();
-    await pFin.getByText("Belum tersedia — data pencairan dari penyedia pembayaran belum dicatat").waitFor();
+    await pFin.getByRole("button", { name: "Catat Setoran QRIS/EDC" }).waitFor(); // UX4C-07; the form is on this page since 0273
     const mutasiHtml = await pFin.content();
     if (mutasiHtml.includes(seed.sentinel)) throw new Error("Patient sentinel leaked in /keuangan/mutasi");
     await checkViewports(pFin as unknown as BrowserPage, "mutasi");
@@ -132,14 +133,21 @@ async function run() {
     await pAud.setViewportSize({ width: 1180, height: 900 });
     await signIn(pAud as unknown as BrowserPage, seed.people.auditor.email, "/audit/internal", true);
     await pAud.getByRole("heading", { name: "Audit Internal" }).waitFor();
-    await pAud.getByText("Belum tersedia — daftar persetujuan untuk auditor belum ada pembacanya").waitFor();
+    await pAud.getByText(/Belum tersedia:.*daftar persetujuan/).waitFor();
     const audHtml = await pAud.content();
     if (audHtml.includes(seed.sentinel)) throw new Error("Patient sentinel leaked in /audit/internal");
     await checkViewports(pAud as unknown as BrowserPage, "audit-internal");
     flow.push(["audit_internal_ok", true]);
 
+    // Aktivitas Mencurigakan stands under Audit Internal: reached from there, without a filter by kind for the auditor
+    await pAud.goto(`${BASE}/audit/internal/aktivitas`);
+    await pAud.getByRole("heading", { name: "Aktivitas Mencurigakan" }).waitFor(); await loaded(pAud);
+    if ((await pAud.content()).includes(seed.sentinel)) throw new Error("Patient sentinel leaked in /audit/internal/aktivitas");
+    await checkViewports(pAud as unknown as BrowserPage, "aktivitas");
+    flow.push(["aktivitas_no_kind_filter", (await pAud.locator("select[name=jenis], input[name=jenis]").count()) === 0]);
+
     await pAud.goto(`${BASE}/laporan/audit`);
-    await pAud.getByRole("heading", { name: "Laporan Audit" }).waitFor();
+    await pAud.getByRole("heading", { name: "Laporan Audit" }).waitFor(); await loaded(pAud);
     await measure(pAud as unknown as BrowserPage, "laporan-audit_1440", "laporan-audit-1440.png");
     await pAud.setViewportSize({ width: 390, height: 900 });
     await measure(pAud as unknown as BrowserPage, "laporan-audit_390", "laporan-audit-390.png");
@@ -168,7 +176,7 @@ async function run() {
     });
     await pMkt.setViewportSize({ width: 1180, height: 900 });
     await signIn(pMkt as unknown as BrowserPage, seed.people.marketing.email, "/laporan/atribusi", false);
-    await pMkt.getByRole("heading", { name: "Atribusi & Sumber Rujukan" }).waitFor();
+    await pMkt.getByRole("heading", { name: "Atribusi & Sumber Rujukan" }).waitFor(); await loaded(pMkt);
     await checkViewports(pMkt as unknown as BrowserPage, "laporan-atribusi");
     flow.push(["laporan_atribusi_ok", true]);
     await cMkt.close();
@@ -182,7 +190,7 @@ async function run() {
     await pOwn.setViewportSize({ width: 1180, height: 900 });
     await signIn(pOwn as unknown as BrowserPage, seed.people.owner.email, "/laporan/terjadwal", true);
     await pOwn.getByRole("heading", { name: "Kirim Laporan Terjadwal" }).waitFor();
-    await pOwn.getByText(/Ubah jadwal di Pengaturan/i).waitFor();
+    await pOwn.getByRole("link", { name: /^(Atur|Ubah) Jadwal$/ }).waitFor();
     await checkViewports(pOwn as unknown as BrowserPage, "laporan-terjadwal");
     flow.push(["laporan_terjadwal_ok", true]);
     await cOwn.close();

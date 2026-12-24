@@ -2,8 +2,8 @@
 // 1440 and 200 % text. The list shows the owner-decision gates (Q-13 unconfirmed, Q-16 undecided at this phase, BILL-33 set by fixture), the
 // billed clinic with its counts; the detail shows invoices (proration, outstanding), the unknown attempt (rc / state only — no provider text,
 // no payment instruction), the review item and the note form. Vendor finance records a support reference (the attempt stays unknown), files
-// a fee change by keyboard; the same person sees no Setujui; another platform owner approves (it is not applied: "menunggu diterapkan
-// sistem"); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
+// a fee change by keyboard; the same person sees no Setujui; another platform owner approves (the page says that the
+// worker applies it); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
 // Runs on request: RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-tagihan.spec.ts out-dir
 // Seed: tests/ui/seeds/vendor-tagihan.seed.ts — run: pnpm ui:run tests/ui/vendor-tagihan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -116,8 +116,9 @@ try {
   await fin.p.goto(`${VENDOR}/vendor/tagihan`);
   await fin.p.getByRole("heading", { name: "Tagihan Server" }).waitFor();
   const l0 = await fin.p.locator("main").innerText();
-  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", /Pemetaan status lunas AutoLaris belum dikonfirmasi/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
-    && /Status pajak vendor sudah dikonfirmasi/.test(l0)
+  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", (await fin.p.locator('main [data-decision="settlement"][data-done="false"]').count()) === 1
+    && /Aturan kapan pembayaran AutoLaris dianggap lunas/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
+    && (await fin.p.locator('main [data-decision="vendor-tax"][data-done="true"]').count()) === 1
     && /PT Klinik Tagihan Sintetis/.test(l0) && !leak(await fin.p.content())]);
   await layouts(fin.p, "/vendor/tagihan", "Tagihan Server", "list");
   await fin.p.goto(`${VENDOR}${detail}`);
@@ -171,7 +172,7 @@ try {
   await fin.p.getByText("Pengajuan dibatalkan.").first().waitFor();
   flow.push(["the requester cancels own waiver request (Dibatalkan)", /Dibatalkan/.test(await fin.p.locator("main li").filter({ hasText: "Pembebasan / kredit tagihan" }).first().innerText())]);
   await fin.c.close();
-  // another platform owner approves; not applied
+  // another platform owner approves; the worker applies it (none runs beside this spec), so the page says that it will
   const po2 = await open(seed.vendor.po2);
   await po2.p.goto(`${VENDOR}${detail}`);
   const q = po2.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first();
@@ -179,9 +180,9 @@ try {
   // HYG-AUDIT-50: Setujui asks first, naming the amount and the effective month
   await q.getByRole("group", { name: "Setujui" }).getByText(/^Setujui perubahan biaya server Rp.* mulai .*\?/).waitFor();
   await q.getByRole("group", { name: "Setujui" }).getByRole("button", { name: "Setujui" }).click();
-  await po2.p.getByText("Pengajuan disetujui.").first().waitFor();
-  flow.push(["another platform owner approves; it is not applied by the console (menunggu diterapkan sistem)",
-    /menunggu diterapkan sistem/.test(await po2.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first().innerText())]);
+  await po2.p.getByText(/^Pengajuan disetujui\.$/).first().waitFor();
+  flow.push(["another platform owner approves; the page says that it is applied by itself",
+    /Akan diterapkan otomatis dalam beberapa menit\./.test(await po2.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first().innerText())]);
   await po2.c.close();
   // the auditor reads with no forms
   const aud = await open(seed.vendor.aud);

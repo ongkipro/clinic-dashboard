@@ -15,11 +15,11 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { followupList } from "../../src/modules/crm/followups/followups";
 import { runReminderScan } from "../../src/modules/crm/reminders/reminders";
 import { inboundButton, inboundText } from "../../src/modules/messaging/inbox/fixtures";
-import { receiveMetaWebhook, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
+import { inboxThread, receiveMetaWebhook, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort, mockMetaAppSecret, signMeta } from "../../src/modules/messaging/inbox/mock";
 import { runOutboundDispatch } from "../../src/modules/messaging/outbound/outbound";
 import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
-import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modules/messaging/waba/waba";
+import { addWaNumber, completeWabaSignup, revokeWaba, startWabaSignup } from "../../src/modules/messaging/waba/waba";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -176,6 +176,9 @@ describe("T-095 Scenario PR-69 (reminder reply)", () => {
       payload: "KONFIRMASI", contextId: r.provider_message_id, at: Math.floor(wib(0, 11).getTime() / 1000) });
     expect(await deliver(ev)).toEqual({ status: 200, outcomes: ["processed"] });
     expect(await apState(apt)).toEqual({ state: "confirmed", state_changed_by: null });
+    // the chat still names the appointment the patient just confirmed (r-access)
+    const chat = (await h.admin.query(`select conversation_id c from messages where provider_message_id = $1`, [evId])).rows[0].c as string;
+    expect((await as(CS, (db) => inboxThread(db, chat))).patient?.next_appointment_at).not.toBeNull();
     const [after] = await rem(apt);
     expect(after.reply).toBe("confirm");
     expect(after.reply_message_id).toBe((await h.admin.query(`select id from messages where provider_message_id = $1`, [evId])).rows[0].id);
@@ -194,6 +197,24 @@ describe("T-095 Scenario PR-69 (reminder reply)", () => {
     // the handler's own answer for that second tap (the webhook keeps the message either way)
     expect(await handle(WA.pn, againId, "confirm", r.provider_message_id)).toBe("already_answered");
     expect((await h.admin.query(`select count(*)::int c from domain_events where type = 'AppointmentConfirmed' and aggregate_id = $1`, [apt])).rows[0].c).toBe(1);
+  });
+});
+
+describe("a clinic that connects WhatsApp again (r-access)", () => {
+  it("the reminder goes out with the template of the connected account, not with that of the revoked one", async () => {
+    const t = await tenant("PT Klinik Sambung Ulang");
+    const own = await person(t, "owner"); const doc = await person(t, "doctor", t.b1);
+    const v = (await as(own, (db) => publish(db, { kind: "service", code: "RM-SU" }, { name: "Facial", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 300_000, category: "facial",
+      prep_min: 0, treatment_min: 30, buffer_min: 0, indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan",
+      eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan baru"))).versionId;
+    const first = await connect(t, own, "code-verified-3");
+    const old = (await h.admin.query(`select id from waba_accounts where tenant_id = $1 and meta_waba_id = $2`, [t.tenantId, first.metaWabaId])).rows[0].id as string;
+    await as(own, (db) => revokeWaba(db, old, "Ganti akun uji"));
+    await connect(t, own, "code-verified-4");
+    const pt = await patient(t, "Pasien Sambung Ulang");
+    const apt = await appointment(t, pt.id, wib(50, 14, 30), doc, v);
+    await runReminderScan(worker, wib(49, 10, 0));
+    expect(await rem(apt)).toMatchObject([{ kind: "h1", o_state: "queued" }]);
   });
 });
 

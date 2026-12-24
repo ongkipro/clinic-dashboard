@@ -95,8 +95,8 @@ const onConsole = (m: { type(): string; text(): string }) =>
 const browser = await chromium.launch();
 try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
-  const main = (p: Page) => p.locator("main").innerText();
-  const section = (p: Page, h: string) => p.locator("main section").filter({ has: p.getByRole("heading", { name: h, exact: true }) }).innerText();
+  const main = (p: Page) => p.locator("main:visible").innerText();
+  const section = (p: Page, h: string) => p.locator("main:visible section").filter({ has: p.getByRole("heading", { name: h, exact: true }) }).innerText();
 
   // The Manager: list, detail, an operational change, then a clinical + recipe change.
   const mCtx = await ctxOf("203.0.113.51");
@@ -106,14 +106,24 @@ try {
   await m.goto(`${BASE}/layanan`);
   await m.getByRole("heading", { name: "Master Layanan" }).waitFor();
   const list = await main(m);
-  flow.push(["list shows the service by category with duration, online booking and the add action", list.includes("Laser Toning Wajah") && list.includes("Laser non-ablatif · LSR-01 · 75 menit · booking online") && list.includes("Rp1.200.000") && list.includes("Tambah Layanan")]);
+  flow.push(["list shows the service by category with duration, online booking and the add action", list.includes("Laser Toning Wajah") && /Laser Toning Wajah\s+LSR-01\s+Laser non-ablatif\s+75 menit\s+Bisa\s+Rp1\.200\.000/.test(list) && list.includes("Tambah Layanan")]);
   await layouts(m, "/layanan", "list");
   await layouts(m, `/layanan/${seed.laser}`, "detail");
-  await m.goto(`${BASE}/layanan/${seed.laser}`);
-  await m.getByRole("heading", { name: "Durasi & Sumber Daya" }).waitFor();
+  await layouts(m, `/layanan/${seed.laser}?tab=klinis`, "detail-klinis");
+  // The detail has four tabs (?tab=); each holds the 19 row's parts by their own names.
+  const tab = async (p: Page, t: "" | "harga" | "klinis" | "riwayat", first: string) => {
+    await p.goto(`${BASE}/layanan/${seed.laser}${t ? `?tab=${t}` : ""}`);
+    await p.getByRole("heading", { name: first, exact: true }).waitFor();
+  };
+  await tab(m, "", "Durasi & Sumber Daya");
   const dur = await section(m, "Durasi & Sumber Daya");
+  const tabNames = (await m.locator("main:visible").getByRole("navigation", { name: "Bagian layanan" }).getByRole("link").allInnerTexts()).map((x: string) => x.trim());
+  await m.getByRole("navigation", { name: "Bagian layanan" }).getByRole("link", { name: "Klinis" }).click();
+  await m.getByRole("heading", { name: "Staf & Delegasi", exact: true }).waitFor();
   const staf = await section(m, "Staf & Delegasi");
+  await tab(m, "harga", "Harga Cabang");
   const soon = await section(m, "Harga Cabang");
+  flow.push(["the detail has four tabs", tabNames.join("|") === "Umum|Harga & Booking|Klinis|Riwayat"]);
   flow.push(["the detail shows the 19 tabs: durations, room and device, eligible staff; Harga Cabang shows the branch price (T-035)", dur.includes("15 menit") && dur.includes("45 menit") && dur.includes("Ruang tindakan") && dur.includes("Laser non-ablatif") && staf.includes("Dokter: Melakukan") && soon.includes("Cabang Kemang") && soon.includes("Rp1.200.000") && soon.includes("Lihat harga cabang")]);
 
   // Operational change: durations and the device removed; Simpan; a new version active at once.
@@ -138,12 +148,14 @@ try {
   const simpan = await m.getByRole("button", { name: "Simpan", exact: true }).count();
   await m.getByRole("button", { name: "Simpan", exact: true }).click();
   await m.waitForURL(`${BASE}/layanan/${seed.laser}`);
-  await m.getByRole("heading", { name: "Riwayat versi" }).waitFor();
-  const v3 = await main(m);
+  await m.getByRole("heading", { name: "Durasi & Sumber Daya" }).waitFor();
   const dur3 = await section(m, "Durasi & Sumber Daya");
   const umum3 = await section(m, "Umum");
+  const top3 = await main(m);
+  await tab(m, "riwayat", "Riwayat versi");
+  const v3 = await main(m);
   flow.push(["the recall days save with the operational change and show on the detail (GAP-10)", recallPh === "Contoh: 90" && umum3.includes("Pengingat perawatan ulang") && umum3.includes("90 hari setelah tindakan")]);
-  flow.push(["an operational change saves with Simpan and is active at once as a new version", simpan === 1 && dur3.includes("60 menit") && dur3.includes("Ruang konsultasi") && v3.includes("Versi 2") && v3.includes("Versi lama") && !v3.includes("Menunggu review")]);
+  flow.push(["an operational change saves with Simpan and is active at once as a new version", simpan === 1 && dur3.includes("60 menit") && dur3.includes("Ruang konsultasi") && v3.includes("Versi 2") && v3.includes("Versi lama") && !v3.includes("Menunggu review") && !top3.includes("Menunggu review")]);
 
   // Clinical + recipe: the nurse with written delegation and a BHP recipe.
   await m.goto(`${BASE}/layanan/${seed.laser}/ubah`);
@@ -161,13 +173,19 @@ try {
   // Review round 1 (Argon): the button follows what will be posted. A narrower category (filler: the
   // nurse may only assist) drops the nurse row, so nothing clinical changes and the button is Simpan;
   // back on the laser category the selection returns and it asks for review again.
-  const btn = async () => (await m.locator("main form").getByRole("button").last().innerText()).trim();
+  const btn = async () => (await m.locator("main:visible form").getByRole("button").last().innerText()).trim();
   const before = await btn();
   await pickOption(m.getByLabel("Kategori", { exact: true }), "filler");
   const narrowed = await btn();
   await pickOption(m.getByLabel("Kategori", { exact: true }), "laser_non_ablative");
   const restored = await btn();
   flow.push(["the button follows the posted eligibility: a narrower category drops the nurse row (Simpan), restoring it asks for review", before === "Minta Review Klinis" && narrowed === "Simpan" && restored === "Minta Review Klinis"]);
+  // The recipe starts without rows, in a closed group; a chosen group opens and "Tambah bahan" adds a row.
+  const rowsBefore = await m.locator('input[name^="bhp_"]').count();
+  await m.locator("summary", { hasText: "Resep BHP" }).click();
+  await m.getByRole("button", { name: "Tambah bahan" }).click();
+  const focused = await m.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name);
+  flow.push(["the recipe has no empty rows; Tambah bahan adds one and puts the cursor in it", rowsBefore === 0 && focused === "bhp_material_0"]);
   await m.getByLabel("Bahan 1").fill("Gel pendingin");
   await m.getByLabel("Jumlah").first().fill("5");
   await m.getByLabel("Satuan").first().fill("ml");
@@ -177,9 +195,15 @@ try {
   await m.waitForURL(`${BASE}/layanan/${seed.laser}`);
   await m.getByRole("heading", { name: "Perubahan menunggu review" }).waitFor();
   const waiting = await section(m, "Perubahan menunggu review");
-  const activeStaf = await section(m, "Staf & Delegasi");
-  flow.push(["the change waits for both reviews; the active version still lists only the doctor", both === 1 && waiting.includes("Penanggung Jawab Klinik dan Apoteker") && waiting.includes("Perawat: Melakukan dengan pelimpahan tertulis") && waiting.includes("Gel pendingin — 5 ml") && !activeStaf.includes("Perawat") && (await m.locator("main").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
   await m.screenshot({ path: `${OUT}/waiting-1440.png`, fullPage: true });
+  const request = await m.getByRole("link", { name: "Lihat di Permintaan Saya" }).getAttribute("href");
+  await tab(m, "klinis", "Staf & Delegasi");
+  const activeStaf = await section(m, "Staf & Delegasi");
+  await m.goto(`${BASE}${request}`);
+  await m.getByRole("heading", { level: 1, name: /Review/ }).waitFor();
+  flow.push(["the requester reaches the change in Permintaan Saya", (await main(m)).includes("Laser Toning Wajah")]);
+  await tab(m, "", "Perubahan menunggu review");
+  flow.push(["the change waits for both reviews; the active version still lists only the doctor", both === 1 && waiting.includes("Penanggung Jawab Klinik dan Apoteker") && waiting.includes("Perawat: Melakukan dengan pelimpahan tertulis") && waiting.includes("Gel pendingin: 5 ml") && !activeStaf.includes("Perawat") && (await m.locator("main:visible").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
   await measure(m, "waiting-1440");
   await m.setViewportSize({ width: 390, height: 900 });
   await m.screenshot({ path: `${OUT}/waiting-390.png`, fullPage: true });
@@ -193,7 +217,8 @@ try {
   await signIn(ph, seed.people.ph.email, false);
   await ph.goto(`${BASE}/layanan/${seed.laser}`);
   await ph.getByRole("heading", { name: "Laser Toning Wajah" }).waitFor();
-  const phDetail = await main(ph);
+  let phDetail = await main(ph);
+  for (const [t, first] of [["harga", "Harga Cabang"], ["klinis", "Resep BHP"], ["riwayat", "Riwayat versi"]] as const) { await tab(ph, t, first); phDetail += await main(ph); }
   flow.push(["the pharmacist's service page never shows the pending clinical change", !phDetail.includes("Perawat: Melakukan dengan pelimpahan") && !phDetail.includes("Gel pendingin")]);
   await ph.goto(`${BASE}/persetujuan`);
   await ph.getByRole("heading", { name: "Persetujuan" }).waitFor();
@@ -202,7 +227,7 @@ try {
   await ph.goto(`${BASE}${pHref}`);
   await ph.getByRole("heading", { name: "Perubahan resep BHP" }).waitFor();
   const pPage = await ph.getByRole("main").innerText();
-  flow.push(["the pharmacist's review shows the proposed recipe against the active one, and no clinical text", pPage.includes("Laser Toning Wajah · LSR-01 · versi 3") && pPage.includes("Resep BHP (berubah)") && pPage.includes("Gel pendingin 5 ml — sekarang: —") && !pPage.includes("Hiperpigmentasi") && !pPage.includes("Kulit terbakar") && !pPage.includes("pelimpahan tertulis") && !pPage.includes("Staf yang boleh")]);
+  flow.push(["the pharmacist's review shows the proposed recipe against the active one, and no clinical text", pPage.includes("Laser Toning Wajah · LSR-01") && pPage.includes("Resep BHP (berubah)") && /Sebelum\s+Belum diisi\s+Sesudah\s+Gel pendingin 5 ml/.test(pPage) && !pPage.includes("Hiperpigmentasi") && !pPage.includes("Kulit terbakar") && !pPage.includes("pelimpahan tertulis") && !pPage.includes("Staf yang boleh")]);
   await ph.screenshot({ path: `${OUT}/persetujuan-bhp-1440.png`, fullPage: true });
   await ph.setViewportSize({ width: 390, height: 900 });
   await measure(ph, "persetujuan-bhp-390", "persetujuan-bhp-390");
@@ -229,12 +254,12 @@ try {
   await fh.screenshot({ path: `${OUT}/persetujuan-klinis-1440.png`, fullPage: true });
   await fh.getByRole("button", { name: "Setujui" }).first().click();
   await fh.getByText(/Disetujui oleh PJ Klinik Sintetis/).waitFor();
-  await fh.goto(`${BASE}/layanan/${seed.laser}`);
-  await fh.getByRole("heading", { name: "Staf & Delegasi" }).waitFor();
+  await tab(fh, "riwayat", "Riwayat versi");
   const done = await main(fh);
+  await tab(fh, "klinis", "Staf & Delegasi");
   const staf4 = await section(fh, "Staf & Delegasi");
   const bhp4 = await section(fh, "Resep BHP");
-  flow.push(["after both approvals version 3 is active with the nurse and the recipe", staf4.includes("Perawat: Melakukan dengan pelimpahan tertulis") && bhp4.includes("Gel pendingin — 5 ml") && done.includes("Versi 3") && !done.includes("Menunggu review")]);
+  flow.push(["after both approvals version 3 is active with the nurse and the recipe", staf4.includes("Perawat: Melakukan dengan pelimpahan tertulis") && bhp4.includes("Gel pendingin: 5 ml") && done.includes("Versi 3") && !done.includes("Menunggu review")]);
   await fh.screenshot({ path: `${OUT}/approved-1440.png`, fullPage: true });
   await hCtx.close();
 } catch (e) {

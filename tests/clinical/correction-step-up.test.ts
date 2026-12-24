@@ -292,7 +292,10 @@ describe("DEC-145 (3): Koreksi of a signed letter needs the TOTP step-up", () =>
     const { examId } = await as(DOC, (db) => openExam(db, crypto.randomUUID(), v));
     await as(DOC, (db) => saveExam(db, crypto.randomUUID(), examId, { subjective: "Kemerahan di pipi" }));
     const { letterId } = await as(DOC, (db) => createLetter(db, crypto.randomUUID(), v, tplVersion));
-    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: "" }))).toMatchObject({ error: REFUSED });
-    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: GOOD }))).toMatchObject({ ok: "Surat ditandatangani dan terkunci." });
+    const shown = (await as(DOC, (db) => getLetter(db, letterId))).updated_at;
+    // HYG-AUDIT-90: a post without the version the page showed is refused, even with a good code.
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: GOOD }))).toMatchObject({ error: "Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru." });
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, shown, totp_code: "" }))).toMatchObject({ error: REFUSED });
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, shown, totp_code: GOOD }))).toMatchObject({ ok: "Surat ditandatangani dan terkunci." });
   });
 });

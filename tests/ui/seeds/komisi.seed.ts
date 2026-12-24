@@ -18,7 +18,7 @@ import { captureConsent, consentText } from "../../../src/modules/clinical/conse
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
 import { stepUpForTests } from "../../support/step-up";
-import { createRule, decideRuleVersion, markBatchPaid, newRuleVersion, openBatch, submitBatch } from "../../../src/modules/commission/commission";
+import { createRule, decideRuleVersion, getBatch, markBatchPaid, newRuleVersion, openBatch, sendBatch } from "../../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
@@ -117,16 +117,41 @@ it("seeds the T-087 browser check", { timeout: 300_000 }, async () => {
   await back(lines[0], 2);
   await back(lines[1], 1);
   const period = async (m: number) => (await h.admin.query(`select to_char(date_trunc('month', now() at time zone 'Asia/Jakarta') - make_interval(months => $1), 'YYYY-MM') k`, [m])).rows[0].k as string;
+  // the submit of the page: the amounts that were read and the suggested pay date (0278)
+  const submit = async (batchId: string) => {
+    const d = await as("fin", (db) => getBatch(db, batchId));
+    return as("fin", (db) => sendBatch(db, k(), batchId, { payOn: d.window!.suggested, seen: d.seen! }));
+  };
+  // three months ago: dr. Sekar alone, approved and not paid; the browser run pays it once the accountant's answer is approved (tax per person)
+  const three = (await h.admin.query(`insert into commission_contributions (tenant_id, branch_id, staff_id, contribution_type, source_kind, source_id, rule_version_id, sale_at)
+    select $1, $2, $3, 'performer', 'treatment_execution', gen_random_uuid(), v.id, now() - interval '3 months' from commission_rule_versions v where v.tenant_id = $1 and v.rule_id = $4 and v.state = 'active' returning id`,
+    [t, b1, people.doc.staffId, rules.performer])).rows[0].id as string;
+  await h.admin.query(`insert into commission_entitlements (tenant_id, branch_id, contribution_id, staff_id, amount, basis, fact_kind, fact_id, accrued_at)
+    values ($1, $2, $3, $4, 1200000, 0, 'execution', gen_random_uuid(), (date_trunc('month', now() at time zone 'Asia/Jakarta') - interval '3 months' + interval '10 days') at time zone 'Asia/Jakarta')`, [t, b1, three, people.doc.staffId]);
+  const p3 = await period(3);
+  const taxed = (await as("fin", (db) => openBatch(db, k(), p3))).batchId;
+  const ap3 = await submit(taxed);
+  await as("own", (db) => decideApproval(db, ap3, true));
   const p2 = await period(2);
   const paid = (await as("fin", (db) => openBatch(db, k(), p2))).batchId;
-  const ap2 = await as("fin", (db) => submitBatch(db, k(), paid));
+  const ap2 = await submit(paid);
   await as("own", (db) => decideApproval(db, ap2, true));
   await as("fin", (db) => markBatchPaid(db, k(), paid, "transfer"));
   const p1 = await period(1);
   const waiting = (await as("fin", (db) => openBatch(db, k(), p1))).batchId;
-  const ap1 = await as("fin", (db) => submitBatch(db, k(), waiting));
+  const ap1 = await submit(waiting);
+  // 0269: Rani still has to give back Rp600.000 of the paid batch, after the second one was submitted (it does not take from it)
+  await h.admin.query(`alter table payout_batch_branches disable trigger user`);
+  try {
+    await h.admin.query(`update payout_batch_branches set debt_new = 600000 where batch_id = $1 and staff_id = $2`, [paid, people.bc2.staffId]);
+  } finally {
+    for (const { n } of (await h.admin.query(`select tgname n from pg_trigger where tgrelid = 'payout_batch_branches'::regclass and not tgisinternal`)).rows)
+      await h.admin.query(`alter table payout_batch_branches enable always trigger "${n}"`);
+  }
+  const debt = (await h.admin.query(`insert into staff_commission_receivables (tenant_id, staff_id, source_batch_line_id, amount)
+    select tenant_id, staff_id, id, 600000 from payout_batch_lines where batch_id = $1 and staff_id = $2 returning id`, [paid, people.bc2.staffId])).rows[0].id as string;
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, batches: { paid, waiting }, approvals: { waiting: ap1 },
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, batches: { paid, waiting, taxed }, approvals: { waiting: ap1 }, debt,
     periods: { paid: p2, waiting: p1 }, authUrl, appUrl, db: h.dbName }));
   setKekRingForTests(undefined);
   await pool.end();

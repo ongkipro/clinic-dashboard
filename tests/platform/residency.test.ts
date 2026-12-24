@@ -40,6 +40,7 @@ import { book, confirm } from "../../src/modules/scheduling/booking/booking";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits";
+import { recordDepositLegal, type LegalAnswer } from "../../src/modules/cashier/deposits/terms";
 import { setResidencyOpinion, updateProfile } from "../../src/modules/vendor/profile/profile";
 import { blockerLabel } from "../../src/modules/vendor/checklist/labels";
 import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff";
@@ -232,6 +233,8 @@ describe("T-120 PostgreSQL real_patient_gate, residency_attest, dual env marker 
         );
       }
     }
+    // 0277: without a "practice data" stamp a DP needs the lawyer's answer first
+    await asOwner((db) => recordDepositLegal(db, `k-dp-legal-${++n}`, { kind: "approved", approvedOn: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), lawyer: "Advokat Sintetis", termsVersion: 1, forfeits: true, maxAmount: 1_000_000 } as LegalAnswer));
     await asOwner((db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Aktifkan DP uji T-120" }));
 
     return { tenantId, branchId, ownerStaff: ow.staffId, foStaff: fo.staffId, foAcc: fo.acc, ownerAcc: ow.acc, doctorStaff: doc.staffId, serviceVersionId: pub.versionId };
@@ -386,7 +389,7 @@ describe("T-120 PostgreSQL real_patient_gate, residency_attest, dual env marker 
 
     A = await setupTenant("TA");
     B = await setupTenant("TB");
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     setKekRingForTests(undefined);

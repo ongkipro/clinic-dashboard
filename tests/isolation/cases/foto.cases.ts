@@ -5,7 +5,7 @@
 // Synthetic bytes only (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { addMedia, compareMedia, issueToken, redeemToken, removeMedia } from "../../../src/modules/clinical/media/media";
+import { addMedia, compareMedia, issueToken, redeemToken, removeMedia, setMediaArea } from "../../../src/modules/clinical/media/media";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { grantPhotoConsent } from "../../support/photo-consent";
 import { defineCases, type IsolationEnv } from "../case";
@@ -88,6 +88,16 @@ export default defineCases(
           throw e;
         },
       );
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/pemeriksaan/_media/area-actions",
+    marker: () => "done",
+    async run(env) {
+      const v = await victim(env);
+      const name = await outcome(as(env, env.actor.tenantId, (db) => setMediaArea(db, crypto.randomUUID(), v.a, "face")));
+      return { attempts: { name }, body: { name } };
     },
   },
   {

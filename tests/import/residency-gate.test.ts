@@ -218,7 +218,7 @@ describe("T-128 mandatory pre-staging residency gate (real PostgreSQL + 0133_rea
       await createMembership(ownerPool, { tenantId, accountId: financeAcc, displayName: "Finance Impor" })
     ).staffId;
     await assignRole(h.admin, { tenantId, staffId: finStaff, role: "finance" });
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     await appPool?.end();

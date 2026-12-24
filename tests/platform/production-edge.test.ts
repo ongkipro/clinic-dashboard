@@ -26,8 +26,8 @@ const defined = (doc: string, section: string) => {
 const fileMiddlewares = [...defined(edge, "middlewares"), ...defined(vendorAllow, "middlewares")];
 
 describe("production edge labels", () => {
-  it("defines three https routers and two redirects, all on the app service at a priority above generated routers", () => {
-    expect(routers.sort()).toEqual(["klinikmu-app", "klinikmu-app-http", "klinikmu-booking", "klinikmu-vendor", "klinikmu-vendor-http"]);
+  it("defines four https routers and two redirects, all on the app service at a priority above generated routers", () => {
+    expect(routers.sort()).toEqual(["klinikmu-app", "klinikmu-app-http", "klinikmu-booking", "klinikmu-site", "klinikmu-vendor", "klinikmu-vendor-http"]);
     for (const r of routers) {
       expect(router(r, "service")).toBe("klinikmu-app");
       expect(router(r, "priority")).toBe("1000");
@@ -47,7 +47,8 @@ describe("production edge labels", () => {
     }
     expect(defined(edge, "options")).toEqual(["default", "booking-aop"]);
     expect(router("klinikmu-booking", "tls.options")).toBe("booking-aop@file");
-    expect(routers.filter((r) => router(r, "tls.options"))).toEqual(["klinikmu-booking"]);
+    expect(router("klinikmu-site", "tls.options")).toBe("booking-aop@file");
+    expect(routers.filter((r) => router(r, "tls.options")).sort()).toEqual(["klinikmu-booking", "klinikmu-site"]);
   });
 
   it("keeps the per-host rules: allowlist before rate limit, mTLS on the booking host, redirects only on port 80", () => {
@@ -62,6 +63,24 @@ describe("production edge labels", () => {
     expect(edge).toMatch(/booking-aop:\n(?: {6}.+\n)*? {8}clientAuthType: RequireAndVerifyClientCert/);
     expect(edge).toContain("- /traefik/aop/klinikmu-aop-ca.pem");
     expect(edge.match(/sniStrict: true/g)).toHaveLength(2);
+  });
+
+  // HYG-AUDIT-100 (a): the site endpoint keys its quota on cf-connecting-ip, so its host is reachable only through this account's
+  // Cloudflare zone. The domain is configuration (DEC-219): unset, the router names a host that can never resolve.
+  it("puts SITE_HOST behind Cloudflare's ranges and the origin-pull certificate, like the booking host", () => {
+    expect(router("klinikmu-site", "rule")).toBe("Host(`${SITE_HOST:-site.invalid}`)");
+    expect(router("klinikmu-site", "middlewares")).toBe("cloudflare-only@file,booking-ratelimit@file");
+    expect(router("klinikmu-site", "tls")).toBe("true");
+    expect(router("klinikmu-site", "tls.certresolver")).toBeUndefined();
+    expect(routers.filter((r) => r.startsWith("klinikmu-site"))).toEqual(["klinikmu-site"]); // no port-80 router
+    expect(edge).toMatch(/\n {4}- certFile: \/traefik\/origin\/klinikmu-site\.pem\n {6}keyFile: \/traefik\/origin\/klinikmu-site\.key\n/);
+    expect(compose).toMatch(/\n {6}SITE_HOST: \$\{SITE_HOST:-\}\n/);
+  });
+
+  it("README.md: the go-live check expects the booking root's 404, which the application always answers (HYG-AUDIT-119)", () => {
+    const readme = read("deploy/production/README.md").replace(/\s+/g, " ");
+    expect(readme).toMatch(/`https:\/\/klinikmu\.id\/` through Cloudflare \(404 with `x-host-policy: refused`/);
+    expect(readme).not.toMatch(/`https:\/\/klinikmu\.id\/` through Cloudflare \(200\)/);
   });
 
   it("serves klinikmu.id the file-provided Cloudflare Origin CA certificate, never an ACME one", () => {

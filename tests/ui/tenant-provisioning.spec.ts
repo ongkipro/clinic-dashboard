@@ -172,7 +172,7 @@ async function run() {
     await zoom200(po2.p);
     await measure(po2.p, "link-390@200%", "link-390-200");
     await po2.p.goto(`${VENDOR}${tenantPath}`);
-    await po2.p.getByText("Tautan sudah dikirim").waitFor();
+    await po2.p.getByText("tautannya sudah dibuat").waitFor();
     flow.push(["the link is not shown again", (await po2.p.getByLabel("Tautan undangan Owner").count()) === 0]);
     await cspOf(po2.p, "approve");
 
@@ -210,6 +210,8 @@ async function run() {
     // 4. Profil & Keamanan for the Owner.
     await layouts(own.p, APP, [["/saya/keamanan", "Profil & Keamanan", "keamanan"]]);
     await own.p.goto(`${APP}/saya/keamanan`);
+    // The section streams in (Suspense): wait for the authenticator form (its heading stands in both variants), not the first paint.
+    await own.p.locator("main:visible #ganti-autentikator").waitFor();
     const sec = await own.p.locator("main:visible").innerText();
     flow.push(["Owner cannot turn TOTP off, only replace it", sec.includes("Ganti Autentikator") && !sec.includes("Matikan Autentikator")]);
     // A second session on another device, then end it from here.
@@ -232,6 +234,9 @@ async function run() {
     // Wrong current password, weak new password, then a real change.
     await own.p.goto(`${APP}/saya/keamanan`);
     expected = /status of (400|401|403|404|409)/;
+    // The form opens on demand; its own button carries the same words and takes the place of the first one.
+    await own.p.getByRole("button", { name: "Ubah Kata Sandi" }).click();
+    flow.push(["the opened form has the focus in its first field", await own.p.evaluate(() => document.activeElement?.id === "currentPassword")]);
     await own.p.getByLabel("Kata sandi sekarang").fill("bukan kata sandi yang benar");
     await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSPHRASE);
     await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSPHRASE);
@@ -273,6 +278,7 @@ async function run() {
       await own.p.waitForURL(LANDED);
       await own.p.goto(`${APP}/saya/keamanan`);
     }
+    await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
     await own.p.locator("#offPassword").fill(NEW_PASSPHRASE);
     await own.p.locator("#offCode").fill(await freshCode());
     await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
@@ -299,9 +305,9 @@ async function run() {
     await own.p.getByLabel("Disusun oleh").fill("Konsultan Hukum Sintetis");
     await own.p.getByLabel("Tanggal dokumen").fill("2026-10-01");
     await own.p.getByRole("button", { name: "Unggah", exact: true }).click();
-    await own.p.locator("main:visible").getByText(/Versi 1: dpa/).waitFor();
+    await own.p.locator("main:visible").getByText(/Berkas 1: dpa/).waitFor();
     await own.p.getByRole("button", { name: "Tandai Disetujui" }).click();
-    await own.p.locator("main:visible").getByText(/Disetujui · versi 1/).waitFor();
+    await own.p.locator("main:visible").getByText(/Disetujui · berkas 1/).waitFor();
     await onb.p.goto(`${VENDOR}${tenantPath}`);
     await onb.p.getByText("Onboarding bisa dimulai").waitFor();
     await onb.p.getByRole("button", { name: "Mulai Onboarding" }).click();
@@ -315,6 +321,11 @@ async function run() {
     await layouts(onb.p, VENDOR, [["/vendor/keamanan", "Keamanan Akun", "vendor-keamanan"]]);
     const vk = await onb.p.locator("main:visible").innerText();
     flow.push(["vendor account can replace but not turn off TOTP", vk.includes("Ganti Autentikator") && !vk.includes("Matikan Autentikator")]);
+    // The forms open on the vendor host too, inside its CSP (no inline style, no Server Action).
+    for (const name of ["Ubah Kata Sandi", "Buat Kode Cadangan Baru", "Ganti Autentikator"]) await onb.p.getByRole("button", { name }).click();
+    await measure(onb.p, "vendor-keamanan-open-1440@200%", "vendor-keamanan-open-1440-200");
+    flow.push(["the three security forms open on the vendor host", (await onb.p.locator("main form input[type=password]").count()) === 5]);
+    await cspOf(onb.p, "vendor-keamanan-open");
     // Unknown tenant id: vendor not-found.
     await onb.p.goto(`${VENDOR}/vendor/tenant/00000000-0000-7000-8000-000000000000`);
     await onb.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();

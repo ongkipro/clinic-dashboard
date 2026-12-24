@@ -82,10 +82,14 @@ it("seeds the T-076 browser check", { timeout: 300_000 }, async () => {
   await sell(dewi, p5.itemId, 1_200_000);
   await sell(dewi, pmix.itemId, 2_400_000);
   await as("fo", (db) => topUpBalance(db, k(), dewi, null, { method: "cash", amount: 250_000, cashTendered: 250_000 }));
+  // UX4D-02: the page shows 20 balance entries; one patient with 20 of them and one with 21.
+  const saldo20 = await pat("Sinta Duapuluh", "RM-0000000076020"), saldo21 = await pat("Sinta Duasatu", "RM-0000000076021");
+  for (const [id, times] of [[saldo20, 20], [saldo21, 21]] as const)
+    for (let i = 0; i < times; i++) await as("fo", (db) => topUpBalance(db, k(), id, null, { method: "cash", amount: 10_000, cashTendered: 10_000 }));
   const visit = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [t, b1, dewi, people.fo.staffId])).rows[0].id as string;
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, visit, dewi, ayu, draft: draft.versionId, p5: p5.versionId, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, visit, dewi, ayu, saldo20, saldo21, draft: draft.versionId, p5: p5.versionId, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

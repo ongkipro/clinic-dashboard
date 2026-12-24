@@ -74,7 +74,7 @@ describe("Scenario PR-33g Admin Pusat setup view", () => {
     const b = model.assemble(r).branches.find((x) => x.id === "b")!;
     expect(b.issues.map((i) => i.key)).toEqual(["jam", "ruang", "harga", "kredensial", "izin"]);
     expect(b.issues.find((i) => i.key === "harga")!.text).toBe("1 layanan belum punya harga aktif");
-    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf klinis kredensialnya belum lengkap");
+    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP yang sudah diperiksa: Dokter A. Tanpa itu tindakan tidak bisa dimulai atas nama mereka");
     expect(model.assemble(raw({ services: { a: ["s1"] }, staff: [] })).branches.find((x) => x.id === "b")!.issues.map((i) => i.key)).toEqual(["jam", "layanan", "staf"]);
   });
 
@@ -166,7 +166,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada cabang untuk filter ini.", clearHref: "/ringkasan/admin-pusat" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/ringkasan/admin-pusat" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Perjanjian pengolahan data belum ditandatangani", unblock: "Owner dapat menandatanganinya" }, "Perjanjian pengolahan data belum ditandatangani."],
-    [{ kind: "permission", object: "ringkasan Admin Pusat" }, "Anda tidak memiliki akses ke ringkasan Admin Pusat."],
+    [{ kind: "permission", object: "ringkasan Admin Pusat", page: "/ringkasan/admin-pusat" }, "Anda tidak memiliki akses ke ringkasan Admin Pusat."],
   ] as const;
   it.each(cases)("%o renders its copy and no branch", (state, copy) => {
     const out = html({ state });
@@ -178,12 +178,24 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     expect(out).toContain("Belum ada cabang.");
     expect(out).toContain('href="/pengaturan/cabang"');
   });
-  it("compact one column; two columns of cards and the side column follow the CONTAINER, never the viewport (T-115 mount defect, 200 % text)", () => {
-    const out = html({ state: { kind: "ready", data: model.assemble(raw()) } });
+  it("the counts come first; compact one column; branch cards and the pending pair two across follow the CONTAINER, never the viewport (T-115 mount defect, 200 % text)", () => {
+    const pending = (key: string) => [{ key, title: key, subtitle: "Menunggu", href: "/staf" }];
+    const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: pending("undangan"), waitingOwner: pending("peran") } } });
     expect(out).toContain("@container");
-    expect(out).toContain("@min-[64em]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]");
+    expect(out).toMatch(/data-span="12 12 12 4 4" class="[^"]*@t2\/page:@max-t5\/page:grid-cols-2/); // Konfigurasi tertunda beside Menunggu Owner, on a wide page both at the right of the branches
+    expect(text(out)).toContain("Cabang belum lengkap 1 dari 2");
+    expect(text(out)).toContain("Hal belum lengkap 1");
+    const order = ['data-metric="cabang"', "data-branch=", 'id="konfigurasi"', 'id="menunggu-owner"'].map((x) => out.indexOf(x));
+    expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true);
     expect(out).toContain("@min-[40em]:grid-cols-2");
     expect(out).not.toMatch(/min-\[\d+px\]:/);
+  });
+  it("an empty list is the 0 of its count card, never an empty card that repeats it", () => {
+    const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: [], waitingOwner: [] } } });
+    expect(text(out)).toContain("Konfigurasi tertunda 0");
+    expect(text(out)).toContain("Menunggu Owner 0");
+    expect(out).not.toContain('id="konfigurasi"');
+    expect(out).not.toContain('id="menunggu-owner"');
   });
   it("an issue row wraps: the issue text keeps a readable width and 'Lengkapi' moves to its own line in a narrow card (never a letter per line)", () => {
     const out = html({ state: { kind: "ready", data: model.assemble(raw()) } });
@@ -292,7 +304,7 @@ describe("readAdminHome on the real readers (PostgreSQL, synthetic; Scenario PR-
     await mk("refund_exception", w.mgr, "manager");
     const d = await as(w.ap, (db) => readAdminHome(db));
     expect(d.waitingOwner.map((p) => [p.title, p.subtitle])).toEqual([["Perubahan pengaturan", "Menunggu persetujuan Owner"]]);
-    expect(JSON.stringify(d)).not.toContain("Refund tunai");
+    expect(JSON.stringify(d)).not.toContain("Refund uang");
   });
   it("role requests and invitations on PostgreSQL: an Owner grant for a staff member waits for the Owner; a pending invitation is pending configuration", async () => {
     const w = await world("D");

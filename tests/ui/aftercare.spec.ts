@@ -1,6 +1,6 @@
 // T-096 browser evidence (PR-70, UX-51 patient pages) at 390/820/1180/1440 and 200 % text on the booking host: an aftercare link before
 // the OTP shows only the clinic, the branch and the masked phone; "Kirim Kode" sends the code (success); a wrong code is refused (error,
-// attempts left); the right code opens the instructions (success → the texts of both treatments); the filter narrows them and shows the
+// attempts left); the right code opens the instructions (success → the visit day in words and the texts of six treatments); the filter narrows them and shows the
 // filtered-empty state with "Hapus Filter"; a locked link and an expired link are blocked with a recovery; an unknown link is blocked; the
 // loading skeleton has no text. No third-party request, noindex and no-referrer meta, no console errors.
 // Runs on request: RUN_UI=1 BOOKING_BASE=http://booking.localhost:<port> SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/aftercare.spec.ts out-dir
@@ -113,9 +113,10 @@ try {
   await p.getByRole("heading", { name: "Facial Glow" }).waitFor();
   const opened = await main();
   flow.push(["the right code opens the instructions in order", /Facial Glow[\s\S]*Hindari sinar matahari[\s\S]*Chemical Peel[\s\S]*pelembap/.test(opened)]);
+  flow.push(["the visit day is written in words", /Kunjungan \d{1,2} (?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember) \d{4}/.test(opened)]);
   flow.push(["the session survives a reload", await (async () => { await p.goto(`${BASE}/aftercare/${L.code}`); await p.getByRole("heading", { name: "Facial Glow" }).waitFor(); return true; })()]);
   await layouts(p, `/aftercare/${L.code}`, "panduan", async () => { await p.getByRole("heading", { name: "Facial Glow" }).waitFor(); });
-  // the filter (two treatments): narrows, then filtered-empty with Hapus Filter
+  // the filter (six treatments; shown above five only): narrows, then filtered-empty with Hapus Filter
   await p.getByLabel("Cari panduan").fill("pelembap");
   const narrowed = await main();
   flow.push(["the filter narrows to the matching treatment", /Chemical Peel/.test(narrowed) && !/Facial Glow/.test(narrowed)]);
@@ -148,7 +149,7 @@ try {
   await layouts(p, `/aftercare/${L.expired}`, "kedaluwarsa");
   await p.goto(`${BASE}/aftercare/${"A".repeat(43)}`);
   await p.getByRole("heading", { level: 1 }).waitFor();
-  flow.push(["unknown link: blocked", /Tautan ini tidak dikenali/.test(await main())]);
+  flow.push(["unknown link: blocked, neutral, back to the clinic's message", /Tautan ini tidak dikenali\. Buka kembali tautan dari pesan WhatsApp klinik\./.test(await main())]);
   flow.push(["no third-party request", (report.thirdParty as string[]).length === 0]);
   await ctx.close();
 } catch (e) {

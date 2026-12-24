@@ -8,7 +8,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VIEWS } from "../../src/app/(app)/hari-ini/labels";
-import { BOARD_DOWN, CALENDAR_DOWN, PATH, READERS, REPEATED_METHOD, type Summary, summaryIn, TENDERS_DOWN, tendersOf, UNKNOWN_METHOD, UUID } from "../../src/app/(app)/hari-ini/ringkasan/load";
+import { BLIND, BOARD_DOWN, CALENDAR_DOWN, PATH, READERS, REPEATED_METHOD, type Summary, summaryIn, TENDERS_DOWN, tendersOf, UNKNOWN_METHOD, UUID } from "../../src/app/(app)/hari-ini/ringkasan/load";
 import { type Amount, BAD_VALUE, moneyIn, net, NOT_RECONCILED, reconcileMoneyIn, type ShiftSummaryData, type ShiftSummaryProps, sortTenders, type TenderBlock, type TenderRow } from "../../src/app/(app)/hari-ini/ringkasan/model";
 import { ShiftSummary } from "../../src/app/(app)/hari-ini/ringkasan/view";
 import type { Role } from "../../src/auth/policy";
@@ -53,14 +53,14 @@ function data(over: Partial<ShiftSummaryData> = {}): ShiftSummaryData {
   };
 }
 const ready = (d: ShiftSummaryData = data()): ShiftSummaryProps => ({ branch: "Cabang A", day: "Kamis, 19 November", zone: "WIB", state: { kind: "ready", data: d } });
-const rowOf = (out: string, m: string) => text(out.slice(out.indexOf(`data-tender="${m}"`), out.indexOf("</tr>", out.indexOf(`data-tender="${m}"`))));
+const rowOf = (out: string, m: string) => text(out.slice(out.indexOf(`data-row="${m}"`), out.indexOf("</tr>", out.indexOf(`data-row="${m}"`))));
 
 describe("Scenario PR-33c shift summary: payments by cash and QRIS → totals per tender", () => {
   const out = html(ready());
   it("shows one row per tender with its own total, cash first", () => {
     expect(rowOf(out, "cash")).toMatch(/Tunai 4 Rp1\.200\.000 Rp200\.000 Rp1\.000\.000/);
     expect(rowOf(out, "qris")).toMatch(/QRIS 3 Rp750\.000 Rp0 Rp750\.000/);
-    expect(out.indexOf('data-tender="cash"')).toBeLessThan(out.indexOf('data-tender="qris"'));
+    expect(out.indexOf('data-row="cash"')).toBeLessThan(out.indexOf('data-row="qris"'));
   });
   it("money in = net of real tenders (1.000.000 + 750.000)", () => {
     const card = text(out.slice(out.indexOf('id="kpi-uang"'), out.indexOf("</section>", out.indexOf('id="kpi-uang"'))));
@@ -113,7 +113,7 @@ describe("UX-6 order, drill-down and layout", () => {
   it("'Belum dibayar' comes first when non-empty and is hidden when empty", () => {
     const out = html(ready());
     expect(out.indexOf("Belum dibayar")).toBeGreaterThan(-1);
-    expect(out.indexOf("Belum dibayar")).toBeLessThan(out.indexOf('id="shift"'));
+    expect(out.indexOf("Belum dibayar")).toBeLessThan(out.indexOf('id="kpi-uang"')); // before the first figure
     expect(text(out)).toContain("2 tagihan terbuka");
     expect(html(ready(data({ unpaid: { count: cnt(0), total: v(0), href: "/x" } })))).not.toContain("Belum dibayar");
   });
@@ -127,30 +127,32 @@ describe("UX-6 order, drill-down and layout", () => {
   it("compact list and regular table are both rendered, toggled by the container's text size and never by the viewport (WCAG 1.4.10: no sideways scroll at 200 % text)", () => {
     const out = html(ready());
     expect(out).toContain("@container");
-    expect(out).toContain("@min-[44em]:block");
-    expect(out).toContain("@min-[44em]:hidden");
-    expect(out).toContain("grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-3");
+    expect(out).toContain("@min-[40em]:block");
+    expect(out).toContain("@min-[40em]:hidden");
+    expect(out).toContain("@min-[60em]:grid-cols-5"); // the five figures
     expect(out).not.toContain("min-[700px]"); // a viewport breakpoint cannot follow the text size
-    expect(out).not.toContain("overflow-x-auto"); // and nothing scrolls sideways
+    // no figure or table scrolls sideways: the page adds no scroll region (the Table primitive's own container never has to scroll from 40em
+    // up) but the one row of "Belum dibayar" links on a phone
+    const strip = out.slice(out.indexOf('<section aria-labelledby="belum-bayar"'), out.indexOf("</section>", out.indexOf('<section aria-labelledby="belum-bayar"')));
+    expect(strip).toContain("max-[699px]:overflow-x-auto");
+    expect(out.replace(strip, "").replace(/data-slot="table-container" class="[^"]*"/g, "")).not.toContain("overflow-x-auto");
   });
   it("a money figure is one word: it never breaks inside its digits (\"Rp1.650.00 / 0\" at 390 px and 200 % text) and shrinks with the container instead", () => {
     const out = html(ready());
     for (const id of ["kpi-uang", "kpi-jual"]) {
       const card = out.slice(out.indexOf(`id="${id}"`), out.indexOf("</section>", out.indexOf(`id="${id}"`)));
-      const fig = /<span data-kpi="value" class="([^"]*)">/.exec(card)?.[1] ?? "";
-      expect(fig).toContain("whitespace-nowrap");
-      expect(fig).not.toContain("overflow-wrap:anywhere");
-      expect(fig).toMatch(/@max-\[22em\]:text-/);
+      const fig = /<p data-kpi="value" class="([^"]*)">/.exec(card)?.[1] ?? "";
+      expect(fig).toContain("whitespace-nowrap"); // the kit's own card, so every dashboard has it
+      expect(fig).toMatch(/text-\[clamp\([^)]*cqi[^)]*\)\]/); // the size follows the card's own width
     }
   });
   it("every tender link is a 44 px target in the table as well as in the list", () => {
     const out = html(ready());
     const links = [...out.matchAll(/<a [^>]*data-?[^>]*>|<a [^>]*>/g)].map((m) => m[0]).filter((a) => a.includes("kasir/tutup"));
     expect(links.length).toBeGreaterThan(0);
-    for (const a of links.filter((x) => !x.includes("min-h-[var(--target)]"))) expect(a).toMatch(/kasir\/tutup\/s1"/); // only the shift header link may be sized by its section
-    const rowLinks = [...out.matchAll(/<th scope="row"[^>]*>(<a [^>]*>)/g)].map((m) => m[1]);
-    expect(rowLinks).toHaveLength(2);
-    for (const a of rowLinks) expect(a).toContain("min-h-[var(--target)]");
+    const rowLinks = [...out.matchAll(/<(?:th scope="row"|div)[^>]*>(<a [^>]*>)/g)].map((m) => m[1]).filter((a) => a.includes("#tender"));
+    expect(rowLinks).toHaveLength(4); // two methods, in the table and in the list
+    for (const a of rowLinks) expect(a).toContain("max-md:min-h-[44px]"); // 44 px on a phone, and on every coarse pointer (globals.css floors this class there)
   });
   it("shows the shift state as a word, not colour alone", () => {
     expect(text(html(ready(data({ shift: { ...data().shift, state: "pending_approval" } }))))).toContain("Menunggu persetujuan");
@@ -164,13 +166,13 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada shift untuk filter ini.", clearHref: "/hari-ini/ringkasan" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/hari-ini/ringkasan" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Shift belum dibuka", unblock: "Kasir dapat membuka shift" }, "Shift belum dibuka."],
-    [{ kind: "permission", object: "ringkasan shift" }, "Anda tidak memiliki akses ke ringkasan shift."],
+    [{ kind: "permission", object: "ringkasan shift", page: "/hari-ini" }, "Anda tidak memiliki akses ke ringkasan shift."],
   ] as const;
   it.each(cases)("%o renders its copy and no figure", (state, copy) => {
     const out = html({ branch: "Cabang A", day: "Kamis", zone: "WIB", state });
     expect(out).toContain(copy);
     expect(out).not.toContain("data-kpi=");
-    expect(out).not.toContain("data-tender=");
+    expect(out).not.toContain("data-row=");
   });
 });
 
@@ -281,6 +283,18 @@ describe("loader: Scenario PR-33c on the reader's answers — cash and QRIS tota
       expect(data.moneyIn.state).toBe("unavailable");
     }
   });
+  it("a blind shift (0197): the cash cells, money in and sales say they come after the count; the other methods stay; a null without the flag is still a fault", async () => {
+    const blind = { ...detail({ expected: [{ ...cashLine, received: null, paid_out: null, expected: null }, qrisLine], k23: { received: null, sales: null } }), blind: true };
+    const { data, props } = okOf(await run(fake({ get: { [S1]: blind }, mine: S1 }), "fo_cashier", A1.id));
+    if (data.tenders.state !== "value") throw new Error("tenders");
+    expect(data.tenders.rows[0]).toMatchObject({ method: "cash", received: { state: "unavailable", reason: BLIND }, paidOut: { state: "unavailable", reason: BLIND } });
+    expect(data.tenders.rows[1].received.state).toBe("value");
+    expect(data.moneyIn).toMatchObject({ state: "unavailable", reason: expect.stringContaining(BLIND) });
+    expect(data.sales).toMatchObject({ state: "unavailable", reason: BLIND });
+    expect(text(html(props))).toContain(BLIND);
+    const fault = okOf(await run(fake({ get: { [S1]: { ...blind, blind: false } }, mine: S1 }), "fo_cashier", A1.id)).data;
+    expect(fault.sales).toMatchObject({ state: "unavailable", reason: BAD_VALUE });
+  });
   it("a tender block the view cannot type is unavailable as a whole: unknown method, repeated method, not a list", async () => {
     const block = async (expected: unknown) => okOf(await run(fake({ get: { [S1]: detail({ expected }) }, mine: S1 }), "fo_cashier", A1.id));
     expect((await block([cashLine, { ...qrisLine, method: "crypto" }])).data.tenders).toEqual({ state: "unavailable", reason: UNKNOWN_METHOD });
@@ -291,7 +305,7 @@ describe("loader: Scenario PR-33c on the reader's answers — cash and QRIS tota
     expect(none.data.moneyIn).toMatchObject({ state: "unavailable", reason: TENDERS_DOWN });
     const out = html(none.props);
     expect(text(out)).toContain(`Belum tersedia. ${TENDERS_DOWN}`);
-    expect(out).not.toContain("data-tender=");
+    expect(out).not.toContain("data-row=");
     expect(tendersOf([], "/x")).toEqual({ state: "value", rows: [] }); // no row at all is a real "no payments" — not a fault
   });
   it("the K23 sales figure is the reader's, and an unreadable one is unavailable", async () => {
@@ -313,7 +327,7 @@ describe("loader: 'Belum dibayar' is the shift reader's open tagihan; a missing 
     expect(data.unpaid.count).toMatchObject({ state: "unavailable" });
     const out = html(props);
     expect(out).toContain("Belum dibayar");
-    expect(out).toContain('data-unpaid="unavailable"');
+    expect(out).toContain('data-attention="unavailable"');
     expect(text(out)).toContain("Belum tersedia");
   });
   it("a real zero is hidden (nothing owed), a real non-zero is the first section", async () => {
@@ -610,6 +624,7 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     return { data: r.props.state.data, props: r.props, r };
   };
 
+  // The figures are read as the owner: whoever counts an open shift is not told its cash (0197).
   it("Scenario PR-33c on the real readers: cash through the cashier and QRIS received in the shift — totals per tender; money in reconciles with the shift's own K23; the opening float is never money in", async () => {
     const w = await world();
     const fo = await w.person("fo_cashier", w.b1);
@@ -617,7 +632,7 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     await sell(w, fo, 1, "cash");
     await sell(w, fo, 3, "cash");
     await qris(w, fo, 7);
-    const { data, props } = await load(w, fo);
+    const { data, props } = await load(w, w.owner, { cabang: w.b1 });
     const rows = byMethod(data);
     expect(rows.cash).toMatchObject({ payments: 2, received: v(400_000), paidOut: v(0) });
     expect(rows.qris).toMatchObject({ payments: 1, received: v(700_000), paidOut: v(0) });
@@ -630,6 +645,12 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     expect(rowOf(out, "qris")).toMatch(/QRIS 1 Rp700\.000 Rp0 Rp700\.000/);
     expect(text(out)).toMatch(/Uang masuk shift ini Rp1\.100\.000/);
     expect(out).not.toContain("Belum dibayar");
+    // the cashier of this open shift counts it blind (0197): no cash figure, no total, while the QRIS row stays
+    const own = await load(w, fo);
+    expect(byMethod(own.data).cash).toMatchObject({ payments: 2, received: { state: "unavailable", reason: BLIND } });
+    expect(byMethod(own.data).qris).toMatchObject({ received: v(700_000) });
+    expect([own.data.moneyIn.state, own.data.sales.state]).toEqual(["unavailable", "unavailable"]);
+    expect(JSON.stringify(own.data)).not.toMatch(/400000|1100000/);
   }, LONG);
 
   it("a SIMULATED QRIS payment through the real mock port is stored but never counted in the shift, and its invoice still owes; a cash refund paid from the drawer is paid-out: net cash falls and K23 follows", async () => {
@@ -644,7 +665,7 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     const r = await w.as(fo, (db) => requestRefund(db, key(), line, { amount: 50_000, destination: "cash", reason: "Barang rusak" }));
     if (r.approval_id) await w.as(w.owner, (db) => decideApproval(db, r.approval_id!, true));
     await w.as(fo, (db) => payRefund(db, key(), r.refund_id, "cash"));
-    const { data, props } = await load(w, fo);
+    const { data, props } = await load(w, w.owner, { cabang: w.b1 });
     const rows = byMethod(data);
     expect(rows.qris).toBeUndefined(); // no real QRIS in the shift
     expect(rows.cash).toMatchObject({ payments: 1, received: v(300_000), paidOut: v(50_000) });
@@ -654,7 +675,7 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     expect(data.unpaid.total).toEqual(v(500_000));
     const out = html(props);
     expect(out.indexOf("Belum dibayar")).toBeGreaterThan(-1);
-    expect(out.indexOf("Belum dibayar")).toBeLessThan(out.indexOf('id="shift"')); // first, as UX-6 asks
+    expect(out.indexOf("Belum dibayar")).toBeLessThan(out.indexOf('id="kpi-uang"')); // before the first figure, as UX-6 asks
   }, LONG);
 
   it("patient balance used in the shift is listed apart and is not money in; the reconciliation with K23 still holds", async () => {
@@ -664,7 +685,7 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     const pid = await patient(w, w.b1, fo.staffId);
     await w.as(fo, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 500_000, cashTendered: 500_000 }));
     await sell(w, fo, 2, "balance", pid);
-    const { data, props } = await load(w, fo);
+    const { data, props } = await load(w, w.owner, { cabang: w.b1 });
     const rows = byMethod(data);
     expect(rows.balance).toMatchObject({ payments: 1, received: v(200_000) });
     expect(rows.cash).toMatchObject({ payments: 1, received: v(500_000) }); // the top-up is cash received at the counter
@@ -676,13 +697,13 @@ describe("T-111 shift summary on the real readers (PostgreSQL)", () => {
     const w = await world();
     const fo = await w.person("fo_cashier", w.b1);
     await w.as(fo, (db) => openShift(db, key(), { openingFloat: 150_000 }));
-    const empty = await load(w, fo);
+    const empty = await load(w, w.owner, { cabang: w.b1 });
     expect(empty.data.tenders).toMatchObject({ state: "value", rows: [{ method: "cash", payments: 0, received: v(0), paidOut: v(0) }] });
     expect(empty.data.moneyIn).toMatchObject({ state: "value", rp: 0 });
     expect(empty.data.sales).toMatchObject({ state: "value", rp: 0 });
     expect(empty.data.unpaid.count).toEqual({ state: "value", n: 0 });
     await sell(w, fo, 1, "edc");
-    const paid = await load(w, fo);
+    const paid = await load(w, w.owner, { cabang: w.b1 });
     expect(byMethod(paid.data).edc).toMatchObject({ payments: 1, received: v(100_000) });
     expect(paid.data.moneyIn).toMatchObject({ state: "value", rp: 100_000 });
   }, LONG);

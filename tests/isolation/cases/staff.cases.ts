@@ -7,10 +7,12 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { accessLog, endMembership, removeRole, revokeSession, setBranch, setDuty, staffSessions } from "../../../src/modules/org/access/access";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { answerOwnerGrant, assignRole as grantRole, decideRoleRequest, myOwnerGrants, pendingRoleRequests } from "../../../src/modules/org/roles/roles";
+import { answerOwnerGrant, assignRole as grantRole, decideRoleRequest, myOwnerGrants, pendingRoleRequests, waitingOwnerGrants, withdrawOwnerGrant } from "../../../src/modules/org/roles/roles";
+import { endMembershipOn, leftWork, withdrawEnd } from "../../../src/modules/org/staff/leaving";
 import { cancelInvite, invite, listInvitations, listStaff } from "../../../src/modules/org/staff/staff";
 import { decideCredential, endCredential, listCredentials, recordCredential } from "../../../src/modules/org/licences/licences";
-import { defineCases, expectLive, type IsolationEnv } from "../case";
+import { credentialProofFile, credentialProofs } from "../../../src/modules/org/licences/alone";
+import { defineCases, expectLive, type IsolationCase, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
 // A separate B staff member (finance) for the Owner-grant case: the staff action case ends
@@ -138,6 +140,15 @@ async function victimCredential(env: IsolationEnv): Promise<{ staffId: string; c
   return { staffId: doctor.staffId, credentialId, number };
 }
 const credentialMarks = new Map<string, string>();
+async function credentialPage(env: IsolationEnv) {
+  const v = await victimCredential(env);
+  credentialMarks.set(env.victim.tenantId, v.number);
+  return asOwner(env, async (db) => {
+    const staff = (await listStaff(db)).find((s) => s.staffId === v.staffId);
+    const listed = (await listCredentials(db, [v.staffId])).map((c) => c.number);
+    return staff ? { status: 200, body: { name: staff.name, listed } as never } : { status: 404, body: (listed.length ? listed : null) as never };
+  });
+}
 
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 // role_assign / role_request_decide raise SQLSTATEs (the action maps them): P0002 = not found, 42501 = forbidden.
@@ -181,9 +192,10 @@ async function adminPusatOf(env: IsolationEnv, t: string): Promise<string> {
 }
 
 export default defineCases(
-  {
+  // The list is a slot of its own beside the open staff member (list-record.tsx): @daftar on the list's address, its default on a member's.
+  ...["/staf", "/staf/@daftar", "/staf/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/staf",
+    id,
     expect: "filtered",
     marker: (env) => victims.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
@@ -194,7 +206,7 @@ export default defineCases(
       }));
       return { status: 200, body };
     },
-  },
+  })),
   {
     kind: "route",
     id: "/staf/[id]",
@@ -208,6 +220,60 @@ export default defineCases(
         const staff = (await listStaff(db)).find((s) => s.staffId === v.staffId);
         if (!staff) return { status: 404, body: null };
         return { status: 200, body: { name: staff.name, sessions: await refused(staffSessions(db, v.staffId)) } as never };
+      });
+    },
+  },
+  {
+    // P28 Pekerjaan yang Ditinggalkan: the reader of the page (staff_left_work, 0241) does not find B's staff member for A's Owner.
+    kind: "route",
+    id: "/staf/[id]/pekerjaan",
+    expect: "not-found",
+    marker: (env) => victims.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimStaff(env);
+      return asOwner(env, (db) => leftWork(db, v.staffId, null)).then(
+        (w) => ({ status: 200, body: { name: w.name } as never }),
+        (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
+      );
+    },
+  },
+  {
+    // N07 Tambah / Perpanjang Kredensial: the page loads the staff member as /staf/[id] does and lists their permits as "Izin lama".
+    kind: "route",
+    id: "/staf/[id]/kredensial/baru",
+    expect: "not-found",
+    marker: (env) => credentialMarks.get(env.victim.tenantId) ?? "",
+    run: credentialPage,
+  },
+  {
+    // N07 Periksa Sendiri: the same loader, then the permit by its id. (The command itself across clinics: tests/org/clinic-opening.test.ts;
+    // here every clinic has several Owners, so its positive control cannot succeed.)
+    kind: "route",
+    id: "/staf/[id]/kredensial/[kredensial]/periksa",
+    expect: "not-found",
+    marker: (env) => credentialMarks.get(env.victim.tenantId) ?? "",
+    run: credentialPage,
+  },
+  {
+    // N07: the file kept with a self-checked permit, seeded directly.
+    kind: "route",
+    id: "/staf/bukti/[id]#route",
+    expect: "not-found",
+    marker: (env) => credentialMarks.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      const v = await victimCredential(env);
+      credentialMarks.set(env.victim.tenantId, v.number);
+      const content = Buffer.from(`%PDF-1.7 ${v.number}`);
+      await env.owner.query(
+        `insert into credential_proofs (tenant_id, credential_id, file_name, media_type, size_bytes, sha256, content, note, uploaded_by)
+         values ($1, $2, $3, 'application/pdf', $4, encode(sha256($5::bytea), 'hex'), $5, 'Dicocokkan dengan kartu asli', $6)`,
+        [env.victim.tenantId, v.credentialId, `${v.number}.pdf`, content.length, content, v.staffId]);
+      return asOwner(env, async (db) => {
+        const listed = (await credentialProofs(db, [v.credentialId])).map((x) => x.credentialId);
+        return credentialProofFile(db, v.credentialId).then(
+          (f) => ({ status: 200, body: { file: f.fileName, listed } }),
+          (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" && listed.length === 0 ? { status: 404, body: null } : Promise.reject(e)),
+        ) as Promise<{ status: number; body: never }>;
       });
     },
   },
@@ -232,6 +298,7 @@ export default defineCases(
     async run(env) {
       const v = await victimStaff(env, true);
       const request = await victimRoleRequest(env, v.staffId);
+      const extra = await grantee(env);
       await expectLive(env, "B's staff member and invitation",
         `exists (select 1 from staff s join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id where s.id = $1 and (m.effective_to is null or m.effective_to > now()))
          and exists (select 1 from staff_invitations where id = $2 and state = 'pending')
@@ -253,6 +320,9 @@ export default defineCases(
         // and no role request of B is written.
         apDirect: await refusedSql(asAdminPusat(env, (db) => grantRole(db, v.staffId, "nurse"))),
         apRequest: await refusedSql(asAdminPusat(env, (db) => grantRole(db, v.staffId, "marketing"))),
+        // P28 (0241): the last working day and taking it back; the hand-over itself across clinics: tests/org/staff-leaving-pages.test.ts.
+        plan: await refused(asOwner(env, (db) => endMembershipOn(db, extra.staffId, new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)))),
+        unplan: await refused(asOwner(env, (db) => withdrawEnd(db, extra.staffId))),
         end: await refused(asOwner(env, (db) => endMembership(db, v.staffId))),
       };
       // The caller's own staff list contains the victim only for B (positive control marker); its Permintaan Peran list
@@ -305,7 +375,11 @@ export default defineCases(
         () => "done",
         (e) => ((e as { code?: string }).code === "P0002" ? "ERR_NOT_FOUND" : Promise.reject(e)),
       );
-      return { attempts: { answer }, body: { answer, mine } };
+      // N07 Batalkan: the grant that still waits (a new one after the control's decline), listed and withdrawn by the caller's own Owner.
+      const open = answer === "done" ? await victimGrant(env, g.staffId) : id;
+      const waiting = (await asOwner(env, (db) => waitingOwnerGrants(db))).map((x) => x.requestId);
+      const withdraw = await refusedSql(asOwner(env, (db) => withdrawOwnerGrant(db, open)));
+      return { attempts: { answer, withdraw }, body: { answer, mine, waiting } };
     },
   },
 );

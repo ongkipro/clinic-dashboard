@@ -16,8 +16,10 @@ import { correctRecord, signRecord, type StepUp } from "../../src/modules/clinic
 import {
   correctLetter, createLetter, getLetter, getTemplate, letterOptions, letterPdf, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
 } from "../../src/modules/documents/documents";
+import { FIELDS, PLACEHOLDER_HINT } from "../../src/app/(app)/templat/labels";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -187,6 +189,70 @@ describe("scenario PR-74: signed letter", () => {
     expect(JSON.stringify(idem)).not.toMatch(/rahasia|istirahat/i);
   });
 
+  it("HYG-AUDIT-90 (0191): only the draft the page showed is signed; a stale version is refused, the current one signs", async () => {
+    const v = await visit(A, await patient(A));
+    const { letterId } = await as(DOC, (db) => createLetter(db, key(), v, tplVersion));
+    const l = await as(DOC, (db) => getLetter(db, letterId));
+    await as(DOC, (db) => saveLetter(db, key(), letterId, `${l.body}\nDiubah dari tab lain.`));
+    expect(await reason(as(DOC, (db) => signLetter(db, key(), letterId, STEP, l.updated_at)))).toBe("stale_version");
+    expect(await code(as(DOC, (db) => signLetter(db, key(), letterId, STEP, l.updated_at)))).toBe("ERR_VERSION_CONFLICT");
+    const now = await as(DOC, (db) => getLetter(db, letterId));
+    expect([now.state, now.versions.length]).toEqual(["draft", 0]);
+    expect(await code(as(DOC2, (db) => signLetter(db, key(), letterId, STEP, l.updated_at)))).toBe(await code(as(DOC2, (db) => signLetter(db, key(), letterId, STEP))));
+    expect(await code(as(BDOC, (db) => signLetter(db, key(), letterId, STEP, now.updated_at)))).toBe("ERR_NOT_FOUND"); // another tenant
+    expect(await code(as(DOCB2, (db) => signLetter(db, key(), letterId, STEP, now.updated_at)))).toBe("ERR_NOT_FOUND"); // another branch
+    expect(await code(as(DOC, (db) => db.query(`select letter_sign($1, null::timestamptz)`, [letterId])))).toBe("raw:22023");
+    const k = key();
+    const { versionId } = await as(DOC, (db) => signLetter(db, k, letterId, STEP, now.updated_at));
+    expect(await as(DOC, (db) => signLetter(db, k, letterId, STEP, now.updated_at))).toEqual({ versionId, replayed: true });
+    expect((await as(DOC, (db) => signLetter(db, key(), letterId, STEP, now.updated_at))).versionId).toBe(versionId);
+    expect(await reason(as(DOC, (db) => signLetter(db, key(), letterId, STEP, l.updated_at)))).toBe("stale_version"); // also once signed
+    expect((await as(DOC, (db) => getLetter(db, letterId))).body).toContain("Diubah dari tab lain.");
+  });
+
+  it("HYG-AUDIT-90 (0191): a letter save that commits while the signature waits for the row is seen: the signature is refused", async () => {
+    const v = await visit(A, await patient(A));
+    const { letterId } = await as(DOC, (db) => createLetter(db, key(), v, tplVersion));
+    const shown = (await as(DOC, (db) => getLetter(db, letterId))).updated_at;
+    const holder = testPool({ connectionString: h.ownerUrl(), max: 1 });
+    const c = await holder.connect();
+    try {
+      await c.query("begin");
+      await c.query(`select set_config('app.tenant_id', $1, true)`, [A.tenantId]);
+      expect((await c.query(`update medical_letters set body = body || ' Tersimpan lebih dulu.', updated_at = clock_timestamp() where id = $1`, [letterId])).rowCount).toBe(1);
+      const sign = reason(as(DOC, (db) => signLetter(db, key(), letterId, STEP, shown)));
+      await expect.poll(async () => (await h.admin.query(`select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%letter_sign%'`)).rows[0].n, { timeout: 10_000 }).toBeGreaterThan(0);
+      await c.query("commit");
+      expect(await sign).toBe("stale_version");
+    } finally {
+      await c.query("rollback").catch(() => {});
+      c.release();
+      await holder.end();
+    }
+    expect((await as(DOC, (db) => getLetter(db, letterId))).state).toBe("draft");
+  });
+
+  it("HYG-AUDIT-116 (0190): the PDF prints the signature in the branch's own time (a signature before 07:00 WIB; a WITA branch)", async () => {
+    const v = await visit(A, await patient(A));
+    const { letterId } = await as(DOC, (db) => createLetter(db, key(), v, tplVersion));
+    await as(DOC, (db) => signLetter(db, key(), letterId, STEP));
+    const line = async () => letterPdf(await as(DOC, (db) => getLetter(db, letterId))).toString("latin1").replace(/\) Tj[\s\S]*?\(/g, " ");
+    await h.admin.query(`alter table medical_letters disable trigger medical_letters_guard`);
+    try {
+      await h.admin.query(`update medical_letters set signed_at = '2026-08-31T18:30:00Z' where id = $1`, [letterId]); // 1 September 01:30 WIB
+    } finally {
+      await h.admin.query(`alter table medical_letters enable always trigger medical_letters_guard`);
+    }
+    expect(await line()).toMatch(/1 September 2026 pukul 01[.:]30 WIB/);
+    expect(await line()).not.toContain("2026-08-31T18:30");
+    await h.admin.query(`update branches set timezone = 'Asia/Makassar' where id = $1`, [A.b1]);
+    try {
+      expect(await line()).toMatch(/1 September 2026 pukul 02[.:]30 WITA/);
+    } finally {
+      await h.admin.query(`update branches set timezone = 'Asia/Jakarta' where id = $1`, [A.b1]);
+    }
+  });
+
   it("HYG-AUDIT-55 (0169, Pasal 30(6)): after 48 h a letter never changes; a pending late correction from before is only rejected or cancelled", async () => {
     const pid = await patient(A);
     const v = await visit(A, pid);
@@ -214,6 +280,7 @@ describe("scenario PR-74: signed letter", () => {
     };
     const a1 = await legacy("Satu.");
     expect((await as(DOC2, (db) => getLetter(db, letterId))).pending_correction).toBe(true);
+    expect(await as(RO, (db) => shownSubject(db, "records_officer", a1))).toMatchObject({ facts: [], changes: [], impact: [expect.stringMatching(/hanya dapat ditolak/)], link: { href: `/templat/surat/${letterId}` } }); // 0196: the letter only, never its text
     expect(await code(as(RO, (db) => decideApproval(db, a1, true)))).toBe("ERR_VERSION_CONFLICT");
     expect((await h.admin.query(`select state from approvals where id = $1`, [a1])).rows[0].state).toBe("pending");
     await as(FH, (db) => decideApproval(db, a1, false, "Lewat 2x24 jam"));
@@ -242,6 +309,18 @@ describe("scenario PR-74: signed letter", () => {
 });
 
 describe("templates: versions, placeholders, roles", () => {
+  it("the fields the form offers per kind (templat/labels.ts FIELDS) are the database's", async () => {
+    for (const [kind, f] of Object.entries(FIELDS)) {
+      const t = await as(OWN, (db) => saveTemplate(db, key(), null, { kind: kind as "receipt", ...(kind === "letter" ? { letterType: "resume" as const } : {}),
+        name: `Isian ${kind}`, body: f.allowed.map((k) => `{{${k}}}`).join("\n"), paper: "a4" }));
+      const d = await as(OWN, (db) => getTemplate(db, t.templateId));
+      expect({ kind, required: d.required, allowed: d.allowed }).toEqual({ kind, ...f });
+      expect(f.allowed.filter((k) => !PLACEHOLDER_HINT[k])).toEqual([]);
+      // the preview has a sample for every field of the receipt ("-" stands for a value nobody gave)
+      if (kind === "receipt") expect(d.versions[0].preview.split("\n").map((line, i) => (line === "-" ? f.allowed[i] : null)).filter(Boolean)).toEqual(["klinik.npwp"]);
+      await as(OWN, (db) => retireTemplate(db, key(), t.templateId));
+    }
+  });
   it("Simpan Versi publishes n+1, the used version stays; retire stops new letters; placeholders closed and required", async () => {
     const t = await as(AP, (db) => saveTemplate(db, key(), null, { kind: "letter", letterType: "rujukan", name: "Surat Rujukan", body: LETTER, paper: "a4" }));
     const pid = await patient(A);
@@ -439,8 +518,8 @@ describe("guards, helpers, support classes, cross-tenant", () => {
   it("support classes; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name = any($1::text[]) order by 1`, [TABLES.map((x) => `public.${x}`)])).rows;
     expect(kinds.map((k) => `${k.table_name}:${k.support_class}`).sort()).toEqual([
-      "public.document_template_versions:config", "public.document_templates:config", "public.medical_letter_corrections:clinical",
-      "public.medical_letter_versions:clinical", "public.medical_letters:clinical"]);
+      "public.document_template_versions:config", "public.document_templates:config", "public.medical_letter_corrections:never",
+      "public.medical_letter_versions:never", "public.medical_letters:never"]);
     for (const f of ["documents_guard()", "template_placeholders(text)", "template_check(text,text,text)", "template_fill(text,jsonb)", "letter_values(uuid,uuid,uuid)",
       "letter_hash(text)", "letter_current(uuid,uuid)", "template_actor(text)", "letter_actor()", "letter_own(record,uuid)", "letter_body_ok(text)",
       "letter_write_version(medical_letters,text,text,uuid,text,uuid)", "letter_correction_sync()", "template_reader()", "letter_reader()", "letter_row(medical_letters)"]) {

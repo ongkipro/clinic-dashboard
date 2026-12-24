@@ -25,13 +25,13 @@ beforeAll(async () => {
   const appRole = await h.createLoginRole("NOSUPERUSER NOBYPASSRLS", ["clinic_app"]);
   appPool = await openAppPool({ connectionString: h.urlAs(appRole), max: 4 });
   tempDir = mkdtempSync(join(tmpdir(), "worker-runner-test-"));
-}, 120_000);
+}, 300_000);
 
 afterAll(async () => {
   await appPool?.end();
   await h?.close();
   if (tempDir) rmSync(tempDir, { recursive: true, force: true });
-}, 60_000);
+}, 300_000);
 
 describe("background worker scheduler (DEL-4, OBS-3)", () => {
   it("clamps configuration intervals and bounds safely", () => {

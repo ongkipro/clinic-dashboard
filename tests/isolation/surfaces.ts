@@ -116,12 +116,16 @@ const VENDOR_AUTH = "vendor-console account-level auth (clinic_auth role, no ten
 // (tests/platform/hosts.test.ts); fixed product text plus the public vendor identity from vendor_identity() (0017), no tenant row.
 const SITE = "KlinikMu site page on SITE_HOST only (HYG-AUDIT-93; tests/platform/hosts.test.ts, tests/ui/site.spec.ts): fixed text and the public vendor identity (vendor_identity(), 0017), no tenant context or row";
 export const EXEMPT: Exemption[] = [
+  { kind: "route", id: "/audit/pemeriksaan-akses", reason: "takes only a month; tenant, branch and reader come from the acting context in the database (record_access_sample, 0214); tests/access/readers.test.ts: the facility head of B reads none of A's openings or checks" },
+  { kind: "action", id: "app/(app)/audit/pemeriksaan-akses/actions", reason: "takes only a month and a note, no id: the row goes to the acting tenant and branch (record_access_check, 0214); tests/access/readers.test.ts: A's check does not show for B" },
+  { kind: "route", id: "/audit/kebijakan-akses", reason: "a fixed text with the clinic, branch and name of the acting context; takes nothing from the client" },
   { kind: "route", id: "/api/auth/[...all]#route", reason: AUTH },
   { kind: "route", id: "/masuk", reason: AUTH },
   { kind: "route", id: "/verifikasi", reason: AUTH },
   { kind: "route", id: "/aktifkan-2fa", reason: AUTH },
   { kind: "route", id: "/terkunci", reason: AUTH },
   { kind: "action", id: "app/(auth)/terkunci/actions", reason: AUTH },
+  { kind: "route", id: "/api/v1/activity#route", reason: "HYG-AUDIT-120 input report for the idle lock: reads nothing from the request, returns a bare status and stamps only the request's own session (tests/auth/activity-report.test.ts proves another clinic's session is untouched and its cookies select nothing)" },
   { kind: "route", id: "/undangan", reason: "invitation link page (/undangan#<token>, HYG-AUDIT-69): renders no data itself; its client component posts the token to the actions below (tests/auth/link-token.test.ts)" },
   { kind: "route", id: "/undangan/[token]#route", reason: "old path-form invitation link (HYG-AUDIT-69): GET handler with a fixed page that never reads the token; its script moves the token to the fragment form in the browser; no data (tests/auth/link-token.test.ts)" },
   { kind: "action", id: "app/(auth)/undangan/actions", reason: "invitation view and acceptance: shows only the invited name, clinic, roles and email for a valid token, creates the invited account and membership from the token only (tests/org/access.test.ts, tests/auth/link-token.test.ts)" },
@@ -156,6 +160,7 @@ export const EXEMPT: Exemption[] = [
   { kind: "route", id: "/vendor/undangan/[token]#route", reason: "old path-form Tim Vendor invitation link (HYG-AUDIT-69): GET handler with a fixed page that never reads the token; its script moves the token to the fragment form in the browser; no data (tests/auth/link-token.test.ts)" },
   { kind: "route", id: "/vendor/tenant", reason: "vendor console platform page (no tenant context): clinic_vendor has no tenant-table privilege; reads, per tenant, only state, legal name, branch count, the monthly server fee in force, the go-live date, a payment status (overdue / due / paid / closed / none) and a health tone (HYG-AUDIT-11, 0152) through vendor_console_tenants behind vendor_console_guard; never staff, patient, clinical or invoice rows (tests/vendor/host.test.ts, tests/vendor/console-lists.test.ts)" },
   { kind: "route", id: "/dev/galeri", reason: "development-only component gallery, refused in production (T-012)" },
+  { kind: "route", id: "/dev/bagian", reason: "development-only page-parts gallery with static sample data, refused in production (tests/isolation/dev-routes.test.ts)" },
   { kind: "route", id: "/dev/templat", reason: "development-only page-template gallery with static sample data, refused in production (T-014)" },
   { kind: "route", id: "/api/health#route", reason: "platform liveness probe (OBS-3, OBSERVABILITY.md): no DB query and no tenant data; APP_HOST only (tests/platform/health.test.ts, tests/platform/hosts.spec.ts)" },
   { kind: "route", id: "/api/health/db#route", reason: "platform database readiness probe (OBS-3, TEN-2): runs SELECT 1 only on unbound clinic_app pool, touches no tenant tables and leaks no errors; APP_HOST only (tests/platform/health.test.ts, tests/platform/hosts.spec.ts)" },

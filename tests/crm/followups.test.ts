@@ -236,7 +236,7 @@ describe("T-093 Scenario PR-30 (control due)", () => {
 
 describe("T-093 PR-83 no-shows → a CS task", () => {
   it("with a DP (forfeited) and without a DP (no money moves): one CS task each, never twice", async () => {
-    const past = new Date(Math.floor((Date.now() - 2 * 3_600_000) / 900_000) * 900_000);
+    const past = new Date(Math.floor((Date.now() - 24 * 3_600_000) / 900_000) * 900_000); // yesterday: with a DP, not before the last hour of the day (0277)
     const ptDp = await patient(A, "Pasien Tidak Datang DP", FO);
     const aDp = await appointment(ptDp, new Date(Date.now() + 48 * 3_600_000), dpSvc.versionId);
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), aDp, { method: "edc" }));
@@ -373,6 +373,16 @@ describe("T-093 the other date rules", () => {
     });
     await scan(day(0));
     expect((await fu("receivable", rc2)).map((x) => x.step)).toEqual(["row_1"]);
+    // a new schedule starts at row 1 again: its overdue row is a task of its own, also when the first one is finished (r-access)
+    await paused(["instalment_schedules", "instalment_rows"], async () => {
+      await h.admin.query(`update instalment_schedules set state = 'cancelled', cancel_reason = 'replaced', cancelled_at = now(), cancelled_by = $2, cancelled_as = 'fo_cashier' where receivable_id = $1`, [rc2, FO.staffId]);
+      const s = (await h.admin.query(`insert into instalment_schedules (tenant_id, branch_id, patient_id, receivable_id, version, base_paid, command_key, created_by, created_as)
+          values ($1, $2, $3, $4, 2, 0, $5, $6, 'fo_cashier') returning id`, [A.tenantId, A.b1, pt2, rc2, `k-${key()}`, FO.staffId])).rows[0].id as string;
+      await h.admin.query(`insert into instalment_rows (tenant_id, branch_id, schedule_id, seq, due_on, amount) values ($1, $2, $3, 1, $4, 600000)`, [A.tenantId, A.b1, s, day(-1)]);
+    });
+    await scan(day(0));
+    await scan(day(0));
+    expect((await fu("receivable", rc2)).map((x) => x.step).sort()).toEqual(["row_1", "v2_row_1"]);
   });
 
   it("plan items not selected after SET-22 kunjungan_kedua (60 days) → the plan's BC; dormant after tidak_datang (90 days) → CS, keyed to the last visit", async () => {

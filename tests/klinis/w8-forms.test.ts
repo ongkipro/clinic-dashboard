@@ -1,5 +1,5 @@
 // HYG-AUDIT-42 wave 8 (klinis P2): the Pendampingan selection question names the item count and the estimated total, Batalkan
-// Permintaan asks first, the "Buka Persetujuan Tindakan" link is for doctor/nurse only, and the BC Pendamping card offers "Saya BC
+// Permintaan asks first, the "Buka Persetujuan Tindakan" link is for doctor/nurse only, and the BC Pembimbing card offers "Saya BC
 // Pendamping" only on a plan with no guiding BC and no pending replacement. Rendered on the server with useActionState stubbed (no DOM
 // library in this repo); the SQL side is tests/commission/commission.test.ts.
 import { createElement } from "react";
@@ -76,20 +76,20 @@ describe("Permintaan", () => {
   });
 });
 
-describe("BC Pendamping card", () => {
+describe("BC Pembimbing card", () => {
   const plan = (o: object) => ({ plan_id: ID, title: "Program Jerawat", active: null, pending: null, ...o });
-  it("no guiding BC: Saya BC Pendamping", () => {
+  it("no guiding BC: Saya BC Pembimbing", () => {
     answer.current = {};
     const out = renderToStaticMarkup(createElement(GuidingForm, { ctx, visit: ID, plan: plan({}) }));
-    expect(out).toContain("Belum ada BC Pendamping.");
-    expect(out).toContain("Saya BC Pendamping");
+    expect(out).toContain("Belum ada BC Pembimbing.");
+    expect(out).toContain("Saya BC Pembimbing");
   });
   it("another BC set: named, no form; a pending replacement: Menunggu persetujuan, no form", () => {
     const other = renderToStaticMarkup(createElement(GuidingForm, { ctx, visit: ID, plan: plan({ active: { staff_id: ID, name: "Dewi", mine: false } }) }));
-    expect(other).toContain("BC Pendamping: Dewi");
+    expect(other).toContain("BC Pembimbing: Dewi");
     expect(other).not.toContain("<form");
     const mine = renderToStaticMarkup(createElement(GuidingForm, { ctx, visit: ID, plan: plan({ active: { staff_id: ID, name: "X", mine: true } }) }));
-    expect(mine).toContain("BC Pendamping: Anda");
+    expect(mine).toContain("BC Pembimbing: Anda");
     expect(mine).not.toContain("<form");
     const waiting = renderToStaticMarkup(createElement(GuidingForm, { ctx, visit: ID, plan: plan({ pending: { staff_id: ID, name: "Dewi", mine: false } }) }));
     expect(waiting).toContain("Menunggu persetujuan:");

@@ -10,7 +10,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 vi.mock("server-only", () => ({}));
-const { cachedOps, probeResponse, readOps, resetOpsCache } = await import("../../src/lib/observability/probe");
+const { cachedOps, OPS_SQL, probeResponse, readOps, resetOpsCache } = await import("../../src/lib/observability/probe");
 
 let h: Harness;
 let app: pg.Pool;
@@ -28,13 +28,13 @@ beforeAll(async () => {
     await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, $2, 'emkm')`, [id, name]);
     tenants.push(id);
   }
-}, 120_000);
+}, 300_000);
 
 afterAll(async () => {
   await app?.end();
   await vendor?.end();
   await h?.close();
-}, 60_000);
+}, 300_000);
 
 const snapshot = async (pool = app) => (await pool.query(`select ops_health_snapshot() s`)).rows[0].s as Record<string, Record<string, unknown>>;
 const leaks = (text: string) => [...tenants, SENTINEL, "HealthProbe", "ops.probe"].filter((x) => text.includes(x));
@@ -72,6 +72,15 @@ describe("ops_health_snapshot", () => {
     expect(s.backup.age_seconds as number).toBeGreaterThanOrEqual(7200);
     await expect(h.admin.query(`select ops_record_backup('full', now() + interval '1 hour')`)).rejects.toMatchObject({ code: "23514" });
     await expect(h.admin.query(`select ops_record_backup('nightly', now())`)).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("the probe's query adds the archiver's statistics reset, read as clinic_app; the rest is the snapshot", async () => {
+    const s = (await app.query(OPS_SQL)).rows[0].s as Record<string, Record<string, unknown>>;
+    const reset = (await h.admin.query(`select stats_reset from pg_stat_archiver`)).rows[0].stats_reset as Date;
+    expect(new Date(s.backup.wal_stats_reset_at as string).getTime()).toBe(reset.getTime());
+    delete s.backup.wal_stats_reset_at;
+    expect(Object.keys(s.backup).sort()).toEqual(Object.keys((await snapshot()).backup).sort());
+    expect(s.worker).toMatchObject({ workers: 1 });
   });
 
   it("grants: clinic_app beats and reads; clinic_vendor neither (it reads through the guarded vendor_console_health); only the owner records a backup; no table privilege", async () => {

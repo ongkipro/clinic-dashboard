@@ -16,8 +16,9 @@ import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { releaseAddition } from "../../src/modules/cashier/additions/additions";
-import { issueKasirInvoice, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { issueKasirInvoice, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
@@ -27,14 +28,17 @@ import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/
 import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { enableMockPort } from "../../src/modules/payments/payments";
-import { confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
+import { addPrescriptionItem, confirmSelection, createPrescription, handOver, prepareDispensing, signPrescription, type SelectionItem } from "../../src/modules/pharmacy/pharmacy";
 import { collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
-import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
+import { blockersOf, finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { closeVisit } from "../../src/modules/visits/visits";
+import { payState } from "../../src/app/(app)/kasir/labels";
+import { unitLimit } from "../../src/app/(app)/piutang/refund-limit";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
+import { shownSubject } from "../support/approval-subject";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -239,6 +243,7 @@ describe("money scenario 15 and PR-21: a product refund", () => {
     const s = await counterSale(1);
     const r = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 333_000, destination: "cash", reason: "Pasien minta tunai", returnedQuantity: 1 }));
     expect(r.state).toBe("requested");
+    expect((await as(FO, (db) => ownRequests(db))).rows.find((x) => x.about?.invoice_id === s.invoiceId)).toMatchObject({ kind: "refund_exception", state: "pending", about: { invoice: expect.any(String) } }); // 0200: which bill
     // Nothing moves yet; the room is reserved.
     expect(await balance(s.pid)).toBe(0);
     expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(0);
@@ -247,6 +252,7 @@ describe("money scenario 15 and PR-21: a product refund", () => {
     expect(await code(as(FO, (db) => payRefund(db, key(), r.refund_id, "cash")))).toBe("ERR_VERSION_CONFLICT");
     // The manager under the default SET-11 (owner only) is refused; the requester cannot approve their own.
     expect(await code(as(MGR, (db) => decideApproval(db, r.approval_id!, true)))).toBe("ERR_FORBIDDEN");
+    expect(await as(OWN, (db) => shownSubject(db, "owner", r.approval_id!))).toMatchObject({ changes: [{ label: "Uang pasien di item ini", after: "Rp0" }], impact: [expect.stringContaining("Rp333.000"), "Dibayar tunai, sesuai cara pasien membayar."], link: { href: `/piutang/refund/${r.refund_id}` } }); // 0196
     await as(OWN, (db) => decideApproval(db, r.approval_id!, true));
     expect((await refundRow(r.refund_id)).state).toBe("approved");
     const k = key();
@@ -264,20 +270,24 @@ describe("money scenario 15 and PR-21: a product refund", () => {
 
   it("PR-37 maker-checker and SET-11: a manager requests, may not approve their own; with owner_manager another manager approves; rejected → failed, the room freed", async () => {
     const s = await counterSale(1);
-    const r = await as(MGR, (db) => requestRefund(db, key(), s.line, { amount: 100_000, destination: "cash", reason: "Kemasan rusak" }));
+    const r = await as(MGR, (db) => requestRefund(db, key(), s.line, { amount: 30_000, destination: "cash", reason: "Kemasan rusak" }));
     expect(await code(as(MGR, (db) => decideApproval(db, r.approval_id!, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
     await as(OWN, (db) => changeSetting(db, { key: "SET-11", branchId: null, value: "owner_manager", reason: "Manajer boleh" }));
     try {
       await as(MGR2, (db) => decideApproval(db, r.approval_id!, true));
       expect((await refundRow(r.refund_id)).state).toBe("approved");
+      // 0249: what a manager approves counts together with what the line already gave away (SET-12: 10%)
+      const more = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 5_000, destination: "cash", reason: "Kemasan rusak lagi" }));
+      expect(await code(as(MGR2, (db) => decideApproval(db, more.approval_id!, true)))).toBe("ERR_FORBIDDEN");
+      await as(FO, (db) => cancelApproval(db, more.approval_id!));
     } finally {
       await as(OWN, (db) => changeSetting(db, { key: "SET-11", branchId: null, restore: true, reason: "Kembali" }));
     }
     const r2 = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 100_000, destination: "cash", reason: "Kemasan rusak lagi" }));
-    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(133_000);
+    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(203_000);
     await as(OWN, (db) => decideApproval(db, r2.approval_id!, false, "Tidak sesuai kebijakan"));
     expect([(await refundRow(r2.refund_id)).state, (await refundRow(r2.refund_id)).failure_code]).toEqual(["failed", "rejected"]);
-    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(233_000);
+    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(303_000);
     // A requester may withdraw a pending request (cancelled → failed).
     const r3 = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1_000, destination: "cash", reason: "Coba tarik" }));
     await as(FO, (db) => cancelApproval(db, r3.approval_id!));
@@ -344,10 +354,10 @@ describe("the PKP variant (scenario 15 PKP / 19 pattern): VAT reversed in propor
     await as(cfo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 333_000, cashTendered: 333_000 }]));
     let l = await lineOf(invoiceId);
     expect([Number(l.vat_base), Number(l.vat_amount), Number(l.vat_recognised_amount)]).toEqual([300_000, 33_000, 33_000]);
-    const r = await as(cfo, (db) => requestRefund(db, key(), l.id, { amount: 111_000, reason: "Sebagian dikembalikan" }));
+    const r = await as(cown, (db) => requestRefund(db, key(), l.id, { amount: 111_000, reason: "Sebagian dikembalikan" }));
     l = await lineOf(invoiceId);
     expect([Number((await refundRow(r.refund_id)).vat_reversed), Number(l.vat_reversed_amount), Number(l.moved_to_balance)]).toEqual([11_000, 11_000, 111_000]);
-    await as(cfo, (db) => requestRefund(db, key(), l.id, { amount: 222_000, reason: "Sisanya dikembalikan" }));
+    await as(cown, (db) => requestRefund(db, key(), l.id, { amount: 222_000, reason: "Sisanya dikembalikan" }));
     l = await lineOf(invoiceId);
     expect([Number(l.vat_reversed_amount), Number(l.moved_to_balance), await balance(pid)]).toEqual([33_000, 333_000, 333_000]);
     // DATA-32: a PKP visit line delivered and unpaid, converted to a receivable, recognises its whole VAT now. The delivery is a
@@ -380,7 +390,7 @@ describe("money scenario 9: a treatment not performed", () => {
   it("9: refunded to balance (undelivered); 9b: the cash exception approved and paid; VAT none (exempt)", async () => {
     const s = await visitReady({ name: "Pasien Batal Tindakan" });
     const line = (await lineOf(s.invoiceId)).id as string;
-    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 200_000, reason: "Tindakan tidak jadi" }));
+    const r = await as(OWN, (db) => requestRefund(db, key(), line, { amount: 200_000, reason: "Tindakan tidak jadi" }));
     expect([(await refundRow(r.refund_id)).delivered, await balance(s.pid)]).toEqual([false, 200_000]);
     const c = await as(FO, (db) => requestRefund(db, key(), line, { amount: 300_000, destination: "cash", reason: "Pasien minta tunai" }));
     await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
@@ -395,11 +405,11 @@ describe("money scenario 9: a treatment not performed", () => {
     const s1 = await visitReady({ name: "Pasien Berhenti Klinik" });
     await finish((await start(s1.v, s1.itemId)).executionId, "clinic_stop");
     const l1 = (await lineOf(s1.invoiceId)).id as string;
-    const r1 = await as(FO, (db) => requestRefund(db, key(), l1, { amount: 100_000, reason: "Dihentikan klinik" }));
+    const r1 = await as(OWN, (db) => requestRefund(db, key(), l1, { amount: 100_000, reason: "Dihentikan klinik" }));
     const s2 = await visitReady({ name: "Pasien Selesai Tindakan" });
     await finish((await start(s2.v, s2.itemId)).executionId);
     const l2 = (await lineOf(s2.invoiceId)).id as string;
-    const r2 = await as(FO, (db) => requestRefund(db, key(), l2, { amount: 100_000, reason: "Komplain hasil" }));
+    const r2 = await as(OWN, (db) => requestRefund(db, key(), l2, { amount: 100_000, reason: "Komplain hasil" }));
     expect([(await refundRow(r1.refund_id)).delivered, (await refundRow(r2.refund_id)).delivered]).toEqual([false, true]);
   });
 });
@@ -420,6 +430,10 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
     expect(Number((await lineOf(inv)).receivable_amount)).toBe(400_000);
     expect(await payment(s.v)).toBe("done");
     expect(await close(s.v)).toBe("ok");
+    // 0210: nothing is left at the cashier, and the lists can tell that nothing was received either; the first bill was paid.
+    const { recent } = await as(FO, (db) => kasirQueue(db));
+    const seen = (id: string) => { const x = recent.find((y) => y.id === id)!; return [x.total, x.outstanding, x.received]; };
+    expect([seen(inv), seen(s.invoiceId)]).toEqual([[400_000, 0, 0], [500_000, 0, 500_000]]);
     expect(await events("receivable", rc.receivable_id)).toEqual(["ReceivableCreated"]);
     expect(await as(FO, (db) => convertToReceivable(db, k, s.v))).toEqual(rc);
     // The converted invoice cannot be voided; nothing is owed on it.
@@ -450,6 +464,19 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
     expect(al).toEqual([{ a: 150_000, v: 0, invoice_id: null }, { a: 250_000, v: 0, invoice_id: null }]);
     expect(await code(as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "cash", amount: 1, cashTendered: 1 })))).toBe("ERR_VERSION_CONFLICT");
     expect(await events("receivable", rc.receivable_id)).toEqual(["ReceivableCreated", "ReceivableCollected", "ReceivableCollected"]);
+  });
+
+  it("a bill of two released additions, one performed: that one becomes a receivable, the rest stays open with nothing received", async () => {
+    const s = await visitReady({ name: "Pasien Sebagian Piutang" });
+    const a = await addition(s);
+    const b = await addition(s);
+    for (const x of [a, b]) await release(FO, x.itemId, MGR.staffId);
+    await finish((await start(s.v, a.itemId)).executionId);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [a, b].map((x) => ({ itemId: filler, quantity: 1, planItemId: x.itemId }))));
+    expect((await as(FO, (db) => convertToReceivable(db, key(), s.v))).amount).toBe(400_000);
+    const row = (await as(FO, (db) => kasirQueue(db))).open.find((x) => x.id === invoiceId)!;
+    expect([row.total, row.outstanding, row.received, payState(row).label]).toEqual([800_000, 400_000, 0, "Belum dibayar"]);
   });
 
   it("nothing to convert; roles and branches; overpayment refused; the auditor reads masked", async () => {
@@ -502,7 +529,9 @@ describe("PR-37: write-offs", () => {
     expect(await code(as(FIN, (db) => requestWriteOff(db, key(), rc.receivable_id, "Ajukan lagi")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     expect(await code(as(OWN, (db) => writeOffAsOwner(db, key(), rc.receivable_id, "Owner langsung hapus saja")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     expect(await code(as(MGR, (db) => decideApproval(db, a1.approvalId, true)))).not.toBe("ok");
+    expect(await as(OWN, (db) => shownSubject(db, "owner", a1.approvalId))).toMatchObject({ changes: [{ before: "Rp400.000", after: "Rp0" }], link: { href: `/piutang/${rc.receivable_id}` } }); // 0196
     await as(OWN, (db) => decideApproval(db, a1.approvalId, false, "Masih bisa ditagih"));
+    expect((await as(FO, (db) => ownRequests(db, { ids: [a1.approvalId] }))).rows).toMatchObject([{ kind: "write_off", state: "declined", about: { receivable_id: rc.receivable_id, invoice: expect.any(String) } }]); // 0200: which bill
     expect((await h.admin.query(`select write_off_approval_id from receivables where id = $1`, [rc.receivable_id])).rows[0].write_off_approval_id).toBeNull();
     const a2 = await as(FIN, (db) => requestWriteOff(db, key(), rc.receivable_id, "Tidak tertagih setelah ditagih"));
     await as(OWN, (db) => decideApproval(db, a2.approvalId, true));
@@ -535,3 +564,702 @@ describe("the patient merge", () => {
 
 });
 
+// ── HYG-AUDIT-114 (0188): the start gate, the hand-over, the close, the returns and the last collection follow the money ──
+const gate = (v: string, itemId: string) => start(v, itemId).then(() => [] as string[], (e) => blockersOf(e));
+const cashRefund = (line: string, amount: number) => as(FO, (db) => requestRefund(db, key(), line, { amount, destination: "cash", reason: "Pasien minta tunai" }));
+// the owner gives it: part of a price, or work already done, is goodwill, and the front desk has no limit of its own (0249, SET-12)
+const toBalance = (line: string, amount: number, returnedQuantity?: number) => as(OWN, (db) => requestRefund(db, key(), line, { amount, reason: "Dikembalikan ke pasien", returnedQuantity }));
+// A new visit of the patient with its own signed exam; the earlier plan and its consent stay in force.
+async function nextVisit(s: Pick<S, "pid" | "v">) {
+  await h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1 and closed_at is null`, [s.v]);
+  const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+    [A.tenantId, A.b1, s.pid, FO.staffId])).rows[0].id as string;
+  const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+  await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+  return v;
+}
+
+describe("HYG-AUDIT-114: a treatment starts only against money that is still there (BILL-1, BILL-3, BILL-14, DEC-090)", () => {
+  it("refunded in full: blocked (refunded); a pending cash refund blocks until it is decided (refund_pending); a rejected one frees the start", async () => {
+    const s = await visitReady({ name: "Pasien Refund Lalu Mulai" });
+    await toBalance((await lineOf(s.invoiceId)).id, 500_000);
+    expect(await gate(s.v, s.itemId)).toEqual(["refunded"]);
+    const t = await visitReady({ name: "Pasien Refund Menunggu" });
+    const c = await cashRefund((await lineOf(t.invoiceId)).id, 500_000);
+    expect(await gate(t.v, t.itemId)).toEqual(["refund_pending"]);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, false, "Tindakan tetap dilakukan"));
+    expect(await gate(t.v, t.itemId)).toEqual([]);
+  });
+
+  // 0210: refund_line_options says what the line is, and the limit the refund form names is the gate's own (line_units_left), after
+  // an earlier goodwill refund too.
+  it("the limit the refund form names is where the start is blocked", async () => {
+    const line = async (invoice: string) => (await as(FO, (db) => refundOptions(db, invoice))).lines[0];
+    // the first visit is refunded one rupiah below the limit, the second up to it
+    for (const [short, blockers] of [[1, []], [0, ["refund_pending"]]] as const) {
+      const s = await visitReady({ name: "Pasien Batas Refund" });
+      const l = await line(s.invoiceId);
+      expect([l.kind, l.quantity, l.unit_price, unitLimit(l)]).toEqual(["service", 1, 500_000, { amount: 500_000, units: 1 }]);
+      await toBalance(l.id, 100_000);
+      const left = unitLimit(await line(s.invoiceId)).amount;
+      expect(left).toBe(400_000);
+      await cashRefund(l.id, left - short);
+      expect(await gate(s.v, s.itemId)).toEqual(blockers);
+    }
+    const two = await planVisit({ items: [{ qty: 2 }], lines: [[facial, 2]] });
+    const l2 = await line(two.invoiceId);
+    expect(unitLimit(l2)).toEqual({ amount: 500_000, units: 2 });
+    await cashRefund(l2.id, 500_000);
+    expect(await gate(two.v, two.itemId)).toEqual(["refund_pending"]);
+    const serumLine = await line((await counterSale(1, false, "Pasien Batas Serum")).invoiceId);
+    expect([serumLine.kind, serumLine.quantity, serumLine.unit_price]).toEqual(["product", 1, 333_000]);
+  });
+
+  it("a refund smaller than the price (goodwill) does not block the start", async () => {
+    const s = await visitReady({ name: "Pasien Potongan Sebagian" });
+    await toBalance((await lineOf(s.invoiceId)).id, 100_000);
+    await cashRefund((await lineOf(s.invoiceId)).id, 50_000);
+    expect(await gate(s.v, s.itemId)).toEqual([]);
+  });
+
+  it("an addition paid and then refunded does not start; the paid initial treatment of the visit still does", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Refund" });
+    const { itemId } = await addition(s);
+    const inv = await billAddition(s, itemId);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 400_000, cashTendered: 400_000 }]));
+    const c = await cashRefund((await lineOf(inv)).id, 400_000);
+    expect(await gate(s.v, itemId)).toEqual(["refund_pending"]);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
+    await as(FO, (db) => payRefund(db, key(), c.refund_id, "cash"));
+    expect(await gate(s.v, itemId)).toEqual(["refunded"]);
+    expect(await gate(s.v, s.itemId)).toEqual([]);
+  });
+
+  it("no selection and no bill: blocked; a paid bill of another item does not cover the treatment", async () => {
+    const pid = await patient(A, A.b1, "Pasien Tanpa Pilihan");
+    const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+    const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+    const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program Tanpa Pilihan", "Kondisi"));
+    const { itemId } = await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: facialV, qty: 1 }));
+    await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+    await consent(v, planId);
+    expect(await gate(v, itemId)).toEqual(["payment_unpaid"]);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: serum, quantity: 1 }]));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 333_000, cashTendered: 333_000 }]));
+    expect(await gate(v, itemId)).toEqual(["payment_unpaid"]);
+  });
+
+  it("BILL-14: a medical stop is redone free on the next visit; not after its money went back; a paid treatment not started that day starts on the next visit, once", async () => {
+    const s = await visitReady({ name: "Pasien Ulang Gratis" });
+    await finish((await start(s.v, s.itemId)).executionId, "medical_stop");
+    const v2 = await nextVisit(s);
+    const { executionId } = await start(v2, s.itemId);
+    await finish(executionId);
+    expect(await close(v2)).toBe("ok");
+    const v3 = await nextVisit({ ...s, v: v2 });
+    expect(await gate(v3, s.itemId)).toEqual(["payment_unpaid"]); // performed once: no second free one
+    const t = await visitReady({ name: "Pasien Berhenti Refund" });
+    await finish((await start(t.v, t.itemId)).executionId, "clinic_stop");
+    await toBalance((await lineOf(t.invoiceId)).id, 500_000);
+    expect(await gate(await nextVisit(t), t.itemId)).toEqual(["payment_unpaid"]);
+    const u = await visitReady({ name: "Pasien Tunda Tindakan" });
+    const u2 = await nextVisit(u);
+    expect(await gate(u2, u.itemId)).toEqual([]);
+  });
+
+  it("the visit does not close with a performed treatment nobody billed", async () => {
+    const s = await visitReady({ name: "Pasien Lolos Tagihan" });
+    await finish((await start(s.v, s.itemId)).executionId);
+    // the state 0187 allowed: performed, no issued bill (written as the owner; the gate now prevents it)
+    const off = async (on: boolean) => { for (const t of ["invoices"]) await h.admin.query(`alter table ${t} ${on ? "enable" : "disable"} trigger user`); };
+    await off(false);
+    try {
+      await h.admin.query(`update invoices set visit_id = null where id = $1`, [s.invoiceId]);
+    } finally {
+      await off(true);
+      for (const r of (await h.admin.query(`select tgname from pg_trigger where tgrelid = 'invoices'::regclass and not tgisinternal`)).rows) await h.admin.query(`alter table invoices enable always trigger ${r.tgname}`);
+    }
+    expect(await close(s.v)).toBe("ERR_VERSION_CONFLICT:unbilled_treatment");
+  });
+
+  it("a refund approved while the treatment ran is paid as delivered: the delivery is read when the money leaves", async () => {
+    const s = await visitReady({ name: "Pasien Refund Saat Tindakan" });
+    const { executionId } = await start(s.v, s.itemId);
+    const c = await cashRefund((await lineOf(s.invoiceId)).id, 500_000);
+    expect((await refundRow(c.refund_id)).delivered).toBe(false);
+    await finish(executionId);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
+    await as(FO, (db) => payRefund(db, key(), c.refund_id, "cash"));
+    expect([(await refundRow(c.refund_id)).state, (await refundRow(c.refund_id)).delivered]).toEqual(["paid", true]);
+    expect(await h.admin.query(`update refunds set delivered = false where id = $1`, [c.refund_id]).then(() => "ok", () => "refused")).toBe("refused");
+  });
+});
+
+// ── HYG-AUDIT-114, second round: counted per unit, never per line ──
+// A visit with a signed exam, a plan of `items` (facial unless named), consent, optionally the selection, and a paid bill of `lines` [item, quantity].
+async function planVisit(o: { items: { version?: string; qty?: number }[]; lines?: [string, number][]; select?: boolean; pid?: string }) {
+  const pid = o.pid ?? await patient(A, A.b1, "Pasien Hitung Unit");
+  const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+    [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+  const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+  const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program Unit", "Kondisi"));
+  const itemIds: string[] = [];
+  for (const x of o.items) itemIds.push((await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: x.version ?? facialV, qty: x.qty ?? 1 }))).itemId);
+  await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+  await consent(v, planId);
+  if (o.select !== false) await as(BC, (db) => confirmSelection(db, key(), v, { items: itemIds.map((planItemId) => ({ planItemId })) }));
+  const invoiceId = o.lines ? await billAndPayLines(v, pid, o.lines) : "";
+  const lines = (await h.admin.query(`select id, item_id, quantity::int q, line_total::int t from invoice_lines where invoice_id = nullif($1, '')::uuid order by created_at, id`, [invoiceId])).rows as { id: string; item_id: string; q: number; t: number }[];
+  return { pid, v, examId, planId, itemIds, itemId: itemIds[0], invoiceId, lines };
+}
+async function billAndPayLines(v: string, pid: string, lines: [string, number][]) {
+  const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+  await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, lines.map(([itemId, quantity]) => ({ itemId, quantity }))));
+  const amount = Number((await h.admin.query(`select sum(line_total) t from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].t);
+  await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount, cashTendered: amount }]));
+  return invoiceId;
+}
+const perform = async (v: string, itemId: string) => finish((await start(v, itemId)).executionId);
+// What the sub-ledger recognised as performed on these lines (negative = out of the liability), and what is left of the liability.
+const performed = async (lines: string[]) => (await h.admin.query(`select amount::int a from subledger_performance($1) where line_id = any($2) order by at`, [A.tenantId, lines])).rows.map((r) => 0 - r.a);
+const delivered = async (r: { refund_id: string }) => (await refundRow(r.refund_id)).delivered as boolean;
+
+describe("HYG-AUDIT-114: refunds are read per unit", () => {
+  it("one of two units performed: refunding the other comes out of the liability, not out of revenue; the next refund is of the performed one", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 2]] });
+    await perform(s.v, s.itemIds[0]);
+    expect(await delivered(await toBalance(s.lines[0].id, 500_000))).toBe(false);
+    expect(await gate(s.v, s.itemIds[1])).toEqual(["refunded"]);
+    expect(await delivered(await toBalance(s.lines[0].id, 100_000))).toBe(true);
+    expect(await performed([s.lines[0].id])).toEqual([500_000]);
+    expect(await close(s.v)).toBe("ok");
+  });
+
+  it("two lines of one service: refunding the first leaves the second paid, performed at its own value, and nothing is recognised twice", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1], [facial, 1]] });
+    expect(await delivered(await toBalance(s.lines[0].id, 500_000))).toBe(false);
+    await perform(s.v, s.itemIds[1]);
+    expect(await performed(s.lines.map((l) => l.id))).toEqual([500_000]);
+    expect(await gate(s.v, s.itemIds[0])).toEqual(["refunded"]);
+    // the performed one refunded after a complaint: revenue, and the first stays refunded
+    expect(await delivered(await toBalance(s.lines[1].id, 500_000))).toBe(true);
+    expect(await close(s.v)).toBe("ok");
+  });
+
+  it("two units billed and only part of their money left: the deliveries together never recognise more than what stayed", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 2]] });
+    for (const amount of [100_000, 150_000]) await toBalance(s.lines[0].id, amount); // goodwill in two parts: below one unit's price
+    await perform(s.v, s.itemIds[0]);
+    await perform(s.v, s.itemIds[1]);
+    expect(await performed([s.lines[0].id])).toEqual([375_000, 375_000]);
+    expect(await close(s.v)).toBe("ok");
+  });
+
+  it("money taken back while both treatments run: the first finished takes what stayed, the second nothing", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 2]] });
+    const runs = [await start(s.v, s.itemIds[0]), await start(s.v, s.itemIds[1])];
+    expect(await delivered(await toBalance(s.lines[0].id, 550_000))).toBe(false);
+    for (const r of runs) await finish(r.executionId);
+    expect(await performed([s.lines[0].id])).toEqual([450_000, 0]);
+  });
+
+  it("goodwill in parts that reach a whole unit's price takes that unit; the gate then needs the other one", async () => {
+    const s = await planVisit({ items: [{ qty: 2 }], lines: [[facial, 2]] });
+    await toBalance(s.lines[0].id, 300_000);
+    expect(await gate(s.v, s.itemId)).toEqual([]); // both units still held
+    const t = await planVisit({ items: [{ qty: 2 }], lines: [[facial, 2]] });
+    await toBalance(t.lines[0].id, 300_000);
+    await toBalance(t.lines[0].id, 200_000);
+    expect(await gate(t.v, t.itemId)).toEqual(["refunded"]); // an item of two units is not started on one
+  });
+
+  it("an addition performed on its own line does not make the visit's other line of that service delivered", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Sejenis" });
+    const { itemId } = await addition(s, { version: facialV });
+    const inv = await billAddition(s, itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await perform(s.v, itemId);
+    const first = (await lineOf(s.invoiceId)).id as string;
+    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines.map((l) => l.delivered)).toEqual([false]);
+    expect(await delivered(await toBalance(first, 500_000))).toBe(false);
+    expect(await gate(s.v, s.itemId)).toEqual(["refunded"]);
+  });
+
+  it("what was performed before the migration keeps the value its journal posted", async () => {
+    const s = await visitReady({ name: "Pasien Sebelum Migrasi" });
+    const line = (await lineOf(s.invoiceId)).id as string;
+    await toBalance(line, 100_000);
+    await perform(s.v, s.itemId);
+    expect(await performed([line])).toEqual([400_000]);
+    const now = (await h.admin.query(`select pg_get_functiondef('refund_net_cutover()'::regprocedure) d`)).rows[0].d as string;
+    await h.admin.query(now.replace(/'[^']+'::timestamptz/, `'2099-01-01 00:00:00+00'::timestamptz`));
+    try {
+      expect(await performed([line])).toEqual([500_000]);
+    } finally {
+      await h.admin.query(now);
+    }
+    expect(await performed([line])).toEqual([400_000]);
+  });
+});
+
+describe("HYG-AUDIT-114: a paid unit serves once (BILL-1, BILL-14)", () => {
+  it("two items of one service and one unit billed: the second is not started, whichever goes first", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1]] });
+    expect(await gate(s.v, s.itemIds[1])).toEqual([]);
+    expect(await gate(s.v, s.itemIds[0])).toEqual(["payment_unpaid"]);
+  });
+
+  it("an uncounted stop keeps its unit: the other paid item still starts, and the stopped one is redone free on the next visit, once", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 2]] });
+    await finish((await start(s.v, s.itemIds[0])).executionId, "medical_stop");
+    await perform(s.v, s.itemIds[1]);
+    expect(await close(s.v)).toBe("ok");
+    const v2 = await nextVisit(s);
+    await perform(v2, s.itemIds[0]);
+    expect(await close(v2)).toBe("ok");
+    // the unit is spent: another item of the first visit cannot use it again on a third
+    const v3 = await nextVisit({ ...s, v: v2 });
+    for (const i of s.itemIds) expect(await gate(v3, i)).toEqual(["payment_unpaid"]);
+  });
+
+  it("two stopped treatments and one of their two units refunded: one is still redone free", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 2]] });
+    for (const i of s.itemIds) await finish((await start(s.v, i)).executionId, "clinic_stop");
+    await toBalance(s.lines[0].id, 500_000);
+    const v2 = await nextVisit(s);
+    expect(await gate(v2, s.itemIds[0])).toEqual([]);
+    expect(await gate(v2, s.itemIds[1])).toEqual(["payment_unpaid"]);
+  });
+
+  it("two items postponed with one unit paid: only one of them starts on the next visit", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1]], select: false });
+    const v2 = await nextVisit(s);
+    expect(await gate(v2, s.itemIds[0])).toEqual([]); // billed and paid without a confirmed selection, then postponed
+    expect(await gate(v2, s.itemIds[1])).toEqual(["payment_unpaid"]);
+    // the unit runs on the second visit: a third cannot take it either
+    const v3 = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b2, s.pid, FOB2.staffId])).rows[0].id as string;
+    expect(Number((await h.admin.query(`select treatment_units_left(v, $2, 'free') n from visits v where id = $1`, [v3, s.itemIds[1]])).rows[0].n)).toBe(0);
+  });
+
+  it("two starts of one paid unit at the same moment: one passes, one is refused", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1]] });
+    const r = await Promise.all(s.itemIds.map((i) => gate(s.v, i)));
+    expect(r.filter((x) => x.length === 0)).toHaveLength(1);
+    expect(r.filter((x) => x.length > 0)).toEqual([["payment_unpaid"]]);
+  });
+
+  it("a patient's own stop is counted: nothing is free on the next visit", async () => {
+    const s = await visitReady({ name: "Pasien Berhenti Sendiri" });
+    await finish((await start(s.v, s.itemId)).executionId, "patient_stop");
+    expect(await close(s.v)).toBe("ok");
+    expect(await gate(await nextVisit(s), s.itemId)).toEqual(["payment_unpaid"]);
+  });
+
+  it("a stopped treatment with a cash refund waiting is not redone until the refund is decided", async () => {
+    const s = await visitReady({ name: "Pasien Berhenti Menunggu Refund" });
+    await finish((await start(s.v, s.itemId)).executionId, "clinic_stop");
+    const c = await cashRefund((await lineOf(s.invoiceId)).id, 500_000);
+    const v2 = await nextVisit(s);
+    expect(await gate(v2, s.itemId)).toEqual(["refund_pending"]);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, false, "Diulang gratis"));
+    expect(await gate(v2, s.itemId)).toEqual([]);
+  });
+
+  it("a paid addition stopped by the clinic is redone free although another line of that service was refunded", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Diulang" });
+    const { itemId } = await addition(s, { version: facialV });
+    const inv = await billAddition(s, itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await finish((await start(s.v, itemId)).executionId, "medical_stop");
+    await toBalance((await lineOf(s.invoiceId)).id, 500_000);
+    const v2 = await nextVisit(s);
+    expect(await gate(v2, itemId)).toEqual([]);
+    expect(await gate(v2, s.itemId)).toEqual(["payment_unpaid"]);
+  });
+
+  it("a paid addition is redone free although another addition of that service is still unpaid", async () => {
+    const s = await visitReady({ name: "Pasien Dua Tambahan" });
+    const paid = await addition(s, { version: facialV });
+    const inv = await billAddition(s, paid.itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    const owing = await addition(s, { version: facialV });
+    await release(FO, owing.itemId);
+    await perform(s.v, owing.itemId);
+    await billAddition(s, owing.itemId, facial);
+    await finish((await start(s.v, paid.itemId)).executionId, "medical_stop");
+    await as(FO, (db) => convertToReceivable(db, key(), s.v)); // the owed one becomes a receivable, so the visit closes
+    expect(await close(s.v)).toBe("ok");
+    expect(await gate(await nextVisit(s), paid.itemId)).toEqual([]);
+  });
+
+  it("the visit's bill is already issued: a treatment decided later, or wanted again after its refund, starts as a billed and paid addition", async () => {
+    const s = await planVisit({ items: [{}], lines: [[facial, 1]] });
+    await toBalance(s.lines[0].id, 500_000);
+    expect(await gate(s.v, s.itemId)).toEqual(["refunded"]);
+    const { itemId } = await addition(s as unknown as S, { version: facialV });
+    const inv = await billAddition(s as unknown as S, itemId, facial);
+    expect(await gate(s.v, itemId)).toEqual(["payment_unpaid"]);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await perform(s.v, itemId);
+    expect(await close(s.v)).toBe("ok");
+  });
+
+  it("an addition released, then paid and refunded, does not start", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Dilepas" });
+    const { itemId } = await addition(s);
+    await release(FO, itemId);
+    const inv = await billAddition(s, itemId);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 400_000, cashTendered: 400_000 }]));
+    await toBalance((await lineOf(inv)).id, 400_000);
+    expect(await gate(s.v, itemId)).toEqual(["refunded"]);
+  });
+});
+
+describe("HYG-AUDIT-114: closing never waits for a bill nobody can make", () => {
+  it("a free redo closes although the first visit's line was refunded meanwhile, and although the visit has a paid product bill", async () => {
+    const s = await visitReady({ name: "Pasien Ulang Lalu Refund" });
+    await finish((await start(s.v, s.itemId)).executionId, "medical_stop");
+    const v2 = await nextVisit(s);
+    const { executionId } = await start(v2, s.itemId);
+    await toBalance((await lineOf(s.invoiceId)).id, 500_000);
+    await finish(executionId);
+    expect(await close(v2)).toBe("ok");
+    const t = await visitReady({ name: "Pasien Ulang dan Serum" });
+    await finish((await start(t.v, t.itemId)).executionId, "medical_stop");
+    const v3 = await nextVisit(t);
+    await billAndPayLines(v3, t.pid, [[serum, 1]]);
+    await perform(v3, t.itemId);
+    expect(await close(v3)).toBe("ok");
+  });
+
+  it("a treatment performed without a bill before the migration: billed at the cashier when it still can be, else the visit closes", async () => {
+    // the state 0187 allowed, written past the gate
+    const unbilled = async (name: string) => {
+      const s = await planVisit({ items: [{}], select: false });
+      await h.admin.query(`insert into treatment_executions (tenant_id, branch_id, visit_id, plan_item_id, performer_staff_id, identity_confirmed, started_by, started_as, start_command_key)
+        values ($1, $2, $3, $4, $5, true, $5, 'doctor', $6)`, [A.tenantId, A.b1, s.v, s.itemId, DOC.staffId, key()]);
+      const e = (await h.admin.query(`select id from treatment_executions where visit_id = $1`, [s.v])).rows[0].id as string;
+      await h.admin.query(`update visits set treatment = 'in_progress' where id = $1`, [s.v]);
+      await finish(e);
+      return { ...s, name };
+    };
+    const a = await unbilled("bisa ditagih");
+    expect(await close(a.v)).toBe("ERR_VERSION_CONFLICT:unbilled_treatment");
+    await billAndPayLines(a.v, a.pid, [[facial, 1]]);
+    expect(await close(a.v)).toBe("ok");
+    const b = await unbilled("sudah ada tagihan produk");
+    const inv = await billAndPayLines(b.v, b.pid, [[serum, 1]]);
+    expect(inv).not.toBe("");
+    expect(await close(b.v)).toBe("ok");
+  });
+});
+
+describe("HYG-AUDIT-114: visit products and returns", () => {
+  // A visit with a confirmed selection of serum rows, billed (linked to the rows unless link is false) and paid.
+  async function visitSale(quantities: number[], o: { link?: boolean; split?: boolean } = {}) { // split: one unlinked line per row
+    const pid = await patient(A, A.b1, "Pasien Produk Kunjungan");
+    const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+    const version = (await h.admin.query(`select id from catalog_versions where item_id = $1 and state = 'active'`, [serum])).rows[0].id as string;
+    const items: SelectionItem[] = quantities.map((q) => ({ catalogVersionId: version, quantity: String(q) }));
+    await as(BC, (db) => confirmSelection(db, key(), v, { items }));
+    const rows = (await h.admin.query(`select si.id, si.quantity::int q, d.id d from selection_items si join dispensings d on d.selection_item_id = si.id where si.visit_id = $1 order by q`, [v])).rows as { id: string; q: number; d: string }[];
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
+    const total = quantities.reduce((a, b) => a + b, 0);
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, o.split ? rows.map((r) => ({ itemId: serum, quantity: r.q })) : o.link === false ? [{ itemId: serum, quantity: total }] : rows.map((r) => ({ itemId: serum, quantity: r.q, selectionItemId: r.id }))));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 333_000 * total, cashTendered: 333_000 * total }]));
+    const lines = (await h.admin.query(`select id, quantity::int q, selection_item_id s from invoice_lines where invoice_id = $1 order by q, created_at, id`, [invoiceId])).rows as { id: string; q: number; s: string | null }[];
+    return { pid, v, rows, lines, invoiceId };
+  }
+  const state = async (d: string) => (await h.admin.query(`select state from dispensings where id = $1`, [d])).rows[0].state as string;
+  const prep = (d: string) => why(as(PH, (db) => prepareDispensing(db, key(), d)));
+
+  it.each([["linked", true], ["unlinked", false]] as const)("an undelivered visit product (%s line) refunded to balance: its dispensing is cancelled and never handed over", async (_n, link) => {
+    const s = await visitSale([1], { link });
+    await toBalance(s.lines[0].id, 333_000);
+    expect(await state(s.rows[0].d)).toBe("cancelled");
+    expect(await prep(s.rows[0].d)).not.toBe("ok");
+    expect(await balance(s.pid)).toBe(333_000);
+  });
+
+  it("two rows of the same product: refunding one linked line cancels its own dispensing only; the other is handed over", async () => {
+    const s = await visitSale([1, 2]);
+    await toBalance(s.lines[0].id, 333_000);
+    expect([await state(s.rows[0].d), await state(s.rows[1].d)]).toEqual(["cancelled", "queued"]);
+    await as(PH, (db) => prepareDispensing(db, key(), s.rows[1].d));
+    await as(PH, (db) => handOver(db, key(), s.rows[1].d, { checks: CHECKS }));
+    // the handed row delivers its own line, not the refunded one
+    const opts = await as(FO, (db) => refundOptions(db, s.invoiceId));
+    expect(Object.fromEntries(opts.lines.map((l) => [l.id, l.delivered]))).toEqual({ [s.lines[0].id]: false, [s.lines[1].id]: true });
+  });
+
+  it("a pending cash refund of a visit product blocks its hand-over and is cancelled when it is paid", async () => {
+    const s = await visitSale([1]);
+    const c = await cashRefund(s.lines[0].id, 333_000);
+    expect(await prep(s.rows[0].d)).toMatch(/refund_pending/);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
+    await as(FO, (db) => payRefund(db, key(), c.refund_id, "cash"));
+    expect(await state(s.rows[0].d)).toBe("cancelled");
+  });
+
+  it("two partial returns of a sale taken from two batches: each unit is held apart, tied to the batch it came from", async () => {
+    const depot = (await h.admin.query(`select id from depots where branch_id = $1 and name = 'Apotek Piutang'`, [A.b1])).rows[0].id as string;
+    const g1 = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [A.b1])).rows[0].id as string;
+    const early = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: serumItem, batchNo: "PB-DULU", expiry: day(90), quantity: "1", reason: "stok_awal" }))).batchId;
+    await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: g1, toDepotId: depot, lines: [{ batchId: early, quantity: "1" }] }));
+    const s = await counterSale(2, true, "Pasien Dua Batch"); // 1 from the early batch, 1 from the other
+    const taken = (await h.admin.query(`select batch_id b, quantity::int q from dispensing_lines where dispensing_id = $1 order by batch_id`, [s.dispensing])).rows;
+    expect(taken.map((x) => x.q)).toEqual([1, 1]);
+    const refunds = [await toBalance(s.line, 333_000, 1), await toBalance(s.line, 333_000, 1)].map((r) => r.refund_id);
+    const back = (await h.admin.query(`select b.returned_from b, sum(m.quantity)::int q from stock_movements m join stock_batches b on b.id = m.batch_id and b.state = 'quarantined' where m.source_id = any($1) and m.kind = 'return' group by 1 order by 1`, [refunds])).rows;
+    expect(back).toEqual(taken);
+  });
+
+  const qtyOf = async (d: string) => Number((await h.admin.query(`select quantity q from dispensings where id = $1`, [d])).rows[0].q);
+  const hand = async (d: string) => { await as(PH, (db) => prepareDispensing(db, key(), d)); await as(PH, (db) => handOver(db, key(), d, { checks: CHECKS })); };
+  const handWhy = (d: string) => why(as(PH, (db) => handOver(db, key(), d, { checks: CHECKS })));
+
+  it("a goodwill refund keeps the product waiting; it is handed over and recognises only what the patient paid in the end", async () => {
+    const s = await visitSale([1]);
+    await toBalance(s.lines[0].id, 50_000);
+    expect(await state(s.rows[0].d)).toBe("queued");
+    await hand(s.rows[0].d);
+    const got = (await h.admin.query(`select amount::int a from subledger_performance($1) where source_id = $2`, [A.tenantId, s.rows[0].d])).rows;
+    expect(got).toEqual([{ a: -283_000 }]);
+    const c = await counterSale(1, false, "Pasien Potongan Serum");
+    await toBalance(c.line, 50_000);
+    expect(await state(c.dispensing)).toBe("queued");
+  });
+
+  it("one of two units refunded: the waiting dispensing drops to one; the rest refunded: it is cancelled", async () => {
+    for (const link of [true, false]) {
+      const s = await visitSale([2], { link });
+      await toBalance(s.lines[0].id, 333_000);
+      expect([await state(s.rows[0].d), await qtyOf(s.rows[0].d)]).toEqual(["queued", 1]);
+      await toBalance(s.lines[0].id, 333_000);
+      expect(await state(s.rows[0].d)).toBe("cancelled");
+    }
+    // only a refund's decrease passes the guard: it never grows, and nothing else changes with it
+    const t = await visitSale([2]);
+    for (const set of ["quantity = 3", "quantity = 1, external_use = true", "quantity = 0"]) {
+      expect(await h.admin.query(`update dispensings set ${set} where id = $1`, [t.rows[0].d]).then(() => "ok", () => "refused"), set).toBe("refused");
+    }
+  });
+
+  it("two rows on one unlinked line: refunding one unit cancels one row, the other is handed over; the last unit refunded cancels the rest", async () => {
+    const s = await visitSale([1, 1], { link: false });
+    await toBalance(s.lines[0].id, 333_000);
+    const waiting = [];
+    for (const r of s.rows) if (await state(r.d) === "queued") waiting.push(r.d);
+    expect(waiting).toHaveLength(1);
+    await hand(waiting[0]);
+    expect((await h.admin.query(`select sum(amount)::int a from subledger_performance($1) where line_id = $2`, [A.tenantId, s.lines[0].id])).rows).toEqual([{ a: -333_000 }]);
+    const t = await visitSale([1, 1], { link: false });
+    await hand(t.rows[0].d);
+    expect(await delivered(await toBalance(t.lines[0].id, 333_000))).toBe(false); // the unit still in the apotek
+    expect(await state(t.rows[1].d)).toBe("cancelled");
+  });
+
+  it("two unlinked lines of one product: the handed and returned one refunded leaves the other waiting; a line returns no more than it sold", async () => {
+    const s = await visitSale([1, 1], { link: false, split: true });
+    await hand(s.rows[0].d);
+    expect(await code(as(FO, (db) => requestRefund(db, key(), s.lines[0].id, { amount: 333_000, reason: "Lebih dari terjual", returnedQuantity: 2 })))).toBe("ERR_INVALID_INPUT");
+    await toBalance(s.lines[0].id, 333_000, 1);
+    expect(await state(s.rows[1].d)).toBe("queued");
+    await hand(s.rows[1].d);
+    // both units handed, one returned: the second line may return its own one, never two
+    expect(await code(as(FO, (db) => requestRefund(db, key(), s.lines[1].id, { amount: 1_000, reason: "Dua dari satu", returnedQuantity: 2 })))).toBe("ERR_INVALID_INPUT");
+    await toBalance(s.lines[1].id, 333_000, 1);
+    expect(await code(as(FO, (db) => requestRefund(db, key(), s.lines[0].id, { amount: 1_000, reason: "Sudah kembali", returnedQuantity: 1 })))).not.toBe("ok");
+  });
+
+  it("two unlinked lines taken from two batches: each return is held apart, tied to a batch still missing a unit", async () => {
+    const depot = (await h.admin.query(`select id from depots where branch_id = $1 and name = 'Apotek Piutang'`, [A.b1])).rows[0].id as string;
+    const g1 = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [A.b1])).rows[0].id as string;
+    const early = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: serumItem, batchNo: "PB-DULU-2", expiry: day(80), quantity: "1", reason: "stok_awal" }))).batchId;
+    await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: g1, toDepotId: depot, lines: [{ batchId: early, quantity: "1" }] }));
+    const s = await visitSale([1, 1], { link: false, split: true });
+    for (const r of s.rows) await hand(r.d);
+    const taken = (await h.admin.query(`select batch_id b, sum(quantity)::int q from dispensing_lines where dispensing_id = any($1) group by 1 order by 1`, [s.rows.map((r) => r.d)])).rows;
+    expect(taken).toHaveLength(2);
+    const refunds = [await toBalance(s.lines[0].id, 333_000, 1), await toBalance(s.lines[1].id, 333_000, 1)].map((r) => r.refund_id);
+    expect((await h.admin.query(`select b.returned_from b, sum(m.quantity)::int q from stock_movements m join stock_batches b on b.id = m.batch_id and b.state = 'quarantined' where m.source_id = any($1) and m.kind = 'return' group by 1 order by 1`, [refunds])).rows).toEqual(taken);
+  });
+
+  it("two linked rows of one product: a hand-over is recognised on its own line, also when the other line was refunded", async () => {
+    const s = await visitSale([1, 2]);
+    await toBalance(s.lines[0].id, 333_000);
+    await hand(s.rows[1].d);
+    expect((await h.admin.query(`select line_id, amount::int a from subledger_performance($1) where source_id = $2`, [A.tenantId, s.rows[1].d])).rows).toEqual([{ line_id: s.lines[1].id, a: -666_000 }]);
+  });
+
+  it.each([["linked", true], ["unlinked", false]] as const)("a product already prepared (%s line) is not handed over while its cash refund waits, nor after it is paid", async (_n, link) => {
+    const s = await visitSale([1], { link });
+    await as(PH, (db) => prepareDispensing(db, key(), s.rows[0].d));
+    const c = await cashRefund(s.lines[0].id, 333_000);
+    expect(await handWhy(s.rows[0].d)).toMatch(/refund_pending/);
+    await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
+    expect(await handWhy(s.rows[0].d)).toMatch(/refund_pending/);
+    await as(FO, (db) => payRefund(db, key(), c.refund_id, "cash"));
+    expect(await state(s.rows[0].d)).toBe("cancelled");
+    expect(await handWhy(s.rows[0].d)).not.toBe("ok");
+    expect((await h.admin.query(`select count(*)::int c from dispensing_lines where dispensing_id = $1`, [s.rows[0].d])).rows[0].c).toBe(0);
+  });
+
+  it("a visit product returned in two cash refunds: both units back, both paid out", async () => {
+    const s = await visitSale([2]);
+    await hand(s.rows[0].d);
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const c = await as(FO, (db) => requestRefund(db, key(), s.lines[0].id, { amount: 333_000, destination: "cash", reason: "Dikembalikan", returnedQuantity: 1 }));
+      await as(OWN, (db) => decideApproval(db, c.approval_id!, true));
+      await as(FO, (db) => payRefund(db, key(), c.refund_id, "cash"));
+      ids.push(c.refund_id);
+    }
+    expect(await code(as(FO, (db) => requestRefund(db, key(), s.lines[0].id, { amount: 1, reason: "Tidak ada lagi", returnedQuantity: 1 })))).not.toBe("ok");
+    expect((await h.admin.query(`select sum(quantity)::int q from stock_movements where source_id = any($1) and kind = 'return'`, [ids])).rows[0].q).toBe(2);
+    expect(await balance(s.pid)).toBe(0);
+  });
+
+  it("a refunded unlinked line takes the prescription's product first; the chosen product nobody billed stays", async () => {
+    const s = await visitSale([1], { link: false });
+    // a prescription of the same product on the visit, written as its queued dispensing
+    const { examId } = await as(DOC, (db) => openExam(db, key(), s.v));
+    const version = (await h.admin.query(`select id from catalog_versions where item_id = $1 and state = 'active'`, [serum])).rows[0].id as string;
+    const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), s.v));
+    await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "1", signa: "Oles malam" }));
+    await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+    await as(DOC, (db) => signPrescription(db, key(), prescriptionId, STEP));
+    const rx = (await h.admin.query(`select id from dispensings where visit_id = $1 and prescription_item_id is not null`, [s.v])).rows[0].id as string;
+    await toBalance(s.lines[0].id, 333_000);
+    expect([await state(rx), await state(s.rows[0].d)]).toEqual(["cancelled", "queued"]);
+  });
+});
+
+// Outside review of 24 Dec 2026 (r-clinical).
+describe("found by the outside review: one paid unit, one start", () => {
+  const closed = (v: string) => h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1 and closed_at is null`, [v]);
+  it("an addition whose own bill was refunded uses up the unit of the later visit that lets it start", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Refund" });
+    const a = await addition(s, { version: facialV });
+    const inv = await billAddition(s, a.itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await toBalance((await lineOf(inv)).id, 500_000);
+    await perform(s.v, s.itemId);
+    await closed(s.v);
+    const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: s.pid });
+    expect(await gate(t.v, a.itemId)).toEqual([]); // bought again: the later bill holds one unit of the same treatment
+    expect(await gate(t.v, t.itemId)).toEqual(["payment_unpaid"]);
+  });
+  it("an earlier visit that is still open does not use the unit that a later visit paid for itself (two files merged)", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1]] });
+    await perform(s.v, s.itemIds[0]);
+    // the same person under a second file, with a later open visit and one paid, unused unit; then the files are merged
+    const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: await patient(A, A.b1, "Pasien Dua Berkas") });
+    const left = async (v: string, item: string) => Number((await h.admin.query(`select treatment_units_left(v, $2, 'free') n from visits v where id = $1`, [v, item])).rows[0].n);
+    expect(await left(t.v, t.itemId)).toBe(1);
+    await as(RO, (db) => mergePatients(db, key(), s.pid, t.pid, "Rekam ganda pasien yang sama"));
+    expect(await left(s.v, s.itemIds[1])).toBeLessThan(1);
+    expect(await left(t.v, t.itemId)).toBe(1);
+  });
+  it("a unit the earlier visit used is not lent again because that visit has another bill nobody paid yet", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1], [facial, 1]] });
+    await toBalance(s.lines[0].id, 500_000); // one goes back before it was given, then it is billed again and stays unpaid
+    await perform(s.v, s.itemIds[0]);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
+    await closed(s.v);
+    const t = await planVisit({ items: [{}], pid: s.pid });
+    expect(await gate(t.v, s.itemIds[1])).not.toEqual([]);
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    expect(await gate(t.v, s.itemIds[1])).toEqual([]);
+  });
+  it("an item given again on a later visit takes a unit of that visit, not a second time the unit of its own old bill", async () => {
+    const s = await visitReady({ name: "Pasien Tambahan Diulang" });
+    const a = await addition(s, { version: facialV });
+    const inv = await billAddition(s, a.itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await perform(s.v, a.itemId);
+    await perform(s.v, s.itemId);
+    await closed(s.v);
+    const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: s.pid });
+    expect(await gate(t.v, a.itemId)).toEqual([]);
+    expect(await gate(t.v, t.itemId)).toEqual(["payment_unpaid"]);
+  });
+  it("an item started while the refund of its own bill waits takes a unit of this visit", async () => {
+    const s = await visitReady({ name: "Pasien Refund Menunggu" });
+    const a = await addition(s, { version: facialV });
+    const inv = await billAddition(s, a.itemId, facial);
+    await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+    await perform(s.v, s.itemId);
+    const line = (await lineOf(inv)).id as string;
+    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 500_000, destination: "cash", reason: "Pasien minta tunai" }));
+    await closed(s.v);
+    const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: s.pid });
+    expect(await gate(t.v, a.itemId)).toEqual([]);
+    expect(await gate(t.v, t.itemId)).toEqual(["payment_unpaid"]);
+    await as(OWN, (db) => decideApproval(db, r.approval_id!, true));
+    await as(MGR, (db) => payRefund(db, key(), r.refund_id, "transfer", { bank: "BCA", reference: "RF-10" }));
+    expect(await gate(t.v, t.itemId)).toEqual(["payment_unpaid"]);
+  });
+  it("a visit whose own bill was refunded borrows the earlier unit once", async () => {
+    const s = await planVisit({ items: [{}, {}], lines: [[facial, 1]] });
+    await closed(s.v);
+    const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: s.pid });
+    await toBalance(t.lines[0].id, 500_000);
+    expect(await gate(t.v, s.itemIds[0])).toEqual([]);
+    await closed(t.v);
+    const u = await planVisit({ items: [{}], pid: s.pid });
+    expect(await gate(u.v, s.itemIds[1])).not.toEqual([]);
+  });
+  it("a new treatment does not use the unit an earlier visit still holds for its own plan", async () => {
+    const s = await planVisit({ items: [{}], lines: [[facial, 1]] });
+    await closed(s.v);
+    const t = await planVisit({ items: [{}, {}], lines: [[facial, 1]], pid: s.pid });
+    expect(await gate(t.v, t.itemIds[0])).toEqual([]);
+    expect(await gate(t.v, t.itemIds[1])).toEqual(["payment_unpaid"]);
+    await closed(t.v);
+    const u = await planVisit({ items: [{}], pid: s.pid });
+    expect(await gate(u.v, s.itemId)).toEqual([]);
+  });
+});
+
+describe("HYG-AUDIT-114: collecting a receivable whose write-off is waiting", () => {
+  async function owed(name: string) {
+    const s = await visitReady({ name });
+    const { itemId } = await addition(s);
+    await release(FO, itemId, FO.staffId);
+    await finish((await start(s.v, itemId)).executionId);
+    await billAddition(s, itemId);
+    const rc = await as(FO, (db) => convertToReceivable(db, key(), s.v));
+    const { approvalId } = await as(FO, (db) => requestWriteOff(db, key(), rc.receivable_id, "Tidak tertagih"));
+    return { id: rc.receivable_id, approvalId };
+  }
+  const cash = (id: string, amount: number) => as(FO, (db) => collectReceivable(db, key(), id, { method: "cash", amount, cashTendered: amount }));
+
+  it("paid in full: collected, and the waiting request is withdrawn with its audit and event", async () => {
+    const r = await owed("Pasien Lunas Saat Diajukan");
+    expect((await cash(r.id, 400_000)).open).toBe(0);
+    expect((await h.admin.query(`select state, collected_amount::int c, write_off_approval_id w from receivables where id = $1`, [r.id])).rows[0]).toEqual({ state: "collected", c: 400_000, w: null });
+    expect((await h.admin.query(`select state, decided_by from approvals where id = $1`, [r.approvalId])).rows[0]).toEqual({ state: "cancelled", decided_by: FO.staffId });
+    expect((await h.admin.query(`select payload->>'outcome' o from domain_events where aggregate_id = $1 and type = 'ApprovalDecided'`, [r.approvalId])).rows).toEqual([{ o: "cancelled" }]);
+    expect((await h.admin.query(`select outcome, staff_id from audit_events where object_id = $1 and reason_code = 'approval_cancelled'`, [r.approvalId])).rows).toEqual([{ outcome: "success", staff_id: FO.staffId }]);
+    expect(await code(as(OWN, (db) => decideApproval(db, r.approvalId, true)))).not.toBe("ok");
+    expect((await h.admin.query(`select count(*)::int c from write_offs where receivable_id = $1`, [r.id])).rows[0].c).toBe(0);
+  });
+
+  it("paid in part: the request is withdrawn too, because its amount is no longer right; whoever wants the rest written off asks again (0215)", async () => {
+    const r = await owed("Pasien Bayar Sebagian Diajukan");
+    expect((await cash(r.id, 150_000)).open).toBe(250_000);
+    expect((await h.admin.query(`select state, collected_amount::int c, write_off_approval_id w from receivables where id = $1`, [r.id])).rows[0]).toEqual({ state: "open", c: 150_000, w: null });
+    expect((await h.admin.query(`select state, decision_reason r from approvals where id = $1`, [r.approvalId])).rows[0]).toEqual({ state: "cancelled", r: expect.stringMatching(/^Sebagian piutang sudah dibayar/) });
+    expect(await code(as(OWN, (db) => decideApproval(db, r.approvalId, true)))).not.toBe("ok");
+    expect((await h.admin.query(`select count(*)::int c from write_offs where receivable_id = $1`, [r.id])).rows[0].c).toBe(0);
+    const again = await as(FO, (db) => requestWriteOff(db, key(), r.id, "Sisa tidak tertagih"));
+    await as(OWN, (db) => decideApproval(db, again.approvalId, true));
+    expect((await h.admin.query(`select amount::int a from write_offs where receivable_id = $1`, [r.id])).rows).toEqual([{ a: 250_000 }]);
+  });
+});

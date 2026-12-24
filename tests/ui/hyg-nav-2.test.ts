@@ -2,17 +2,19 @@
 // models (filters, queues, grouping, validation, gates) with hand-worked fixtures, plus static checks that every nav href of the batch now
 // has a page, that each page names its nav roles' reader list and renders a permission state, and that the batch adds no migration and
 // no nav.ts change. Cross-tenant behaviour is in tests/isolation/cases/hyg-nav-2.cases.ts (DB gate).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NAV } from "../../src/components/shell/nav";
-import { countByStatus, filterReservations, listState, manageHref, onlineQueue, parseStatus, waitlistGroups } from "../../src/app/(app)/jadwal/daftar/model";
+import { countByStatus, filterReservations, listState, onlineQueue, parseStatus, waitlistGroups } from "../../src/app/(app)/jadwal/daftar/model";
 import { checkMerge, checkReason, pairToMerge } from "../../src/app/(app)/pasien/gabung/model";
 import { filterHouseholds, groupKey, households, maskPhone, normPhone } from "../../src/app/(app)/pasien/keluarga/model";
-import { minDp, sessions, sharingLabel, validity } from "../../src/app/(app)/layanan/paket/model";
+import { minDp, sessions, sharingLabel } from "../../src/app/(app)/layanan/paket/model";
 import { checkMove, fitHoldings, summary } from "../../src/app/(app)/stok/depot/model";
 import { approvalFor, candidates, soon } from "../../src/app/(app)/stok/pemusnahan/model";
-import { exportableBatch, exportLabel, journalGate, journalHref, monthToDate, subledgerHref } from "../../src/app/(app)/keuangan/ekspor/model";
+import { ALL_KINDS, EXPORT_GROUPS, exportableBatch, exportLabel, journalGate, journalHref, subledgerHref } from "../../src/app/(app)/keuangan/ekspor/model";
+import { EVENT } from "../../src/app/(app)/keuangan/buku-besar/labels";
+import { lastMonth, monthToDate, periodOf } from "../../src/app/(app)/keuangan/period";
 import { portStatus } from "../../src/app/(app)/kasir/pengaturan-bayar/model";
 import type { CalendarRow } from "../../src/modules/scheduling/appointments/appointments";
 import type { WaitlistRow } from "../../src/modules/scheduling/waitlist/waitlist";
@@ -32,10 +34,11 @@ describe("the batch closes ten orphan nav routes", () => {
     }
   });
   it("each page renders a permission state for roles outside its reader list", () => {
+    // RefusedPage (katalog/page-parts.tsx) is PermissionState with the page title and drawing; ListPage draws it for state kind "permission".
     for (const r of ROUTES) {
       const dir = join(ROOT, "src/app/(app)", r);
       const src = readFileSync(page(r), "utf8") + (existsSync(join(dir, "data.ts")) ? readFileSync(join(dir, "data.ts"), "utf8") : "");
-      expect(/PermissionState|NotOkState/.test(src), r).toBe(true);
+      expect(/PermissionState|NotOkState|<RefusedPage |kind: "permission"/.test(src), r).toBe(true);
       expect(/"forbidden"/.test(src), r).toBe(true);
     }
   });
@@ -79,9 +82,6 @@ describe("Daftar Reservasi / Booking Online / Daftar Tunggu", () => {
     expect(listState(0, 0)).toBe("empty");
     expect(listState(3, 0)).toBe("filtered-empty");
     expect(listState(3, 1)).toBe("rows");
-  });
-  it("manage link opens the Kalender day view of that branch and date", () => {
-    expect(manageHref("b1", "2026-11-20")).toBe("/jadwal?cabang=b1&tampilan=hari&tanggal=2026-11-20");
   });
   it("waitlist: grouped per service, offered first, then oldest", () => {
     const w = (id: string, item: string, state: WaitlistRow["state"], created: string): WaitlistRow =>
@@ -158,8 +158,6 @@ describe("Templat Paket summary", () => {
     expect(minDp(3_000_000, null)).toBeNull();
     expect(minDp(3_000_000, 101)).toBeNull();
     expect(sessions([{ seq: 1, service: "A", count: 3 }, { seq: 2, service: null, count: 2 }])).toBe(5);
-    expect(validity(null)).toBe("Tanpa batas");
-    expect(validity(365)).toBe("365 hari");
     expect(sharingLabel(null)).toBe("—");
     expect(sharingLabel({ enabled: true })).toBe("Boleh berbagi keluarga");
   });
@@ -219,9 +217,33 @@ describe("Ekspor hub", () => {
       expect(existsSync(join(ROOT, r)), r).toBe(true);
     }
   });
+  it("the period (UX4C-06): last month whole, over a year end and a leap February; ?dari/?sampai kept, a wrong one falls back to this month; every export href holds it", () => {
+    expect(lastMonth("2026-12-23")).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(lastMonth("2027-01-05")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(lastMonth("2028-03-31")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
+    const nov = periodOf({ dari: "2026-11-01", sampai: "2026-11-30" }, "2026-12-23");
+    for (const href of [...ALL_KINDS.map((k) => subledgerHref(k, nov)), journalHref(nov)]) {
+      const q = new URL(href, "https://x.test").searchParams;
+      expect([q.get("dari"), q.get("sampai")], href).toEqual(["2026-11-01", "2026-11-30"]);
+    }
+    for (const q of [{}, { dari: "2026-11-01" }, { dari: "2026-11-30", sampai: "2026-11-01" }, { dari: "2026-02-30", sampai: "2026-03-01" }, { dari: "2024-01-01", sampai: "2026-01-01" }]) {
+      expect(periodOf(q, "2026-12-23")).toEqual({ from: "2026-12-01", to: "2026-12-23" });
+    }
+  });
+  it("the groups hold every export once, and no visible text names an internal gate", () => {
+    expect(EXPORT_GROUPS.flatMap((g) => g.kinds).sort()).toEqual([...ALL_KINDS].sort());
+    for (const s of [{ map_signed: false, activated: false }, { map_signed: true, activated: false }]) expect(JSON.stringify(journalGate(s))).not.toMatch(/G-ACT/);
+  });
+  it("every event the books post has a plain name in Jurnal & Buku Besar (none shows its internal code)", () => {
+    const dir = join(ROOT, "drizzle");
+    const posted = new Set(readdirSync(dir).filter((f) => f.endsWith(".sql"))
+      .flatMap((f) => [...readFileSync(join(dir, f), "utf8").matchAll(/WHEN '(\w+)' THEN public\.ledger_rule_/g)].map((m) => m[1])));
+    expect(posted.size).toBeGreaterThan(30);
+    expect([...posted].filter((e) => !EVENT[e])).toEqual([]);
+  });
   it("journal gate: unsigned map → blocked, signed but not activated → blocked, both → open", () => {
     expect(journalGate({ map_signed: false, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("pemetaan akun") });
-    expect(journalGate({ map_signed: true, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("belum diaktifkan") });
+    expect(journalGate({ map_signed: true, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("belum diaktifkan"), href: "/keuangan/buku-besar/mulai" });
     expect(journalGate({ map_signed: true, activated: true })).toEqual({ kind: "open" });
     expect(journalGate(null)).toEqual({ kind: "unknown" });
     expect(exportableBatch("draft")).toBe(false);

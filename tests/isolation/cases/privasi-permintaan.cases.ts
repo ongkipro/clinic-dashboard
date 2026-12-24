@@ -4,7 +4,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { closeDsr, getDsr, listDsrs, logDsr, verifyDsrIdentity } from "../../../src/modules/privacy/requests";
-import { defineCases, type IsolationEnv } from "../case";
+import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -63,14 +63,26 @@ async function victim(env: IsolationEnv) {
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
-  {
+  // The list is a slot of its own beside the open request (list-record.tsx): @daftar on the list's address, its default on a request's.
+  ...["/privasi/permintaan", "/privasi/permintaan/@daftar", "/privasi/permintaan/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/privasi/permintaan",
+    id,
     expect: "filtered",
     marker: (env) => latest.get(env.victim.tenantId)?.mrn ?? "",
     async run(env) {
       await victim(env);
       return { status: 200, body: JSON.parse(JSON.stringify(await as(env, env.actor.tenantId, (db) => listDsrs(db, { state: "all" })))) };
+    },
+  })),
+  {
+    // The form page reads the same list (its gate) and shows none of it.
+    kind: "route",
+    id: "/privasi/permintaan/baru",
+    expect: "filtered",
+    marker: (env) => latest.get(env.victim.tenantId)?.mrn ?? "",
+    async run(env) {
+      await victim(env);
+      return { status: 200, body: JSON.parse(JSON.stringify(await as(env, env.actor.tenantId, (db) => listDsrs(db, { state: "all", right: null })))) };
     },
   },
   {

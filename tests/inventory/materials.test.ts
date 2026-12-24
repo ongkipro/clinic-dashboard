@@ -11,13 +11,14 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
+import { decideApproval } from "../../src/modules/approvals/approvals";
 import { publish } from "../../src/modules/catalog/catalog";
-import { createDepot, openVialIn } from "../../src/modules/inventory/depots/depots";
+import { createDepot, openVialIn, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import {
   cancelRequest, consumeMaterials, decideReturn, getRequest, issueMaterials, issueQueue, proposeReturn, requestMaterials, requestsForVisit, setItemClass,
   wasteMaterials,
 } from "../../src/modules/inventory/materials/materials";
-import { holdBatch, receiveStock, saveItem, stockCard } from "../../src/modules/inventory/stock";
+import { disposeVial, holdBatch, receiveStock, saveItem, stockCard } from "../../src/modules/inventory/stock";
 import { addSpecialItem, retireSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -314,8 +315,9 @@ describe("requests and issue (open points 2, 3; P1-1, P1-2)", () => {
     // 140 = the open vial's 100 + 40 sealed; the gudang keeps 160 sealed, the vial is finished.
     expect([await held(G1, b), await held(ROOM, b)]).toEqual([160, 140]);
     expect((await h.admin.query(`select remaining::float r, state from opened_vials where id = $1`, [vialId])).rows[0]).toEqual({ r: 0, state: "finished" });
-    // In the room a vial opens on the 140 (100 open + 40 sealed beside it); a wasted return of 15 runs it to 85.
-    const { vialId: rv } = await as(PH, (db) => openVialIn(db, key(), b, ROOM));
+    // 0314: in the room the 100 are still that opened vial, 40 sealed beside it; a wasted return of 15 runs it to 85.
+    const rv = (await h.admin.query(`select id from opened_vials where batch_id = $1 and depot_id = $2 and state = 'open' and remaining = 100`, [b, ROOM])).rows[0].id as string;
+    expect(await code(as(PH, (db) => openVialIn(db, key(), b, ROOM)))).toBe("ERR_VERSION_CONFLICT");
     await as(DOC, (db) => consumeMaterials(db, key(), requestId, [{ itemId: toxin, quantity: "0" }]));
     const { returnId } = await as(NUR, (db) => proposeReturn(db, key(), requestId, { condition: "opened", lines: [{ itemId: toxin, quantity: "15" }] }));
     await as(PH, (db) => decideReturn(db, key(), returnId, "waste", null));
@@ -411,6 +413,136 @@ describe("returns, waste, free quantity, reconciliation (open points 5–7)", ()
     expect([await held(ROOM2, b), await batchQty(b)]).toEqual([0, 100]);
     expect((await h.admin.query(`select state from opened_vials where batch_id = $1 and depot_id = $2`, [b, ROOM2])).rows[0].state).toBe("finished");
     expect((await as(PH, (db) => getRequest(db, requestId))).state).toBe("reconciled");
+    await invariant();
+  });
+});
+
+// HYG-AUDIT-116 (0190): fresh stock used beside an opened vial past its use-by never turns the vial's remainder into sealed stock.
+describe("a lapsed opened vial beside fresh stock", () => {
+  // A room of its own holding `issued` U of one batch, with a vial opened on it (100 U), run down to 40 U and then lapsed.
+  const lapsedRoom = async (name: string, issued: string, expiry: number) => {
+    const room = (await as(PH, (db) => createDepot(db, key(), { branchId: null, name: `Ruang ${name}`, kind: "ruang" }))).depotId;
+    const b = await receive(toxin, name, "400", day(expiry));
+    const v = await visit(A);
+    const request = async (quantity: string) => {
+      const { requestId } = await as(DOC, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: room, lines: [{ itemId: toxin, quantity }] }));
+      await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+      return requestId;
+    };
+    const first = await request("100");
+    const { vialId } = await as(PH, (db) => openVialIn(db, key(), b, room));
+    await as(DOC, (db) => consumeMaterials(db, key(), first, [{ itemId: toxin, quantity: "60", batchId: b }]));
+    const requestId = await request(issued);
+    await h.admin.query(`alter table opened_vials disable trigger opened_vials_guard`);
+    try {
+      await h.admin.query(`update opened_vials set opened_at = now() - interval '2 days', use_by = now() - interval '1 day' where id = $1`, [vialId]);
+    } finally {
+      await h.admin.query(`alter table opened_vials enable always trigger opened_vials_guard`);
+    }
+    expect(await held(room, b)).toBe(40 + Number(issued));
+    return { room, b, first, requestId, vialId };
+  };
+  const vialRow = async (id: string) => (await h.admin.query(`select remaining::float r, state from opened_vials where id = $1`, [id])).rows[0];
+  const move = (from: string, b: string, quantity: string) => as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: from, toDepotId: G1, lines: [{ batchId: b, quantity }] }));
+
+  it("consumption takes the sealed part; the expired remainder stays in the vial and cannot leave as sealed stock", async () => {
+    const s = await lapsedRoom("TOX-L1", "100", 7);
+    await as(DOC, (db) => consumeMaterials(db, key(), s.requestId, [{ itemId: toxin, quantity: "50", batchId: s.b }]));
+    expect(await vialRow(s.vialId)).toEqual({ r: 40, state: "open" });
+    expect(await held(s.room, s.b)).toBe(90);
+    expect(await code(move(s.room, s.b, "90"))).toBe("ERR_STOCK_INSUFFICIENT");
+    expect(await code(move(s.room, s.b, "50"))).toBe("ok"); // the sealed part only
+    await invariant();
+  });
+
+  it("a waste and a wasted return beside fresh stock leave the remainder in the vial too", async () => {
+    const s = await lapsedRoom("TOX-L2", "100", 6);
+    await as(NUR, (db) => wasteMaterials(db, key(), s.requestId, { reason: "Tumpah", lines: [{ itemId: toxin, quantity: "50" }] }));
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 90]);
+    const { returnId } = await as(NUR, (db) => proposeReturn(db, key(), s.requestId, { condition: "damaged", lines: [{ itemId: toxin, quantity: "30" }] }));
+    await as(PH, (db) => decideReturn(db, key(), returnId, "waste", null));
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 60]);
+    await invariant();
+  });
+
+  it("consumption the sealed part cannot cover is refused and changes nothing; the remainder can still be wasted", async () => {
+    const s = await lapsedRoom("TOX-L3", "30", 5); // 30 sealed + 40 lapsed
+    await as(DOC, (db) => consumeMaterials(db, key(), s.requestId, [{ itemId: toxin, quantity: "10", batchId: s.b }]));
+    // the room now holds 20 sealed + 40 lapsed; the sealed 20 are used up, then only the lapsed remainder is left
+    await as(NUR, (db) => wasteMaterials(db, key(), s.requestId, { reason: "Tumpah", lines: [{ itemId: toxin, quantity: "20" }] }));
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 40]);
+    await as(NUR, (db) => wasteMaterials(db, key(), s.first, { reason: "Sisa vial lewat batas pakai", lines: [{ itemId: toxin, quantity: "40" }] }));
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 0, state: "lapsed" }, 0]);
+    const t = await lapsedRoom("TOX-L4", "30", 4);
+    await move(t.room, t.b, "20"); // 10 sealed + 40 lapsed left for a request of 30
+    const before = [await vialRow(t.vialId), await held(t.room, t.b)];
+    const use = as(DOC, (db) => consumeMaterials(db, key(), t.requestId, [{ itemId: toxin, quantity: "30", batchId: t.b }]));
+    expect(await use.then(() => "ok", (e) => [e.code, e.reason])).toEqual(["ERR_STOCK_UNFIT", "vial_lapsed"]);
+    expect([await vialRow(t.vialId), await held(t.room, t.b)]).toEqual(before);
+    expect((await h.admin.query(`select count(*)::int n from material_consumptions where request_id = $1`, [t.requestId])).rows[0].n).toBe(0);
+    await invariant();
+  });
+
+  const dispose = async (vialId: string) => {
+    const d = await as(PH, (db) => disposeVial(db, key(), { vialId, witnessId: NUR.staffId, reason: "Sisa vial lewat batas pakai" }));
+    expect(d.state).toBe("pending_approval");
+    return (await h.admin.query(`select approval_id from stock_disposals where id = $1`, [d.id])).rows[0].approval_id as string;
+  };
+
+  it("only whole sealed vials return as usable; without a named batch the sealed part is used; the remainder leaves through Buang Sisa Vial", async () => {
+    const s = await lapsedRoom("TOX-L5", "300", 3); // 300 sealed + 40 lapsed
+    const propose = (quantity: string) => as(NUR, (db) => proposeReturn(db, key(), s.requestId, { condition: "unopened", lines: [{ itemId: toxin, quantity }] }));
+    const usable = (returnId: string) => code(as(PH, (db) => decideReturn(db, key(), returnId, "usable", G1)));
+    const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => `${e.code}:${e.reason}`);
+    // 0199: a part of a vial is not "unopened", although 300 sealed units lie beside the opened vial; nothing is recorded.
+    expect(await why(propose("20"))).toBe("ERR_INVALID_INPUT:part_vial");
+    expect((await h.admin.query(`select count(*)::int n from material_returns where request_id = $1`, [s.requestId])).rows[0].n).toBe(0);
+    expect(await usable((await propose("100")).returnId)).toBe("ok");
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 240]);
+    // Proposed while two sealed vials were there; at the decision 95 sealed + 40 lapsed are left: the remainder does not fill the vial up.
+    const { returnId } = await propose("100");
+    await move(s.room, s.b, "105");
+    expect(await usable(returnId)).toBe("ERR_STOCK_INSUFFICIENT");
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 135]);
+    await as(PH, (db) => decideReturn(db, key(), returnId, "waste", null)); // 95 sealed, then 5 of the remainder
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 35, state: "open" }, 35]);
+    await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: G1, toDepotId: s.room, lines: [{ batchId: s.b, quantity: "115" }] }));
+    await as(DOC, (db) => consumeMaterials(db, key(), s.requestId)); // the 100 still open on the request, no batch named
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 35, state: "open" }, 50]);
+    const approval = await dispose(s.vialId);
+    expect(await as(OWN, (db) => decideApproval(db, approval, true))).toBe("approved");
+    expect(await held(s.room, s.b)).toBe(15); // the sealed part, untouched
+    expect((await vialRow(s.vialId)).state).toBe("lapsed");
+    expect(await code(move(s.room, s.b, "15"))).toBe("ok");
+    await invariant();
+  });
+
+  it("a disposal decided while the consumption runs waits for it, so the lapsed remainder never gets through between two checks", async () => {
+    const s = await lapsedRoom("TOX-L6", "30", 2);
+    await move(s.room, s.b, "30"); // only the lapsed 40 are left
+    const approval = await dispose(s.vialId);
+    const holder = testPool({ connectionString: h.ownerUrl(), max: 1 });
+    const c = await holder.connect();
+    try {
+      // Holding the vial row stops the consumption where material_vial_take locks it, after the vial_lapsed check; a rejection sent now
+      // waits for the consumption (both hold tenant_actor_lock).
+      await c.query("begin");
+      expect((await c.query(`select 1 from opened_vials where id = $1 for update`, [s.vialId])).rowCount).toBe(1);
+      const waiting = (command: string) => expect.poll(async () => (await h.admin.query(
+        `select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like $1`, [`%${command}%`])).rows[0].n, { timeout: 10_000 }).toBe(1);
+      const use = as(DOC, (db) => consumeMaterials(db, key(), s.requestId, [{ itemId: toxin, quantity: "30", batchId: s.b }])).then(() => "ok", (e) => `${e.code}:${e.reason}`);
+      await waiting("material_consume");
+      const decided = as(OWN, (db) => decideApproval(db, approval, false, "Masih diperiksa"));
+      await waiting("approval_decide");
+      await c.query("commit");
+      expect(await use).toBe("ERR_STOCK_UNFIT:vial_disposal_pending");
+      expect(await decided).toBe("rejected");
+    } finally {
+      await c.query("rollback").catch(() => {});
+      c.release();
+      await holder.end();
+    }
+    expect([await vialRow(s.vialId), await held(s.room, s.b)]).toEqual([{ r: 40, state: "open" }, 40]);
     await invariant();
   });
 });

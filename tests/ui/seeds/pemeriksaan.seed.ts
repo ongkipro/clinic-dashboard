@@ -58,6 +58,14 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   }
   const as = async <R>(key: string, fn: (db: pg.PoolClient) => Promise<R>) =>
     withTenantContext(appPool, await resolveContext(appPool, people[key].acc, { tenantId: t, actingRole: people[key].role, activeBranchId: people[key].role === "owner" ? undefined : b }), fn);
+  // Rule 110 (0219): dr. Ayu holds a valid STR and SIP, so she may take over an examination of dr. Bima.
+  for (const kind of ["str", "sip"]) {
+    const id = (await h.admin.query(
+      `insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+       values ($1, $2, $3, $4, 'Penerbit Sintetis', 'dokter', $5, '2024-01-01', $6, $2) returning id`,
+      [t, people.doc.staffId, kind, `${kind.toUpperCase()}-T052`, kind === "sip" ? b : null, kind === "sip" ? "2099-12-31" : null])).rows[0].id as string;
+    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, people.own.staffId]);
+  }
   const k = () => crypto.randomUUID();
   const prod = async (code: string, name: string, price: number) => {
     const v = await as("own", (db) => publish(db, { kind: "product", code }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: price }, "Produk"));

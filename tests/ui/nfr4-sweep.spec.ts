@@ -13,6 +13,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -78,7 +79,7 @@ async function run() {
   async function view(page: Page, route: string, width: number, zoom: 1 | 2): Promise<View> {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${BASE}${route}`, { waitUntil: "load" });
-    await page.locator("main h1").first().waitFor({ timeout: 15_000 }).catch(() => {});
+    await page.locator("main h1").first().waitFor({ timeout: 15_000 }).catch(() => {}); await loaded(page).catch(() => {});
     if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await page.waitForTimeout(150);
     const overflowX = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth), null);

@@ -10,6 +10,7 @@ import { CommandError } from "../../../src/lib/command";
 import { upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { callTicket, displayFeed, pairDisplay, queueBoard, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../../src/modules/visits/queue/queue";
+import { arrivalFacts } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -91,7 +92,7 @@ export default defineCases(
     async run(env) {
       await victim(env);
       return as(env, env.actor.tenantId, (db) => queueBoard(db as never, env.victim.branchId).then(
-        (x) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) }),
+        async (x) => ({ status: 200, body: JSON.parse(JSON.stringify({ ...x, facts: await arrivalFacts(db as never, env.victim.branchId) })) }), // 0229
         (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
       ));
     },

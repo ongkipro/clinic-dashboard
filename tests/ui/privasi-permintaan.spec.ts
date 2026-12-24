@@ -1,14 +1,16 @@
 // T-121 browser evidence (UX-30 ▸ Permintaan, PR-50) at 390/820/1180/1440 and 200% text:
-// - Owner opens /privasi and navigates via the Permintaan segment to /privasi/permintaan (empty state)
-// - Logs a patient-bound access request -> verifies identity -> proves request-only copy refusal through UI
-//   -> confirms real copy artifact & handoff via ConfirmCopyHandoffForm -> links confirmed copy -> closes as fulfilled!
-// - Logs an unbound request -> closes with attested withdrawal -> checks filtered-empty state
+// - Owner opens /privasi and navigates via the shared tab bar to /privasi/permintaan (empty state)
+// - Logs an access request on its own page (patient found by No. RM) -> verifies identity -> no evidence can be linked before the
+//   hand-over is confirmed (the SQL refusal of an unconfirmed copy: tests/privacy/requests.test.ts) -> picks the PDF, whose SHA-256 the
+//   browser computes without sending the file -> links the confirmed copy -> closes as fulfilled after choosing result and reason
+// - Checks the filtered-empty state
 // - Non-officer (Admin Pusat without data_protection duty) sees PermissionState on /privasi/permintaan
+// - Admin Pusat with the duty (neither page is in its menu) crosses from Privasi to the requests and on to Kebocoran by the section bar
 // - Verifies zero patient full name or clinical sentinel leakage, zero horizontal overflow,
 //   targets >= 44px, zero unnamed controls, zero console/hydration errors.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/privasi-permintaan.spec.ts out-dir
 // Seed: tests/ui/seeds/privasi-permintaan.seed.ts — run: pnpm ui:run tests/ui/privasi-permintaan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targetBad, targets } from "./support/layout.ts";
@@ -44,9 +46,8 @@ async function run() {
   const OUT = process.argv[2];
   const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as {
     password: string;
-    people: { owner: { email: string }; apPlain: { email: string } };
+    people: { owner: { email: string }; apPlain: { email: string }; officer: { email: string } };
     patient: { id: string; mrn: string; name: string };
-    unconfirmedCopyId: string;
     receivedWib: string;
   };
   mkdirSync(OUT, { recursive: true });
@@ -114,7 +115,7 @@ async function run() {
     await signIn(page, seed.people.owner.email, true);
 
     await page.goto(`${BASE}/privasi`);
-    await page.getByRole("link", { name: "Permintaan", exact: true }).click();
+    await page.getByRole("navigation", { name: "Halaman terkait" }).getByRole("link", { name: "Permintaan Data Pasien", exact: true }).click();
     await page.waitForURL(`${BASE}/privasi/permintaan`);
     await page.getByText("Belum ada permintaan data pasien.").waitFor();
     flow.push(["empty_list", true]);
@@ -126,15 +127,26 @@ async function run() {
 
     // Log a patient-bound access request
     await page.setViewportSize({ width: 1180, height: 900 });
+    await page.getByRole("link", { name: "Catat Permintaan" }).click();
+    await page.waitForURL(`${BASE}/privasi/permintaan/baru`);
+    await page.getByLabel("Cari pasien").waitFor();
+    for (const w of [390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await measure(page, `new_${w}`, w === 390 || w === 1440 ? `new-${w}.png` : undefined);
+    }
+    await page.setViewportSize({ width: 1180, height: 900 });
     await page.getByLabel("Waktu pertama diterima (WIB)").fill(seed.receivedWib);
-    await page.getByLabel(/ID Pasien/).fill(seed.patient.id);
+    await page.getByLabel("Cari pasien").fill(seed.patient.mrn);
+    await page.getByRole("button", { name: "Cari Pasien" }).click();
+    await page.getByRole("button", { name: new RegExp(seed.patient.name) }).click();
+    await page.getByRole("button", { name: "Ganti Pasien" }).waitFor();
     await page.getByLabel(/Saya mengonfirmasi waktu pertama/).check();
     await page.getByRole("button", { name: "Catat Permintaan" }).click();
-    await page.getByRole("link", { name: "Buka detail permintaan" }).waitFor();
+    await page.getByRole("link", { name: "Buka Permintaan" }).waitFor();
     flow.push(["logged_access_request", true]);
 
     // Open detail page -> verify blocked unverified state + MRN-only projection (no patient name / clinical text)
-    await page.getByRole("link", { name: "Buka detail permintaan" }).click();
+    await page.getByRole("link", { name: "Buka Permintaan" }).click();
     await page.waitForURL(/\/privasi\/permintaan\/[0-9a-f-]+$/);
     await page.getByText("Identitas pemohon belum diverifikasi.").waitFor();
     const htmlBefore = await page.content();
@@ -154,37 +166,47 @@ async function run() {
     await measure(page, "detail_200pct", "detail-200pct.png");
     await page.reload();
 
-    // Verify identity -> confirm unconfirmed copy is REFUSED when attempting direct link through UI
+    // Verify identity -> the hand-over is next; an unconfirmed copy cannot be linked, and a closing has no preset result
     await page.getByRole("button", { name: "Verifikasi Identitas" }).click();
-    await page.getByRole("heading", { name: "Konfirmasi Serah Terima Salinan RME" }).waitFor();
+    await page.getByRole("heading", { name: "Serah terima salinan rekam medis" }).waitFor();
     flow.push(["verified_identity", true]);
 
-    await page.getByLabel(/Catatan bukti/).fill(seed.unconfirmedCopyId);
-    await page.getByLabel(/Referensi serah terima salinan/).fill("SR-BELUM-01");
-    await page.getByRole("button", { name: "Tautkan Bukti" }).click();
-    await page.getByText(/Salinan RME belum memiliki konfirmasi artefak/).waitFor();
-    flow.push(["unconfirmed_copy_refused", true]);
+    await page.getByText("Belum ada bukti. Konfirmasi serah terima salinan dulu.").waitFor();
+    if (await page.getByRole("button", { name: "Tautkan Bukti" }).count()) throw new Error("an unconfirmed copy can be linked");
+    flow.push(["unconfirmed_copy_not_offered", true]);
 
     // Wait 1.1s so WIB second-precision handoff timestamp is strictly >= identity_verified_at
     await new Promise((r) => setTimeout(r, 1100));
     const handoffTime = nowWibSeconds();
-    await page.getByLabel(/SHA-256 artefak salinan PDF/).fill("a".repeat(64));
-    await page.getByLabel(/Waktu serah terima salinan/).fill(handoffTime);
-    await page.getByLabel(/Referensi tanda terima salinan/).fill("SR-UI-2026-01");
+    const pdf = Buffer.from("%PDF-1.7\nSENTINEL_PDF_UI salinan sintetis");
+    const sent: string[] = [];
+    page.on("request", (r: { method(): string; postDataBuffer(): Buffer | null }) => {
+      if (r.method() === "POST") sent.push(r.postDataBuffer()?.toString("latin1") ?? "");
+    });
+    await page.locator('input[type="file"]').setInputFiles({ name: "bukan.pdf", mimeType: "application/pdf", buffer: Buffer.from("bukan pdf") });
+    await page.getByText("Berkas ini bukan PDF.").waitFor();
+    await page.locator('input[type="file"]').setInputFiles({ name: "salinan.pdf", mimeType: "application/pdf", buffer: pdf });
+    await page.getByText("Berkas sudah dibaca.").waitFor();
+    await page.getByLabel("Waktu diserahkan (WIB)").fill(handoffTime);
+    await page.getByLabel("Nomor tanda terima salinan").fill("SR-UI-2026-01");
+    await measure(page, "handoff_1180", "handoff-1180.png");
     await page.getByRole("button", { name: "Konfirmasi Serah Terima Salinan" }).click();
-    await page.getByText(/Konfirmasi artefak & serah terima salinan RME tercatat/).waitFor();
+    await page.getByText(/Serah terima salinan tercatat/).waitFor();
+    if (!sent.some((b) => b.includes(createHash("sha256").update(pdf).digest("hex")))) throw new Error("the PDF's SHA-256 was not posted");
+    if (sent.some((b) => b.includes("SENTINEL_PDF_UI"))) throw new Error("the PDF itself was sent");
     flow.push(["confirmed_copy_handoff", true]);
 
-    // Now confirmed copy is selected in LinkEvidenceForm -> link with matching ref
-    await page.getByLabel(/Referensi serah terima salinan/).fill("SR-UI-2026-01");
+    // The one confirmed copy is selected in LinkEvidenceForm and carries its own receipt number
     await page.getByRole("button", { name: "Tautkan Bukti" }).click();
-    await page.getByText("Klaster sah").waitFor();
+    await page.getByText("Milik pasien ini").waitFor();
     flow.push(["linked_confirmed_copy", true]);
 
-    // Close as fulfilled with confirmed delivery
-    await pickOption(page.getByLabel("Hasil"), "fulfilled");
-    await page.getByLabel(/Waktu konfirmasi serah terima/).fill(nowWibSeconds());
-    await page.getByLabel(/Referensi \/ bukti serah terima/).fill("TT-UI-2026-01");
+    // Close as fulfilled with confirmed delivery; neither the result nor the reason is preset
+    if (await page.getByLabel("Alasan").count()) throw new Error("a result is preset");
+    await pickOption(page.getByLabel("Hasil", { exact: true }), "fulfilled");
+    await pickOption(page.getByLabel("Alasan"), "fulfilled_delivered");
+    await page.getByLabel("Waktu disampaikan (WIB)").fill(nowWibSeconds());
+    await page.getByLabel("Nomor tanda terima hasil").fill("TT-UI-2026-01");
     await page.getByRole("button", { name: "Tutup Permintaan" }).click();
     await page.getByText("Salinan data telah diserahkan kepada pemohon terverifikasi").waitFor();
     flow.push(["closed_fulfilled", true]);
@@ -208,6 +230,27 @@ async function run() {
     await measure(p2, "permission_1180");
     flow.push(["permission_state", true]);
     await ctx2.close();
+
+    // 3. The data-protection officer: the section bar is the only link between the two pages
+    const ctx3 = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.23" } });
+    const p3 = await ctx3.newPage();
+    p3.on("console", (m: { type(): string; text(): string }) => {
+      if (m.type() === "error") (report.console as string[]).push(m.text());
+    });
+    await p3.setViewportSize({ width: 1180, height: 900 });
+    await signIn(p3, seed.people.officer.email, true);
+    await p3.goto(`${BASE}/privasi`);
+    await p3.getByRole("navigation", { name: "Bagian" }).getByRole("link", { name: "Permintaan", exact: true }).click();
+    await p3.waitForURL(`${BASE}/privasi/permintaan`);
+    await p3.getByText("Tidak ada permintaan untuk filter ini.").waitFor();
+    for (const w of [390, 820, 1180, 1440]) {
+      await p3.setViewportSize({ width: w, height: 900 });
+      await measure(p3, `officer_${w}`, w === 390 || w === 1440 ? `officer-${w}.png` : undefined);
+    }
+    await p3.getByRole("navigation", { name: "Bagian" }).getByRole("link", { name: "Kebocoran", exact: true }).click();
+    await p3.waitForURL(`${BASE}/privasi?bagian=kebocoran`);
+    flow.push(["officer_crosses_between_pages", true]);
+    await ctx3.close();
 
     writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2));
 

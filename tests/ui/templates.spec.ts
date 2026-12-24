@@ -19,7 +19,11 @@ async function unitTests() {
   const { createElement: h } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { VISIT_STEPS, VisitTrack, stepLabel } = await import("../../src/components/visit-track/visit-track");
-  const { DetailPage, ListPage, ReportTable } = await import("../../src/components/templates/templates");
+  const { DetailPage, KpiRow, ListPage, ReportTable, Row } = await import("../../src/components/templates/templates");
+  const { DataTable, Pager } = await import("../../src/components/templates/data-table");
+  const { FilterFields } = await import("../../src/components/templates/list-toolbar");
+  const { BranchSelect, branchHref } = await import("../../src/components/shell/branch-select");
+  const { PermissionState } = await import("../../src/components/ui/states");
   const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 
   describe("VisitTrack (10 Component Contract)", () => {
@@ -28,11 +32,11 @@ async function unitTests() {
       // The accessible name is text inside each item (robust across screen readers).
       const names = [...out.matchAll(/<li[^>]*><span class="sr-only">([^<]+)<\/span>/g)].map((m) => m[1]);
       expect(names).toHaveLength(10);
-      expect(names[0]).toBe("Langkah 1 dari 10: Daftar — selesai");
-      expect(names[1]).toBe("Langkah 2 dari 10: Pendampingan — tidak perlu");
-      expect(names[2]).toBe("Langkah 3 dari 10: Dokter — menunggu");
-      expect(names[5]).toBe("Langkah 6 dari 10: Bayar — terblokir");
-      expect(names[9]).toBe("Langkah 10 dari 10: Selesai — belum dimulai");
+      expect(names[0]).toBe("Langkah 1 dari 10: Daftar, selesai");
+      expect(names[1]).toBe("Langkah 2 dari 10: Pendampingan, tidak perlu");
+      expect(names[2]).toBe("Langkah 3 dari 10: Dokter, menunggu");
+      expect(names[5]).toBe("Langkah 6 dari 10: Bayar, terblokir");
+      expect(names[9]).toBe("Langkah 10 dari 10: Selesai, belum dimulai");
       // Every segment carries its visible word label (two rows of five on compact).
       const labels = [...out.matchAll(/data-slot="segment-label"[^>]*>([^<]+)</g)].map((m) => m[1].replace(/\u00ad/g, ""));
       expect(labels).toEqual([...VISIT_STEPS]);
@@ -53,7 +57,7 @@ async function unitTests() {
     it("summary (inside a list-row link): one sentence for assistive technology, segments hidden", () => {
       const out = html(h(VisitTrack, { summary: true, states: { Daftar: "selesai", Dokter: "berjalan" } }));
       // The step in progress is named (before the first step not started).
-      expect(out).toMatch(/^<div[^>]*><span class="sr-only">Langkah 3 dari 10: Dokter — menunggu<\/span>/);
+      expect(out).toMatch(/^<div[^>]*><span class="sr-only">Langkah 3 dari 10: Dokter, menunggu<\/span>/);
       expect(out).toContain('<ol aria-hidden="true"');
       expect(html(h(VisitTrack, { summary: true, states: Object.fromEntries(VISIT_STEPS.map((s) => [s, "selesai"])) }))).toContain("Kunjungan selesai");
     });
@@ -66,8 +70,8 @@ async function unitTests() {
     });
 
     it("stepLabel is stable for every step and state", () => {
-      expect(stepLabel("Dokter", "berjalan")).toBe("Langkah 3 dari 10: Dokter — menunggu");
-      expect(stepLabel("Serahkan", "selesai")).toBe("Langkah 9 dari 10: Serahkan — selesai");
+      expect(stepLabel("Dokter", "berjalan")).toBe("Langkah 3 dari 10: Dokter, menunggu");
+      expect(stepLabel("Serahkan", "selesai")).toBe("Langkah 9 dari 10: Serahkan, selesai");
     });
   });
 
@@ -79,7 +83,7 @@ async function unitTests() {
       [{ kind: "filtered-empty", message: "Tidak ada janji untuk filter ini.", clearHref: "/jadwal" }, "Hapus Filter", "status"],
       [{ kind: "error", message: "Koneksi terputus.", retryHref: "/pasien" }, "Coba Lagi", "alert"],
       [{ kind: "blocked", reason: "Belum dibayar", unblock: "Kasir dapat menerima pembayaran" }, "Belum dibayar.", "status"],
-      [{ kind: "permission", object: "daftar pasien" }, "Anda tidak memiliki akses ke daftar pasien.", "status"],
+      [{ kind: "permission", object: "daftar pasien", page: "/pasien" }, "Anda tidak memiliki akses ke daftar pasien.", "status"],
     ] as const;
     for (const [state, text, role] of cases) {
       it(`${state.kind}: shows its pattern and no rows`, () => {
@@ -89,38 +93,65 @@ async function unitTests() {
         expect(out).not.toContain("BARIS-RAHASIA");
       });
     }
-    it("rows: renders the rows and no state panel; bulk actions only while rows are selected", () => {
-      const props = { ...base, state: { kind: "rows" } as const, bulkActions: [{ label: "Kirim Pengingat", href: "/x" }], children: h("p", null, "BARIS") };
+    it("rows: renders the rows and no state panel", () => {
+      const props = { ...base, state: { kind: "rows" } as const, children: h("p", null, "BARIS") };
       const out = html(h(ListPage, props));
       expect(out).toContain("BARIS");
-      expect(out).not.toContain("Kirim Pengingat");
       expect(out).not.toMatch(/role="(status|alert)"/);
-      expect(html(h(ListPage, { ...props, selectedCount: 2 }))).toContain("2 dipilih");
     });
 
     it("permission: only the title and the message — no action, search, filters or export", () => {
       const out = html(
         h(ListPage, {
-          ...base, state: { kind: "permission", object: "daftar pasien" }, primaryAction: { label: "Daftarkan", href: "/x" },
+          ...base, state: { kind: "permission", object: "daftar pasien", page: "/pasien" }, primaryAction: { label: "Daftarkan", href: "/x" },
           search: { name: "q", label: "Cari", action: "/x" }, filters: [{ label: "Semua", href: "/x" }], exportHref: "/e",
-          columns: [{ id: "a", label: "A", visible: true }],
+          toolbar: h("p", null, "SARING"),
         }),
       );
-      for (const t of ["Daftarkan", "Cari", "Semua", "Ekspor", "Kolom"]) expect(out).not.toContain(t);
+      for (const t of ["Daftarkan", "Cari", "Semua", "Ekspor", "SARING"]) expect(out).not.toContain(t);
       expect(out).toContain("Anda tidak memiliki akses ke daftar pasien.");
     });
 
-    it("column chooser is a GET form with an apply button; search keeps the active view", () => {
-      const out = html(h(ListPage, { ...base, state: { kind: "rows" }, columns: [{ id: "bc", label: "BC", visible: false }], search: { name: "q", label: "Cari", action: "/p", keep: { keadaan: "menunggu" } } }));
-      const form = out.slice(out.indexOf("<details"), out.indexOf("</details>"));
-      expect(form).toContain('name="kolom" value="bc"');
-      expect(form).toContain('type="submit"');
-      expect(form).toContain("Terapkan");
+    it("toolbar: shown in every state but permission, so a filter that empties the list can be changed (UX4D-08)", () => {
+      for (const state of [{ kind: "rows" }, { kind: "loading" }, { kind: "empty", message: "x" }, { kind: "filtered-empty", message: "x", clearHref: "/p" }, { kind: "error", message: "x", retryHref: "/p" }] as const)
+        expect(html(h(ListPage, { ...base, state, toolbar: h("p", null, "SARING") })), state.kind).toContain("SARING");
+    });
+    it("FilterFields: each applied filter is a link that drops it, 'Filter (n)' counts them, the fields are always in the form", () => {
+      const out = html(h(FilterFields, { applied: [{ label: "Peran: Dokter", clearHref: "/p?a=1" }, { label: "Aksi: Ekspor", clearHref: "/p?b=1" }], resetHref: "/p", children: h("input", { name: "aksi" }) }));
+      expect(out).toContain("Filter (2)");
+      expect(out).toContain('href="/p?a=1"');
+      expect(out).toContain('aria-label="Hapus filter Peran: Dokter"');
+      expect(out).toContain('name="aksi"');
+      expect(out).toContain("Hapus Filter");
+      const none = html(h(FilterFields, { children: null }));
+      expect(none).not.toContain("Hapus");
+      expect(none).not.toContain("Filter (");
+    });
+    it("search keeps the active view", () => {
+      const out = html(h(ListPage, { ...base, state: { kind: "rows" }, search: { name: "q", label: "Cari", action: "/p", keep: { keadaan: "menunggu" } } }));
       expect(out).toContain('<input type="hidden" name="keadaan" value="menunggu"/>');
     });
     it("export appears only when the page passes it (role-gated)", () => {
       expect(html(h(ListPage, { ...base, state: { kind: "rows" } }))).not.toContain("Ekspor");
       expect(html(h(ListPage, { ...base, state: { kind: "rows" }, exportHref: "/ekspor" }))).toContain("Ekspor");
+    });
+    it("order: title, page tabs, then one toolbar row (search, branch, filters, sort, export), then the list", () => {
+      const out = html(h(ListPage, {
+        ...base, state: { kind: "rows" }, tabs: [{ label: "PO", href: "/po", active: true, count: 4 }, { label: "Retur", href: "/retur" }], branch: h("i", null, "CABANG"),
+        search: { name: "q", label: "Cari nama", action: "/p" }, filters: [{ label: "Menunggu", href: "/p?s=1", active: true, count: 0 }], sort: [{ label: "Jam", href: "/p?u=1" }],
+        exportHref: "/e", toolbar: h("p", null, "SARING"), children: h("p", null, "BARIS"),
+      }));
+      const at = ["<h1", 'aria-label="Bagian"', 'role="search"', "CABANG", "Tampilan tersimpan", "Urutkan", "Ekspor", "SARING", "BARIS"].map((t) => out.indexOf(t));
+      expect(at).not.toContain(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(out).toMatch(/aria-current="page"[^>]*>PO<span[^>]*>\(4\)/);
+      expect(out).toMatch(/aria-current="true"[^>]*>Menunggu<span[^>]*>\(0\)/);
+    });
+    it("a refused list passes the menu page and role on, and shows no tabs or branch", () => {
+      const out = html(h(ListPage, { ...base, state: { kind: "permission", object: "kartu stok", page: "/stok/kartu", role: "bc" }, tabs: [{ label: "PO", href: "/po" }], branch: "CABANG" }));
+      expect(out).toContain("Halaman ini untuk peran");
+      expect(out).toContain('href="/pasienku"');
+      for (const t of [">PO<", "CABANG"]) expect(out).not.toContain(t);
     });
     it("one <main> by default, a <section> when nested", () => {
       expect(html(h(ListPage, { ...base, state: { kind: "rows" } }))).toMatch(/^<main/);
@@ -128,7 +159,84 @@ async function unitTests() {
     });
   });
 
+  describe("PermissionState", () => {
+    const refused = (p: Parameters<typeof PermissionState>[0]) => html(h(PermissionState, p));
+    it("always offers a way out: the role's own landing page, or / which sends each role to its own", () => {
+      expect(refused({ object: "kasir", page: "/kasir" })).toMatch(/Anda tidak memiliki akses ke kasir\.<\/p>.*href="\/"[^>]*>Buka halaman utama</);
+      expect(refused({ object: "kasir", page: "/kasir", role: "fo_cashier" })).toMatch(/href="\/hari-ini"[^>]*>Buka Hari Ini</);
+      expect(refused({ object: "kasir", page: "/kasir", role: "bukan-peran" })).toContain('href="/"');
+      expect(refused({ object: "jadwal", page: "/saya/jadwal" })).not.toContain("Halaman ini untuk"); // every role
+    });
+    it("names the roles of the menu page, joined in Indonesian, unless the reader has one of them", () => {
+      expect(refused({ object: "impor", page: "/pasien/impor", role: "bc" })).toContain("Halaman ini untuk peran Owner.");
+      expect(refused({ object: "surat", page: "/pasien/baru", role: "bc" })).toContain("Halaman ini untuk peran FO/Kasir atau CS Pusat.");
+      expect(refused({ object: "surat", page: "/pasien/baru", role: "fo_cashier" })).not.toContain("Halaman ini untuk");
+    });
+    it("names the page's own roles where the menu has no row, also through a list page, and who gives access", () => {
+      const form = { object: "impor stok awal", roles: ["pharmacist", "purchasing"] as const, role: "bc" };
+      for (const out of [refused(form), html(h(ListPage, { title: "Impor", state: { kind: "permission", ...form } }))]) {
+        expect(out).toContain("Halaman ini untuk peran Apoteker atau Pembelian.");
+        expect(out).toContain("Hubungi Owner atau Admin Pusat bila Anda membutuhkannya.");
+      }
+      expect(refused({ ...form, role: "admin_pusat" })).toContain("Hubungi Owner bila");
+      expect(refused({ ...form, role: "owner" })).not.toContain("Hubungi");
+    });
+    it("a title is the page's H1; no <main> of its own", () => {
+      const out = refused({ object: "kasir", page: "/kasir", title: "Kasir" });
+      expect(out).toMatch(/<h1[^>]*>Kasir<\/h1>/);
+      expect(out).not.toContain("<main");
+      expect(refused({ object: "kasir", page: "/kasir" })).not.toContain("<h1");
+    });
+  });
+
+  describe("BranchSelect", () => {
+    const branches = [{ id: "a", name: "Kemang" }, { id: "b", name: "Senopati" }];
+    const pick = (b: string, active: string, more = {}) => html(h(BranchSelect, { ctx: { b }, branches, active, path: "/kasir", ...more }));
+    it("shows only when the header does not name the branch of the page", () => {
+      expect(pick("", "a")).toMatch(/Cabang: <\/span>Kemang/);
+      expect(pick("a", "a")).toBe("");
+      expect(pick("a", "b")).toContain("Senopati"); // the address picked another branch
+      expect(html(h(BranchSelect, { ctx: { b: "" }, branches: branches.slice(0, 1), active: "a", path: "/kasir" }))).toBe("");
+      expect(pick("", "", { all: true })).toContain("Semua Cabang");
+      expect(pick("a", "a", { all: true })).toContain("Kemang"); // else no way back to every branch
+    });
+    it("keeps the other query values and leaves empty ones out", () => {
+      expect(branchHref("/stok/kartu", "b", { item: "x 1", cari: "", urut: undefined })).toBe("/stok/kartu?item=x+1&cabang=b");
+      expect(branchHref("/lead", "")).toBe("/lead");
+    });
+  });
+
+  describe("Row and KpiRow", () => {
+    it("row: the badge sits beside the title inside the link; extra content that renders nothing takes no room", () => {
+      const out = html(h(Row, { href: "/x", title: "Rina", subtitle: "RM-1", badge: h("b", null, "LUNAS"), children: h(() => null) }));
+      expect(out).toMatch(/Rina<\/span><b>LUNAS<\/b><\/span><span[^>]*>RM-1/);
+      expect(out).toMatch(/<div class="[^"]*empty:hidden[^"]*"><\/div>/);
+      expect(html(h(Row, { href: "/x", title: "Rina" }))).not.toContain("empty:hidden");
+    });
+    it("a single figure stays a tile", () => {
+      const kpi = { label: "Total", value: "Rp1", basis: "hari ini" };
+      expect(html(h(KpiRow, { items: [kpi] }))).toContain("max-w-80");
+      expect(html(h(KpiRow, { items: [kpi, { ...kpi, label: "Lain" }] }))).not.toContain("max-w-80");
+    });
+  });
+
   describe("DetailPage (NAV-5) and ReportTable (NAV-7)", () => {
+    const sections = [{ id: "a", label: "Kunjungan", content: "x" }, { id: "b", label: "Paket", content: "y" }];
+    it("detail: jump links only when the page asks; a bare section has no card", () => {
+      expect(html(h(DetailPage, { title: "X", sections }))).not.toContain('aria-label="Bagian"');
+      expect(html(h(DetailPage, { title: "X", sections, jump: true }))).toMatch(/<nav[^>]*aria-label="Bagian".*href="#a".*href="#b"/);
+      const cards = (bare: boolean) => html(h(DetailPage, { title: "X", sections: [{ ...sections[0], bare }] })).split('data-slot="card"').length - 1;
+      expect([cards(false), cards(true)]).toEqual([1, 0]);
+    });
+    it("detail: without a timeline, related and audit links are one row under the title, not a side column", () => {
+      const more = { related: [{ label: "Tagihan", href: "/t" }], auditHref: "/audit" };
+      const row = html(h(DetailPage, { title: "X", sections, ...more }));
+      expect(row).not.toContain("<aside");
+      expect(row).toMatch(/<nav aria-label="Data terkait".*href="\/t".*href="\/audit".*<section/);
+      const side = html(h(DetailPage, { title: "X", sections, ...more, timeline: [] }));
+      expect(side).toMatch(/<aside.*href="\/t".*href="\/audit"/);
+      expect(side).not.toContain('<nav aria-label="Data terkait"');
+    });
     it("detail: header with status, sections, timeline, related records, one primary action, audit link", () => {
       const out = html(
         h(DetailPage, {
@@ -159,8 +267,44 @@ async function unitTests() {
       expect(out.indexOf("Uang Masuk")).toBeLessThan(out.indexOf("<table"));
       expect(out).toContain("Naik </span>12% dibanding minggu lalu"); // direction in words, not only ▲
       expect(out.match(/<th scope="row"/g)).toHaveLength(2);
-      expect(out.match(/<li class="grid gap-2 rounded/g)).toHaveLength(2);
+      expect(out.match(/<li class="grid gap-2 /g)).toHaveLength(2);
       expect(out).toMatch(/role="region" aria-label="Uang masuk per cabang" tabindex="0"|tabindex="0" role="region"/i);
+    });
+    it("DataTable: aria-sort on the sorted column only, every sortable head a link, a Total row in the table and the list", () => {
+      const rows = [{ c: "Kemang", u: "2" }, { c: "Senopati", u: "1" }];
+      const out = html(h(DataTable<{ c: string; u: string }>, {
+        caption: "X", rows,
+        columns: [
+          { id: "c", label: "Cabang", cell: (r) => r.c, sort: { href: "/p?urut=c" } },
+          { id: "u", label: "Uang masuk", numeric: true, cell: (r) => r.u, sort: { href: "/p?urut=u", dir: "descending" }, total: "3" },
+        ],
+      }));
+      expect(out.match(/aria-sort=/g)).toHaveLength(1);
+      expect(out).toContain('aria-sort="descending"');
+      expect(out.match(/href="\/p\?urut=/g)).toHaveLength(4); // in the heads, and above the list that replaces the table when narrow
+      const list = out.slice(out.indexOf('role="group" aria-label="Urutkan X"'));
+      expect(list.match(/href="\/p\?urut=/g)).toHaveLength(2);
+      expect(list).toMatch(/href="\/p\?urut=u"[^>]*>Uang masuk<span class="sr-only"> menurun<\/span>/);
+      expect(list.match(/aria-current="true"/g)).toHaveLength(1);
+      expect(out.match(/>Total</g)).toHaveLength(2);
+      expect(out).toContain("<tfoot");
+      const plain = html(h(DataTable<{ c: string }>, { caption: "X", rows, columns: [{ id: "c", label: "C", cell: (r) => r.c }] }));
+      expect(plain).not.toMatch(/aria-sort|<tfoot|>Total<|Urutkan/);
+    });
+    it("DataTable: a value that could not be given is marked in the table and in the list", () => {
+      const out = html(h(DataTable<{ c: string }>, { caption: "X", rows: [{ c: "A" }], columns: [{ id: "c", label: "C", cell: (r) => r.c }, { id: "u", label: "U", cell: () => "Belum tersedia", off: () => true }] }));
+      expect(out.match(/<(td|dd)[^>]*data-state="unavailable"/g)).toHaveLength(2);
+    });
+    it("DataTable: the scroll box becomes a clip (for the sticky head) only where every column has room; more columns always scroll", () => {
+      const table = (n: number) => html(h(DataTable<object>, { caption: "X", rows: [{}], columns: Array.from({ length: n }, (_, i) => ({ id: `${i}`, label: `K${i}`, cell: () => "1" })) as never }));
+      const clip = (n: number) => /data-slot="table-container" class="([^"]*)"/.exec(table(n))![1].split(" ").filter((c) => c.includes("overflow-x"));
+      expect([4, 6, 7].map(clip)).toEqual([["overflow-x-auto", "@min-[48em]:overflow-x-clip"], ["overflow-x-auto", "@min-[64em]:overflow-x-clip"], ["overflow-x-auto"]]);
+    });
+    it("Pager: a cut list says how many it shows of how many; a complete list says nothing (UX4D-02)", () => {
+      const cut = (total: number | "lebih") => html(h(Pager, { shown: 20, total, noun: "mutasi terbaru" }));
+      expect(cut(21)).toContain("Menampilkan 20 mutasi terbaru dari 21.");
+      expect(cut(20)).toBe("");
+      expect(cut("lebih")).toContain("Menampilkan 20 mutasi terbaru.");
     });
     it("report without rows shows its empty state; invalid timeline dates do not crash", () => {
       expect(html(h(ReportTable, { caption: "X", columns: [{ id: "a", label: "A" }], rows: [] }))).toContain("Tidak ada data untuk periode ini.");
@@ -217,13 +361,27 @@ async function browserRun() {
         await page.close();
       }
     }
-    // Column chooser opened: its controls are full-size targets too.
+    // The filter form opened on a phone (UX4D-08): its controls are full-size targets too.
     {
-      const page = await browser.newPage({ viewport: { width: 820, height: 900 } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       await page.goto(`${BASE}/dev/templat`);
-      await page.getByText("Kolom", { exact: true }).click();
-      report.columnChooser = await page.evaluate(() => [...document.querySelectorAll("details[open] label, details[open] button")].map((e) => Math.round(e.getBoundingClientRect().height)));
-      await page.screenshot({ path: `${OUT}/kolom-820.png` });
+      await page.locator("summary", { hasText: "Filter (1)" }).click();
+      report.filterForm = await page.evaluate(() => [...document.querySelectorAll('form[aria-label="Filter kunjungan"] :is(summary, select, button, a)')].map((e) => Math.round(e.getBoundingClientRect().height)));
+      await page.screenshot({ path: `${OUT}/filter-390.png` });
+      await page.close();
+    }
+    // The branch picker opens to links that keep the page; the side column opens by the page's own width (tier t3, 60em), not the screen's.
+    {
+      const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
+      await page.goto(`${BASE}/dev/templat`);
+      await page.getByRole("button", { name: /^Cabang: Klinik Estetika Kemang/ }).click();
+      report.branch = await page.getByRole("menuitem").evaluateAll((l: Element[]) => l.map((e) => `${e.textContent}|${e.getAttribute("href")}|${e.getAttribute("aria-current")}`));
+      await page.screenshot({ path: `${OUT}/branch-1180.png` });
+      await page.keyboard.press("Escape");
+      const beside = () => page.locator("aside").evaluate((a: Element) => a.getBoundingClientRect().top < a.previousElementSibling!.getBoundingClientRect().bottom && a.getBoundingClientRect().left > a.previousElementSibling!.getBoundingClientRect().right);
+      const wide = await beside();
+      await page.setViewportSize({ width: 860, height: 900 });
+      report.aside = { wide, narrow: await beside() };
       await page.close();
     }
     for (const state of ["loading", "empty", "filtered-empty", "error", "blocked", "permission"]) {

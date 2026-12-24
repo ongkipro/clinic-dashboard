@@ -298,6 +298,20 @@ describe("T-123 legal templates & canonical PublicSiteDto guards", () => {
     if (!badMedia.ok) expect(badMedia.gateReason).toBe("invalid_media");
   });
 
+  it("ACCESS-30: the privacy text names WhatsApp and the person in charge, never an email place; without a number nothing is published", () => {
+    const vars = { "klinik.nama": "Klinik Mawar", "klinik.alamat": "Jl. Senopati 10", "klinik.kontak": "+6281234567890", "klinik.email": "WhatsApp +6281234567890", "vendor.nama": "PT Platform Klinik Nusantara" };
+    const text = renderLegalTemplate(DEFAULT_LEGAL_TEMPLATES["kebijakan-privasi"], vars);
+    expect(text).toContain("Petugas Pelindungan Data Klinik Mawar lewat WhatsApp +6281234567890");
+    for (const body of Object.values(DEFAULT_LEGAL_TEMPLATES)) expect(body).not.toContain("klinik.email");
+    const build = (kontak: string) => buildPublicSiteDto({
+      brand: "Klinik Mawar", slug: "klinik-mawar", accent: null, heroPhoto: null, oneLine: null, now: new Date("2026-11-24T05:00:00Z"), counselApproved: true, tariffListAllowed: false,
+      sections: { treatments: true, branches: true, doctors: false }, treatments: [], templateVars: { ...vars, "klinik.kontak": kontak },
+      branches: [{ slug: "senopati", name: "Cabang Senopati", city: "Jakarta", timezone: "Asia/Jakarta", address: "Jl. Senopati 10", mapUrl: null, whatsapp: null, hours: [], publishFrom: "2026-01-01", publishUntil: null }],
+    });
+    expect(build("Kontak klinik (belum diisi)")).toMatchObject({ ok: false, gateReason: "no_contact" });
+    expect(build("+6281234567890").ok).toBe(true);
+  });
+
   it("overlays live branch publish windows and reason-free closures, cascading removed branches from treatments", () => {
     const sampleTreatment = {
       slug: "facial-oksigen",

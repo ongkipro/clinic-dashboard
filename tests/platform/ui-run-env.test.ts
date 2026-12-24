@@ -4,7 +4,8 @@
 // (env -i) that names none of them, and no nightly run (a spec header's VAR=value arguments) may pass one. A name src starts
 // reading fails here until it is classified.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -125,6 +126,24 @@ describe("ui-run.sh keeps browser runs off outside services", () => {
       env: { PATH: process.env.PATH, NODE_ENV: "test", OBJECT_STORE_ENDPOINT: "http://outside.invalid", WHATSAPP_OTP_ACCESS_TOKEN: "x", ALERT_WEBHOOK_URL: "x", TURNSTILE_SITE_KEY: "x", APP_URL: "http://localhost:1" },
     });
     expect(left.trim().split("\n")).toEqual(["APP_URL"]);
+  });
+
+  // Not about the environment, but about the same script: the lines that name the evidence folder, run by bash twice with the clock stopped.
+  it("gives two runs of one spec in one second an evidence folder each", () => {
+    const lines = script.split("\n").filter((l) => /^(RUNS|OUT)=/.test(l)).join("\n");
+    const base = mkdtempSync(join(tmpdir(), "ui-run-out-"));
+    try {
+      const run = () => execFileSync("bash", ["-c", `set -euo pipefail\ndate() { echo 1; }\nROOT=/nonexistent NAME=kasir\n${lines}\necho "$OUT"`], {
+        encoding: "utf8", env: { PATH: process.env.PATH, NODE_ENV: "test", UI_RUN_OUT: `${base}/runs` } }).trim();
+      const dirs = [run(), run()];
+      expect(new Set(dirs).size).toBe(2);
+      for (const d of dirs) {
+        expect(d.startsWith(`${base}/runs/kasir-1`)).toBe(true);
+        expect(statSync(d).isDirectory()).toBe(true);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("starts the server from an allow-list that names no outside service", () => {

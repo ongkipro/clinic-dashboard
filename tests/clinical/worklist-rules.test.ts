@@ -1,0 +1,104 @@
+// PLAN.md ranks 7 and 9, the pure rules: the order and minutes of Antrean Dokter, the next patient of Ruang Saya (only someone who checked in),
+// the way back from Persetujuan Tindakan (only a listed page of this application), and the patient header that never reads an unread allergy
+// list as "none".
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { queueOrder, waitMinutes, waitText } from "../../src/app/(app)/pemeriksaan/worklist";
+import { PatientHeader } from "../../src/app/(app)/persetujuan-tindakan/patient-header";
+import { UnsignedSection } from "../../src/app/(app)/pemeriksaan/unsigned";
+import { nextPatient, roomOrder, waitWords } from "../../src/app/(app)/ringkasan/peran/ruang-saya/next";
+import { returnTo } from "../../src/lib/return-to";
+import type { QueueVisit } from "../../src/modules/clinical/exam/exam";
+import type { RoomVisit } from "../../src/modules/treatment/treatment";
+
+const q = (id: string, at: string, o: Partial<QueueVisit> = {}) => ({ id, checked_in_at: `2026-12-23T${at}:00Z`, exam_id: null, exam_state: null, intake_state: "sent", ...o }) as QueueVisit;
+const room = (id: string, at: string, o: Partial<RoomVisit> & { state?: string } = {}) => ({
+  visit_id: id, checked_in_at: `2026-12-23T${at}:00Z`, closed: false, blocker: null, items: [{ plan_item_id: "i", name: "Facial", stage: 1, execution: o.state ? { state: o.state } : null }], ...o,
+}) as unknown as RoomVisit;
+
+describe("Antrean Dokter", () => {
+  it("ready first, then being examined, waiting for the intake, signed; the earliest arrival first within each", () => {
+    const list = [q("signed", "01:00", { exam_id: "e", exam_state: "signed" }), q("wait", "01:10", { intake_state: null }), q("draft", "01:20", { exam_id: "e", exam_state: "draft" }), q("ready2", "02:00"), q("ready1", "01:30")];
+    expect(queueOrder(list).map((v) => v.id)).toEqual(["ready1", "ready2", "draft", "wait", "signed"]);
+    expect(list[0].id).toBe("signed"); // the answer itself is not reordered
+  });
+  it("whole minutes, hours after sixty, never negative", () => {
+    expect(waitMinutes("2026-12-23T01:00:00Z", "2026-12-23T01:12:59Z")).toBe(12);
+    expect(waitMinutes("2026-12-23T01:00:00Z", "2026-12-23T00:59:00Z")).toBe(0);
+    expect([0, 12, 60, 125].map(waitText)).toEqual(["baru datang", "menunggu 12 menit", "menunggu 1 jam", "menunggu 2 jam 5 menit"]);
+  });
+});
+
+describe("Ruang Saya: pasien berikutnya", () => {
+  const run = room("run", "01:00", { state: "started" }); const closed = room("closed", "00:30", { closed: true }); const done = room("done", "00:40", { state: "finished" });
+  const held = room("held", "01:05", { blocker: "clinic_stop" }); const early = room("early", "01:10"); const late = room("late", "02:00"); const later = room("later", "02:10");
+  const all = [done, later, held, closed, late, run, early];
+  it("who can start now, the earliest arrival first; then who still waits; never under treatment, finished or closed; none is none", () => {
+    const waits = new Map([["early", ["examination_unsigned", "consent_missing"]], ["late", []], ["later", []], ["held", []]]);
+    expect(nextPatient(all, waits)?.visit_id).toBe("late");
+    expect(nextPatient([run, closed, held, early], waits)?.visit_id).toBe("held"); // nobody ready: a visit on hold counts as still waiting, by arrival
+    expect(nextPatient([run, closed, done], waits)).toBeNull();
+    expect(nextPatient([], waits)).toBeNull();
+    // a finished visit the cashier has not closed yet is below everyone who waits
+    expect(roomOrder(all, waits).map((v) => v.visit_id)).toEqual(["run", "late", "later", "held", "early", "done", "closed"]);
+  });
+  it("the start rule could not be read: order of arrival, nobody is called ready", () => {
+    expect(roomOrder(all, null).map((v) => v.visit_id)).toEqual(["run", "held", "early", "late", "later", "done", "closed"]);
+  });
+  it("what a patient still waits for, in a word each", () => {
+    expect(waitWords([])).toBe("");
+    expect(waitWords(["payment_unpaid", "consent_mismatch"])).toBe("persetujuan, pembayaran");
+    expect(waitWords(["examination_unsigned", "contraindication_unresolved", "consent_missing"])).toBe("pemeriksaan dokter, persetujuan");
+    expect(waitWords(["contraindication_unresolved", "new_code"])).toBe("tinjauan dokter, syarat lain");
+  });
+});
+
+describe("Persetujuan Tindakan: the way back", () => {
+  const id = "0192f0a0-0000-7000-8000-000000000001";
+  it("accepts the room, the sheet and the request, exactly", () => {
+    expect(returnTo(`/ruang/${id}`)).toEqual({ href: `/ruang/${id}`, label: "Kembali ke Ruang Tindakan" });
+    expect(returnTo(`/pemeriksaan/${id}`)?.label).toBe("Kembali ke Lembar Pemeriksaan");
+    expect(returnTo(`/permintaan/${id}`)?.label).toBe("Kembali ke Permintaan Klinis");
+  });
+  it("anything else is no origin", () => {
+    for (const x of [undefined, "", "/", "/ruang", "/ruang/", "/kasir", `/pasien/${id}`, "//evil.example", `//evil.example/ruang/${id}`, `https://evil.example/ruang/${id}`, `/\\evil.example`, "javascript:alert(1)",
+      `/ruang/${id}/`, `/ruang/${id}?x=1`, `/ruang/${id}#x`, `/ruang/${id}/../../keluar`, `/ruang/${id}\n`, `\t/ruang/${id}`, "%2F%2Fevil.example", `/ruang%2F${id}`, `/RUANG/${id}`, [`/ruang/${id}`, "//evil.example"]])
+      expect([x, returnTo(x)]).toEqual([x, null]);
+  });
+});
+
+describe("Persetujuan Tindakan: patient header", () => {
+  const html = (p: Partial<Parameters<typeof PatientHeader>[0]>) => renderToStaticMarkup(createElement(PatientHeader, { birthDate: "1992-03-14", today: "2026-12-23", cautions: [], ...p }));
+  it("birth date and age, and the allergies in red", () => {
+    const x = html({ cautions: [{ factId: "f", kind: "allergy", value: "Lidokain", provenance: "clinician_verified", sentAt: new Date() }] });
+    expect(x).toContain("Lahir 14 Maret 1992 (34 tahun)");
+    expect(x).toContain("Alergi: Lidokain (diverifikasi)");
+    expect(x).toContain('data-tone="danger"');
+  });
+  it("the age turns on the birthday, by the branch's date", () => {
+    expect(html({ today: "2027-03-13" })).toContain("(34 tahun)");
+    expect(html({ today: "2027-03-14" })).toContain("(35 tahun)");
+  });
+  it("an unread list is not 'none'; an empty one says so; a missing birth date is said", () => {
+    expect(html({ cautions: null })).toContain("Alergi belum dapat ditampilkan. Tanyakan ke pasien sebelum tanda tangan.");
+    expect(html({ cautions: null })).not.toContain("Tidak ada alergi");
+    expect(html({})).toContain("Tidak ada alergi tercatat");
+    expect(html({ birthDate: null })).toContain("Tanggal lahir belum tercatat");
+  });
+});
+
+describe("Belum Ditandatangani", () => {
+  const exam = { visit_id: "v", exam_id: "e", checked_in_at: "2026-05-04T15:30:00Z", days: 1, patient_name: "Pasien", patient_mrn: "RM-1", author_id: "a", author_name: "dr. A" };
+  const html = (o: object) => renderToStaticMarkup(createElement(UnsignedSection, { isDoctor: true, list: { today: "2026-05-06", timezone: "Asia/Jayapura", branch_name: "Jayapura", total: 1, exams: [exam], elsewhere: [], ...o } }));
+  it("the date is the branch's, the same one the age counts from (WIT: Tuesday, though still Monday in WIB)", () => {
+    expect(html({})).toContain("diperiksa Selasa, 5 Mei");
+    expect(html({})).toContain("Kemarin");
+  });
+  it("drafts at another branch are named even when none waits here; nothing anywhere is no section", () => {
+    const x = html({ total: 0, exams: [], elsewhere: [{ branch_name: "Cabang Dua", total: 2 }] });
+    expect(x).toContain("Draf Anda di cabang lain: Cabang Dua (2).");
+    expect(x).not.toContain("(0)");
+    expect(html({ total: 0, exams: [] })).toBe("");
+  });
+});

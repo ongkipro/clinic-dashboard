@@ -7,7 +7,7 @@
 // the Riwayat versi (D-01, D-03, HYG-AUDIT-2); HYG-AUDIT-55 (0169, Pasal 30(6)): a record signed more than 2x24 h ago
 // (seed.visits.lama, signed by the same doctor) shows Tambah Adendum instead of Koreksi, and a signed addendum appears under
 // the unchanged content; a patient with three earlier allergies and today's "Tidak ada alergi"
-// shows all three cautions (count in the queue, wrap-safe badges and one Verifikasi Alergi row named by each allergy) at 390
+// shows all three cautions (count in the queue, wrap-safe badges and one Keputusan alergi row named by each allergy (P20)) at 390
 // and 1440 (HYG-AUDIT-15, 0149); Resep (D-06, HYG-AUDIT-8): a draft from the plan's product, a second line removed,
 // signed with the TOTP step-up and shown locked, while the pharmacist's Siapkan first shows the unsigned blocker with
 // "Dokter menandatangani resep di Pemeriksaan" and after the signature the item without it (needs seed.people.ph and an
@@ -18,6 +18,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption, selectedValue } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -117,7 +118,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -126,7 +127,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -148,17 +149,17 @@ try {
   await d.locator("main:visible ul").first().waitFor();
   const list = await main(d);
   flow.push(["queue: three patients with their state; allergy count; the examining doctor", /Sari Berulang[\s\S]*1 catatan alergi[\s\S]*Siap diperiksa/.test(list)
-    && /Budi Menunggu[\s\S]*Menunggu intake/.test(list) && /Dewi Diperiksa[\s\S]*diperiksa dr\. Bima[\s\S]*Sedang diperiksa/.test(list)]);
+    && /Budi Menunggu[\s\S]*Menunggu intake/.test(list) && /Dewi Diperiksa[\s\S]*Sedang diperiksa[\s\S]*dr\. Bima/.test(list)]);
   await layouts(d, "/pemeriksaan", "antrean");
   await d.goto(`${BASE}/pemeriksaan?status=diperiksa`);
-  await d.getByRole("link", { name: /Dewi Diperiksa/ }).waitFor();
+  await d.getByRole("link", { name: /Dewi Diperiksa/ }).first().waitFor();
   flow.push(["queue: the filter shows only the matching state", !(await main(d)).includes("Sari Berulang")]);
   await d.goto(`${BASE}/pemeriksaan?status=menunggu`);
-  await d.getByRole("link", { name: /Budi Menunggu/ }).waitFor();
+  await d.getByRole("link", { name: /Budi Menunggu/ }).first().waitFor();
   await d.goto(`${BASE}/pemeriksaan`);
 
   // PR-10: the repeat patient's sheet, before the examination: earlier visits, photos state, active plan.
-  await d.getByRole("link", { name: /Sari Berulang/ }).click();
+  await d.getByRole("table", { name: "Pasien hari ini" }).getByRole("link", { name: "Periksa Sari Berulang" }).click();
   await d.waitForURL(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("heading", { name: "Sari Berulang", level: 1 }).waitFor();
   // The photo panel streams in under Suspense (HYG-AUDIT-43): wait for its state before reading the sheet.
@@ -174,11 +175,11 @@ try {
   // CLIN-004: confirm the medication, correct the allergy.
   await d.getByRole("form", { name: "Verifikasi Obat yang sedang dipakai" }).getByRole("button", { name: "Benar" }).click();
   await d.getByText("Ditandai benar.").waitFor();
-  const af = d.getByRole("form", { name: "Verifikasi Alergi" });
+  const af = d.getByRole("form", { name: "Keputusan alergi Amoksisilin", exact: true });
   await af.getByRole("button", { name: "Koreksi" }).click();
-  await af.getByLabel("Koreksi alergi").fill("Amoksisilin dan penisilin");
+  await af.getByLabel("Alergi yang benar").fill("Amoksisilin dan penisilin");
   await af.getByRole("button", { name: "Simpan Koreksi" }).click();
-  await d.getByText("Koreksi tersimpan.").waitFor();
+  await d.getByText("Koreksi alergi tersimpan.").waitFor();
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
   const verified = await main(d);
@@ -289,6 +290,22 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.dewi}`);
   await d.getByRole("heading", { name: "Dewi Diperiksa", level: 1 }).waitFor();
   flow.push(["another doctor's examination is read-only", (await main(d)).includes("Diperiksa dr. Bima") && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0]);
+  // Rule 110 (P20): she takes it over with a reason, after a question that names both; the first doctor's draft stays readable as a copy.
+  {
+    await d.getByText("Ambil alih pemeriksaan", { exact: true }).click();
+    const take = d.getByRole("form", { name: "Ambil alih pemeriksaan" });
+    await take.getByLabel("Alasan diambil alih").fill("Dokter pertama dipanggil darurat");
+    await take.getByLabel("Usaha menghubungi dokter pertama").fill("Ditelepon 2 kali, tidak diangkat");
+    await take.getByRole("button", { name: "Ambil Alih", exact: true }).click();
+    const question = await take.getByRole("alert").innerText();
+    await take.getByRole("button", { name: "Ya, Ambil Alih" }).click();
+    await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
+    const x = await main(d);
+    check("rule 110: taking over asks with both names, opens an empty sheet of the new doctor and keeps the first doctor's copy",
+      question.includes("Dewi Diperiksa") && question.includes("dr. Bima") && x.includes("Diambil alih dr. Ayu dari dr. Bima")
+        && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).getByLabel("Asesmen", { exact: true }).inputValue()) === "", { question });
+    await layouts(d, `/pemeriksaan/${seed.visits.dewi}`, "ambil-alih");
+  }
   // D-01: the author signs with a current code; the sheet locks with version 1. D-03: Koreksi and Riwayat versi.
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   const sf = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
@@ -319,7 +336,7 @@ try {
     cleanBefore && heldByPicker && held && notSigned && released && pickerKept, { cleanBefore, heldByPicker, held, notSigned, released, pickerKept });
   // Review R1: a page shown again from the router cache (Back) reconnects its effects; text typed before leaving stays held.
   await soap.getByLabel("Objektif").fill("Papul eritem pipi kanan");
-  await d.getByRole("link", { name: "Kembali ke antrean" }).click();
+  await d.locator("main:visible [data-slot=page-back]").click(); // "‹ Antrean Dokter" above the title (UX4D-05)
   await d.waitForURL((u: URL) => u.pathname === "/pemeriksaan");
   await d.goBack();
   await sf.waitFor();
@@ -363,6 +380,37 @@ try {
     keptOnRefusal && heldOnRefusal && releasedAgain && derajatSaved === "berat" && focusOnCode,
     { onRefusal, heldOnRefusal, releasedAgain, derajatSaved, focusOnCode });
   await d.waitForTimeout(31_000); // a new 30-second TOTP window (the enrolment code is not accepted twice)
+  // HYG-AUDIT-90: a save from a second tab makes this page stale: Tanda Tangani is refused with the reason, and signs after a reload.
+  // Another action in this tab first (Benar on an intake fact) refreshes the page, but the SOAP form still shows the older text.
+  // Reloaded before that: a textarea keeps the text it was loaded with until the form is reset (after this tab's own save it would follow).
+  await d.reload();
+  await sf.waitFor();
+  const tab = await dCtx.newPage();
+  await tab.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  const tabSoap = tab.getByRole("form", { name: "Pemeriksaan SOAP" });
+  await tabSoap.getByLabel("Subjektif").fill("Gatal ringan sejak seminggu, dari tab lain");
+  await tabSoap.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await tabSoap.getByText("Pemeriksaan tersimpan.").waitFor();
+  await tab.close();
+  const refreshed = d.waitForResponse((r: { url(): string; request(): { method(): string } }) => r.request().method() === "POST" && r.url().includes("/pemeriksaan/"));
+  await d.getByRole("form", { name: "Verifikasi Obat yang sedang dipakai" }).getByRole("button", { name: "Benar" }).click();
+  await (await refreshed).finished();
+  await d.waitForTimeout(500);
+  const olderText = (await soap.getByLabel("Subjektif").inputValue()) === "Gatal ringan sejak seminggu" && (await signBtn.getAttribute("aria-disabled")) !== "true";
+  await sf.getByLabel("Kode autentikator").fill(totp(docSecret));
+  await sf.getByRole("button", { name: "Tanda Tangani" }).click();
+  await sf.getByText("Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru.").waitFor();
+  const staleHeld = (await d.getByText(/Ditandatangani · versi 1/).count()) === 0;
+  await d.reload();
+  await sf.waitFor();
+  const reloaded = (await soap.getByLabel("Subjektif").inputValue()) === "Gatal ringan sejak seminggu, dari tab lain";
+  check("HYG-AUDIT-90: a page made stale by a second tab cannot sign, also after another action refreshed it; a reload shows the newer text",
+    olderText && staleHeld && reloaded, { olderText, staleHeld, reloaded });
+  // This page's own save moves the version it posts: the sign below needs no reload.
+  await soap.getByLabel("Catatan rencana").fill("Kontrol dua minggu");
+  await sf.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await soap.getByText("Pemeriksaan tersimpan.").waitFor();
+  await d.waitForTimeout(31_000); // that code is used
   await sf.getByLabel("Kode autentikator").fill(totp(docSecret));
   await sf.getByRole("button", { name: "Tanda Tangani" }).click();
   // The revalidated sheet unmounts the sign form (and its "ditandatangani dan terkunci" status): wait for the locked badge.
@@ -370,7 +418,7 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
   const locked = await main(d);
-  flow.push(["HYG-AUDIT-86: the signed version holds the SOAP text saved from beside the sign", locked.includes("Gatal ringan sejak seminggu")]);
+  flow.push(["HYG-AUDIT-86: the signed version holds the SOAP text saved from beside the sign", locked.includes("Gatal ringan sejak seminggu, dari tab lain") && locked.includes("Kontrol dua minggu")]);
   flow.push(["D-01: signed, locked with version 1; no SOAP form; the room may start", locked.includes("Ditandatangani · versi 1")
     && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0 && /tindakan di Ruang Tindakan dapat dimulai/i.test(locked)]);
   await d.getByText("Koreksi rekam medis").click();
@@ -432,7 +480,7 @@ try {
       && after.includes("Bekas jerawat atrofik ringan") && after.indexOf("Bekas jerawat atrofik ringan") < after.indexOf("Adendum 1")]);
     await layouts(d, LAMA, "adendum");
     // The patient profile (Rekam Medis summary) and the Salinan Rekam Medis PDF (the form's own POST, as its submit sends it).
-    const PROFIL = `/pasien/${seed.patients.lama}`;
+    const PROFIL = `/pasien/${seed.patients.lama}?bagian=rekam-medis`;
     await d.goto(`${BASE}${PROFIL}`);
     await d.getByRole("heading", { name: "Laila Rekam Lama", level: 1 }).waitFor();
     const profil = await main(d);
@@ -517,7 +565,7 @@ try {
   // HYG-AUDIT-15 (0149): three allergies from three earlier visits, today's intake says Tidak ada alergi.
   const LIA = ["Penisilin dan turunan beta-laktam (ruam gatal seluruh tubuh)", "Lateks sarung tangan medis", "Asam salisilat konsentrasi tinggi pada peeling kimia"];
   await d.goto(`${BASE}/pemeriksaan`);
-  await d.getByRole("link", { name: /Lia Banyak Alergi/ }).waitFor();
+  await d.getByRole("table", { name: "Pasien hari ini" }).getByRole("link", { name: /Lia Banyak Alergi/ }).first().waitFor();
   flow.push(["HYG-AUDIT-15 queue: three allergy notes although today's answer is Tidak ada alergi", /Lia Banyak Alergi[\s\S]*3 catatan alergi/.test(await main(d))]);
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.lia}`);
   await d.getByRole("form", { name: "Mulai pemeriksaan Lia Banyak Alergi" }).getByRole("button", { name: "Mulai Pemeriksaan" }).click();
@@ -534,13 +582,35 @@ try {
       .map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent ?? "", left: r.left, right: r.right, clipped: e.scrollWidth > e.clientWidth + 1, vw: innerWidth }; }))) as Badge[];
     // One verify row per allergy, named by it (so the doctor's decision lands on the allergy it says).
     let verify = 0;
-    for (const a of LIA) verify += await bar.getByRole("group", { name: `Alergi kunjungan lalu: ${a}`, exact: true }).getByRole("form", { name: "Verifikasi Alergi" }).count();
+    for (const a of LIA) verify += await bar.getByRole("form", { name: `Keputusan alergi ${a}`, exact: true }).count();
     const all3 = LIA.every((a) => badges.some((b: Badge) => b.text === `Alergi: ${a} (belum diverifikasi)`));
     const inside = badges.every((b: Badge) => b.left >= 0 && b.right <= b.vw + 1 && !b.clipped);
     const none = (await bar.innerText()).includes("Tidak ada alergi tercatat");
-    check(`HYG-AUDIT-15 sheet ${w}: all three allergies shown, wrapped inside the viewport, one named Verifikasi Alergi each`,
+    check(`HYG-AUDIT-15 sheet ${w}: all three allergies shown, wrapped inside the viewport, one named Keputusan alergi each`,
       all3 && badges.length === 3 && inside && verify === 3 && !none, { badges, verify, none });
     await measure(d, `alergi-${w}`, `alergi-${w}`);
+  }
+  // Clearing an allergy asks first, and a mistaken clearing can be put back while the examination is a draft (0190).
+  {
+    const a = LIA[1];
+    const bar = d.locator("main:visible [aria-label='Peringatan dan rencana aktif']");
+    const group = bar.getByRole("form", { name: `Keputusan alergi ${a}`, exact: true });
+    await group.getByRole("button", { name: "Hapus", exact: true }).click();
+    await group.getByLabel(`Alasan menghapus alergi ${a}`).fill("Sudah diuji, bukan alergi"); // rule 109: a reason, one allergy at a time
+    await group.getByRole("button", { name: "Hapus Alergi", exact: true }).click();
+    const question = await group.getByRole("alert").innerText();
+    await group.getByRole("button", { name: "Batal" }).click();
+    const kept = (await bar.innerText()).includes(`Alergi: ${a}`);
+    await group.getByRole("button", { name: "Hapus Alergi", exact: true }).click();
+    await group.getByRole("button", { name: "Ya, Hapus Alergi" }).click();
+    const back = bar.getByRole("button", { name: `Kembalikan alergi ${a}`, exact: true });
+    await back.waitFor();
+    const gone = (await group.count()) === 0;
+    await back.click();
+    await bar.getByText("Alergi dikembalikan.").waitFor();
+    await group.waitFor();
+    check("clearing an allergy asks with its name, Batal keeps it, and Kembalikan puts it back",
+      question.includes(a) && question.includes("Lia Banyak Alergi") && question.includes("perawat dan apoteker") && kept && gone && (await back.count()) === 0, { question, kept, gone });
   }
   // HYG-AUDIT-86 (UIA-02): a visit without plan items says so before the sign, and Tanda Tangani asks once (signing locks the plan);
   // Batal keeps the draft.

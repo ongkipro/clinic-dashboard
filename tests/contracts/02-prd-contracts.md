@@ -34,7 +34,7 @@ Source: `BIG-BRAND-DASHBOARD-CRM-REQUIREMENTS.md` §4, with decided values (D-06
 | K14 | Respons lead | Median first response; % within 15 min in opening hours | Lead branch | Message timestamps |
 | K15 | Utilisasi performer | Booked or executed minutes ÷ rostered minutes | Branch | Schedules, appointments |
 | K16 | Lampiran produk | Treatment visits with a product sale ÷ treatment visits | Visit branch | Invoice lines |
-| K17 | Komisi terutang | Entitlements − adjustments by staff, role, contribution, with approval state | Branch of contribution | Commission ledger |
+| K17 | Komisi terutang | Unpaid commission: entitlements − adjustments − paid, by staff, role, contribution, with approval state; paid commission taken back is staff debt, shown beside it | Branch of contribution | Commission ledger |
 | K18 | Risiko stok | Items below minimum; batches expiring within 30 days; count variance | Branch | Stock ledger |
 | K19 | Target BC | Closing value per month vs target; plans fully selected | BC's branch | Targets, attribution |
 | K20 | Rata-rata transaksi | K3 ÷ number of issued invoices with K3 > 0 in the period (a package sale counts once at sale; redemptions, top-ups and voided invoices excluded; refunds reduce K3 in the refund period) | Selling branch | Invoices |

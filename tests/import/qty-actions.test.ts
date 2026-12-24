@@ -23,7 +23,8 @@ vi.mock("../../src/modules/org/context/store", () => ({
 vi.mock("../../src/modules/org/context/context", async (orig) => ({ ...(await orig<object>()), STALE_CONTEXT: "stale", staleContext: () => false }));
 vi.mock("../../src/db/rls/context", () => ({ withTenantContext: vi.fn(async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({ query: async () => ({ rows: [] }) })) }));
 vi.mock("../../src/modules/purchasing/suppliers/suppliers", async (orig) => ({ ...(await orig<object>()), returnToSupplier: spy("returnToSupplier") }));
-vi.mock("../../src/modules/purchasing/payables/payables", async (orig) => ({ ...(await orig<object>()), savePurchaseOrder: spy("savePurchaseOrder"), receiveGoods: spy("receiveGoods") }));
+vi.mock("../../src/modules/purchasing/payables/payables", async (orig) => ({ ...(await orig<object>()), savePurchaseOrder: spy("savePurchaseOrder") }));
+vi.mock("../../src/modules/purchasing/rules/rules", async (orig) => ({ ...(await orig<object>()), submitReceipt: spy("submitReceipt") }));
 vi.mock("../../src/modules/pharmacy/pharmacy", async (orig) => ({ ...(await orig<object>()), mapRecipe: spy("mapRecipe"), confirmSelection: spy("confirmSelection") }));
 vi.mock("../../src/modules/inventory/materials/materials", async (orig) => ({ ...(await orig<object>()), requestMaterials: spy("requestMaterials") }));
 vi.mock("../../src/modules/inventory/depots/depots", async (orig) => ({ ...(await orig<object>()), transferBetweenDepots: spy("transferBetweenDepots") }));
@@ -66,6 +67,18 @@ describe("round 4: 1.000 = 1000 and 1,5 = 1.5 in every quantity action; 2.5 refu
     expect(io.calls.length).toBe(before);
   });
 
+  // Buat PO and Ubah PO post every row: a row with a quantity or a price but no item is refused at its item, never left out of a saved PO.
+  it("pembelian poSaveAction (a filled row without an item)", async () => {
+    const { poSaveAction } = await import("../../src/app/(app)/pembelian/actions");
+    io.role = "purchasing";
+    const first = { supplier: U(), "item:0": U(), "qty:0": "1", "price:0": "12500" };
+    for (const row of [{ "qty:1": "5", "price:1": "" }, { "qty:1": "", "price:1": "75000" }])
+      expect(await poSaveAction({}, form({ ...first, "item:1": "", ...row }))).toMatchObject({ error: expect.stringMatching(/^Isi item/), fields: { "item:1": expect.any(String) } });
+    expect(io.calls).toEqual([]);
+    await poSaveAction({}, form({ ...first, "item:1": "", "qty:1": "", "price:1": "" })); // an empty row is not a line
+    expect((last()[3] as { lines: unknown[] }).lines).toHaveLength(1);
+  });
+
   it("pembelian receiveAction (goods receipt quantity)", async () => {
     const { receiveAction } = await import("../../src/app/(app)/pembelian/actions");
     io.role = "purchasing";
@@ -75,7 +88,7 @@ describe("round 4: 1.000 = 1000 and 1,5 = 1.5 in every quantity action; 2.5 refu
       expect((last()[3] as { lines: { quantity: string }[] }).lines[0].quantity, typed).toBe(want);
     }
     const before = io.calls.length;
-    expect((await receiveAction({}, form(line("1.00")))).error).toMatch(/^Jumlah diterima baris 1 .*titik pemisah ribuan/);
+    expect((await receiveAction({}, form(line("1.00")))).error).toMatch(/^Jumlah diterima .*titik pemisah ribuan/);
     expect(io.calls.length).toBe(before);
   });
 
@@ -138,7 +151,7 @@ describe("round 4: 1.000 = 1000 and 1,5 = 1.5 in every quantity action; 2.5 refu
   it("layanan publishServiceAction (BHP recipe quantity and whole-number fields)", async () => {
     const { publishServiceAction } = await import("../../src/app/(app)/layanan/actions");
     io.role = "owner";
-    const svc = (qty: string, minutes = "30") => form({ code: "FAC-1", reason: "Uji aturan angka", name: "Facial", tax_category: "exempt_medical", normal_price: "150.000", prep_min: "5", treatment_min: minutes, buffer_min: "5", bhp_material_0: U(), bhp_qty_0: qty, bhp_unit_0: "ml" });
+    const svc = (qty: string, minutes = "30") => form({ code: "FAC-1", reason: "Uji aturan angka", name: "Facial", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: "150.000", prep_min: "5", treatment_min: minutes, buffer_min: "5", bhp_material_0: U(), bhp_qty_0: qty, bhp_unit_0: "ml" });
     for (const [typed, want] of [["1.000", 1000], ["1,5", 1.5]] as const) {
       await publishServiceAction({}, svc(typed));
       const fields = last()[2] as { normal_price: number; material_formula: { qty: number }[] };

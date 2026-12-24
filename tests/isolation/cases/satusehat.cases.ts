@@ -1,4 +1,4 @@
-// SATUSEHAT (UX-23, PR-35, T-102 increment 3): the /satusehat page reader (satusehat_page), the error-answer page (satusehat_error_body)
+// SATUSEHAT (UX-23, PR-35, T-102 increment 3): the /satusehat page reader (satusehat_page), the error-answer page (satusehat_error_detail)
 // and the actions (Kirim Ulang, identity resolve, reporting room, practitioner IHS, ICD-9 CM map, credentials set / revoke). Each run seeds
 // in B a signed visit of a secret-named patient without NIK (the trigger queues it; the visit has no room, so it is held no_room and the
 // patient is in identity review), a rejected link with a provider answer, a doctor, a service and a credential. As A's roles: B's branch
@@ -9,7 +9,7 @@ import { CommandError } from "../../../src/lib/command";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { openExam, saveExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
-import { errorBody, linkPractitioner, requestPractitionerLookup, resend, resolveIdentity, revokeCredentials, satusehatPage, setCodeMap, setContextRoom, setCredentials }
+import { errorDetail, linkPractitioner, requestPractitionerLookup, resend, resolveIdentity, revokeCredentials, satusehatPage, setCodeMap, setContextRoom, setCredentials }
   from "../../../src/modules/integrations/satusehat/satusehat";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
@@ -117,7 +117,7 @@ export default defineCases(
   { kind: "route", id: "/satusehat/galat/[attempt]", expect: "not-found", marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
       const v = await victim(env);
-      return mine(env, "facility_head", (db) => errorBody(db, v.attempt)).then(ok, notFound);
+      return mine(env, "facility_head", (db) => errorDetail(db, v.attempt)).then(ok, notFound);
     } },
   {
     kind: "action",

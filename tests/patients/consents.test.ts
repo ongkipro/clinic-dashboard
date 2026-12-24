@@ -357,13 +357,13 @@ describe("idempotency, events, audit, vendor class, cross-tenant", () => {
     expect(r).toEqual([{ relname: "consent_texts", tgenabled: "A" }, { relname: "consents", tgenabled: "A" }]);
   });
 
-  it("vendor classes: consents personal, texts config, one operator policy each", async () => {
+  it("vendor classes: consents never (0226, ACCESS-23), texts config with one operator policy", async () => {
     // Sorted in JS: "C" and the database collation disagree on consent_texts vs consents (T-035 lesson).
     const k = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name in ('public.consents','public.consent_texts')`)).rows
       .sort((x, y) => (x.table_name < y.table_name ? -1 : 1));
-    expect(k).toEqual([{ table_name: "public.consent_texts", support_class: "config" }, { table_name: "public.consents", support_class: "personal" }]);
+    expect(k).toEqual([{ table_name: "public.consent_texts", support_class: "config" }, { table_name: "public.consents", support_class: "never" }]);
     const pol = (await h.admin.query(`select tablename, count(*)::int n from pg_policies where tablename in ('consents','consent_texts') and 'clinic_operator' = any(roles) group by 1`)).rows.sort((x, y) => (x.tablename < y.tablename ? -1 : 1));
-    expect(pol).toEqual([{ tablename: "consent_texts", n: 1 }, { tablename: "consents", n: 1 }]);
+    expect(pol).toEqual([{ tablename: "consent_texts", n: 1 }]);
   });
 
   it("tenant B neither reads nor changes A's consents, texts or patients", async () => {

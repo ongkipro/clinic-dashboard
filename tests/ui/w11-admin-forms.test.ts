@@ -33,6 +33,7 @@ vi.mock("../../src/app/(app)/pengaturan/cabang/actions", () => ({
 vi.mock("../../src/app/(app)/staf/target/actions", () => ({ setTargetAction: vi.fn() }));
 
 const staf = await import("../../src/app/(app)/staf/forms");
+const { Drawer } = await import("../../src/components/ui/drawer");
 const privasi = await import("../../src/app/(app)/privasi/forms");
 const { CancelScheduled } = await import("../../src/app/(app)/katalog/harga-cabang/forms");
 const { RemoveClosure } = await import("../../src/app/(app)/pengaturan/cabang/forms");
@@ -77,7 +78,8 @@ describe("staf and pengguna-akses ask first", () => {
 describe("privasi asks first", () => {
   it("Terbitkan Versi Baru names the purpose and the version it becomes (latest + 1; 1 for a purpose with none)", () => {
     answer.current = {};
-    render(privasi.PublishText, { ctx, latest: { care_notice: 3 } });
+    const Sheet = (p: object) => createElement(Drawer, { open: true }, createElement(privasi.PublishTextForm, p as never));
+    render(Sheet, { ctx, latest: { care_notice: 3 }, s: {}, act: () => undefined, pending: false, hidden: null }); // the content of PublishText's sheet
     const ask = only().ask as (f: FormData) => string;
     expect(ask(fd({ purpose: "care_notice", body: "x" }))).toMatch(/^Terbitkan Layanan & rekam medis versi 4\?/);
     expect(ask(fd({ purpose: "marketing_wa", body: "x" }))).toMatch(/^Terbitkan Pesan promo WhatsApp versi 1\?/);

@@ -11,6 +11,7 @@ vi.mock("react", async (orig) => {
   const r = await orig<typeof import("react")>();
   return { ...r, useActionState: () => [answer.current, () => undefined, false] };
 });
+vi.mock("../../src/components/patients/search-action", () => ({ patientSearchAction: vi.fn() }));
 vi.mock("../../src/app/(app)/privasi/permintaan/actions", () => ({
   logDsrAction: vi.fn(), bindSubjectAction: vi.fn(), verifyIdentityAction: vi.fn(), assignDsrAction: vi.fn(), confirmCopyHandoffAction: vi.fn(),
   linkEvidenceAction: vi.fn(), closeDsrAction: vi.fn(),

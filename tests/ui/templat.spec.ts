@@ -10,6 +10,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -108,7 +109,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -117,7 +118,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -143,36 +144,62 @@ try {
   await ap.p.getByRole("heading", { name: "Templat Dokumen", level: 1 }).waitFor();
   flow.push(["index: /templat sends the admin pusat to Templat Dokumen", true]);
   const segs = ap.p.getByRole("group", { name: "Tampilan tersimpan" });
-  flow.push(["list: four kinds as segments", (await segs.getByRole("link").allInnerTexts()).join("|") === "Struk|Persetujuan Tindakan|Surat|Halaman Legal"]);
+  flow.push(["list: the two kinds in use as segments", (await segs.getByRole("link").allInnerTexts()).join("|") === "Struk|Surat"]);
   await layouts(ap.p, "/templat/dokumen?jenis=letter", "daftar");
   await ap.p.goto(`${BASE}/templat/dokumen/${seed.templates.letter}`);
   await ap.p.getByRole("heading", { name: "Surat Keterangan Istirahat", level: 1 }).waitFor();
   const tp = await main(ap.p);
-  flow.push(["template: preview from samples, used notice, history", tp.includes("Pasien Contoh (RM-CONTOH)") && tp.includes("Versi sudah dipakai — buat versi baru") && tp.includes("Versi 1")]);
+  flow.push(["template: preview from samples, used notice, history", tp.includes("Pasien Contoh (RM-CONTOH)") && tp.includes("Versi ini sudah dipakai. Perubahan Anda disimpan sebagai versi baru") && tp.includes("Versi 1")]);
   await layouts(ap.p, `/templat/dokumen/${seed.templates.letter}`, "templat");
   const body = ap.p.getByLabel("Isi templat");
   await body.fill(`${await body.inputValue()}\nBerlaku sejak {{tanggal}}.`);
   await ap.p.getByRole("button", { name: "Simpan Versi" }).click();
-  await ap.p.getByText("Versi baru tersimpan dan kini dipakai.").waitFor();
+  await ap.p.getByText("Versi baru tersimpan dan kini berlaku.").waitFor();
   await ap.p.goto(`${BASE}/templat/dokumen/${seed.templates.letter}`);
   await ap.p.getByRole("heading", { name: "Surat Keterangan Istirahat", level: 1 }).waitFor();
-  flow.push(["Simpan Versi: version 2 active, version 1 kept", /Versi 2 · dipakai sekarang[\s\S]*Versi 1 · lama · sudah dipakai/.test(await main(ap.p))]);
+  flow.push(["Simpan Versi: version 2 active, version 1 kept", /Versi 2 · berlaku sekarang[\s\S]*Versi 1 · lama · sudah dipakai/.test(await main(ap.p))]);
   const b2 = ap.p.getByLabel("Isi templat");
   await b2.fill(`${await b2.inputValue()} Pasien RM-000777`);
   await ap.p.getByRole("button", { name: "Simpan Versi" }).click();
   await ap.p.getByText(/Templat tidak boleh memuat data pasien/).waitFor();
   flow.push(["patient data in a template is refused with the reason", true]);
-  await ap.p.goto(`${BASE}/templat/dokumen/baru?jenis=legal`);
+  await ap.p.goto(`${BASE}/templat/dokumen/baru?jenis=letter`);
   await ap.p.getByRole("heading", { name: "Buat Templat", level: 1 }).waitFor();
-  await layouts(ap.p, "/templat/dokumen/baru?jenis=legal", "baru");
+  await layouts(ap.p, "/templat/dokumen/baru?jenis=letter", "baru");
+  // P17: a template is made with the buttons alone. A refusal names what is missing and keeps what was typed; the last field completes it.
+  await ap.p.getByLabel("Nama templat").fill("Surat Uji");
+  const nb = ap.p.getByLabel("Isi templat");
+  await nb.fill("Surat");
+  for (const name of ["Nama badan usaha klinik", "Tanggal dokumen", "Nama pasien", "Nomor rekam medis", "Nama dokter"]) await ap.p.getByRole("button", { name, exact: true }).click();
+  await ap.p.getByRole("button", { name: "Simpan Templat" }).click();
+  await ap.p.getByText("Isian wajib belum ada: Nomor SIP dokter di cabang.").waitFor();
+  check("Buat Templat: field buttons write into the text; a refusal names the missing field and keeps the text and the name",
+    (await nb.inputValue()) === "Surat {{klinik.nama}} {{tanggal}} {{pasien.nama}} {{pasien.no_rm}} {{dokter.nama}}" && (await ap.p.getByLabel("Nama templat").inputValue()) === "Surat Uji",
+    { body: await nb.inputValue() });
+  await ap.p.getByRole("button", { name: "Nomor SIP dokter di cabang", exact: true }).click();
+  await ap.p.getByRole("button", { name: "Simpan Templat" }).click();
+  await ap.p.getByRole("heading", { name: "Surat Uji", level: 1 }).waitFor();
+  flow.push(["Buat Templat: saved, the new template's page opens", /\/templat\/dokumen\/[0-9a-f-]{36}$/.test(ap.p.url())]);
   await ap.c.close();
 
-  // Facility head: the clinical kinds only.
+  // Facility head: letters only, so no segments; N12: a template from the starting text alone, a draft until someone has checked it.
   const fh = await open("fh", true, "203.0.113.222");
   await fh.p.goto(`${BASE}/templat/dokumen`);
   await fh.p.getByRole("heading", { name: "Templat Dokumen", level: 1 }).waitFor();
-  flow.push(["facility head: Persetujuan and Surat only",
-    (await fh.p.getByRole("group", { name: "Tampilan tersimpan" }).getByRole("link").allInnerTexts()).join("|") === "Persetujuan Tindakan|Surat"]);
+  flow.push(["facility head: letters only, and where the consent text is written",
+    (await fh.p.getByRole("group", { name: "Tampilan tersimpan" }).count()) === 0 && (await main(fh.p)).includes("Penjelasannya ditulis pada tiap layanan di Master Layanan.")]);
+  await fh.p.goto(`${BASE}/templat/dokumen/baru?jenis=letter`);
+  await pickOption(fh.p.getByLabel("Jenis surat"), { label: "Surat Rujukan" });
+  await fh.p.getByLabel("Nama templat").fill("Zz Rujukan Teks Awal");
+  await fh.p.getByRole("button", { name: "Pakai Teks Awal" }).click();
+  await measure(fh.p, "teks-awal-1440", "teks-awal-1440"); // not layouts(): it reloads, and the text is not saved yet
+  await fh.p.getByRole("button", { name: "Simpan Draf" }).click();
+  await fh.p.getByRole("heading", { name: "Zz Rujukan Teks Awal", level: 1 }).waitFor();
+  flow.push(["starting text: saved as a draft", (await main(fh.p)).includes("Draf, belum diperiksa")]);
+  await fh.p.getByRole("button", { name: "Sudah Diperiksa, Hapus Tanda Draf" }).click();
+  await fh.p.getByRole("button", { name: "Simpan Versi" }).click();
+  await fh.p.getByText("Versi baru tersimpan dan kini berlaku.").waitFor();
+  flow.push(["starting text: checked, the template is in use", !(await main(fh.p)).includes("Draf, belum diperiksa")]);
   await fh.c.close();
 
   // Doctor: Buat Surat from today's visit; draft; signing through the step-up form; a signed letter; correction; PDF.
@@ -180,10 +207,8 @@ try {
   await doc.p.goto(`${BASE}/templat/surat/baru?visit=${seed.visits.sari}`);
   await doc.p.getByRole("heading", { name: "Buat Surat", level: 1 }).waitFor();
   await layouts(doc.p, `/templat/surat/baru?visit=${seed.visits.sari}`, "buat");
-  await pickOption(doc.p.getByLabel("Templat", { exact: true }), { index: 0 });
+  await pickOption(doc.p.getByLabel("Templat", { exact: true }), { label: "Surat Keterangan Istirahat (Surat Keterangan)" });
   await doc.p.getByRole("button", { name: "Buat Surat" }).click();
-  await doc.p.getByText("Draf surat dibuat.").waitFor();
-  await doc.p.getByRole("link", { name: "Buka draf surat" }).click();
   await doc.p.getByRole("heading", { name: "Sari Surat", level: 1 }).waitFor();
   flow.push(["draft: filled from the patient and the doctor's SIP; signing uses the TOTP step-up form", (await doc.p.getByLabel("Isi surat", { exact: true }).inputValue()).includes("SIP SIP-AYU-2026")
     && (await doc.p.getByRole("form", { name: "Tanda tangani surat" }).getByLabel("Kode autentikator").count()) === 1]);
@@ -200,11 +225,29 @@ try {
     && (await lb.inputValue()).includes("Istirahat dua hari.");
   check("HYG-AUDIT-86: a typed letter draft holds Tanda Tangani (reason named); Simpan Draf beside it saves and releases it", held && released, { held, released });
   flow.push(["draft: saved; the form keeps the result", true]);
+  // HYG-AUDIT-90: a save from a second tab makes this page stale: Tanda Tangani is refused with the reason, and the draft stays.
+  const tab = await doc.c.newPage();
+  await tab.goto(doc.p.url());
+  const tb = tab.getByLabel("Isi surat", { exact: true });
+  await tb.fill(`${await tb.inputValue()}\nKontrol dua minggu, dari tab lain.`);
+  await tab.getByRole("form", { name: "Tanda tangani surat" }).getByRole("button", { name: "Simpan Draf" }).click();
+  await tab.getByText("Draf tersimpan.").waitFor();
+  await tab.close();
+  await doc.p.waitForTimeout(31_000); // a new 30-second TOTP window (the enrolment code is not accepted twice)
+  await lsf.getByLabel("Kode autentikator").fill(totp(secrets[seed.people.doc.email]));
+  await lsign.click();
+  await lsf.getByText("Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru.").waitFor();
+  await doc.p.reload();
+  await lsign.waitFor();
+  const reloaded = (await lb.inputValue()).includes("dari tab lain.");
+  await lsign.click(); // inside the 5-minute step-up window: no new code
+  await doc.p.getByText(/Tertanda · versi 1/).first().waitFor();
+  check("HYG-AUDIT-90: a letter made stale by a second tab cannot be signed; after a reload the newer text is shown and signs", reloaded, { reloaded });
   await layouts(doc.p, `/templat/surat/${seed.letters.draft}`, "draf");
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await doc.p.getByRole("heading", { name: "Dewi Tertanda", level: 1 }).waitFor();
   const sg = await main(doc.p);
-  flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Ditandatangani · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
+  flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Tertanda · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
   await layouts(doc.p, `/templat/surat/${seed.letters.signed}`, "tertanda");
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
   await cb.fill((await cb.inputValue()).replace("memerlukan istirahat", "memerlukan istirahat tiga hari"));
@@ -230,7 +273,7 @@ try {
   flow.push(["PDF: an attachment that is a PDF", pdf.status === 200 && pdf.type === "application/pdf" && pdf.head === "%PDF-"]);
   await doc.p.goto(`${BASE}/templat/surat`);
   await doc.p.getByRole("heading", { name: "Surat", level: 1 }).waitFor();
-  flow.push(["Surat list: the doctor's letters with their state", /Dewi Tertanda[\s\S]*versi 2[\s\S]*Tertanda/.test(await main(doc.p)) && (await main(doc.p)).includes("Draf")]);
+  flow.push(["Surat list: the doctor's letters with their state", /Dewi Tertanda\s+Tertanda[\s\S]*sudah dikoreksi/.test(await main(doc.p)) && (await main(doc.p)).includes("Draf")]);
   await layouts(doc.p, "/templat/surat", "surat");
   await doc.c.close();
 
@@ -239,7 +282,7 @@ try {
   await fo.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await fo.p.locator("main").first().waitFor();
   const ft = await main(fo.p);
-  flow.push(["FO: permission state, no letter content", !ft.includes("Dewi Tertanda") && !ft.includes("istirahat")]);
+  flow.push(["FO: permission state with the page's title, no letter content", ft.includes("Surat") && ft.includes("Halaman ini untuk peran") && !ft.includes("Dewi Tertanda") && !ft.includes("istirahat")]);
   await fo.c.close();
 } catch (e) {
   report.error = String(e).slice(0, 2500);

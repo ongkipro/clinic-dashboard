@@ -16,6 +16,7 @@
 // Seed: tests/ui/seeds/nav-sweep.seed.ts — run: pnpm ui:run tests/ui/action-sweep.spec.ts SHARD=1/4 (then SHARD=2/4) (then SHARD=3/4) (then SHARD=4/4)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loaded } from "./support/loaded.ts";
 
 type Kind = "link" | "button" | "summary" | "tab";
 type Control = { idx: number; key: string; kind: Kind; name: string; href: string; external: boolean; download: boolean; submit: boolean; endsSessions: boolean; disabled: boolean; selected: boolean; reason: string; anchor: "" | "ok" | "missing" };
@@ -99,7 +100,7 @@ async function run() {
         const settle = async () => {
           for (let i = 0, last = page.url(); i < 10; i++) { await page.waitForTimeout(150); if (page.url() === last) break; last = page.url(); }
           await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => {});
-          await page.locator("main h1, main h2").first().waitFor({ timeout: 10_000 }).catch(() => {});
+          await page.locator("main h1, main h2").first().waitFor({ timeout: 10_000 }).catch(() => {}); await loaded(page).catch(() => {});
           for (let i = 0; inflight > 0 && i < 100; i++) await page.waitForTimeout(100);
         };
         // networkidle: hydration and streamed sections are in before the first click (a click before hydration would read DEAD).
@@ -152,7 +153,7 @@ async function run() {
               const described = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.innerText ?? "").join(" ");
               const chosen = ["aria-checked", "aria-selected"].some((x) => el.getAttribute(x) === "true") || ["on", "active", "checked"].includes(el.getAttribute("data-state") ?? "");
               out.push({ idx: idx++, key: `${base}|${n}`, kind, name, href: href.replace(origin, ""), external: !!a && !href.startsWith(origin),
-                download: !!a && (a.hasAttribute("download") || /\/unduh\/|\/api\/|\.(pdf|csv|xml|zip)(\?|$)/i.test(href)),
+                download: !!a && (a.hasAttribute("download") || /\/unduh\/|\/api\/|\/kewajiban\/ekspor\?|\.(pdf|csv|xml|zip)(\?|$)/i.test(href)),
                 submit: (el.tagName === "BUTTON" && btn.type === "submit") || (el as HTMLInputElement).type === "submit",
                 endsSessions: ((el.tagName === "BUTTON" && btn.type === "submit") || (el as HTMLInputElement).type === "submit")
                   && endsSessions.test(el.parentElement?.parentElement?.querySelector(":scope > p")?.textContent ?? ""),

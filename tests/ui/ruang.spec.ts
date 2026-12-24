@@ -13,6 +13,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -41,7 +42,7 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; press(k: string): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
   isChecked(): Promise<boolean>;
 };
@@ -95,7 +96,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -105,7 +106,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -128,9 +129,10 @@ try {
   // Nurse: the room list.
   const nur = await open("nur", false, "203.0.113.164");
   await nur.p.goto(`${BASE}/ruang`);
-  await nur.p.getByRole("heading", { name: "Ruang Tindakan", level: 1 }).waitFor();
+  await nur.p.getByRole("heading", { name: "Ruang Tindakan", level: 1 }).waitFor(); await loaded(nur.p);
   const list = await main(nur.p);
-  flow.push(["list: visits grouped (Belum ditentukan), each item not started; the unsigned visit listed", /[Bb]elum ditentukan[\s\S]*Ayu Lestari[\s\S]*Facial Hidrasi[\s\S]*Belum dimulai/.test(list) && /Citra Dewi/.test(list)]);
+  flow.push(["list: visits grouped (Belum ditentukan); the one who can start says so and comes before the unsigned visit, which says what is missing",
+    /[Bb]elum ditentukan[\s\S]*Ayu Lestari\s+Siap dimulai[\s\S]*Facial Hidrasi[\s\S]*Citra Dewi\s+Belum siap: \S/.test(list)]);
   await layouts(nur.p, "/ruang", "ruang");
 
   // The blocked visit: its blockers, no Mulai.
@@ -147,8 +149,12 @@ try {
   const mulai = start.getByRole("button", { name: "Mulai" });
   flow.push(["checklist: Mulai disabled before identity; materials issued shown", (await mulai.getAttribute("aria-disabled")) === "true" && /Bahan sudah dikeluarkan apoteker/.test(await start.innerText())]);
   await layouts(nur.p, `/ruang/${seed.visits.a}`, "ceklis");
-  await start.getByLabel(/Identitas pasien sudah dicocokkan/).check();
   await pickOption(start.getByLabel("Pelaksana"), { label: "Ners Dita" });
+  // aria-disabled stops the mouse only: with only the identity missing, a key press on the held Mulai must not post either (SubmitButton cancels it).
+  await mulai.press("Enter");
+  await nur.p.waitForTimeout(800);
+  flow.push(["checklist: Enter on the held Mulai starts nothing and gets no refusal", (await start.count()) === 1 && (await start.locator("[data-slot=form-error]").count()) === 0]);
+  await start.getByLabel(/Identitas pasien sudah dicocokkan/).check();
   await start.getByRole("button", { name: "Mulai" }).click();
   await nur.p.getByRole("timer").waitFor();
   flow.push(["started: timer, stage Persiapan, room from the material depot", /Ruang Tindakan 1/.test(await main(nur.p)) && /Berjalan · Persiapan/.test(await main(nur.p))]);
@@ -198,51 +204,69 @@ try {
   await nur2.p.getByRole("timer").waitFor();
   await nur2.p.getByRole("button", { name: "Selesai Tindakan" }).click();
   const fin2 = nur2.p.getByRole("form", { name: "Selesai tindakan" });
-  await fin2.getByLabel(/Dihentikan — pilihan pasien/).check();
+  await fin2.getByLabel(/Dihentikan atas pilihan pasien/).check();
   await fin2.getByLabel("Alasan penghentian").fill("Pasien memilih berhenti");
+  await fin2.getByLabel("Catatan tindakan").fill("Pipi kanan, satu lapis"); // GAPS N04: kept with the finish, signed later
   // HYG-AUDIT-96 (form reset): an invalid gel quantity is refused before the database, so the form keeps n (not remounted) and React
-  // resets it in place: the stop must survive, or the resend goes out without it (no outcome on this first open). The reason
-  // and the quantity have no default value, so the reset empties them and they are typed again.
+  // resets it in place: the stop, its reason and the quantity must survive, or the resend goes out without them.
   await fin2.getByRole("button", { name: "Ada penyimpangan bahan" }).click();
   const gel = fin2.getByLabel(/Gel Pendingin \(dikeluarkan/);
   await gel.fill("1,2,3");
   await fin2.getByRole("button", { name: "Simpan Hasil" }).click();
   await fin2.getByRole("alert").filter({ hasText: "Jumlah bahan tidak valid." }).waitFor();
-  const stopKept = await fin2.getByLabel(/Dihentikan — pilihan pasien/).isChecked() && !(await fin2.getByLabel(/Selesai sesuai rencana/).isChecked());
-  await fin2.getByLabel("Alasan penghentian").fill("Pasien memilih berhenti");
+  const stopKept = await fin2.getByLabel(/Dihentikan atas pilihan pasien/).isChecked() && !(await fin2.getByLabel(/Selesai sesuai rencana/).isChecked());
+  const noteKept = (await fin2.getByLabel("Catatan tindakan").inputValue()) === "Pipi kanan, satu lapis";
+  const typedKept = (await fin2.getByLabel("Alasan penghentian").inputValue()) === "Pasien memilih berhenti" && (await gel.inputValue()) === "1,2,3";
   await gel.fill("4");
   await fin2.getByRole("button", { name: "Simpan Hasil" }).click();
   // a recorded finish unmounts the form with its status line (the entry is finished); a refusal keeps it: wait for it to go,
   // then read the VisitTrack (the outcome badge and the stored reason; no option label is left on the page)
   await fin2.waitFor({ state: "detached" });
-  await nur2.p.getByText("Dihentikan — pilihan pasien", { exact: true }).first().waitFor();
+  await nur2.p.getByText("Dihentikan atas pilihan pasien", { exact: true }).first().waitFor();
   const stopped = await main(nur2.p);
-  flow.push(["HYG-AUDIT-96: the patient stop survives the refused material deviation; the finish records Dihentikan — pilihan pasien", {
-    stopKept, recordedStop: /Dihentikan — pilihan pasien/.test(stopped) && /Pasien memilih berhenti/.test(stopped) && !/Selesai sesuai rencana/.test(stopped),
+  flow.push(["HYG-AUDIT-96: the patient stop survives the refused material deviation; the finish records Dihentikan atas pilihan pasien", {
+    stopKept, typedKept, noteKept, recordedStop: /Dihentikan atas pilihan pasien/.test(stopped) && /Pasien memilih berhenti/.test(stopped) && !/Selesai sesuai rencana/.test(stopped),
   }]);
+  flow.push(["N04: the finished treatment shows performer, material batch and the unsigned note, with a way to sign and to ask for a control visit",
+    /Pelaksana\s*Ners Dita/.test(stopped) && /Gel Pendingin, 4 .*batch/.test(stopped) && /Pipi kanan, satu lapis[\s\S]*belum ditandatangani/.test(stopped)
+    && await nur2.p.getByRole("button", { name: /Tanda Tangani Catatan/ }).count() === 1 && await nur2.p.getByRole("button", { name: /Minta jadwal kontrol/i }).count() === 1]);
+  // 0280: the room asks for a control visit; the front office opens Janji Baru from the list with that request ticked.
+  await nur2.p.getByRole("button", { name: /Minta jadwal kontrol/i }).click();
+  const ask = nur2.p.getByRole("form", { name: /^Minta jadwal kontrol/ });
+  await ask.getByLabel("Tanggal kontrol").fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
+  await ask.getByRole("button", { name: "Kirim ke Resepsionis" }).click();
+  await ask.waitFor({ state: "detached" });
+  const desk = await open("fo", false, "203.0.113.168");
+  await desk.p.goto(`${BASE}/jadwal/kontrol`);
+  await desk.p.locator("main:visible a:visible", { hasText: "Buat Janji" }).first().click();
+  const tick = desk.p.locator("main:visible [data-slot=control-choices] input[type=checkbox]");
+  await tick.first().waitFor();
+  flow.push(["0280: Buat Janji of a control request opens Janji Baru with that request ticked", await tick.count() === 1 && await tick.first().isChecked()]);
+  await desk.p.screenshot({ path: `${OUT}/janji-kontrol-1440.png`, fullPage: true });
+  await desk.c.close();
   const filler = nur2.p.getByRole("form", { name: "Sebelum mulai Filler Bibir" });
   const nurOptions = await filler.getByLabel("Pelaksana").innerText();
-  flow.push(["patient stop recorded (counted); the filler offers no nurse as performer (delegation)", /Dihentikan — pilihan pasien/.test(await main(nur2.p)) && !/Ners Dita/.test(nurOptions)]);
+  flow.push(["patient stop recorded (counted); the filler offers no nurse as performer (delegation)", /Dihentikan atas pilihan pasien/.test(await main(nur2.p)) && !/Ners Dita/.test(nurOptions)]);
   await filler.getByLabel(/Identitas pasien sudah dicocokkan/).check();
   await pickOption(filler.getByLabel("Pelaksana"), { label: "dr. Bima" });
   await filler.getByRole("button", { name: "Mulai" }).click();
   await nur2.p.getByRole("timer").waitFor();
   await nur2.p.getByRole("button", { name: "Selesai Tindakan" }).click();
   const fin3 = nur2.p.getByRole("form", { name: "Selesai tindakan" });
-  await fin3.getByLabel(/Dihentikan — kendala klinik/).check();
+  await fin3.getByLabel(/Dihentikan karena kendala klinik/).check();
   await fin3.getByLabel("Alasan penghentian").fill("Alat laser rusak");
   await fin3.getByRole("button", { name: "Simpan Hasil" }).click();
   // the sheet's own option has the same words: wait for the visit blocker the finish writes
   await nur2.p.getByText("Dihentikan klinik — jadwalkan ulang atau saldo").first().waitFor();
   const done = await main(nur2.p);
-  flow.push(["clinic stop: the outcome and the front-office blocker show on the VisitTrack", /Dihentikan — kendala klinik/.test(done) && /Dihentikan klinik — jadwalkan ulang atau saldo/.test(done)]);
+  flow.push(["clinic stop: the outcome and the front-office blocker show on the VisitTrack", /Dihentikan karena kendala klinik/.test(done) && /Dihentikan klinik — jadwalkan ulang atau saldo/.test(done)]);
   await layouts(nur2.p, `/ruang/${seed.visits.b}`, "hasil");
   await nur2.c.close();
 
   // A doctor (TOTP) reads the room; the front office does not.
   const doc = await open("doc2", true, "203.0.113.166");
   await doc.p.goto(`${BASE}/ruang`);
-  await doc.p.getByRole("heading", { name: "Ruang Tindakan", level: 1 }).waitFor();
+  await doc.p.getByRole("heading", { name: "Ruang Tindakan", level: 1 }).waitFor(); await loaded(doc.p);
   flow.push(["doctor: reads the room list; the treated visit shows its outcomes", /Bunga Citra[\s\S]*Selesai/.test(await main(doc.p))]);
   await doc.c.close();
   const fo = await open("fo", false, "203.0.113.167");

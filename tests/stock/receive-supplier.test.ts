@@ -1,6 +1,6 @@
 // DEC-145 (4) (owner 2026-12-02; BILL-34, docs/spec/11 posting table "Goods receipt … Cr GRNI — always"): Stok › Terima
 // Stok with Asal "Penerimaan" names its supplier and unit cost and is recorded as a direct supplier receipt
-// (supplier_receive), so it credits GRNI that the supplier invoice clears; a Penerimaan without a supplier or a unit cost is
+// (goods_receipt_submit, as Pembelian ▸ Terima Barang), so it credits GRNI that the supplier invoice clears; a Penerimaan without a supplier or a unit cost is
 // refused and writes nothing; Stok awal is unchanged (no supplier, opening balance equity). Through the server action
 // against a real database; only the request layer is replaced (requestContext, appPool). Another tenant's supplier and
 // another tenant's receiver are refused. Synthetic data (MIG-2).
@@ -41,6 +41,7 @@ let n = 0;
 let A: T; let B: T;
 let PH: P; let PU: P; let BPH: P;
 let gel: string; let SUP: string; let BSUP: string;
+let fresh: string;
 
 async function tenant(): Promise<T> {
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
@@ -64,7 +65,7 @@ async function receive(p: P, fields: Record<string, string>, opts: { item?: stri
   const f = new FormData();
   f.append("ctx_t", c.t); f.append("ctx_r", opts.stale ? "owner" : c.r); f.append("ctx_b", c.b);
   f.append("key", fields.key ?? crypto.randomUUID());
-  f.append("item", opts.item ?? gel);
+  f.append("item", opts.item ?? (fields.reason === "stok_awal" ? fresh : gel)); // opening stock only before the item moved (0217)
   f.append("branch", opts.branch ?? A.b1);
   f.append("expiry", day(200));
   if (!("quantity" in fields)) f.append("quantity", "5");
@@ -82,7 +83,7 @@ async function drain() {
 async function journalOf(batchNo: string): Promise<[string, number, number][]> {
   const src = (await h.admin.query(`select m.source_id from stock_movements m join stock_batches b on b.id = m.batch_id where b.batch_no = $1 and m.kind = 'receive'`, [batchNo])).rows[0].source_id as string;
   const r = await h.admin.query(`select a.key, l.debit::bigint d, l.credit::bigint c from journal_entries e join journal_lines l on l.entry_id = e.id
-     join ledger_accounts a on a.id = l.account_id where e.posting_key = $1 order by a.key`, [`stock_receive:${src}`]);
+     join ledger_accounts a on a.id = l.account_id where e.posting_key = $1 or e.posting_key = (select 'goods_received:' || r.source_id from supplier_receipts r where r.id = $2) order by a.key`, [`stock_receive:${src}`, src]);
   return r.rows.map((x) => [x.key as string, Number(x.d), Number(x.c)]);
 }
 
@@ -101,6 +102,8 @@ beforeAll(async () => {
   BPH = await person(B, "pharmacist");
   const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "PNR-GEL" }, { name: "Gel Penerimaan", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
   gel = (await as(PH, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: cat, unit: "ml", storage: "ruang", highValue: false, active: true }))).itemId;
+  const cat2 = (await as(OWN, (db) => publish(db, { kind: "material", code: "PNR-AWL" }, { name: "Gel Stok Awal", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+  fresh = (await as(PH, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: cat2, unit: "ml", storage: "ruang", highValue: false, active: true }))).itemId;
   SUP = (await as(PU, (db) => saveSupplier(db, crypto.randomUUID(), null, { name: "PT Pemasok Penerimaan" }))).supplierId;
   BSUP = (await as(await person(B, "purchasing"), (db) => saveSupplier(db, crypto.randomUUID(), null, { name: "PT Pemasok Lain" }))).supplierId;
   void BOWN;
@@ -129,7 +132,7 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
   it("a Penerimaan with a supplier is a direct supplier receipt: Dr inventory / Cr GRNI at quantity × unit cost", async () => {
     expect(await receive(PH, { reason: "penerimaan", batch_no: "SUP-1", supplier: SUP, unit_cost: "1.200", note: "SJ-2026-001" })).toMatchObject({ ok: "Stok diterima." });
     const r = (await h.admin.query(`select r.supplier_id, r.quantity::float q, r.unit_cost, r.delivery_note, r.source_kind from supplier_receipts r join stock_batches b on b.id = r.batch_id where b.batch_no = 'SUP-1'`)).rows;
-    expect(r).toEqual([{ supplier_id: SUP, q: 5, unit_cost: "1200", delivery_note: "SJ-2026-001", source_kind: "supplier_receipt" }]);
+    expect(r).toEqual([{ supplier_id: SUP, q: 5, unit_cost: "1200", delivery_note: "SJ-2026-001", source_kind: "goods_receipt" }]); // since 0234 the same receipt as Terima Barang
     await drain();
     expect(await journalOf("SUP-1")).toEqual([["grni", 0, 6_000], ["inventory", 6_000, 0]]);
   });

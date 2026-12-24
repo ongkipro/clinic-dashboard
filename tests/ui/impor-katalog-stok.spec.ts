@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -97,7 +98,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -106,7 +107,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -135,7 +136,7 @@ try {
   await own.p.goto(`${BASE}/katalog/baru`);
   await own.p.getByRole("link", { name: "Impor dari Spreadsheet" }).click();
   await own.p.waitForURL(`${BASE}/katalog/impor`);
-  await own.p.getByRole("heading", { name: "Impor Katalog", level: 1 }).waitFor();
+  await own.p.getByRole("heading", { name: "Impor Katalog", level: 1 }).waitFor(); await loaded(own.p);
   flow.push(["catalog: template link is a CSV download", ((await own.p.getByRole("link", { name: "Unduh Templat CSV" }).getAttribute("download")) ?? "").endsWith(".csv")]);
   await layouts(own.p, "/katalog/impor", "katalog-impor");
   const box = own.p.getByLabel("Isi berkas");
@@ -145,7 +146,7 @@ try {
   flow.push(["catalog: a bad row is named by its spreadsheet row", /\b3\s+Kode 2–32 karakter/.test(await main(own.p))]);
   await box.fill(good);
   await own.p.getByRole("button", { name: "Jalankan Uji Coba" }).click();
-  await own.p.getByText(/^Uji coba bersih: 2 item baru, 1 item mendapat versi baru, 0 item tetap, 1 harga cabang diubah\.$/).waitFor();
+  await own.p.getByText(/^Uji coba bersih: 2 item baru, 1 item diperbarui, 0 item tetap, 1 harga cabang diubah\.$/).waitFor();
   flow.push(["catalog: the plan names the price change", /SRM-01[\s\S]*Rp250\.000 → Rp275\.000/.test(await main(own.p))]);
   await measure(own.p, "katalog-impor-plan-1440", "katalog-impor-plan-1440");
   await own.p.setViewportSize({ width: 390, height: 900 });
@@ -154,7 +155,7 @@ try {
   await own.p.getByLabel(/Berkas ini data contoh/).check();
   await own.p.getByRole("button", { name: "Terapkan Impor" }).click();
   await own.p.getByRole("button", { name: "Ya, Terapkan Impor" }).click();
-  await own.p.getByRole("status").filter({ hasText: "Impor diterapkan: 2 item baru, 1 item diperbarui (versi baru), 1 harga cabang diubah; 0 item tetap." }).waitFor();
+  await own.p.getByRole("status").filter({ hasText: "Impor diterapkan: 2 item baru, 1 item diperbarui, 1 harga cabang diubah; 0 item tetap." }).waitFor();
   flow.push(["catalog: after apply the apply step is gone (a further import starts from a new dry run)", (await own.p.getByRole("button", { name: "Terapkan Impor" }).count()) === 0]);
   await own.p.goto(`${BASE}/katalog`);
   await own.p.getByRole("heading", { name: "Katalog & Harga", level: 1 }).waitFor();
@@ -165,9 +166,9 @@ try {
   // Pharmacist: Tambah Item → Impor Stok Awal.
   const ph = await open("ph", false, "203.0.113.72");
   await ph.p.goto(`${BASE}/stok/item/baru`);
-  await ph.p.getByRole("link", { name: "Impor Stok Awal dari spreadsheet" }).click();
+  await ph.p.getByRole("link", { name: "Impor Stok Awal" }).click();
   await ph.p.waitForURL(`${BASE}/stok/impor`);
-  await ph.p.getByRole("heading", { name: "Impor Stok Awal", level: 1 }).waitFor();
+  await ph.p.getByRole("heading", { name: "Impor Stok Awal", level: 1 }).waitFor(); await loaded(ph.p);
   await layouts(ph.p, "/stok/impor", "stok-impor");
   const stockFile = ["kode_item;no_batch;kedaluwarsa;jumlah;harga_pokok_satuan;satuan", `SRM-01;B2026-001;${day(400).split("-").reverse().join("/")};24;92.000;pcs`, `BHP-GEL;G-7781;${day(300)};5000;40;ml`].join("\n");
   await ph.p.getByLabel("Isi berkas").fill(stockFile);

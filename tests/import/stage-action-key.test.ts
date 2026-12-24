@@ -38,7 +38,7 @@ const { stageImportBatchAction } = await import("../../src/app/(app)/pasien/impo
 const form = (key: string) => {
   const f = new FormData();
   f.set("key", key);
-  f.set("payload_json", JSON.stringify({ cutoverDate: "2026-11-25", patients: [] }));
+  f.set("cutover", "2026-11-25");
   return f;
 };
 const ok = { batchId: randomUUID(), state: "validated", validationRevision: 1, rowCount: 1, validatedManifestSha256: "a".repeat(64) };
@@ -72,6 +72,19 @@ describe("stageImportBatchAction key rule (HYG-AUDIT-5 F3)", () => {
     expect(s4.n).toBe(7);
     expect(s4.ok).toBeUndefined();
     expect(s4.error).toMatch(/berbeda dari batch yang sudah tersimpan/);
+  });
+
+  it("takes the CSV files only: a posted JSON payload is not read (owner question 20)", async () => {
+    stage.mockResolvedValue(ok);
+    const f = form(randomUUID());
+    f.set("payload_json", JSON.stringify({ patients: [{ externalId: "X1" }] }));
+    f.set("sheet_patients", "kode_pasien,nama,tanggal_lahir,jenis_kelamin,kode_cabang\nA1,Satu Contoh,1990-05-17,perempuan,JKT\n");
+    await stageImportBatchAction({}, f);
+    expect(stage.mock.calls[0][1].input).toMatchObject({ cutoverDate: "2026-11-25", patients: [{ externalId: "A1" }], packages: [] });
+    stage.mockClear();
+    f.set("sheet_patients", "nama\nSatu Contoh\n");
+    expect((await stageImportBatchAction({}, f)).error).toMatch(/belum bisa dibaca/);
+    expect(stage).not.toHaveBeenCalled();
   });
 
   it("refuses a form without a valid key before staging anything", async () => {

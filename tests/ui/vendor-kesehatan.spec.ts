@@ -121,18 +121,20 @@ try {
   const main = await po.p.locator("main:visible").innerText();
   // GAP-04: the seed beats the worker and records a backup, so those two cards show values; uptime and the app error rate stay unmeasured
   flow.push(["uptime and error rate read Belum terpantau; worker heartbeat and backup age show values (GAP-04)",
-    (main.match(/Belum terpantau/g) ?? []).length >= 2 && !/Proses worker belum berjalan/.test(main) && !/Catatan backup belum tersedia/.test(main)
+    (await po.p.locator('main:visible section[aria-labelledby="belum-terpantau"] [data-metric="uptime"]').count()) === 1
+      && (await po.p.locator('main:visible section[aria-labelledby="belum-terpantau"] [data-metric="error_rate"]').count()) === 1
+      && !/Belum ada tanda proses berjalan/.test(main) && !/Catatan backup belum tersedia/.test(main)
       && (await po.p.locator('main:visible [data-metric="worker_heartbeat"]').count()) === 1 && /Antrean event \d+/.test(main)
       && (await po.p.locator('main:visible [data-metric="backup_age"]').count()) === 1 && /Umur backup\s*\d+ jam/.test(main)]);
-  flow.push(["the seeded clinic shows counts, an age over 15 minutes as Lewat ambang, and lainnya for a free-text code",
-    main.includes(seed.tenantName) && /Lewat ambang/.test(main) && /lainnya/.test(main)]);
+  flow.push(["the seeded clinic shows counts, an age over 15 minutes as Lewat batas, and lainnya for a free-text code",
+    main.includes(seed.tenantName) && /Lewat batas/.test(main) && /lainnya/.test(main)]);
   flow.push(["no sentinel (patient name, message body, payload, error body) in the page", !leak(await po.p.content())]);
   // r2 (review 1d2a370d #2): the quiet clinic's outbox row names its current dead letter and says its 24-hour failures are not measured,
   // in the wide table and in the narrow card (both rendered; one is hidden by CSS per width)
   const deadRow = await po.p.locator('main:visible tr[data-provider="outbox"]', { hasText: "PT Klinik Tenang Sintetis" }).innerText();
   const deadCard = await po.p.locator("main:visible li", { hasText: "PT Klinik Tenang Sintetis" }).filter({ hasText: "Antrean event" }) /* W12: the card now titles the provider, the clinic below (636c23a2) */.evaluate((e: Element) => e.textContent ?? "");
-  flow.push(["outbox dead letter: '1 habis percobaan (surat mati)' and 'Tidak diukur' for 24-hour failures, in the table and the card",
-    /1 habis percobaan \(surat mati\)/.test(deadRow) && /Tidak diukur/.test(deadRow) && /habis percobaan/.test(deadCard) && /Gagal 24 jamTidak diukur/.test(deadCard)]);
+  flow.push(["outbox dead letter: '1 gagal, percobaan habis' and 'Tidak diukur' for 24-hour failures, in the table and the card",
+    /1 gagal, percobaan habis/.test(deadRow) && /Tidak diukur/.test(deadRow) && /percobaan habis/.test(deadCard) && /Gagal 24 jamTidak diukur/.test(deadCard)]);
   await po.p.getByRole("link", { name: "SATUSEHAT" }).first().click();
   await po.p.waitForURL(/penyedia=satusehat/);
   flow.push(["the provider filter keeps SATUSEHAT rows only", !/WhatsApp keluar/.test(await po.p.locator("main:visible table:visible").innerText())]);

@@ -19,6 +19,7 @@ import { getCount, receiveStock, recordCount, saveItem, startCount, submitCount 
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
+import { explain } from "./explain";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -200,6 +201,7 @@ describe("valuation rules (open point 2; review notes P2-1, P2-2)", () => {
     // lower the largest line by as much as possible, the rest to 0, total 4
     let left = 4;
     for (const l of lines) { const c = Math.min(l.system_qty ?? 0, left); left -= c; await as(PH, (db) => recordCount(db, key(), countId, l.id, String(c))); }
+    await as(PH, (db) => explain(db, countId));
     const r = await as(PH, (db) => submitCount(db, key(), countId, "Opname biaya"));
     if (r.state === "pending_approval") {
       const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id;
@@ -210,6 +212,7 @@ describe("valuation rules (open point 2; review notes P2-1, P2-2)", () => {
     const { countId: c2 } = await as(PH, (db) => startCount(db, key(), false, [swab]));
     const l2 = (await as(PH, (db) => getCount(db, c2))).lines;
     for (const [i, l] of l2.entries()) await as(PH, (db) => recordCount(db, key(), c2, l.id, String((l.system_qty ?? 0) + (i === 0 ? 3 : 0))));
+    await as(PH, (db) => explain(db, c2));
     const r2 = await as(PH, (db) => submitCount(db, key(), c2, "Opname lebih"));
     if (r2.state === "pending_approval") {
       const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [c2])).rows[0].approval_id;

@@ -25,6 +25,8 @@ async function freePort(): Promise<number> {
   });
 }
 const HOSTS = { app: "app.test", booking: "booking.test", vendor: "vendor.test" };
+// Verifikasi opens only for a sign-in that still owes its code (src/app/(auth)/step-guard.ts looks for this cookie).
+const OWES_CODE = { cookie: "better-auth.two_factor=x; __Host-vendor.two_factor=x" };
 let server: ChildProcess;
 let serverStderr = "";
 
@@ -160,6 +162,13 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
     }
   });
 
+  it("a dotted or unknown root file is refused on the app host, never the /{slug} error page (HYG-AUDIT-97)", async () => {
+    for (const path of ["/ads.txt", "/.env", "/wp_login", "/a.b/perawatan", "/favicon.ico"]) {
+      const r = await fetchRaw(HOSTS.app, path);
+      expect([r.status, r.headers["x-host-policy"]], path).toEqual([404, "refused"]);
+    }
+  });
+
   it("vendor routes are refused on every non-vendor host", async () => {
     for (const host of [HOSTS.app, HOSTS.booking, "unknown.test"]) {
       for (const path of ["/vendor", "/vendor/tenant", "/api/v1/vendor/tenants"]) {
@@ -189,7 +198,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
   it("vendor pages carry a strict CSP with a per-response nonce, and every script carries it (SEC-21)", async () => {
     const seen = new Set<string>();
     for (const path of ["/vendor/masuk", "/vendor/verifikasi", "/vendor/aktifkan-2fa", "/vendor/tidak-ada/sama-sekali"]) {
-      const r = await fetchRaw(HOSTS.vendor, path);
+      const r = await fetchRaw(HOSTS.vendor, path, { headers: OWES_CODE });
       // An unknown vendor path renders the vendor not-found inside the request-rendered
       // layout (streaming has started, so Next keeps 200 and adds noindex; docs not-found).
       expect(r.status, path).toBe(200);
@@ -231,7 +240,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
   it("app-host pages carry a strict nonce CSP and security headers, and every script carries the nonce (SEC-4)", async () => {
     const seen = new Set<string>();
     for (const path of ["/", "/masuk", "/verifikasi", "/aktifkan-2fa", "/saya"]) {
-      const r = await fetchRaw(HOSTS.app, path);
+      const r = await fetchRaw(HOSTS.app, path, { headers: OWES_CODE });
       expect(r.status, path).toBe(200);
       const csp = String(r.headers["content-security-policy"] ?? "");
       const nonce = /script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];

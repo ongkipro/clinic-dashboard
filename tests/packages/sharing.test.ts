@@ -244,7 +244,7 @@ describe("the switch, the snapshot, beneficiaries, redemption", () => {
     const ownerPid = await patient(A, A.b1, "Pemilik Tunda");
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: ownerPid }));
     // the default SET-12 (FO 0 %) sends any FO discount to approval: the package opens at the decision
-    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: item, quantity: 1, discount: 100_000 }]));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: item, quantity: 1, discount: 100_000, why: { reason: "setia" } }]));
     expect((await h.admin.query(`select count(*)::int c from packages where invoice_id = $1`, [invoiceId])).rows[0].c).toBe(0);
     await share(item); // switched on after the issue
     const ap = (await h.admin.query(`select discount_approval_id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0].discount_approval_id as string;

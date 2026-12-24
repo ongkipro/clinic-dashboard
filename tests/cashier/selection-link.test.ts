@@ -4,6 +4,7 @@
 // products of one visit each on their own line; hand-over before and after billing; void → re-bill in the permitted (pre-handover) order
 // and the existing refusal of a void once handed; replay; unlinked billing semantics unchanged and left explicit (G-Q4 U1–U4 OPEN, not
 // reconciled). Synthetic data (MIG-2).
+import type { DiscountWhy } from "../../src/modules/cashier/discounts/reasons";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -21,6 +22,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { runOutboxBatch } from "../../src/workers/outbox";
+import { queuedBeforeGate } from "../support/product-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 
@@ -137,13 +139,15 @@ async function selected(items: { version: string; quantity: string }[], by = BC,
      join dispensings d on d.selection_item_id = si.id where si.visit_id = $1 order by si.quantity, si.id`, [v.visitId])).rows as { id: string; item_id: string; q: string; d: string }[];
   return { ...v, rows };
 }
-const bill = async (s: { visitId: string; patientId: string }, ls: { itemId: string; quantity: number; selectionItemId?: string; discount?: number }[], fo = FO) => {
+const bill = async (s: { visitId: string; patientId: string }, ls: { itemId: string; quantity: number; selectionItemId?: string; discount?: number; why?: DiscountWhy }[], fo = FO) => {
   const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: s.patientId, visitId: s.visitId }));
   await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, ls));
   return invoiceId as string;
 };
 const lineOf = async (inv: string, item: string) => (await h.admin.query(`select id, selection_item_id s from invoice_lines where invoice_id = $1 and item_id = $2 order by created_at, id`, [inv, item])).rows;
+// Handed before billing is what a row from before 0232 may still do; a billed row stays under the new rule.
 const hand = async (d: string) => {
+  await queuedBeforeGate(h.admin, d);
   await as(PH, (db) => prepareDispensing(db, key(), d, APT));
   await as(PH, (db) => handOver(db, key(), d, { checks: CHECKS }));
 };
@@ -184,10 +188,10 @@ describe("T-105 G-Q4 S1: the selection link at billing (server-side checks)", ()
     expect(await tryBill([{ itemId: serum.item, quantity: 1, selectionItemId: b2.rows[0].id }])).toBe("ERR_NOT_FOUND:selection item not found");
     expect((await h.admin.query(`select count(*)::int c from invoice_lines where selection_item_id = any($1)`, [[row.id, bRow.id, other.rows[0].id, frac.rows[0].id]])).rows[0].c).toBe(0);
     // the first valid link succeeds; the same row again on a second ordinary invoice is refused while the first is live (the one-live-line
-    // check runs under the visit lock; today the visit's one-ordinary-invoice rule refuses first — defence in depth)
+    // check runs under the visit lock; since 0232 a second ordinary invoice for products exists, so this check is the one that refuses)
     await bill(s, [{ itemId: serum.item, quantity: 2, selectionItemId: row.id }]);
     const s2inv = (await as(MGR, (db) => openKasirInvoice(db, key(), { patientId: s.patientId, visitId: s.visitId }))).invoiceId;
-    expect(await why(as(MGR, (db) => issueKasirInvoice(db, key(), s2inv, [{ itemId: serum.item, quantity: 2, selectionItemId: row.id }])))).toBe("ERR_VERSION_CONFLICT:visit_already_invoiced");
+    expect(await why(as(MGR, (db) => issueKasirInvoice(db, key(), s2inv, [{ itemId: serum.item, quantity: 2, selectionItemId: row.id }])))).toBe("ERR_VERSION_CONFLICT:selection_already_invoiced");
   });
 
   it("the link is written by invoice_issue only and is immutable (database guard)", async () => {
@@ -298,7 +302,9 @@ describe("T-105 G-Q4 S1: one coordinated ProductHandedOver journal on the linked
 
   it("unlinked billing semantics unchanged and explicit (G-Q4 U1–U4 OPEN): a selection product billed without its link, at an edited quantity, or never billed posts NOTHING (no inference, no COGS-only split); counter sales unchanged", async () => {
     // billed without the link (the form omits sel when the quantity was edited): accepted as before, the dispensing posts nothing
+    // (0232: a row queued before the start; a newer one refuses more units than were chosen, tests/cashier/product-bill.test.ts)
     const s = await selected([{ version: serum.version, quantity: "1" }]);
+    await queuedBeforeGate(h.admin, s.rows[0].d);
     const inv = await bill(s, [{ itemId: serum.item, quantity: 2 }]);
     expect((await lineOf(inv, serum.item))[0].s).toBeNull();
     await pay(inv, 600_000);
@@ -327,7 +333,7 @@ describe("T-105 G-Q4 S1: one coordinated ProductHandedOver journal on the linked
   it("a selection product handed before billing, then billed with a manual discount pending: waits; the decision posts the final price once", async () => {
     const s = await selected([{ version: serum.version, quantity: "1" }]);
     await hand(s.rows[0].d); // before any invoice (payment not started); a pending discount blocks a later hand-over (existing guard)
-    const inv = await bill(s, [{ itemId: serum.item, quantity: 1, selectionItemId: s.rows[0].id, discount: 50_000 }]);
+    const inv = await bill(s, [{ itemId: serum.item, quantity: 1, selectionItemId: s.rows[0].id, discount: 50_000, why: { reason: "setia" } }]);
     await drain();
     expect(await entries(s.rows[0].d)).toEqual([]);
     const ap = (await h.admin.query(`select discount_approval_id a from invoice_lines where invoice_id = $1`, [inv])).rows[0].a;
@@ -358,8 +364,8 @@ describe("T-105 r8 G-VAT-S1: delivery VAT for linked taxable visit products", ()
   const subVat = async () => Number((await h.admin.query(`select coalesce(sum(amount), 0) s from subledger_movements($1) where ledger = 'vat'`, [C.tenantId])).rows[0].s);
   const lineOfInv = async (inv: string) => (await h.admin.query(`select id, vat_amount::int vat, vat_recognised_amount::int rec, line_total::int total from invoice_lines where invoice_id = $1 order by created_at, id`, [inv])).rows;
   const portions = async (line: string) => (await h.admin.query(`select vat_portion::int p from payment_allocations where invoice_line_id = $1 order by created_at`, [line])).rows.map((r) => r.p);
-  const handC = async (d: string) => { await as(cph, (db) => prepareDispensing(db, key(), d, capt)); await as(cph, (db) => handOver(db, key(), d, { checks: CHECKS })); };
-  const billC = async (s: { visitId: string; patientId: string }, ls: { itemId: string; quantity: number; selectionItemId?: string; discount?: number }[]) => {
+  const handC = async (d: string) => { await queuedBeforeGate(h.admin, d); await as(cph, (db) => prepareDispensing(db, key(), d, capt)); await as(cph, (db) => handOver(db, key(), d, { checks: CHECKS })); };
+  const billC = async (s: { visitId: string; patientId: string }, ls: { itemId: string; quantity: number; selectionItemId?: string; discount?: number; why?: DiscountWhy }[]) => {
     const { invoiceId } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: s.patientId, visitId: s.visitId }));
     await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, ls));
     return invoiceId as string;
@@ -485,7 +491,7 @@ describe("T-105 r8 G-VAT-S1: delivery VAT for linked taxable visit products", ()
       const s = await selected([{ version: tx.version, quantity: "1" }], cbc, cfo, C);
       const r = s.rows[0];
       await handC(r.d);
-      const inv = await billC(s, [{ itemId: tx.item, quantity: 1, selectionItemId: r.id, discount: 111_000 }]);
+      const inv = await billC(s, [{ itemId: tx.item, quantity: 1, selectionItemId: r.id, discount: 111_000, why: { reason: "setia" } }]);
       const [l0] = await lineOfInv(inv);
       expect([l0.rec, await vatOf(l0.id)]).toEqual([0, []]);
       const ap = (await h.admin.query(`select discount_approval_id a from invoice_lines where id = $1`, [l0.id])).rows[0].a;

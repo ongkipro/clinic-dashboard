@@ -36,13 +36,31 @@ const alertIn = (page, text) => page.locator("main").getByRole("alert").filter({
 const SIGN_IN_GAP = 4_000;
 const browser = await chromium.launch();
 try {
+  // A step without what it works on goes to /masuk; the layout pass below gives each step what it needs: a session for the
+  // enrolment and lock screens, the challenge cookie of a sign-in that still owes its code for /verifikasi.
+  // Its own client address: this extra sign-in does not use up the flow's three per 10 s.
+  const anon = await browser.newPage({ extraHTTPHeaders: { "x-real-ip": "203.0.113.77" } });
+  for (const path of ["/verifikasi", "/aktifkan-2fa", "/terkunci"]) {
+    await anon.goto(BASE + path);
+    report.flow.push([`${path} without a sign-in goes to /masuk`, await anon.waitForURL(`${BASE}/masuk`).then(() => true, () => false)]);
+  }
+  await anon.getByLabel("Email").fill(EMAIL);
+  await anon.getByLabel("Kata sandi").fill(PASSPHRASE);
+  await anon.getByRole("button", { name: "Masuk" }).click();
+  await anon.waitForURL((u) => !u.pathname.startsWith("/masuk") && u.pathname !== "/");
+  const signedIn = await anon.context().storageState();
+  await anon.close();
+  const owesCode = { cookies: [{ name: "better-auth.two_factor", value: "x", domain: new URL(BASE).hostname, path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }], origins: [] };
+  const state = { "/verifikasi": owesCode, "/aktifkan-2fa": signedIn, "/terkunci": signedIn };
+
   // Layout at each width and at 200% text.
   for (const path of ["/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci"]) {
     for (const w of [390, 820, 1180, 1440]) {
       for (const zoom of [1, 2]) {
-        const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+        const page = await browser.newPage({ viewport: { width: w, height: 900 }, storageState: state[path] });
         page.on("console", (m) => m.type() === "error" && report.console.push(`${path} ${m.text()}`));
         await page.goto(BASE + path);
+        if (new URL(page.url()).pathname !== path) throw new Error(`${path} at ${w} opened ${page.url()}`);
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         const m = await page.evaluate(() => ({
           overflowX: document.documentElement.scrollWidth - innerWidth,

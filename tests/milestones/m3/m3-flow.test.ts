@@ -26,6 +26,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { addPrescriptionItem, CHECKS, type Check, createPrescription, handOver, prepareDispensing, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
 import { receiveFromSupplier, returnToSupplier, saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../../../tests/rls/harness";
+import { queuedBeforeGate } from "../../support/product-gate";
 import { stepUpForTests } from "../../../tests/support/step-up";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -202,6 +203,7 @@ describe("M3 stock fixture", () => {
     await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "3", signa: "1x sehari" }));
     await as(DOC, (db) => signPrescription(db, key(), prescriptionId, stepUpForTests()));
     const d = (await h.admin.query(`select id from dispensings where visit_id = $1`, [v3])).rows[0].id as string;
+    await queuedBeforeGate(h.admin, d); // no cashier in this fixture (0232: a newer row needs its paid bill)
     await as(PH, (db) => prepareDispensing(db, key(), d, APT));
     expect(await held(APT, B)).toBe(13);
     await invariants(item);

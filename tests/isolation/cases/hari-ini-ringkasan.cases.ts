@@ -11,7 +11,7 @@
 import { summaryIn } from "../../../src/app/(app)/hari-ini/ringkasan/load";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
-import { getShift, myShift, openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
+import { myShift, openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -62,7 +62,8 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   // the FO's previous open shift (if any) is closed first with an exact count; then a fresh shift with one sale of a unique amount (qty × 10.007)
   const mine = await as(env, t, b, "fo_cashier", (db) => myShift(db));
   if (mine && mine.state === "open") {
-    const exp = (await as(env, t, b, "fo_cashier", (db) => getShift(db, mine.id))).expected.find((e) => e.method === "cash")!.expected;
+    // read by the test's own connection: the cashier of an open shift is never told it (0197)
+    const exp = Number((await env.owner.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [t, mine.id])).rows[0].expected);
     await as(env, t, b, "fo_cashier", (db) => submitShiftCount(db, k(), mine.id, { countedCash: exp }));
   }
   const { shiftId } = await as(env, t, b, "fo_cashier", (db) => openShift(db, k(), { openingFloat: 0 }));

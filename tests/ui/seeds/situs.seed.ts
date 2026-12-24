@@ -1,4 +1,4 @@
-// HYG-AUDIT-61: in-repo seed for tests/ui/situs.spec.ts (pnpm ui:run; not part of pnpm test).
+// HYG-AUDIT-61: in-repo seed for tests/ui/situs.spec.ts and tests/ui/situs-dokter.spec.ts (pnpm ui:run; not part of pnpm test).
 // Wave 18 (HYG-AUDIT-10) copy of situs.seed.test.ts: the same published synthetic site (no hero photo, no logo yet); situs.spec.ts uploads both.
 // HYG-AUDIT-48 wave 11 browser seed (synthetic) for tests/ui/situs.spec.ts (T-123); the original T-123 seed no longer exists.
 // Built from public-booking.seed.test.ts: one live tenant "Klinik Situs Sintetis", one published branch, approved Q-15 counsel,
@@ -56,6 +56,12 @@ it("seeds the situs browser check", { timeout: 300_000 }, async () => {
   };
   const owner = await staff("owner", false);
   const therapist = await staff("therapist", true);
+  // situs-dokter.spec.ts: a doctor who signs in and consents for themselves (PR-66); the site starts with the Dokter section off.
+  const doctorEmail = "dokter.situs@klinik-sintetis.test", doctorName = "dr. Nadia Sintetis";
+  const doctorAcc = (await auth.createStaffAccount({ email: doctorEmail, name: doctorName, password })).id;
+  const { staffId: doctorId } = await createMembership(ownerPool, { tenantId, accountId: doctorAcc, displayName: doctorName });
+  const dc = await ownerPool.connect();
+  try { const rid = await assignRole(dc, { tenantId, staffId: doctorId, role: "doctor" }); await assignBranch(dc, { tenantId, staffRoleId: rid, branchId }); } finally { dc.release(); }
   await h.admin.query(`insert into rooms (tenant_id, branch_id, name, kind, is_active) values ($1, $2, 'Ruang Perawatan 1', 'treatment', true)`, [tenantId, branchId]);
   await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, $4::date, '09:00', '17:00', 'work', $5)`, [tenantId, branchId, therapist, slotDate, owner]);
   const pdf = Buffer.from("%PDF-1.4 counsel sintetis");
@@ -84,11 +90,14 @@ it("seeds the situs browser check", { timeout: 300_000 }, async () => {
     const pub = await publishPublicSite(db);
     if (!pub.ok) throw new Error(`publish failed: ${pub.reason}`);
   });
+  // The owner opted in to the daily summary (SET-37): the screen must still say that nothing sends it.
+  await h.admin.query(`insert into setting_versions (tenant_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+    values ($1, 'SET-37', '{"ringkasan":"20:00","penerima":["owner"]}'::jsonb, '2026-01-01', 'active', $2, 'owner', 'owner sintetis', 'Ringkasan harian')`, [tenantId, owner]);
   await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, reason, created_by) values ($1, $2, $3::date, $4, $5)`, [tenantId, branchId, slotDate, closureSecret, owner]);
   const ctx = await resolveContext(app, ownerAcc, { tenantId, actingRole: "owner" });
   await withTenantContext(app, ctx, (db) => createPromoCode(db, crypto.randomUUID(), promoCode, 50, {
     validFrom: "2026-01-01", validTo: "2030-12-31", discountKind: "percent", discountValue: 10, itemIds: [s1.itemId] }));
-  writeFileSync(`${process.env.UI_OUT}/seed.json`, JSON.stringify({ password, ownerEmail, slug, treatmentSlug: "facial-oksigen", branchSlug, hiddenPriceNote, promoCode, closureSecret,
+  writeFileSync(`${process.env.UI_OUT}/seed.json`, JSON.stringify({ password, ownerEmail, doctorEmail, doctorName, doctorId, slug, treatmentSlug: "facial-oksigen", branchSlug, hiddenPriceNote, promoCode, closureSecret,
     tenantId, appUrl, authUrl, db: h.dbName, specEnv: { APP_BASE: process.env.UI_BASE } }));
   await app.end(); await authPool.end(); await ownerPool.end();
 });

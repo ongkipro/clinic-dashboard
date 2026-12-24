@@ -303,10 +303,13 @@ describe("polling is not user activity (review F1: /hari-ini auto-refresh)", () 
     expect(await gate(auth, poll(c))).toBe("locked");
   });
 
-  it("the Hari Ini board marks its own refresh as passive", async () => {
+  it("the work lists (Hari Ini, Antrean Dokter, Ruang Saya, Pasienku) mark their own refresh as passive", async () => {
     const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("../../src/app/(app)/hari-ini/forms.tsx", import.meta.url), "utf8");
+    const at = (p: string) => readFileSync(new URL(`../../src/${p}`, import.meta.url), "utf8");
+    // Hari Ini uses the shared refresh: no second copy with rules of its own.
+    expect(at("app/(app)/hari-ini/forms.tsx")).toContain('export { WorklistRefresh as Refresh } from "../../../components/ui/worklist-refresh";');
+    const src = at("components/ui/worklist-refresh.tsx");
     expect(src).toMatch(/PASSIVE_COOKIE/);
-    expect(src).toMatch(/passive\(!touched\.current\)/);
+    expect(src).toMatch(/passive\([^)]*\);[\s\S]{0,60}start\(\(\) => router\.refresh\(\)\)/);
   });
 });

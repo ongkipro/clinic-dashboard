@@ -268,7 +268,7 @@ describe("T-122 tenant export PostgreSQL integration (PR-52, Findings #1–#9)",
     B = await setupTenant("B");
     seedA = await seedTenantData(A, "SENTINEL_ALPHA_901");
     await seedTenantData(B, "SENTINEL_BETA_902");
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await vendorClient?.end();

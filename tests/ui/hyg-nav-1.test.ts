@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[], calls: [] as string[], rows: ((): unknown[] => []) as (sql: string) => unknown[], fail: null as null | { code: string } }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", () => ({
@@ -67,18 +67,16 @@ describe("models", () => {
     expect(d[1].leave).toEqual({ kind: "sick", branch: "A" });
     expect(d[2].appointments.map((a) => a.patient)).toEqual(["P3"]);
   });
-  it("Notifikasi: subject links only for pages that exist, never for a malformed id", async () => {
-    const { subjectHref } = await import("../../src/app/(app)/saya/notifikasi/links");
+  it("Notifikasi: subject links only for a role the page admits, never for a malformed id (that each page exists: tests/notifications/links.test.ts)", async () => {
+    const { subjectLink } = await import("../../src/app/(app)/saya/notifikasi/links");
     const id = "00000000-0000-4000-8000-000000000099";
-    expect(subjectHref("approval", id)).toBe(`/persetujuan/${id}`);
-    expect(subjectHref("staff_credential", id)).toBe("/staf?segmen=kredensial");
-    expect(subjectHref("tenant_lifecycle", id)).toBeNull();
-    expect(subjectHref("approval", "../x")).toBeNull();
-    // every by-id link lands on an existing [id] page (no dead links)
-    for (const kind of ["approval", "clinical_request", "complaint_task", "clinical_incident", "patient"]) {
-      const dir = subjectHref(kind, id)!.replace(id, "[id]");
-      expect(existsSync(join(ROOT, "src/app/(app)", dir, "page.tsx")), dir).toBe(true);
-    }
+    const href = (subjectKind: string, role: string, subjectId = id) => subjectLink({ type: "x", subjectKind, subjectId, branchId: null }, { role }).href;
+    expect(href("approval", "owner")).toBe(`/persetujuan/${id}`);
+    expect(href("approval", "fo_cashier")).toBeNull();
+    expect(href("staff_credential", "facility_head")).toBe("/staf?segmen=kredensial");
+    expect(href("staff_credential", "nurse")).toBeNull();
+    expect(href("tenant_lifecycle", "owner")).toBeNull();
+    expect(href("approval", "owner", "../x")).toBeNull();
   });
   it("Tampilan: the switch writes the device key and toggles the reduce-transparency class DESIGN.md styles", async () => {
     const p = await import("../../src/app/(app)/saya/tampilan/prefs");
@@ -103,7 +101,7 @@ describe("models", () => {
     p.applyStoredReduce(s, root);
     expect(classes.size).toBe(0);
     const layout = readFileSync(join(ROOT, "src/app/(app)/layout.tsx"), "utf8");
-    expect(layout).toMatch(/<Shell \{\.\.\.data\.context\}><ApplyTampilan \/>/);
+    expect(layout).toMatch(/<Shell \{\.\.\.data\.context\}>\s*<ApplyTampilan \/>/);
   });
   it("Matriks: every approval type once, with its approvers in words and the tuning setting", async () => {
     const { matrix, TYPE_SETTING } = await import("../../src/app/(app)/persetujuan/matriks/model");
@@ -141,7 +139,7 @@ describe("pages (server-rendered with fake context and database)", () => {
     expect(out).toContain("November 2026");
     expect(out).toContain("Rp30.000.000");
     expect(out).toContain("75% dari target");
-    expect(out).toContain("3 dari 5 rencana terpilih penuh");
+    expect(out).toContain("3 rencana terpilih penuh, target 5");
   });
   it("Target Saya: a role without own target (database refuses) gets the permission state", async () => {
     io.ctx = ctx("owner");
@@ -157,13 +155,24 @@ describe("pages (server-rendered with fake context and database)", () => {
     expect(io.sql).toEqual(["select target_list($1, $2) as r"]);
     expect(text(out)).toContain("BC Satu");
     expect(text(out)).toContain("Target belum ditetapkan");
-    expect((out.match(/Tetapkan Target/g) ?? []).length).toBe(1);
+    // the table and the phone list hold the same rows (one is display:none): one button per BC in each, none for the doctor
+    expect(out.match(/aria-label="Tetapkan Target untuk [^"]*"/g)).toEqual(Array(2).fill('aria-label="Tetapkan Target untuk BC Satu"'));
+    expect(text(out)).toContain("Dokter Dua");
     io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "manager", period: "2026-11", period_kind: "bulanan", branch_id: "b1", can_set: false, rows: [row("BC Satu", true)] } }] : []);
     const m = await render(await import("../../src/app/(app)/staf/target/page"), sp());
     expect(m).not.toContain("Tetapkan Target");
     expect(text(m)).toContain("hanya lihat");
   });
-  it("Notifikasi: list of the caller's notifications; open ones get Tandai Selesai; empty open list offers Semua", async () => {
+  it("Notifikasi: rows are grouped per WIB day, newest first, under Hari ini, Kemarin or the date", async () => {
+    const { byDay } = await import("../../src/app/(app)/saya/notifikasi/days");
+    const at = (iso: string) => ({ createdAt: new Date(iso) });
+    const now = new Date("2026-11-20T18:00:00Z"); // 21 Nov 01.00 WIB
+    const rows = [at("2026-11-20T17:30:00Z"), at("2026-11-20T16:59:00Z"), at("2026-11-19T17:00:00Z"), at("2026-11-19T16:59:00Z")];
+    expect(byDay(rows, now).map((d) => [d.label, d.rows.length])).toEqual([["Hari ini", 1], ["Kemarin", 2], ["Kamis, 19 November 2026", 1]]);
+    expect(byDay(rows, now).flatMap((d) => d.rows)).toEqual(rows);
+    expect(byDay([], now)).toEqual([]);
+  });
+  it("Notifikasi: list of the caller's notifications; open ones get Tandai Selesai; an empty open list says all is done", async () => {
     io.ctx = ctx("facility_head", "b1");
     io.rows = (s) => (s.includes("from notifications") ? [
       { id: "00000000-0000-4000-8000-000000000031", type: "credential_expiry", label: "STR/SIP hampir habis masa berlaku", subject_kind: "staff_credential", subject_id: "00000000-0000-4000-8000-000000000032", branch_id: "b1", created_at: new Date("2026-11-19T03:00:00Z"), acknowledged_at: null },
@@ -173,8 +182,44 @@ describe("pages (server-rendered with fake context and database)", () => {
     expect(text(out)).toContain("STR/SIP hampir habis masa berlaku");
     expect(out).toContain('href="/staf?segmen=kredensial"');
     expect(text(out)).toContain("Tandai Selesai");
+    // Rank 13: a decided request of the person says what it was about and opens their own request; a subject of another branch says where.
+    const REQ = "00000000-0000-4000-8000-000000000041";
+    const base = { created_at: new Date("2026-11-19T03:00:00Z"), acknowledged_at: null };
+    io.ctx = ctx("fo_cashier", "b1");
+    (io.ctx as { active: { branches: unknown[] } }).active.branches = [{ id: "b1", name: "Cabang Satu" }, { id: "b2", name: "Cabang Dua" }];
+    io.rows = (s) => (s.includes("from notifications") ? [
+      { ...base, id: "00000000-0000-4000-8000-000000000033", type: "request_declined", label: "Permintaan Anda ditolak", subject_kind: "approval", subject_id: REQ, branch_id: "b2" },
+      { ...base, id: "00000000-0000-4000-8000-000000000034", type: "complaint_layanan", label: "Keluhan layanan baru", subject_kind: "complaint_task", subject_id: "00000000-0000-4000-8000-000000000042", branch_id: "b2" },
+    ] : s.includes("own_requests") ? [{ id: REQ, source: "approval", kind: "refund_exception", state: "declined", amount: "1250000", decision_reason: "Bukti belum ada", about: null }] : []);
+    const own = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(own).toContain(`href="/saya/permintaan/${REQ}"`);
+    expect(text(own)).toContain("Refund · Rp1.250.000 · Bukti belum ada");
+    expect(own).not.toContain('href="/keluhan/');
+    expect(text(own)).toContain("Untuk membukanya, pindah dulu ke Cabang Dua. Pindah Cabang");
+    // Semua: an open row says so in a word, a finished one names who closed it and has nothing left to press.
+    io.rows = (s) => (s.includes("from notifications") ? [
+      { ...base, id: "00000000-0000-4000-8000-000000000035", type: "request_approved", label: "Masih terbuka", subject_kind: "approval", subject_id: REQ, branch_id: "b1" },
+      { ...base, id: "00000000-0000-4000-8000-000000000036", type: "request_approved", label: "Sudah ditutup", subject_kind: "approval", subject_id: REQ, branch_id: "b1", acknowledged_at: new Date("2026-11-19T04:00:00Z"), acknowledged_by: "s2", acknowledged_as: "manager", ack_name: "Staf Dua" },
+      { ...base, id: "00000000-0000-4000-8000-000000000037", type: "intake_ready", label: "Langkahnya sudah dikerjakan", subject_kind: "visit", subject_id: REQ, branch_id: "b1", settled_at: new Date("2026-11-19T05:00:00Z") },
+    ] : []);
+    const both = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "semua" }));
+    const [open, done] = [both.slice(both.indexOf("Masih terbuka"), both.indexOf("Sudah ditutup")), both.slice(both.indexOf("Sudah ditutup"))];
+    expect(open).toContain("Belum selesai");
+    expect(open).toContain("Tandai Selesai");
+    expect(text(done)).toContain("Selesai, ditandai Staf Dua 19 Nov 2026");
+    expect(text(done)).toContain("Selesai, sudah dikerjakan 19 Nov 2026"); // 0288: settled by the step itself, nobody marked it
+    expect(done).not.toMatch(/Belum selesai|Tandai Selesai/);
+    expect(both.match(/data-open="true"/g)).toHaveLength(1);
+    // More than the page shows: it says so.
+    io.rows = (s) => (s.includes("from notifications") ? Array.from({ length: 101 }, (_, i) => ({ ...base, id: `n${i}`, type: "x", label: "Banyak", subject_kind: "x", subject_id: REQ, branch_id: null })) : []);
+    const many = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(text(many)).toContain("Menampilkan 100 notifikasi terbaru.");
+    expect(many.match(/data-open="true"/g)).toHaveLength(100);
     io.rows = () => [];
-    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp()))).toContain("Tidak ada notifikasi yang belum selesai.");
+    const none = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(text(none)).toContain("Semua notifikasi sudah selesai.");
+    expect(text(none)).not.toMatch(/Hapus Filter|Tandai Selesai/);
+    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "semua" })))).toContain("Belum ada notifikasi.");
   });
   it("Matriks Persetujuan: owner and Admin Pusat only; reads only setting values in force", async () => {
     io.ctx = ctx("finance");
@@ -255,7 +300,8 @@ describe("server actions refuse a form rendered in another context before any wr
     const base = { staff: "00000000-0000-4000-8000-000000000031", period: "2026-11", key: "00000000-0000-4000-8000-000000000041", closing: "5.000.000" };
     for (const [what, c] of variants("owner", "")) {
       io.sql = [];
-      expect(await setTargetAction({}, form({ ...base, ...c })), what).toEqual({ error: STALE_CONTEXT, n: 1 });
+      // refused before the database: the form keeps its key (n) and what was typed (HYG-AUDIT-96)
+      expect(await setTargetAction({}, form({ ...base, ...c })), what).toEqual({ error: STALE_CONTEXT, n: 0, values: { closing: "5.000.000", plans: "" } });
       expect(io.sql, what).toEqual([]);
     }
     io.sql = [];
@@ -296,12 +342,16 @@ describe("redirects and static pages", () => {
     const page = (await import("../../src/app/(app)/lead/tindak-lanjut/page")).default;
     expect(() => page()).toThrow("redirect /lead?segmen=tindak-lanjut");
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync(join(ROOT, "src/app/(app)/lead/page.tsx"), "utf8")).toContain('sp.segmen === "tindak-lanjut"');
+    expect(readFileSync(join(ROOT, "src/app/(app)/lead/@daftar/page.tsx"), "utf8")).toContain('sp.segmen === "tindak-lanjut"');
   });
-  it("Bantuan and Tampilan render without any data access", async () => {
+  it("Tampilan reads no data; Bantuan reads only the person's own waiting Owner grants, for its switch links", async () => {
     const b = text(renderToStaticMarkup((await import("../../src/app/(app)/saya/bantuan/page")).default() as never));
     expect(b).toContain("Ctrl + K");
     expect(b).not.toMatch(/Keranjang|Checkout|Pesanan|Pembeli|Pengiriman/);
+    // The links stream in after the static text, so their read ends after the render.
+    await vi.waitFor(() => expect(io.sql.length).toBeGreaterThan(0));
+    expect([...new Set(io.sql)]).toEqual(["select * from role_owner_grants_mine()"]);
+    io.sql = [];
     const t = renderToStaticMarkup((await import("../../src/app/(app)/saya/tampilan/page")).default() as never);
     expect(text(t)).toContain("Kurangi transparansi");
     expect(t).toContain('role="switch"');

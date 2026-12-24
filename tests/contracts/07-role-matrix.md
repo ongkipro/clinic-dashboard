@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Tenant/branch settings (Pengaturan, 19 §5) | ● | ◐ (operational SET groups directly; money and clinical SET groups as drafts for Owner/facility head) | ◐ (branch operational SET rows) | ◐ (clinical SET group) | – | – | – | – | – | – | – | ◐ (stock SET group; SET-48 proposals) | – | ◐ (public-site SET group) | ◐ (stock SET group) | – |
 | Staff & invitations | ● | ◐ (Level 3 roles; others need owner approval) | ◐ | ◐ (verify clinical credentials) | – | – | – | – | – | – | – | – | – | – | – | – |
-| Catalog & branch prices | ● | ◐ (no price override) | ◐ (no price override) | ◐ (clinical review) | – | – | – | – | – | – | – | ◐ (materials) | – | – | – | – |
+| Catalog & branch prices | ● | ◐ (no price override) | ◐ (no price override) | ◐ (clinical review) | – | ◐ (price list) | ◐ (price list) | ◐ (price list) | – | – | – | ◐ (materials) | – | – | – | – |
 | Patient identity | ● | ◐ | ● | ● | ● | ● | ◐ | ◐ | ● | ◐ | ◐ | ◐ | ◐ | ◐ (consented contacts) | – | – |
 | Booking & schedule | ◐ | ◐ | ● | – | – | ● | ● (tenant-wide) | ◐ | ◐ | ◐ | ◐ | – | – | – | – | – |
 | Staff schedules | ● | ● | ● | – | – | – | – | – | – | – | – | – | – | – | – | – |
@@ -16,8 +16,9 @@
 | Plan options & prices (no assessment, diagnosis, dose or rationale) | – | – | – | – | – | ◐ (view) | – | ● | ● | ◐ (items of assigned visit) | ◐ (items of assigned visit) | – | – | – | – | – |
 | Examination, plan, sign | – | – | – | ◐ | – | – | – | – | ● | – | – | – | – | – | – | – |
 | Clinical requests decide | – | – | – | ● | – | – | – | – | ● | ◐ (delegated) | – | – | – | – | – | – |
-| Complaint tasks | – | – | ◐ (service complaints only, no clinical content) | ● | – | ◐ (flag, status only) | ◐ (flag, status only) | ◐ (flag) | ● | ● | – | ● | – | – | – | – |
+| Complaint tasks | ◐ (reads service complaints only) | – | ◐ (service complaints only, no clinical content) | ● | – | ◐ (flag, status only) | ◐ (flag, status only) | ◐ (flag) | ● | ● | – | ● | – | – | – | – |
 | Treatment checklist | – | – | – | – | – | – | – | – | ● | ● | ● (non-invasive) | – | – | – | – | – |
+| Incident report (own reports; facility head, owner and auditor read the register) | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◐ |
 | Prescribe / dispense | – | – | – | – | – | – | – | – | ◐ (prescribe) | – | – | ● | – | – | – | – |
 | Stock & purchasing | ◐ | ◐ | ● | – | – | – | – | – | – | ◐ | ◐ | ● | ◐ | – | ● | ◐ (read) |
 | Cashier & receipts | ◐ | – | ● | – | – | ● | – | ◐ (quote) | – | – | – | – | ◐ | – | – | ◐ (read) |
@@ -32,7 +33,7 @@
 | Audit log, data requests | ● | ◐ (if duty assigned) | – | ● | ◐ | – | – | – | – | – | – | – | – | – | – | ◐ (read) |
 | Tenant data export | ● | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | SATUSEHAT monitor | ● | ◐ | ● | ● | ◐ | – | – | – | ◐ | – | – | – | – | – | – | – |
-| Public site & promos | ● | ● | – | – | – | – | – | – | – | – | – | – | – | ● | – | ◐ (read) |
+| Public site & promos | ● | ● | – | ◐ (clinical review) | – | – | – | – | – | – | – | – | – | ● | – | ◐ (read) |
 | Templates & reminder rules | ● | ● | ◐ (view; aftercare text proposals) | ● (clinical templates, delegation, aftercare text) | – | – | ◐ (send log, read) | – | – | – | – | – | – | ◐ (marketing templates; automation scenarios as SET-19 drafts) | – | – |
 | Manual discount above limit (approve) | ● | – | ● | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | Server-fee invoices (view, pay) | ● | ◐ (view) | – | – | – | – | – | – | – | – | – | – | ● | – | – | ◐ (read) |

@@ -75,13 +75,14 @@ const TEST_AUTH_KEY = randomBytes(32).toString("base64");
 const TEST_VENDOR_CIDR = "203.0.113.0/24";
 
 const PAIRS: { sub: Ledger; accounts: string[]; side: "debit" | "credit" }[] = [
-  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "bank"], side: "debit" },
+  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "cash_transit", "bank"], side: "debit" },
   { sub: "gateway_clearing", accounts: ["gateway_clearing"], side: "debit" },
   { sub: "receivables", accounts: ["patient_receivable"], side: "debit" },
   { sub: "paid_not_delivered", accounts: ["liability_paid_not_delivered"], side: "credit" },
   { sub: "package_liability", accounts: ["liability_packages"], side: "credit" },
   { sub: "patient_balance", accounts: ["liability_patient_balance"], side: "credit" },
   { sub: "booking_dp", accounts: ["liability_booking_dp"], side: "credit" },
+  { sub: "commission_payable", accounts: ["commission_payable"], side: "credit" },
 ];
 
 function safeInt(s: string): number {
@@ -534,23 +535,23 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     } finally {
       await thirdDb.close();
     }
-  }, 120_000);
+  }, 300_000);
 
   it("seeds an empty migrated staging database completely, verifies credentials & valid PNG/PDF read-backs, and writes 0600 file", async () => {
     const credsPath = join(tempDir, "staging-credentials-1.json");
     firstSummary = await seedStagingDemo(baseSeedOpts(credsPath));
 
     expect(firstSummary.branches).toHaveLength(2);
-    expect(firstSummary.counts.staff).toBe(16);
+    expect(firstSummary.counts.staff).toBe(21); // one account per role in the credentials file, and five colleagues
     expect(firstSummary.counts.services).toBe(12);
-    expect(firstSummary.counts.products).toBe(10);
+    expect(firstSummary.counts.products).toBe(12);
     expect(firstSummary.counts.packages).toBe(3);
-    expect(firstSummary.counts.patients).toBe(30);
-    expect(firstSummary.counts.visits).toBeGreaterThanOrEqual(8);
-    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(6);
-    expect(firstSummary.counts.expenses).toBe(2);
-    expect(firstSummary.counts.leads).toBe(5);
-    expect(firstSummary.counts.complaints).toBe(1);
+    expect(firstSummary.counts.patients).toBeGreaterThanOrEqual(75);
+    expect(firstSummary.counts.visits).toBeGreaterThanOrEqual(280);
+    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(200);
+    expect(firstSummary.counts.expenses).toBeGreaterThanOrEqual(20);
+    expect(firstSummary.counts.leads).toBeGreaterThanOrEqual(8);
+    expect(firstSummary.counts.complaints).toBe(4);
     expect(firstSummary.counts.incidents).toBe(1);
 
     // Event-driven outbox completeness: every eligible event has a done receipt & journals exist
@@ -668,7 +669,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
       await vendorVerifyPool.end().catch(() => {});
       await authVerifyPool.end().catch(() => {});
     }
-  }, 180_000);
+  }, 300_000);
 
   it("resolves context and returns non-empty role home data for EVERY one of the 16 clinic roles", async () => {
     const [b1, b2] = firstSummary.branches.map((b) => b.id);
@@ -791,6 +792,82 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(Object.keys(mgrB2).length).toBeGreaterThan(0);
   });
 
+  it("shows eight weeks of clinic life, a day in progress and the coming two weeks, and leaves the database's clock as it was", async () => {
+    const t = firstSummary.tenantId;
+    const n = async (sql: string) => Number((await h.admin.query<{ n: string }>(`select count(*) as n from public.${sql}`, [t])).rows[0].n);
+    const states = async (table: string, column = "state") =>
+      (await h.admin.query<{ s: string }>(`select distinct ${column} as s from public.${table} where tenant_id = $1 order by 1`, [t])).rows.map((r) => r.s);
+    const local = (column: string) => `(${column} at time zone 'Asia/Jakarta')::date`;
+    const today = local("clock_timestamp()");
+
+    // The clock: PostgreSQL's own functions are back, nothing of the seed's is left, nobody reads anything else (scripts/demo/clock.ts).
+    const own = await h.admin.query<{ oid: number; proname: string }>(`select oid::int, proname from pg_catalog.pg_proc where proname in ('clock_timestamp', 'now') or proname like 'demo\\_seed\\_%' order by 1`);
+    expect(own.rows).toEqual([{ oid: 1299, proname: "now" }, { oid: 2649, proname: "clock_timestamp" }]);
+    expect((await h.admin.query(`select 1 from pg_namespace where nspname = 'demo_clock'`)).rowCount).toBe(0);
+    expect(Math.abs(Date.now() - (await h.admin.query<{ d: Date }>(`select clock_timestamp() as d`)).rows[0].d.getTime())).toBeLessThan(60_000);
+
+    // Eight weeks, every week with work, nothing in the future, no visit left open overnight.
+    const span = (await h.admin.query<{ weeks: number; days: number }>(
+      `select count(distinct floor((${today} - ${local("checked_in_at")}) / 7.0))::int as weeks, max(${today} - ${local("checked_in_at")})::int as days from public.visits where tenant_id = $1`, [t])).rows[0];
+    expect(span.weeks).toBeGreaterThanOrEqual(8);
+    expect(span.days).toBeGreaterThanOrEqual(50);
+    expect(await n(`visits where tenant_id = $1 and checked_in_at > clock_timestamp()`)).toBe(0);
+    expect(await n(`visits where tenant_id = $1 and closed_at is null and ${local("checked_in_at")} < ${today}`)).toBe(0);
+
+    // Today: patients at different steps in both branches; the next two weeks have appointments.
+    expect(await n(`visits where tenant_id = $1 and closed_at is null`)).toBeGreaterThanOrEqual(15);
+    expect(await n(`examinations where tenant_id = $1 and state = 'draft'`)).toBeGreaterThanOrEqual(2);
+    expect(await n(`treatment_executions where tenant_id = $1 and state = 'started'`)).toBe(2);
+    expect(await n(`appointments where tenant_id = $1 and ${local("starts_at")} > ${today}`)).toBeGreaterThanOrEqual(30);
+    expect(await states("appointments")).toEqual(expect.arrayContaining(["arrived", "booked", "cancelled", "confirmed", "no_show", "rescheduled"]));
+    expect(await n(`appointments where tenant_id = $1 and channel = 'online'`)).toBeGreaterThanOrEqual(1);
+    expect(await n(`patients where tenant_id = $1 and identity_type = 'online_pending'`)).toBeGreaterThanOrEqual(2);
+    expect(await n(`guardians where tenant_id = $1`)).toBeGreaterThanOrEqual(1);
+    expect(await n(`waitlist_entries where tenant_id = $1 and state = 'waiting'`)).toBe(3);
+    expect(await n(`intake_verifications where tenant_id = $1 and decision = 'corrected'`)).toBe(1);
+
+    // The desk: orders, stock, debts, money back, decisions that wait.
+    expect(await states("purchase_orders")).toEqual(expect.arrayContaining(["cancelled", "draft", "partially_received", "received", "sent"]));
+    expect(await n(`stock_counts where tenant_id = $1 and state = 'pending_approval'`)).toBe(1);
+    expect(await n(`opened_vials where tenant_id = $1 and state = 'open'`)).toBe(1);
+    expect(await n(`batch_holdings where tenant_id = $1 and quantity < 0`)).toBe(0);
+    expect(await n(`receivables where tenant_id = $1 and state = 'open'`)).toBe(2);
+    expect(await n(`refunds where tenant_id = $1 and state = 'requested'`)).toBe(1);
+    // Prescriptions of eight weeks; one is prepared and one waits, both of today.
+    expect((await h.admin.query(`select state, count(*)::int as n from public.dispensings where tenant_id = $1 and prescription_item_id is not null group by 1 order by 1`, [t])).rows).toEqual([
+      { state: "handed", n: expect.any(Number) },
+      { state: "prepared", n: 1 },
+      { state: "queued", n: 1 },
+    ]);
+    expect(await n(`dispensings where tenant_id = $1 and prescription_item_id is not null and state = 'handed'`)).toBeGreaterThanOrEqual(10);
+
+    // The rules that count from a moment on count from before the first day (scripts/demo/clock.ts).
+    const starts = (await h.admin.query<{ since: Date; first: Date }>(
+      `select public.product_gate_from() as since, (select min(checked_in_at) from public.visits where tenant_id = $1) as first`, [t])).rows[0];
+    expect(starts.since.getTime()).toBeLessThan(starts.first.getTime());
+
+    // The lists a clinic of eight weeks has filled: materials, money at the bank, deposits, registers and papers.
+    for (const [table, least] of [["material_consumptions", 100], ["gateway_settlements", 10], ["cash_shift_handovers", 100], ["petty_cash_counts", 4], ["stock_disposals", 1], ["stock_samples", 3],
+      ["supplier_returns", 1], ["supplier_credit_notes", 1], ["treatment_delegations", 6], ["medical_letters", 2], ["record_copy_requests", 1], ["data_subject_requests", 1], ["processors", 1]] as const)
+      expect(await n(`${table} where tenant_id = $1`), table).toBeGreaterThanOrEqual(least);
+    expect(await n(`booking_deposits where tenant_id = $1 and state = 'forfeited'`)).toBe(1);
+    expect(await n(`booking_deposits where tenant_id = $1 and state = 'held'`)).toBe(2);
+    expect(await n(`clinical_requests where tenant_id = $1 and state = 'pending'`)).toBe(1);
+    expect(await n(`cash_shifts where tenant_id = $1 and state = 'open' and opening_float = 500000`)).toBe(2);
+    expect(await n(`cash_shifts where tenant_id = $1 and auto_opened`)).toBe(0);
+    // A patient has one open care plan at most: the doctor closes the last one at the next examination.
+    expect((await h.admin.query(`select patient_id from public.care_plans where tenant_id = $1 and state = 'active' group by 1 having count(*) > 1`, [t])).rows).toEqual([]);
+    expect(await n(`package_extensions where tenant_id = $1`)).toBe(1);
+    expect(new Set(await states("payout_batches"))).toEqual(new Set(["draft", "pending_approval"]));
+    expect((await h.admin.query(`select distinct type from public.approvals where tenant_id = $1 and state = 'pending'`, [t])).rowCount).toBeGreaterThanOrEqual(6);
+    expect(await states("leads", "stage")).toEqual(["contacted", "converted", "lost", "new"]);
+    expect(await n(`conversations where tenant_id = $1`)).toBe(5);
+
+    // The paper that let the public page take bookings is withdrawn: neither the page nor campaign sending is unlocked by the demo.
+    expect((await h.admin.query(`select state from public.evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [t])).rows).toEqual([{ state: "revoked" }]);
+    expect(await n(`campaigns where tenant_id = $1 and send_state <> 'draft'`)).toBe(0);
+  });
+
   it("satisfies the full M8 accounting reconciliation (sub-ledgers == GL per tenant & per branch net + gross, trial balance 0, inter-branch clearing 0)", async () => {
     const [b1, b2] = firstSummary.branches.map((b) => b.id);
     const tenantId = firstSummary.tenantId;
@@ -843,15 +920,28 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
       );
       return safeInt(r.rows[0].s);
     };
+    // Money carried from the drawer to the bank or to petty cash stays inside cash_bank: the ledger has both sides, the sub-ledger none.
     const ledgerSides = async (accounts: string[], from: string, to: string, branch?: string) => {
       const r = await h.admin.query(
         `select coalesce(sum(l.debit), 0)::bigint dr, coalesce(sum(l.credit), 0)::bigint cr
            from journal_lines l join journal_entries e on e.id = l.entry_id join ledger_accounts a on a.id = l.account_id
-          where a.tenant_id = $1 and a.key = any($2) and e.business_date between $3::date and $4::date and ($5::uuid is null or l.branch_id = $5)`,
+          where a.tenant_id = $1 and a.key = any($2) and e.business_date between $3::date and $4::date and ($5::uuid is null or l.branch_id = $5)
+            and e.source_kind <> 'cash_move'`,
         [tenantId, accounts, from, to, branch ?? null],
       );
       return { dr: safeInt(r.rows[0].dr), cr: safeInt(r.rows[0].cr) };
     };
+
+    // The shelf: what the batches hold is what their movements say, and its value is the inventory of the ledger, per branch.
+    expect((await h.admin.query(
+      `select h.id from batch_holdings h where h.tenant_id = $1 and h.quantity <> (select coalesce(sum(m.quantity), 0) from stock_movements m where m.batch_id = h.batch_id and m.depot_id = h.depot_id)`, [tenantId])).rows).toEqual([]);
+    // Between the two: a bottle of 110.000 that did not arrive and is not decided yet (Kemang), three jars of 105.000 on their way (Menteng).
+    for (const [b, underWay] of [[b1, 110_000], [b2, 315_000]] as const)
+      expect(await ledgerMovement(["inventory"], "debit", "2000-01-01", dbToday, b), "stock value").toBe(
+        underWay + safeInt((await h.admin.query(`select sum(value)::bigint as s from stock_costs where tenant_id = $1 and branch_id = $2`, [tenantId, b])).rows[0].s));
+    // Nobody owes the drawer or the petty cash: no money place is below zero.
+    for (const place of ["cash_shift", "petty_cash", "cash_transit", "bank", "gateway_clearing"])
+      for (const b of [b1, b2]) expect(await ledgerMovement([place], "debit", "2000-01-01", dbToday, b), place).toBeGreaterThanOrEqual(0);
 
     const mismatches: string[] = [];
     for (const p of PAIRS) {
@@ -960,5 +1050,5 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(creds2.accounts[0].password).not.toBe(creds1.accounts[0].password);
 
     appPool = await openAppPool({ connectionString: h.urlAs(appLogin), max: 4 }, APP_GROUP_ROLE);
-  }, 180_000);
+  }, 420_000);
 });

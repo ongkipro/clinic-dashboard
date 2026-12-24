@@ -12,6 +12,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -100,7 +101,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -109,7 +110,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -131,7 +132,7 @@ try {
   // Nurse: proposes an additional filler for Sari.
   const nur = await open("nur", false, "203.0.113.231");
   await nur.p.goto(`${BASE}/permintaan/baru?visit=${seed.visits.sari}`);
-  await nur.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor();
+  await nur.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor(); await loaded(nur.p);
   await layouts(nur.p, `/permintaan/baru?visit=${seed.visits.sari}`, "usul");
   await pickOption(nur.p.getByLabel("Item", { exact: true }), { label: "Filler Asam Hialuronat" });
   await nur.p.getByLabel("Jumlah").fill("2");
@@ -143,23 +144,31 @@ try {
 
   // Doctor: the inbox card, then the detail's prominent Setujui.
   const doc = await open("doc", true, "203.0.113.232");
+  // On a tablet the list is the whole page: the row has the reason and the buttons. From t4 both stand in the open request beside the list.
+  await doc.p.setViewportSize({ width: 820, height: 1180 });
   await doc.p.goto(`${BASE}/permintaan`);
-  await doc.p.getByRole("heading", { name: "Permintaan Klinis", level: 1 }).waitFor();
+  await doc.p.getByRole("heading", { name: "Permintaan Klinis", level: 1 }).waitFor(); await loaded(doc.p);
   const inbox = await main(doc.p);
   flow.push(["inbox: card with type, patient, requester, reason and price impact",
-    /Tindakan Tambahan[\s\S]*Sari Tambah[\s\S]*Filler Asam Hialuronat × 2[\s\S]*\+Rp600\.000[\s\S]*Rani[\s\S]*Lipatan nasolabial dalam/.test(inbox)]);
-  flow.push(["inbox: plain Setujui / Tolak on the card", (await doc.p.getByRole("form", { name: /Putuskan Tukar Treatment Rina Tunggu/ }).getByRole("button", { name: "Setujui" }).count()) === 1]);
+    /Sari Tambah[\s\S]*Tindakan Tambahan[\s\S]*Filler Asam Hialuronat × 2[\s\S]*\+Rp600\.000[\s\S]*Rani[\s\S]*Lipatan nasolabial dalam/.test(inbox)]);
+  flow.push(["inbox: Setujui / Tolak on the row", (await doc.p.getByRole("form", { name: /Putuskan Tukar Treatment Rina Tunggu/ }).getByRole("button", { name: "Setujui" }).count()) === 1]);
+  await doc.p.setViewportSize({ width: 1440, height: 900 });
+  await doc.p.getByText("Pilih permintaan").waitFor();
+  flow.push(["inbox at 1440: the rows leave Setujui / Tolak to the open request", (await doc.p.getByRole("form", { name: /Putuskan Tukar Treatment Rina Tunggu/ }).count()) === 0]);
   await layouts(doc.p, "/permintaan", "kotak");
   await doc.p.getByRole("link", { name: /Sari Tambah/ }).first().click();
   await doc.p.getByRole("heading", { name: "Sari Tambah", level: 1 }).waitFor();
   const detailUrl = doc.p.url().replace(BASE, "");
+  flow.push(["the open request beside the list has the reason; the list stays", (await main(doc.p)).includes("Lipatan nasolabial dalam") && (await doc.p.getByRole("link", { name: /Rina Tunggu/ }).count()) >= 1]);
   await layouts(doc.p, detailUrl, "rincian");
   await doc.p.getByRole("form", { name: "Putuskan Tindakan Tambahan" }).getByRole("button", { name: "Setujui" }).click();
   await doc.p.getByText(/^Permintaan disetujui; rencana diperbarui/).waitFor();
   flow.push(["approve: the result shows with Buka Persetujuan Tindakan", (await doc.p.getByRole("link", { name: "Buka Persetujuan Tindakan" }).count()) >= 1]);
-  await doc.p.getByRole("link", { name: "Buka Persetujuan Tindakan" }).first().click();
+  // The page's own link carries this request as the way back (PLAN rank 9); the form's notice has a second link without it.
+  const toConsent = `/persetujuan-tindakan/${seed.visits.sari}?dari=${detailUrl}`;
+  await doc.p.locator(`a[href='${toConsent}']`).click();
   // Wait for the consent page itself (the request page has the same heading; the new page streams in after it).
-  await doc.p.waitForURL(new RegExp(`/persetujuan-tindakan/${seed.visits.sari}$`));
+  await doc.p.waitForURL(`${BASE}${toConsent}`);
   await doc.p.getByText("Perlu persetujuan ulang").first().waitFor();
   flow.push(["agreement step: Persetujuan Tindakan asks for re-consent with both items", /Perlu persetujuan ulang/.test(await main(doc.p)) && (await main(doc.p)).includes("Filler Asam Hialuronat")]);
   await doc.p.screenshot({ path: `${OUT}/persetujuan-ulang-1440.png`, fullPage: true });
@@ -185,11 +194,11 @@ try {
   // BC: only its own requests (none yet) and no doses; proposes without a dose field.
   const bc = await open("bc", false, "203.0.113.234");
   await bc.p.goto(`${BASE}/permintaan`);
-  await bc.p.getByRole("heading", { name: "Permintaan Klinis", level: 1 }).waitFor();
+  await bc.p.getByRole("heading", { name: "Permintaan Klinis", level: 1 }).waitFor(); await loaded(bc.p);
   const bl = await main(bc.p);
   flow.push(["BC: no other staff's requests or reasons", !bl.includes("Lipatan nasolabial") && !bl.includes("Pasien memilih filler")]);
   await bc.p.goto(`${BASE}/permintaan/baru`);
-  await bc.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor();
+  await bc.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor(); await loaded(bc.p);
   flow.push(["BC: the form has no dose field", (await bc.p.getByLabel("Dosis (opsional)").count()) === 0 && (await main(bc.p)).includes("Dosis ditentukan oleh dokter.")]);
   await bc.c.close();
 
@@ -203,10 +212,10 @@ try {
 
   // HYG-AUDIT-96 (form reset): the nurse picks Ubah Rencana for Rina's toxin with a zero quantity. It is refused before the database,
   // so the form keeps n (not remounted) and React resets it in place: the kind must survive, or the resend goes out as a Tindakan
-  // Tambahan of the same item (the mount-time kind). The reason has no default value, so the reset empties it and it is typed again.
+  // Tambahan of the same item (the mount-time kind), and the reason must still be there.
   const nur3 = await open("nur", false, "203.0.113.236");
   await nur3.p.goto(`${BASE}/permintaan/baru?visit=${seed.visits.rina}`);
-  await nur3.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor();
+  await nur3.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor(); await loaded(nur3.p);
   const uf = nur3.p.getByRole("form", { name: "Usul permintaan klinis" });
   await uf.getByLabel("Ubah Rencana").check();
   await pickOption(uf.getByLabel("Item rencana"), { label: "Tahap 1 · Toksin Botulinum × 1" });
@@ -215,15 +224,15 @@ try {
   await uf.getByRole("button", { name: "Kirim Permintaan" }).click();
   await uf.getByRole("alert").filter({ hasText: "Tahap 1–20 dan jumlah 1–1000." }).waitFor();
   const kindKept = await uf.getByLabel("Ubah Rencana").isChecked() && !(await uf.getByLabel("Tindakan Tambahan").isChecked());
+  const reasonKept = (await uf.getByLabel("Alasan").inputValue()) === "Respon pasien baik, tambah satu sesi";
   await uf.getByLabel("Jumlah").fill("2");
-  await uf.getByLabel("Alasan").fill("Respon pasien baik, tambah satu sesi");
   await uf.getByRole("button", { name: "Kirim Permintaan" }).click();
   await nur3.p.getByText("Permintaan dikirim ke dokter.").waitFor();
   await nur3.p.getByRole("link", { name: "Lihat permintaan" }).click();
   await nur3.p.getByRole("heading", { name: "Rina Tunggu", level: 1 }).waitFor();
   const sent = await main(nur3.p);
   flow.push(["HYG-AUDIT-96: Ubah Rencana survives the refused zero quantity; the request is sent as Ubah Rencana × 2, not a Tindakan Tambahan", {
-    kindKept, sentAsPlanChange: /· Ubah Rencana/.test(sent) && !/· Tindakan Tambahan/.test(sent) && /Menjadi\s+Tahap 1 · Toksin Botulinum × 2/.test(sent) && !/Item tambahan/.test(sent),
+    kindKept, reasonKept, sentAsPlanChange: /· Ubah Rencana/.test(sent) && !/· Tindakan Tambahan/.test(sent) && /Menjadi\s+Tahap 1 · Toksin Botulinum × 2/.test(sent) && !/Item tambahan/.test(sent),
   }]);
   await nur3.c.close();
 } catch (e) {

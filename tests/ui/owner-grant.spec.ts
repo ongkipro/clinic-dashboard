@@ -100,6 +100,8 @@ async function run() {
     await page.getByRole("button", { name: /^Owner/ }).first().waitFor();
     const after = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     flow.push(["after Terima, Owner is a role to switch to and the grant is gone", after.includes("Owner") && after.includes("Keuangan") && !after.includes("Terima Peran Owner") && !after.includes("Anda hanya memiliki satu peran")]);
+    // The answered card is gone; what the answer did stays on the page.
+    flow.push(["the answer's message outlives its card", after.includes("Peran Owner aktif. Pilih Owner di daftar peran untuk memakainya.")]);
     await measure(page, "accepted-390", "accepted-390");
     await ctx.close();
 

@@ -5,6 +5,7 @@
 // expired hold refused, SET-10 off or the item's DP off refused, one DP per appointment, idempotent replay and conflict, methods,
 // the apply room rule and VAT move, a void refused after apply, roles, branches and tenants, auditor masking, the guard.
 // Synthetic data (MIG-2).
+import type { DiscountWhy } from "../../src/modules/cashier/discounts/reasons";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -13,19 +14,24 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
-import { applyDeposit, cancelAppointmentByClinic, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
+import { applyDeposit, attachOpeningDeposit, cancelAppointmentByClinic, openingDeposits, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
+import { chooseDeposit, correctForfeit, undoCorrection } from "../../src/modules/cashier/deposits/outcomes";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { cancelAppointment, markNoShow, reschedule } from "../../src/modules/scheduling/appointments/appointments";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
+import { topUpBalance } from "../../src/modules/packages/packages";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { checkIn } from "../../src/modules/visits/visits";
+import { runOutboxBatch } from "../../src/workers/outbox";
+import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { arrivalSlot, withinHours } from "../support/dates";
+import { signGate } from "../support/gate";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -111,8 +117,8 @@ async function appointment(t: T, pt: string, start: Date, doc: P, versionId = sv
   await h.admin.query(`alter table resource_reservations disable trigger resource_reservations_guard`);
   try {
     const id = (await h.admin.query(
-      `insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, hold_until, channel, created_by, created_as)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, case when $8 = 'held' then now() + interval '10 minutes' end, 'phone', $5, 'fo_cashier') returning id`,
+      `insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, hold_until, channel, created_by, created_as, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, case when $8 = 'held' then now() + interval '10 minutes' end, 'phone', $5, 'fo_cashier', now() - interval '4 days') returning id`,
       [t.tenantId, branch, pt, versionId, doc.staffId, start, e, state])).rows[0].id as string;
     for (const [k, r] of [["staff", doc.staffId], ["room", room]])
       await h.admin.query(`insert into resource_reservations (tenant_id, branch_id, appointment_id, kind, resource_id, starts_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7)`,
@@ -125,15 +131,15 @@ async function appointment(t: T, pt: string, start: Date, doc: P, versionId = sv
 }
 const quarter = (ms: number) => new Date(Math.ceil((Date.now() + ms) / 900_000) * 900_000);
 const H = 3_600_000;
-// An arrival slot: within check-in's two hours and today in WIB — the i-th of three distinct 30-minute slots that end by WIB midnight
+// An arrival slot: within check-in's two hours and today in WIB — the i-th of four distinct 30-minute slots that end by WIB midnight
 // (HYG-018: the old clamp made soon(1) and soon(2) the same half hour after about 22:15 WIB).
-const soon = (i: number) => arrivalSlot(i, 3);
+const soon = (i: number) => arrivalSlot(i, 4);
 const dep = async (id: string) => (await h.admin.query(`select * from booking_deposits where id = $1`, [id])).rows[0];
 const balance = async (pt: string) => Number((await h.admin.query(`select coalesce((select balance from balance_accounts where patient_id = $1), 0) b`, [pt])).rows[0].b);
 const events = async (id: string) => (await h.admin.query(`select type, payload from domain_events where aggregate_kind = 'booking_deposit' and aggregate_id = $1 order by occurred_at, id`, [id])).rows;
 // Check-in through the real writer (the appointment arrives; a booked visit opens).
 const arrive = async (apt: string, by: P) => (await as(by, (db) => checkIn(db, key(), apt))).visitId;
-async function bill(fo: P, visitId: string, items: { itemId: string; quantity: number; discount?: number }[]) {
+async function bill(fo: P, visitId: string, items: { itemId: string; quantity: number; discount?: number; why?: DiscountWhy }[]) {
   const patientId = (await h.admin.query(`select patient_id from visits where id = $1`, [visitId])).rows[0].patient_id as string;
   const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { visitId, patientId }));
   await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, items));
@@ -203,7 +209,7 @@ describe("Terima DP", () => {
     } finally {
       await dpOn(OWN);
     }
-    for (const bad of [{ method: "qris" }, { method: "balance" }, { method: "cash" }, { method: "edc", cashTendered: 1 }])
+    for (const bad of [{ method: "qris" }, { method: "cash" }, { method: "edc", cashTendered: 1 }])
       expect(await code(as(FO, (db) => receiveDeposit(db, key(), apt, bad as never))), JSON.stringify(bad)).toBe("ERR_INVALID_INPUT");
     expect(await why(as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 199_999 })))).toBe("ERR_INVALID_INPUT:cash_tendered");
     await as(OWN, (db) => changeSetting(db, { key: "SET-14", branchId: null, value: { metode: ["tunai", "transfer"], provider: "mock", link_jam: 24 }, reason: "Tanpa EDC" }));
@@ -226,6 +232,49 @@ describe("Terima DP", () => {
     await h.admin.query(`update appointments set hold_until = now() - interval '1 minute' where id = $1`, [expired]);
     await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
     expect(await why(as(FO, (db) => receiveDeposit(db, key(), expired, { method: "edc" })))).toBe("ERR_VERSION_CONFLICT:hold_expired");
+  });
+
+  it("0249: paid from the patient's balance: never above it, and it goes back to the balance under the same rules", async () => {
+    const pt = await patient(A, "Pasien DP Saldo");
+    const topUp = (amount: number) => as(FO, (db) => topUpBalance(db, key(), pt, null, { method: "cash", amount, cashTendered: amount }));
+    const apt = await appointment(A, pt, quarter(70 * H), DOC);
+    await topUp(150_000);
+    expect(await why(as(FO, (db) => receiveDeposit(db, key(), apt, { method: "balance" })))).toMatch(/^ERR_BALANCE_INSUFFICIENT/);
+    await topUp(100_000);
+    const k = key();
+    const [d] = await Promise.all([as(FO, (db) => receiveDeposit(db, k, apt, { method: "balance" })), as(FO, (db) => receiveDeposit(db, k, apt, { method: "balance" }))]);
+    expect([await balance(pt), (await dep(d.deposit_id)).method]).toEqual([50_000, "balance"]);
+    expect(await why(as(MGR, (db) => refundDepositForClinic(db, key(), d.deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_VERSION_CONFLICT:paid_from_balance");
+    await as(MGR, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter sakit")); // nothing to choose: it came from the balance (0262)
+    expect(await balance(pt)).toBe(250_000);
+    // the books: the DP liability came from the balance and went back to it; no cash or bank line, and K1 counts nothing
+    const worker = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 2 });
+    try {
+      for (let i = 0; i < 60; i++) {
+        const [x] = await runOutboxBatch(worker, [ledgerPostingConsumer], { worker: "dp", limit: 200, leaseSeconds: 5 });
+        expect(x.failed).toBe(0);
+        if (x.done + x.skipped === 0) break;
+      }
+    } finally {
+      await worker.end();
+    }
+    const books = (await h.admin.query(`select e.event t, a.key, sum(l.debit - l.credit)::int v from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id
+       where e.tenant_id = $1 and (e.source_id = $2 or e.source_id in (select id from balance_entries where source_id = $2)) group by 1, 2 order by 1, 2`, [A.tenantId, d.deposit_id])).rows;
+    expect(books).toEqual([
+      { t: "BalanceMoved", key: "liability_booking_dp", v: 200_000 }, { t: "BalanceMoved", key: "liability_patient_balance", v: -200_000 },
+      { t: "BookingDepositReceived", key: "liability_booking_dp", v: -200_000 }, { t: "BookingDepositReceived", key: "liability_patient_balance", v: 200_000 },
+    ]);
+    const sub = (await h.admin.query(`select m.ledger, sum(m.amount)::int v from subledger_movements($1, null) m where m.source_id in (select $2::uuid union select p.id from payments p join booking_deposits b on b.receipt_id = p.receipt_id where b.id = $2) and m.ledger in ('cash_bank','gateway_clearing') group by 1`, [A.tenantId, d.deposit_id])).rows;
+    expect(sub).toEqual([]);
+  });
+
+  it("another branch, clinic or role cannot pay a DP from the patient's balance", async () => {
+    const pt = await patient(A, "Pasien DP Tertutup");
+    await as(FO, (db) => topUpBalance(db, key(), pt, null, { method: "cash", amount: 200_000, cashTendered: 200_000 }));
+    const apt = await appointment(A, pt, quarter(74 * H), DOC);
+    for (const [p, x] of [[FO2, "ERR_NOT_FOUND"], [BFO, "ERR_NOT_FOUND"], [DOC, "ERR_FORBIDDEN"], [AU, "ERR_FORBIDDEN"], [CS, "ERR_FORBIDDEN"], [AP, "ERR_FORBIDDEN"]] as const)
+      expect(await why(as(p, (db) => receiveDeposit(db, key(), apt, { method: "balance" }))), p.role).toContain(x);
+    expect(await balance(pt)).toBe(200_000);
   });
 
   it("roles, branches and tenants: doctor, auditor, central CS refused; another branch's FO and another tenant do not find it", async () => {
@@ -336,7 +385,8 @@ describe("scenario PR-22 and PR-83, money scenario 6a–6d: patient and clinic c
       await dpOn(OWN);
     }
     await h.admin.query(`alter table appointments disable trigger appointments_guard`);
-    await h.admin.query(`update appointments set starts_at = now() - interval '2 hours', ends_at = now() - interval '90 minutes' where id = $1`, [apt]);
+    // yesterday: with a DP, not before the last hour of the day (0277)
+    await h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '30 minutes' where id = $1`, [apt]);
     await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
     await as(FO, (db) => markNoShow(db, key(), apt));
     const d = await dep(deposit_id);
@@ -344,7 +394,7 @@ describe("scenario PR-22 and PR-83, money scenario 6a–6d: patient and clinic c
     expect((await events(deposit_id)).map((e) => e.type)).toEqual(["BookingDepositReceived", "BookingDepositForfeited"]);
   });
 
-  it("6d: a clinic cancellation moves the DP to balance at any time; owner and manager only (HYG-AUDIT-22 review M1)", async () => {
+  it("6d: a clinic cancellation never forfeits the DP: it waits for the patient, who chooses the balance (0262); owner and manager only (HYG-AUDIT-22 review M1)", async () => {
     for (const p of [MGR, OWN]) {
       const pt = await patient(A, `Pasien Klinik ${p.role}`);
       const apt = await appointment(A, pt, quarter(2 * H + [MGR, OWN].indexOf(p) * H), DOC);
@@ -352,6 +402,8 @@ describe("scenario PR-22 and PR-83, money scenario 6a–6d: patient and clinic c
       for (const x of [FO, CS, AP]) expect(await why(as(x, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter berhalangan"))), x.role).toBe("ERR_FORBIDDEN:clinic_cause");
       const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
       await as(p, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter berhalangan"));
+      expect([(await dep(deposit_id)).state, await balance(pt)], p.role).toEqual(["held", 0]);
+      await as(p, (db) => chooseDeposit(db, key(), deposit_id, "balance"));
       const d = await dep(deposit_id);
       expect([d.state, d.decision_code, d.decided_as], p.role).toEqual(["moved_to_balance", "clinic_cancel", p.role]);
       expect(await balance(pt)).toBe(200_000);
@@ -385,12 +437,45 @@ describe("6e: applied on arrival", () => {
     expect(await as(FO, (db) => applyDeposit(db, key(), inv))).toEqual({ deposit_id, invoice_line_id: line.id, replayed: true });
   });
 
+  it("HYG-AUDIT-114: an imported deposit attached to a confirmed appointment pays that visit's bill on arrival; another branch cannot attach it", async () => {
+    const pt = await patient(A, "Pasien DP Awal");
+    const apt = await appointment(A, pt, soon(3), DOC);
+    await h.admin.query(`update appointments set state = 'confirmed', state_changed_at = now(), state_changed_by = $2 where id = $1`, [apt, FO.staffId]);
+    // the row import_apply writes (the guard admits it only inside an applying batch)
+    const opening = async () => {
+      await h.admin.query(`alter table booking_deposits disable trigger booking_deposits_guard`);
+      try {
+        return (await h.admin.query(`insert into booking_deposits (tenant_id, branch_id, patient_id, is_opening, opening_batch_id, method, amount, tax_category, is_pkp_at_receipt,
+            vat_base, vat_amount, vat_recognised_amount, cutoff_hours, state, command_key, received_by, received_as, received_at)
+          values ($1, $2, $3, true, gen_random_uuid(), 'transfer', 150000, 'non_object', false, 150000, 0, 0, 24, 'held', $4, $5, 'owner', now()) returning id`,
+          [A.tenantId, A.b1, pt, `opendp:${key()}`, OWN.staffId])).rows[0].id as string;
+      } finally {
+        await h.admin.query(`alter table booking_deposits enable always trigger booking_deposits_guard`);
+      }
+    };
+    const id = await opening();
+    expect((await as(FO, (db) => openingDeposits(db, pt))).map((d) => [d.id, Number(d.amount), d.appointments.map((x) => x.id)])).toEqual([[id, 150_000, [apt]]]);
+    expect(await as(FO2, (db) => openingDeposits(db, pt))).toEqual([]);
+    expect(await code(as(FO2, (db) => attachOpeningDeposit(db, key(), id, apt)))).toBe("ERR_FORBIDDEN");
+    await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', '+628123456001')`, [A.tenantId, pt]);
+    const old = { name: "Pasien DP Awal", phone: "08123456001", amount: 150_000 }; // as it stands on the old list (rulebook 14)
+    await as(FO, (db) => attachOpeningDeposit(db, key(), id, apt, old));
+    // one DP per appointment: a second imported deposit is refused cleanly, and no longer offered that appointment
+    const second = await opening();
+    expect(await why(as(FO, (db) => attachOpeningDeposit(db, key(), second, apt, old)))).toBe("ERR_VERSION_CONFLICT:the appointment already has a deposit");
+    expect((await as(FO, (db) => openingDeposits(db, pt))).map((d) => [d.id, d.appointments])).toEqual([[second, []]]);
+    const v = await arrive(apt, FO);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pt, visitId: v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: svc.itemId, quantity: 1 }]));
+    expect((await dep(id)).state).toBe("applied");
+  });
+
   it("a line whose room is below the DP (discounted below it) is not applied at issue; the explicit apply refuses; another line item is never used", async () => {
     const pt = await patient(A, "Pasien Diskon");
     const apt = await appointment(A, pt, soon(1), DOC);
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
     const v = await arrive(apt, FO);
-    const inv = await bill(FO, v, [{ itemId: svc.itemId, quantity: 1, discount: 350_000 }, { itemId: nodp.itemId, quantity: 1 }]);
+    const inv = await bill(FO, v, [{ itemId: svc.itemId, quantity: 1, discount: 350_000, why: { reason: "setia" } }, { itemId: nodp.itemId, quantity: 1 }]);
     expect((await dep(deposit_id)).state).toBe("held");
     expect(await why(as(FO, (db) => applyDeposit(db, key(), inv)))).toBe("ERR_VERSION_CONFLICT:no_line_for_deposit");
   });
@@ -431,6 +516,17 @@ describe("scenario 17: a clinic-caused cancellation refunded in cash", () => {
     expect(await code(as(MGR, (db) => refundDepositForClinic(db, key(), d2.deposit_id, { method: "cash", reason: "Klinik tutup", details: { bank: "BCA" } })))).toBe("ERR_INVALID_INPUT");
     await as(MGR, (db) => refundDepositForClinic(db, key(), d2.deposit_id, { method: "transfer", reason: "Klinik tutup", details: { bank: "BCA", reference: "RF-1" } }));
     expect((await dep(d2.deposit_id)).refund_details).toEqual({ bank: "BCA", reference: "RF-1" });
+    // 0235: the cancelled appointment keeps the cause that was declared; a cause outside the two is refused
+    const apt3 = await appointment(A, pt, quarter(7 * H), DOC);
+    const d3 = await as(FO, (db) => receiveDeposit(db, key(), apt3, { method: "edc" }));
+    expect(await code(as(MGR, (db) => refundDepositForClinic(db, key(), d3.deposit_id, { method: "cash", reason: "Dokter menunda", cause: "lain" as never })))).toBe("ERR_INVALID_INPUT");
+    await as(MGR, (db) => refundDepositForClinic(db, key(), d3.deposit_id, { method: "transfer", reason: "Dokter menunda", cause: "doctor", details: { bank: "BCA", reference: "RF-2" } }));
+    // 0249 (rulebook 28): money that came by card does not leave as cash
+    const apt4 = await appointment(A, pt, quarter(8 * H), DOC);
+    const d4 = await as(FO, (db) => receiveDeposit(db, key(), apt4, { method: "edc" }));
+    expect(await why(as(MGR, (db) => refundDepositForClinic(db, key(), d4.deposit_id, { method: "cash", reason: "Dokter menunda" })))).toBe("ERR_VERSION_CONFLICT:not_paid_in_cash");
+    const causeOf = async (id: string) => (await h.admin.query(`select cancel_cause from appointments where id = $1`, [id])).rows[0].cancel_cause;
+    expect([await causeOf(apt), await causeOf(apt2), await causeOf(apt3)]).toEqual(["clinic", "clinic", "doctor"]);
   });
 });
 
@@ -453,6 +549,7 @@ describe("the PKP gross variants (6 and 17): VAT reversed on a move or refund, c
     const { fileId } = await as(CFIN, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
     const it = (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id;
     await as(COWN, (db) => decideEvidence(db, it, fileId, "approved"));
+    await signGate(as, "tax_advice_deposit", CFIN, COWN); // 0256: a DP with VAT waits for this answer too
     advice = it;
     await h.admin.query("alter table tax_profile_changes disable trigger tax_profile_changes_guard");
     await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
@@ -477,7 +574,7 @@ describe("the PKP gross variants (6 and 17): VAT reversed on a move or refund, c
     expect(await balance(pt)).toBe(222_000);
     // The balance pays a walk-in taxable line later: that payment recognises its VAT; across the facts VAT is 22,000 once.
     const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [C.tenantId, C.b1, pt, CFO.staffId])).rows[0].id;
-    const inv = await bill(CFO, v, [{ itemId: tx.itemId, quantity: 1, discount: 1_443_000 }]);
+    const inv = await bill(CFO, v, [{ itemId: tx.itemId, quantity: 1, discount: 1_443_000, why: { reason: "setia" } }]);
     await as(CFO, (db) => receivePayment(db, key(), inv, [{ method: "balance", amount: 222_000 }]));
     const line = (await h.admin.query(`select vat_amount::int, vat_recognised_amount::int from invoice_lines where invoice_id = $1`, [inv])).rows[0];
     expect(line).toEqual({ vat_amount: 22_000, vat_recognised_amount: 22_000 });
@@ -497,6 +594,22 @@ describe("the PKP gross variants (6 and 17): VAT reversed on a move or refund, c
     await as(CFO, (db) => receivePayment(db, key(), inv, [{ method: "edc", amount: 1_443_000 }]));
     line = (await h.admin.query(`select line_total::int, vat_amount::int, vat_recognised_amount::int from invoice_lines where invoice_id = $1`, [inv])).rows[0];
     expect(line.vat_recognised_amount).toBe(165_000);
+  });
+
+  it("0262 PKP: a forfeit keeps its 22,000 VAT; its correction takes the VAT out on its own day, and taking the correction back puts it in again", async () => {
+    const pt = await patient(C, "Pasien PKP Hangus");
+    const apt = await appointment(C, pt, quarter(9 * H), CDOC, tx.versionId);
+    const { deposit_id } = await as(CFO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
+    await as(CFO, (db) => cancelAppointment(db, key(), apt, "Pasien batal"));
+    const vat = async () => [Number((await dep(deposit_id)).vat_recognised_amount),
+      Number((await h.admin.query(`select coalesce(sum(m.amount), 0) v from subledger_movements($1, null) m where m.ledger = 'vat' and m.object_id = $2`, [C.tenantId, deposit_id])).rows[0].v)];
+    expect([(await dep(deposit_id)).state, await vat()]).toEqual(["forfeited", [22_000, 22_000]]);
+    const c = await as(COWN, (db) => correctForfeit(db, key(), deposit_id, "mistake", "Salah pilih baris"));
+    expect([await balance(pt), await vat()]).toEqual([222_000, [0, 0]]);
+    await as(COWN, (db) => undoCorrection(db, key(), c.correction_id, "Koreksi keliru"));
+    expect([await balance(pt), await vat()]).toEqual([0, [22_000, 22_000]]);
+    expect((await h.admin.query(`select cause, delta::int from vat_events where object_id = $1 order by effective_at`, [deposit_id])).rows)
+      .toEqual([{ cause: "deposit_correction", delta: -22_000 }, { cause: "deposit_correction", delta: 22_000 }]);
   });
 
   it("17 PKP: refunded gross, VAT reversed, net 0", async () => {
@@ -549,6 +662,7 @@ describe("the guard", () => {
     expect(await raw(h.admin.query(`delete from booking_deposits where id = $1`, [deposit_id]))).toBe("booking deposits are never deleted");
     expect(await raw(h.admin.query(`update booking_deposits set amount = 1 where id = $1`, [deposit_id]))).toBe("a deposit is decided once");
     await as(MGR, (db) => cancelAppointmentByClinic(db, key(), apt, "Klinik tutup"));
+    await as(MGR, (db) => chooseDeposit(db, key(), deposit_id, "balance"));
     expect(await raw(h.admin.query(`update booking_deposits set state = 'forfeited', decision_code = 'x_y_z' where id = $1`, [deposit_id]))).toBe("a deposit is decided once");
     const pay = (await h.admin.query(`select * from payments where receipt_id = $1`, [receipt_id])).rows[0];
     expect(await raw(h.admin.query(
@@ -583,7 +697,7 @@ describe("HYG-AUDIT-2 E1-10: appointments owing a DP for the Kasir", () => {
 // balance, at any time) or, on the patient's request, deposit_refund_clinic (Kasir DP refunders). Money paths: replay, integer rupiah,
 // liability first (the DP liability moves to the balance liability; no cash leaves on the balance path), no double refund, other tenant.
 describe("HYG-AUDIT-22 Jadwal: clinic-caused cancel inside the cutoff", () => {
-  it("inside the SET-10 cutoff the clinic path moves the DP to balance once (the patient path would forfeit it); replay; no refund after", async () => {
+  it("inside the SET-10 cutoff the clinic path keeps the DP for the patient's choice, to the balance once (the patient path would forfeit it); replay; no refund after", async () => {
     const pt = await patient(A, "Pasien Batal Klinik");
     const apt = await appointment(A, pt, quarter(5 * H), DOC); // 5 h ahead: inside the 24 h cutoff
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
@@ -599,6 +713,9 @@ describe("HYG-AUDIT-22 Jadwal: clinic-caused cancel inside the cutoff", () => {
     const k = key();
     await as(MGR, (db) => cancelAppointmentByClinic(db, k, apt, "Dokter berhalangan"));
     await as(MGR, (db) => cancelAppointmentByClinic(db, k, apt, "Dokter berhalangan")); // a retry after an unknown outcome replays
+    expect((await dep(deposit_id)).state).toBe("held");
+    const ck = key();
+    for (const x of [ck, ck]) await as(FO, (db) => chooseDeposit(db, x, deposit_id, "balance"));
     const d = await dep(deposit_id);
     expect([d.state, d.decision_code, Number(d.amount)]).toEqual(["moved_to_balance", "clinic_cancel", 200_000]);
     expect(await balance(pt)).toBe(200_000);

@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/jadwal-staf.spec.ts out-dir
 
@@ -42,6 +43,7 @@ type Locator = {
   check(): Promise<void>; inputValue(): Promise<string>; selectOption(v: string | object): Promise<unknown>; evaluateAll<T>(f: (e: Element[]) => T): Promise<T>; allInnerTexts(): Promise<string[]>; getByText(t: string, o?: { exact?: boolean }): Locator;
   evaluate<T>(f: (e: Element) => T): Promise<T>;
 };
+type Dialog = { message(): string; accept(): Promise<void>; dismiss(): Promise<void> };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: { waitUntil?: "load" | "commit" }): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string): Locator; locator(s: string): Locator; url(): string;
@@ -87,7 +89,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -120,7 +122,8 @@ try {
   await signIn(m, seed.people.mgr.email);
   // "/" is a placeholder outside the app shell: start from a page inside it, then use the menu.
   await m.goto(`${BASE}/pengaturan`);
-  await m.getByRole("navigation", { name: "Menu utama" }).getByRole("link", { name: "Jadwal Praktik" }).click();
+  const menu = m.getByRole("navigation", { name: "Menu utama" });
+  await menu.getByRole("link", { name: "Jadwal Staf" }).click(); // in the group of this page (Staf & Pengaturan), which starts open (UX4D-03)
   await m.waitForURL(/\/jadwal-staf/);
   await m.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor();
   // The title is also in the Suspense fallback: wait for the streamed body (its hours heading) before reading the page (W20 round 3).
@@ -133,31 +136,37 @@ try {
   const wk = form(m, "Jadwal minggu ini");
   const who = (n: string, d: string) => `${n}, ${label(d)}`;
   const tue = addDays(next, 1);
-  await wk.getByLabel(`Mulai kerja ${who(doc1, next)}`, { exact: true }).fill("09:00");
-  await wk.getByLabel(`Selesai kerja ${who(doc1, next)}`, { exact: true }).fill("17:00");
-  await wk.getByLabel(`Mulai istirahat ${who(doc1, next)}`, { exact: true }).fill("12:00");
-  await wk.getByLabel(`Selesai istirahat ${who(doc1, next)}`, { exact: true }).fill("13:00");
-  await wk.getByLabel(`Mulai kerja ${who("Ners Citra", tue)}`, { exact: true }).fill("08:00");
-  await wk.getByLabel(`Selesai kerja ${who("Ners Citra", tue)}`, { exact: true }).fill("12:00");
-  await wk.getByLabel(`Mulai kerja ${who(doc2, tue)}`, { exact: true }).fill("13:00");
-  await wk.getByLabel(`Selesai kerja ${who(doc2, tue)}`, { exact: true }).fill("24:00");
+  // A cell shows its hours as text and opens the four times beside it; its accessible name says what it holds.
+  const cell = (n: string, d: string) => form(current!, "Jadwal minggu ini").getByRole("button", { name: `Jam kerja ${who(n, d)}:` });
+  const held = async (n: string, d: string) => ((await cell(n, d).getAttribute("aria-label")) ?? "").split(": ")[1];
+  const setHours = async (n: string, d: string, times: [string, string][]) => {
+    await cell(n, d).click();
+    const pop = current!.getByRole("dialog", { name: `Ubah jam ${who(n, d)}` });
+    for (const [l, v] of times) await pop.getByLabel(`${l} ${who(n, d)}`, { exact: true }).fill(v);
+    await pop.getByRole("button", { name: "Pakai Jam Ini" }).click();
+    await cell(n, d).waitFor(); // back in reach once the box is closed
+  };
+  await setHours(doc1, next, [["Mulai kerja", "09:00"], ["Selesai kerja", "17:00"], ["Mulai istirahat", "12:00"], ["Selesai istirahat", "13:00"]]);
+  await setHours("Ners Citra", tue, [["Mulai kerja", "08:00"], ["Selesai kerja", "12:00"]]);
+  await setHours(doc2, tue, [["Mulai kerja", "13:00"], ["Selesai kerja", "24:00"]]);
   await wk.getByRole("button", { name: "Simpan Jadwal" }).click();
   await wk.getByText("Jadwal minggu ini tersimpan.").waitFor();
   await m.reload();
-  const kept = await form(m, "Jadwal minggu ini").getByLabel(`Selesai kerja ${who(doc2, tue)}`, { exact: true }).inputValue();
-  const brk = await form(m, "Jadwal minggu ini").getByLabel(`Mulai istirahat ${who(doc1, next)}`, { exact: true }).inputValue();
-  flow.push(["a week with a break and a shift to 24:00 is saved and shown after a reload", kept === "24:00" && brk === "12:00"]);
+  await cell(doc2, tue).waitFor();
+  const kept = await held(doc2, tue);
+  const brk = await held(doc1, next);
+  flow.push(["a week with a break and a shift to 24:00 is saved and shown after a reload", kept === "13.00–24.00" && brk === "09.00–17.00, istirahat 12.00–13.00"]);
   // A break outside the shift: refused with its copy; the posted values stay in the fields.
   const wk2 = form(m, "Jadwal minggu ini");
-  await wk2.getByLabel(`Mulai istirahat ${who(doc2, tue)}`, { exact: true }).fill("10:00");
-  await wk2.getByLabel(`Selesai istirahat ${who(doc2, tue)}`, { exact: true }).fill("11:00");
+  await setHours(doc2, tue, [["Mulai istirahat", "10:00"], ["Selesai istirahat", "11:00"]]);
   await wk2.getByRole("button", { name: "Simpan Jadwal" }).click();
   await form(m, "Jadwal minggu ini").locator("p[role=alert]").waitFor();
   const err = await form(m, "Jadwal minggu ini").locator("p[role=alert]").innerText();
-  const still = await form(m, "Jadwal minggu ini").getByLabel(`Mulai istirahat ${who(doc2, tue)}`, { exact: true }).inputValue();
-  flow.push(["a break outside the shift is refused with its copy and the posted values stay", err.includes("Istirahat harus berada di dalam jam kerja") && still === "10:00"]);
+  const still = await held(doc2, tue);
+  flow.push(["a break outside the shift is refused with its copy and the posted values stay", err.includes("Istirahat harus berada di dalam jam kerja") && still === "13.00–24.00, istirahat 10.00–11.00, belum disimpan"]);
   await m.screenshot({ path: `${OUT}/week-refused-1440.png`, fullPage: true });
   // Leave: record and cancel.
+  await m.locator("main:visible #catat-cuti > summary").click(); // the leave form waits closed under "Catat cuti atau izin"
   const lf = form(m, "Catat ketidakhadiran");
   await pickOption(lf.getByLabel("Staf", { exact: true }), { label: doc1 });
   await pickOption(lf.getByLabel("Jenis", { exact: true }), "leave");
@@ -168,29 +177,55 @@ try {
   await m.locator("main:visible").getByRole("list", { name: "Cuti dan izin minggu ini" }).waitFor();
   const leaveText = await m.locator("main:visible").getByRole("list", { name: "Cuti dan izin minggu ini" }).innerText();
   const marked = (await main(m)).includes("Tidak hadir");
-  flow.push(["a leave is recorded, listed and marked in the grid", leaveText.includes(`Cuti ${doc1}`) && leaveText.includes("Cuti tahunan") && marked]);
+  flow.push(["a leave is recorded, listed and marked in the grid", leaveText.includes(doc1) && /^Cuti$/m.test(leaveText) && leaveText.includes("Cuti tahunan") && marked]);
   await measure(m, "week-leave-1440", "week-leave-1440");
-  const cancel = m.locator(`main:visible form[aria-label^="Batalkan Cuti ${doc1}"]`);
+  await m.locator("main:visible").getByRole("button", { name: `Batalkan Cuti ${doc1}` }).click(); // asks for the reason in a dialog
+  const cancel = m.getByRole("alertdialog").locator(`form[aria-label^="Batalkan Cuti ${doc1}"]`);
   await cancel.getByLabel("Alasan pembatalan", { exact: true }).fill("Jadwal berubah");
   await cancel.getByRole("button", { name: "Batalkan" }).click();
   await m.getByText("Tidak ada staf yang cuti atau izin minggu ini.").waitFor();
   flow.push(["a leave is cancelled and leaves the list", true]);
   // Role filter: Terapis → filtered-empty; Dokter → only doctors.
-  await m.getByRole("link", { name: "Terapis", exact: true }).click();
+  // The refused hours above are still in the grid: a link that puts another grid here asks first, and reloading asks too.
+  const role = async (name: string) => { await m.locator("main:visible").getByRole("button", { name: /^Peran:/ }).click(); await m.getByRole("menuitem", { name, exact: true }).click(); };
+  let asked = "";
+  m.once("dialog", (d: Dialog) => { asked = d.message(); void d.dismiss(); });
+  await role("Terapis");
+  await m.waitForTimeout(500);
+  const stays = !m.url().includes("peran=") && (await held(doc2, tue)) === "13.00–24.00, istirahat 10.00–11.00, belum disimpan";
+  const reloadAsks = await m.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  flow.push(["unsaved hours: another role asks first, and staying keeps them; a reload asks too", asked === "1 perubahan jadwal belum disimpan dan akan hilang. Tetap pindah?" && stays && reloadAsks]);
+  await m.keyboard.press("Escape"); // staying leaves the menu open
+  m.once("dialog", (d: Dialog) => { void d.accept(); });
+  await role("Terapis");
   await m.getByText("Tidak ada staf dengan peran Terapis di cabang ini.").waitFor();
-  await m.getByRole("link", { name: "Dokter", exact: true }).click();
+  await role("Dokter");
   await m.waitForURL(/peran=doctor/);
   // The grid only (the leave form's staff list names everyone on purpose).
   const docs = await form(m, "Jadwal minggu ini").innerText();
   // Saving under the Dokter filter keeps the nurse's shift (impl review r1 P1).
-  await form(m, "Jadwal minggu ini").getByLabel(`Mulai kerja ${who(doc1, tue)}`, { exact: true }).fill("10:00");
-  await form(m, "Jadwal minggu ini").getByLabel(`Selesai kerja ${who(doc1, tue)}`, { exact: true }).fill("12:00");
+  await setHours(doc1, tue, [["Mulai kerja", "10:00"], ["Selesai kerja", "12:00"]]);
   await form(m, "Jadwal minggu ini").getByRole("button", { name: "Simpan Jadwal" }).click();
   await form(m, "Jadwal minggu ini").getByText("Jadwal minggu ini tersimpan.").waitFor();
   await m.goto(`${BASE}/jadwal-staf?minggu=${next}&peran=nurse`);
-  const nurse = await form(m, "Jadwal minggu ini").getByLabel(`Mulai kerja ${who("Ners Citra", tue)}`, { exact: true }).inputValue();
+  await cell("Ners Citra", tue).waitFor();
+  const nurse = await held("Ners Citra", tue);
   flow.push(["the role filter shows filtered-empty for therapists and only doctors; a save there keeps the nurse's shift",
-    docs.includes(doc1) && docs.includes(doc2) && !docs.includes("Ners Citra") && !docs.includes("FO Sintetis") && nurse === "08:00"]);
+    docs.includes(doc1) && docs.includes(doc2) && !docs.includes("Ners Citra") && !docs.includes("FO Sintetis") && nurse === "08.00–12.00"]);
+  // N06: the empty week after it takes last week's hours; nothing is stored until Simpan Jadwal, so a reload is empty again.
+  await m.goto(`${BASE}/jadwal-staf?minggu=${addDays(next, 7)}`);
+  await m.getByRole("button", { name: "Salin Minggu Lalu" }).click();
+  await m.getByText(/jam kerja disalin dari minggu sebelumnya/).waitFor();
+  const copied = await held("Ners Citra", addDays(tue, 7));
+  m.once("dialog", (d: Dialog) => { void d.accept(); });
+  await m.goto(`${BASE}/jadwal-staf?minggu=${addDays(next, 7)}`);
+  await cell("Ners Citra", addDays(tue, 7)).waitFor();
+  flow.push(["Salin Minggu Lalu fills the form and saves nothing", copied === "08.00–12.00" && (await held("Ners Citra", addDays(tue, 7))) !== "08.00–12.00"]);
+  await layouts(m, `/jadwal-staf/cetak?minggu=${next}`, "print");
+  const paper = await main(m);
+  flow.push(["the printed schedule names the doctors and their hours, no nurse and no leave", paper.includes(doc1) && paper.includes(doc2) && !paper.includes("Ners Citra") && !/cuti|sakit/i.test(paper)]);
+  await m.goto(`${BASE}/jadwal-staf?minggu=${next}&peran=doctor`);
+  await cell(doc1, next).waitFor();
   await m.setViewportSize({ width: 390, height: 900 });
   await m.screenshot({ path: `${OUT}/week-doctors-390.png`, fullPage: true });
   await m.setViewportSize({ width: 1440, height: 900 });
@@ -203,13 +238,15 @@ try {
   o.on("console", onConsole);
   await signIn(o, seed.people.owner.email);
   await o.goto(`${BASE}/jadwal-staf?cabang=${seed.kemang}&minggu=${next}`);
-  await o.getByRole("link", { name: "Cabang Makassar", exact: true }).click();
+  await o.locator("main:visible [data-slot=branch-select]").click();
+  await o.getByRole("menuitem", { name: "Cabang Makassar", exact: true }).click();
   await o.waitForURL(new RegExp(`cabang=${seed.makassar}`));
   await o.getByText("Belum ada staf yang ditugaskan di cabang ini.").waitFor();
   flow.push(["the Owner switches to another branch, which shows its own week (no staff assigned there)", (await main(o)).includes("Jam buka & libur Cabang Makassar")]);
   await o.goto(`${BASE}/jadwal-staf?cabang=${seed.kemang}&minggu=${next}`);
-  const ownerSees = await form(o, "Jadwal minggu ini").getByLabel(`Selesai kerja ${who(doc2, tue)}`, { exact: true }).inputValue();
-  flow.push(["the Owner sees the week the Manager saved", ownerSees === "24:00"]);
+  await cell(doc2, tue).waitFor();
+  const ownerSees = await held(doc2, tue);
+  flow.push(["the Owner sees the week the Manager saved", ownerSees === "13.00–24.00"]);
   await oCtx.close();
 
   // The FO has no Jadwal Staf.
@@ -219,7 +256,7 @@ try {
   f.on("console", onConsole);
   await signIn(f, seed.people.fo.email, false); // FO/cashier is not a TOTP role (policy TOTP_ROLES)
   await f.goto(`${BASE}/jadwal-staf`);
-  await f.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor();
+  await f.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor(); await loaded(f);
   flow.push(["the FO sees the permission state and no week form", (await main(f)).includes("Anda tidak memiliki akses ke jadwal staf") && (await form(f, "Jadwal minggu ini").count()) === 0]);
   await fCtx.close();
 } catch (e) {

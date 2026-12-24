@@ -499,7 +499,7 @@ describe("list status (UX-3 Kredensial segment)", () => {
   it("worst first: none, ended, expired, pending, expiring within 60 days, verified; lifetime STR never expires", () => {
     const base = { staffId: "s", number: "n", issuer: "i", profession: "dokter" as const, scope: null, branchId: null, validFrom: "2024-01-01",
       evidenceNote: null, replaces: null, recordedBy: "r", recordedAt: new Date(), decidedBy: null, decidedAt: null, decisionReason: null,
-      endedBy: null, endedAt: null, endReason: null, superseded: false, replaced: false };
+      endedBy: null, endedAt: null, endReason: null, superseded: false, replaced: false, selfChecked: false };
     const c = (o: Partial<typeof base> & { id: string; kind: "str" | "sip"; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; expiresOn: string | null }) => ({ ...base, ...o });
     const t = "2026-11-09";
     expect(credentialStatus([], t)).toEqual({ kind: "none" });

@@ -89,6 +89,11 @@ try {
       if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}/audit-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
     }
   }
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto(url);
+  await page.getByText("Rantai log utuh.").waitFor();
+  const firstRow = await page.evaluate(() => Math.round([...document.querySelectorAll('ul[aria-label="Entri log audit"] > li, [role="region"][aria-label="Entri log audit"] tbody tr')].find((e) => (e as HTMLElement).offsetParent)!.getBoundingClientRect().top));
+  flow.push([`UX4D-08: at 820 the first row starts above y 480 (${firstRow})`, firstRow < 480]);
   const text = await page.locator("main").innerText();
   flow.push(["break-glass with reason shown", text.includes("Akses darurat (break-glass)") && text.includes("Alasan: Pasien gawat, riwayat alergi diperlukan segera")]);
   flow.push(["time shown", (await page.locator("main time").count()) >= 2]);
@@ -96,6 +101,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   await page.getByText("Rantai log utuh.").waitFor();
+  const openFilter = () => page.locator("main summary", { hasText: "Filter" }).click(); // at 390 the fields sit behind "Filter" (UX4D-08)
+  await openFilter();
   await pickOption(page.getByRole("combobox", { name: "Aksi" }), "break_glass");
   await page.getByRole("button", { name: "Terapkan" }).click();
   await page.waitForURL(/aksi=break_glass/);
@@ -108,6 +115,7 @@ try {
   await page.getByText("Rantai log utuh.").waitFor();
   const back = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 2, 1));
   const d1 = back.toISOString().slice(0, 10), d2 = `${d1.slice(0, 8)}02`;
+  await openFilter();
   await page.getByLabel("Periode").click();
   for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Bulan sebelumnya" }).click();
   await page.locator(`[data-date="${d1}"]`).click();
@@ -117,6 +125,13 @@ try {
   await page.getByText("Tidak ada entri log untuk filter ini.").waitFor();
   flow.push(["filtered empty state", true]);
   await page.screenshot({ path: `${OUT}/audit-empty-390.png`, fullPage: true });
+
+  // A filtered page past the oldest entry still offers "Hapus Filter" (once), beside the way back to the newest.
+  await page.goto(`${BASE}/audit?aksi=break_glass&sebelum=1`);
+  await page.getByText("Tidak ada entri yang lebih lama untuk filter ini.").waitFor();
+  flow.push(["UX4D-08: past the last page of a filter, Hapus Filter shows once", (await page.getByRole("link", { name: "Hapus Filter", exact: true }).count()) === 1
+    && (await page.getByRole("link", { name: "Hapus Filter", exact: true }).getAttribute("href")) === "/audit"]);
+  await page.screenshot({ path: `${OUT}/audit-past-end-390.png`, fullPage: true });
 
   // URL selectors are ignored: the active context (owner) still decides.
   await page.goto(`${BASE}/audit?klinik=00000000-0000-7000-8000-000000000000&peran=manager`);

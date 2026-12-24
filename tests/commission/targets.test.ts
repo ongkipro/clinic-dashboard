@@ -191,7 +191,7 @@ describe("scenario PR-47: a BC target of Rp50,000,000 and Target Saya", () => {
     // a refund this month reduces this month's attainment
     const r = await sale({ name: "Pasien Refund" });
     await pay(r);
-    await as(FO, (db) => requestRefund(db, key(), r.line, { amount: 4_000_000, reason: "Sebagian dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), r.line, { amount: 4_000_000, reason: "Sebagian dikembalikan" }));
     expect((await as(BC, (db) => myTarget(db, month(0)))).closing_value_actual).toBe(before + 6_000_000);
     // a written-off receivable's line is excluded (BILL-23), the collected part included before the write-off
     // (a receivable comes from a performed addition released unpaid: the initial bill is paid first, the start gate needs it)

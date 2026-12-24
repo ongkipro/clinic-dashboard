@@ -120,6 +120,7 @@ async function run() {
   }
   async function invite(p: Page, name: string, email: string, role: string): Promise<string> {
     await p.goto(`${VENDOR}/vendor/tim`);
+    await p.getByRole("button", { name: "Undang Anggota" }).click();
     await p.getByLabel("Nama lengkap").fill(name);
     await p.getByLabel("Email", { exact: true }).fill(email);
     await p.getByLabel(role, { exact: true }).check();
@@ -189,7 +190,7 @@ async function run() {
     await signIn(o.p, onbEmail, PW2);
     flow.push(["onboarding sees no Tim Vendor menu", (await o.p.getByRole("link", { name: "Tim Vendor" }).count()) === 0]);
     await o.p.goto(`${VENDOR}/vendor/tim`);
-    await o.p.getByText("Hanya Pemilik Platform yang mengelola Tim Vendor").waitFor();
+    await o.p.getByText("Anda tidak memiliki akses ke Tim Vendor.").waitFor();
     flow.push(["onboarding opening /vendor/tim gets the permission state", true]);
     // 5. DEC-033 loop: onboarding creates a tenant; the second platform owner approves.
     await o.p.goto(`${VENDOR}/vendor/tenant/baru`);
@@ -210,19 +211,30 @@ async function run() {
     await a.p.locator("main:visible").getByText("Sari Onboarding").first().waitFor();
     await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim-full");
     await a.p.goto(`${VENDOR}/vendor/tim`);
-    await a.p.getByRole("button", { name: "Nonaktifkan" }).first().click();
+    // The row actions live in the row's "..." menu (Tindakan {nama}); a member without actions (oneself) has none.
+    const menus = a.p.getByRole("button", { name: /^Tindakan / }) as Locator & { nth(i: number): Locator };
+    const own = (await (menus.first() as Locator & { getAttribute(n: string): Promise<string | null> }).getAttribute("aria-label"))!;
+    const menu = a.p.getByRole("button", { name: own, exact: true }); // the same member through all three steps
+    await menu.click();
+    await a.p.getByRole("button", { name: "Nonaktifkan" }).click();
     await a.p.getByRole("group", { name: "Nonaktifkan" }).getByRole("button", { name: "Nonaktifkan" }).click(); // G-15 confirm
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor();
+    await a.p.getByText("Nonaktif", { exact: true }).first().waitFor(); // the reloaded list shows the new state
+    await menu.click();
+    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).waitFor();
     flow.push(["Nonaktifkan shows Aktifkan Kembali", true]);
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().click();
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor({ state: "detached" });
+    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).click();
+    await a.p.locator("main:visible").getByText("Nonaktif", { exact: true }).first().waitFor({ state: "detached" });
     // the row action reloads the page: wait for the reloaded list (a count taken mid-reload raced; W12)
     await a.p.waitForLoadState("load");
-    await (a.p.getByRole("button", { name: "Nonaktifkan" }) as Locator & { nth(i: number): Locator }).nth(1).waitFor();
-    flow.push(["Aktifkan Kembali restores the member", (await a.p.getByRole("button", { name: "Nonaktifkan" }).count()) >= 2]);
+    await menus.nth(1).waitFor();
+    await menu.click();
+    await a.p.getByRole("button", { name: "Nonaktifkan" }).waitFor();
+    flow.push(["Aktifkan Kembali restores the member", (await menus.count()) >= 2 && (await a.p.getByRole("button", { name: "Aktifkan Kembali" }).count()) === 0]);
+    await menu.click(); // the same button closes its menu
     // 7. HYG-AUDIT-50 Ubah Peran: an unchanged list is refused before asking; Sari gains Dukungan after a confirm naming the new list.
     type Scope = Locator & { getByLabel(t: string, o?: object): Locator };
     const sariRow = a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope;
+    await sariRow.getByRole("button", { name: "Tindakan Sari Onboarding" }).click();
     await sariRow.getByRole("button", { name: "Ubah Peran" }).click();
     const editor = a.p.locator('tr:visible:has-text("Sari Onboarding") fieldset') as Scope;
     await editor.getByRole("button", { name: "Simpan Peran" }).click();

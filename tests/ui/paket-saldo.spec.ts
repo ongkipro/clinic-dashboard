@@ -1,5 +1,5 @@
 // T-076 browser evidence (Paket & Saldo UX-13, PR-20/21) at 390/820/1180/1440 and 200 % text: the cashier searches a
-// patient (empty, filtered-empty, rows); the patient's page shows the packages (paid, Terpakai, Dipesan, expiry) and the
+// patient (a POST form, HYG-AUDIT-106: too short, no match, rows, an old ?cari= link, sent before the scripts load, no text in any request address); the patient's page shows the packages (paid, Terpakai, Dipesan, expiry) and the
 // balance with its entries; Pesan Sesi reserves on today's visit, then the next session is blocked with "Perlu bayar
 // RpX lagi"; Batal Pesan returns it; Isi Saldo issues a KW receipt and the balance grows; Bayar Cicilan opens the
 // package tagihan; the manager cancels a package (paid-unused to balance); admin pusat edits Isi Paket of an unsold
@@ -8,6 +8,7 @@
 // Seed: tests/ui/seeds/paket-saldo.seed.ts — run: pnpm ui:run tests/ui/paket-saldo.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
@@ -21,7 +22,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; visit: string; dewi: string; ayu: string; draft: string; p5: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; visit: string; dewi: string; ayu: string; saldo20: string; saldo21: string; draft: string; p5: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -38,13 +39,13 @@ function totp(secret: string): string {
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; uncheck(): Promise<void>;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
-  check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  inputValue(): Promise<string>; check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
-  on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  on(e: "console", f: (m: { type(): string; text(): string }) => void): void; on(e: "request", f: (r: { url(): string }) => void): void; url(): string;
   route(u: (url: URL) => boolean, h: (r: Route) => Promise<void>): Promise<void>; unroute(u: (url: URL) => boolean): Promise<void>;
 };
 type Route = { request(): { method(): string; headers(): Record<string, string> }; fetch(): Promise<unknown>; abort(code?: string): Promise<void>; continue(): Promise<void> };
@@ -96,7 +97,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
-      const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
+      const shoot = (zoom === 1 && (w === 390 || w === 820 || w === 1440)) || (zoom === 2 && w === 390);
       await measure(page, `${name}-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `${name}-${w}${zoom === 2 ? "-200" : ""}` : undefined);
     }
   }
@@ -115,6 +116,7 @@ const onConsole = (m: { type(): string; text(): string }) => {
   (report.console as string[]).push(m.text().slice(0, 200));
 };
 
+const urls: string[] = []; // every request address of the run
 const browser = await chromium.launch();
 let current: Page | null = null;
 try {
@@ -125,6 +127,7 @@ try {
     const p = await c.newPage();
     current = p;
     p.on("console", onConsole);
+    p.on("request", (r: { url(): string }) => urls.push(decodeURIComponent(r.url())));
     await signIn(p, seed.people[who].email, totpRole);
     return { c, p };
   };
@@ -135,16 +138,61 @@ try {
   const fo = await open("fo", "203.0.113.221");
   await fo.p.goto(`${BASE}/kasir/paket-saldo`);
   await fo.p.getByRole("heading", { name: "Paket & Saldo", level: 1 }).waitFor();
-  flow.push(["the search asks for a name or MRN first", /Cari pasien dengan nama atau No\. RM/.test(await main(fo.p))]);
+  flow.push(["the search asks for a patient first", /Cari pasien untuk melihat paket dan saldonya/.test(await main(fo.p))]);
   await layouts(fo.p, "/kasir/paket-saldo", "cari");
-  await fo.p.goto(`${BASE}/kasir/paket-saldo?cari=Tidak%20Ada%20Pasien`);
-  await fo.p.getByText(/Tidak ada pasien yang cocok/).waitFor(); // the list streams in after the heading
-  flow.push(["no match: filtered-empty with Hapus Filter", /Tidak ada pasien yang cocok/.test(await main(fo.p)) && (await fo.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1]);
-  await fo.p.goto(`${BASE}/kasir/paket-saldo?cari=Dewi`);
-  await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().waitFor();
+  // UX4D-02: a cut list says so; a complete one does not.
+  const entries = async (id: string) => {
+    await fo.p.goto(`${BASE}/kasir/paket-saldo/${id}`);
+    await fo.p.getByText("Isi saldo").first().waitFor();
+    return { rows: await fo.p.locator("main li", { hasText: "Isi saldo" }).count(), cut: (await main(fo.p)).match(/Menampilkan .*/)?.[0] ?? "" };
+  };
+  const e20 = await entries(seed.saldo20), e21 = await entries(seed.saldo21);
+  report.saldo = { e20, e21 };
+  flow.push(["UX4D-02: 21 entries show 20 rows and 'Menampilkan 20 mutasi terbaru dari 21.'; 20 entries show 20 rows and no line",
+    e21.rows === 20 && e21.cut === "Menampilkan 20 mutasi terbaru dari 21." && e20.rows === 20 && e20.cut === ""]);
+  await fo.p.screenshot({ path: `${OUT}/saldo-21-1440.png`, fullPage: true });
+  // HYG-AUDIT-106: the search is a POST form; its text and its hits stay out of every address.
+  const search = async (text: string, p: Page = fo.p) => {
+    await p.getByRole("form", { name: "Cari pasien" }).getByLabel("Cari pasien (nama atau No. RM)").fill(text);
+    await p.getByRole("form", { name: "Cari pasien" }).getByRole("button", { name: "Cari" }).click();
+  };
+  await search("D");
+  await fo.p.getByRole("alert").filter({ hasText: "Tulis minimal 2 huruf nama atau No. RM." }).waitFor();
+  flow.push(["one letter: asked for two", true]);
+  await search("Tidak Ada Pasien");
+  await fo.p.getByText("Tidak ada pasien yang cocok.").waitFor();
+  flow.push(["no match says so and keeps the text", (await fo.p.getByLabel("Cari pasien (nama atau No. RM)").inputValue()) === "Tidak Ada Pasien"]);
+  const found = async () => {
+    await search("Dewi");
+    await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().waitFor();
+  };
+  await found();
   const hits = await main(fo.p);
-  flow.push(["Dewi is found with her balance and 2 active packages", /Dewi Lestari · RM-0000000076001/.test(hits) && /Saldo Rp250\.000 · 2 paket aktif/.test(hits)]);
-  await layouts(fo.p, "/kasir/paket-saldo?cari=Dewi", "cari-hasil");
+  flow.push(["Dewi is found with her balance and 2 active packages", /Dewi Lestari\s+RM-0000000076001/.test(hits) && /Saldo Rp250\.000 · 2 paket aktif/.test(hits)]);
+  await layouts(fo.p, "/kasir/paket-saldo", "cari-hasil", found);
+  await search("RM-0000000076001");
+  await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().waitFor();
+  flow.push(["found by No. RM; the address stays /kasir/paket-saldo", fo.p.url() === `${BASE}/kasir/paket-saldo`]);
+  await fo.p.goto(`${BASE}/kasir/paket-saldo?cari=${encodeURIComponent("Kata Lama")}`);
+  await fo.p.getByText(/Cari pasien untuk melihat paket dan saldonya/).waitFor();
+  flow.push(["an old link with cari searches nothing", (await fo.p.getByLabel("Cari pasien (nama atau No. RM)").inputValue()) === ""]);
+  // Sent before the page's scripts load (they never do here): the browser posts the form itself. Its answer is recorded as seen.
+  const early = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": "203.0.113.221" }, storageState: await fo.c.storageState() });
+  const ep = await early.newPage();
+  await ep.route("**/_next/static/**/*.js", (r: { abort(): Promise<void> }) => r.abort());
+  await ep.goto(`${BASE}/kasir/paket-saldo`);
+  const answer = ep.waitForResponse((r: { request(): { isNavigationRequest(): boolean } }) => r.request().isNavigationRequest());
+  await search("Dewi", ep);
+  const res = await answer;
+  const sent = res.request();
+  flow.push(["before the scripts load: a POST to the page's own address, the text in the body only",
+    sent.method() === "POST" && sent.url() === `${BASE}/kasir/paket-saldo` && (sent.postData() ?? "").includes("Dewi")]);
+  await ep.waitForTimeout(1000);
+  flow.push(["before the scripts load: the answer (detail)", `${res.status()} origin ${sent.headers().origin ?? "none"}, patient shown: ${(await ep.locator("body").innerText()).includes("Dewi Lestari")}`]);
+  await early.close();
+  const leaked = urls.filter((u) => /Dewi|Lestari|76001|Tidak Ada/i.test(u));
+  flow.push(["HYG-AUDIT-106: no request address holds a search text", leaked.length === 0]);
+  await found();
 
   // The patient's page: packages and balance.
   await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().click();
@@ -192,7 +240,7 @@ try {
   // Bayar Cicilan opens the package tagihan with its outstanding.
   await fo.p.getByRole("link", { name: /Bayar Cicilan · sisa Rp1\.800\.000/ }).click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
-  flow.push(["Bayar Cicilan opens the package tagihan (Sisa Rp1.800.000; Saldo pasien shown)", /Sisa Rp1\.800\.000/.test(await main(fo.p)) && /Saldo pasien Rp350\.000/.test(await main(fo.p))]);
+  flow.push(["Bayar Cicilan opens the package tagihan (Sisa Rp1.800.000; Saldo pasien shown)", /Sisa\s+Rp1\.800\.000/.test(await main(fo.p)) && /Saldo pasien\s+Rp350\.000/.test(await main(fo.p))]);
   // HYG-AUDIT-95 (B): the answer to a committed Isi Saldo is lost on the way back (the request reaches the server, which commits;
   // the response is dropped). The route's error state must not claim that nothing changed, and Coba Lagi shows one top-up.
   await fo.p.goto(`${BASE}${page}`);
@@ -223,7 +271,7 @@ try {
       await fo.p.setViewportSize({ width: w, height: 900 });
       await fo.p.evaluate(zoom === 2 ? () => document.documentElement.setAttribute("data-text200", "") : () => document.documentElement.removeAttribute("data-text200"));
       await fo.p.waitForTimeout(150);
-      const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
+      const shoot = (zoom === 1 && (w === 390 || w === 820 || w === 1440)) || (zoom === 2 && w === 390);
       await measure(fo.p, `lost-answer-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `lost-answer-${w}${zoom === 2 ? "-200" : ""}` : undefined);
     }
   }
@@ -259,15 +307,50 @@ try {
   await ap.p.goto(`${BASE}/kasir/paket-saldo/isi-paket?versi=${seed.draft}`);
   await ap.p.getByRole("heading", { name: "Isi Paket", level: 1 }).waitFor();
   const cf = ap.p.getByRole("form", { name: "Isi paket" });
+  const other = await ap.c.newPage(); // a second screen opened before the first one saves
+  await other.goto(`${BASE}/kasir/paket-saldo/isi-paket?versi=${seed.draft}`);
+  const of = other.getByRole("form", { name: "Isi paket" });
+  await of.waitFor();
+  await pickOption(cf.getByLabel("Layanan 1"), { label: "Facial Brightening" }); // an empty package starts without a chosen service
   await cf.getByLabel("Sesi").first().fill("4");
   await cf.getByRole("button", { name: "Simpan Isi Paket" }).click();
   await ok(ap.p, "Isi paket disimpan.");
+  await pickOption(of.getByLabel("Layanan 1"), { label: "Facial Brightening" });
+  await of.getByLabel("Sesi").first().fill("6");
+  await of.getByRole("button", { name: "Simpan Isi Paket" }).click();
+  await other.getByText("Orang lain baru saja mengubah isi paket ini menjadi: Facial Brightening 4 sesi.").waitFor();
+  const kept = await of.getByLabel("Sesi").first().inputValue();
+  await of.getByRole("button", { name: "Simpan Isi Paket" }).click();
+  await ok(other, "Isi paket disimpan.");
+  flow.push(["a second person's save of the contents warns first, keeps what was typed, and saves when pressed again", kept === "6"]);
+  await other.close();
   await layouts(ap.p, `/kasir/paket-saldo/isi-paket?versi=${seed.draft}`, "isi-paket");
+  // N12: a new package leads to its contents, and is no longer marked as empty once they are saved.
+  await ap.p.goto(`${BASE}/katalog/baru?jenis=package`);
+  const nf = ap.p.getByRole("form", { name: "Item katalog baru" });
+  await nf.getByLabel("Kode").fill("PKT-SPEC");
+  await nf.getByLabel("Nama", { exact: true }).fill("Paket Dari Spec");
+  await nf.getByLabel("Harga normal (Rp)").fill("900000");
+  await pickOption(nf.getByLabel("Kategori pajak", { exact: true }), { label: "Jasa medis (bebas PPN)" });
+  await nf.getByLabel("Dasar kategori pajak").fill("Jasa medis");
+  await nf.getByRole("button", { name: "Simpan" }).click();
+  await ap.p.waitForURL(/isi-paket\?versi=/);
+  await ap.p.getByText("Isi paket ini belum diatur").waitFor();
+  await cf.getByRole("button", { name: "Simpan Isi Paket" }).click();
+  await ap.p.getByText("Pilih layanan di baris 1, atau hapus baris itu.").waitFor();
+  await pickOption(cf.getByLabel("Layanan 1"), { label: "Laser Toning" });
+  await cf.getByLabel("Sesi").first().fill("3");
+  await cf.getByRole("button", { name: "Simpan Isi Paket" }).click();
+  await ok(ap.p, "Isi paket disimpan.");
+  await ap.p.getByRole("link", { name: "Lihat Paket di Katalog" }).click();
+  await ap.p.getByRole("heading", { name: "Paket Dari Spec", level: 1 }).waitFor();
+  const np = await main(ap.p);
+  flow.push(["a new package leads to Isi Paket; filled, it is sold with its sessions", /Laser Toning\s+3 sesi/.test(np) && !np.includes("Isi paket belum diatur")]);
   await ap.p.goto(`${BASE}/kasir/paket-saldo/isi-paket?versi=${seed.p5}`);
   await ap.p.getByText("Paket ini sudah terjual: isinya tidak dapat diubah.").waitFor();
   flow.push(["a sold package's contents are read only", /Paket ini sudah terjual: isinya tidak dapat diubah/.test(await main(ap.p)) && (await ap.p.getByRole("form", { name: "Isi paket" }).count()) === 0]);
   await ap.p.goto(`${BASE}/kasir/paket-saldo/${seed.dewi}`);
-  await ap.p.getByText("Anda tidak memiliki akses ke kasir.").waitFor(); // the permission state has no title (NAV-1)
+  await ap.p.getByText("Anda tidak memiliki akses ke kasir.").waitFor();
   flow.push(["admin pusat cannot open a patient's packages", !/Dewi Lestari/.test(await main(ap.p))]);
   await ap.c.close();
 

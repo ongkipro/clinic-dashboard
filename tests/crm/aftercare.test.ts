@@ -25,6 +25,7 @@ import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modu
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents";
 import { changeSetting } from "../../src/modules/settings/settings";
+import { noonWib, openPromoGate } from "./promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -332,6 +333,7 @@ describe("T-096 Scenario PR-56 (a suspended tenant keeps care messages)", () => 
     const text = (await as(OWN, (db) => publishConsentText(db, { purpose: "marketing_wa", body: "Saya setuju menerima promosi klinik." }))).id;
     await as(FO, (db) => grantConsent(db, key(), { patientId: pt.id, purpose: "marketing_wa", textId: text, channel: "in_person" }));
     const promoTpl = (await h.admin.query(`select id from wa_templates where tenant_id = $1 and name = 'promo_bulan_ini'`, [A.tenantId])).rows[0].id as string;
+    await openPromoGate(h.admin, A.tenantId, (fn) => as(OWN, fn)); // P27: a promo needs the open legal gate
     const queuedPromo = (await as(MKT, (db) => enqueueOutbound(db, key(), { purpose: "promo", patientId: pt.id, templateId: promoTpl, sourceKind: "patient", sourceId: pt.id }))).outboundId;
     const v = await visitWith(A, pt.id, DOC, FO, [facial]);
     await h.admin.query(`update tenants_registry set lifecycle_state = 'suspended' where id = $1`, [A.tenantId]);
@@ -343,7 +345,7 @@ describe("T-096 Scenario PR-56 (a suspended tenant keeps care messages)", () => 
       expect((await outOf(v)).state).toBe("queued");
       // (b) dispatch: the queued promo waits (tenant_suspended), the aftercare is sent
       const rec = recordingPort();
-      await runOutboundDispatch(worker, { port: rec.port, now: new Date(Date.now() + 60_000) });
+      await runOutboundDispatch(worker, { port: rec.port, now: noonWib(1) });
       expect(rec.sent.map((x) => x.template)).toEqual(["perawatan_anda"]);
       expect((await h.admin.query(`select state, deferred_reason from outbound_messages where id = $1`, [queuedPromo])).rows[0])
         .toEqual({ state: "queued", deferred_reason: "tenant_suspended" });

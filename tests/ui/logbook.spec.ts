@@ -10,6 +10,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -91,7 +92,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -101,7 +102,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -125,10 +126,10 @@ try {
   // overdue block on the Kalibrasi tab; Jadwal for each device; a calibration entry clears it.
   const mgr = await open("mgr", "203.0.113.191", true);
   await mgr.p.goto(`${BASE}/logbook?tab=calibration`);
-  await mgr.p.getByRole("heading", { name: /^Logbook Alat, Sterilisasi & Limbah/, level: 1 }).waitFor();
+  await mgr.p.getByRole("heading", { name: /^Logbook Alat, Sterilisasi & Limbah/, level: 1 }).waitFor(); await loaded(mgr.p);
   const cal = await main(mgr.p);
   flow.push(["PR-82: the manager sees the laser past its calibration due date", /Alat lewat jatuh tempo kalibrasi[\s\S]*Laser Pico Kemang · kalibrasi jatuh tempo/.test(cal)]);
-  flow.push(["devices list with schedules and Jadwal for the manager", /Kalibrasi tiap 180 hari/.test(cal) && (await mgr.p.getByRole("button", { name: "Jadwal Perawatan" }).count()) >= 2]);
+  flow.push(["devices list with schedules and Jadwal for the manager", /Tiap 180 hari, berikutnya/.test(cal) && (await mgr.p.getByRole("button", { name: "Jadwal Perawatan" }).count()) >= 2]);
   await layouts(mgr.p, "/logbook?tab=calibration", "kalibrasi");
   await mgr.p.getByRole("button", { name: "Catat Kalibrasi atau Perawatan" }).click();
   const dv = mgr.p.getByRole("form", { name: "Catat kalibrasi atau perawatan" });
@@ -139,24 +140,24 @@ try {
   await dv.getByRole("button", { name: "Simpan" }).click();
   await ok(mgr.p, "Catatan disimpan.");
   await mgr.p.goto(`${BASE}/logbook?tab=calibration`);
-  await mgr.p.getByText(/sertifikat CAL-2026-11/).first().waitFor();
+  await mgr.p.getByRole("row", { name: /sertifikat CAL-2026-11/ }).first().waitFor();
   const after = await main(mgr.p);
-  flow.push(["the calibration entry clears the overdue device and moves its due date", !/Alat lewat jatuh tempo kalibrasi/.test(after) && /Kalibrasi · [\s\S]*PT Kalibrasi Medika/.test(after)]);
+  flow.push(["the calibration entry clears the overdue device and moves its due date", !/Alat lewat jatuh tempo kalibrasi/.test(after) && /Kalibrasi · Laser Pico Kemang[\s\S]*PT Kalibrasi Medika/.test(after)]);
   // Review e891e890 P1-3: unticking "Jadwal aktif" deactivates the schedule (an unchecked box is absent from the form).
-  await mgr.p.locator("main li").filter({ hasText: "Laser Pico Kemang" }).getByRole("button", { name: "Jadwal Kalibrasi" }).click();
+  await mgr.p.getByRole("button", { name: "Jadwal Kalibrasi Laser Pico Kemang" }).click();
   const sc = mgr.p.getByRole("form", { name: "Jadwal kalibrasi Laser Pico Kemang" });
   await sc.getByLabel("Jadwal aktif").uncheck();
   await sc.getByRole("button", { name: "Simpan Jadwal" }).click();
   await ok(mgr.p, "Jadwal disimpan.");
   await mgr.p.goto(`${BASE}/logbook?tab=calibration`);
-  await mgr.p.getByText(/berikutnya [^·]*\(nonaktif\)/).first().waitFor();
-  flow.push(["unticking Jadwal aktif deactivates the schedule", /Kalibrasi tiap 180 hari, berikutnya [^·]*\(nonaktif\)/.test(await main(mgr.p))]);
+  await mgr.p.getByRole("row", { name: /Laser Pico Kemang/ }).first().waitFor();
+  flow.push(["unticking Jadwal aktif deactivates the schedule", /Tiap 180 hari, berikutnya [^\n]*\s+Jadwal nonaktif/.test(await main(mgr.p))]);
   await mgr.c.close();
 
   // Nurse: sterilization (a missing field refused, then saved), B3 waste; reports an incident with a patient.
   const nur = await open("nur", "203.0.113.192");
   await nur.p.goto(`${BASE}/logbook`);
-  await nur.p.getByRole("heading", { name: /^Logbook Alat, Sterilisasi & Limbah/, level: 1 }).waitFor();
+  await nur.p.getByRole("heading", { name: /^Logbook Alat, Sterilisasi & Limbah/, level: 1 }).waitFor(); await loaded(nur.p);
   flow.push(["nurse: Sterilisasi lists the seeded cycle", /Autoklaf · siklus AC-101/.test(await main(nur.p))]);
   await layouts(nur.p, "/logbook", "sterilisasi");
   await nur.p.getByRole("button", { name: "Catat Sterilisasi" }).click();
@@ -165,11 +166,18 @@ try {
   await pickOption(st.getByLabel("Hasil indikator"), { label: "Gagal" });
   await pickOption(st.getByLabel("Ruang (opsional)"), { label: "Ruang Tindakan 1" });
   await st.getByLabel("Alat atau set yang disterilkan").fill("Pinset dan gunting");
+  // A tablet turned and turned back while a field has the focus: the text stays and the sheet has its full height again (layer-press.ts 3).
+  for (const [width, height] of [[768, 1024], [1024, 768], [768, 1024]]) { await nur.p.setViewportSize({ width, height }); await nur.p.waitForTimeout(400); }
+  flow.push(["the sheet turned on a tablet keeps the text and fills the height", await nur.p.evaluate(() => {
+    const sheet = document.querySelector('[data-slot="drawer-content"]')!;
+    return innerHeight - sheet.getBoundingClientRect().height <= 17 && [...sheet.querySelectorAll("input")].some((i) => i.value === "Pinset dan gunting");
+  })]);
+  await nur.p.setViewportSize({ width: 1440, height: 900 });
   await st.getByRole("button", { name: "Simpan" }).click();
   await ok(nur.p, "Catatan disimpan.");
   await nur.p.goto(`${BASE}/logbook`);
-  await nur.p.getByText(/Sinar UV · Pinset dan gunting · Ruang Tindakan 1/).first().waitFor();
-  flow.push(["a failed sterilization cycle is recorded and shown as Gagal", /Gagal[\s\S]*Sinar UV · Pinset dan gunting/.test(await main(nur.p))]);
+  await nur.p.getByRole("row", { name: /Pinset dan gunting/ }).first().waitFor();
+  flow.push(["a failed sterilization cycle is recorded and shown as Gagal", /Pinset dan gunting\s+Sinar UV · Ruang Tindakan 1\s+Gagal/.test(await main(nur.p))]);
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
   await nur.p.getByRole("button", { name: "Catat Serah Limbah B3" }).click();
   const w = nur.p.getByRole("form", { name: "Catat serah limbah B3" });
@@ -180,12 +188,48 @@ try {
   await w.getByRole("button", { name: "Simpan" }).click();
   await ok(nur.p, "Catatan disimpan.");
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
-  await nur.p.getByText(/manifes MNF-0042/).first().waitFor();
-  flow.push(["B3 waste handover recorded (category, quantity, handler, manifest)", /Benda tajam · 1,25 kg · PT Olah Limbah Berizin · manifes MNF-0042/.test(await main(nur.p))]);
+  await nur.p.getByRole("row", { name: /manifes MNF-0042/ }).first().waitFor();
+  flow.push(["B3 waste handover recorded (category, quantity, handler, manifest)", /Benda tajam · 1,25 kg\s+PT Olah Limbah Berizin\s+manifes MNF-0042/.test(await main(nur.p))]);
+  // 0227: waste put in store with its last day; the nurse checks the emergency kit.
+  await nur.p.getByRole("button", { name: "Catat Limbah Disimpan" }).click();
+  const sw = nur.p.getByRole("form", { name: "Catat limbah disimpan" });
+  await pickOption(sw.getByLabel("Kategori"), { label: "Infeksius" });
+  await sw.getByLabel("Jumlah (gram)").fill("800");
+  await sw.getByRole("button", { name: "Simpan" }).click();
+  await ok(nur.p, "Catatan disimpan.");
+  await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
+  await nur.p.getByRole("heading", { name: "Limbah yang masih disimpan" }).waitFor();
+  flow.push(["stored waste stands above the entries with its last day", /Limbah yang masih disimpan[\s\S]*Infeksius · 800 g/.test(await main(nur.p))]);
   await layouts(nur.p, "/logbook?tab=b3_waste", "limbah");
+  // the stored waste goes along with a handover, and comes back when the handover is corrected without it
+  await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
+  await nur.p.getByRole("button", { name: "Catat Serah Limbah B3" }).click();
+  const w2 = nur.p.getByRole("form", { name: "Catat serah limbah B3" });
+  await pickOption(w2.getByLabel("Kategori"), { label: "Infeksius" });
+  await w2.getByRole("checkbox", { name: /^800 g, disimpan/ }).check();
+  await w2.getByLabel("Jumlah (gram)").fill("800");
+  await w2.getByLabel("Pengangkut berizin").fill("PT Olah Limbah Berizin");
+  await w2.getByLabel("Nomor bukti serah (manifes)").fill("MNF-0043");
+  await w2.getByRole("button", { name: "Simpan" }).click();
+  await ok(nur.p, "Catatan disimpan.");
+  await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
+  await nur.p.getByRole("row", { name: /manifes MNF-0043/ }).first().waitFor();
+  flow.push(["waste that went along leaves the list of stored waste", (await nur.p.getByRole("heading", { name: "Limbah yang masih disimpan" }).count()) === 0]);
+  await nur.p.getByRole("row", { name: /manifes MNF-0043/ }).first().getByRole("button", { name: /^Koreksi/ }).click();
+  const wf = nur.p.getByRole("form", { name: "Koreksi catatan serah limbah B3" });
+  flow.push(["the correction shows the waste ticked", await wf.getByRole("checkbox", { name: /^800 g, disimpan/ }).isChecked()]);
+  await wf.getByRole("checkbox", { name: /^800 g, disimpan/ }).uncheck();
+  await wf.getByLabel("Alasan koreksi").fill("Limbah belum ikut diangkut");
+  await wf.getByRole("button", { name: "Simpan Koreksi" }).click();
+  await ok(nur.p, "Koreksi disimpan. Catatan lama tetap tersimpan dan ditandai Dikoreksi.");
+  await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
+  await nur.p.getByRole("heading", { name: "Limbah yang masih disimpan" }).waitFor();
+  await layouts(nur.p, "/logbook?tab=emergency_kit", "kit");
+  await layouts(nur.p, "/pelimpahan", "pelimpahan-perawat"); // 0231: her own delegations, nothing to record
+  flow.push(["nurse: Pelimpahan is read only", (await nur.p.getByRole("button", { name: "Catat Pelimpahan" }).count()) === 0]);
   await nur.p.goto(`${BASE}/keluhan/insiden`);
-  await nur.p.getByRole("heading", { name: /^Insiden Keselamatan Pasien/, level: 1 }).waitFor();
-  await nur.p.getByRole("button", { name: "Catat Insiden" }).click();
+  await nur.p.getByRole("heading", { name: /^Insiden Keselamatan Pasien/, level: 1 }).waitFor(); await loaded(nur.p);
+  await nur.p.getByRole("link", { name: "Catat Insiden" }).click();
   const rf = nur.p.getByRole("form", { name: "Catat insiden" });
   await pickOption(rf.getByLabel("Jenis insiden"), { value: "ktd" });
   await pickOption(rf.getByLabel("Pasien (opsional)"), { index: 1 });
@@ -193,29 +237,31 @@ try {
   await rf.getByLabel("Tindakan segera").fill("Kompres dingin dan observasi 30 menit");
   await rf.getByRole("button", { name: "Simpan Laporan" }).click();
   await ok(nur.p, "Insiden dicatat.");
+  flow.push(["the saved report leads to the incident, and its form is gone (no second report by a second press)", (await nur.p.getByRole("link", { name: "Lihat Insiden" }).count()) === 1 && (await rf.count()) === 0]);
   await nur.p.goto(`${BASE}/keluhan/insiden`);
   await nur.p.getByText(/Kemerahan pasca laser/).first().waitFor();
   const mine = await main(nur.p);
   // Review e891e890 P2-5: the incident with a patient: its detail (the patient link) measured too.
-  await nur.p.getByRole("link", { name: /^KTD ·/ }).first().click();
-  await nur.p.getByRole("heading", { name: "Kejadian Tidak Diharapkan", level: 1 }).waitFor();
+  await nur.p.getByRole("link", { name: /^Kejadian Tidak Diharapkan \(KTD\)/ }).first().click();
+  await nur.p.getByRole("heading", { name: "Kejadian Tidak Diharapkan", level: 1 }).waitFor(); await loaded(nur.p);
   const ktd = nur.p.url().replace(BASE, "");
   await layouts(nur.p, ktd, "insiden-pasien");
   await nur.p.goto(`${BASE}/keluhan/insiden`);
   await nur.p.getByText(/Kemerahan pasca laser/).first().waitFor();
-  flow.push(["the nurse sees her reports and their state only", /Insiden yang Anda laporkan dan statusnya/.test(mine) && /KTD ·[\s\S]*Dewi Lestari/.test(mine) && /Dilaporkan/.test(mine)]);
+  flow.push(["the nurse sees her reports and their state only", /Insiden yang Anda laporkan dan statusnya/.test(mine) && /\(KTD\)[\s\S]*Dewi Lestari/.test(mine) && /Dilaporkan/.test(mine)]);
   await nur.c.close();
 
   // Facility head: the register; takes the KNC, investigates, decides no external report, closes.
   const fh = await open("fh", "203.0.113.193", true);
   await fh.p.goto(`${BASE}/keluhan?tab=insiden`);
-  await fh.p.getByRole("link", { name: "Buka Register Insiden" }).click();
-  await fh.p.getByRole("heading", { name: /^Insiden Keselamatan Pasien/, level: 1 }).waitFor();
+  await fh.p.getByRole("heading", { name: /^Insiden Keselamatan Pasien/, level: 1 }).waitFor(); await loaded(fh.p);
   const reg = await main(fh.p);
-  flow.push(["facility head: the register lists both incidents with the reporter", !/Insiden yang Anda laporkan/.test(reg) && /KNC ·/.test(reg) && /KTD ·/.test(reg) && /dilaporkan Sinta Perawat/.test(reg)]);
+  flow.push(["facility head: the register lists both incidents", !/Insiden yang Anda laporkan/.test(reg) && /\(KNC\)/.test(reg) && /\(KTD\)/.test(reg)]);
   await layouts(fh.p, "/keluhan/insiden", "insiden");
   await fh.p.goto(`${BASE}/keluhan/insiden/${seed.incidentId}`);
-  await fh.p.getByRole("heading", { name: "Kejadian Nyaris Cedera", level: 1 }).waitFor();
+  await fh.p.getByRole("heading", { name: "Kejadian Nyaris Cedera", level: 1 }).waitFor(); await loaded(fh.p);
+  const opened = await main(fh.p);
+  flow.push(["facility head: the open incident names its reporter, beside the register", /Pelapor[\s\S]*Sinta Perawat/.test(opened) && /\(KTD\)/.test(opened)]);
   await fh.p.getByRole("button", { name: "Tangani" }).click();
   await fh.p.getByText("Investigasi belum selesai").first().waitFor();
   flow.push(["taken: 'Investigasi belum selesai' until the investigation is recorded; no close yet",
@@ -238,13 +284,28 @@ try {
   await cl.getByRole("button", { name: "Simpan" }).click();
   await fh.p.getByText("Rak diberi pemisah dan label warna").first().waitFor();
   const closed = await main(fh.p);
-  flow.push(["closed with the corrective action and the full history", /Ditutup/.test(closed) && /Dilaporkan\s+\d[\s\S]*Mulai ditangani\s+\d[\s\S]*Investigasi selesai\s+\d[\s\S]*Keputusan pelaporan\s+\d[\s\S]*Ditutup\s+\d/.test(closed)]);
+  flow.push(["closed with the corrective action and the full history", /Ditutup/.test(closed) && /Riwayat[\s\S]*Dilaporkan\s+[^\n]+\)\s+\d[\s\S]*Mulai ditangani\s+[^\n]+\)\s+\d[\s\S]*Investigasi selesai\s+[^\n]+\)\s+\d[\s\S]*Keputusan pelaporan\s+[^\n]+\)\s+\d[\s\S]*Ditutup\s+[^\n]+\)\s+\d/.test(closed)]);
+  // 0227: the two printed versions; a storage place. 0231: Pelimpahan and Surat Kompetensi.
+  await fh.p.goto(`${BASE}/keluhan/insiden/${seed.incidentId}/cetak?untuk=luar`);
+  await fh.p.getByRole("heading", { name: "Cetak Insiden", level: 1 }).waitFor(); await loaded(fh.p);
+  flow.push(["the outside version names nobody", !/Sinta/.test(await main(fh.p))]);
+  await layouts(fh.p, `/keluhan/insiden/${seed.incidentId}/cetak`, "insiden-cetak");
+  await fh.p.goto(`${BASE}/logbook?tab=temperature`);
+  await fh.p.getByRole("button", { name: "Tambah Tempat" }).click();
+  const pl = fh.p.getByRole("form", { name: "Tambah tempat penyimpanan" });
+  await pl.getByLabel("Nama tempat").fill("Kulkas obat ruang 1");
+  await pl.getByRole("button", { name: "Simpan" }).click();
+  await fh.p.getByText("Kulkas obat ruang 1").first().waitFor();
+  await layouts(fh.p, "/logbook?tab=temperature", "suhu");
+  await layouts(fh.p, "/pelimpahan", "pelimpahan");
+  await layouts(fh.p, "/staf/kompetensi", "kompetensi");
   await fh.c.close();
 
   // Owner reads the logbook of a chosen branch (no Catat).
   const own = await open("own", "203.0.113.194", true);
   await own.p.goto(`${BASE}/logbook?tab=sterilization&cabang=${seed.branches.b1}`);
-  await own.p.getByRole("heading", { name: "Logbook Alat, Sterilisasi & Limbah · Cabang Kemang", level: 1 }).waitFor();
+  await own.p.getByRole("heading", { name: "Logbook Alat, Sterilisasi & Limbah", level: 1 }).waitFor(); await loaded(own.p);
+  flow.push(["the page names the branch the address picked", /Cabang Kemang/.test((await own.p.locator("[data-slot=branch-select]").first().textContent()) ?? "")]);
   flow.push(["owner reads only: no Catat, the read-only note", (await own.p.getByRole("button", { name: "Catat Sterilisasi" }).count()) === 0 && /hanya dapat dibaca/.test(await main(own.p))]);
   await own.c.close();
 } catch (e) {

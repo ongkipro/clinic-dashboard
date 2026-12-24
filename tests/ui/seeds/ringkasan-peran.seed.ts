@@ -130,7 +130,8 @@ it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
   const a = await visitWith("Siti Rahma", 90);
   const { invoiceId: ia } = await as("fo", (db) => openKasirInvoice(db, k(), { patientId: a.pid, visitId: a.v }));
   await as("fo", (db) => issueKasirInvoice(db, k(), ia, [{ itemId: svc.itemId, quantity: 1 }]));
-  await as("fo", (db) => receivePayment(db, k(), ia, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+  await as("fo", (db) => receivePayment(db, k(), ia, [{ method: "cash", amount: 300_000, cashTendered: 300_000 },
+    { method: "qris_manual", amount: 200_000, details: { reference: "412345678902" } }]));
   const e = await as("nur", (db) => startTreatment(db, k(), a.v, { planItemId: a.item, performerId: people.nur.staffId, identityConfirmed: true }));
   await as("nur", (db) => finishTreatment(db, k(), e.executionId, { outcome: "completed" }));
   const b = await visitWith("Dewi Lestari", 45);
@@ -204,7 +205,7 @@ it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
   // Audit: a manual discount within the cashier's limit, a voided invoice, a write-off
   const pd = await patient("Pasien Diskon");
   const { invoiceId: idisc } = await as("fo", (db) => openKasirInvoice(db, k(), { patientId: pd }));
-  await as("fo", (db) => issueKasirInvoice(db, k(), idisc, [{ itemId: serum, quantity: 1, discount: 15_000 }]));
+  await as("fo", (db) => issueKasirInvoice(db, k(), idisc, [{ itemId: serum, quantity: 1, discount: 15_000, why: { reason: "setia" } }]));
   // over the cashier's limit (SET-12 fo 0 %): the manager approves it within the manager limit (10 %), then the line carries 15,000
   const dap = (await q(`select l.discount_approval_id a from invoice_lines l where l.invoice_id = $1`, [idisc])).rows[0].a as string | null;
   if (dap) await as("mgr", (db) => decideApproval(db, dap, true));

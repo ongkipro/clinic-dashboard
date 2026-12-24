@@ -3,17 +3,22 @@
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleDoctorPhotoGet } from "../../src/app/api/v1/public/doctor-photo/[slug]/[doctor]/handler";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
+import { doctorConsentsIn, DOCTOR_CONSENT_READERS, DOCTOR_CONSENT_WRITERS } from "../../src/app/(app)/situs/dokter/data";
+import { doctorNote, siteNote } from "../../src/app/(app)/situs/dokter/labels";
 import { assignBranch, assignRole, createMembership } from "../../src/modules/org/identity";
+import { consentableDoctor } from "../../src/modules/org/staff/staff";
 import {
   approvePublicWebReview,
+  endDoctorConsent,
   getPublicWebReviewSource,
   grantDoctorListingConsent,
   listDoctorListingConsents,
   publishPublicSite,
+  recordDoctorConsent,
   resolvePublicDoctorDetail,
   resolvePublicDoctorsBySlug,
   savePublicWebField,
@@ -24,12 +29,14 @@ import {
 import {
   createMockPublicBookingOtpPort,
   getPublicBookingCatalog,
+  getPublicBookingConfirmation,
   getPublicBookingSlots,
   requestPublicBookingOtp,
   verifyPublicBookingOtpAndBook,
 } from "../../src/modules/public-site/booking/db";
 import { createHarness, testPool } from "../rls/harness";
 
+vi.mock("server-only", () => ({}));
 const VALID_PHOTO_BYTES = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   Buffer.from("synthetic-doctor-portrait-png-fixture-t125", "utf8"),
@@ -75,6 +82,11 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
   let tenantB: string;
   let ownerB: string;
   let docB1: string;
+  let docB2: string;
+  let docB2Membership: string;
+  let fhB1: string;
+  let fhB2: string;
+  let evItemB: string;
 
   async function seedClinic(tag: string) {
     const t = (
@@ -283,7 +295,12 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
     tenantB = b.t;
     ownerB = b.ow;
     docB1 = b.d1.staffId;
-  }, 60_000);
+    docB2 = b.d2.staffId;
+    docB2Membership = b.d2.membershipId;
+    fhB1 = b.fh1;
+    fhB2 = b.fh2;
+    evItemB = b.evItem;
+  }, 300_000);
 
   afterAll(async () => {
     await ownerPool?.end();
@@ -776,6 +793,8 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
       LOCAL_ENV,
     );
     expect(ver1.state).toBe("confirmed");
+    // 0205: the confirmation names the requested doctor by the public slug
+    expect(await getPublicBookingConfirmation(appPool, { slug: slugA, intentToken: intentToken1, commandKey: "t125-book-doc-1" })).toMatchObject({ state: "found", doctorSlug: "dr-nadia" });
 
     const apptRow = await h.admin.query<{ performer_staff_id: string; source: string }>(
       `SELECT performer_staff_id, source FROM public.appointments WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`,
@@ -1172,5 +1191,140 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
     } finally {
       blocker.release();
     }
+  });
+
+  it("a time that began while the code was typed is not booked (0317; a clinic without a minimum notice)", async () => {
+    const slots = await getPublicBookingSlots(appPool, { slug: slugA, treatmentSlug: "konsultasi-dokter", branchSlug: "senopati", date: slotDate });
+    const intentToken = "t125-intent-token-slot-began-0004";
+    const asked = await requestPublicBookingOtp(appPool, {
+      slug: slugA, treatmentSlug: "konsultasi-dokter", branchSlug: "senopati", slotStartIso: slots.slots[0].startsAt, sourceTag: "situs", phoneE164: "+6281299990004",
+      patientName: "Pasien Jam Mulai", birthDate: "1994-03-14", sex: "female", otpCode: "339105", intentToken, clientIp: "198.51.100.13",
+    }, LOCAL_ENV, createMockPublicBookingOtpPort(LOCAL_ENV));
+    expect(asked.state).toBe("otp_sent");
+    // the branch and the doctor work all day today, so only the clock can refuse
+    await h.admin.query(`DELETE FROM branch_hours WHERE branch_id = $1 AND weekday = extract(dow FROM clock_timestamp() AT TIME ZONE 'Asia/Jakarta')`, [branchA1]);
+    await h.admin.query(`INSERT INTO branch_hours (tenant_id, branch_id, weekday, opens, closes) VALUES ($1, $2, extract(dow FROM clock_timestamp() AT TIME ZONE 'Asia/Jakarta'), '00:00', '23:59:59.999999')`, [tenantA, branchA1]);
+    await h.admin.query(`DELETE FROM staff_shifts WHERE staff_id = $1 AND shift_date = (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date`, [docA1]);
+    await h.admin.query(`INSERT INTO staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) VALUES ($1, $2, $3, (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date, '00:00', '23:59', 'work', $4)`,
+      [tenantA, branchA1, docA1, ownerA]);
+    await h.admin.query(`UPDATE public_booking_intents SET slot_start = clock_timestamp() - interval '1 minute' WHERE tenant_id = $1 AND patient_name = 'Pasien Jam Mulai'`, [tenantA]);
+    await expect(verifyPublicBookingOtpAndBook(appPool, { slug: slugA, intentToken, otpCode: "339105", commandKey: "t125-slot-began" }, LOCAL_ENV)).rejects.toThrow(/slot_taken/);
+    expect((await h.admin.query(`SELECT count(*)::int n FROM patients WHERE tenant_id = $1 AND full_name = 'Pasien Jam Mulai'`, [tenantA])).rows[0].n).toBe(0);
+  });
+
+  it("the staff commands: idempotent replay, stale form refused after a withdrawal, reasons kept, other clinics and roles refused", async () => {
+    const as = <T,>(tenantId: string, staffId: string, role: "owner" | "facility_head" | "doctor" | "fo_cashier" | "admin_pusat", branches: "*" | string[], fn: Parameters<typeof withTenantContext<T>>[2]) =>
+      withTenantContext(appPool, { tenantId, staffId, roles: [role], allowedBranchIds: branches, ...(branches === "*" ? {} : { activeBranchId: branches[0] }) }, fn);
+    const branchB1 = (await h.admin.query<{ id: string }>(`SELECT id FROM branches WHERE tenant_id = $1 AND code = 'senopati'`, [tenantB])).rows[0].id;
+    const mine = <T,>(fn: Parameters<typeof withTenantContext<T>>[2]) => as<T>(tenantB, docB1, "doctor", [branchB1], fn);
+    const history = () => mine((db) => listDoctorListingConsents(db));
+    const input = { staffId: docB1, publicSlug: "dr-nadia-beta", displayName: "dr. Nadia Beta", showPhoto: true, photoBytes: VALID_PHOTO_BYTES, photoMediaType: "image/png" as const };
+    const start = await history();
+    const before = start.length;
+    const active = start.find((r) => r.state === "granted")?.id ?? null; // an earlier test may leave one
+
+    // The doctor consents for themselves; the same key answers with the same consent and writes nothing more.
+    const key = "11111111-1111-4111-8111-111111111111";
+    const first = await mine((db) => recordDoctorConsent(db, key, input, active));
+    expect(await mine((db) => recordDoctorConsent(db, key, input, active))).toEqual(first);
+    expect((await history()).length).toBe(before + 1);
+    // The same key with another photo is another body.
+    await expect(mine((db) => recordDoctorConsent(db, key, { ...input, photoBytes: REPLACEMENT_PHOTO_BYTES }, active))).rejects.toMatchObject({ code: "ERR_IDEMPOTENCY_CONFLICT" });
+
+    // A form rendered before another change is refused and changes nothing; one that names the active consent renews it.
+    const stale = { ...input, displayName: "dr. Nadia Lama", showPhoto: false, photoBytes: null, photoMediaType: null, acknowledgementRef: "Formulir 1" };
+    await expect(as(tenantB, ownerB, "owner", "*", (db) => recordDoctorConsent(db, "22222222-2222-4222-8222-222222222222", stale, null))).rejects.toMatchObject({ code: "ERR_VERSION_CONFLICT" });
+    expect((await history()).find((r) => r.state === "granted")?.id).toBe(first.id);
+    const renewed = await as(tenantB, ownerB, "owner", "*", (db) => recordDoctorConsent(db, "33333333-3333-4333-8333-333333333333", stale, first.id));
+
+    // Withdrawn by the doctor: the clinic's older form cannot put them back, and the replayed withdrawal is the same answer.
+    const wkey = "44444444-4444-4444-8444-444444444444";
+    const gone = await mine((db) => endDoctorConsent(db, wkey, docB1, "doctor"));
+    expect(gone.id).toBe(renewed.id);
+    expect(await mine((db) => endDoctorConsent(db, wkey, docB1, "doctor"))).toEqual(gone);
+    await expect(as(tenantB, ownerB, "owner", "*", (db) => recordDoctorConsent(db, "55555555-5555-4555-8555-555555555555", stale, renewed.id))).rejects.toMatchObject({ code: "ERR_VERSION_CONFLICT" });
+    const rows = await history();
+    expect(rows.filter((r) => r.state === "granted")).toEqual([]);
+    expect(rows[0]).toMatchObject({ id: renewed.id, withdrawalReason: "withdrawn_by_doctor" });
+
+    // Refusals carry a stable code and the field.
+    await expect(mine((db) => recordDoctorConsent(db, "66666666-6666-4666-8666-666666666666", { staffId: docB1, publicSlug: "api", displayName: "dr. Nadia" }, null)))
+      .rejects.toMatchObject({ code: "ERR_INVALID_INPUT", reason: "invalid_public_slug" });
+    await expect(as(tenantB, ownerB, "owner", "*", (db) => recordDoctorConsent(db, "77777777-7777-4777-8777-777777777777", { ...stale, acknowledgementRef: null }, null)))
+      .rejects.toMatchObject({ code: expect.stringMatching(/^ERR_(FORBIDDEN|INVALID_INPUT)$/) });
+
+    // Another clinic's owner, and roles without authority.
+    for (const [i, run] of ([
+      (k: string) => as(tenantA, ownerA, "owner", "*", (db) => recordDoctorConsent(db, k, stale, null)),
+      (k: string) => as(tenantA, ownerA, "owner", "*", (db) => endDoctorConsent(db, k, docB1, "clinic")),
+      (k: string) => as(tenantA, foA, "fo_cashier", [branchA1], (db) => recordDoctorConsent(db, k, { ...stale, staffId: docA1 }, null)),
+      (k: string) => as(tenantA, fhA2, "facility_head", [branchA2], (db) => recordDoctorConsent(db, k, { ...stale, staffId: docA1 }, null)),
+      (k: string) => as(tenantA, docA2, "doctor", [branchA2], (db) => recordDoctorConsent(db, k, { ...stale, staffId: docA1 }, null)),
+    ] as const).entries()) {
+      await expect(run(`88888888-8888-4888-8888-88888888888${i}`), `refusal ${i}`).rejects.toMatchObject({ code: expect.stringMatching(/^ERR_(FORBIDDEN|NOT_FOUND)$/) });
+    }
+    expect((await history()).filter((r) => r.state === "granted")).toEqual([]);
+  });
+
+  it("Persetujuan Dokter: each role's list, someone no longer a doctor stays withdrawable, and the notes say what holds a doctor back", async () => {
+    const branch = async (code: string) => (await h.admin.query<{ id: string }>(`SELECT id FROM branches WHERE tenant_id = $1 AND code = $2`, [tenantB, code])).rows[0].id;
+    const [b1, b2] = [await branch("senopati"), await branch("bsd")];
+    const view = (role: "owner" | "admin_pusat" | "facility_head" | "doctor", staffId: string, branchId?: string) =>
+      withTenantContext(appPool, { tenantId: tenantB, staffId, roles: [role], allowedBranchIds: branchId ? [branchId] : "*", ...(branchId ? { activeBranchId: branchId } : {}) },
+        (db) => doctorConsentsIn(db, { role, staffId, staffName: "dr. Uji", branchId }));
+    const ids = async (v: ReturnType<typeof view>) => (await v).doctors.map((d) => d.staffId);
+    const asOwner = <T,>(fn: Parameters<typeof withTenantContext<T>>[2]) => withTenantContext<T>(appPool, { tenantId: tenantB, staffId: ownerB, roles: ["owner"], allowedBranchIds: "*" }, fn);
+    const consent = (staffId: string, publicSlug: string) => asOwner((db) =>
+      grantDoctorListingConsent(db, { staffId, publicSlug, displayName: "dr. Bima Beta", showPhoto: true, photoBytes: VALID_PHOTO_BYTES, photoMediaType: "image/png", acknowledgementRef: "Formulir 2" }));
+    const ownerRow = async () => (await view("owner", ownerB)).doctors.find((d) => d.staffId === docB2);
+
+    // Who sees whom: a facility head only the doctors of the active branch, a doctor only themselves, Owner and Admin Pusat everyone.
+    expect(await ids(view("owner", ownerB))).toEqual(expect.arrayContaining([docB1, docB2]));
+    expect(await ids(view("facility_head", fhB1, b1))).toContain(docB1);
+    expect(await ids(view("facility_head", fhB1, b1))).not.toContain(docB2);
+    expect(await ids(view("facility_head", fhB2, b2))).toEqual([docB2]);
+    const self = await view("doctor", docB2, b2);
+    expect(self.doctors.map((d) => d.staffId)).toEqual([docB2]);
+    expect(self.site).toBeNull();
+    // Admin Pusat reads and never records.
+    expect(DOCTOR_CONSENT_READERS).toContain("admin_pusat");
+    expect(DOCTOR_CONSENT_WRITERS).toEqual(["owner", "facility_head", "doctor"]);
+
+    await consent(docB2, "dr-bima-beta");
+    expect(siteNote((await view("owner", ownerB)).site)).toBeNull();
+    expect(doctorNote((await ownerRow())!)).toBeNull();
+
+    // The branch leaves its publish window; then the counsel approval ends.
+    await h.admin.query(`UPDATE branches SET publish_until = clock_timestamp() - interval '1 minute' WHERE id = $1`, [b2]);
+    expect(doctorNote((await ownerRow())!)).toMatch(/masa tayang/);
+    await h.admin.query(`UPDATE branches SET publish_until = NULL WHERE id = $1`, [b2]);
+    await h.admin.query(`UPDATE evidence_items SET state = 'rejected' WHERE id = $1`, [evItemB]);
+    expect(siteNote((await view("owner", ownerB)).site)).toMatch(/Pendapat hukum situs tidak lagi berlaku/);
+    await h.admin.query(`UPDATE evidence_items SET state = 'approved' WHERE id = $1`, [evItemB]);
+
+    // Deactivated: listed because of the consent, no new consent, and the withdrawal still removes the photo.
+    await h.admin.query(`UPDATE memberships SET effective_from = clock_timestamp() - interval '2 minutes', effective_to = clock_timestamp() - interval '1 minute' WHERE id = $1`, [docB2Membership]);
+    const gone = (await ownerRow())!;
+    expect(gone).toMatchObject({ isDoctor: false, active: { publicSlug: "dr-bima-beta" } });
+    expect(doctorNote(gone)).toMatch(/bukan dokter aktif/);
+    await asOwner((db) => endDoctorConsent(db, "99999999-9999-4999-8999-999999999999", docB2, "clinic"));
+    expect(await ownerRow()).toMatchObject({ active: null, history: [{ photoRef: null, withdrawalReason: "withdrawn_by_clinic" }] });
+    await h.admin.query(`UPDATE memberships SET effective_to = NULL WHERE id = $1`, [docB2Membership]);
+
+    // The doctor role is removed while the person stays active: the same.
+    await consent(docB2, "dr-bima-beta");
+    await h.admin.query(`DELETE FROM staff_branches WHERE tenant_id = $1 AND staff_id = $2`, [tenantB, docB2]);
+    await h.admin.query(`DELETE FROM staff_roles WHERE tenant_id = $1 AND staff_id = $2`, [tenantB, docB2]);
+    expect(await ownerRow()).toMatchObject({ isDoctor: false, active: { publicSlug: "dr-bima-beta" } });
+    expect(await ids(view("facility_head", fhB2, b2))).toEqual([]);
+  });
+
+  it("consentableDoctor: the staff page links a facility head only to doctors of the active branch", () => {
+    const s = { staffId: "s", name: "dr. A", active: true, from: new Date(), to: null, roles: [{ role: "nurse" as const, branchIds: ["a"] }, { role: "doctor" as const, branchIds: ["b"] }] };
+    expect(consentableDoctor(s, "facility_head", "b")).toBe(true);
+    expect(consentableDoctor(s, "facility_head", "a")).toBe(false); // the nurse role there does not count
+    expect(consentableDoctor(s, "facility_head", undefined)).toBe(false);
+    expect(consentableDoctor(s, "owner", undefined)).toBe(true);
+    expect(consentableDoctor({ ...s, active: false }, "owner", undefined)).toBe(false);
   });
 });

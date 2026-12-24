@@ -14,7 +14,7 @@ import { cancelRequest, createRequest, decideRequest, getRequest, listRequests, 
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { decideSubstitution, pendingSubstitutions, requestSubstitution, setPackageContents } from "../../../src/modules/packages/packages";
-import { defineCases, type IsolationEnv } from "../case";
+import { type IsolationCase, defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -118,9 +118,10 @@ const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "
 const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
 
 export default defineCases(
-  {
+  // The list is a slot of its own beside the open record (list-record.tsx): @daftar on the list's address, its default on a record's.
+  ...["/permintaan", "/permintaan/@daftar", "/permintaan/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/permintaan",
+    id,
     expect: "filtered",
     marker,
     async run(env) {
@@ -128,7 +129,7 @@ export default defineCases(
       await swap(env, v.patient);
       return asMine(env, "doctor", async (db) => ok({ requests: await listRequests(db as never, null), substitutions: await pendingSubstitutions(db as never) }));
     },
-  },
+  })),
   {
     kind: "route",
     id: "/permintaan/[id]",

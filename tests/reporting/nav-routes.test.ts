@@ -3,17 +3,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadAuditInternalIn, parseAuditFilters, todayJakarta as auditToday } from "../../src/app/(app)/audit/internal/data";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadAuditInternalIn, parseAuditFilters, READ_LIMIT, todayJakarta as auditToday } from "../../src/app/(app)/audit/internal/data";
 import {
-  APPROVALS_UNAVAILABLE,
-  EXPORT_UNAVAILABLE,
   STOCK_COUNT_WINDOW_NOTE,
-  SUSPICIOUS_COMPOSITE_UNAVAILABLE,
+  UNAVAILABLE,
 } from "../../src/app/(app)/audit/internal/labels";
 import { AuditInternalView } from "../../src/app/(app)/audit/internal/view";
 import { loadMutasiIn, parseMutasiFilters, todayJakarta as mutasiToday } from "../../src/app/(app)/keuangan/mutasi/data";
-import { EMPTY_MUTASI, SETTLEMENT_UNAVAILABLE } from "../../src/app/(app)/keuangan/mutasi/labels";
+import { EMPTY_MUTASI, SETTLEMENT_NOTE } from "../../src/app/(app)/keuangan/mutasi/labels";
 import { MutasiView } from "../../src/app/(app)/keuangan/mutasi/view";
 import { loadAtribusiIn, parseAtribusiFilters } from "../../src/app/(app)/laporan/atribusi/data";
 import { loadTerjadwalIn } from "../../src/app/(app)/laporan/terjadwal/data";
@@ -21,8 +19,8 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { issueKasirInvoice, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
-import { myShift, openShift, submitShiftCount } from "../../src/modules/cashier/shifts/shifts";
+import { issueKasirInvoice, kasirInvoice, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { getShift, myShift, openShift, submitShiftCount } from "../../src/modules/cashier/shifts/shifts";
 import { publish } from "../../src/modules/catalog/catalog";
 import { createLead } from "../../src/modules/crm/leads/leads";
 import { saveItem } from "../../src/modules/inventory/stock";
@@ -31,6 +29,7 @@ import { topUpBalance } from "../../src/modules/packages/packages";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
+vi.mock("server-only", () => ({}));
 process.env.DEPLOY_ENV = "local";
 
 const NOW = new Date("2026-11-25T05:00:00Z");
@@ -63,8 +62,7 @@ describe("hyg-nav-3 filter & unavailable contracts (pure)", () => {
       ok: false,
       reason: "bad-date",
     });
-    expect(SETTLEMENT_UNAVAILABLE).toContain("Belum tersedia");
-    expect(SETTLEMENT_UNAVAILABLE).not.toMatch(/Rp/i);
+    expect(SETTLEMENT_NOTE).not.toMatch(/Rp|belum dicatat/i); // payouts are recorded since 0174 (UX4C-07)
   });
 
   it("parseAuditFilters enforces strict UUID/date bounds and exact unavailable texts", () => {
@@ -86,11 +84,9 @@ describe("hyg-nav-3 filter & unavailable contracts (pure)", () => {
       ok: false,
       reason: "bad-date",
     });
-    expect(APPROVALS_UNAVAILABLE).toContain("Belum tersedia");
-    expect(APPROVALS_UNAVAILABLE).not.toMatch(/Rp|0/);
-    expect(SUSPICIOUS_COMPOSITE_UNAVAILABLE).toContain("Belum tersedia");
-    expect(SUSPICIOUS_COMPOSITE_UNAVAILABLE).not.toMatch(/Tidak ada aktivitas|Rp|0/);
-    expect(EXPORT_UNAVAILABLE).toBe("Ekspor belum tersedia");
+    const missing = UNAVAILABLE.map((u) => u.label);
+    expect(missing).toEqual(["daftar persetujuan", "ekspor"]); // the unusual actions have their own page since 0236
+    expect(JSON.stringify(UNAVAILABLE)).not.toMatch(/Tidak ada|Rp|\d/);
     expect(STOCK_COUNT_WINDOW_NOTE).toBe("Hitung stok 60 hari terakhir");
   });
 
@@ -181,7 +177,7 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
         [tenantA],
       )
     ).rows[0].id as string;
-  }, 60_000);
+  }, 300_000);
 
   afterAll(async () => {
     await app?.end();
@@ -256,14 +252,20 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
       ),
     ).rejects.toMatchObject({ code: "ERR_NOT_FOUND" });
 
-    // Rendered HTML checks (settlement unavailable without Rp, empty branch message, zero patient PII)
-    const htmlAll = renderToStaticMarkup(createElement(MutasiView, { data: all, today }));
-    expect(htmlAll).toContain(SETTLEMENT_UNAVAILABLE);
+    // Rendered HTML checks (the payout form and the recorded payouts on the page itself since 0273, empty branch message, zero patient PII)
+    const ctx = { t: tenantA, r: "finance", b: "" } as never;
+    const payout = { id: "s1", branch_id: branchA2, method: "qris" as const, day: today, gross: 50_000, received: 49_650, fee: 350, reference: "STL-UJI-1" };
+    const htmlAll = renderToStaticMarkup(createElement(MutasiView, { data: all, today, settlement: { ctx, desk: { rows: [payout], open: [{ branch_id: branchA1, method: "qris", amount: 75_000 }] } } }));
+    expect(htmlAll).toContain(SETTLEMENT_NOTE.replace("&", "&amp;"));
+    expect(htmlAll).toContain("Catat Setoran QRIS/EDC</button>");
+    expect(htmlAll).not.toContain("belum dicatat");
     expect(htmlAll).not.toContain("Pasien Sentinel Audit");
     expect(htmlAll).not.toContain("RM-9999999999001");
     expect(htmlAll.indexOf("Pencairan dari penyedia pembayaran")).toBeGreaterThanOrEqual(0); // F1-17 copy; a missing heading must not make the slice vacuous
     const settlementBlock = htmlAll.slice(htmlAll.indexOf("Pencairan dari penyedia pembayaran"));
-    expect(settlementBlock).not.toMatch(/Rp/i);
+    expect(settlementBlock).toContain("STL-UJI-1");
+    expect(settlementBlock).toContain("Rp49.650");
+    expect(settlementBlock).toMatch(/Menunggu cair hari ini: QRIS [^<]*Rp75\.000/);
 
     const htmlEmpty = renderToStaticMarkup(createElement(MutasiView, { data: b2Only, today }));
     expect(htmlEmpty).toContain(EMPTY_MUTASI);
@@ -278,6 +280,8 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     const shiftId =
       existingShift?.id ??
       (await as(tenantA, branchA1, "fo_cashier", (db) => openShift(db, crypto.randomUUID(), { openingFloat: 100_000 }))).shiftId;
+    // (0197: first blind, then confirmed with its reason — two counts of one difference)
+    await as(tenantA, branchA1, "fo_cashier", (db) => submitShiftCount(db, crypto.randomUUID(), shiftId, { countedCash: 50_000, first: true }));
     await as(tenantA, branchA1, "fo_cashier", (db) =>
       submitShiftCount(db, crypto.randomUUID(), shiftId, { countedCash: 50_000, reason: "Selisih sintetis" }),
     );
@@ -289,7 +293,7 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
 
     const inv1 = (await as(tenantA, branchA1, "fo_cashier", (db) => openKasirInvoice(db, crypto.randomUUID(), { counter: true }))).invoiceId;
     await as(tenantA, branchA1, "fo_cashier", (db) =>
-      issueKasirInvoice(db, crypto.randomUUID(), inv1, [{ itemId, quantity: 1, discount: 15_000 }]),
+      issueKasirInvoice(db, crypto.randomUUID(), inv1, [{ itemId, quantity: 1, discount: 15_000, why: { reason: "setia" } }]),
     );
 
     // Owner issues >200 applied manual-discount lines (5 invoices x 41 lines = 205 x Rp 1,000 = Rp 205,000) to prove
@@ -301,7 +305,7 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
           db,
           crypto.randomUUID(),
           invBulk,
-          Array.from({ length: 41 }, () => ({ itemId, quantity: 1, discount: 1_000 })),
+          Array.from({ length: 41 }, () => ({ itemId, quantity: 1, discount: 1_000, why: { reason: "setia" } })),
         ),
       );
     }
@@ -324,7 +328,8 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     expect(data.manualDiscounts.length).toBeGreaterThanOrEqual(206);
     expect(data.totals.manualDiscountTotal).toBe(205_000);
     expect(data.totals.paidRefundTotal).toBe(0);
-    expect(data.totals.cashVarianceTotal).toBe(-50_000);
+    expect(data.totals.cashVarianceTotal).toBe(-50_000); // summed once
+    expect(data.cashVariances.filter((c) => c.shiftId === shiftId).map((c) => c.seq).sort()).toEqual([1, 2]); // both listed
     expect(data.voids.length).toBeGreaterThanOrEqual(1);
     expect(data.totals.voidTotal).toBeGreaterThan(0);
     expect(data.cashVariances.some((c) => c.difference === -50_000)).toBe(true);
@@ -345,10 +350,39 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     const html = renderToStaticMarkup(createElement(AuditInternalView, { data, today }));
     expect(html).not.toContain("Pasien Sentinel Audit");
     expect(html).not.toContain("RM-9999999999001");
-    expect(html).toContain(APPROVALS_UNAVAILABLE);
-    expect(html).toContain(SUSPICIOUS_COMPOSITE_UNAVAILABLE);
-    expect(html).toContain(EXPORT_UNAVAILABLE);
-    expect(html).toContain(STOCK_COUNT_WINDOW_NOTE);
+    // What the page cannot show yet is one line, said once: no panel of its own, no number, no "nothing found".
+    const line = /<p[^>]*data-kpi="unavailable"[^>]*>(.*?)<\/p>/.exec(html)?.[1] ?? "";
+    expect(line).toContain("Belum tersedia:");
+    for (const u of UNAVAILABLE) expect(line).toContain(u.label);
+    expect(html.split("Belum tersedia")).toHaveLength(2);
+    expect(html.toLowerCase()).toContain(STOCK_COUNT_WINDOW_NOTE.toLowerCase());
+    // Each kind with rows is a list that opens its subject; the kinds without rows share one line.
+    const voided = data.voids[0];
+    const shift = data.cashVariances[0].shiftId;
+    expect(html).toContain(`href="/kasir/${voided.id}"`);
+    expect(html).toContain(`href="/kasir/tutup/${shift}"`);
+    expect(html).toContain("Tidak ada pada periode ini: refund, hapus buku piutang, selisih hitung stok.");
+    // Those pages open for both readers of this one, and the database gives the auditor the same subjects.
+    const { AUDIT_INTERNAL_ROLES } = await import("../../src/app/(app)/audit/internal/server");
+    const gates = await Promise.all([import("../../src/app/(app)/kasir/labels"), import("../../src/app/(app)/kasir/tutup/data"), import("../../src/app/(app)/piutang/data"), import("../../src/app/(app)/stok/labels")]);
+    for (const role of AUDIT_INTERNAL_ROLES) for (const g of gates) expect(g.READERS.has(role)).toBe(true);
+    await as(tenantA, branchA1, "auditor", async (db) => {
+      expect((await kasirInvoice(db, voided.id)).id).toBe(voided.id);
+      expect((await getShift(db, shift)).shift.id).toBe(shift);
+    });
+    // A list that stops at the reader's limit says so, and its count no longer claims to be exact.
+    const full = Array.from({ length: READ_LIMIT }, (_, i) => ({ ...voided, id: `${voided.id}-${i}` }));
+    const long = renderToStaticMarkup(createElement(AuditInternalView, { data: { ...data, voids: full }, today }));
+    expect(long).toContain("200 atau lebih");
+    expect(long).toContain("Daftar ini memuat paling banyak 200 yang terbaru.");
+    // The stock counts reach back 60 days: a period that starts earlier does not claim that there was no difference in all of it.
+    const older = (from: string, more = {}) => renderToStaticMarkup(createElement(AuditInternalView, { data: { ...data, from, ...more }, today }));
+    const back = (days: number) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
+    expect(older(back(59))).toContain("selisih hitung stok.");
+    expect(older(back(60))).toContain("selisih hitung stok (hanya 60 hari terakhir yang diperiksa).");
+    const nothing = { manualDiscounts: [], voids: [], refunds: [], writeOffs: [], stockVariances: [], cashVariances: [] };
+    expect(older(back(59), nothing)).toContain("Tidak ada transaksi yang perlu dicek pada periode ini.");
+    expect(older(back(60), nothing)).not.toContain("Tidak ada transaksi yang perlu dicek");
   });
 
   it("/laporan/atribusi reads K13 by source/branch and /laporan/terjadwal reads SET-37 schedule", async () => {

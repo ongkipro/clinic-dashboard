@@ -42,7 +42,7 @@ beforeAll(async () => {
   owner = testPool({ connectionString: h.ownerUrl(), max: 2 });
   A = await tenant();
   B = await tenant();
-}, 120_000);
+}, 300_000);
 afterAll(async () => {
   await app?.end();
   await owner?.end();

@@ -47,6 +47,7 @@ import {
 } from "../../src/modules/public-site";
 import {
   getPublicBookingCatalog,
+  getPublicBookingConfirmation,
   getPublicBookingSlots,
   hmacHex,
   requestPublicBookingOtp,
@@ -143,15 +144,11 @@ describe("T-126 pure UX-24 booking model (PR-67)", () => {
     expect(publicState(null).kind).toBe("unavailable");
     expect(otpSender("Klinik A", "+6281234567890")).toContain("WhatsApp Klinik A");
     expect(otpSender("Klinik A", null)).toContain("nomor layanan Klinik A");
-    const on = { dpBooking: true, dpCutoffHours: 24 };
+    // The terms are the database's text (tests/ui/hold-text.test.ts); the page puts the amount in and shows nothing while DP booking is off.
+    const on = { dpBooking: true, dpTerms: "Uang muka (DP) Rp{jumlah} adalah bagian dari harga layanan." };
     expect(dpNote(null, on)).toBeNull();
     expect(dpNote(150_000, on)).toContain("Rp150.000");
-    // G-33: the sentence follows SET-10 of the branch (cutoff, DP booking on/off) and states forfeiture (PR-22).
-    const n48 = dpNote(150_000, { dpBooking: true, dpCutoffHours: 48 }) ?? "";
-    expect(n48).toContain("paling lambat 48 jam sebelumnya");
-    expect(n48).toContain("kurang dari 48 jam sebelumnya atau tidak datang membuat DP hangus");
-    expect(n48).not.toContain("24 jam");
-    expect(dpNote(150_000, { dpBooking: false, dpCutoffHours: 24 })).toBeNull();
+    expect(dpNote(150_000, { ...on, dpBooking: false })).toBeNull();
     expect(dpNote(150_000, null)).toBeNull();
   });
 });
@@ -339,7 +336,7 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
     B = await setupBookingTenant("Beta");
     // The harness runs the whole migration chain under the shared migrate lock; HYG-AUDIT-22 (0156-0160) lengthened that
     // chain, and under the full suite this hook passed 30 s while alone it takes a few seconds. Still below the 300 s default.
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     if (prevDeployEnv === undefined) delete process.env.DEPLOY_ENV;
@@ -367,6 +364,11 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
       ),
     );
     expect(boundErr).toContain("ERR_FORBIDDEN");
+    const boundConfirmation = await errMsg(
+      withTenantContext(app, { tenantId: A.tenantId, staffId: A.owner.staffId, roles: ["owner"], allowedBranchIds: "*" }, (db) =>
+        getPublicBookingConfirmation(db, { slug: A.siteSlug, intentToken: "tok", commandKey: "cmd" })),
+    );
+    expect(boundConfirmation).toContain("ERR_FORBIDDEN");
   });
 
   it("catalog & slot reader return opaque public handles only (zero UUIDs) and fail closed on doctor handle until T-125", async () => {
@@ -387,7 +389,7 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
     );
     const catB = await getPublicBookingCatalog(app, B.siteSlug);
     if (catB.state !== "open") throw new Error("unreachable");
-    expect(catB.branches.find((b) => b.slug === B.branchSlug)).toMatchObject({ dpBooking: true, dpCutoffHours: 48 });
+    expect(catB.branches.find((b) => b.slug === B.branchSlug)).toMatchObject({ dpBooking: true, dpCutoffHours: 48, dpTerms: expect.stringContaining("paling lambat 48 jam sebelumnya") });
     const catA = await getPublicBookingCatalog(app, A.siteSlug);
     if (catA.state !== "open") throw new Error("unreachable");
     expect(catA.branches.every((b) => !b.dpBooking && b.dpCutoffHours === 24)).toBe(true);
@@ -635,17 +637,28 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
     expect(ver1).toMatchObject({ state: "confirmed", replayed: false, sourceTag: "situs-perawatan", holdUntil: null });
     expect(JSON.stringify(ver1)).not.toMatch(UUID_RE);
 
+    // P22 (0205): the confirmation reader names this booking only to the holder of its token, at its clinic, with its command key.
+    const own = { slug: A.siteSlug, intentToken: token1, commandKey: cmd1 };
+    const seen = await getPublicBookingConfirmation(app, own);
+    expect(seen).toEqual({ state: "found", treatmentSlug: "facial-oksigen", branchSlug: A.branchSlug, doctorSlug: null });
+    for (const other of [
+      { ...own, slug: B.siteSlug }, // another clinic
+      { ...own, slug: "tidak-ada" },
+      { ...own, intentToken: "tok-orang-lain" }, // another person's booking
+      { ...own, commandKey: "cmd-lain" },
+    ]) expect(await getPublicBookingConfirmation(app, other)).toEqual({ state: "not_found" });
+
     // Verify DB state: online_pending patient created with gap-free RM- MRN, phone_e164 cleared on intent
     const patRows = (
-      await h.admin.query<{ id: string; mrn: string; identity_type: string; created_by: string | null; created_as: string }>(
-        `select p.id, p.mrn, p.identity_type, p.created_by, p.created_as
+      await h.admin.query<{ id: string; mrn: string; identity_type: string; created_by: string | null; created_as: string; religion: string; education: string; marital_status: string }>(
+        `select p.id, p.mrn, p.identity_type, p.created_by, p.created_as, p.religion, p.education, p.marital_status
            from patients p join contact_points cp on cp.patient_id = p.id
           where p.tenant_id = $1 and cp.value = $2`,
         [A.tenantId, phone1],
       )
     ).rows;
     expect(patRows).toHaveLength(1);
-    expect(patRows[0]).toMatchObject({ identity_type: "online_pending", created_by: null, created_as: "patient_online" });
+    expect(patRows[0]).toMatchObject({ identity_type: "online_pending", created_by: null, created_as: "patient_online", religion: "belum_diisi", education: "belum_diisi", marital_status: "belum_diisi" }); // nobody answered these (0226)
     expect(patRows[0].mrn).toMatch(/^RM-\d{6}$/);
 
     const intentRow = (
@@ -752,6 +765,10 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
       LOCAL_ENV,
     );
     expect(req2).toMatchObject({ state: "otp_sent", dpRequired: true });
+    // an open booking has nothing to confirm yet, and the first booking's key does not open it
+    for (const commandKey of [cmd1, `cmd-dp-${seq}`]) {
+      expect(await getPublicBookingConfirmation(app, { slug: A.siteSlug, intentToken: token2, commandKey })).toEqual({ state: "not_found" });
+    }
 
     const ver2 = await verifyPublicBookingOtpAndBook(
       app,
@@ -1451,6 +1468,30 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
         ),
       ),
     ).toContain("ip_quota");
+
+    // HYG-AUDIT-100 (c): an IPv6 address counts by its /64. 19 recent intents, then two addresses of that /64: the first is the 20th,
+    // the second is refused; the next /64 is not.
+    const key64 = hmacHex("ip:2001:0db8:00aa:0001::/64", LOCAL_ENV);
+    for (let i = 0; i < 19; i++) {
+      await h.admin.query(
+        `insert into public_booking_intents (tenant_id, intent_hash, branch_id, catalog_version_id, slot_start, source_tag, phone_e164, phone_hash, patient_name, birth_date, sex, otp_hash, otp_expires_at, ip_hash)
+         values ($1, $2, $3, $4, $5::timestamptz, 'situs', '+628120004000', $6, 'Seed IP Enam', '1990-01-01', 'female', $7, clock_timestamp() + interval '5 minutes', $8)`,
+        [B.tenantId, sha256(`ip6-${seq}-${i}`), B.branchId, verB, raceSlot, sha256(`p6-${i}`), sha256(`o6-${i}`), key64],
+      );
+    }
+    const fromIp6 = (clientIp: string, n: number) =>
+      requestPublicBookingOtp(
+        app,
+        {
+          slug: A.siteSlug, treatmentSlug: "facial-oksigen", branchSlug: A.branchSlug, slotStartIso: raceSlot, sourceTag: "situs",
+          phoneE164: `+62812666000${n}`, patientName: "Pasien IP Enam", birthDate: "1992-01-01", sex: "female", otpCode: "664466",
+          intentToken: `tok-ip6-${++seq}`, clientIp,
+        },
+        LOCAL_ENV,
+      );
+    expect((await fromIp6("2001:db8:aa:1::1", 1)).state).toBe("otp_sent");
+    expect(await errMsg(fromIp6("2001:db8:aa:1:ffff::2", 2))).toContain("ip_quota");
+    expect((await fromIp6("2001:db8:aa:2::1", 3)).state).toBe("otp_sent");
 
     // Atomic tenant quota (r2 finding #1): bring tenant A to 199 recent intents, race 2 distinct IP/phone requests -> only 1 succeeds!
     const curTenantCnt = Number(

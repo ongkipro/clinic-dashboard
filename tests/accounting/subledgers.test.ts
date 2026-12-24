@@ -11,7 +11,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
-import { exportRows, recordVatInputCredit, recordVatPayment, rollforward, toCsv, type Rollforward } from "../../src/modules/accounting/subledgers/subledgers";
+import { exportRows, recordVatInputCredit, recordVatPayment, rollforward, toCsv, type Ledger, type Rollforward } from "../../src/modules/accounting/subledgers/subledgers";
 import { releaseAddition } from "../../src/modules/cashier/additions/additions";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { collectReceivable, convertToReceivable, payRefund, requestRefund, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
@@ -34,9 +34,11 @@ import { finishTreatment, startTreatment } from "../../src/modules/treatment/tre
 import { closeVisit } from "../../src/modules/visits/visits";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { recordPayment, reversePayable } from "../../src/modules/purchasing/payables/payables";
+import { saveItem } from "../../src/modules/inventory/stock";
 import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
+import { emptyReaders, expectReadersUnchanged } from "./reader-rewrite";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -187,7 +189,7 @@ const applyDo = async (invoiceId: string, depositId: string, staff: P) =>
   (await h.admin.query(`select deposit_apply_do(i, d, $3, 'fo_cashier') l from invoices i, booking_deposits d where i.id = $1 and d.id = $2`, [invoiceId, depositId, staff.staffId])).rows[0].l as string | null;
 
 const roll = (p: P, from = monthStart(), to = today(), branchId?: string | null) => as(p, (db) => rollforward(db, { from, to, branchId }));
-const L = (r: Rollforward, l: keyof Rollforward["ledgers"]) => r.ledgers[l];
+const L = (r: Rollforward, l: Ledger) => r.ledgers[l];
 // The movement sum of one ledger and object, through the (not granted) movements function, as the migration owner.
 const objSum = async (t: T, ledger: string, objectId: string) =>
   Number((await h.admin.query(`select coalesce(sum(amount), 0) s from subledger_movements($1) where ledger = $2 and object_id = $3`, [t.tenantId, ledger, objectId])).rows[0].s);
@@ -953,13 +955,14 @@ describe("r2 coverage: consultation re-charge across periods, supplier payment r
     expect(rows).toEqual([{ term: "supplier_payment", d: wib(-2 * 86_400_000), a: -450_000 }, { term: "supplier_payment_reversed", d: today(), a: 450_000 }]);
   });
 
-  it("pre-cutover partially paid interrupted taxable addition: the reversal reconstructed from dated facts (writer formula) — VAT −16,500, paid-not-delivered exact, no residue, closing complete", async () => {
+  // second row: a VAT with a fraction (7,433 × 75,000 / 350,000 = 1,592.79): the writer cuts to 1,592, so the ledger does too (HYG-AUDIT-110, 0235)
+  it.each([[666_000, 333_000, 33_000, 16_500], [350_000, 75_000, 7_433, 1_592]])("pre-cutover partially paid interrupted taxable addition of %i, paid %i: the reversal reconstructed from dated facts (writer formula) — VAT %i − %i, paid-not-delivered exact, no residue, closing complete", async (price, half, vat, back) => {
     const t = await tenant("PT Interupsi Sintetis");
     const own = await person(t, "owner"); const fin = await person(t, "finance"); const fo = await person(t, "fo_cashier", t.b1); const fh = await person(t, "facility_head", t.b1);
     const doc = await person(t, "doctor", t.b1); const nur = await person(t, "nurse", t.b1); const bc = await person(t, "bc", t.b1);
     await credential(t, doc, t.b1, fh, own);
     const s = await as(own, (db) => publish(db, { kind: "service", code: "IN-SVC" }, {
-      name: "Layanan Pajak Interupsi", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 666_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+      name: "Layanan Pajak Interupsi", tax_category: "taxable_service", tax_basis: "Jasa", normal_price: price, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
       indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
     } as never, "Baru"));
     if (s.approvalId) await as(fh, (db) => db.query(`select approval_decide($1, true, null)`, [s.approvalId]));
@@ -979,7 +982,7 @@ describe("r2 coverage: consultation re-charge across periods, supplier payment r
     await as(bc, (db) => confirmSelection(db, key(), v, { items: [{ planItemId: items[0] }] }));
     const { invoiceId: first } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
     await as(fo, (db) => issueKasirInvoice(db, key(), first, [{ itemId: s.itemId, quantity: 1 }]));
-    await as(fo, (db) => receivePayment(db, key(), first, [{ method: "cash", amount: 666_000, cashTendered: 666_000 }]));
+    await as(fo, (db) => receivePayment(db, key(), first, [{ method: "cash", amount: price, cashTendered: price }]));
     const { requestId } = await as(nur, (db) => createRequest(db, key(), v, { kind: "addition", planId, catalogVersionId: s.versionId, stage: 1, qty: 1, reason: "Area tambahan" }));
     const dec = await as(doc, (db) => decideRequest(db, key(), requestId, true, null));
     const addItem = (dec as { item_id: string }).item_id;
@@ -988,12 +991,12 @@ describe("r2 coverage: consultation re-charge across periods, supplier payment r
     await as(fo, (db) => releaseAddition(db, key(), addItem, fo.staffId));
     const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
     await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: s.itemId, quantity: 1, planItemId: addItem }]));
-    await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 333_000, cashTendered: 333_000 }])); // half paid: VAT 33,000
+    await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: half, cashTendered: half }])); // half paid: VAT 33,000
     const e = await as(doc, (db) => startTreatment(db, key(), v, { planItemId: addItem, performerId: doc.staffId, identityConfirmed: true }));
     await as(doc, (db) => finishTreatment(db, key(), e.executionId, { outcome: "medical_stop", reason: "Alasan berhenti uji" }));
     await as(fo, (db) => interruptedToBalance(db, key(), e.executionId));
     const line = (await h.admin.query(`select id, vat_recognised_amount::int r, vat_reversed_amount::int x from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0];
-    expect([line.r, line.x]).toEqual([33_000, 16_500]); // the writer reverses 33,000 × 333,000 / 666,000
+    expect([line.r, line.x]).toEqual([vat, back]); // the writer reverses VAT × paid / line total
     // make it pre-cutover: drop its S3 event, move the facts back, open the cutover now
     await h.admin.query(`alter table vat_events disable trigger vat_events_append_only`);
     await h.admin.query(`delete from vat_events where tenant_id = $1`, [t.tenantId]);
@@ -1002,10 +1005,10 @@ describe("r2 coverage: consultation re-charge across periods, supplier payment r
     await shift("balance_entries", ["created_at"], "tenant_id = $1", [t.tenantId], "9 days");
     await h.admin.query(`select vat_cutover_open($1, now())`, [t.tenantId]);
     expect((await h.admin.query(`select count(*)::int c from vat_cutover_openings where tenant_id = $1 and object_id = $2`, [t.tenantId, line.id])).rows[0].c).toBe(0);
-    expect(await objSum(t, "vat", line.id)).toBe(16_500); // recognised 33,000 − reconstructed reversal 16,500
+    expect(await objSum(t, "vat", line.id)).toBe(vat - back); // recognised − reconstructed reversal
     // paid 333,000 − moved 333,000 = 0 gross; the VAT component (−33,000 + 16,500) → paid-not-delivered −16,500 ... the writer leaves
     // 16,500 recognised on money that moved to balance (a writer finding, reported); the reader shows exactly what the facts say
-    expect(await objSum(t, "paid_not_delivered", line.id)).toBe(-16_500);
+    expect(await objSum(t, "paid_not_delivered", line.id)).toBe(back - vat);
     const r = await roll(fin, wib(-30 * 86_400_000), today());
     expect([r.ledgers.paid_not_delivered.closing_complete, r.ledgers.vat.closing_complete]).toEqual([true, true]);
   });
@@ -1204,5 +1207,108 @@ describe("HYG-AUDIT-108 ledger rewrite", () => {
     expect(r.sources.treatment_execution).toBeGreaterThan(0);
     expect(r.sources.consultation_fee).toBeGreaterThan(0);
     expect(r).toMatchObject({ returned: true, edge: true });
+  });
+});
+
+describe("HYG-AUDIT-109 dashboard readers", () => {
+  it("HYG-AUDIT-109 (0187): the windowed readers return what the bodies they replace return, for every fixture tenant", async () => {
+    const r = await expectReadersUnchanged(h.admin);
+    expect(r.tenants).toBeGreaterThan(1);
+    expect(r.calls).toBeGreaterThan(1000);
+    expect(r).toMatchObject({ refused: [], edits: expect.arrayContaining(["edge0", "edge1", "edge2", "edge4", "edge5", "zones0", "zones1", "zones2", "today0", "today1",
+      "closing1", "closing2", "closing3", "closing4", "closing5", "closing6", "closing7", "late0", "late1", "merged0"]) });
+    expect(emptyReaders(r, ["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11", "k15", "k16", "surveys", "closing value", "closing value of a branch",
+      "plans selected", "treatment room"])).toEqual([]);
+  }, 600_000);
+});
+
+// HYG-AUDIT-115 (0189): the roll-forward checks cut the period by each row's branch day, as the movements are dated. After the rewrite
+// comparison above: the second test moves tenant A's facts in time.
+describe("HYG-AUDIT-115 the roll-forward checks at a period boundary outside WIB", () => {
+  // 16:30 UTC on `day` is 23:30 the same day in WIB and 00:30 / 01:30 the next day in WITA / WIT
+  const day = () => wib(-12 * 86_400_000);
+  const next = () => wib(-11 * 86_400_000);
+  const instant = (hm: string) => new Date(`${day()}T${hm}:00Z`);
+  async function setAt(table: string, col: string, where: string, args: unknown[], at: Date) {
+    const triggers = (await h.admin.query(`select tgname from pg_trigger where tgrelid = $1::regclass and not tgisinternal and tgenabled <> 'D'`, [table])).rows.map((r) => r.tgname as string);
+    for (const t of triggers) await h.admin.query(`alter table ${table} disable trigger ${t}`);
+    try {
+      return (await h.admin.query(`update ${table} set ${col} = $${args.length + 1} where ${where}`, [...args, at])).rowCount ?? 0;
+    } finally {
+      for (const t of triggers) await h.admin.query(`alter table ${table} enable always trigger ${t}`);
+    }
+  }
+  const clean = (r: Rollforward) => {
+    expect([r.checks.patient_balance.mismatches, r.checks.booking_dp.mismatches, r.checks.receivables.mismatches, r.checks.commission_payable.mismatches,
+      r.checks.receipts.mismatches, r.checks.receipts.ledger_mismatch]).toEqual([0, 0, 0, 0, 0, false]);
+    for (const l of ["patient_balance", "booking_dp", "receivables"] as const) expect(r.checks[l].expected, l).toBe(L(r, l).closing);
+  };
+
+  it("a WITA branch's cash top-up at 00:30 local is the next day's in the ledger and in the checks; with a WIB branch each row follows its own day, and a spend its credit's branch", async () => {
+    for (const [name, tz1, tz2] of [["PT Batas WITA", "Asia/Makassar", "Asia/Makassar"], ["PT Batas Campur", "Asia/Jakarta", "Asia/Jayapura"]] as const) {
+      const t = await tenant(name);
+      await h.admin.query(`update branches set timezone = case when id = $2 then $3 else $4 end where tenant_id = $1`, [t.tenantId, t.b1, tz1, tz2]);
+      const fin = await person(t, "finance"); const fo1 = await person(t, "fo_cashier", t.b1); const fo2 = await person(t, "fo_cashier", t.b2);
+      const pid = await patient(t, t.b1);
+      await as(fo1, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 300_000, cashTendered: 300_000 }));
+      await as(fo2, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 200_000, cashTendered: 200_000 }));
+      const own = await person(t, "owner");
+      const prod = await as(own, (db) => publish(db, { kind: "product", code: "BTS" }, { name: "Krim Batas", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 100_000 } as never, "Produk"));
+      const ph = await person(t, "pharmacist", t.b1);
+      await as(ph, (db) => saveItem(db, key(), null, { catalogItemId: prod.itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+      const { invoiceId } = await as(fo2, (db) => openKasirInvoice(db, key(), { counter: true, patientId: pid }));
+      await as(fo2, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: prod.itemId, quantity: 1 }]));
+      await as(fo2, (db) => receivePayment(db, key(), invoiceId, [{ method: "balance", amount: 100_000 }]));
+      await setAt("payments", "received_at", "tenant_id = $1", [t.tenantId], instant("16:30"));
+      await setAt("payment_allocations", "created_at", "tenant_id = $1", [t.tenantId], instant("16:30"));
+      await setAt("balance_entries", "created_at", "tenant_id = $1", [t.tenantId], instant("16:30"));
+      const before = await roll(fin, day(), day());
+      clean(before);
+      // WIB + WIT: branch 1's 300,000 less the 100,000 spent from it is still the first day's; branch 2's 200,000 is not
+      expect([L(before, "patient_balance").closing, L(before, "cash_bank").closing], name).toEqual(tz1 === "Asia/Jakarta" ? [200_000, 300_000] : [0, 0]);
+      const after = await roll(fin, next(), next());
+      clean(after);
+      expect([L(after, "patient_balance").closing, L(after, "cash_bank").closing], name).toEqual([400_000, 500_000]);
+      for (const b of [t.b1, t.b2]) for (const d of [day(), next()]) {
+        const r = await roll(fin, d, d, b);
+        expect([r.checks.receivables.mismatches, r.checks.commission_payable.mismatches, r.checks.receipts.ledger_mismatch], `${name} ${b} ${d}`).toEqual([0, 0, false]);
+      }
+    }
+  });
+
+  it("every check: the whole fixture's facts at one instant on both sides of a branch midnight (receivables, booking DP, commission, balance, receipts)", async () => {
+    clean(await roll(FIN));
+    const pid = await patient(A, A.b1);
+    await heldDeposit(A, A.b1, pid, facialV, FO, 150_000, 0, "exempt_medical");
+    // a commission with an after-the-fact reduction, a counted sale's four facts written directly (no rule is active in this tenant)
+    const line = (await h.admin.query(`select l.id from invoice_lines l join invoices i on i.id = l.invoice_id where i.tenant_id = $1 and i.branch_id = $2 limit 1`, [A.tenantId, A.b1])).rows[0].id as string;
+    const moved: Record<string, number> = {};
+    await h.admin.query("begin");
+    try {
+      await h.admin.query("set local session_replication_role = replica");
+      const c = key(); const e = key();
+      await h.admin.query(`insert into commission_contributions select (jsonb_populate_record(null::commission_contributions, $1::jsonb)).*`, [JSON.stringify({
+        id: c, tenant_id: A.tenantId, branch_id: A.b1, staff_id: BC.staffId, contribution_type: "closing_bc", source_kind: "invoice_line", source_id: line, invoice_line_id: line,
+        rule_version_id: key(), sale_at: new Date(), blocked: false, created_at: new Date() })]);
+      await h.admin.query(`insert into commission_entitlements (id, tenant_id, branch_id, contribution_id, staff_id, amount, basis, fact_kind, fact_id) values ($1, $2, $3, $4, $5, 50000, 1000000, 'allocation', gen_random_uuid())`, [e, A.tenantId, A.b1, c, BC.staffId]);
+      await h.admin.query(`insert into commission_adjustments (tenant_id, branch_id, entitlement_id, staff_id, amount, cause, fact_kind, fact_id, after_payout) values ($1, $2, $3, $4, -20000, 'refund', 'refund', gen_random_uuid(), false)`, [A.tenantId, A.b1, e, BC.staffId]);
+      await h.admin.query("commit");
+    } catch (x) { await h.admin.query("rollback"); throw x; }
+    // branch 1 moves to WITA, branch 2 stays WIB; every dated fact of a check at 16:30 UTC
+    await h.admin.query(`update branches set timezone = 'Asia/Makassar' where id = $1`, [A.b1]);
+    for (const [table, col, extra] of [["payments", "received_at", ""], ["payment_allocations", "created_at", ""], ["balance_entries", "created_at", ""], ["receivables", "created_at", ""],
+      ["receivable_collections", "received_at", ""], ["write_offs", "created_at", ""], ["booking_deposits", "received_at", ""], ["booking_deposits", "decided_at", " and decided_at is not null"],
+      ["commission_entitlements", "accrued_at", ""], ["commission_adjustments", "adjusted_at", ""]])
+      moved[`${table}.${col}`] = await setAt(table, col, `tenant_id = $1${extra}`, [A.tenantId], instant("16:30"));
+    for (const k of ["receivables.created_at", "receivable_collections.received_at", "write_offs.created_at", "booking_deposits.received_at", "commission_entitlements.accrued_at", "commission_adjustments.adjusted_at"]) expect(moved[k], k).toBeGreaterThan(0);
+    // the receivables stay open for one more day, so each is a stock at both dates
+    for (const [table, col] of [["receivable_collections", "received_at"], ["write_offs", "created_at"]]) await setAt(table, col, "tenant_id = $1", [A.tenantId], new Date(instant("16:30").getTime() + 86_400_000));
+    const before = await roll(FIN, day(), day());
+    clean(before);
+    expect([L(before, "booking_dp").closing, L(before, "receivables").closing, L(before, "commission_payable").closing]).toEqual([0, 0, 0]); // all branch 1's: the next day
+    const after = await roll(FIN, next(), next());
+    clean(after);
+    expect([L(after, "booking_dp").closing, L(after, "commission_payable").closing]).toEqual([150_000, 30_000]);
+    expect(L(after, "receivables").closing).toBeGreaterThan(0);
   });
 });

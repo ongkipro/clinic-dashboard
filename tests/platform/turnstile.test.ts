@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ipQuotaKey, publicClientIp, TURNSTILE_SITEVERIFY, verifyTurnstile } from "../../src/lib/turnstile";
 
+const HOST = "klinikmu.id";
 const SECRET = { TURNSTILE_SECRET_KEY: "dummy-secret-never-sent-anywhere" };
 type Call = { url: string; init: RequestInit };
 
@@ -25,15 +26,15 @@ afterEach(() => {
 describe("verifyTurnstile", () => {
   it("without a secret: passes outside production only, and never calls Cloudflare", async () => {
     const calls = stub(json({ success: false }));
-    for (const DEPLOY_ENV of ["local", "staging", "demo"]) expect(await verifyTurnstile("", "203.0.113.5", { DEPLOY_ENV }), DEPLOY_ENV).toBe(true);
+    for (const DEPLOY_ENV of ["local", "staging", "demo"]) expect(await verifyTurnstile("", "203.0.113.5", HOST, { DEPLOY_ENV }), DEPLOY_ENV).toBe(true);
     // DEPLOY_ENV unset or unknown is production (envOf): fails closed.
-    for (const DEPLOY_ENV of ["production", undefined, "prod"]) expect(await verifyTurnstile("tok", "203.0.113.5", { DEPLOY_ENV }), String(DEPLOY_ENV)).toBe(false);
+    for (const DEPLOY_ENV of ["production", undefined, "prod"]) expect(await verifyTurnstile("tok", "203.0.113.5", HOST, { DEPLOY_ENV }), String(DEPLOY_ENV)).toBe(false);
     expect(calls).toEqual([]);
   });
 
   it("with a secret: posts the secret, the token and the client address to siteverify, and passes only on success: true", async () => {
-    const calls = stub(json({ success: true }));
-    expect(await verifyTurnstile("tok-1", "203.0.113.5", { ...SECRET, DEPLOY_ENV: "local" })).toBe(true);
+    const calls = stub(json({ success: true, hostname: HOST }));
+    expect(await verifyTurnstile("tok-1", "203.0.113.5", HOST, { ...SECRET, DEPLOY_ENV: "local" })).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(TURNSTILE_SITEVERIFY);
     expect(calls[0].url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
@@ -43,18 +44,39 @@ describe("verifyTurnstile", () => {
   });
 
   it("with a secret it fails closed: no token, an error answer, success not exactly true, bad JSON, a network error", async () => {
-    let calls = stub(json({ success: true }));
-    expect(await verifyTurnstile("", "203.0.113.5", SECRET)).toBe(false);
+    let calls = stub(json({ success: true, hostname: HOST }));
+    expect(await verifyTurnstile("", "203.0.113.5", HOST, SECRET)).toBe(false);
     expect(calls).toEqual([]); // no token: no call
-    for (const answer of [json({ success: true }, 500), json({ success: false }), json({ success: "true" }), json({}), async () => new Response("<html>", { status: 200 })]) {
+    for (const answer of [json({ success: true, hostname: HOST }, 500), json({ success: false, hostname: HOST }), json({ success: "true", hostname: HOST }), json({}), json(null), async () => new Response("<html>", { status: 200 })]) {
       calls = stub(answer);
-      expect(await verifyTurnstile("tok", "203.0.113.5", { ...SECRET, DEPLOY_ENV: "local" })).toBe(false);
+      expect(await verifyTurnstile("tok", "203.0.113.5", HOST, { ...SECRET, DEPLOY_ENV: "local" })).toBe(false);
       expect(calls).toHaveLength(1);
     }
     stub(async () => {
       throw new TypeError("fetch failed");
     });
-    expect(await verifyTurnstile("tok", "203.0.113.5", SECRET)).toBe(false);
+    expect(await verifyTurnstile("tok", "203.0.113.5", HOST, SECRET)).toBe(false);
+  });
+});
+
+// HYG-AUDIT-100 (b): the booking host and the site share one site key, so a token solved on one must not pass on the other.
+describe("verifyTurnstile checks the hostname the challenge was served on", () => {
+  const verify = (hostname: unknown, host: string | null) => {
+    const calls = stub(json({ success: true, ...(hostname === undefined ? {} : { hostname }) }));
+    return verifyTurnstile("tok", "203.0.113.5", host, { ...SECRET, DEPLOY_ENV: "production" }).then((ok) => ({ ok, calls: calls.length }));
+  };
+  it("passes only when it is the request's host, whatever the port or the case", async () => {
+    for (const [hostname, host] of [["klinikmu.id", "klinikmu.id"], ["klinikmu.id", "KlinikMu.id"], ["klinikmu.id", "klinikmu.id:8443"], ["Situs.example", "situs.example"]]) {
+      expect(await verify(hostname, host), `${hostname} / ${host}`).toEqual({ ok: true, calls: 1 });
+    }
+  });
+  it("refuses another host, a parent or child name, a missing hostname (and Cloudflare's test keys, which always answer example.com)", async () => {
+    for (const hostname of ["situs.example", "www.klinikmu.id", "id", "klinikmu.id.evil.test", "example.com", "", null, undefined, 1]) {
+      expect(await verify(hostname, "klinikmu.id"), String(hostname)).toEqual({ ok: false, calls: 1 });
+    }
+  });
+  it("refuses without a request host, and never calls Cloudflare", async () => {
+    for (const host of [null, "", ":3000"]) expect(await verify("klinikmu.id", host), String(host)).toEqual({ ok: false, calls: 0 });
   });
 });
 

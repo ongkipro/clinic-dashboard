@@ -162,6 +162,13 @@ try {
   flow.push(["review: the examining doctor clears the contraindication", true]);
   await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.sari}`);
   await d.getByRole("form", { name: "Tanda tangan persetujuan" }).waitFor();
+  // 0271: with the old text a missing explanation only warns; a doctor with STR and SIP confirms it over the text shown.
+  flow.push(["explain: says nobody confirmed yet, the signature stays open", (await d.getByRole("region", { name: "Penjelasan dokter" }).first().innerText()).includes("Belum ada dokter yang mengonfirmasi")]);
+  const explain = d.getByRole("button", { name: "Saya Sudah Menjelaskan" });
+  if (await explain.count()) {
+    await explain.first().click();
+    await d.getByText(/^Dijelaskan oleh /).first().waitFor();
+  }
   const box = await draw(d);
   flow.push(["pad: at least 320 × 160 CSS px", box.width >= 320 && box.height >= 160]);
   await d.getByRole("button", { name: "Ulangi" }).click();
@@ -222,6 +229,28 @@ try {
   await d.getByRole("heading", { name: "Rina Berubah", level: 1 }).waitFor();
   flow.push(["withdrawal: the version shows withdrawn with its reason", /Versi 2 · Ditarik[\s\S]*Ditarik: Pasien ingin berpikir dulu/.test(await main(d))]);
   await d.screenshot({ path: `${OUT}/riwayat-1440.png`, fullPage: true });
+  // GAPS N05: Rina refuses the treatment in writing, on its own page; the document shows the signed text and the signature; she changes her mind.
+  await d.getByRole("link", { name: "Pasien Menolak" }).first().click();
+  await d.getByRole("form", { name: "Pasien menolak tindakan" }).waitFor();
+  const menolak = d.getByRole("form", { name: "Pasien menolak tindakan" });
+  for (const box of await menolak.getByRole("checkbox").all()) await box.check();
+  await menolak.getByLabel("Alasan pasien").fill("Ingin menunda dulu");
+  await draw(d);
+  await menolak.getByRole("button", { name: "Simpan Penolakan" }).click();
+  await d.getByText(/^Penolakan tercatat\. Tindakan/).waitFor();
+  await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.rina}`);
+  await d.getByRole("heading", { name: "Rina Berubah", level: 1 }).waitFor();
+  const no = await main(d);
+  flow.push(["refusal: the plan is refused, version 3 keeps the reason, no signature is asked", no.includes("Ditolak pasien") && /Versi 3 · Menolak[\s\S]*Ingin menunda dulu/.test(no) && !no.includes("Tanda Tangani")]);
+  await d.getByRole("link", { name: /Lihat dokumen dan tanda tangan versi 3/ }).click();
+  await d.getByRole("article", { name: "Penolakan Tindakan" }).waitFor();
+  flow.push(["document: the signed text with its signature", /Alasan: Ingin menunda dulu/.test(await main(d)) && (await d.getByRole("img", { name: "Tanda tangan pasien" }).count()) === 1]);
+  await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.rina}`);
+  await d.getByRole("button", { name: "Pasien Berubah Pikiran" }).click();
+  await d.getByLabel("Keterangan pasien").fill("Setuju setelah dijelaskan ulang");
+  await d.getByRole("form", { name: "Akhiri penolakan" }).getByRole("button", { name: "Pasien Berubah Pikiran" }).click();
+  await d.getByText(/^Penolakan berakhir\. Minta/).waitFor();
+  flow.push(["end of the refusal: a consent is asked again", (await main(d)).includes("Tanda Tangani")]);
   await dCtx.close();
 
   // Nurse: Dewi (16) — a guardian signs.
@@ -233,6 +262,7 @@ try {
   await nn.goto(`${BASE}/persetujuan-tindakan/${seed.visits.dewi}`);
   await nn.getByRole("heading", { name: "Dewi Remaja", level: 1 }).waitFor();
   const g = await main(nn);
+  flow.push(["minor: the notice stands on the page", (await nn.getByRole("region", { name: "Pasien di bawah 18 tahun" }).count()) === 1]);
   flow.push(["minor: only the guardian may sign", g.includes("wali yang menandatangani") && (await nn.getByRole("radio", { name: "Pasien" }).count()) === 0]);
   await nn.setViewportSize({ width: 390, height: 900 });
   await nn.goto(`${BASE}/persetujuan-tindakan/${seed.visits.dewi}`);

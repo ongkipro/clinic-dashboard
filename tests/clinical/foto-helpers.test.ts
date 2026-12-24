@@ -44,11 +44,11 @@ describe("nextAngle and guards", () => {
     expect(nextAngle("bawah")).toBe("dekat");
     expect(nextAngle("dekat")).toBe("depan");
   });
-  it("isPhoto needs an angle and a size; HOST_PATH admits only the three hosts", () => {
+  it("isPhoto needs an angle and a size; HOST_PATH admits only the four hosts", () => {
     expect(isPhoto({ ...photo("depan", 1), kind: "document", angle: undefined } as never)).toBe(false);
     expect(isPhoto(photo("atas", 1))).toBe(true);
     const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
-    for (const p of [`/pemeriksaan/${id}`, `/pendampingan/${id}`, `/pasien/${id}`]) expect(HOST_PATH.test(p), p).toBe(true);
+    for (const p of [`/pemeriksaan/${id}`, `/pendampingan/${id}`, `/pasien/${id}`, `/ruang/${id}`]) expect(HOST_PATH.test(p), p).toBe(true);
     for (const p of [`/kasir/${id}`, `/pasien/${id}/x`, "/pasien/abc", `//evil/${id}`]) expect(HOST_PATH.test(p), p).toBe(false);
   });
 });

@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -64,6 +65,9 @@ async function run() {
     const sheet = page.getByRole("dialog", { name: "Undang Staf" });
     await sheet.getByLabel("Nama").fill("Dewi FO Baru");
     await sheet.getByLabel("Email").fill(seed.newEmail);
+    await sheet.getByRole("button", { name: "Buat Undangan" }).click(); // no role yet: refused, and what was typed stays
+    await sheet.getByRole("alert").waitFor();
+    flow.push(["a refused invitation keeps the name and email", (await sheet.getByLabel("Nama").inputValue()) === "Dewi FO Baru" && (await sheet.getByLabel("Email").inputValue()) === seed.newEmail]);
     await sheet.getByLabel("FO/Kasir").check();
     await sheet.getByLabel("Cabang Kemang").check();
     await page.waitForTimeout(350);
@@ -76,13 +80,13 @@ async function run() {
     await page.keyboard.press("Escape");
 
     // Layouts of every page (owner).
-    const pages = ["/staf", "/staf?segmen=undangan", "/staf?segmen=kredensial", "/pengguna-akses"];
+    const pages = ["/staf", "/staf?segmen=undangan", "/staf?segmen=kredensial", "/pengguna-akses", ...["tugas", "riwayat", "matriks"].map((x) => `/pengguna-akses?bagian=${x}`)];
     for (const path of pages) {
       for (const w of [390, 820, 1180, 1440]) {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}${path}`);
-          await page.locator("main h1, main h2").first().waitFor();
+          await page.locator("main h1, main h2").first().waitFor(); await loaded(page);
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           (report.layout as Record<string, unknown>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
             // The permission matrix scrolls inside its own region; the page itself must not.
@@ -92,7 +96,7 @@ async function run() {
           });
           Object.assign((report.layout as Record<string, object>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
           if ((zoom === 1 && (w === 390 || w === 1180)) || (zoom === 2 && w === 390)) {
-            const name = path.replace("/", "").replace("?segmen=", "-") || "root";
+            const name = path.replace("/", "").replace(/\?(segmen|bagian)=/, "-") || "root";
             await page.screenshot({ path: `${OUT}/${name}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
           }
         }
@@ -107,10 +111,17 @@ async function run() {
     await page.goto(`${BASE}/staf?segmen=kredensial`);
     await page.getByRole("list", { name: "Status kredensial" }).waitFor();
     flow.push(["credential segment", (await page.locator("main").innerText()).includes("Belum ada kredensial")]); // T-050 statusBadge copy (licences.ts:150)
+    // one part per tab; Riwayat names the invitation made above
+    const parts: [string, string, string][] = [["Sesi", "Sesi per staf", "Staf"], ["Tugas", "Tugas", "Admin IT"], ["Riwayat", "Log perubahan akses", "Undangan dibuat"], ["Matriks", "Matriks hak akses", "Owner"]];
+    const seen: boolean[] = [];
+    await page.setViewportSize({ width: 1180, height: 900 }); // the parts are a column of links there; on a phone, one menu button
     await page.goto(`${BASE}/pengguna-akses`);
-    await page.getByRole("heading", { name: "Matriks hak akses" }).waitFor();
-    const access = await page.locator("main").innerText();
-    flow.push(["access page sections", ["Sesi per staf", "Tugas", "Log perubahan akses", "Matriks hak akses", "Undangan dibuat"].every((t) => access.includes(t))]);
+    for (const [tab, heading, text] of parts) {
+      await page.getByRole("navigation", { name: "Bagian" }).getByRole("link", { name: tab, exact: true }).click();
+      await page.getByRole("heading", { name: heading, exact: true }).waitFor(); await loaded(page);
+      seen.push((await page.locator("main").innerText()).includes(text));
+    }
+    flow.push(["access page: one part per tab", seen.length === 4 && seen.every(Boolean)]);
 
     // The invited person accepts the link in another browser and signs in.
     const other = await browser.newContext({ viewport: { width: 390, height: 844 } });

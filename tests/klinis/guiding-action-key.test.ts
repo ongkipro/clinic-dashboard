@@ -1,4 +1,4 @@
-// HYG-AUDIT-42 REVIEW-W8 m3: the "Saya BC Pendamping" action's key rule, by behaviour. A known refusal (CommandError) moves n (the remounted
+// HYG-AUDIT-42 REVIEW-W8 m3: the "Saya BC Pembimbing" action's key rule, by behaviour. A known refusal (CommandError) moves n (the remounted
 // form gets a new key); an unknown outcome and ERR_IDEMPOTENCY_CONFLICT keep n (the same key is re-sent, so a retry replays the stored answer);
 // a success moves n. The request context, pool and command are stubbed; the SQL replay is in tests/commission/commission.test.ts.
 import { randomUUID } from "node:crypto";
@@ -37,12 +37,12 @@ describe("guidingAction key rule", () => {
     assign.mockResolvedValueOnce({ assignmentId: randomUUID(), state: "active", replayed: false });
     const k = randomUUID();
     const s = await guidingAction({ n: 3 }, form(k));
-    expect(s).toMatchObject({ n: 4, ok: "Anda tercatat sebagai BC Pendamping rencana ini." });
+    expect(s).toMatchObject({ n: 4, ok: "Anda tercatat sebagai BC Pembimbing rencana ini." });
     expect(assign).toHaveBeenCalledWith({}, k, expect.any(String), "00000000-0000-7000-8000-0000000000bb");
   });
   it("known refusal: n moves (new key), the refusal is shown", async () => {
     assign.mockRejectedValueOnce(new CommissionError("ERR_INVALID_INPUT", "reason"));
-    expect(await guidingAction({ n: 3 }, form(randomUUID()))).toMatchObject({ n: 4, error: "Rencana ini sudah punya BC Pendamping lain. Muat ulang halaman." });
+    expect(await guidingAction({ n: 3 }, form(randomUUID()))).toMatchObject({ n: 4, error: "Rencana ini sudah punya BC Pembimbing lain. Muat ulang halaman." });
   });
   it("unknown outcome: n stays (same key on retry)", async () => {
     assign.mockRejectedValueOnce(new Error("connection lost"));

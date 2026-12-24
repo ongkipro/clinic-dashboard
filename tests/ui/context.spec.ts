@@ -75,6 +75,15 @@ async function run() {
     await page.goto(`${BASE}/saya/cabang`);
     flow.push(["after Ganti Cabang", await activeLine()]);
     flow.push(["shell shows branch", (await page.locator("[data-slot=shell-header]").innerText()).includes("Cabang Senopati")]);
+    // The switcher in the header posts the same switch as Ganti Cabang, and marks the branch in use.
+    const branches = page.getByRole("button", { name: /^Ganti cabang/ });
+    await branches.focus();
+    await page.keyboard.press("Enter");
+    flow.push(["header switcher marks the branch in use", (await page.locator('[role=menuitem][aria-current="true"]').innerText()).includes("Cabang Senopati")]);
+    await page.getByRole("menuitem", { name: /Cabang Kemang/ }).click();
+    await page.locator('button[aria-label^="Ganti cabang"][aria-label$="Cabang Kemang"]').waitFor();
+    flow.push(["header switcher changes the branch", ((await branches.getAttribute("aria-label")) ?? "").endsWith("Cabang Kemang")]);
+    flow.push(["header switcher stays on the page it was used on", page.url() === `${BASE}/saya/cabang`]);
     await page.goto(`${BASE}/saya/peran`);
     await page.getByRole("button", { name: /^Terapis/ }).click();
     await page.waitForURL(`${BASE}/saya`);
@@ -88,8 +97,9 @@ async function run() {
     await page.goto(`${BASE}/saya/klinik`);
     flow.push(["after Ganti Klinik", await activeLine()]);
     await page.goto(`${BASE}/saya/peran`);
-    await page.locator("main [data-slot=active-context]").waitFor();
-    flow.push(["single role in the new clinic", await page.getByText("Anda hanya memiliki satu peran.").isVisible()]);
+    // With one role the list says it alone: no "Aktif" line under the title.
+    await page.getByText("Anda hanya memiliki satu peran.").waitFor();
+    flow.push(["single role in the new clinic", (await page.locator("main [data-slot=active-context]").count()) === 0]);
     // A forged selection cookie is replaced by a valid context, never trusted.
     await ctx.addCookies([{ name: "clinic_context", value: JSON.stringify({ t: "00000000-0000-7000-8000-000000000000", r: "owner", b: null }), url: BASE }]);
     await page.goto(`${BASE}/saya/cabang`);

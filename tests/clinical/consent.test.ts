@@ -12,7 +12,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
 import {
-  assertCanStart, captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, reviewContraindication, withdrawConsent,
+  assertCanStart, captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, contraindicationsOf, reviewContraindication, withdrawConsent,
 } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam, removePlanItem } from "../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../src/modules/clinical/records/records";
@@ -331,6 +331,10 @@ describe("contraindications", () => {
     expect(await code(as(dn, (db) => reviewContraindication(db, key(), ex2, it2, "cleared"), "nurse"))).toBe("ERR_FORBIDDEN");
     expect(await as(dn, (db) => reviewContraindication(db, key(), ex2, it2, "cleared"), "doctor")).toMatchObject({ version: 1 });
 
+    // The page names what is to be judged, from the version that was planned; another clinic reads nothing with the same ids.
+    const page = await as(DOC, (db) => consentPage(db, s.v));
+    expect(await as(DOC, (db) => contraindicationsOf(db, page))).toEqual({ [pl]: "Kehamilan; isotretinoin aktif" });
+    expect(await as(BDOC, (db) => contraindicationsOf(db, page))).toEqual({});
     expect(await code(as(DOC, (db) => reviewContraindication(db, key(), s.examId, pl, "blocked")))).toBe("ERR_INVALID_INPUT");
     await sign(s.examId);
     expect((await check(s.v, [pl], DOC)).blockers).toEqual(["contraindication_unresolved"]);
@@ -472,7 +476,7 @@ describe("readers, guards, signature, events, cross-tenant", () => {
 
   it("support classes; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical"]);
+    expect(kinds.map((k) => k.support_class)).toEqual(["never", "never", "never"]); // 0226 (ACCESS-23)
     for (const f of ["consent_guard()", "consent_staff_role(uuid,uuid,uuid,text)", "consent_dose(bigint)", "consent_text_of(uuid,uuid)", "consent_actor(boolean)",
       "consent_mode(uuid,uuid,uuid,uuid)", "consent_credential_lapsed(uuid,uuid,uuid)", "consent_state(uuid,uuid)"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {

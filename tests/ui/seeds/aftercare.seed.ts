@@ -1,7 +1,7 @@
 // HYG-AUDIT-61: in-repo seed for tests/ui/aftercare.spec.ts (pnpm ui:run; not part of pnpm test).
 // T-096 browser check seed (synthetic; run by scripts/ui-run.sh): a clinic with a WABA, the two aftercare templates, and five
-// sent aftercare links — "ready" (two treatments with aftercare, for the OTP flow and the filter), "code" (an OTP already sent with a known
-// code: the spec enters it; two treatments for the filter), "locked" (5 wrong codes), "expired" (past 7 days), "empty" (the defensive state:
+// sent aftercare links — "ready" (two treatments with aftercare, for the OTP flow), "code" (an OTP already sent with a known
+// code: the spec enters it; six treatments for the filter), "locked" (5 wrong codes), "expired" (past 7 days), "empty" (the defensive state:
 // a listed version that resolves to nothing). Writes $UI_OUT/seed.json. The server shares the KEK (the WABA token is sealed with it).
 import { readFileSync, writeFileSync } from "node:fs";
 import pg from "pg";
@@ -90,7 +90,9 @@ it("seeds the T-096 browser check", { timeout: 300_000 }, async () => {
   // an OTP already sent with a known code (the server's mock port would send a random one the spec cannot read)
   const known = "246810";
   const ready = await linkFor([facial, peel]);
-  const code = await linkFor([facial, peel]);
+  const more: string[] = [];
+  for (const [c, name] of [["UI-T3", "Laser Toning"], ["UI-T4", "Mikrodermabrasi"], ["UI-T5", "Masker Wajah"], ["UI-T6", "Terapi Cahaya"]]) more.push(await svc(c, name, "Bersihkan wajah dengan air biasa malam ini."));
+  const code = await linkFor([facial, peel, ...more]); // six: the filter shows above five
   const plain = await svc("UI-KS", "Konsultasi Kulit", "Kontrol ulang bila perlu.");
   const empty = await linkFor([plain]);
   const locked = await linkFor([facial]);

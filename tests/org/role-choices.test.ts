@@ -12,7 +12,7 @@ import { assignRole } from "../../src/modules/org/roles/roles";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 vi.mock("server-only", () => ({}));
-const { assignChoices, roleChoices } = await import("../../src/app/(app)/staf/roles");
+const { assignChoices, roleChoices, roleConflict } = await import("../../src/app/(app)/staf/roles");
 
 let h: Harness;
 let app: pg.Pool;
@@ -79,10 +79,20 @@ describe("Ubah Peran choices follow IAM-11 and role_assign (HYG-AUDIT-22)", () =
 
   it("as Admin Pusat, role_assign answers pending for every role marked request and active for every other", async () => {
     for (const c of assignChoices(false)) {
-      const subject = await person(A, c.value === "bc" ? "nurse" : "bc");
+      const subject = await person(A, c.value === "nurse" ? "doctor" : "nurse"); // not a desk role: the records officer does not combine with one
       const r = await as(AP, (db) => assignRole(db, subject.staffId, c.value as Role));
       expect({ role: c.value, state: r.state }).toEqual({ role: c.value, state: c.request ? "pending" : "active" });
     }
+  });
+
+  it("ACCESS-01: the page marks the same pairs the database refuses", () => {
+    const held = (...r: string[]) => r.map((role) => ({ role }));
+    for (const desk of ["bc", "fo_cashier", "central_cs"]) {
+      expect(roleConflict(held(desk), "records_officer")).toBe(desk);
+      expect(roleConflict(held("doctor", "records_officer"), desk)).toBe("records_officer");
+      expect(roleConflict(held("records_officer", desk))).toBe(desk);
+    }
+    expect([roleConflict(held("nurse"), "records_officer"), roleConflict(held("records_officer"), "doctor"), roleConflict(held("bc", "fo_cashier"))]).toEqual([undefined, undefined, undefined]);
   });
 
   it("cross-tenant: Admin Pusat of A neither assigns nor requests a role for B's staff", async () => {

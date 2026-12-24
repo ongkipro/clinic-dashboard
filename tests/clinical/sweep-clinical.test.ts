@@ -249,7 +249,7 @@ describe("late record correction in Persetujuan shows the correction", () => {
     });
     expect(await audited(s.examId, "records_officer")).toBe(1);
     // 0169: approving is refused (no version is written); rejecting closes it; the record stays at version 1.
-    expect(await why(as(FH, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    expect(await why(as(FH, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
     await as(FH, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam, gunakan adendum"));
     await actAs(FH);
     const done = await persetujuan.loadDetail(s.approval);
@@ -274,12 +274,12 @@ describe("late record correction in Persetujuan shows the correction", () => {
     expect(d.detail.blocked).toBeNull();
     expect(d.correction).toEqual({ kind: "unavailable" });
     expect(await audited(s.examId, "records_officer")).toBe(0);
-    // approval_decide itself admits them (a branch they hold); the 0156 trigger refuses (raw message: the approvals module
-    // keeps only the code).
+    // approval_decide itself admits them (a branch they hold); the 0156 trigger refuses (the raw message, then the reason
+    // the approvals module passes on).
     const raw = (approve: boolean) => as(RO12, (db) => db.query(`select approval_decide($1, $2, $3)`, [s.approval, approve, approve ? null : "Tidak jelas"])).then(() => "ok", (e: Error) => e.message);
     expect(await raw(true)).toBe("ERR_FORBIDDEN: the approver cannot read the record here");
     expect(await raw(false)).toBe("ERR_FORBIDDEN: the approver cannot read the record here");
-    expect(await why(as(RO12, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_FORBIDDEN:");
+    expect(await why(as(RO12, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_FORBIDDEN:the approver cannot read the record here");
     expect((await h.admin.query(`select state from approvals where id = $1`, [s.approval])).rows[0].state).toBe("pending");
     expect((await h.admin.query(`select count(*)::int c from record_versions where examination_id = $1`, [s.examId])).rows[0].c).toBe(1);
     // The same person acting at branch 1 reads it and decides.
@@ -287,7 +287,7 @@ describe("late record correction in Persetujuan shows the correction", () => {
     await actAs(at1);
     const d1 = await persetujuan.loadDetail(s.approval);
     expect(d1.kind === "ok" && d1.correction?.kind).toBe("ok");
-    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
     expect(await why(as(at1, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam")))).toBe("ok");
   });
 
@@ -309,8 +309,8 @@ describe("late record correction in Persetujuan shows the correction", () => {
   it("correctionRows lists only the changed keys, in the sheet's order", () => {
     expect(correctionRows({ subjective: "a", vitals: { nadi: 80 }, template_key: null, template_values: {} },
       { vitals: { nadi: 90, suhu_c10: 365 }, template_key: "jerawat", template_values: { derajat: "ringan" } })).toEqual([
-      { label: "Templat", before: "—", after: "Jerawat" },
-      { label: "Isian templat", before: "—", after: "Derajat ringan" },
+      { label: "Templat", before: "Belum diisi", after: "Jerawat" },
+      { label: "Isian templat", before: "Belum diisi", after: "Derajat ringan" },
       { label: "Tanda vital", before: "Nadi 80 x/menit", after: "Nadi 90 x/menit · Suhu 36,5 °C" },
     ]);
   });

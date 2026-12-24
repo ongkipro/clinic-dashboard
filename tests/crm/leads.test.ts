@@ -13,7 +13,7 @@ import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
-import { campaignList, createLead, leadGet, leadList, saveCampaign, setLeadStage, updateLead } from "../../src/modules/crm/leads/leads";
+import { campaignList, createLead, leadAppointment, leadGet, leadList, saveCampaign, setLeadStage, updateLead } from "../../src/modules/crm/leads/leads";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { requestRefund } from "../../src/modules/cashier/receivables/receivables";
@@ -280,6 +280,23 @@ describe("T-092 pipeline rules", () => {
     }
   });
 
+  it("the lead shows the appointment made after its first one was cancelled, and none of another patient or clinic", async () => {
+    const pt = await patient(A, "Pasien Janji Ulang", FO);
+    const first = await appointment(A, pt);
+    await appointment(A, await patient(A, "Pasien Janji Lain", FO));
+    expect((await as(CS, (db) => leadAppointment(db, first)))?.id).toBe(first);
+    await h.admin.query(`alter table appointments disable trigger appointments_guard`);
+    try {
+      await h.admin.query(`update appointments set state = 'cancelled', state_changed_at = now(), state_changed_by = $2, state_reason = 'Batal pasien' where id = $1`, [first, FO.staffId]);
+    } finally {
+      await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
+    }
+    expect(await as(CS, (db) => leadAppointment(db, first))).toBeNull();
+    const again = await appointment(A, pt);
+    expect((await as(CS, (db) => leadAppointment(db, first)))?.id).toBe(again);
+    expect(await as(BCS, (db) => leadAppointment(db, first))).toBeNull();
+  });
+
   it("lost needs a reason (a note for lainnya); reopen clears the funnel facts and keeps the first response", async () => {
     const { leadId } = await as(CS, (db) => createLead(db, key(), { source: "walk_in", branchId: A.b1, contactName: "Tamu Sintetis" }));
     await as(CS, (db) => setLeadStage(db, key(), leadId, { to: "contacted" }));
@@ -320,7 +337,7 @@ describe("T-092 leads from the inbox (TD-24)", () => {
     const c0 = await inbound(from, "Sari Percakapan", "Halo, mau tanya harga facial");
     expect(c0.first_response_at).toBeNull();
     const pt = await patient(A, "Pasien Percakapan Sintetis", FO);
-    await as(FO2, (db) => updateConversation(db, c0.id, { action: "match", patientId: pt }));
+    await as(FO2, (db) => updateConversation(db, c0.id, { action: "match", patientId: pt, reason: "nomor_baru" }));
     const { leadId } = await as(CS, (db) => createLead(db, key(), { source: "phone", conversationId: c0.id }));
     const l0 = (await h.admin.query(`select source, branch_id, patient_id, conversation_id, first_response_at from leads where id = $1`, [leadId])).rows[0];
     expect(l0).toEqual({ source: "whatsapp", branch_id: A.b1, patient_id: pt, conversation_id: c0.id, first_response_at: null });
@@ -334,13 +351,13 @@ describe("T-092 leads from the inbox (TD-24)", () => {
     await h.admin.query(`alter table leads enable always trigger leads_guard`);
     expect((await as(CS, (db) => leadGet(db, leadId))).lead).toMatchObject({ sla_overdue: true, response_minutes: null });
     // the first staff reply: the conversation's first response, copied to the lead by the trigger; later replies do not move it
-    await as(FO2, (db) => sendInboxMessage(db, key(), c0.id, { kind: "text", body: "Halo Kak, harga mulai 350 ribu." }, { port: mockInboxPort() }));
+    await sendInboxMessage((fn) => as(FO2, fn), key(), c0.id, { kind: "text", body: "Halo Kak, harga mulai 350 ribu." }, { port: mockInboxPort() });
     const fr = (await h.admin.query(`select first_response_at from conversations where id = $1`, [c0.id])).rows[0].first_response_at;
     expect(fr).not.toBeNull();
     const l1 = (await h.admin.query(`select first_response_at from leads where id = $1`, [leadId])).rows[0];
     expect(l1.first_response_at).toEqual(fr);
     expect((await as(CS, (db) => leadGet(db, leadId))).lead).toMatchObject({ sla_overdue: false, response_minutes: 20 });
-    await as(FO2, (db) => sendInboxMessage(db, key(), c0.id, { kind: "text", body: "Ada lagi yang bisa dibantu?" }, { port: mockInboxPort() }));
+    await sendInboxMessage((fn) => as(FO2, fn), key(), c0.id, { kind: "text", body: "Ada lagi yang bisa dibantu?" }, { port: mockInboxPort() });
     expect((await h.admin.query(`select first_response_at from leads where id = $1`, [leadId])).rows[0].first_response_at).toEqual(fr);
     // a lead created after the reply takes the conversation's first response at once (lost, then a new one is refused while reopen is possible)
     await as(CS, (db) => setLeadStage(db, key(), leadId, { to: "lost", reason: "duplikat" }));

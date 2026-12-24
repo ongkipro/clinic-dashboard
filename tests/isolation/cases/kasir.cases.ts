@@ -2,6 +2,7 @@
 // struk and its PDF) and the actions. Each run seeds in B a counter tagihan (issued, part paid, with a receipt) and an
 // open visit; then runs as the caller's own FO/cashier and owner: B's rows are absent from the lists or not found;
 // every write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
+import { billPrint } from "../../../src/app/(app)/kasir/bill-print";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -260,6 +261,8 @@ export default defineCases(
   route("/kasir/terbuka", "filtered", idMarker("number"), (env) => asMine(env, "owner", (db) => kasirQueue(db as never, null).then(ok))),
   route("/kasir/jual-cepat", "filtered", idMarker("item"), (env) => asMine(env, "fo_cashier", (db) => kasirCounterItems(db as never, null, null).then(ok))),
   route("/kasir/[invoiceId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => kasirInvoice(db as never, v.invoice).then(ok, notFound))),
+  // Cetak Tagihan (N01): the page prints what billPrint reads; an audit row is written only for the caller's own bill.
+  route("/kasir/[invoiceId]/cetak", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => billPrint(db as never, v.invoice, "00000000-0000-7000-8000-000000000000").then(ok, notFound))),
   route("/kasir/kunjungan/[visitId]", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => kasirVisitLines(db as never, v.visit).then(ok, notFound))),
   // The built-in receipt body names no patient (BILL-19 commercial facts only): its number is the marker.
   route("/kasir/struk/[receiptId]", "not-found", idMarker("receiptNumber"), (env, v) => asMine(env, "owner", (db) => getReceipt(db as never, v.receipt).then(ok, notFound))),

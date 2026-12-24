@@ -3,12 +3,16 @@
 // request layer and the sub-ledger reader are replaced here; nothing reaches a database.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ calls: [] as unknown[], fail: null as null | string }));
+const io = vi.hoisted(() => ({ calls: [] as unknown[], fail: null as null | string, limited: false }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: async () => ({ kind: "ok", active: { context: { tenantId: "t", actingRole: "finance" } } }),
   appPool: async () => ({}),
 }));
 vi.mock("../../src/db/rls/context", () => ({ withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({}) }));
+vi.mock("../../src/modules/export/allowance", async () => {
+  const { CommandError } = await import("../../src/lib/command");
+  return { exportAllowance: async () => { if (io.limited) throw new CommandError("ERR_RATE_LIMITED"); } };
+});
 vi.mock("../../src/modules/accounting/subledgers/subledgers", async (orig) => {
   const real = await orig<typeof import("../../src/modules/accounting/subledgers/subledgers")>();
   return {
@@ -23,11 +27,13 @@ vi.mock("../../src/modules/accounting/subledgers/subledgers", async (orig) => {
 
 const { csvCell, isCalendarDate, toCsv } = await import("../../src/modules/accounting/subledgers/subledgers");
 const { GET } = await import("../../src/app/(app)/keuangan/kewajiban/ekspor/route");
+const { EXPORT_REFUSAL } = await import("../../src/app/(app)/keuangan/kewajiban/labels");
 const get = (q: string) => GET(new Request(`http://app.test/keuangan/kewajiban/ekspor?${q}`));
 
 beforeEach(() => {
   io.calls = [];
   io.fail = null;
+  io.limited = false;
 });
 
 describe("CSV cells (P1-7)", () => {
@@ -68,5 +74,26 @@ describe("export route input (P2-6)", () => {
       io.fail = code;
       expect((await get("jenis=payments&dari=2026-02-01&sampai=2026-01-01")).status, code).toBe(status);
     }
+  });
+
+  it("a browser that followed the link goes back to Piutang & Kewajiban Layanan with the reason; only checked dates travel, never raw input", async () => {
+    const browse = (q: string) => GET(new Request(`http://app.test/keuangan/kewajiban/ekspor?${q}`, { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" } }));
+    const to = async (q: string) => { const r = await browse(q); expect(r.status, q).toBe(303); return r.headers.get("location"); };
+    expect(await to("jenis=%3Cscript%3E&dari=//evil.test&sampai=x")).toBe("/keuangan/kewajiban?ekspor=isian");
+    expect(io.calls).toEqual([]);
+    for (const [code, why] of [["ERR_INVALID_INPUT", "isian"], ["ERR_FORBIDDEN", "akses"], ["ERR_NOT_FOUND", "data"]] as const) {
+      io.fail = code;
+      expect(await to("jenis=payments&dari=2026-01-01&sampai=2026-01-31"), code).toBe(`/keuangan/kewajiban?dari=2026-01-01&sampai=2026-01-31&ekspor=${why}`);
+      expect(EXPORT_REFUSAL[why], why).toMatch(/^Ekspor tidak dibuat: /);
+    }
+    io.fail = null;
+    io.limited = true;
+    io.calls = [];
+    expect(await to("jenis=payments&dari=2026-01-01&sampai=2026-01-31")).toBe("/keuangan/kewajiban?dari=2026-01-01&sampai=2026-01-31&ekspor=batas");
+    expect((await get("jenis=payments&dari=2026-01-01&sampai=2026-01-31")).status).toBe(429);
+    expect(io.calls).toEqual([]);
+    expect(EXPORT_REFUSAL.batas).toMatch(/^Ekspor tidak dibuat: /);
+    io.limited = false;
+    expect((await browse("jenis=vat&dari=2026-01-01&sampai=2026-01-31")).headers.get("content-disposition")).toMatch(/^attachment;/);
   });
 });

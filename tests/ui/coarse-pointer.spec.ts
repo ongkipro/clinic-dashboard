@@ -1,5 +1,5 @@
 // HYG-AUDIT-16 browser evidence (NFR-4, DEC-138 (9), DESIGN.md Spacing): on a coarse pointer (touch tablet, 820 px)
-// every visible interactive control on six representative clinic pages has a hit area of at least 44 × 44 px; with a
+// every visible interactive control on seven representative clinic pages has a hit area of at least 44 × 44 px; with a
 // fine pointer (mouse, 1440 px) the DEC-135 desktop precision stays (36 px fields and buttons, 32 px toolbar chips).
 // Hit area = the control's box, grown by an absolutely positioned ::before/::after (the checkbox pattern); a native
 // checkbox or radio is measured by its <label>. Inline text links inside a sentence are exempt (WCAG 2.5.8 "inline").
@@ -144,7 +144,7 @@ async function run() {
     await settle(doctor.tp);
     const exam = process.env.EXAM_PATH ?? (await doctor.tp.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>("main a[href^='/pemeriksaan/']")].map((a) => a.getAttribute("href")).find((h) => /^\/pemeriksaan\/[0-9a-f-]{8,}/.test(h ?? "")) ?? null, null));
     flow.push(["exam page found", exam ?? false]);
-    const pages: [string, { tp: Page; mp: Page }][] = [["/hari-ini", owner], ["/kasir", owner], ...(exam ? [[exam, doctor] as [string, { tp: Page; mp: Page }]] : []), ["/stok", owner], ["/pengaturan/umum", owner], ["/pasien", owner]];
+    const pages: [string, { tp: Page; mp: Page }][] = [["/ringkasan/owner", owner], ["/hari-ini", owner], ["/kasir", owner], ...(exam ? [[exam, doctor] as [string, { tp: Page; mp: Page }]] : []), ["/stok", owner], ["/pengaturan/umum", owner], ["/pasien", owner]];
 
     for (const [path, { tp, mp }] of pages) {
       const key = path.replace(/^\//, "").replace(/\//g, "_").slice(0, 40);
@@ -170,6 +170,8 @@ async function run() {
       await settle(mp);
       // Fine pointer keeps DEC-135 precision: fields 36 px (clinical 52 px), buttons at most 40 px, shell menu rows 32 px
       // (a two-line menu label wraps taller, so the shortest row is checked).
+      // Only the current page's group starts open (UX4D-03), and a page outside the role's menu has none: open the first group.
+      if (await mp.evaluate(() => !document.querySelector("nav[aria-label='Menu utama'] section a[href]"), null)) await mp.click("nav[aria-label='Menu utama'] section > button");
       const f = await mp.evaluate(() => {
         const h = (sel: string) => [...document.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().height)).filter((v) => v > 0);
         return {

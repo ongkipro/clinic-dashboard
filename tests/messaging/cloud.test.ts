@@ -2,6 +2,7 @@
 // injected recorder; the global fetch is stubbed to fail the test if anything reaches the network. Synthetic numbers and tokens.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSendRequest, CloudApiError, createCloudInboxPort, createCloudOtpPort, GRAPH_ORIGIN } from "../../src/modules/messaging/cloud/cloud";
+import { sendFailureOf } from "../../src/modules/messaging/inbox/port";
 import { parseWhatsappConfig, WHATSAPP_VARS } from "../../src/modules/messaging/cloud/config";
 import { configuredPublicBookingOtpPort } from "../../src/modules/public-site/booking/db";
 
@@ -98,6 +99,32 @@ describe("responses (recorded)", () => {
     const odd = recorder([{ status: 200, body: { messages: [{ id: "not-a-wamid" }] } }]);
     expect(await createCloudInboxPort(cfg, odd.f).sendMessage(send).catch((x) => x.message)).toBe("whatsapp send_response failed (HTTP 200)");
   });
+  it("an error says whether the message may have left: refused by Meta, surely not sent, or unknown (HYG-AUDIT-118)", async () => {
+    const send = { kind: "text" as const, metaWabaId: "", phoneNumberId: "100000000000001", to: "6281200000001", body: "Halo", accessToken: "EAAG-rahasia-sintetis" };
+    const outcome = async (f: unknown) => sendFailureOf(await createCloudInboxPort(cfg, f as typeof fetch).sendMessage(send).then(() => "sent", (x) => x));
+    const status = (n: number, body = "{}") => async () => new Response(body, { status: n });
+    const network = (code: string) => async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code } }); };
+    for (const n of [400, 401, 403, 404]) expect(await outcome(status(n)), String(n)).toBe("refused");
+    expect(await outcome(status(429))).toBe("not_sent");
+    for (const c of ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]) expect(await outcome(network(c)), c).toBe("not_sent");
+    for (const c of ["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT"]) expect(await outcome(network(c)), c).toBe("unknown");
+    // no address could be reached: a connect error, or one per address (Node tries IPv6 and IPv4)
+    const at = (code: string, syscall: string) => Object.assign(new Error(code), { code, syscall });
+    const cause = (c: unknown) => async () => { throw Object.assign(new TypeError("fetch failed"), { cause: c }); };
+    expect(await outcome(cause(at("ENETUNREACH", "connect")))).toBe("not_sent");
+    expect(await outcome(cause(new AggregateError([at("ENETUNREACH", "connect"), at("ECONNREFUSED", "connect")])))).toBe("not_sent");
+    expect(await outcome(cause(at("EHOSTUNREACH", "read")))).toBe("unknown");
+    expect(await outcome(cause(new AggregateError([at("ECONNREFUSED", "connect"), at("ECONNRESET", "read")])))).toBe("unknown");
+    for (const n of [408, 500, 503]) expect(await outcome(status(n)), String(n)).toBe("unknown");
+    // the status decides, also when the body cannot be cancelled
+    const stuck = (n: number) => async () => new Response(new ReadableStream({ cancel() { throw new DOMException("timeout", "TimeoutError"); } }), { status: n });
+    expect([await outcome(stuck(502)), await outcome(stuck(429)), await outcome(stuck(400))]).toEqual(["unknown", "not_sent", "refused"]);
+    expect(await outcome(status(200, "null"))).toBe("unknown");
+    expect(await outcome(status(200, "<html>"))).toBe("unknown");
+    expect(await outcome(status(200, JSON.stringify({ messages: [{ id: "not-a-wamid" }] })))).toBe("unknown");
+    expect(await outcome(async () => { throw new DOMException("timeout", "TimeoutError"); })).toBe("unknown");
+  });
+
   it("templates map to the port's shape; paused or unknown categories are not sendable", async () => {
     const { f, calls } = recorder([{ status: 200, body: TEMPLATES }]);
     const list = await createCloudInboxPort(cfg, f).fetchTemplates({ metaWabaId: "200000000000002", accessToken: "EAAG-x" });

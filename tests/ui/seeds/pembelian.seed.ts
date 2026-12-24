@@ -9,11 +9,14 @@ import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, withTenantContext } from "../../../src
 import { createAuth } from "../../../src/auth/server";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { sendToBranch } from "../../../src/modules/inventory/depots/depots";
 import { saveItem } from "../../../src/modules/inventory/stock";
+import { receiveChecked } from "../../../src/modules/inventory/transfers/transfers";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { receiveGoods, savePurchaseOrder, sendPurchaseOrder } from "../../../src/modules/purchasing/payables/payables";
 import { returnToSupplier, saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, testPool } from "../../rls/harness";
+import { EVIDENCE } from "../../support/evidence";
 
 it("seeds the T-067 browser check", { timeout: 300_000 }, async () => {
   process.env.DEPLOY_ENV = "local";
@@ -59,8 +62,14 @@ it("seeds the T-067 browser check", { timeout: 300_000 }, async () => {
   const g = await as("pur", (db) => receiveGoods(db, k(), b1, { supplierId: sup, deliveryNote: "SJ-1001", lines: [{ itemId: serum, batchNo: "SRM-24A", expiry: day(300), quantity: "20", unitCost: 250_000 }] }));
   const batch = (await h.admin.query(`select batch_id from supplier_receipts where source_id = $1`, [g.receiptId])).rows[0].batch_id as string;
   await as("pur", (db) => returnToSupplier(db, k(), b1, { supplierId: sup, batchId: batch, quantity: "1", reason: "damaged", note: "Botol retak" }));
+  // 0247: one transfer on its way to the second branch, one that arrived short and damaged
+  const gudang = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [b1])).rows[0].id as string;
+  const sent = async (quantity: string) => (await as("pur", (db) => sendToBranch(db, k(), { fromDepotId: gudang, toBranchId: b2, lines: [{ batchId: batch, quantity }] }))).transferId;
+  const transfers = { way: await sent("2"), short: await sent("5") };
+  const line = (await h.admin.query(`select id from depot_transfer_lines where transfer_id = $1`, [transfers.short])).rows[0].id as string;
+  await as("pur", (db) => receiveChecked(db, k(), transfers.short, { depotId: null, checked: true, reason: "Kardus basah", photo: EVIDENCE, lines: [{ lineId: line, good: "3", damaged: "1" }] }));
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, po: poId, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, po: poId, transfers, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

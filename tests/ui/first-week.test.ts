@@ -1,0 +1,101 @@
+// The first week of a new clinic (d-start): before KlinikMu opens it, the shell says so once and a page of patient work gives that reason instead of
+// an error; the texts and papers an owner has to start from open as drafts and cannot be published as they stand.
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const io = vi.hoisted(() => ({ path: "/", ctx: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), usePathname: () => io.path }));
+vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => { throw new Error("no database for a refused role"); } }));
+
+const { NotOpenArea } = await import("../../src/components/shell/not-open");
+const { beforeLive } = await import("../../src/components/shell/context");
+const { ErrorState } = await import("../../src/components/ui/states");
+const { ListPage } = await import("../../src/components/templates/templates");
+const { NAV } = await import("../../src/components/shell/nav");
+const { SAMPLES } = await import("../../src/app/(app)/kepatuhan/samples");
+const { loadSampleHead } = await import("../../src/app/(app)/kepatuhan/data");
+const { nextStep } = await import("../../src/app/(app)/kepatuhan/wording");
+const { consentTextStarter } = await import("../../src/modules/privacy/consent-text-starters");
+const { draftRefusal } = await import("../../src/modules/catalog/service/consent-starters");
+const { roleChoices } = await import("../../src/app/(app)/staf/roles");
+const { trendFinding } = await import("../../src/app/(app)/ringkasan/owner/model");
+const { OPENING_SHEETS, templateOf } = await import("../../src/modules/import/opening-sheet");
+
+const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const FAIL = "Keluhan belum dapat ditampilkan.";
+const page = (notOpen: boolean, role: "owner" | "fo_cashier" | "facility_head" = "fo_cashier") =>
+  text(renderToStaticMarkup(h(NotOpenArea, { notOpen, role, children: h(ErrorState, { message: FAIL }) })));
+
+describe("a clinic that is not open yet", () => {
+  beforeEach(() => { io.path = "/keluhan"; });
+  it("one line above every page, and patient work says what it waits for; a live clinic keeps the page's own words", () => {
+    expect(page(false)).toBe(`${FAIL} Coba Lagi`);
+    expect(page(true)).toBe("Klinik belum dibuka. Pasien belum bisa dilayani. Owner dan KlinikMu masih menyiapkannya. Halaman ini baru terisi setelah klinik dibuka. Coba Lagi");
+    const list = h(ListPage, { title: "Ekspor", state: { kind: "error", message: FAIL, retryHref: "/ekspor" } });
+    io.path = "/ekspor";
+    expect(text(renderToStaticMarkup(h(NotOpenArea, { notOpen: true, role: "owner", children: list })))).toContain("Halaman ini baru terisi setelah klinik dibuka.");
+  });
+  it("from the first sign-in of the owner until it is live, not when it is suspended or closed", () => {
+    expect(["provisioning", "onboarding", "live", "suspended", "exit", "closed", undefined].filter(beforeLive)).toEqual(["provisioning", "onboarding"]);
+  });
+  it("a failure on a page of the preparation stays a failure", () => {
+    for (const p of ["/pengaturan/pajak", "/staf", "/stok/item", "/layanan", "/pasien/impor", "/kepatuhan"]) {
+      io.path = p;
+      expect(page(true), p).toContain(FAIL);
+    }
+  });
+  it("the owner is led to the list and the facility head to the papers, not on the page itself", () => {
+    const link = (role: "owner" | "facility_head") => /href="([^"]+)"/.exec(renderToStaticMarkup(h(NotOpenArea, { notOpen: true, role, children: null })))?.[1];
+    expect(link("owner")).toBe("/ringkasan/owner");
+    expect(link("facility_head")).toBe("/kepatuhan");
+    io.path = "/ringkasan/owner";
+    expect(link("owner")).toBeUndefined();
+    const pages = NAV.flatMap((g) => g.pages);
+    for (const [role, href] of [["owner", "/ringkasan/owner"], ["admin_pusat", "/ringkasan/admin-pusat"], ["facility_head", "/kepatuhan"]] as const) expect(pages.find((x) => x.href === href)?.roles, href).toContain(role);
+  });
+});
+
+describe("something to start from", () => {
+  it("each consent purpose has a starting text that cannot be published before it is completed", () => {
+    for (const p of ["care_notice", "clinical_photo", "marketing_wa", "publication"]) {
+      const t = consentTextStarter(p)!;
+      expect(draftRefusal(t), p).toContain("nama klinik");
+      expect(draftRefusal(t.replace(/\[isi: [^\]]+\]/g, "Klinik Contoh")), p).toContain("draf");
+      expect(t).not.toMatch(/—/);
+    }
+    expect(consentTextStarter("procedure")).toBeNull();
+  });
+  it("the action refuses a text with a draft mark or a blank before it reaches the database, and keeps what was typed", async () => {
+    const { publishTextAction } = await import("../../src/app/(app)/privasi/actions");
+    for (const [body, why] of [[consentTextStarter("care_notice")!, "Masih ada bagian yang belum ditulis"], [consentTextStarter("care_notice")!.replace(/\[isi: [^\]]+\]/g, "Klinik Contoh"), "bertanda draf"]]) {
+      const f = new FormData();
+      f.set("purpose", "care_notice"); f.set("body", body);
+      const r = await publishTextAction({}, f);
+      expect(r.error).toContain(why);
+      expect(r.values?.body).toBe(body);
+    }
+  });
+  it("the six papers of the list have a sample, without a store word or a long dash", () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(["appointment_pharmacist", "appointment_responsible_person", "clinical_authority_matrix", "sop_downtime", "sop_incident", "sop_waste"]);
+    expect(JSON.stringify(SAMPLES)).not.toMatch(/—|keranjang|checkout|pesanan|pembeli|pengiriman/i);
+  });
+  it("the sheet's heading is for the readers of the register only", async () => {
+    for (const role of ["fo_cashier", "nurse", "therapist", "manager"]) {
+      io.ctx = { kind: "ok", active: { context: { actingRole: role } } };
+      expect(await loadSampleHead()).toEqual({ kind: "forbidden", role });
+    }
+  });
+  it("a paper of the clinic itself is not asked from an expert", () => {
+    const row = { scope: "tenant" as const, status: "missing" as const, mayAct: true, mayDecide: false };
+    expect(nextStep({ ...row, area: "clinical" })).toMatch(/^Unggah dokumen yang sudah ditandatangani/);
+    expect(nextStep({ ...row, area: "tax" })).toMatch(/^Unggah bukti dari ahlinya/);
+  });
+  it("every role that can be invited says what it does; the import template carries the clinic's own branch code; an empty chart claims nothing", () => {
+    for (const r of roleChoices(true)) expect(r.hint, r.value).toBeTruthy();
+    for (const s of OPENING_SHEETS) { expect(templateOf(s, "BDG")).toContain("BDG"); expect(templateOf(s, "BDG")).not.toContain("CAB01"); }
+    const nil = { state: "value" as const, rp: 0 };
+    expect(trendFinding([{ label: "a", k1: nil, k2: nil }] as never)).toBe("Belum ada uang masuk atau layanan selesai");
+  });
+});

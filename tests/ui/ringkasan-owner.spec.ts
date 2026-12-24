@@ -1,8 +1,8 @@
 // Seed: tests/ui/seeds/ringkasan-owner.seed.ts — run: pnpm ui:run tests/ui/ringkasan-owner.spec.ts
-// HYG-AUDIT-72 browser evidence for the Ringkasan Owner weekly trend (UX-20; trend-chart.tsx) with data: eight weeks of K1 (money in, net of
+// HYG-AUDIT-72 browser evidence for the Ringkasan Owner weekly trend (UX-20; view.tsx, the kit's ChartCard) with data: eight weeks of K1 (money in, net of
 // cash refunds) and K2 (services completed), one week net negative (a cash refund above that week's money in) and a quiet week (Rp0).
 // The Owner signs in (enrols TOTP), opens /ringkasan/owner and the spec checks: the Recharts surface after hydration (else the SSR fallback
-// svg with role=img and a meaningful aria-label) with both lines drawn; the legend names K1 and K2; the negative-week note; the Rp0 baseline
+// svg with role=img and a meaningful aria-label) with both lines drawn; the legend names both series without internal codes; the main figures fit the first screen; the negative-week note; the Rp0 baseline
 // (a reference line at the "Rp0" tick, the negative week's K1 point below it); the tooltip by keyboard (focus + arrow keys) and by pointer,
 // each showing a rupiah value; the data table carries the negative week; no console error. Layout at 390/820/1180/1440 and 390 @ 200 % text,
 // a full-page and a chart close-up screenshot at each.
@@ -10,6 +10,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -39,7 +40,7 @@ function totp(secret: string): string {
 type Locator = {
   first(): Locator; nth(i: number): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; focus(): Promise<void>; hover(o?: object): Promise<void>;
-  innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>; getAttribute(n: string): Promise<string | null>;
+  innerText(): Promise<string>; allInnerTexts(): Promise<string[]>; textContent(): Promise<string | null>; count(): Promise<number>; getAttribute(n: string): Promise<string | null>;
   isVisible(): Promise<boolean>; screenshot(o: { path: string }): Promise<unknown>; boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
   evaluate<T>(f: (e: Element) => T): Promise<T>;
 };
@@ -47,13 +48,13 @@ type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
-  addStyleTag(o: { content: string }): Promise<unknown>; keyboard: { press(k: string): Promise<void> }; mouse: { move(x: number, y: number): Promise<void> };
+  addStyleTag(o: { content: string }): Promise<unknown>; keyboard: { press(k: string): Promise<void> }; mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
 };
 const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, ""); // model.ts rp
 const NEG = seed.expected.findIndex(([k1]) => k1 < 0);
 const PATH = "/ringkasan/owner";
-const TREND = "section[aria-labelledby=tren]";
+const TREND = "section[aria-labelledby=tren-h]";
 
 async function signIn(page: Page) {
   await page.goto(`${BASE}/masuk`);
@@ -73,14 +74,14 @@ async function signIn(page: Page) {
 // The page, hydrated: the h1 and the Recharts surface replacing the SSR fallback (a timeout here leaves the fallback; the flows say so).
 async function open(page: Page) {
   await page.goto(`${BASE}${PATH}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
   await page.locator(`${TREND} svg.recharts-surface`).waitFor({ timeout: 10_000 }).catch(() => undefined);
 }
 async function measure(page: Page, key: string, shot: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
-    const chart = document.querySelector("section[aria-labelledby=tren] svg.recharts-surface");
+    const chart = document.querySelector("section[aria-labelledby=tren-h] svg.recharts-surface");
     const cr = chart?.getBoundingClientRect();
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
@@ -97,7 +98,7 @@ async function measure(page: Page, key: string, shot: string) {
         .map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${e.getBoundingClientRect().right.toFixed(1)}`),
       chart: cr ? { w: Math.round(cr.width), h: Math.round(cr.height), right: Math.round(cr.right) } : null,
       // y-axis ticks the chart drew (clipped tick labels would read short here)
-      ticks: [...document.querySelectorAll("section[aria-labelledby=tren] .recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value")].map((e) => (e.textContent ?? "").trim()),
+      ticks: [...document.querySelectorAll("section[aria-labelledby=tren-h] .recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value")].map((e) => (e.textContent ?? "").trim()),
     };
   });
   Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -125,6 +126,18 @@ try {
     if (document.documentElement) apply();
     else new MutationObserver((_, o) => { if (document.documentElement) { apply(); o.disconnect(); } }).observe(document, { childList: true });
   });
+  // The header's two links and the primary are in the page at every width; on a phone the links show their icon and keep their name.
+  for (const [w, icons] of [[390, true], [1180, false]] as const) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await open(page);
+    const head = page.locator("main [data-slot=page-header]");
+    const links = [head.getByRole("link", { name: "Ekspor" }), head.getByRole("link", { name: "Kirim Ringkasan" })];
+    const shown = await Promise.all(links.map((l) => l.isVisible()));
+    const text = await Promise.all(links.map((l) => l.locator("span").first().evaluate((e) => e.getBoundingClientRect().width > 2)));
+    const flows = await head.locator("[data-slot=page-primary]").evaluate((e) => getComputedStyle(e).position !== "fixed");
+    flow.push([`header at ${w} px: both links ${icons ? "as icons with their name" : "with their text"}, the primary beside them`,
+      shown.every(Boolean) && text.every((v) => v !== icons) && flows]);
+  }
   for (const [w, zoom] of [[390, 1], [390, 2], [820, 1], [1180, 1], [1440, 1]] as const) {
     const pg: Page = zoom === 2 ? big : page;
     await pg.setViewportSize({ width: w, height: 900 });
@@ -140,24 +153,55 @@ try {
         const t = plot ? ticks.filter((e) => e.getBoundingClientRect().right <= plot.left + 1) : [];
         const x = (plot ? ticks.filter((e) => e.getBoundingClientRect().top >= plot.bottom - 1) : []).map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
         const overlapX = x.some((r, i) => i > 0 && r.left < x[i - 1].right - 0.5);
-        return { n: t.length, nx: x.length, overlapX, size: t.length ? parseFloat(getComputedStyle(t[0]).fontSize) : 0, clipped: t.filter((e) => e.getBoundingClientRect().left < (e.ownerSVGElement?.getBoundingClientRect().left ?? 0) - 0.5).length };
+        const edge = ticks[0]?.ownerSVGElement?.getBoundingClientRect().right ?? 0;
+        return { n: t.length, nx: x.length, overlapX, cutX: x.some((r) => r.right > edge + 0.5), size: t.length ? parseFloat(getComputedStyle(t[0]).fontSize) : 0, clipped: t.filter((e) => e.getBoundingClientRect().left < (e.ownerSVGElement?.getBoundingClientRect().left ?? 0) - 0.5).length };
       });
       flow.push(["axis label font size at 200 % text (px)", ax.size]);
       flow.push(["axis labels scale with 200 % text (>= 20 px)", ax.size >= 20]);
       flow.push(["Y-axis labels present and unclipped at 200 % text", ax.n > 0 && ax.clipped === 0]);
       flow.push(["X-axis week labels do not overlap at 200 % text", ax.nx > 0 && !ax.overlapX]);
+      flow.push(["the last X-axis label is whole at 200 % text", ax.nx > 0 && !ax.cutX]);
     }
   }
 
+  // The arrangement follows the page's own width (ADAPTIVE.md 4.1): how many blocks stand beside the chart, each row closed at the right edge,
+  // blocks in reading order, nothing sideways.
+  for (const [w, height, across] of [[768, 1024, 1], [1024, 768, 2], [1440, 900, 2], [1920, 1080, 3], [2560, 1440, 4]] as const) {
+    await page.setViewportSize({ width: w, height });
+    await open(page);
+    const at = await page.evaluate(() => {
+      const grid = document.querySelector("main [data-slot=dashboard-grid]")!.getBoundingClientRect();
+      const cells = [...document.querySelectorAll("main [data-slot=dashboard-cell]")].map((e) => e.getBoundingClientRect());
+      const rows = [...new Set(cells.map((c) => Math.round(c.top)))].map((t) => cells.filter((c) => Math.round(c.top) === t));
+      return {
+        across: rows[0].length, closed: rows.every((r) => Math.abs(Math.max(...r.map((c) => c.right)) - grid.right) < 1.5),
+        order: cells.every((c, i) => i === 0 || c.top > cells[i - 1].top + 1 || c.left > cells[i - 1].left), sideways: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    flow.push([`${w} x ${height}: ${across} across in the chart's row, rows closed, reading order, nothing sideways`, at.across === across && at.closed && at.order && at.sideways <= 0]);
+    await page.screenshot({ path: `${OUT}/ringkasan-owner-${w}x${height}.png`, fullPage: true });
+  }
+
+  // the numbers come first: at 390 x 844 the first figure is above the tab bar, at 1440 x 900 the whole main row is in view
+  const figures = () => page.evaluate(() => {
+    const cards = [...document.querySelectorAll('main [role=group][aria-label="Angka utama"] > section')].map((e) => e.getBoundingClientRect());
+    return { n: cards.length, first: cards[0]?.bottom ?? Infinity, last: Math.max(...cards.map((r) => r.bottom)), heights: new Set(cards.map((r) => Math.round(r.height))).size };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  flow.push(["390 x 844: the first figure is visible above the tab bar", (await figures()).first <= 787]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
+  const row = await figures();
+  flow.push(["1440 x 900: all four main figures visible, one height", row.n === 4 && row.last <= 900 && row.heights === 1]);
   const trend = page.locator(TREND);
   const surface = trend.locator("svg.recharts-surface");
+  const slider = trend.getByRole("slider");
   const hydrated = (await surface.count()) === 1;
   flow.push(["trend heading", (await trend.locator("h2").innerText()).trim()]);
   flow.push(["chart renders: Recharts surface after hydration", hydrated]); // the fallback alone would skip the checks below
   if (hydrated) {
-    const name = (await surface.getAttribute("aria-label")) ?? "";
+    const name = (await slider.getAttribute("aria-label")) ?? "";
     flow.push(["focusable chart has the fallback's accessible name", name.includes("uang masuk") && name.includes("layanan selesai")]);
     const curves = await trend.locator("path.recharts-line-curve").count();
     const drawn = await trend.locator("path.recharts-line-curve").first().getAttribute("d");
@@ -168,17 +212,18 @@ try {
     flow.push(["chart renders: fallback svg role=img with a meaningful aria-label", !!label && label.includes("uang masuk") && label.includes("layanan selesai")]);
   }
   const legend = await trend.getByRole("list", { name: "Keterangan grafik" }).innerText();
-  flow.push(["legend shows K1 and K2", legend.includes("Uang masuk (K1)") && legend.includes("Layanan selesai (K2)")]);
-  const note = trend.locator("[data-trend-note=negative]");
+  flow.push(["legend shows K1 and K2", legend.includes("Uang masuk") && legend.includes("Layanan selesai") && !/\(K\d/.test(legend)]);
+  const note = trend.getByText(/Minggu di bawah garis dasar berarti/);
   flow.push(["negative-week note present", (await note.count()) === 1 && (await note.isVisible())]);
 
   // Rp0 baseline: the reference line sits at the "Rp0" tick, and the negative week's K1 point lies below it (SVG y grows downward)
   const base = await page.evaluate(() => {
-    const sec = document.querySelector("section[aria-labelledby=tren]")!;
+    const sec = document.querySelector("section[aria-labelledby=tren-h]")!;
     const ref = sec.querySelector(".recharts-reference-line line, .recharts-reference-line-line");
     // Recharts 3 draws the tick labels in their own layer (.recharts-yAxis-tick-labels), apart from the axis group
     const tickText = [...sec.querySelectorAll(".recharts-yAxis-tick-labels text.recharts-cartesian-axis-tick-value")].find((t) => (t.textContent ?? "").trim() === "Rp0");
-    const dots = [...(sec.querySelector(".recharts-line-dots")?.querySelectorAll("circle") ?? [])].map((d) => Number(d.getAttribute("cy")));
+    // the points of the K1 line: the plot has no dots, so its path is read at the last point of every curve
+    const dots = [...(sec.querySelector("path.recharts-line-curve")?.getAttribute("d") ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)(?=[MLC]|$)/g)].map((m) => Number(m[2]));
     const fb = sec.querySelector("[data-baseline=rp0]");
     return {
       refY: ref ? Number(ref.getAttribute("y1")) : null,
@@ -193,36 +238,50 @@ try {
       && base.k1Dots.every((y, i) => (seed.expected[i][0] > 0 ? y < base.refY! : true))]);
   } else flow.push(["Rp0 baseline present (fallback data-baseline=rp0)", base.fallbackBaseline]);
 
-  // keyboard: Tab-reachable surface (Recharts accessibility layer), arrow keys move the tooltip week by week
-  const tip = trend.locator(".recharts-tooltip-wrapper");
-  const tipText = async () => ((await tip.count()) ? (await tip.first().innerText()).replace(/\s+/g, " ").trim() : "");
+  // Read by hand: the values stand above the plot; arrow keys, pointer and tap choose the week, and nothing in the page moves.
+  const said = async () => (await trend.locator("[data-read]").allInnerTexts()).join(" ").replace(/\s+/g, " ").trim();
   if (hydrated) {
-    report.chartFocusTarget = await surface.evaluate((e) => ({ tabindex: e.getAttribute("tabindex"), role: e.getAttribute("role"), name: e.getAttribute("aria-label") ?? e.querySelector("title")?.textContent ?? "" }));
-    await surface.focus();
-    await page.keyboard.press("ArrowRight");
+    const place = await slider.boundingBox();
+    await slider.focus();
+    await page.keyboard.press("Home");
     await page.waitForTimeout(150);
-    const first = await tipText();
-    flow.push(["tooltip by keyboard shows a rupiah value", /Rp\d/.test(first) && first.includes("Uang masuk (K1)")]);
+    const first = await said();
+    flow.push(["Home reads the first week in rupiah, and it is spoken", first.includes(rp(seed.expected[0][0])) && ((await slider.getAttribute("aria-valuetext")) ?? "").includes(rp(seed.expected[0][0]))]);
     let seen = first;
     for (let i = 0; i < seed.expected.length && !seen.includes(rp(seed.expected[NEG][0])); i++) {
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(120);
-      seen = await tipText();
+      seen = await said();
     }
-    flow.push(["keyboard tooltip reaches the negative week", seen.includes(rp(seed.expected[NEG][0]))]);
-    report.tooltipKeyboard = seen;
-    await page.screenshot({ path: `${OUT}/ringkasan-owner-1440-tooltip-keyboard.png` });
+    flow.push(["arrow keys reach the negative week", seen.includes(rp(seed.expected[NEG][0]))]);
+    report.readByKeyboard = seen;
+    await page.screenshot({ path: `${OUT}/ringkasan-owner-1440-read-keyboard.png` });
     await page.keyboard.press("Tab");
-    // pointer: hover the first week's K1 point
-    const box = await surface.boundingBox();
-    const dot = await trend.locator(".recharts-line-dots circle").first().evaluate((d) => { const r = d.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
-    await page.mouse.move(dot.x, dot.y);
+    // pointer: at the left end of the plot stands the first week
+    const line = (await trend.locator("path.recharts-line-curve").first().boundingBox())!;
+    await page.mouse.move(line.x + 1, line.y + line.height / 2);
     await page.waitForTimeout(200);
-    const hovered = await tipText();
-    flow.push(["tooltip by pointer shows a rupiah value", !!box && hovered.includes(rp(seed.expected[0][0])) && hovered.includes(rp(seed.expected[0][1]))]);
-    report.tooltipPointer = hovered;
-    await trend.screenshot({ path: `${OUT}/ringkasan-owner-1440-tooltip-pointer.png` });
+    const hovered = await said();
+    flow.push(["the pointer reads the nearest week", hovered.includes(rp(seed.expected[0][0])) && hovered.includes(rp(seed.expected[0][1]))]);
+    report.readByPointer = hovered;
+    await trend.screenshot({ path: `${OUT}/ringkasan-owner-1440-read-pointer.png` });
+    // a click leaves no box around the chart: the ring is for the keyboard
+    await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2);
+    flow.push(["no outline inside the chart after a click", await trend.evaluate((e) => [...e.querySelectorAll("*")].every((x) => getComputedStyle(x).outlineStyle === "none"))]);
+    const now = await slider.boundingBox();
+    flow.push(["the plot stands still while it is read", now?.x === place?.x && now?.width === place?.width && now?.height === place?.height]);
+    await page.mouse.move(5, 5);
   }
+
+  // "Rincian cepat": the plate of a figure opens its parts, the card itself stays the link, and closing gives the focus back.
+  const plate = page.getByRole("button", { name: "Rincian cepat Uang masuk" });
+  await plate.click();
+  const sheet = page.getByRole("dialog", { name: "Uang masuk" });
+  await sheet.waitFor();
+  flow.push(["quick detail lists the eight weeks", (await sheet.locator('[aria-label="Per minggu"] > li').count()) === seed.expected.length]);
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  flow.push(["focus returns to the plate", await plate.evaluate((e) => e === document.activeElement)]);
 
   // the data table (the chart's text alternative) carries every week, the negative one included
   await trend.getByText("Tabel data").click();

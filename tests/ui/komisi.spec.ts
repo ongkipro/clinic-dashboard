@@ -6,13 +6,14 @@
 // admin pusat has no access. No console error. HYG-AUDIT-96: the rule form refused with an identical answer twice more stays mounted with
 // its key and inserts its alert again for each answer (a MutationObserver count and the node), never for typing or another re-render;
 // its layout with the refusal showing at 390/820/1180/1440 and 200 % text. The form reset after such a refusal keeps a non-default
-// Bentuk nilai: Nominal per tindakan with a zero amount refused, then saved as a fixed amount (Rp75.000), not a percent.
+// type: the performer's amount (P01: the type decides the form of the value) with a zero amount refused, then saved as a fixed amount (Rp75.000), not a percent.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/komisi.spec.ts out-dir
 // Seed: tests/ui/seeds/komisi.seed.ts — run: pnpm ui:run tests/ui/komisi.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -26,8 +27,8 @@ const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
 const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as {
-  password: string; people: Record<string, { email: string; staffId: string }>; batches: { paid: string; waiting: string };
-  approvals: { waiting: string }; periods: { paid: string; waiting: string };
+  password: string; people: Record<string, { email: string; staffId: string }>; batches: { paid: string; waiting: string; taxed: string };
+  approvals: { waiting: string }; debt: string; periods: { paid: string; waiting: string };
 };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
@@ -47,7 +48,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  isChecked(): Promise<boolean>;
+  isChecked(): Promise<boolean>; inputValue(): Promise<string>; setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -102,7 +103,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -112,7 +113,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -137,10 +138,12 @@ try {
   // Finance: Rekap by state; the paid batch's recipients; the export; the waiting batch.
   const fin = await open("fin", "203.0.113.241", true);
   await fin.p.goto(`${BASE}/komisi`);
-  await fin.p.getByRole("list", { name: "Batch komisi" }).waitFor();
-  const r0 = await main(fin.p);
+  // 1440 px: the table; below 672 px of its own width the same rows are a list (the layouts pass).
+  const batchRow = (month: string) => fin.p.getByRole("table", { name: "Batch komisi" }).getByRole("row").filter({ hasText: month }).innerText();
+  await fin.p.getByRole("table", { name: "Batch komisi" }).waitFor();
+  const [r0paid, r0wait] = [await batchRow(paidName), await batchRow(waitName)];
   flow.push(["finance sees the month batches by state: the paid one (Rp210.000) and the one waiting for the owner",
-    r0.includes(`${paidName} · Rp210.000`) && r0.includes(`${waitName} · Rp210.000`) && /Dibayar/.test(r0) && /Menunggu persetujuan/.test(r0) && /4 penerima/.test(r0)]);
+    /\s4\s+Rp210\.000[\s\S]*Dibayar/.test(r0paid) && /\s4\s+Rp210\.000[\s\S]*Menunggu persetujuan/.test(r0wait)]);
   await layouts(fin.p, "/komisi", "rekap");
   await fin.p.goto(`${BASE}/komisi?status=draft`);
   await fin.p.getByText("Tidak ada batch dengan status ini.").waitFor();
@@ -149,12 +152,12 @@ try {
   await fin.p.getByRole("heading", { name: "Penerima" }).waitFor();
   const d0 = await main(fin.p);
   flow.push(["the paid batch: per-recipient lines with the contribution type (Ayu 100.000 closing, Rani 40.000 pendamping, Rina 20.000, dr. Sekar 50.000)",
-    /Ayu BC[\s\S]*Rp100\.000[\s\S]*BC Closing/.test(d0) && /Rani BC[\s\S]*Rp40\.000[\s\S]*BC Pembimbing/.test(d0) && /Rina Kasir[\s\S]*Rp20\.000[\s\S]*Pasien baru/.test(d0)
-      && /dr\. Sekar[\s\S]*Rp50\.000[\s\S]*Pelaksana/.test(d0) && /Dibayar .* Transfer/.test(d0) && !/Pasien Sintetis/.test(d0)]);
+    /Ayu BC\s+BC Closing\s+Rp100\.000/.test(d0) && /Rani BC\s+BC Pembimbing\s+Rp40\.000/.test(d0) && /Rina Kasir\s+Pasien baru\s+Rp20\.000/.test(d0)
+      && /dr\. Sekar\s+Pelaksana\s+Rp50\.000/.test(d0) && /Total\s+Rp210\.000/.test(d0) && /Dibayar .* Transfer/.test(d0) && !/Pasien Sintetis/.test(d0)]);
   await layouts(fin.p, B(seed.batches.paid), "batch-paid");
   const csv = await fin.p.evaluate(async (u: string) => { const r = await fetch(u); return `${r.status}|${r.headers.get("content-type")}|${await r.text()}`; }, `${B(seed.batches.paid)}/ekspor`);
   flow.push(["Ekspor per penerima: a CSV of staff and amounts only (no patient data)",
-    csv.startsWith("200|text/csv") && csv.includes("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar") && /\d{4}-\d{2},Ayu BC,100000,0,0,100000,0/.test(csv) && !/Pasien/.test(csv)]);
+    csv.startsWith("200|text/csv") && csv.includes("Periode,Penerima,Status Kerja,Kotor,Penurunan,Utang Masuk,Potongan Utang,Potongan Pertama Dibayar,Sebelum Pajak,Utang Dibawa") && /\d{4}-\d{2},Ayu BC,Belum dicatat,100000,0,0,0,,100000,0/.test(csv) && !/Pasien/.test(csv)]);
   await fin.p.goto(`${BASE}${B(seed.batches.waiting)}`);
   await fin.p.getByRole("heading", { name: "Langkah berikutnya" }).waitFor();
   flow.push(["the waiting batch for finance: Menunggu persetujuan Owner, no Tandai Dibayar", /Menunggu persetujuan Owner/.test(await main(fin.p))
@@ -168,23 +171,23 @@ try {
   // Owner: approves the batch; puts the draft version in force.
   const own = await open("own", "203.0.113.242", true);
   await own.p.goto(`${BASE}/persetujuan/${seed.approvals.waiting}`);
-  await own.p.getByRole("heading", { level: 1 }).waitFor();
+  await own.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(own.p);
+  flow.push(["the request shows the owner the pay date that is approved with the batch (0285)", /Tanggal bayar/.test(await main(own.p))]);
   await own.p.getByRole("button", { name: "Setujui" }).first().click();
   await own.p.waitForTimeout(1500);
   await own.p.goto(`${BASE}${B(seed.batches.waiting)}`);
-  await own.p.getByRole("heading", { level: 1 }).waitFor();
+  await own.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(own.p);
   flow.push(["the owner approves in Persetujuan: the batch is Disetujui", /Disetujui/.test(await main(own.p))]);
   await own.p.goto(`${BASE}/komisi/aturan`);
   await own.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
   const a0 = await main(own.p);
   await layouts(own.p, "/komisi/aturan", "aturan");
-  await own.p.getByRole("form", { name: "Putuskan draf Closing BC standar versi 2" }).getByRole("button", { name: "Berlakukan" }).click();
-  await own.p.getByText("Versi diberlakukan.", { exact: false }).first().waitFor();
+  await own.p.getByRole("form", { name: "Putuskan draf Closing BC standar 6%" }).getByRole("button", { name: "Berlakukan" }).click();
+  await own.p.getByText("Nilai diberlakukan.", { exact: false }).first().waitFor();
   const a1 = await main(own.p);
   // version 2 starts next month: today version 1 (5 %) is still in force; version 2 is scheduled
-  flow.push(["the owner sees 1 draft waiting and puts it in force from next month: 5 % in force until then, Versi 2 (6 %) Terjadwal", /1 draf menunggu Anda berlakukan/.test(a0)
-    && /Closing BC standar[\s\S]*BC Closing[\s\S]*5%/.test(a1) && /Versi 2 · 6% [\s\S]*Terjadwal/.test(a1) && /Versi 1 · 5% [\s\S]*Berlaku[\s\S]*berlaku sampai/.test(a1)]);
-  await own.c.close();
+  flow.push(["the owner sees 1 draft waiting and puts it in force from next month: 5 % in force until then, 6 % Terjadwal", /1 draf menunggu Anda berlakukan/.test(a0)
+    && /Closing BC standar[\s\S]*BC Closing[\s\S]*5%/.test(a1) && /6% · mulai [\s\S]*Terjadwal/.test(a1) && /Mulai [\s\S]*Berlaku[\s\S]*berlaku sampai/.test(a1)]);
 
   // Finance: marks the batch paid; prepares a rule (validation first); the simulator.
   await fin.p.goto(`${BASE}${B(seed.batches.waiting)}`);
@@ -192,8 +195,72 @@ try {
   await fin.p.getByRole("form", { name: "Tandai dibayar" }).getByRole("button", { name: "Ya, Tandai Dibayar Rp210.000" }).click(); // HYG-AUDIT-39
   await fin.p.getByText("Batch ditandai dibayar.").first().waitFor();
   flow.push(["finance marks the approved batch paid (Rp210.000): Dibayar", /Dibayar .* Transfer/.test(await main(fin.p))]);
+  // 0278: the slip of a person of the paid batch, reached from the name; the sheet of paper at every width
+  await fin.p.getByRole("link", { name: /Lihat slip/ }).first().click();
+  await fin.p.getByRole("heading", { level: 1, name: /^Slip Komisi/ }).waitFor(); await loaded(fin.p);
+  flow.push(["the slip names the recipient, what was paid and that it is before tax", /Dibayarkan/.test(await main(fin.p)) && /sebelum pajak penghasilan/.test(await main(fin.p))]);
+  await layouts(fin.p, new URL(fin.p.url()).pathname, "slip");
+  // 0269: Piutang Staf. Finance reads it; the owner waives the whole rest, after a first press that names what is missing.
+  const debtPath = `/komisi/piutang/${seed.debt}`;
+  await fin.p.goto(`${BASE}${debtPath}`);
+  await fin.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(fin.p);
+  flow.push(["Piutang Staf for finance: Rp600.000, no form", /Rp600\.000/.test(await main(fin.p)) && (await fin.p.getByRole("button", { name: "Catat Keputusan" }).count()) === 0]);
+  await layouts(own.p, debtPath, "piutang-staf");
+  const df = own.p.getByRole("form", { name: "Keputusan piutang Rani BC" });
+  await df.getByLabel("Dihapuskan (Rp)").fill("600.000");
+  await df.getByRole("button", { name: "Catat Keputusan" }).click();
+  await df.getByRole("button", { name: "Ya, Catat Keputusan" }).click();
+  await df.getByRole("alert").filter({ hasText: "Tulis alasan" }).first().waitFor();
+  await df.getByLabel("Alasan").fill("Kesepakatan saat keluar");
+  await df.getByRole("button", { name: "Catat Keputusan" }).click();
+  await df.getByRole("button", { name: "Ya, Catat Keputusan" }).click();
+  await own.p.getByText("Kesepakatan saat keluar").first().waitFor();
+  flow.push(["the owner waives the rest: the decision is listed and the form is gone", (await df.count()) === 0 && /Dihapuskan/.test(await main(own.p))]);
+  // 0278: Status Kerja on the staff record: a first press without a choice is refused, the record is listed afterwards.
+  await own.p.goto(`${BASE}/staf/${seed.people.bc.staffId}`);
+  const kf = own.p.getByRole("form", { name: "Status kerja" });
+  await kf.getByRole("button", { name: "Simpan Status" }).click();
+  await kf.getByRole("alert").filter({ hasText: "Pilih status kerja." }).first().waitFor();
+  await pickOption(kf.getByLabel("Status kerja"), { label: "Pegawai tetap" });
+  await kf.getByRole("button", { name: "Simpan Status" }).click();
+  await own.p.getByText(/^Pegawai tetap sejak /).first().waitFor();
+  flow.push(["the owner records a working status from a date and sees it listed", /Pegawai tetap sejak/.test(await main(own.p))]);
+  await layouts(own.p, `/staf/${seed.people.bc.staffId}`, "status-kerja");
+  // Rule 99: finance files the accountant's answer, the owner approves it; from then on the payment asks the tax of each person.
+  await fin.p.goto(`${BASE}${B(seed.batches.taxed)}`);
+  await fin.p.getByRole("form", { name: "Tandai dibayar" }).waitFor();
+  await fin.p.goto(`${BASE}/kepatuhan/commission_tax_advice`);
+  await fin.p.getByRole("button", { name: "Unggah Bukti" }).click();
+  await fin.p.getByLabel("Bukti (PDF").setInputFiles({ name: "jawaban-akuntan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nsintetis\n%%EOF\n") });
+  await fin.p.getByLabel("Disusun oleh").fill("Akuntan Sintetis");
+  await fin.p.getByLabel("Tanggal dokumen").fill("2026-10-01");
+  await fin.p.getByRole("button", { name: "Unggah", exact: true }).click();
+  await fin.p.getByText(/Berkas 1: jawaban-akuntan/).first().waitFor();
+  await own.p.goto(`${BASE}/kepatuhan/commission_tax_advice`);
+  await own.p.getByRole("button", { name: "Tandai Disetujui" }).click();
+  await own.p.getByText(/Disetujui · berkas 1/).first().waitFor();
+  await fin.p.goto(`${BASE}${B(seed.batches.taxed)}`);
+  await fin.p.getByRole("link", { name: "Catat Pembayaran dan Pajak" }).click();
+  await fin.p.waitForURL(/\/bayar$/);
+  await layouts(fin.p, `${B(seed.batches.taxed)}/bayar`, "bayar-pajak");
+  const tf = fin.p.getByRole("form", { name: "Catat pembayaran dan pajak" });
+  const sekar = tf.getByLabel("Pajak dr. Sekar (Rp)");
+  await sekar.fill("1.300.000");
+  await tf.getByRole("button", { name: "Tandai Dibayar" }).click();
+  await tf.getByRole("button", { name: "Ya, Tandai Dibayar" }).click();
+  await tf.getByRole("alert").filter({ hasText: "Pajak harus angka bulat dan tidak melebihi" }).first().waitFor();
+  const kept = await sekar.inputValue();
+  await sekar.fill("30.000");
+  await tf.getByRole("button", { name: "Tandai Dibayar" }).click();
+  await tf.getByRole("button", { name: "Ya, Tandai Dibayar" }).click();
+  await fin.p.getByText("Batch ditandai dibayar.").first().waitFor();
+  const t0 = await main(fin.p);
+  flow.push(["tax above the commission is refused and stays typed; with Rp30.000 the batch shows before tax, tax and received", kept === "1.300.000" && /Rp1\.200\.000/.test(t0) && /Rp30\.000/.test(t0) && /Rp1\.170\.000/.test(t0)]);
+  await own.c.close();
+  await layouts(fin.p, "/komisi/aturan/baru", "aturan-baru");
+  await layouts(fin.p, "/komisi/aturan/simulasi", "aturan-simulasi");
   await fin.p.goto(`${BASE}/komisi/aturan`);
-  await fin.p.getByRole("button", { name: "Siapkan Aturan" }).click();
+  await fin.p.getByRole("link", { name: "Siapkan Aturan" }).click();
   const cf = fin.p.getByRole("form", { name: "Siapkan aturan komisi" });
   await cf.getByLabel("Nama aturan").fill("Closing khusus Ayu");
   await pickOption(cf.getByLabel("Khusus staf (opsional)"), { label: "Ayu BC" });
@@ -276,29 +343,29 @@ try {
   await fin.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
   const a2 = await main(fin.p);
   flow.push(["finance prepares a rule (a bad percent refused first): Closing khusus Ayu 7,5 % as a draft waiting for the owner",
-    /Closing khusus Ayu[\s\S]*BC Closing/.test(a2) && /Khusus Ayu BC/.test(a2) && /Versi 1 · 7,5% [\s\S]*Draf/.test(a2) && /Menunggu Owner memberlakukan/.test(a2)]);
-  // HYG-AUDIT-96 (form reset): Nominal per tindakan with a zero amount, refused before the database, so the form keeps n (not
-  // remounted) and React resets it in place: the Bentuk nilai must survive, or the resend saves a percent rule (the mount-time one).
-  await fin.p.getByRole("button", { name: "Siapkan Aturan" }).click();
+    /Closing khusus Ayu[\s\S]*BC Closing/.test(a2) && /Khusus Ayu BC/.test(a2) && /7,5% · mulai [\s\S]*Draf/.test(a2) && /Menunggu Owner memberlakukan/.test(a2)]);
+  // HYG-AUDIT-96 (form reset): the performer's amount with a zero amount, refused before the database, so the form keeps n (not
+  // remounted) and React resets it in place: the chosen type must survive, or the resend saves a percent rule (the mount-time one).
+  await fin.p.getByRole("link", { name: "Siapkan Aturan" }).click();
   const nf = fin.p.getByRole("form", { name: "Siapkan aturan komisi" });
-  await nf.getByLabel("Nama aturan").fill("Closing nominal uji");
-  await nf.getByLabel("Nominal per tindakan").check();
+  await nf.getByLabel("Nama aturan").fill("Pelaksana nominal uji");
+  await pickOption(nf.getByLabel("Jenis kontribusi"), { label: "Pelaksana" }); // P01: the type decides percent or amount
   await nf.getByLabel("Nominal (Rp)").fill("0");
   await nf.getByRole("button", { name: "Simpan Draf" }).click();
   await nf.getByRole("alert").filter({ hasText: "Isi nominal rupiah." }).waitFor();
-  const fixedKept = await nf.getByLabel("Nominal per tindakan").isChecked() && !(await nf.getByLabel(/Persen dari dasar/).isChecked());
+  const fixedKept = await nf.getByLabel("Nominal (Rp)").isVisible() && (await nf.getByLabel("Persen", { exact: true }).count()) === 0;
   await nf.getByLabel("Nominal (Rp)").fill("75.000");
   await nf.getByRole("button", { name: "Simpan Draf" }).click();
   await fin.p.getByRole("status").filter({ hasText: "Draf aturan disimpan" }).first().waitFor();
   await fin.p.reload();
   await fin.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
-  const nominal = await fin.p.getByRole("list", { name: "Aturan komisi" }).getByRole("listitem").filter({ hasText: "Closing nominal uji" }).first().innerText();
-  flow.push(["HYG-AUDIT-96: Nominal per tindakan survives the refused zero amount; the rule is saved as a fixed Rp75.000 draft (not a percent)", {
-    fixedKept, savedFixed: /Versi 1 · Rp75\.000/.test(nominal) && !/Versi 1 · [0-9,]+%/.test(nominal) && /Draf/.test(nominal),
+  const nominal = await fin.p.getByRole("list", { name: "Aturan komisi" }).getByRole("listitem").filter({ hasText: "Pelaksana nominal uji" }).first().innerText();
+  flow.push(["HYG-AUDIT-96: the performer's amount survives the refused zero amount; the rule is saved as a fixed Rp75.000 draft (not a percent)", {
+    fixedKept, savedFixed: /Rp75\.000 · mulai/.test(nominal) && !/[0-9,]+%/.test(nominal) && /Draf/.test(nominal),
   }]);
-  await fin.p.getByRole("button", { name: "Simulasi" }).click();
+  await fin.p.getByRole("link", { name: "Simulasi" }).click();
   const sf = fin.p.getByRole("form", { name: "Simulasi komisi" });
-  await sf.getByLabel("Harga (Rp)").fill("2.000.000");
+  await sf.getByLabel("Harga per unit (Rp)").fill("2.000.000");
   await pickOption(sf.getByLabel("BC Closing", { exact: true }), { label: "Ayu BC" });
   await pickOption(sf.getByLabel("Pelaksana", { exact: true }), { label: "dr. Sekar" });
   await sf.getByRole("button", { name: "Hitung" }).click();
@@ -311,7 +378,7 @@ try {
   const mgr = await open("mgr", "203.0.113.243", true);
   await mgr.p.goto(`${BASE}/komisi/aturan`);
   await mgr.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
-  flow.push(["the manager reads the rules without forms (Mode baca)", /Mode baca/.test(await main(mgr.p)) && (await mgr.p.getByRole("button", { name: "Siapkan Aturan" }).count()) === 0
+  flow.push(["the manager reads the rules without forms (Mode baca)", /Mode baca/.test(await main(mgr.p)) && (await mgr.p.getByRole("link", { name: "Siapkan Aturan" }).count()) === 0
     && (await mgr.p.getByRole("button", { name: "Berlakukan" }).count()) === 0]);
   await mgr.p.goto(`${BASE}/komisi`);
   await mgr.p.getByText("Anda tidak memiliki akses ke rekap komisi.").waitFor();
@@ -342,7 +409,7 @@ try {
   await au.p.getByRole("heading", { name: "Penerima" }).waitFor();
   flow.push(["the auditor reads the batch without forms (Mode baca)", /Mode baca/.test(await main(au.p)) && (await au.p.getByRole("form").count()) === 0]);
   await au.p.goto(`${BASE}/komisi`);
-  await au.p.getByRole("list", { name: "Batch komisi" }).waitFor();
+  await au.p.getByRole("table", { name: "Batch komisi" }).waitFor();
   flow.push(["the auditor's Rekap has no Buat Batch", (await au.p.getByRole("button", { name: "Buat Batch" }).count()) === 0]);
   await au.c.close();
   const ap = await open("ap", "203.0.113.246", true);

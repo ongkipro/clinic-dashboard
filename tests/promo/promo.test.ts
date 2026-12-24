@@ -104,7 +104,7 @@ async function issue(by: P, lines: { item: string; qty?: number; promo?: string;
   const br = by.branch ? {} : { branchId: A.b1 };
   const { invoiceId } = await as(by, (db) => openKasirInvoice(db, key(), o.counter ? { counter: true, ...br } : { patientId: pid, ...br }));
   const r = await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, lines.map((x) => ({ itemId: x.item, quantity: x.qty ?? 1,
-    ...(x.promo ? { promoCode: x.promo } : {}), ...(x.discount !== undefined ? { discount: x.discount } : {}) }))));
+    ...(x.promo ? { promoCode: x.promo } : {}), ...(x.discount !== undefined ? { discount: x.discount, why: { reason: "setia" } } : {}) }))));
   return { invoiceId, r, pid };
 }
 const pay = (by: P, inv: string, amount: number) => as(by, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount, cashTendered: amount }]));
@@ -365,9 +365,9 @@ describe("the usage lifecycle (BILL-36)", () => {
     const a = await issue(FO, [{ item: serum, promo: c.code }]);
     await pay(FO, a.invoiceId, 900_000);
     const l = await line(a.invoiceId);
-    await as(FO, (db) => requestRefund(db, key(), l.id, { amount: 400_000, reason: "Sebagian dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), l.id, { amount: 400_000, reason: "Sebagian dikembalikan" }));
     expect((await usage(a.invoiceId)).state).toBe("consumed");
-    await as(FO, (db) => requestRefund(db, key(), l.id, { amount: 500_000, reason: "Sisanya dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), l.id, { amount: 500_000, reason: "Sisanya dikembalikan" }));
     expect([(await usage(a.invoiceId)).state, (await usage(a.invoiceId)).release_code]).toEqual(["released", "refunded_full"]);
     const b = await issue(FO, [{ item: serum, promo: c.code }]);
     await pay(FO, b.invoiceId, 900_000);

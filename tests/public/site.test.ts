@@ -677,7 +677,7 @@ describe("T-123 public site generator PostgreSQL & proxy integration (PR-64, PR-
     );
     const vars = facts.templateVars;
     expect(JSON.stringify(vars)).not.toMatch(/klinik\.local|Platform Clinic Dashboard/);
-    expect(vars["klinik.email"]).toBe("Email klinik (belum diisi)");
+    expect(vars["klinik.email"]).toBe(/^\+?\d/.test(vars["klinik.kontak"]) ? `WhatsApp ${vars["klinik.kontak"]}` : "Kontak klinik (belum diisi)"); // ACCESS-30
     const vendor = (await h.admin.query<{ v: { legal_name: string; placeholders: string[] } }>(`select public.vendor_identity() as v`)).rows[0].v;
     expect(vars["vendor.nama"]).toBe(
       vendor.legal_name + (vendor.placeholders.includes("legal_name") ? " (contoh, belum diisi)" : ""),

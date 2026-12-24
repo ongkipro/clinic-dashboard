@@ -25,7 +25,7 @@ async function unitTests() {
   const labels = (role: (typeof ROLES)[number]) => nav.menuFor(role).flatMap((g) => [g.label, ...g.pages.map((p) => p.label)]);
 
   describe("scenario PR-86 role-filtered menu", () => {
-    it("a pharmacist sees Apotek & Inventaris pages, and neither Keuangan nor Aturan Komisi", () => {
+    it("a pharmacist sees the pharmacy pages, and neither Keuangan nor Aturan Komisi", () => {
       const groups = nav.menuFor("pharmacist");
       const apotek = groups.find((g) => g.id === "apotek")!;
       expect(apotek.pages.map((p) => p.label)).toEqual(
@@ -152,6 +152,7 @@ async function unitTests() {
       expect(r).toEqual({
         kind: "ok",
         context: {
+          tenantId: tenant,
           staffId,
           role: "owner", roleLabel: "Owner", name: "Ibu Owner", clinic: "PT Klinik Sintetis",
           branches: [{ id: br[0], name: "Cabang Kemang" }, { id: br[1], name: "Cabang Senopati" }],
@@ -231,7 +232,7 @@ async function browserRun() {
         tabs: [...tabbar.querySelectorAll("a, button")].map((e) => e.textContent?.trim()),
         tabLabelPx: parseFloat(getComputedStyle(tabbar.querySelector("span")!).fontSize),
         // A label that breaks inside a word renders taller than one line.
-        tabLabelLines: Math.max(...[...tabbar.querySelectorAll("span")].map((e) => Math.round(e.getBoundingClientRect().height / 13))),
+        tabLabelLines: Math.max(...[...tabbar.querySelectorAll("span")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))),
         groups: [...sidebar.querySelectorAll("section > button")].map((e) => e.textContent?.trim()),
         blur: getComputedStyle(tabbar).backdropFilter,
         lang: document.documentElement.lang,
@@ -291,8 +292,8 @@ async function browserRun() {
       // expectation met (HYG-AUDIT-70: a false flow fails the run), not the raw fact.
       const money = who === "owner";
       flow.push([`${who}: menu ${money ? "has" : "hides"} Keuangan`, sheetText.includes("Keuangan") === money]);
-      flow.push([`${who}: menu ${money ? "has" : "hides"} Aturan Komisi`, sheetText.includes("Aturan Komisi") === money]);
-      flow.push([`${who}: menu has Apotek & Inventaris`, sheetText.includes("Apotek & Inventaris")]);
+      flow.push([`${who}: menu ${money ? "has" : "hides"} Aturan Komisi`, /^Komisi$/m.test(sheetText) === money]);
+      flow.push([`${who}: menu has Layanan & Stok`, sheetText.includes("Layanan & Stok")]);
       await page.waitForTimeout(350); // past the 300 ms sheet slide
       await page.screenshot({ path: `${OUT}/${who}-menu-390.png` });
       await sheet.getByLabel("Cari halaman").fill("stok");
@@ -314,7 +315,7 @@ async function browserRun() {
       await page.setViewportSize({ width: 1180, height: 900 });
       await page.goto(url);
       await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
-      await page.getByRole("button", { name: "Cari halaman, pasien atau aksi" }).focus();
+      await page.getByRole("button", { name: "Cari halaman atau aksi" }).focus();
       await page.keyboard.press("Control+k");
       const pal = page.getByRole("dialog", { name: "Cari" });
       await pal.waitFor();
@@ -337,11 +338,204 @@ async function browserRun() {
       await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
       const current = await page.locator('nav[aria-label="Menu utama"] [aria-current="page"]').allInnerTexts();
       flow.push([`${who}: sidebar highlights current page on /audit (empty when not in the role's menu)`, current]);
-      // Collapsing a group hides its pages.
-      const head = page.locator('nav[aria-label="Menu utama"] section > button').nth(1);
+      // A closed group opens by keyboard (only the current group starts open, UX4D-03).
+      const head = page.locator('nav[aria-label="Menu utama"] section > button[aria-expanded="false"]').first();
+      const headName = (await head.innerText()).trim();
       await head.focus();
       await page.keyboard.press("Enter");
-      flow.push([`${who}: group collapses by keyboard (aria-expanded)`, await head.getAttribute("aria-expanded")]);
+      flow.push([`${who}: a closed group opens by keyboard (aria-expanded)`, (await page.locator('nav[aria-label="Menu utama"] section > button', { hasText: headName }).first().getAttribute("aria-expanded")) === "true"]);
+      await page.keyboard.press("Enter"); // closed again: the checks below start from the first visit's state
+      // Below 1180 px the menu is always the icon rail (ADAPTIVE.md 2): the button opens the drawer over the page, a group icon shows its
+      // pages beside the rail, and the branch name is whole in the top bar (R2).
+      const shell = () => page.evaluate(() => {
+        const nav = document.querySelector('nav[aria-label="Menu utama"]')!;
+        const bar = document.querySelector('[data-slot="shell-header"]')!, chip = bar.querySelector('[class*="branchName"]')!;
+        return { side: Math.round(nav.getBoundingClientRect().width), bar: Math.round(bar.getBoundingClientRect().height), whole: chip.scrollWidth <= chip.clientWidth,
+          page: Math.round(document.querySelector("#konten")!.getBoundingClientRect().width), focus: document.activeElement?.getAttribute("data-shell-menu") ?? "",
+          named: [...nav.querySelectorAll("a, button")].every((e) => e.textContent!.trim() !== ""), current: nav.querySelectorAll('[data-active-group="true"]').length };
+      });
+      const button = page.locator('[data-shell-menu="over"]');
+      const drawer = page.getByRole("dialog", { name: "Menu" });
+      const elsewhere = "/persetujuan"; // both roles have it, as a row without a heading
+      const stored = async () => (await ctx.cookies()).find((c: { name: string }) => c.name === "sidebar_state")?.value;
+      await page.setViewportSize({ width: 820, height: 900 });
+      await page.goto(url);
+      await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
+      await page.waitForTimeout(300);
+      const auto = await shell();
+      await button.click();
+      await drawer.waitFor();
+      const opened = await shell();
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.hasAttribute("data-shell-menu"), null, { timeout: 1000 }).catch(() => undefined);
+      const closed = await shell();
+      await page.keyboard.press("Control+b");
+      await drawer.waitFor();
+      await drawer.locator(`a[href="${elsewhere}"]`).first().click();
+      await page.waitForURL(`${BASE}${elsewhere}`);
+      await drawer.waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
+      const next = await shell();
+      const untouched = (await stored()) === undefined;
+      // Ctrl+K in the drawer: the search takes its place, with the focus in its field.
+      await button.click();
+      await drawer.waitFor();
+      await page.keyboard.press("Control+k");
+      await page.getByRole("dialog", { name: "Cari" }).waitFor();
+      await drawer.waitFor({ state: "detached" });
+      await page.waitForTimeout(100);
+      const searching = await page.evaluate(() => document.activeElement?.tagName === "INPUT");
+      await page.keyboard.press("Escape");
+      // "Open", chosen on a wide window, keeps the rail up to 1179 px and is there again from 1180 px.
+      await ctx.addCookies([{ name: "sidebar_state", value: "true", url: BASE }]);
+      const at: Record<number, number> = {};
+      for (const w of [1024, 1179, 1180]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await page.reload();
+        await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
+        at[w] = (await shell()).side;
+      }
+      const choiceKept = (await stored()) === "true";
+      await ctx.clearCookies({ name: "sidebar_state" }); // a device that has not chosen yet
+      await page.setViewportSize({ width: 820, height: 900 });
+      await page.reload();
+      await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
+      await page.waitForTimeout(300);
+      await page.locator('nav[aria-label="Menu utama"] section > button').first().focus();
+      await page.keyboard.press("Enter");
+      const flyout = page.getByRole("menu");
+      await flyout.waitFor();
+      const peek = await shell();
+      const inGroup = flyout.getByRole("menuitem").first();
+      const to = (await inGroup.getAttribute("href"))!;
+      await inGroup.click();
+      await page.waitForURL((u: URL) => u.pathname === to.split("?")[0]);
+      await page.waitForTimeout(300);
+      const after = await shell();
+      report[`rail-${who}`] = { auto, opened, closed, next, at, peek, after };
+      flow.push([`${who}: 820 px starts as the icon rail, every row named, the branch whole, the bar 56 px`, auto.side === 48 && auto.named && auto.whole && auto.bar === 56]);
+      flow.push([`${who}: 820 px, the button opens the drawer over the page, which keeps its width; Escape closes it and the focus is on the button`,
+        opened.side === 48 && opened.page === auto.page && closed.page === auto.page && closed.focus === "over"]);
+      flow.push([`${who}: 820 px, Ctrl+B opens the drawer, the page chosen there has the rail, and no choice was stored`, next.side === 48 && untouched]);
+      flow.push([`${who}: Ctrl+K in the drawer puts the focus in the search`, searching]);
+      flow.push([`${who}: a menu left open on a wide window is the rail at 1024 and 1179 px, open at 1180 px, and stays the choice`, at[1024] === 48 && at[1179] === 48 && at[1180] === 256 && choiceKept]);
+      flow.push([`${who}: 820 px, a group icon opens its pages beside the rail by keyboard; the page chosen there has the rail too`, peek.side === 48 && after.side === 48 && after.current === 1]);
+      await page.setViewportSize({ width: 1180, height: 900 });
+      await page.goto(url);
+      await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
+      // The choice is kept over a reload, from the first paint on (sidebar.ts), and beside the rail only the header shows the search.
+      const width = async () => Math.round((await page.getByRole("navigation", { name: "Menu utama" }).boundingBox())!.width);
+      const reloaded = async () => { await page.keyboard.press("Control+b"); await page.waitForTimeout(100); await page.reload(); await page.getByRole("navigation", { name: "Menu utama" }).waitFor(); return width(); };
+      const railKept = await reloaded();
+      const searches = await page.locator("[data-shell-search]").evaluateAll((b: HTMLElement[]) => b.filter((e) => e.offsetParent !== null).length);
+      const openKept = await reloaded();
+      flow.push([`${who}: the sidebar's width is kept over a reload (rail ${railKept}, open ${openKept}), one search beside the rail`, railKept === 48 && openKept === 256 && searches === 1]);
+      // The user menu opens from the header and from the foot of the sidebar, by keyboard, with the clinic, name and role (PR-84) and Saya (NAV-3).
+      for (const [where, trigger] of [["header", page.getByRole("button", { name: /^Akun / })], ["foot", page.getByRole("button", { name: /buka menu akun$/ })]] as const) {
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        const menu = page.getByRole("menu");
+        await menu.waitFor();
+        const text = await menu.innerText();
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        const el = await trigger.elementHandle();
+        const back = await page.waitForFunction((e: Element) => e === document.activeElement, el, { timeout: 2000 }).then(() => true, () => false); // the focus returns a tick later
+        flow.push([`${who}: the user menu opens from the ${where} by keyboard, names clinic and role, and gives the focus back`,
+          /Sebagai (Owner|Apoteker)/.test(text) && text.includes("Profil & Keamanan") && text.includes("Keluar") && back]);
+      }
+      // The answers of the shell (DESIGN.md Motion): the chip leaves on the press, before the page is there; after a choice in the search
+      // the focus is on the page, and pressing twice makes one step in the history.
+      {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(url);
+        await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
+        await page.waitForTimeout(500);
+        const slow = async (r: { request(): { headers(): Record<string, string> }; continue(): Promise<void> }) => {
+          if (r.request().headers().rsc) await new Promise((f) => setTimeout(f, 700));
+          await r.continue().catch(() => {});
+        };
+        await page.route("**/*", slow);
+        const at = () => page.evaluate(() => {
+          const nav = document.querySelector('nav[aria-label="Menu utama"]')!;
+          const text = (s: string) => nav.querySelector(s)?.textContent ?? "";
+          return { here: text("[data-here]"), open: text("[aria-current]"), chip: Math.round(parseFloat(getComputedStyle(nav.querySelector(".chip-track")!, "::before").top)),
+            line: document.querySelector("[data-going]") !== null, said: document.querySelector('[data-slot="shell-header"] [role="status"]')!.textContent };
+        });
+        const before = await at();
+        const row = page.locator('nav[aria-label="Menu utama"] a[href]:not([aria-current])').first();
+        const aim = (await row.getAttribute("href"))!;
+        await row.click({ noWaitAfter: true });
+        await page.waitForTimeout(350);
+        const way = await at();
+        await page.waitForURL((u: URL) => u.pathname === aim.split("?")[0]);
+        await page.waitForTimeout(600);
+        const there = await at();
+        flow.push([`${who}: the chip goes to the pressed row before the page is there, the line runs and says Memuat, and both end with the page`,
+          way.here !== before.here && way.open === before.open && way.chip !== before.chip && way.line && way.said === "Memuat"
+          && there.here === way.here && there.open === way.here && !there.line && there.said === ""]);
+        await page.unroute("**/*", slow);
+        const steps = await page.evaluate(() => history.length);
+        await page.keyboard.press("Control+k");
+        await page.getByRole("combobox").fill(who === "owner" ? "log audit" : "stok");
+        await page.waitForTimeout(200);
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Enter");
+        await page.locator("[cmdk-root]").waitFor({ state: "detached" });
+        await page.waitForTimeout(600);
+        const chosen = await page.evaluate(() => ({ focus: document.activeElement?.id, steps: history.length }));
+        flow.push([`${who}: Enter twice in the search opens the page once, and the focus is on the page`, chosen.focus === "konten" && chosen.steps === steps + 1]);
+      }
+      if (who === "owner") {
+        const sidebar = () => page.evaluate(() => {
+          const nav = document.querySelector('nav[aria-label="Menu utama"]')!;
+          const row = nav.querySelector('[aria-current="page"]')?.getBoundingClientRect();
+          const box = nav.querySelector('[class*="treeScroll"]')!.getBoundingClientRect(); // the scrolling list
+          return { open: [...nav.querySelectorAll('section > button[aria-expanded="true"]')].map((b) => b.textContent!.trim()),
+            inView: !!row && row.top >= box.top && row.bottom <= Math.min(box.bottom, innerHeight) };
+        });
+        const settled = async () => { await page.locator('nav[aria-label="Menu utama"] [aria-current="page"]').waitFor(); await page.waitForTimeout(300); };
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`${BASE}/pengaturan/uang`);
+        await settled();
+        const first = await sidebar();
+        flow.push(["owner: /pengaturan/uang at 1440 x 900 opens one group, its own, with the current row in view", first.open.join() === "Staf & Pengaturan" && first.inView]);
+        await page.screenshot({ path: `${OUT}/owner-sidebar-uang-1440.png` });
+        await page.locator('nav[aria-label="Menu utama"] section > button', { hasText: "Kasir" }).first().click();
+        await page.reload();
+        await settled();
+        const again = await sidebar();
+        flow.push(["owner: a group the user opened is open after a reload, the current row still in view", again.open.join() === "Kasir,Staf & Pengaturan" && again.inView]);
+        await page.locator('nav[aria-label="Menu utama"] section > button', { hasText: "Kasir" }).first().click();
+        await page.reload();
+        await settled();
+        flow.push(["owner: a group the user closed stays closed", (await sidebar()).open.join() === "Staf & Pengaturan"]);
+        // The current group, closed by hand, opens again when the user comes back to the same page (client navigations: the shell stays mounted).
+        const group = (name: string) => page.locator('nav[aria-label="Menu utama"] section > button', { hasText: name }).first();
+        await page.evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
+        await group("Staf & Pengaturan").click();
+        const shut = (await sidebar()).open.join() === "";
+        await page.getByRole("button", { name: "Cari halaman atau aksi" }).click();
+        await page.keyboard.type("log audit");
+        await page.getByRole("dialog", { name: "Cari" }).getByRole("link").first().click();
+        await page.waitForURL(/\/audit$/);
+        await settled();
+        const away = (await sidebar()).open;
+        await page.goBack();
+        await page.waitForURL(/\/pengaturan\/uang$/);
+        await settled();
+        const returned = await sidebar();
+        report.sidebarReturn = { shut, away, returned };
+        flow.push(["owner: the current group closed by hand is open again on return, its row in view",
+          shut && !away.includes("Staf & Pengaturan") && returned.open.includes("Staf & Pengaturan") && returned.inView && (await page.evaluate(() => (window as unknown as { kept?: boolean }).kept === true))]);
+        // Closed and opened again on its own page: the user opened it, so it is remembered elsewhere.
+        await group("Staf & Pengaturan").click();
+        await group("Staf & Pengaturan").click();
+        await page.goto(url);
+        await settled();
+        flow.push(["owner: the current group opened again by hand is remembered on another page", (await sidebar()).open.includes("Staf & Pengaturan")]);
+      }
       // Keluar (§2.16): ends the session; clinic pages then ask to sign in again.
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(url);

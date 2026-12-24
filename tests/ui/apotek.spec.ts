@@ -12,6 +12,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -131,7 +132,7 @@ try {
   await ph.p.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor();
   const list = await main(ph.p);
   flow.push(["PR-18: the confirmed selection's treatment materials and product listed with no manual entry; FEFO batch suggested",
-    /Ayu Lestari[\s\S]*Laser Peremajaan[\s\S]*Gel Pendingin: 5 ml[\s\S]*Kasa steril \(2 lembar\) — belum dipetakan/.test(list) && /Serum Vitamin C · 2 btl[\s\S]*Batch disarankan: SRM-A/.test(list)]);
+    /Ayu Lestari[\s\S]*Laser Peremajaan[\s\S]*Gel Pendingin: 5 ml[\s\S]*Kasa steril \(2 lembar\), belum dipetakan/.test(list) && /Serum Vitamin C · 2 btl[\s\S]*Batch disarankan \(kedaluwarsa terdekat\): SRM-A/.test(list)]);
   flow.push(["blocked rows stay listed: unsigned prescription, unpaid visit", /Bunga Citra[\s\S]*Resep belum ditandatangani/.test(list) && /Citra Dewi[\s\S]*Belum dibayar/.test(list)]);
   await layouts(ph.p, "/apotek/siapkan", "siapkan");
   // Map the unmapped recipe row, then Siapkan Bahan (request + issue into the room depot).
@@ -146,12 +147,14 @@ try {
   flow.push(["recipe row mapped: Kasa Steril per treatment", /Kasa Steril: 2 lembar/.test(await main(ph.p))]);
   await mats.getByRole("button", { name: "Siapkan Bahan" }).click();
   await ph.p.getByRole("region", { name: "Bahan Laser Peremajaan" }).waitFor({ state: "detached" });
-  flow.push(["treatment materials prepared and issued: the row leaves the list", !/Laser Peremajaan/.test(await main(ph.p))]);
+  await ok(ph.p, "Dikeluarkan ke ");
+  flow.push(["treatment materials prepared and issued: the row leaves the list, the page says so", (await ph.p.getByRole("form", { name: "Siapkan bahan Laser Peremajaan" }).count()) === 0]);
   // Siapkan the serum (no stock moves) and the cream: each row moves to Serahkan.
   await ph.p.getByRole("form", { name: "Siapkan Serum Vitamin C" }).first().getByRole("button", { name: "Siapkan" }).click();
   await ph.p.getByRole("region", { name: "Produk Serum Vitamin C" }).filter({ hasText: "2 btl" }).waitFor({ state: "detached" });
   await ph.p.getByRole("form", { name: "Siapkan Krim Hidrokortison" }).getByRole("button", { name: "Siapkan" }).click();
   await ph.p.getByRole("region", { name: "Produk Krim Hidrokortison" }).waitFor({ state: "detached" });
+  await ok(ph.p, "Disiapkan, menunggu diserahkan: Krim Hidrokortison");
   // Serahkan list.
   await ph.p.goto(`${BASE}/apotek/serahkan`);
   await ph.p.getByRole("heading", { name: "Serahkan", level: 1 }).waitFor();
@@ -159,21 +162,25 @@ try {
   flow.push(["Serahkan lists the prepared items", /Ayu Lestari[\s\S]*Serum Vitamin C/.test(ser) && /Bunga Citra[\s\S]*Krim Hidrokortison/.test(ser)]);
   await layouts(ph.p, "/apotek/serahkan", "serahkan");
   // The cream: external use — the etiket biru must be printed first.
-  await ph.p.getByRole("link", { name: /Bunga Citra/ }).click();
+  await ph.p.getByRole("link", { name: "Serahkan Krim Hidrokortison, Bunga Citra" }).click();
   await ph.p.getByRole("heading", { name: "Bunga Citra", level: 1 }).waitFor();
   const det = await main(ph.p);
   flow.push(["detail: prescription (prescriber, valid until, signa, KFA) and etiket biru notice",
-    /Etiket biru — obat luar/.test(det) && /Penulis resep: dr\. Maya/.test(det) && /berlaku sampai/.test(det) && /Kode KFA 93012345/.test(det)]);
+    /Etiket biru: obat luar/.test(det) && /Penulis resep: dr\. Maya/.test(det) && /berlaku sampai/.test(det) && /Kode KFA 93012345/.test(det)]);
+  flow.push(["allergies never asked: the page says so (N08)", /Riwayat alergi belum ditanyakan\./.test(det)]);
   const cream = ph.p.url().split("/").pop()!;
   await layouts(ph.p, `/apotek/serahkan/${cream}`, "rincian");
   const hand = ph.p.getByRole("form", { name: "Serahkan" });
   for (const l of ["Identitas pasien dan penulis resep", "Keabsahan resep", "Dosis, rute, dan frekuensi", "Alergi dan interaksi", "Hasil klarifikasi", "Etiket", "Konseling"])
-    await hand.getByLabel(l).check();
+    if (l !== "Konseling") await hand.getByLabel(l).check();
+  await hand.getByLabel("Catatan pengecualian").fill("Pasien menolak konseling");
   await hand.getByRole("button", { name: "Serahkan" }).click();
-  await ph.p.getByRole("alert").filter({ hasText: "Cetak etiket biru" }).first().waitFor();
+  await ph.p.getByRole("alert").filter({ hasText: "Cetak etiketnya" }).first().waitFor();
   flow.push(["external use: handover refused until the etiket biru is printed", true]);
+  flow.push(["a refusal by the database keeps the ticks and the exception note", (await hand.getByLabel("Catatan pengecualian").inputValue()) === "Pasien menolak konseling"
+    && (await hand.getByLabel("Etiket").isChecked()) && !(await hand.getByLabel("Konseling").isChecked())]);
   await ph.p.getByRole("button", { name: "Cetak Etiket Biru" }).click();
-  await ok(ph.p, "Etiket dicetak.");
+  await ok(ph.p, "Etiket siap dicetak.");
   await ph.p.reload();
   await ph.p.getByRole("heading", { name: "Bunga Citra", level: 1 }).waitFor();
   const hand2 = ph.p.getByRole("form", { name: "Serahkan" });
@@ -207,13 +214,14 @@ try {
   await ph.p.setViewportSize({ width: 1440, height: 900 });
   // CLIN-024: "Tandai Keluhan Klinis" opens the complaint report preset to this visit (pharmacist source).
   await ph.p.getByRole("link", { name: "Tandai Keluhan Klinis" }).click();
-  await ph.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor();
+  await ph.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor(); await loaded(ph.p);
   flow.push(["CLIN-024: the pharmacist's flag opens the clinical complaint report for the visit", /Bunga Citra/.test(await main(ph.p))]);
   await ph.c.close();
 
   // The front office has no Apotek screens (it sees the dispensing step on VisitTrack only).
   const fo = await open("fo", false, "203.0.113.172");
   await fo.p.goto(`${BASE}/apotek/siapkan`);
+  await fo.p.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor(); // a refused page keeps its title
   await fo.p.getByText("Anda tidak memiliki akses ke apotek.").waitFor();
   flow.push(["front office: no access to the pharmacy screens", true]);
   await fo.c.close();

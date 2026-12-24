@@ -3,13 +3,14 @@
 // doctor gets Rekam Medis and Resep but no Tagihan or Komunikasi; FO and owner get Tagihan and Komunikasi but no Rekam Medis, Resep
 // or any clinical label (Asesmen, ICD-10, Rencana); one prominent (filled) action at most; no horizontal scroll; at 390 touch every
 // control in <main> is at least 44 px tall (inline links in running text exempt, WCAG 2.5.8); no console error.
+// The sections sit in tabs (?bagian=): every tab of the role is opened and the worst value counts; the package link shows at most once.
 // HYG-AUDIT-57/59 (wave 17, seed pasien-w17: NIK_* and LATE_APPROVAL_ID in the env; skipped without them): Koreksi NIK — FO inside
 // 2x24 h is refused a NIK another patient holds (clear copy), then corrects (masked confirmation and notice; the typed NIKs never in
 // the page source or the URL, the field empty after each answer); FO after 2x24 h is refused, the records officer and the facility
 // head correct; the open form at 390/820/1180/1440 and 200 %. Persetujuan: the records officer sees the old late-correction count line,
 // the detail offers Tolak only (no Setujui), and Tolak closes it (the line goes).
 // HYG-AUDIT-28 (wave 18, seed pasien-w18: NIK_PENDING_ID / NIK_COMPLETE; skipped without them): Lengkapi NIK — FO opens an online-booking
-// patient (Identitas "Belum lengkap (daftar lewat booking online)"), a second tab keeps the form open, the first records the NIK (masked
+// patient (Identitas "Belum lengkap (daftar sebelum datang)"), a second tab keeps the form open, the first records the NIK (masked
 // question and notice), the stale tab is refused with the identity_changed copy; the profile then reads "NIK (KTP/KK) tercatat" with
 // Koreksi NIK; the typed NIKs never in the page source or the URL; the open form at 390/820/1180/1440 and 200 % (tests/ui/support/layout.ts).
 // Runs on request against a running build with the demo accounts (synthetic data only):
@@ -108,10 +109,32 @@ async function run() {
         placeholder: /belum ditampilkan/i.test(text),
         clinicalLabels: /\b(Asesmen|ICD-10)\b/.test(text),
         filled: [...main.querySelectorAll(".bg-primary")].filter(vis).length,
+        packageLinks: [...main.querySelectorAll("a[href^='/kasir/paket-saldo/']")].filter(vis).length,
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
         small,
       };
     }, null);
+
+  // The profile shows one tab at a time: every tab of the role, opened by its own link and inspected; the worst value counts.
+  const everyTab = async (page: Page, id: string, zoom: boolean, shot: (tab: string) => string | null) => {
+    await page.goto(`${BASE}/pasien/${id}`, { waitUntil: "load" });
+    await settle(page);
+    const hrefs = await page.evaluate(() => [...document.querySelectorAll("nav[aria-label='Bagian profil'] a")].map((a) => a.getAttribute("href")!), null);
+    const all = [];
+    for (const href of hrefs) {
+      await page.goto(`${BASE}${href}`, { waitUntil: "load" });
+      await settle(page);
+      if (zoom) { await page.addStyleTag({ content: "html { font-size: 200% !important; }" }); await page.waitForTimeout(150); }
+      all.push(await inspect(page));
+      const file = shot(new URL(`${BASE}${href}`).searchParams.get("bagian") ?? "ringkasan");
+      if (file) await page.screenshot({ path: file, fullPage: true });
+    }
+    return {
+      tabs: hrefs.length, first: all[0]?.headings[0] ?? null, headings: all.flatMap((r) => r.headings), placeholder: all.some((r) => r.placeholder),
+      clinicalLabels: all.some((r) => r.clinicalLabels), filled: Math.max(...all.map((r) => r.filled)), packageLinks: Math.max(...all.map((r) => r.packageLinks)),
+      overflowX: Math.max(...all.map((r) => r.overflowX)), small: all.flatMap((r) => r.small),
+    };
+  };
 
   // ── Wave 17: Koreksi NIK and the old late corrections in Persetujuan ──────────────────────────────────────────────
   const STALE_NIK = "3171019700000041"; // W18: the NIK the stale tab types (synthetic, never stored)
@@ -286,8 +309,8 @@ async function run() {
     await fo.goto(`${BASE}/pasien/${id}`, { waitUntil: "load" });
     await settle(fo);
     let t = await text(fo);
-    flow.push(["FO: Identitas reads \"Belum lengkap (daftar lewat booking online)\" with Lengkapi NIK, no Koreksi NIK",
-      t.includes("Belum lengkap (daftar lewat booking online)") && t.includes("Lengkapi NIK") && !t.includes("Koreksi NIK")]);
+    flow.push(["FO: Identitas reads \"Belum lengkap (daftar sebelum datang)\" with Lengkapi NIK, no Koreksi NIK",
+      t.includes("Belum lengkap (daftar sebelum datang)") && t.includes("Lengkapi NIK") && !t.includes("Koreksi NIK")]);
     // A second tab of the same session opens the form before the first tab records the NIK (a stale form).
     const stale = (await (fo as unknown as { context(): { newPage(): Promise<Page> } }).context().newPage());
     stale.on("console", (m) => { if (m.type() === "error") (report.console as string[]).push(`fo_cashier@390 stale: ${m.text().slice(0, 200)}`); });
@@ -347,25 +370,21 @@ async function run() {
     for (const role of Object.keys(want)) {
       for (const width of [390, 820, 1180, 1440]) {
         const page = role === "owner" && width === 1440 ? ownerWide : await ctx(role, width);
-        await page.goto(`${BASE}/pasien/${id}`, { waitUntil: "load" });
-        await settle(page);
-        const r = await inspect(page);
+        const r = await everyTab(page, id, false, (tab) => `${OUT}/pasien-360-${role}-${tab}-${width}.png`);
         (report.pages as Record<string, unknown>)[`${role}@${width}`] = { landed: new URL(page.url()).pathname, ...r };
         const w = want[role];
         flow.push([`${role}@${width}: tabs ${w.has.join(", ")}`, w.has.every((h) => r.headings.includes(h))]);
         flow.push([`${role}@${width}: no ${w.not.join(", ")}`, w.not.every((h) => !r.headings.includes(h))]);
+        flow.push([`${role}@${width}: several tabs, the overview first`, r.tabs > 1 && r.first === "Ringkasan"]);
+        flow.push([`${role}@${width}: the package link at most once`, r.packageLinks === (role === "doctor" ? 0 : 1)]);
         flow.push([`${role}@${width}: no "belum ditampilkan"`, !r.placeholder]);
         if (!w.clinical) flow.push([`${role}@${width}: no clinical labels`, !r.clinicalLabels]);
         flow.push([`${role}@${width}: at most one prominent action`, r.filled <= 1]);
         flow.push([`${role}@${width}: no horizontal scroll`, r.overflowX === 0]);
         if (width === 390) flow.push([`${role}@390 touch: controls ≥ 44 px`, r.small.length === 0]);
-        await page.screenshot({ path: `${OUT}/pasien-360-${role}-${width}.png`, fullPage: true });
-        await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-        await page.waitForTimeout(150);
-        const z = await inspect(page);
+        const z = await everyTab(page, id, true, (tab) => (width === 390 || width === 820 ? `${OUT}/pasien-360-${role}-${tab}-${width}-200.png` : null));
         (report.pages as Record<string, unknown>)[`${role}@${width}@200%`] = { overflowX: z.overflowX };
         flow.push([`${role}@${width}@200%: no horizontal scroll`, z.overflowX === 0]);
-        if (width === 390 || width === 820) await page.screenshot({ path: `${OUT}/pasien-360-${role}-${width}-200.png`, fullPage: true });
       }
     }
 

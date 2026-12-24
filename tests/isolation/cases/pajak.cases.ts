@@ -1,14 +1,16 @@
-// Pajak ▸ Coretax (UX-22 ▸ Pajak, PR-98, T-106): the status reader (page) and the export route. Each run seeds in B a PKP sale with a unique
+// Pajak ▸ Coretax (UX-22 ▸ Pajak, PR-98, T-106): the status reader (page) the export route and the actions of 0261. Each run seeds in B a PKP sale with a unique
 // invoice number through B's own staff (B's tax-advice evidence approved, B PKP); then runs as the caller's own owner and finance: B's
 // invoice number and amount are absent from the caller's status and from every document the caller downloads, and nothing is logged in B.
 // As B's staff (positive control) B's sale is in B's digunggung document. Synthetic data.
 import { withTenantContext } from "../../../src/db/rls/context";
-import { coretaxStatus, exportCoretax } from "../../../src/modules/accounting/coretax/coretax";
+import { coretaxStatus, exportCoretax, recordTaxDocument, removeTaxDocument } from "../../../src/modules/accounting/coretax/coretax";
 import { issueKasirInvoice, openKasirInvoice } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { decideEvidence, uploadEvidence } from "../../../src/modules/compliance/compliance";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { CommandError } from "../../../src/lib/command";
+import { recordTurnoverOpening } from "../../../src/modules/tax/tax";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -43,10 +45,14 @@ const month = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jak
 // B is PKP with its tax-advice evidence approved only for the duration of fn (kewajiban.cases pattern): later cases share tenant B and must
 // see it non-PKP with no open tax gate. The approval is revoked and the PKP history row removed afterwards (guards bypassed for this fixture).
 async function withPkp<T>(env: IsolationEnv, t: string, fn: () => Promise<T>): Promise<T> {
-  const pdf = Buffer.from(`%PDF-1.7\nsaran ${crypto.randomUUID()}\n%%EOF\n`);
-  const { fileId } = await as(env, t, "finance", (db) => uploadEvidence(db as never, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
-  const item = (await env.owner.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id as string;
-  await as(env, t, "owner", (db) => decideEvidence(db as never, item, fileId, "approved"));
+  const signed: { item: string; fileId: string }[] = [];
+  for (const obligationKey of ["tax_advice", "coretax_retail_advice"]) { // 0261: the export also waits for the second answer
+    const pdf = Buffer.from(`%PDF-1.7\nsaran ${crypto.randomUUID()}\n%%EOF\n`);
+    const { fileId } = await as(env, t, "finance", (db) => uploadEvidence(db as never, { obligationKey, fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
+    const item = (await env.owner.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id as string;
+    await as(env, t, "owner", (db) => decideEvidence(db as never, item, fileId, "approved"));
+    signed.push({ item, fileId });
+  }
   const staff = (await env.owner.query(`select id from staff where tenant_id = $1 limit 1`, [t])).rows[0].id;
   const key = `pkp-ctx-${crypto.randomUUID()}`;
   const flip = async (on: boolean) => {
@@ -71,7 +77,7 @@ async function withPkp<T>(env: IsolationEnv, t: string, fn: () => Promise<T>): P
     return await fn();
   } finally {
     await flip(false);
-    await as(env, t, "owner", (db) => decideEvidence(db as never, item, fileId, "revoked", "Selesai uji isolasi pajak"));
+    for (const x of signed) await as(env, t, "owner", (db) => decideEvidence(db as never, x.item, x.fileId, "revoked", "Selesai uji isolasi pajak"));
   }
 }
 // One PKP taxable counter sale in B per run (issued while B is PKP: is_pkp_at_issue is stamped by the writer), unique price.
@@ -123,6 +129,29 @@ export default defineCases(
       const log = await asMine(env, "finance", (db) => (db as unknown as { query: (q: string) => Promise<{ rows: unknown[] }> })
         .query(`select tenant_id, period, doc_kind from coretax_exports`).then((r) => r.rows));
       return ok({ docs, log });
+      });
+    },
+  },
+  {
+    kind: "action", id: "app/(app)/keuangan/pajak/actions", marker,
+    async run(env) {
+      return withPkp(env, env.victim.tenantId, async () => {
+        const v = await victim(env);
+        const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
+        const doc = { invoice: v.number, number: `040${Date.now()}`, issuedOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }) };
+        const mark = await outcome(asMine(env, "finance", (db) => recordTaxDocument(db as never, crypto.randomUUID(), doc)));
+        // B's own mark, then the caller takes it back
+        if (mark !== "done") await as(env, env.victim.tenantId, "finance", (db) => recordTaxDocument(db as never, crypto.randomUUID(), doc));
+        const id = (await env.owner.query(`select x.id from invoice_tax_documents x join invoices i on i.id = x.invoice_id where i.tenant_id = $1 and i.number = $2 and x.removed_at is null`, [env.victim.tenantId, v.number])).rows[0].id as string;
+        env.victimSecret(id);
+        const status = await asMine(env, "finance", (db) => coretaxStatus(db as never, month()));
+        const unmark = await outcome(asMine(env, "finance", (db) => removeTaxDocument(db as never, crypto.randomUUID(), id, "Coba dari klinik lain")));
+        // takes no id: the figure lands in the caller's clinic only
+        const source = `Laporan lama ${crypto.randomUUID()}`;
+        const turnover = await outcome(asMine(env, "finance", (db) => recordTurnoverOpening(db as never, crypto.randomUUID(), { amount: 1, source })));
+        const inB = (await env.owner.query(`select count(*)::int c from tax_turnover_openings where tenant_id = $1 and source_note = $2`, [env.victim.tenantId, source])).rows[0].c;
+        const own = env.actor.tenantId === env.victim.tenantId;
+        return { attempts: { mark, unmark, turnover: own ? turnover : inB === 0 ? "not_seen" : "done" }, body: JSON.parse(JSON.stringify(status)) };
       });
     },
   },

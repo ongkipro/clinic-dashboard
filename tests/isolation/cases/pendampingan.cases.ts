@@ -11,6 +11,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { addPlanItem, createPlan, openExam, planOptions } from "../../../src/modules/clinical/exam/exam";
 import { openIntake, queue, saveIntake, sendIntake, visitIntake } from "../../../src/modules/clinical/intake/intake";
 import { saveItem } from "../../../src/modules/inventory/stock";
+import { choosePackage, recordNoPurchase, unchoosePackage, visitChoices, withdrawNoPurchase } from "../../../src/modules/pharmacy/choices";
 import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
@@ -128,8 +129,9 @@ export default defineCases(
       const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
       const page = await asBc(env, (db) => visitIntake(db as never, v.visit).then(ok, notFound));
       const plans = await asBc(env, (db) => planOptions(db as never, v.visit).then(ok, notFound));
-      if (page.status === 404 && plans.status === 404) return { status: 404, body: null };
-      return { status: 200, body: { page: page.body, plans: plans.body } };
+      const choices = await asBc(env, (db) => visitChoices(db as never, v.visit).then(ok, notFound)); // N01 (0215)
+      if (page.status === 404 && plans.status === 404 && choices.status === 404) return { status: 404, body: null };
+      return { status: 200, body: { page: page.body, plans: plans.body, choices: choices.body } };
     },
   },
   {
@@ -145,6 +147,23 @@ export default defineCases(
       const confirm = await outcome(asBc(env, (db) => confirmSelection(db as never, crypto.randomUUID(), v.visit, { items: [{ planItemId: v.item }] })));
       const read = await asBc(env, (db) => visitIntake(db as never, v.visit).then((x) => x.patient.name, () => null));
       return { attempts: { open, save, send, confirm }, body: { open, save, send, confirm, read } };
+    },
+  },
+  {
+    kind: "action",
+    // N01 (0215): the package choice, "Pasien Tidak Membeli" and taking either back. "refused" is the visit's own state (the
+    // examination of the fixture is unsigned): only B's staff reach it, a caller of A is told the visit does not exist.
+    id: "app/(app)/pendampingan/choices-actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victim(env);
+      await env.owner.query(`update visits set doctor = 'done' where id = $1`, [v.visit]);
+      const record = await outcome(asBc(env, (db) => recordNoPurchase(db as never, crypto.randomUUID(), v.visit, "price")));
+      const withdraw = await outcome(asBc(env, (db) => withdrawNoPurchase(db as never, crypto.randomUUID(), v.visit)));
+      const read = await asBc(env, (db) => visitIntake(db as never, v.visit).then((x) => x.patient.name, () => null));
+      const choose = await outcome(asBc(env, (db) => choosePackage(db as never, crypto.randomUUID(), v.visit, v.item)));
+      const unchoose = await outcome(asBc(env, (db) => unchoosePackage(db as never, crypto.randomUUID(), v.visit, v.item)));
+      return { attempts: { record, withdraw }, body: { record, withdraw, choose, unchoose, read } };
     },
   },
 );

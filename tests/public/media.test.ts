@@ -42,8 +42,8 @@ async function rig(label: string): Promise<Rig> {
   const k = ++n;
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
   await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, $2, 'emkm')`, [tenantId, `PT Klinik Media ${label} ${k}`]);
-  await h.admin.query(`insert into branches (tenant_id, code, name, timezone, address, publish_from)
-    values ($1, $2, $3, 'Asia/Jakarta', 'Jl. Sintetis 1, Jakarta', clock_timestamp() - interval '1 day')`, [tenantId, `med${k}`, `Cabang ${label}`]);
+  await h.admin.query(`insert into branches (tenant_id, code, name, timezone, address, whatsapp_number, publish_from)
+    values ($1, $2, $3, 'Asia/Jakarta', 'Jl. Sintetis 1, Jakarta', '+6281234567890', clock_timestamp() - interval '1 day')`, [tenantId, `med${k}`, `Cabang ${label}`]);
   const staff = async (role: "owner" | "marketing" | "finance") => {
     const acc = (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ($1, $2, true) returning id`,
       [`${role} ${label}`, `${role}-media-${k}-${++n}@klinik-sintetis.test`])).rows[0].id as string;

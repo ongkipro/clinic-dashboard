@@ -8,7 +8,7 @@ import type pg from "pg";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { LINKS, OPEN_LIMIT, type Pasienku as PasienkuLoad, READERS, REASONS, summaryIn, targetOf, waitingOf } from "../../src/app/(app)/pasienku/load";
+import { arrivedOf, LINKS, OPEN_LIMIT, type Pasienku as PasienkuLoad, READERS, REASONS, summaryIn, targetOf, waitingOf } from "../../src/app/(app)/pasienku/load";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -16,7 +16,7 @@ import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
-import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
+import { openIntake, queue, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
 import { createRule, decideRuleVersion } from "../../src/modules/commission/commission";
 import { setStaffTarget } from "../../src/modules/commission/targets/targets";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -24,8 +24,8 @@ import { saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { type Amount, attainment, type ContactRow, type PackageRow, type PasienkuData, type PasienkuProps, ratio, type Rows, sortContact, sortPackages, type Target, type UnselectedRow, type WaitingRow } from "../../src/app/(app)/pasienku/model";
-import { Pasienku } from "../../src/app/(app)/pasienku/view";
+import { type Amount, type ArrivedRow, attainment, type ContactRow, type PackageRow, type PasienkuData, type PasienkuProps, ratio, type Rows, sortContact, sortPackages, type Target, type UnselectedRow, waited, type WaitingRow } from "../../src/app/(app)/pasienku/model";
+import { Pasienku, wideLists } from "../../src/app/(app)/pasienku/view";
 import { stepUpForTests } from "../support/step-up";
 
 const v = (rp: number): Amount => ({ state: "value", rp });
@@ -41,6 +41,7 @@ const target = (over: Partial<Target> = {}): Target =>
 
 function data(over: Partial<PasienkuData> = {}): PasienkuData {
   return {
+    arrived: list<ArrivedRow>([{ visitId: "a1", patient: "Gita", mrn: "RM-7", arrived: "09.05 WIB", minutes: 65, href: "/pendampingan/a1" }]),
     contact: list([contact("c2", "Bunga", "2026-11-19", false), contact("c1", "Ayu", "2026-11-17", true)]),
     waiting: list<WaitingRow>([{ visitId: "v1", patient: "Citra", mrn: "RM-3", arrived: "10.15 WIB", href: "/pendampingan/v1" }]),
     unselected: list<UnselectedRow>([{ id: "p1", patient: "Dewi", mrn: "RM-4", items: { recommended: 4, selected: 1 }, value: 2_500_000, dueOn: "2026-11-13", overdueDays: 6, href: "/pasien/p1" }]),
@@ -107,10 +108,35 @@ describe("K19 attainment and unavailable ≠ Rp0", () => {
 
 describe("UX-35 sections, order and drill-down", () => {
   const out = html(ready());
-  it("sections in contract order, target after the lists", () => {
-    const at = ["Perlu Dihubungi", "Menunggu Dokter", "Belum Memilih", "Paket Hampir Habis", 'id="kpi-k19"'].map((s) => out.indexOf(s));
+  it("sections in contract order, target after the lists; the count row comes first and in the same order", () => {
+    const at = ["kpi-pendampingan", "kpi-hubungi", "kpi-menunggu", "kpi-belum-memilih", "kpi-paket", "pendampingan", "hubungi", "menunggu", "belum-memilih", "paket", "kpi-k19", "kpi-k17"].map((id) => out.indexOf(`id="${id}"`));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+  it("each count card says what its list holds and opens it; a list of any length stands below the counts", () => {
+    for (const [id, n] of [["pendampingan", 1], ["hubungi", 2], ["menunggu", 1], ["belum-memilih", 1], ["paket", 2]] as const) {
+      const card = out.slice(out.indexOf(`id="kpi-${id}"`), out.indexOf("</section>", out.indexOf(`id="kpi-${id}"`)));
+      expect(card).toMatch(new RegExp(`data-kpi="value"[^>]*>${n}<`));
+      expect(card).toMatch(/aria-label="[^"]+, lihat rincian"/);
+      expect(section(out, id)).toContain(`(${n})`);
+      expect(out).toContain(`href="#${id}"`);
+    }
+    expect(section(out, "kpi-hubungi")).toContain("1 terlambat");
+  });
+  it("a long list shows six rows and keeps the rest in the page behind a native disclosure", () => {
+    const rows = Array.from({ length: 9 }, (_, i) => contact(`n${i}`, `Pasien ${i}`, `2026-11-1${i}`, false));
+    const s = html(ready(data({ contact: list(rows) })));
+    const card = s.slice(s.indexOf('id="hubungi"'), s.indexOf("</section>", s.indexOf('id="hubungi"')));
+    expect(text(card)).toContain("Tampilkan 3 lainnya");
+    expect(card.indexOf("Pasien 5")).toBeLessThan(card.indexOf("<details"));
+    expect(card.indexOf("Pasien 6")).toBeGreaterThan(card.indexOf("<details"));
+    for (const r of rows) expect(card).toContain(`href="${r.href}"`);
+  });
+  it("lists of about one height share a line, a long one stands alone; no half line is left over", () => {
+    expect(wideLists([0, 1, 0, 0])).toEqual([false, false, false, false]);
+    expect(wideLists([9, 0, 0, 0])).toEqual([true, false, false, true]);
+    expect(wideLists([0, 9, 30, 0])).toEqual([true, false, false, true]);
+    expect(wideLists([9, 0, 9, 0])).toEqual([true, true, true, true]);
   });
   it("oldest due date first (overdue marked), ties by name; fewest sessions left first", () => {
     expect(sortContact([contact("x", "Zahra", "2026-11-19", false), contact("y", "Abel", "2026-11-19", false)]).map((r) => r.patient)).toEqual(["Abel", "Zahra"]);
@@ -125,6 +151,17 @@ describe("UX-35 sections, order and drill-down", () => {
     expect(t).toContain("1 dari 4 item dipilih · Rp2.500.000 · tindak lanjut 13 Nov 2026 · terlambat 6 hari");
     expect(t).toContain("Sisa 1 sesi · berlaku sampai 10 Jan 2027 · pengingat 20 Nov 2026");
   });
+  it("Menunggu Pendampingan comes first: how long each patient waits, a link to the visit and to the list with the same rows (N11)", () => {
+    const s = section(out, "pendampingan");
+    expect(s).toContain("Menunggu Pendampingan (1)");
+    expect(s).toContain("Datang 09.05 WIB · menunggu 1 jam 5 menit");
+    expect(out).toContain('href="/pendampingan/a1"');
+    expect(out).toContain('href="/pendampingan?status=belum"');
+    expect([0, 59, 60, 125].map(waited)).toEqual(["0 menit", "59 menit", "1 jam", "2 jam 5 menit"]);
+    const gone = html(ready(data({ arrived: { state: "unavailable", reason: "Antrean pendampingan belum bisa dibaca" } })));
+    expect(section(gone, "kpi-pendampingan")).toContain("Belum tersedia");
+    expect(gone.slice(gone.indexOf('id="kpi-pendampingan"'), gone.indexOf("</section>", gone.indexOf('id="kpi-pendampingan"')))).not.toContain('data-kpi="value"');
+  });
   it("every row and figure links to the caller's drill-down target", () => {
     for (const href of ["/pasien/c1", "/pendampingan/v1", "/pasien/p1", "/pasien/f", "/saya/target", "/saya/komisi", "/saya/target#k9", "/pasien"]) {
       expect(out).toContain(`href="${href}"`);
@@ -136,6 +173,18 @@ describe("UX-35 sections, order and drill-down", () => {
     expect(t).toContain("Tidak ada pasien yang perlu dihubungi hari ini.");
     expect(t).toContain("Tidak ada pasien yang menunggu dokter.");
   });
+  it("an empty list has no card of its own and its count has no link to one; the others keep theirs; all empty leaves target and commission", () => {
+    const o = html(ready(data({ contact: list<ContactRow>([]) })));
+    expect(section(o, "kpi-hubungi")).toMatch(/^Perlu Dihubungi 0 |Perlu Dihubungi 0/);
+    expect(o).not.toContain('<section id="hubungi"');
+    expect(o).not.toContain('href="#hubungi"');
+    expect(o).toContain('<section id="menunggu"');
+    expect(o).toContain('href="#menunggu"');
+    const none = html(ready(data({ arrived: list<ArrivedRow>([]), contact: list<ContactRow>([]), waiting: list<WaitingRow>([]), unselected: list<UnselectedRow>([]), packages: list<PackageRow>([]) })));
+    expect(none).not.toContain('href="#');
+    expect(none).toContain('id="kpi-k19"');
+    expect(none).toContain('id="kpi-k17"');
+  });
   it("an empty 'Belum Memilih' / 'Paket Hampir Habis' names the follow-up REMINDERS, never a state of the world: a reminder exists only after its window (SET-22 / SET-23) and only for the BC the patient is guided by, so none is not 'all selected' and not 'no package is near its end'", () => {
     const t = text(html(ready(data({ unselected: list<UnselectedRow>([]), packages: list<PackageRow>([]) }))));
     expect(t).toContain("Belum ada tindak lanjut rencana.");
@@ -145,7 +194,8 @@ describe("UX-35 sections, order and drill-down", () => {
   });
   it("the side column follows the CONTAINER's text size, never the viewport (WCAG 1.4.10: no sideways scroll at 200 % text); a viewport breakpoint cannot follow the text size", () => {
     expect(out).toContain("@container");
-    expect(out).toContain("grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]");
+    expect(out).toContain("data-slot=\"dashboard-grid\"");
+    expect(out).toContain("@t3/page:col-span-");
     expect(out).not.toContain("min-[1180px]");
     expect(out).not.toContain("min-[700px]");
   });
@@ -176,7 +226,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada pasien untuk filter ini.", clearHref: "/pasienku" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/pasienku" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Anda belum ditugaskan ke cabang", unblock: "Manager dapat menugaskan cabang" }, "Anda belum ditugaskan ke cabang."],
-    [{ kind: "permission", object: "Pasienku" }, "Anda tidak memiliki akses ke Pasienku."],
+    [{ kind: "permission", object: "Pasienku", page: "/pasienku" }, "Anda tidak memiliki akses ke Pasienku."],
   ] as const;
   it.each(cases)("%o renders its copy and no figure", (state, copy) => {
     const out = html({ staff: "BC Satu", branch: "Cabang A", state });
@@ -225,7 +275,7 @@ const visitRow = (id: string, o: Row = {}): Row => ({
   id, kind: "walk_in", checked_in_at: "2026-11-19T01:15:00Z", patient_id: PT, patient_name: "Pasien Antre", patient_mrn: "RM-9", intake: "done", doctor: "not_started", closed: false,
   intake_id: `i-${id}`, intake_state: "sent", author_id: ME, author_name: "BC Satu", ...o,
 });
-type Ans = { branch?: Row | null; target?: Row | Error; followups?: Row[] | Error; visits?: Row[] | Error; role?: string };
+type Ans = { branch?: Row | null; target?: Row | Error; followups?: Row[] | Error; visits?: Row[] | Error; left?: Row[] | Error; role?: string };
 function fake(a: Ans) {
   const calls: { sql: string; args: unknown[] }[] = [];
   return {
@@ -237,6 +287,7 @@ function fake(a: Ans) {
       if (sql.includes("target_mine")) { if (a.target instanceof Error) throw a.target; return { rows: [{ r: a.target ?? myTargetRow() }] }; }
       if (sql.includes("followup_list")) { if (a.followups instanceof Error) throw a.followups; return { rows: [{ r: { role: "bc", can_write: true, now: "x", followups: a.followups ?? [] } }] }; }
       if (sql.includes("pendampingan_visits")) { if (a.visits instanceof Error) throw a.visits; return { rows: [{ r: { today: "2026-11-19", branch_name: BR.name, visits: a.visits ?? [] } }] }; }
+      if (sql.includes("package_sessions_left")) { if (a.left instanceof Error) throw a.left; return { rows: [{ r: a.left ?? [] }] }; }
       throw new Error(`unexpected sql: ${sql.slice(0, 80)}`);
     },
   };
@@ -340,7 +391,7 @@ describe("loader: 'Perlu Dihubungi', 'Belum Memilih', 'Paket Hampir Habis' are t
     expect(rowsOf(d.contact)[0]).toMatchObject({ reason: "control_due", dueOn: "2026-11-17", overdue: true, href: `/pasien/${PT}` });
     expect(rowsOf(d.unselected)[0]).toMatchObject({ items: null, value: null, dueOn: "2026-11-12", overdueDays: 7 });
   });
-  it("a package task carries the reminder date only: sessions left and validity are null (not 0, not a date made up from the reminder)", async () => {
+  it("a package task whose package the sessions reader does not answer carries the reminder date only: sessions left and validity are null (not 0, not a date made up from the reminder)", async () => {
     const { d } = await okOf(run(fake({ followups: [task("package_expiry", { due_on: "2026-11-20", original_due_on: "2026-11-20", overdue: false, due_today: false })] })));
     expect(rowsOf(d.packages)[0]).toMatchObject({ sessionsLeft: null, validUntil: null, dueOn: "2026-11-20" });
     const t = text(html({ staff: "x", branch: "y", state: { kind: "ready", data: d } }));
@@ -348,6 +399,36 @@ describe("loader: 'Perlu Dihubungi', 'Belum Memilih', 'Paket Hampir Habis' are t
     expect(t).not.toMatch(/Sisa \d+ sesi/);
     expect(t).not.toContain("berlaku sampai");
     expect(t).toContain(REASONS.notePackage);
+  });
+  it("a package task shows the sessions left and the expiry of ITS package (matched by id), and the patient waiting for the doctor shows theirs; no money word (PLAN rank 8)", async () => {
+    const pk = (id: string, left: number, o: Row = {}) => ({ id, name: `Paket ${id}`, left, reserved: 0, valid_until: "2027-01-31", expired: false, shared: false, ...o });
+    const db = fake({ followups: [task("package_expiry", { source_id: "k2" })], visits: [visitRow("v1")], left: [{ patient_id: PT, packages: [pk("k1", 9), pk("k2", 3), pk("k3", 0, { reserved: 1 }), pk("k4", 2, { valid_until: "2026-11-19", expired: true })] }] });
+    const { d, props } = await okOf(run(db));
+    expect(rowsOf(d.packages)[0]).toMatchObject({ sessionsLeft: 3, validUntil: "2027-01-31" });
+    expect(d.packages).not.toHaveProperty("note");
+    expect(rowsOf(d.waiting)[0].packages).toHaveLength(4);
+    for (const list of [d.packages, d.waiting]) expect(JSON.stringify(list)).not.toMatch(/rupiah|price|balance|paid|invoice|amount|Rp/i);
+    const t = text(html(props));
+    expect(t).toContain("Sisa 3 sesi · berlaku sampai 31 Jan 2027");
+    expect(t).toContain("Paket k2: sisa 3 sesi, berlaku s.d. 31 Jan 2027");
+    // set-aside sessions and a validity that has ended are said, as on Antrean Dokter
+    expect(t).toContain("Paket k3: sisa 0 sesi (1 lagi sudah disiapkan untuk kunjungan)");
+    expect(t).toContain("Paket k4: sisa 2 sesi, masa berlaku habis 19 Nov 2026");
+    expect(reads(db, "package_sessions_left")).toHaveLength(1); // one reading for both lists
+  });
+  it("a reminder of a package that has just ended says so, not 'berlaku sampai'", async () => {
+    const { props } = await okOf(run(fake({ followups: [task("package_expiry", { source_id: "k9" })],
+      left: [{ patient_id: PT, packages: [{ id: "k9", name: "Paket", left: 2, reserved: 1, valid_until: "2026-11-19", expired: true, shared: false }] }] })));
+    expect(text(html(props))).toContain("Sisa 2 sesi (1 lagi sudah disiapkan untuk kunjungan) · masa berlaku habis 19 Nov 2026");
+  });
+  it("the sessions reader failing leaves both lists standing and says the sessions are not shown, never 0", async () => {
+    const spy = quiet();
+    const { d, props } = await okOf(run(fake({ followups: [task("package_expiry")], visits: [visitRow("v1")], left: new Error("timeout") })));
+    spy.mockRestore();
+    expect(rowsOf(d.packages)[0]).toMatchObject({ sessionsLeft: null, validUntil: null });
+    expect(d.packages).toMatchObject({ note: REASONS.notePackage });
+    expect(d.waiting).toMatchObject({ note: REASONS.noteWaiting });
+    expect(text(html(props))).not.toMatch(/[Ss]isa \d+ sesi/);
   });
   it("followup_list failing makes the three sections unavailable (no count in the heading, a reason) — not 'Tidak ada pasien'", async () => {
     const spy = quiet();
@@ -396,6 +477,14 @@ describe("loader: 'Menunggu Dokter' = this BC's sent intakes still waiting for t
     expect(rows.map((r) => [r.visitId, r.patient])).toEqual([["mine", "Milik Saya"]]);
     expect(rows[0]).toMatchObject({ arrived: "08.15 WIB", href: "/pendampingan/mine" });
   });
+  it("'Menunggu Pendampingan' = the rows of Pendampingan under Belum Dimulai: open, no intake yet, whoever the BC is; minutes since check-in, never negative (N11)", async () => {
+    const db = fake({ visits: [visitRow("none", { intake_id: null, intake_state: null, author_id: null, checked_in_at: new Date(NOW.getTime() - 37.9 * 60_000).toISOString() }),
+      visitRow("draft", { intake_state: "draft" }), visitRow("mine"), visitRow("closed", { closed: true, intake_state: null }),
+      visitRow("ahead", { intake_id: null, intake_state: null, author_id: null, checked_in_at: new Date(NOW.getTime() + 60_000).toISOString() })] });
+    const { d } = await okOf(run(db));
+    expect(rowsOf(d.arrived).map((r) => [r.visitId, r.minutes, r.href])).toEqual([["none", 37, "/pendampingan/none"], ["ahead", 0, "/pendampingan/ahead"]]);
+    expect(arrivedOf([], "Asia/Jakarta", NOW)).toEqual([]);
+  });
   it("the arrival time is the branch's own clock", async () => {
     const mk = (tz: string) => waitingOf([{ id: "v", kind: "walk_in", checkedInAt: new Date("2026-11-19T01:15:00Z"), patientId: PT, patientName: "P", patientMrn: "R", intake: "done", doctor: "not_started", closed: false, intakeId: "i", intakeState: "sent", authorId: ME, authorName: null }], ME, tz)[0].arrived;
     expect([mk("Asia/Jakarta"), mk("Asia/Makassar"), mk("Asia/Jayapura")]).toEqual(["08.15 WIB", "09.15 WITA", "10.15 WIT"]);
@@ -406,6 +495,7 @@ describe("loader: 'Menunggu Dokter' = this BC's sent intakes still waiting for t
     const { d } = await okOf(run(db));
     spy.mockRestore();
     expect(d.waiting).toEqual({ state: "unavailable", reason: REASONS.visits });
+    expect(d.arrived).toEqual({ state: "unavailable", reason: REASONS.visits });
     expect(rowsOf(d.contact)).toHaveLength(1);
     expect(reads(db, "pendampingan_visits")[0].args).toEqual([BR.id]);
   });
@@ -611,6 +701,10 @@ describe("T-112 Pasienku on the real readers (PostgreSQL)", () => {
     const item = (await w.as(doc, (db) => exam.addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: svc.versionId, qty: 1 }))).itemId;
     const rec = await import("../../src/modules/clinical/records/records");
     await w.as(doc, (db) => rec.signRecord(db, key(), examId, stepUpForTests()));
+    // the doctor is done and the plan has something to choose: every BC of the branch sees the patient as ready for Diskusi Pilihan
+    const talk = await load(w, bc2);
+    expect(rowsOf(talk.d.discuss!)).toEqual([expect.objectContaining({ visitId: vis, patient: "Pasien Penutupan", href: `/pendampingan/${vis}`, by: null })]);
+    expect(section(html(talk.props), "diskusi")).toContain("Pasien Penutupan");
     const cons = await import("../../src/modules/clinical/consent/consent");
     const ctext = await w.as(doc, (db) => cons.consentText(db, vis, planId));
     const png = Buffer.alloc(80); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0); png.writeUInt32BE(13, 8); png.write("IHDR", 12, "latin1"); png.writeUInt32BE(640, 16); png.writeUInt32BE(240, 20);
@@ -621,6 +715,7 @@ describe("T-112 Pasienku on the real readers (PostgreSQL)", () => {
     await w.as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "transfer", amount: 10_000_000, details: { bank: "BCA", reference: "PK-33D" } }]));
     void pharm; void saveItem;
     const a = await load(w, bc1);
+    expect(rowsOf(a.d.discuss!)).toEqual([]); // chosen
     const b = await load(w, bc2);
     expect(a.d.target.closing).toEqual(v0(10_000_000)); // K19: the sale she closed, net of VAT (exempt medical)
     expect(a.d.commission.amount).toEqual(v0(500_000)); // K17: 5 % of it — the SAME reading as the target
@@ -756,10 +851,23 @@ describe("T-112 Pasienku on the real readers (PostgreSQL)", () => {
     expect(rowsOf(a.d.waiting).map((r) => [r.patient, r.visitId])).toEqual([["Pasien Intake Saya", vMine]]);
     expect(rowsOf(a.d.waiting)[0]).toMatchObject({ href: `/pendampingan/${vMine}`, arrived: expect.stringMatching(/^\d{2}\.\d{2} WIB$/) });
     const out = html(a.props);
-    for (const hidden of ["Pasien Intake Bc2", "Pasien Masih Draf", "Pasien Belum Intake", "Pasien Cabang Lain"]) expect(out).not.toContain(hidden);
+    for (const hidden of ["Pasien Intake Bc2", "Pasien Masih Draf", "Pasien Cabang Lain"]) expect(out).not.toContain(hidden);
+    // N11: nobody has started with this one, so it waits for a BC: the same row for both BCs of the branch, and equal to Pendampingan › Belum Dimulai
+    const unstarted = (await w.as(bc1, (db) => queue(db, w.b1))).visits.filter((x) => !x.closed && !x.intakeState).map((x) => x.id);
+    for (const who of [bc1, bc2]) expect(rowsOf((await load(w, who)).d.arrived).map((r) => r.visitId)).toEqual(unstarted);
+    expect(unstarted).toHaveLength(1);
+    expect(section(out, "pendampingan")).toContain("Pasien Belum Intake");
+    expect(section(out, "menunggu")).not.toContain("Pasien Belum Intake");
+    expect(rowsOf((await load(w, bcOther)).d.arrived)).toEqual([]);
     expect(rowsOf((await load(w, bc2)).d.waiting).map((r) => r.patient)).toEqual(["Pasien Intake Bc2"]);
     // the doctor starts: the visit leaves the wait (the doctor step moves on)
     await hn.admin.query(`update visits set doctor = 'in_progress' where id = $1`, [vMine]);
     expect(rowsOf((await load(w, bc1)).d.waiting)).toEqual([]);
+    // examined without a plan: nothing to talk over, so nobody's Siap Diskusi Pilihan (with a plan: the commission scenario below)
+    await hn.admin.query(`update visits set doctor = 'done' where id = $1`, [vMine]);
+    expect(rowsOf((await load(w, bc1)).d.discuss!)).toEqual([]);
+    // a doctor may begin without an intake: that patient waits for no BC any more
+    await hn.admin.query(`update visits set doctor = 'in_progress' where id = any($1)`, [unstarted]);
+    expect(rowsOf((await load(w, bc1)).d.arrived)).toEqual([]);
   }, LONG);
 });

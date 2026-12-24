@@ -12,9 +12,9 @@
 // - r2 P1 #3 & P2 #4: ledger_journal_export preserves historical 'draft-11-2026-11-19' alongside 'draft-11-2026-11-26-t128',
 //   LEFT JOIN receipt completeness gate, and multi-balance same-patient rollback in descending seq order.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { LEDGER_MAP_VERSION } from "../../src/modules/accounting/schema";
@@ -32,8 +32,10 @@ import {
   rollbackImportBatch,
   stageValidatedImportBatch,
 } from "../../src/modules/import";
+import { attachOpeningDeposit, openingDeposits } from "../../src/modules/cashier/deposits/deposits";
 import { assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { bindResidencyContext } from "../../src/modules/platform/residency";
+import { parseWorkerConfig, runWorkerCycle } from "../../src/workers/runner";
 import { createHarness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
 
@@ -215,7 +217,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
       await createMembership(ownerPool, { tenantId: tenantB, accountId: ownerBAcc, displayName: "Owner Impor B" })
     ).staffId;
     await assignRole(h.admin, { tenantId: tenantB, staffId: ownerBStaff, role: "owner" });
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     await appPool?.end();
@@ -366,7 +368,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
         ]),
       ),
     ).rejects.toThrow(/permission denied/i);
-    await expect(purgeExpiredImportBatches(appPool, 10)).rejects.toThrow(/permission denied/i);
+    for (const q of [`select import_purge_expired(10)`, `select import_purge_expired_tenant('${tenantA}')`]) await expect(appPool.query(q)).rejects.toThrow(/permission denied/i);
 
     // Non-owner actorStaffId refused inside _import_executor_owner
     await expect(
@@ -432,8 +434,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
     expect(Number(rows[0].cnt)).toBe(0);
 
     // clinic_executor can run purge
-    const execPurge = await purgeExpiredImportBatches(execPool, 10);
-    expect(execPurge.purgedBatches).toBe(0);
+    expect(await purgeExpiredImportBatches(execPool)).toBe(0);
   });
 
   it("binds approval to SQL-derived manifest, rejects impossible dates without echoing input, reconciles 0121 + 0123 GL, retires patients, and re-imports Option 1A", async () => {
@@ -444,7 +445,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
       ["sby", branchA2],
     ]);
 
-    expect(LEDGER_MAP_VERSION).toBe("draft-11-2026-11-26-t128");
+    expect(LEDGER_MAP_VERSION).toBe("draft-11-2026-12-24-p30");
     expect((await h.admin.query<{ v: string }>(`select public.ledger_map_version() as v`)).rows[0].v).toBe(
       LEDGER_MAP_VERSION,
     );
@@ -691,6 +692,13 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
     expect(byKey.get("liability_booking_dp")).toEqual({ dr: 0, cr: 250_000 });
     expect(byKey.get("patient_receivable")).toEqual({ dr: 300_000, cr: 0 });
     expect(byKey.get("opening_balance_equity")).toEqual({ dr: 2_250_000, cr: 300_000 });
+    // 0317: an opening receivable has an opening entry, not a posting of the day: the reconciliation leaves both out, before and after the rollback
+    const reconReceivables = async () => {
+      const r = (await withTenantContext(appPool, ownerCtx, (db) => db.query<{ r: { facts: { metric: string }[]; postings: { metric: string }[] } }>(
+        `select public.recon_report('2026-11-01'::date, '2026-11-30'::date, null) as r`))).rows[0].r;
+      return [r.facts, r.postings].map((x) => x.filter((f) => f.metric === "receivables").length);
+    };
+    expect(await reconReceivables()).toEqual([0, 0]);
 
     // Re-importing identical batch creates 0 new duplicates (all 5 rows replay)
     const staged2 = await withExecTx(execPool, (db) =>
@@ -816,6 +824,17 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
     expect(rfAfterRev.ledgers.package_liability.closing).toBe(0);
     expect(rfAfterRev.ledgers.booking_dp.closing).toBe(0);
     expect(rfAfterRev.ledgers.receivables.closing).toBe(0);
+    expect(await reconReceivables()).toEqual([0, 0]);
+    // 0207: the receivables check follows a reversed opening receivable too, on its own day, the day before and today (stored columns)
+    const checksOf = async (from: string, to: string) => {
+      const r = (await withTenantContext(appPool, ownerCtx, (db) =>
+        db.query<{ r: { ledgers: { receivables: { closing: number } }; checks: { receivables: Record<string, number | string | null> } } }>(
+          `select public.subledger_rollforward($1::date, $2::date, null) as r`, [from, to]))).rows[0].r;
+      expect(r.checks.receivables.expected).toBe(r.ledgers.receivables.closing);
+      return r.checks.receivables;
+    };
+    expect(await checksOf("2026-11-01", "2026-11-30")).toMatchObject({ level: "object", expected: 0, mismatches: 0 });
+    expect(await checksOf("2026-12-01", "2027-06-30")).toMatchObject({ expected: 0, mismatches: 0, stored_now: 0, stored_mismatches: 0 });
 
     // Option 1A: re-import corrected BAL-001 (Rp 550,000) in a fresh owner-approved batch succeeds while preserving old reversed tombstones
     const correctedBatch = makeSyntheticBatch({ balanceAmount: "550000" });
@@ -1595,6 +1614,67 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
       withTenantContext(appPool, ownerCtx, (db) => rollbackImportBatch(db, sLeapDp.batchId, "cutover_correction")),
     ).rejects.toThrow(/ERR_DOWNSTREAM_ACTIVITY: imported booking deposit already matched or decided/);
 
+    // HYG-AUDIT-114: the first deposit is still unmatched. The Kasir reader offers it with the appointments the match accepts, a confirmed one
+    // included; the matched appointment is not offered again; the attach is a keyed command (replay answers the same).
+    const confirmedId = (
+      await h.admin.query<{ id: string }>(
+        `insert into public.appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as)
+         values ($1, $2, $3, $4, $5, '2028-03-06T03:00:00Z', '2028-03-06T04:00:00Z', 'booked', 'staff', $5, 'owner') returning id`,
+        [tenantA, branchA1, leapPatId, facActiveVerId, ownerAStaff],
+      )
+    ).rows[0].id;
+    await h.admin.query(`update public.appointments set state = 'confirmed', state_changed_at = now(), state_changed_by = $2 where id = $1`, [confirmedId, ownerAStaff]);
+    const offered = await withTenantContext(appPool, ownerCtx, (db) => openingDeposits(db, leapPatId));
+    expect(offered.map((d) => [d.id, d.appointments.map((x) => x.id)])).toEqual([[leapDpId, [confirmedId]]]);
+    vi.stubEnv("DEPLOY_ENV", "local"); // the keyed command checks the go-live gate
+    try {
+      // tenant B: neither the reader nor the attach finds tenant A's rows; finance may do neither
+      await expect(withTenantContext(appPool, ownerBCtx, (db) => openingDeposits(db, leapPatId))).rejects.toMatchObject({ code: "ERR_NOT_FOUND" });
+      await expect(withTenantContext(appPool, ownerBCtx, (db) => attachOpeningDeposit(db, randomUUID(), leapDpId, confirmedId))).rejects.toMatchObject({ code: "ERR_NOT_FOUND" });
+      const financeCtx = await resolveContext(appPool, financeAAcc, { tenantId: tenantA, actingRole: "finance" });
+      await expect(withTenantContext(appPool, financeCtx, (db) => openingDeposits(db, leapPatId))).rejects.toMatchObject({ code: "ERR_FORBIDDEN" });
+      await expect(withTenantContext(appPool, financeCtx, (db) => attachOpeningDeposit(db, randomUUID(), leapDpId, confirmedId))).rejects.toMatchObject({ code: "ERR_FORBIDDEN" });
+      // The imported record merged into another one: the deposit is offered on, and attached for, the surviving patient.
+      const survivorId = (
+        await h.admin.query<{ id: string }>(`select id from public.patients where tenant_id = $1 and id <> $2 order by id limit 1`, [tenantA, leapPatId])
+      ).rows[0].id;
+      // (this fixture patient also has a balance, which a merge refuses; a patient with only a deposit has none)
+      await h.admin.query(`alter table public.patient_merges disable trigger patient_merges_balance_guard`);
+      try {
+        await h.admin.query(
+          `insert into public.patient_merges (tenant_id, survivor_id, merged_id, reason, merged_by, merged_as) values ($1, $2, $3, 'Rekam ganda impor', $4, 'records_officer')`,
+          [tenantA, survivorId, leapPatId, ownerAStaff],
+        );
+      } finally {
+        await h.admin.query(`alter table public.patient_merges enable always trigger patient_merges_balance_guard`);
+      }
+      // the survivor's own appointment, booked after the merge
+      const survivorAptId = (
+        await h.admin.query<{ id: string }>(
+          `insert into public.appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as)
+           values ($1, $2, $3, $4, $5, '2028-03-07T03:00:00Z', '2028-03-07T04:00:00Z', 'booked', 'staff', $5, 'owner') returning id`,
+          [tenantA, branchA1, survivorId, facActiveVerId, ownerAStaff],
+        )
+      ).rows[0].id;
+      expect((await withTenantContext(appPool, ownerCtx, (db) => openingDeposits(db, survivorId))).find((d) => d.id === leapDpId)?.appointments.map((x) => x.id)).toEqual([confirmedId, survivorAptId]);
+      const attachKey = randomUUID();
+      const attached = await withTenantContext(appPool, ownerCtx, (db) => attachOpeningDeposit(db, attachKey, leapDpId, survivorAptId));
+      expect(attached).toMatchObject({ depositId: leapDpId, appointmentId: survivorAptId, replayed: false });
+      expect((await withTenantContext(appPool, ownerCtx, (db) => attachOpeningDeposit(db, attachKey, leapDpId, survivorAptId))).replayed).toBe(true);
+      for (const p of [survivorId, leapPatId]) expect((await withTenantContext(appPool, ownerCtx, (db) => openingDeposits(db, p))).some((d) => d.id === leapDpId)).toBe(false);
+      // 0317: a later file that names the old record is written to the surviving patient; no revision is not the approved revision
+      const later = makeSyntheticBatch({ sourceSystem: "legacy_leap", cutoverDate: "2028-03-01", patSuffix: "LEAP", onlyPatientAndDp: true, dpExtId: "DP-LEAP-3" });
+      const who = { tenantId: tenantA, actorStaffId: ownerAStaff, dek, env: localEnv };
+      const sLater = await withExecTx(execPool, (db) => stageValidatedImportBatch(db, { ...who, tenantHmacKey: hmacKey, dekVersion: 1, branchIdByCode: branchMap, input: later.input }));
+      await withTenantContext(appPool, ownerCtx, (db) => approveImportBatch(db, sLater.batchId, sLater.validationRevision, sLater.validatedManifestSha256, localEnv));
+      await expect(withExecTx(execPool, (db) => applyApprovedImportBatch(db, { ...who, batchId: sLater.batchId, validationRevision: null as never, manifestSha256: sLater.validatedManifestSha256 })))
+        .rejects.toThrow(/approval revision or manifest mismatch/);
+      await withExecTx(execPool, (db) => applyApprovedImportBatch(db, { ...who, batchId: sLater.batchId, validationRevision: sLater.validationRevision, manifestSha256: sLater.validatedManifestSha256 }));
+      expect((await h.admin.query(`select patient_id from public.booking_deposits where tenant_id = $1 and opening_batch_id = $2`, [tenantA, sLater.batchId])).rows).toEqual([{ patient_id: survivorId }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
     // r5 P2 #1: ineligible product code (PRD-01) is refused BEFORE staging (server-side active service lookup)
     const badProdInput = {
       ...leapBatch.input,
@@ -2048,6 +2128,102 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
     for (const marker of [markerName, markerPhone, markerNik]) {
       expect(bindPgLogs).not.toContain(marker);
     }
+  });
+
+  // GAPS N14 (0208): nothing called the purge. Run through the worker cycle, on the same login the worker uses.
+  it("the worker empties the row copies of a batch past its 7 days, per clinic and once; a younger batch and every imported record stay", async () => {
+    const branchOf = async (t: string) => (await h.admin.query<{ id: string }>(`select id from branches where tenant_id = $1 limit 1`, [t])).rows[0].id;
+    const ownerOf = async (t: string) =>
+      (await h.admin.query<{ id: string }>(`select staff_id as id from staff_roles where tenant_id = $1 and role = 'owner' limit 1`, [t])).rows[0].id;
+    const stage = async (t: string, suffix: string) => {
+      const b = await branchOf(t);
+      const batch = makeSyntheticBatch({ patSuffix: suffix, sourceSystem: "n14_system", patientNik: `31710101${suffix.padStart(8, "0")}`, patientPhone: `+6281999${suffix.padStart(6, "0")}`, onlyPatientAndBalance: true });
+      return withExecTx(execPool, async (db) =>
+        stageValidatedImportBatch(db, { tenantId: t, actorStaffId: await ownerOf(t), tenantHmacKey: hmacKey, dek, dekVersion: 1,
+          branchIdByCode: new Map([["jkt", b], ["sby", b]]), input: batch.input, env: localEnv }));
+    };
+    // the clock moves for the batch: its 7 days ended `ago` before now (purge_after itself never changes in use)
+    const age = async (id: string, ago: string) => {
+      await h.admin.query(`alter table import_batches disable trigger import_batches_guard`);
+      await h.admin.query(`update import_batches set purge_after = now() - $2::interval, staged_at = now() - $2::interval - interval '7 days' where id = $1`, [id, ago]);
+      await h.admin.query(`alter table import_batches enable always trigger import_batches_guard`);
+    };
+    const copies = async (id: string) =>
+      (await h.admin.query(`select count(payload_enc)::int as kept, count(*)::int as rows, count(source_key_hash)::int as hashes,
+          (select payload_purged_at is not null from import_batches where id = $1) as purged from import_rows where batch_id = $1`, [id])).rows[0];
+    const records = async () => {
+      const out: Record<string, unknown> = {};
+      for (const t of ["patients", "contact_points", "balance_entries", "packages", "package_sessions", "receivables", "booking_deposits", "import_opening_facts", "source_id_map", "domain_events"]) {
+        out[t] = (await h.admin.query(`select count(*)::int n, md5(string_agg(md5(x::text), '' order by md5(x::text))) h from ${t} x`)).rows[0];
+      }
+      return out;
+    };
+
+    const applied = await stage(tenantA, "701");
+    const ownerCtx = await resolveContext(appPool, ownerAAcc, { tenantId: tenantA, actingRole: "owner" });
+    await withTenantContext(appPool, ownerCtx, (db) => approveImportBatch(db, applied.batchId, applied.validationRevision, applied.validatedManifestSha256, localEnv));
+    await withExecTx(execPool, (db) => applyApprovedImportBatch(db, { tenantId: tenantA, actorStaffId: ownerAStaff, batchId: applied.batchId,
+      validationRevision: applied.validationRevision, manifestSha256: applied.validatedManifestSha256, dek, env: localEnv }));
+    const abandoned = await stage(tenantA, "702");
+    const young = await stage(tenantA, "703");
+    const other = await stage(tenantB, "704");
+    await age(applied.batchId, "1 minute");
+    await age(abandoned.batchId, "3 days");
+    await age(young.batchId, "-1 minute"); // the 7 days end in a minute
+    await age(other.batchId, "1 minute");
+    const imported = await records();
+    expect(imported.patients).toMatchObject({ n: expect.any(Number) });
+
+    const cfg = parseWorkerConfig({ WORKER_ID: "n14-import", WORKER_HEARTBEAT_FILE: "" });
+    const cycle = () => runWorkerCycle(appPool, cfg, { tick: 0, lastMaintenanceAt: 0, lastDailyAt: Date.now() }, execPool);
+    const errorsOf = async () => (await cycle()).errors.filter((e) => e.job === "import.purge");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await h.admin.query(`create function n14_fault() returns trigger language plpgsql as $f$ begin
+      if new.tenant_id = '${tenantA}' then raise exception 'x' using errcode = 'P0001'; end if; return new; end $f$`);
+    await h.admin.query(`create trigger n14_fault before update on import_batches for each row execute function n14_fault()`);
+    try {
+      // A fails: B is purged all the same, and the heartbeat learns of it
+      expect(await errorsOf()).toEqual([{ phase: "maintenance", job: "import.purge", code: "tenant_failed" }]);
+      expect(quiet).toHaveBeenCalledWith("worker: scan failed for one clinic", { job: "import.purge", tenant: tenantA, code: "P0001" });
+    } finally {
+      quiet.mockRestore();
+      await h.admin.query(`drop trigger n14_fault on import_batches`);
+      await h.admin.query(`drop function n14_fault()`);
+    }
+    expect(await copies(other.batchId)).toMatchObject({ kept: 0, purged: true });
+    expect(await copies(applied.batchId)).toEqual({ kept: 2, rows: 2, hashes: 2, purged: false });
+
+    // a batch whose copies another session is reading for its apply (the row share lock of import_staged_rows_for_apply) waits for the next run
+    const readers = testPool({ connectionString: h.ownerUrl(), max: 1 });
+    const reading = await readers.connect();
+    try {
+      await reading.query("begin");
+      expect((await reading.query(`select 1 from import_batches where id = any($1) for share`, [[applied.batchId, abandoned.batchId]])).rowCount).toBe(2);
+      expect(await purgeExpiredImportBatches(execPool)).toBe(0);
+      expect(await copies(applied.batchId)).toEqual({ kept: 2, rows: 2, hashes: 2, purged: false });
+    } finally {
+      await reading.query("rollback");
+      reading.release();
+      await readers.end();
+    }
+
+    // two workers at once: each batch once
+    const second = testPool({ connectionString: h.urlAs(execRoleName), max: 1 });
+    try {
+      const n = await Promise.all([purgeExpiredImportBatches(execPool), purgeExpiredImportBatches(second)]);
+      expect(n[0] + n[1]).toBe(2);
+    } finally {
+      await second.end();
+    }
+    for (const b of [applied, abandoned]) expect(await copies(b.batchId)).toEqual({ kept: 0, rows: 2, hashes: 2, purged: true });
+    expect(await copies(young.batchId)).toEqual({ kept: 2, rows: 2, hashes: 2, purged: false });
+    const stamp = async () => (await h.admin.query(`select payload_purged_at from import_batches where id = $1`, [applied.batchId])).rows[0].payload_purged_at as Date;
+    const first = await stamp();
+    expect(await errorsOf()).toEqual([]);
+    expect(await purgeExpiredImportBatches(execPool)).toBe(0);
+    expect(await stamp()).toEqual(first);
+    // the temporary copy is gone; the patients, balances, packages and facts are the same rows
+    expect(await records()).toEqual(imported);
   });
 
   it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
