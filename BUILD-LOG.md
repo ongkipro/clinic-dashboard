@@ -2,9 +2,10 @@
 
 Record only durable implementation changes, validation evidence, and gotchas that the next maintainer needs. Temporary task narration belongs in neither this file nor global memory.
 
-Index (2026-12-01): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
+Index (2026-12-01, newest line added 2026-12-23): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
 M0–M3). Latest sections:
 
+- 2026-12-01 → 2026-12-23 — waves up to 44, wave 35 merged last, then the defect lanes w56–w62 (`HYG-AUDIT-114` to `-120`, not committed)
 - 2026-11-26 → 2026-12-01 — "Catch-up entries (added 2026-12-01, HYG-AUDIT-1 A-13 / A-18)": T-131 `3b8cf198`, staging stack, `9b5f0059`, `e2816b5f`, `034e891c`, NFR-4 fixes, HYG-DEMO-1, `594b2f95` (DEC-136), test fixes `6fad18d0` / `11c7a4df`, `0f4192f9`
 - 2026-11-30 — DEC-135 date, period, month and 24-hour WIB time pickers; input locking
 - 2026-11-30 — DEC-135 dropdown overhaul (`4a2cce46`)
@@ -2570,3 +2571,37 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   them) and the four action-sweep shards. Wave 44 took migration `0186`, so the `-90` follow-up above takes the next free
   number. Of the 19 entries `codemap --changed` names for this change, only the kasir entry states a key rule, and it still
   holds.
+
+## 2026-12-23 — defect lanes w56–w62 of the system review (`HYG-AUDIT-114` to `-120`, R3; nothing committed)
+
+- Seven worktrees on `2d39287f`, one per area. Every confirmed defect was reproduced by a test that failed first. The numbers
+  below are each lane's own report; the documentation lane did not run the suites again.
+- w56 refund-money (`-114`, `0188`): 5,028 tests passed, 0 failed, without the browser specs; browser specs dp-awal,
+  antrean-status and paket-saldo passed. `0188` builds on w48's `0187`: merge that first, and rebuild `0188` if `0187` changes
+  `subledger_performance` again. Entries already posted keep their amounts, so an old goodwill refund before performance shows as
+  a reconciliation difference. Visits open at deploy with a performed, unbilled treatment cannot close until they are billed.
+- w57 ledger-commission (`-115`, `0189`): every affected file passed on the final tree, but not in one clean run (24 files lost
+  their database on the shared server and passed when run again). `0187` also replaces `subledger_rollforward`: rebuild `0189`
+  from it if it changes. Two older ledger defects were reproduced and are still open: a package close that moves no money but
+  reverses VAT posts nothing, and a dearer difference refunded before its session is still recognised as revenue.
+- w58 stock-clinical (`-116` and `-90`, `0190`, `0191`): both groups of touched suites passed (1,390 and 1,340 tests); browser
+  specs pemeriksaan and templat passed. Both sign forms must keep the hidden field `shown`, or every signature is refused.
+- w59 front (`-117`, `0192`): 879 and 1,350 tests passed; browser spec public-booking passed. The buttons that answer the two new
+  refusals (separate visit, closure over appointments) ship with it.
+- w60 crm-worker (`-118`, `0193`, `0194`): 1,649 and 1,857 tests passed, one older test needed a key ring in its setup. The
+  follow-up scan of a clinic with 25,000 patients took 4.36 s where it was cut off at 120 s before; another clinic then waits
+  0.001 s. No process runs `runOutboundDispatch` yet.
+- w61 ops-host (`-119`, `-97`, `-100` repository parts, `-113`; no migration): 343 affected tests passed on the final tree.
+  Drills of 2026-12-23: the restore drill (both targets, writes work after promotion), the edge drill with the site host, and
+  `tests/db/rollback-drill.sh`, which failed with the old `migrate.ts` and passed with the new one.
+- Gotcha, PostgreSQL 16.15: `pg_stat_archiver` keeps `last_failed_time` over a clean restart and is emptied by crash recovery, so
+  after an unclean restart the backup probe can answer ok over a gap. The db-down runbook therefore takes a differential backup.
+- w62 idle-lock (`-120`, no migration, `0195` unused): 1,916 tests passed; browser spec idle-lock 10 of 10 flows. Gotcha: `input`
+  events repeat while a key is held, so ignoring a repeated `keydown` alone does not detect a held key.
+- Gotcha, test server: parallel suites on the default server lost their databases during runs. The advisory locks of
+  `sweepStaleDatabases` are per database, which would let a run with another admin database drop a neighbour's; not proven.
+  Give each lane its own server.
+- Documentation: `TASKS.md` rows 114 to 120 and the states of 90, 97, 100 and 113; `DECISIONS.md` drafts `DEC-221` to `DEC-229`;
+  the companion repository's spec corrected where the code was right
+  (`02`, `05`, `06`, `07`, `09`, `10`, `12`, `15`, `17`, `18`, `19`, decision register).
+- Open: independent R3 review of the final combined diff, the owner's answers, and permission to commit.

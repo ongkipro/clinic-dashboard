@@ -58,7 +58,12 @@ Default — application-only (every release), scripted in `scripts/release-rollb
    commit must be one of Coolify's rollback images; the script then requires that image to be Coolify's current one, the application
    `running:healthy` without a break for 180 s (Coolify's status lags a deployment by about a minute) and `/api/health` +
    `/api/health/db` 200). Migrations stay expand-only/forward-compatible so the previous image runs on the current
-   schema (the previous image's `migrate` finds nothing to apply). `tests/db/expand-only.test.ts` (in `pnpm test`) enforces it
+   schema. The redeploy runs the previous image's `migrate` first: it finds applied migrations newer than its own files, logs
+   `rollback: the database is N migration(s) ahead of this image`, applies and reverts nothing, and `roles.sh` re-sets the login
+   roles' passwords; an edited migration, or one missing below that image's newest file, still stops it (`src/db/migrate.ts`,
+   `HYG-AUDIT-113`; drilled with `tests/db/rollback-drill.sh`). An image built before that change stops there instead (`applied
+   migration … has no file in drizzle/`), and `app` and `worker` do not start: never roll back to one across a migration (staging
+   only: no such image has reached production). `tests/db/expand-only.test.ts` (in `pnpm test`) enforces it
    for every migration after its `ROLLBACK_BASE_MIGRATION`, with deliberate exceptions in `tests/db/expand-only.allow.json`;
    at each production release set that constant to the last migration the release ships and delete the allow-list entries
    the test then reports as stale (before Release 1 it pins `0143`).
@@ -80,9 +85,15 @@ Default — application-only (every release), scripted in `scripts/release-rollb
 Last resort — database point-in-time restore (owner decision required, in writing, naming the records that will be lost):
 
 - Restore into a stopped instance to the pre-release point, never to the end of the WAL archive (which would replay every post-release
-  write and migration): `pgbackrest --stanza=$PGBACKREST_STANZA --set=<pre-release backup label> --type=immediate restore`, or
-  `pgbackrest --stanza=$PGBACKREST_STANZA --type=time --target="<pre-release timestamp, Asia/Jakarta>" restore`. The pre-release backup
-  label is `Backup-Proof`.
+  write and migration): `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --set=<pre-release backup label> --type=immediate --target-action=promote restore`, or
+  `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --type=time --target="YYYY-MM-DD HH:MM:SS+07" --target-action=promote restore`. The pre-release backup
+  label is `Backup-Proof`; `--repo=2` is the off-server copy.
+- The UTC offset in `--target` is mandatory (`+07` for a WIB time): the container runs in UTC, so a time without it lands 7 hours late
+  and would replay post-release writes, or PostgreSQL refuses to start because the WAL ends first.
+- `--target-action=promote` is mandatory too: without it PostgreSQL pauses at the target, answers reads and refuses every write. Start
+  the database alone, wait until `select pg_is_in_recovery()` answers `f`, check the data, and only then start the application.
+  An instance already paused is released with `select pg_wal_replay_resume()`. `/api/health/db` answers 503 while in recovery. Then take
+  a fresh `backup.sh full`.
 - Release 1: restore to the empty pre-release state only if no real records exist; otherwise keep the database (step 1–2 above).
 - Object store on (`OBJECT_STORE_*` set): a restored database has no row for objects uploaded after the restore point, so the
   worker's orphan GC (`src/workers/object-gc.ts`) would delete them 24 h later, and they are the only copy of the discarded

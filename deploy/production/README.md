@@ -17,7 +17,8 @@ reaches PostgreSQL as `klinikmu-db:5432` (a network alias, so Coolify's containe
 publishes no port. Deploy the database first; `migrate` fails until `klinikmu-db` answers.
 
 Domains: **none in Coolify** (leave the application's Domains empty). `app.klinikmu.com`, `vendor.klinikmu.com` (DNS-only) and
-`klinikmu.id` (Cloudflare-proxied, H-02c) are Traefik routers in the `app` service's labels, with the edge rules below ("Edge").
+`klinikmu.id` (Cloudflare-proxied, H-02c) are Traefik routers in the `app` service's labels, with the edge rules below ("Edge"). So is
+the optional `SITE_HOST` (KlinikMu's own site, DEC-219; proxied; off until "Edge" step 7).
 
 ## Edge (Traefik; ARCH-3, RELEASE.md owner gate 1, HYG-AUDIT-79)
 
@@ -26,6 +27,7 @@ Domains: **none in Coolify** (leave the application's Domains empty). `app.klini
 | `app.klinikmu.com` | `klinikmu-app` (+ `-http`: 301 to https) | anyone | Let's Encrypt (`letsencrypt` resolver), TLS ≥ 1.2 | `app-ratelimit` 100/s, burst 600 |
 | `vendor.klinikmu.com` | `klinikmu-vendor` (+ `-http`) | `vendor-allow` (host-only file) | same | `vendor-ratelimit` 20/s, burst 200 |
 | `klinikmu.id` | `klinikmu-booking` (no port-80 router) | `cloudflare-only` (Cloudflare's published ranges, TCP peer) | Cloudflare Origin CA certificate from the file provider (no resolver); per-hostname AOP: client certificate from the owner's CA required (`booking-aop`) | `booking-ratelimit` 20/s, burst 200, per `Cf-Connecting-Ip` |
+| `SITE_HOST` (optional; unset: the router names `site.invalid`) | `klinikmu-site` (no port-80 router) | `cloudflare-only` | its own Origin CA certificate, for that one name; per-hostname AOP (`booking-aop`) | `booking-ratelimit`, per `Cf-Connecting-Ip` |
 | any other name, or the server IP | none | — | no handshake without a matching SNI (`sniStrict`) | — (HTTP: Traefik's 404) |
 
 Why labels and not Coolify Domains: a Domain makes Coolify generate its own routers for the same host. They would carry none of
@@ -116,8 +118,20 @@ key (host-only). Host steps, each with the owner's approval:
 6. Deploy the application, then from outside the server: `curl -sI https://app.klinikmu.com/api/health` (200),
    `curl -sI http://app.klinikmu.com/` (301), `curl -sI https://vendor.klinikmu.com/` from a non-listed address (403),
    `curl -sI --resolve klinikmu.id:443:<server IP> https://klinikmu.id/` (handshake refused), `curl -skI https://<server IP>/`
-   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (200), and (required) `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout -issuer`
+   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (404 with
+   `x-host-policy: refused`: the application refuses the booking host's bare root by design, so this header proves the request
+   reached it; once a clinic site is published, `https://klinikmu.id/<slug>` answers 200), and (required) `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout -issuer`
    and the same for `vendor.klinikmu.com` name Let's Encrypt (step 2: a covering file certificate makes ACME skip them).
+7. **The site (`SITE_HOST`, optional, HYG-AUDIT-100)**, only when the owner opens it; until then leave `SITE_HOST` unset. The site's
+   quota trusts `cf-connecting-ip`, so all of this comes before the variable: the name is proxied in Cloudflare (Full (strict)); a
+   Cloudflare Origin CA certificate for **that one name** (no wildcard: one covering `*.klinikmu.com` would make ACME skip `app.` and
+   `vendor.`, step 2) saved as `/data/coolify/proxy/origin/klinikmu-site.pem` and `.key` (0600), then re-save `klinikmu-edge.yaml` so
+   Traefik loads it; the AOP client certificate enabled for that hostname too (step 3; `booking-aop` requires it); the name added to
+   the Turnstile widget. In Coolify turn the application's **Escape special characters in labels?** off (on by default; it would keep
+   `${SITE_HOST…}` in the router's rule as literal text, and the site would answer nothing; no other label holds a `$`), set
+   `SITE_HOST` (runtime) and redeploy. Then from outside: `docker inspect` of `app` shows the real name in
+   `traefik.http.routers.klinikmu-site.rule`, `https://<SITE_HOST>/` through Cloudflare answers 200, and
+   `curl -sI --resolve <SITE_HOST>:443:<server IP> https://<SITE_HOST>/` is refused in the handshake.
 
 Rollback: a Coolify rollback or redeploy of a commit from before these labels (HYG-AUDIT-79) runs `app` without routers while the
 Domains stay empty: every host answers 404 until a commit with the labels is deployed again.
@@ -173,7 +187,8 @@ Application resource, required (`${NAME:?}`: the deployment fails without them):
   location of each (ARCH-9, ARCH-10). No defaults here, unlike staging: a production value must be a statement, not a fallback.
 
 Generated by Coolify: `SERVICE_BASE64_64_{AUTH,AFTERCARE,IMPORT,PIXEL,BOOKING}`. Optional, as on staging: `TURNSTILE_SECRET_KEY`
-and `TURNSTILE_SITE_KEY` (set both before opening public booking), `APP_RELEASE_DIGEST`, `OBJECT_STORE_*` (the Biznet clinical
+and `TURNSTILE_SITE_KEY` (set both before opening public booking; the server accepts only a token solved on the host it is sent to, so
+Cloudflare's test secret keys, which always answer `example.com`, are refused), `SITE_HOST` ("Edge" step 7), `APP_RELEASE_DIGEST`, `OBJECT_STORE_*` (the Biznet clinical
 bucket, all six or none, `deploy/object-storage.md`), `HEALTH_PROBE_TOKEN`, `ALERT_*`, `OPS_*`
 (`OPS_BACKUP_MAX_AGE_HOURS` defaults to 26 here, OBS-4).
 
@@ -212,4 +227,5 @@ repository drops a pinned version, a database redeploy fails to build while the 
 ## Rollback
 
 `scripts/release-rollback.mjs` against the **application** resource (`COOLIFY_APP_UUID` = the application, never the database).
-The database is never rolled back by a script (RELEASE.md, "Rollback procedure").
+The database is never rolled back by a script (RELEASE.md, "Rollback procedure"). The previous image's `migrate` runs first on the
+newer database: it applies nothing, reverts nothing and re-sets the login roles' passwords (HYG-AUDIT-113).

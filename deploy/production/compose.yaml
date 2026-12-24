@@ -4,7 +4,7 @@
 # Deploying it is an owner decision: RELEASE.md, production-gate and every owner gate first; real patient data needs ARCH-10.
 #
 # Coolify: Docker Compose build pack, base directory "/", compose file "/deploy/production/compose.yaml", auto-deploy off.
-# Domains: none in Coolify. app.klinikmu.com, vendor.klinikmu.com and klinikmu.id are Traefik labels on "app" (edge rules, README.md "Edge").
+# Domains: none in Coolify. app.klinikmu.com, vendor.klinikmu.com, klinikmu.id and the optional SITE_HOST are Traefik labels on "app" (edge rules, README.md "Edge").
 # Variables and host preparation: deploy/production/README.md. `${NAME:?}` = required: Coolify and compose refuse to start without it.
 #
 # Order: migrate (migrations, login roles, platform_environment = production; exits 0) -> app and worker.
@@ -55,10 +55,14 @@ services:
       APP_HOST: app.klinikmu.com
       BOOKING_HOST: klinikmu.id
       VENDOR_HOST: vendor.klinikmu.com
+      # KlinikMu's own site (DEC-219), optional: unset = no site. Set it only after README.md "Edge" step 7: its router below admits
+      # Cloudflare with the origin-pull certificate only, which is what makes the site's per-address quota trustworthy.
+      SITE_HOST: ${SITE_HOST:-}
       APP_URL: https://app.klinikmu.com
       VENDOR_URL: https://vendor.klinikmu.com
-      # Read only by the booking-host routes (public booking OTP, aftercare). klinikmu.id is the one proxied production host (H-02c);
-      # the header is trustworthy only once the booking router accepts Cloudflare ranges with Authenticated Origin Pulls (TSK-083).
+      # Read by the booking-host routes (public booking OTP, aftercare) and the site's Ajukan Demo endpoint. klinikmu.id and SITE_HOST
+      # are the proxied production hosts (H-02c, HYG-AUDIT-100); the header is trustworthy only because both routers accept
+      # Cloudflare's ranges with Authenticated Origin Pulls alone (TSK-083).
       # app. and vendor. are DNS-only: the vendor console reads x-real-ip in production whatever this says (src/app/vendor/_lib/server.ts).
       TRUSTED_IP_HEADER: cf-connecting-ip
       APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
@@ -122,6 +126,8 @@ services:
     # the host-only vendor-allow file, both in /data/coolify/proxy/dynamic. Traefik forwards to the app's address on `klinikmu-edge`
     # (traefik.docker.network; Coolify also joins the proxy to this resource's own <uuid> network, which is not used for routing).
     # klinikmu.id has no certresolver: it is served the Cloudflare Origin CA certificate the dynamic file loads (README.md "Edge").
+    # klinikmu-site (HYG-AUDIT-100) is the same for SITE_HOST. Its rule needs Coolify's "Escape special characters in labels?" off;
+    # escaped, or with SITE_HOST unset (site.invalid never resolves), that router alone matches nothing and the others are unaffected.
     labels:
       - traefik.enable=true
       - traefik.docker.network=klinikmu-edge
@@ -155,6 +161,13 @@ services:
       - traefik.http.routers.klinikmu-booking.priority=1000
       - traefik.http.routers.klinikmu-booking.middlewares=cloudflare-only@file,booking-ratelimit@file
       - traefik.http.routers.klinikmu-booking.service=klinikmu-app
+      - traefik.http.routers.klinikmu-site.rule=Host(`${SITE_HOST:-site.invalid}`)
+      - traefik.http.routers.klinikmu-site.entrypoints=https
+      - traefik.http.routers.klinikmu-site.tls=true
+      - traefik.http.routers.klinikmu-site.tls.options=booking-aop@file
+      - traefik.http.routers.klinikmu-site.priority=1000
+      - traefik.http.routers.klinikmu-site.middlewares=cloudflare-only@file,booking-ratelimit@file
+      - traefik.http.routers.klinikmu-site.service=klinikmu-app
     networks: [default, klinikmu-production, klinikmu-edge]
     depends_on:
       migrate:

@@ -106,8 +106,17 @@ S3-compatible TLS endpoint: full and diff backups, `check`, and a restore from r
 
 `archive-push-queue-max`: WAL is archived to every repository, so while the bucket is unreachable `pg_wal` grows on the database
 disk until PostgreSQL stops for every clinic. With the limit, pgBackRest drops the queued WAL once it passes the size and reports
-success, keeping the database up; the price is a gap in point-in-time recovery until the next full backup (the probe shows
-`wal_archive_failing` meanwhile, and the drop is logged). Recommended: set it (availability over a recovery-point gap during an
+success, keeping the database up; the price is a permanent gap in the archived WAL: no restore from the off-server copy gets past it
+until a new repo2 backup (full, diff or incr) has finished. The probe shows `wal_archive_failing` while archiving fails and
+`wal_gap_possible` from then until such a backup is recorded, so after any bucket outage run `backup.sh diff` at once
+(OBSERVABILITY.md, backup-stale). When the database restarts uncleanly (OOM kill, power loss), PostgreSQL's crash recovery empties
+`pg_stat_archiver`, so an earlier failure is forgotten; the probe then shows `wal_gap_possible` because those statistics were reset
+after the last backup. So also run
+`backup.sh diff` after every unclean database restart. The drop is logged (`dropped WAL file`). WAL written faster than it is
+archived (a large import, a table rewrite) can pass the limit with the bucket healthy: it is dropped the same way. pgBackRest reports
+success for it, so the image's archive command (`ops/pgbackrest/pgbackrest-archive-push.sh`) reads that log line and fails once for each
+dropped file: PostgreSQL counts the failure and the probe shows `wal_gap_possible` until a backup is recorded. This needs the image built
+from this version. Still set the limit well above the WAL of the largest import. Recommended: set it (availability over a recovery-point gap during an
 outage) and alert on disk use above 80 %; without it, the bucket outage becomes a database outage. The stanza name comes from
 `PGBACKREST_STANZA` (`klinikmu` in `deploy/production/database.compose.yaml`); the image archives WAL to every repository.
 

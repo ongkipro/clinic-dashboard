@@ -37,9 +37,10 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
 6. runs the spec with `RUN_UI=1`, `BASE_URL`, `BOOKING_BASE`, `VENDOR_URL`, `SITE_BASE`, `SEED`, the seed's `specEnv` and any
    `VAR=value` arguments, and prints the layout and flow summary from `report.json`;
 7. stops the server (TERM, then KILL after 5 s) and drops the database and its harness roles under the shared DDL lock;
-   a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock is free.
+   a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock no session of the server has (`pg_locks`, so a run with another
+   admin URL is seen too).
 
-Evidence lands in `coverage/ui-runs/<spec>-<epoch>/` (git-ignored; set `UI_RUN_OUT` to change it).
+Evidence lands in `coverage/ui-runs/<spec>-<epoch>-<random>/` (git-ignored; set `UI_RUN_OUT` to change it).
 
 The verdict (HYG-AUDIT-70) is the judge at the end of `ui-run.sh` (`scripts/ui-judge.mjs`, unit test `tests/platform/ui-judge.test.ts`), the one source of truth for `pnpm ui:run`, `pnpm ui:nightly`
 and the nightly workflow. A run FAILS (non-zero) when any of these holds, and its last line says which
@@ -67,6 +68,8 @@ Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
   matching current URL; a role whose landing page is `/` itself would time out there, loudly). A predicate wait on a sign-in page
   also excludes `/` (`u.pathname !== "/" && …`). `tests/platform/ui-spec-waits.test.ts` fails on a bare-root `waitForURL` and on a
   sign-in predicate that does not exclude `/` (HYG-AUDIT-74: the nightly's `situs` run got a null response from `goto("/situs")`);
+- many pages show their heading while the rest loads: after a heading wait, call `await loaded(page)` (`tests/ui/support/loaded.ts`) before
+  reading the page, or wait for the content itself. `tests/platform/ui-spec-waits.test.ts` names the heading waits that read too early;
 - FormSelect / FormCombobox / FormTimePicker are not native controls: pick with `tests/ui/_select.ts` (`pickOption`), read options from the
   open listbox, type into the visible time field, and by keyboard press Enter on the option before Tab;
 - a sheet (vaul drawer) re-anchors when a full-page screenshot resizes the viewport: shoot the viewport while a sheet is open.

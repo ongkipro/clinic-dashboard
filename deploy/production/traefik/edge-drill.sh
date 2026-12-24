@@ -2,7 +2,8 @@
 # Edge drill (HYG-AUDIT-79): runs a real Traefik with Coolify's static settings (entrypoints http/https, docker provider with
 # exposedbydefault=false, file provider on /traefik/dynamic, the `letsencrypt` resolver) against the UNCHANGED klinikmu-edge.yaml and
 # the UNCHANGED traefik.* labels of the `app` service in deploy/production/compose.yaml, with traefik/whoami standing in for the app.
-# Only the label traefik.docker.network is pointed at the drill's network. Every client is a container with a fixed source address:
+# Only the label traefik.docker.network is pointed at the drill's network, and ${SITE_HOST:-site.invalid} is resolved as Compose does:
+# first unset with the site's certificate files absent (production until the site opens), then as situs.example. Every client is a container with a fixed source address:
 #   cf       197.234.240.2  inside a Cloudflare range (197.234.240.0/22)  -> stands in for a Cloudflare edge
 #   office   10.250.77.2    in the drill's vendor allowlist               -> vendor office
 #   stranger 10.250.77.3    neither                                        -> anyone else
@@ -58,6 +59,8 @@ leaf server server-ca app.klinikmu.com "subjectAltName=DNS:app.klinikmu.com,DNS:
 extendedKeyUsage=serverAuth"
 leaf origin origin-ca klinikmu.id "subjectAltName=DNS:klinikmu.id,DNS:*.klinikmu.id
 extendedKeyUsage=serverAuth"
+leaf site origin-ca situs.example "subjectAltName=DNS:situs.example
+extendedKeyUsage=serverAuth"
 leaf cloudflare aop-ca "Cloudflare AOP client" "extendedKeyUsage=clientAuth"
 leaf rogue rogue-ca "Cloudflare AOP client" "extendedKeyUsage=clientAuth"
 cat "$c/server-ca.pem" "$c/origin-ca.pem" >"$c/trust.pem"
@@ -106,16 +109,22 @@ docker run -d --name "$id-proxy" --network "$id-edge" -p 127.0.0.1::80 -p 127.0.
 docker network connect --ip 197.234.240.6 "$id-cf" "$id-proxy"
 docker network connect --ip 10.250.77.6 "$id-office" "$id-proxy"
 
-labels=()
-while IFS= read -r l; do
-  [[ "$l" == traefik.docker.network=* ]] && l="traefik.docker.network=$id-edge"
-  labels+=(--label "$l")
-done < <(sed -n 's/^ *- \(traefik\..*\)$/\1/p' "$compose")
-[[ ${#labels[@]} -gt 0 ]] || { echo "no traefik labels found in $compose"; exit 1; }
-# Attached to the database-side network first, so a router that ignored traefik.docker.network could pick an unreachable address.
-docker create --name "$id-app" --network "$id-db" "${labels[@]}" "$WHOAMI_IMAGE" --port 3000 >/dev/null
-docker network connect "$id-edge" "$id-app"
-docker start "$id-app" >/dev/null
+SITE_VAR='${SITE_HOST:-site.invalid}'
+grep -qF "$SITE_VAR" "$compose" || { echo "no $SITE_VAR label in $compose"; exit 1; }
+start_app() { # what the site label's variable becomes
+  local labels=() l
+  while IFS= read -r l; do
+    [[ "$l" == traefik.docker.network=* ]] && l="traefik.docker.network=$id-edge"
+    labels+=(--label "${l//"$SITE_VAR"/"$1"}")
+  done < <(sed -n 's/^ *- \(traefik\..*\)$/\1/p' "$compose")
+  [[ ${#labels[@]} -gt 0 ]] || { echo "no traefik labels found in $compose"; exit 1; }
+  docker rm -f "$id-app" >/dev/null 2>&1 || true
+  # Attached to the database-side network first, so a router that ignored traefik.docker.network could pick an unreachable address.
+  docker create --name "$id-app" --network "$id-db" "${labels[@]}" "$WHOAMI_IMAGE" --port 3000 >/dev/null
+  docker network connect "$id-edge" "$id-app"
+  docker start "$id-app" >/dev/null
+}
+start_app site.invalid
 
 ip_on() { docker inspect -f "{{(index .NetworkSettings.Networks \"$id-$2\").IPAddress}}" "$1"; }
 P_CF=$(ip_on "$id-proxy" cf)
@@ -135,6 +144,7 @@ client() {
   esac
   docker run --rm --network "$id-$net" --ip "$ip" -v "$c:/c:ro" "$CURL_IMAGE" -s --max-time 5 --cacert "${CA:-/c/trust.pem}" \
     --resolve "app.klinikmu.com:443:$proxy" --resolve "vendor.klinikmu.com:443:$proxy" --resolve "klinikmu.id:443:$proxy" \
+    --resolve "situs.example:443:$proxy" --resolve "situs.example:80:$proxy" --resolve "site.invalid:443:$proxy" \
     --resolve "app.klinikmu.com:80:$proxy" --resolve "klinikmu.id:80:$proxy" --resolve "unknown.example:443:$proxy" \
     --resolve "unknown.example:80:$proxy" "$@" || true
 }
@@ -168,6 +178,26 @@ check "cf source, client cert from another CA (refused)" 000 "$(code cf "${ROGUE
 check "non-Cloudflare source + AOP client cert" 403 "$(code stranger "${AOP[@]}" https://klinikmu.id/)"
 check "plain http to the booking host (no router)" 404 "$(code cf http://klinikmu.id/)"
 check "SNI app. with Host klinikmu.id, no cert (no fronting into the mTLS host)" 421 "$(code cf -H 'Host: klinikmu.id' https://app.klinikmu.com/)"
+
+echo "--- site host (SITE_HOST): off, then on"
+check "SITE_HOST unset: the placeholder name gets no handshake" 000 "$(code cf "${AOP[@]}" https://site.invalid/)"
+check "SITE_HOST unset: the future name gets no handshake" 000 "$(code cf "${AOP[@]}" https://situs.example/)"
+start_app "$SITE_VAR" # Coolify's label escaping left on: the rule holds the literal text
+check "label escaped: the booking host is unaffected" 200 "$(await_code cf 200 "${AOP[@]}" https://klinikmu.id/)"
+check "label escaped: the site answers nothing" 000 "$(code cf "${AOP[@]}" https://situs.example/)"
+cp "$c/site.pem" "$p/origin/klinikmu-site.pem"
+cp "$c/site.key" "$p/origin/klinikmu-site.key"
+chmod 0600 "$p/origin/klinikmu-site.pem" "$p/origin/klinikmu-site.key"
+printf '\n# reload for the site certificate\n' >>"$p/dynamic/klinikmu-edge.yaml"
+start_app situs.example
+check "cf source + AOP client cert, on its own origin certificate" 200 "$(CA=/c/origin-ca.pem await_code cf 200 "${AOP[@]}" https://situs.example/)"
+check "cf source, no client cert (handshake refused)" 000 "$(code cf https://situs.example/)"
+check "cf source, client cert from another CA (refused)" 000 "$(code cf "${ROGUE[@]}" https://situs.example/)"
+check "non-Cloudflare source + AOP client cert, with a forged Cf-Connecting-Ip" 403 "$(code stranger "${AOP[@]}" -H 'Cf-Connecting-Ip: 198.51.100.1' https://situs.example/)"
+check "SNI app. with the site's Host, no cert (no fronting into the mTLS host)" 421 "$(code cf -H 'Host: situs.example' https://app.klinikmu.com/)"
+check "plain http to the site (no router)" 404 "$(code cf http://situs.example/)"
+check "booking host still served beside it" 200 "$(await_code cf 200 "${AOP[@]}" https://klinikmu.id/)"
+check "booking host still needs the client cert" 000 "$(code cf https://klinikmu.id/)"
 
 echo "--- app host"
 check "any source" 200 "$(code stranger https://app.klinikmu.com/)"
