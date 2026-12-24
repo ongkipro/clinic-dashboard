@@ -2,6 +2,7 @@
 // (purchasing, finance; HYG-AUDIT-22), else what stands in the way. An expense's invoice is reversed where the expense is.
 import { Building2, ReceiptText } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { DataTable } from "../../../../../components/templates/data-table";
 import { ItemCell } from "../../../../../components/templates/person";
@@ -14,7 +15,7 @@ import { VatCreditForm } from "../tax-forms";
 import { branchQ, factLink, FOOT_CARD, muted, NotOkState, Saved, wideRole } from "../../frame";
 import { canSee, date, INVOICE_STATE, invoiceNo, METHOD, PAY_BLOCK, PAY_UNBLOCK, qty, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Faktur — Utang Pemasok — Pembelian" };
+export const metadata: Metadata = { title: "Faktur · Utang Pemasok · Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -62,6 +63,10 @@ async function Body({ params, searchParams }: Props) {
           ...(lines.length > 0 ? [{ id: "faktur-barang", label: "Barang di faktur ini", content: (
             <DataTable caption="Barang di faktur ini" rows={lines} rowKey={(l) => l.receipt_id} columns={[
               { id: "barang", label: "Barang", cell: (l) => <ItemCell href={l.goods_receipt_id && canSee(d.p.role, "penerimaan") ? `/pembelian/penerimaan/${l.goods_receipt_id}` : undefined} name={l.item} code={`Batch ${l.batch_no}`} /> },
+              ...(Object.keys(d.orders).length > 0 ? [{ id: "po", label: "PO", cell: (l: (typeof lines)[number]) => {
+                const po = l.goods_receipt_id ? d.orders[l.goods_receipt_id] : undefined;
+                return !po ? "Tanpa PO" : canSee(d.p.role, "po") ? <Link href={`/pembelian/po/${po.id}`} className={factLink}>{po.number}</Link> : po.number;
+              } }] : []),
               { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => `${qty(l.quantity)} ${l.unit}` },
               { id: "terima", label: "Nilai penerimaan", numeric: true, cell: (l) => rp(l.grni) },
               { id: "faktur", label: "Nilai di faktur", numeric: true, cell: (l) => rp(l.amount) },

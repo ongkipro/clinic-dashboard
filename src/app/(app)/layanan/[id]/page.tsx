@@ -41,6 +41,7 @@ const recipeText = (v: Version) =>
   (v.materialFormula as { material: string; qty: number; unit: string }[]).map((x) => `${x.material}: ${num.format(x.qty)} ${x.unit}`).join("\n") || "Belum ada resep";
 const resText = (v: Version, kind: "room" | "device") => v.rows.resources.filter((r) => r.kind === kind).map((r) => resourceLabel(r.kind, r.code) + (r.required ? "" : " (opsional)")).join(", ") || "Tidak ada";
 
+const beforeText = (v: { beforeText: string | null; beforeDays: number | null }) => (v.beforeText ? `${v.beforeDays ? `Mulai ${v.beforeDays} hari sebelumnya. ` : ""}${v.beforeText}` : "Belum diisi");
 function Clinical({ v, names }: { v: Version; names: Record<string, string> }) {
   return (
     <Facts rows={[
@@ -49,6 +50,7 @@ function Clinical({ v, names }: { v: Version; names: Record<string, string> }) {
       ["Kontraindikasi", v.contraindications ?? "Belum diisi"],
       ["Teks persetujuan (dicetak di lembar persetujuan)", v.consentTemplate ?? "Memakai teks standar"],
       ["Catatan delegasi", v.delegation ?? "Belum diisi"],
+      ["Sebelum tindakan", beforeText(v)],
       ["Aftercare", v.aftercareText ?? "Belum diisi"],
     ]} />
   );
@@ -129,7 +131,7 @@ async function Body({ params, searchParams }: Props) {
       { id: "pajak", label: "Pajak", side: true, content: <Facts rows={[["Kategori", TAX_LABEL[a.taxCategory]], ["Dasar", a.taxBasis]]} /> },
       { id: "bhp", label: "Resep BHP", side: true, content: <Facts rows={[["Bahan per tindakan", recipeText(a)]]} /> },
       { id: "persetujuan-tindakan", label: "Persetujuan Tindakan", content: <Facts rows={[["Indikasi", a.indications ?? "Belum diisi"], ["Kontraindikasi", a.contraindications ?? "Belum diisi"], ["Teks persetujuan (dicetak di lembar persetujuan)", a.consentTemplate ?? "Memakai teks standar"]]} /> },
-      { id: "aftercare", label: "Aftercare", content: <Facts rows={[["Petunjuk", a.aftercareText ?? "Belum diisi"]]} /> },
+      { id: "aftercare", label: "Petunjuk untuk Pasien", content: <Facts rows={[["Sebelum tindakan", beforeText(a)], ["Setelah tindakan", a.aftercareText ?? "Belum diisi"]]} /> },
       { id: "jarak", label: "Jarak & Tindak Lanjut", content: <Suspense fallback={<LoadingList rows={1} label="Memuat jarak perawatan" />}><IntervalSection item={p.item.id} role={p.role} /></Suspense> },
       { id: "situs", label: "Situs", content: situs },
       { id: "booking-online", label: "Booking Online", side: true, content: <Facts rows={[["Booking online", a.onlineBookable ? "Ya" : "Tidak"], ["DP booking", a.bookingDpEnabled ? `${rupiah(a.bookingDpAmount ?? 0)}${a.bookingDpNewOnly ? ", hanya pasien baru" : ""}` : "Tidak"]]} /> },

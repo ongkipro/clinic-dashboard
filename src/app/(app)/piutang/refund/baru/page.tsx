@@ -1,15 +1,13 @@
 // Ajukan Refund (UX-14): pick a paid patient invoice (or open one by link), then a line, amount, Tujuan and reason.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { DataTable } from "../../../../../components/templates/data-table";
 import { FormColumns, FormSection } from "../../../../../components/templates/form-page";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
-import { buttonVariants } from "../../../../../components/ui/button";
 import { EmptyState, LoadingList } from "../../../../../components/ui/states";
 import { loadRefundOptions } from "../../data";
 import { RefundForm } from "../../refund-forms";
-import { date, Main, muted, NotOkState, Person, rp } from "../../frame";
+import { date, Main, NotOkState, Person, rp } from "../../frame";
+import { RefundPicks } from "./picks";
 import { paidWith } from "../../refund-model";
 
 export const metadata: Metadata = { title: "Ajukan Refund" };
@@ -24,17 +22,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind !== "ok") return <NotOkState d={d} title="Ajukan Refund" />;
   if (d.role === "auditor") return <NotOkState d={{ kind: "forbidden", role: d.role }} title="Ajukan Refund" />;
   if (!d.opts) {
-    // refund_invoice_picks: the 30 newest paid patient tagihan of the branch with refundable room.
     return (
-      <ListPage as="section" title="Ajukan Refund" subtitle="Pilih tagihan pasien yang sudah dibayar." back={{ label: "Refund", href: "/piutang?lihat=refund" }}
-        state={d.picks.length === 0 ? { kind: "empty", message: "Tidak ada tagihan lunas yang dapat direfund di cabang ini." } : { kind: "rows" }}>
-        <DataTable caption="Tagihan yang dapat direfund" from="32em" rows={d.picks} rowKey={(x) => x.id} columns={[
-          { id: "pasien", label: "Pasien", cell: (x) => <Person p={x.patient} href={`/piutang/refund/baru?tagihan=${x.id}`} /> },
-          { id: "nomor", label: "Nomor", cell: (x) => <span className="whitespace-nowrap">{x.number}</span> },
-          { id: "total", label: "Total", numeric: true, cell: (x) => <span className="whitespace-nowrap font-medium">{rp(x.total)}</span> },
-          { id: "aksi", label: "Aksi", numeric: true, cell: (x) => <Link href={`/piutang/refund/baru?tagihan=${x.id}`} aria-label={`Pilih ${x.number} ${x.patient.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Pilih</Link> },
-        ]} />
-        {d.picks.length >= 30 && <p className={muted}>Daftar ini memuat 30 tagihan terbaru yang masih bisa direfund.</p>}
+      <ListPage as="section" title="Ajukan Refund" subtitle="Pilih tagihan pasien yang sudah dibayar." back={{ label: "Refund", href: "/piutang?lihat=refund" }} state={{ kind: "rows" }}>
+        <RefundPicks ctx={d.ctx} newest={d.picks} />
       </ListPage>
     );
   }
@@ -58,7 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           </ul>
         </FormSection>
       )}>
-        {o.lines.some((l) => !l.blocked) ? <RefundForm ctx={d.ctx} lines={lines} complaints={o.complaints.map((c) => ({ id: c.id, label: `Keluhan ${date(c.at)}` }))} cashApprover={d.cashApprover} owner={d.role === "owner"} now={new Date().toISOString()} />
+        {o.lines.some((l) => !l.blocked) ? <RefundForm ctx={d.ctx} invoice={o.invoice_id} lines={lines} complaints={o.complaints.map((c) => ({ id: c.id, label: `Keluhan ${date(c.at)}` }))} cashApprover={d.cashApprover} owner={d.role === "owner"} now={new Date().toISOString()} />
           : <EmptyState message="Tidak ada item yang dapat direfund. Alasannya ada di setiap item." />}
       </FormColumns>
     </>

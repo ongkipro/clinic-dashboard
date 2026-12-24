@@ -2,6 +2,7 @@
 import type { StatusTone } from "../../../components/ui/status-badge";
 import type { OnOrder } from "../../../modules/inventory/alerts/alerts";
 import type { PatientUse } from "../../../modules/inventory/stock";
+import { formatQtyId } from "../../../modules/import/sheet";
 
 export const READERS = new Set(["owner", "admin_pusat", "finance", "purchasing", "auditor", "manager", "pharmacist"]);
 // /stok lands on the role's first useful segment (plan P3-1).
@@ -66,3 +67,12 @@ export const DUE_LABEL = {
 export const PATIENT_USE_LABEL: Record<PatientUse, string> = {
   one: "Satu pasien per kemasan", many: "Boleh beberapa pasien", tool: "Alat, tidak pernah dipakai bersama",
 };
+// A move or a transfer of several rows that the stock refuses names the rows (depots.ts refusedLines).
+export const STOCK_REFUSED = new Set(["ERR_STOCK_INSUFFICIENT", "ERR_STOCK_UNFIT"]);
+export function refusedText(rows: { name: string; batchNo: string; unit: string; available: number; unfit: boolean }[]): string | null {
+  if (rows.length === 0) return null;
+  return `${rows.map((r) => `${r.name}, batch ${r.batchNo}: ${r.unfit ? "tidak layak dipakai (kedaluwarsa, ditarik, atau karantina)" : `tersisa ${formatQtyId(r.available)} ${r.unit} di depot asal`}`).join("; ")}. Belum ada yang dipindahkan.`;
+}
+
+/** The colour of a date that comes near: only the last month is red, the last three amber; further away is no warning. */
+export const nearTone = (days: number): StatusTone => (days <= 30 ? "danger" : days <= 90 ? "warning" : "neutral");

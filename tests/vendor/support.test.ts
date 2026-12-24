@@ -372,10 +372,10 @@ describe("review round 1: revocation, reads recorded, pool safety, pending and c
       const t = (await db.query(`select current_setting('statement_timeout') st, current_setting('idle_in_transaction_session_timeout') it`)).rows[0];
       expect(t).toEqual({ st: "30s", it: "1min" });
     });
-    // The settings are transaction-local: the next transaction on the pool has the defaults.
+    // The settings are transaction-local: the next transaction on the pool has the pool's own limit (LIMITS).
     const c = await opDb.connect();
     try {
-      expect((await c.query(`select current_setting('statement_timeout') st`)).rows[0].st).toBe("0");
+      expect((await c.query(`select current_setting('statement_timeout') st`)).rows[0].st).toBe("5min");
     } finally {
       c.release();
     }

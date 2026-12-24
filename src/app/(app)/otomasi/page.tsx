@@ -61,7 +61,7 @@ function Templates({ ready }: { ready: string[] | null }) {
   const missing = ready ? TEMPLATES.filter(([k]) => !ready.includes(k)).length : 0;
   return (
     <SectionCard id="templat-dipakai" title={missing > 0 ? `Templat WhatsApp yang dipakai (${missing} belum siap)` : "Templat WhatsApp yang dipakai"} link={ready ? { label: "Buka Templat", href: "/pesan/templat" } : undefined}
-      description="Skenario tanpa templat yang disetujui tidak mengirim pesan. Nama dan urutan isiannya harus sama persis.">
+      description="Skenario tanpa templat yang disetujui tidak mengirim pesan. Nama templat dan urutan isiannya harus sama persis dengan daftar ini.">
       <ul aria-label="Templat WhatsApp yang dipakai" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @min-[40em]:grid-cols-2 @min-[80em]:grid-cols-4">
         {TEMPLATES.map(([k, kind, name]) => (
           <li key={k} className="grid min-w-0 content-start gap-1 rounded-lg border border-border p-3">
@@ -101,7 +101,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   // One line for both: nothing leaves yet, and on Skenario that promo is still locked besides.
   const promoLocked = part === "skenario" && !d.promoOpen;
   const inactive = !whatsappSending()
-    ? <NotActive>{promoLocked ? WAITS_LOCKED : "WhatsApp belum mengirim pesan. Aturan tersimpan dan pesan masuk antrean, tetapi belum sampai ke pasien."}</NotActive>
+    ? <NotActive>{promoLocked ? WAITS_LOCKED : "Kirim pesan WhatsApp belum aktif. Aturan tersimpan dan pesan masuk antrean, tetapi belum dikirim ke pasien."}</NotActive>
     : promoLocked && <NotActive>{LOCKED}</NotActive>;
 
   if (part === "aftercare") {

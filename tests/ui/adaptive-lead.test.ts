@@ -91,7 +91,7 @@ describe("Ringkasan Marketing, Pembelian and Audit", () => {
     expect(loading(MARKETING_LOADING)).toEqual(spansOf(out));
   });
   it("a home of figures only fills the frame, and so does its loading page", () => {
-    const buy = html(h(RoleHomeView, { data: { home: "pembelian", today: "2026-12-24", below_min_by_branch: {}, po_open: 0, payables_due: { outstanding: 0, count: 0 } } as unknown as RoleHome }));
+    const buy = html(h(RoleHomeView, { data: { home: "pembelian", today: "2026-12-24", below_min_by_branch: {}, po_open: 1, payables_due: { outstanding: 0, count: 0 } } as unknown as RoleHome }));
     const skeleton = html(h(DashboardSkeleton, { title: "T", kpis: 3, cells: [] }));
     for (const out of [buy, skeleton]) expect(out).toMatch(/role="group"[^>]*class="(?![^"]*max-w-\[)[^"]*"/);
     expect(spansOf(skeleton)).toEqual([]);

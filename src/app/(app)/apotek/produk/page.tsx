@@ -2,12 +2,14 @@
 // switched it on (Golongan Produk). Medicines never come here: they stay with the pharmacist on Serahkan.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { Suspense } from "react";
 import type { DataColumn } from "../../../../components/templates/data-table";
 import { PersonCell } from "../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { Announcement, Announcer } from "../../../../components/ui/announcer";
+import { buttonVariants } from "../../../../components/ui/button";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
@@ -24,7 +26,7 @@ const TITLE = "Serahkan Produk";
 export const metadata: Metadata = { title: "Serahkan Produk" };
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const ALLERGY: Record<AllergyState, string> = { recorded: "Ada catatan alergi", unknown: "Alergi belum jelas", none: "Tidak ada alergi tercatat", ask: "Tanyakan alergi" };
-const who = (x: Pick<CosmeticRow, "patient">) => x.patient.mrn ?? "Penjualan langsung";
+const who = (x: Pick<CosmeticRow, "patient">) => x.patient.mrn ?? (x.patient.patient_id ? "Tanpa No. RM" : "Tanpa nama pasien");
 const qty = (x: Pick<CosmeticRow, "quantity" | "item">) => amount(Number(x.quantity), x.item.unit);
 
 async function Body() {
@@ -44,7 +46,16 @@ async function Body() {
     const s = stop(x);
     return s ? <StatusBadge tone="blocked">{s}</StatusBadge> : <StatusBadge tone={x.allergy === "none" ? "neutral" : "warning"}>{ALLERGY[x.allergy]}</StatusBadge>;
   };
-  const next = (x: CosmeticRow) => (stop(x) ? null : <CosmeticForm ctx={d.ctx} dispensing={x.id} name={x.item.name} patient={x.patient.name} allergy={ALLERGY[x.allergy]} batches={x.batches ? batchText(x.batches, x.item.unit) : null} />);
+  // what still waits for its bill or its payment: the front office does that itself, on the page of that visit or the open bills
+  const pay = (x: CosmeticRow) => {
+    const bill = x.blocker === "not_billed" || x.blocker === "partly_billed";
+    return (
+      <Link href={bill ? `/kasir/kunjungan/${x.patient.visit_id}` : "/kasir/terbuka"} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>
+        {bill ? "Buat Tagihan" : "Buka Tagihan"}<span className="sr-only">{` ${x.patient.name}, ${x.item.name}`}</span>
+      </Link>
+    );
+  };
+  const next = (x: CosmeticRow) => (l.role === "fo_cashier" && x.blocker && ["not_billed", "partly_billed", "payment_unpaid"].includes(x.blocker) ? pay(x) : stop(x) ? null : <CosmeticForm ctx={d.ctx} dispensing={x.id} name={x.item.name} patient={x.patient.name} allergy={ALLERGY[x.allergy]} batches={x.batches ? batchText(x.batches, x.item.unit) : null} />);
   const base: [DataColumn<CosmeticRow>, ...DataColumn<CosmeticRow>[]] = [
     { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient.name} detail={who(x)} /> },
     { id: "barang", label: "Barang", cell: (x) => x.item.name },
@@ -59,7 +70,7 @@ async function Body() {
   ];
   return (
     <Announcer>
-      <ListPage as="section" title={TITLE} subtitle="Kosmetik yang sudah dibayar. Obat diserahkan oleh apoteker."
+      <ListPage as="section" title={TITLE} subtitle="Kosmetik diserahkan setelah dibayar. Obat diserahkan oleh apoteker."
         state={l.waiting.length + l.handed_today.length === 0 ? { ...emptyShelf("Belum ada produk yang menunggu diserahkan."), ...(l.role === "fo_cashier" ? { action: "Buka Kasir", actionHref: "/kasir" } : {}) } : { kind: "rows" }}>
         <Announcement />
         <Section id="menunggu" title="Menunggu diserahkan" description={l.waiting.length > 0 ? `${l.waiting.length} barang` : undefined}>

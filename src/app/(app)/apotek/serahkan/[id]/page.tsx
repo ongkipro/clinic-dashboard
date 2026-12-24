@@ -200,7 +200,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
             <div className="flex min-w-0 flex-wrap items-start gap-2">
               {split && <SplitForm ctx={r.ctx} dispensing={d.id} name={d.item.name} total={Number(d.quantity)} unit={d.item.unit} paid={d.blocker !== "not_billed" && d.blocker !== "prescription_unsigned"} />}
               {d.state === "queued" && <LabelForm ctx={r.ctx} dispensing={d.id} external={d.external_use} printed={d.label?.print_count ?? 0} />}
-              {hasVisit && <Link href={`/keluhan/baru?visit=${d.patient.visit_id}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Tandai Keluhan Klinis</Link>}
+              {hasVisit && <Link href={`/keluhan/baru?visit=${d.patient.visit_id}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Laporkan Keluhan</Link>}
               {r.release && <ReleaseForm ctx={r.ctx} dispensing={d.id} name={d.item.name} cases={cases} />}
               {open && <CancelForm ctx={r.ctx} dispensing={d.id} />}
             </div>

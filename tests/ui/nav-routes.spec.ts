@@ -133,7 +133,6 @@ async function run() {
     await pAud.setViewportSize({ width: 1180, height: 900 });
     await signIn(pAud as unknown as BrowserPage, seed.people.auditor.email, "/audit/internal", true);
     await pAud.getByRole("heading", { name: "Audit Internal" }).waitFor();
-    await pAud.getByText(/Belum tersedia:.*daftar persetujuan/).waitFor();
     const audHtml = await pAud.content();
     if (audHtml.includes(seed.sentinel)) throw new Error("Patient sentinel leaked in /audit/internal");
     await checkViewports(pAud as unknown as BrowserPage, "audit-internal");

@@ -117,6 +117,20 @@ describe("an opened toxin vial (P10, P11)", () => {
     expect(rows).toEqual([{ r: 60, state: "open", opened_as: "nurse", d: ROOM, h: 24 }]);
     expect(Number((await c.q(`select quantity q from batch_holdings where batch_id = $1 and depot_id = $2`, [batch, ROOM]))[0].q)).toBe(60);
   });
+  it("warns for the next patient, also when no treatment was started for the first one", async () => {
+    const one = await c.product("Vial Satu Pasien", 1_000, undefined, true);
+    await c.as(c.PH, (db) => saveItem(db, key(), one.stock, { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: false, active: true, patientUse: "one" }));
+    await c.as(c.PUR, (db) => setItemClass(db, key(), one.stock, "precise"));
+    const b = (await c.as(c.PH, (db) => receiveStock(db, key(), null, { itemId: one.stock, batchNo: "SATU-1", expiry: day(200), quantity: "100", reason: "stok_awal" }))).batchId;
+    const from = (await c.q(`select depot_id d from batch_holdings where batch_id = $1`, [b]))[0].d as string;
+    const [first, second] = [await c.visit("Pasien Pertama"), await c.visit("Pasien Kedua")];
+    const ask = async (v: string, quantity: string) => (await c.as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: one.stock, quantity }] }))).requestId;
+    const [r1, r2] = [await ask(first.v, "60"), await ask(second.v, "40")];
+    for (const r of [r1, r2]) await c.as(c.PH, (db) => issueMaterials(db, key(), r, { fromDepotId: from }));
+    const use = (r: string) => c.as(NUR, (db) => consumeMaterials(db, key(), r, [{ itemId: one.stock, quantity: "40", batchId: b }]));
+    await use(r1);
+    expect(await why(use(r2))).toBe("ERR_STOCK_UNFIT:vial_second_patient");
+  });
 });
 
 describe("a cosmetic number on something that is injected (0344, C11)", () => {

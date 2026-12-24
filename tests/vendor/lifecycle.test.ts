@@ -265,12 +265,8 @@ describe("history and isolation", () => {
     for (const q of [`update tenant_lifecycle_events set reason = 'diubah sekali' where tenant_id = '${c.tenantId}'`, `delete from tenant_lifecycle_events where tenant_id = '${c.tenantId}'`, `truncate tenant_lifecycle_events`]) {
       await expect(h.admin.query(q), q).rejects.toMatchObject({ code: "42501" });
     }
-    await asOwner(c, async (db) => {
-      await expect(db.query(`select 1 from tenant_lifecycle_events limit 1`)).rejects.toMatchObject({ code: "42501" });
-    });
-    await asOwner(c, async (db) => {
-      await expect(db.query(`select tenant_lifecycle_transition($1, 'live', 'Coba dari aplikasi klinik', null, 'service', 'x.y')`, [c.tenantId])).rejects.toMatchObject({ code: "42501" });
-    });
+    await expect(asOwner(c, (db) => db.query(`select 1 from tenant_lifecycle_events limit 1`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asOwner(c, (db) => db.query(`select tenant_lifecycle_transition($1, 'live', 'Coba dari aplikasi klinik', null, 'service', 'x.y')`, [c.tenantId]))).rejects.toMatchObject({ code: "42501" });
     // The executor role reads no table either.
     await expect(exec.query(`select 1 from tenant_lifecycle_events limit 1`)).rejects.toMatchObject({ code: "42501" });
     await expect(exec.query(`select 1 from tenants_registry limit 1`)).rejects.toMatchObject({ code: "42501" });

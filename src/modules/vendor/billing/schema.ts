@@ -266,7 +266,6 @@ export const vendorCreditAllocations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
-    unique("vendor_credit_allocations_key").on(t.creditId, t.invoiceId),
     foreignKey({ name: "vendor_credit_allocations_credit_fk", columns: [t.tenantId, t.creditId], foreignColumns: [vendorCreditNotes.tenantId, vendorCreditNotes.id] }).onDelete("restrict"),
     foreignKey({ name: "vendor_credit_allocations_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
     check("vendor_credit_allocations_check", sql`${t.amountRupiah} > 0`),

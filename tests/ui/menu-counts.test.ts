@@ -210,7 +210,8 @@ describe("counts beside menu items", () => {
       const within = (x: Promise<unknown>, ms: number) => Promise.race([x, new Promise((r) => setTimeout(() => r("waits"), ms))]);
       expect(await within(menuCounts(app, await ctx(CS)), 5_000)).toEqual({ "booking-online": 1, pesan: 4, "tindak-lanjut": 5 });
       list = as(CS, (db) => inboxList(db, "all"));
-      expect(await within(list, 500)).toBe("waits"); // the lock is the one the list takes
+      expect(await within(list, 5_000)).not.toBe("waits"); // since 0365 the list itself neither
+      expect((await owner.query(`select prosrc ~ 'staff_access:' as same from pg_proc where proname = 'tenant_actor_lock'`)).rows[0].same).toBe(true); // the lock writers take
     } finally {
       await c.query("rollback");
       c.release();

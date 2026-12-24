@@ -17,9 +17,10 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import {
-  allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods,
+  allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, lastPrices, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods,
   recordCreditNote, recordInvoice, recordPayment, requestWriteOff, reversePayable, savePurchaseOrder, sendPurchaseOrder,
 } from "../../src/modules/purchasing/payables/payables";
+import { reverseReceipt } from "../../src/modules/purchasing/rules/rules";
 import { returnToSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
@@ -93,6 +94,21 @@ const received = async (supplier: string, q: string, unitCost: number, batchNo =
     (await h.admin.query(`select id from supplier_receipts where source_kind = 'goods_receipt' and source_id = $1`, [r.receiptId])).rows[0].id as string));
 const invoice = (lines: string[], number = `INV-${++n}`, supplier = SUP, extra: Partial<{ dueDate: string; invoiceDate: string }> = {}) =>
   as(PUR, (db) => recordInvoice(db, key(), A.b1, { supplierId: supplier, number, invoiceDate: extra.invoiceDate ?? day(0), dueDate: extra.dueDate, lines: lines.map((receiptId) => ({ receiptId })) }));
+
+describe("what an item cost the last time (0354)", () => {
+  it("the last receipt of the branch that was not corrected; nothing for a role without prices, another branch or another clinic", async () => {
+    await received(SUP, "2", 41_000);
+    const wrong = await received(SUP2, "2", 43_000);
+    const last = async (p: P, b: string | null = A.b1) => (await as(p, (db) => lastPrices(db, b)))[item];
+    expect(await last(PUR)).toEqual({ price: 43_000, supplier: "CV Lain Utang", on: day(0) });
+    const receipt = (await h.admin.query(`select source_id from supplier_receipts where id = $1`, [wrong])).rows[0].source_id as string;
+    await as(PUR, (db) => reverseReceipt(db, key(), receipt, "Salah harga"));
+    for (const p of [PUR, FIN, OWN, MGR]) expect((await last(p))?.price, p.role).toBe(41_000);
+    expect(await last(PUR, A.b2)).toBeUndefined();
+    for (const p of [PH, FO]) expect(await code(last(p)), p.role).toBe("ERR_FORBIDDEN");
+    expect(await code(last(BFIN))).toBe("ERR_NOT_FOUND");
+  });
+});
 
 describe("scenario PR-90: supplier payable", () => {
   it("a goods receipt of Rp5,000,000 with an invoice due in 30 days; finance pays Rp2,000,000 → Rp3,000,000 outstanding", async () => {

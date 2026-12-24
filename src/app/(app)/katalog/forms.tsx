@@ -38,8 +38,8 @@ function Stored({ initial, names }: { initial: Initial; names: (keyof Initial)[]
   });
 }
 
-export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalActive, canSeeClinical, cancelHref, defaults, pkp = false }: {
-  ctx: RenderedContext; itemId: string | null; kind: string; initial: Initial; clinicalActive: Record<(typeof CLINICAL)[number], string>; canSeeClinical: boolean; cancelHref: string;
+export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalActive, canSeeClinical, cancelHref, defaults, pkp = false, seen }: {
+  seen?: number; ctx: RenderedContext; itemId: string | null; kind: string; initial: Initial; clinicalActive: Record<(typeof CLINICAL)[number], string>; canSeeClinical: boolean; cancelHref: string;
   pkp?: boolean;
   defaults?: { days: number; dpPct: number | null; instalments: boolean }; // SET-8, SET-9: what an empty field of a package means
 }) {
@@ -62,7 +62,7 @@ export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalAct
   const extras = (
     <>
       <TextField name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" lock="digits" error={bad("control_count")} />
-      <TextField name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="Contoh: 14" lock="digits" error={bad("control_validity_days")} />
+      <TextField name="control_validity_days" label="Masa berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="Contoh: 14" lock="digits" error={bad("control_validity_days")} />
       {/* The amount follows its checkbox (audit V2 P2): shown, indented, only while DP booking is on (ignored when off). */}
       <div className="grid min-w-0 gap-2">
         <Tick name="booking_dp_enabled" value="1" defaultChecked={dp} onChange={(e) => setDp(e.target.checked)}>DP booking</Tick>
@@ -102,7 +102,7 @@ export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalAct
       )}>
         <FormSection title="Umum" description="Nama dan harga item ini." stacked>
           {itemId ? (
-            <input type="hidden" name="item" value={itemId} />
+            <><input type="hidden" name="item" value={itemId} /><input type="hidden" name="seen" value={seen ?? ""} /></>
           ) : (
             <div className={TWO}>
               <Field label="Jenis">

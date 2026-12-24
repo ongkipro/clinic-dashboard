@@ -1,12 +1,12 @@
-// K20–K27 from their SQL readers (report_k20 … report_k27; T-116 slice 4, migration pending a slot). Each reader returns FACTS shaped for
+// K20–K29 from their SQL readers (report_k20 … report_k29). Each reader returns FACTS shaped for
 // the pure calculator of its KPI (calculators.ts), which stays the single definition: this module decodes the facts at the boundary
 // (refusing a malformed payload, a non-integer rupiah, a bad day or instant) and hands them to the calculator. Units never change; what
 // cannot be vouched for is unavailable with a reason, never 0 / Rp0.
 import type pg from "pg";
 import { call } from "../../accounting/subledgers/subledgers";
 import {
-  type CashRefundFact, type DispensingFact, type ExamFact, type Invoice, k20, k21, k23, k24, k25, k26, k27, type PaymentFact, type Period,
-  type PromoUsageFact, type RequestFact, type SaleReduction, type ShiftFact, type SurveyFact, type VisitFact,
+  type CashRefundFact, type DispensingFact, type ExamFact, type Invoice, k20, k21, k23, k24, k25, k26, k27, k28, k29, type PaymentFact, type Period,
+  type PromoUsageFact, type RequestFact, type ResourceUse, type SaleReduction, type ShiftFact, type SurveyFact, type VisitFact, type WaitFact,
 } from "./calculators";
 
 export class ReaderShapeError extends Error {}
@@ -124,6 +124,21 @@ export const decode = {
     return { period: { from: day(r.from, "from"), to: day(r.to, "to") } as Period, asOf: instant(r.as_of, "as_of"), exams, requests,
       names: new Map(Object.entries(names).map(([k, v]) => [k, str(v, "doctor name")])) };
   },
+  k28(raw: unknown) {
+    const r = obj(raw, "k28");
+    const vs: WaitFact[] = arr(r.visits, "visits").map((x) => {
+      const o = obj(x, "visit");
+      return { branch: str(o.branch_id, "visit.branch_id"), day: day(o.day, "visit.day"), checkedInAt: instant(o.checked_in_at, "visit.checked_in_at"), careAt: optInstant(o.care_at, "visit.care_at") };
+    });
+    return { period: { from: day(r.from, "from"), to: day(r.to, "to") } as Period, vs };
+  },
+  k29(raw: unknown): ResourceUse[] {
+    return arr(obj(raw, "k29").resources, "resources").map((x) => {
+      const o = obj(x, "resource");
+      return { kind: oneOf(o.kind, ["room", "device"] as const, "resource.kind"), id: str(o.id, "resource.id"), branch: str(o.branch_id, "resource.branch_id"), label: str(o.label, "resource.label"),
+        deviceType: optStr(o.device_type, "resource.device_type"), booked: int(o.booked, "resource.booked"), open: int(o.open, "resource.open") };
+    });
+  },
 };
 
 // The reader calls (the database decides role, tenant and branch scope; ERR_* are kept as CommandErrors).
@@ -138,4 +153,6 @@ export const read = {
   k25: async (db: pg.ClientBase, q: Q) => { const d = decode.k25(await one(db, `select report_k25($1::date, $2::date, $3) as r`, [q.from, q.to, q.branchId ?? null])); return { rows: k25(d.us, d.period), labels: d.labels }; },
   k26: async (db: pg.ClientBase, q: Q) => { const d = decode.k26(await one(db, `select report_k26($1::date, $2::date, $3) as r`, [q.from, q.to, q.branchId ?? null])); return k26(d.ss, d.period); },
   k27: async (db: pg.ClientBase, q: Q) => { const d = decode.k27(await one(db, `select report_k27($1::date, $2::date, $3) as r`, [q.from, q.to, q.branchId ?? null])); return { rows: k27(d.exams, d.requests, d.period, d.asOf), names: d.names }; },
+  k28: async (db: pg.ClientBase, q: Q) => { const d = decode.k28(await one(db, `select report_k28($1::date, $2::date, $3) as r`, [q.from, q.to, q.branchId ?? null])); return k28(d.vs, d.period); },
+  k29: async (db: pg.ClientBase, q: Q) => k29(decode.k29(await one(db, `select report_k29($1::date, $2::date, $3) as r`, [q.from, q.to, q.branchId ?? null]))),
 };

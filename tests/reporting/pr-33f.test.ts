@@ -87,7 +87,7 @@ describe("Scenario PR-33f roll-forward: opening plus movements equals closing", 
     expect(out).toMatch(/data-roll="patient_balance" data-check="balanced"/);
     const p = text(out.slice(out.indexOf('data-roll="package_liability"'), out.indexOf("</section>", out.indexOf('data-roll="package_liability"'))));
     expect(p).toContain("Saldo awal Rp10.000.000");
-    expect(p).toMatch(/Pembayaran masuk Rp3\.000\.000 Sesi ditebus -Rp2\.000\.000 Paket ditutup ke saldo -Rp500\.000/);
+    expect(p).toMatch(/Pembayaran masuk Rp3\.000\.000 Sesi ditebus −Rp2\.000\.000 Paket ditutup ke saldo −Rp500\.000/);
     expect(p).toContain("Saldo akhir Rp10.500.000");
     expect(p).toContain("Cocok");
   });
@@ -99,11 +99,11 @@ describe("Scenario PR-33f roll-forward: opening plus movements equals closing", 
     expect(text(out)).toContain("Tidak cocok +Rp100.000");
   });
   it("an unknown opening or closing is 'Belum dapat dicocokkan', never 'Cocok'", () => {
-    const u = roll("package_liability", na("Riwayat sebelum cutover belum lengkap"), [["settlement", 1]], v(1));
-    expect(rollCheck(u)).toEqual({ state: "unchecked", reason: "Riwayat sebelum cutover belum lengkap" });
+    const u = roll("package_liability", na("Riwayat sebelum memakai aplikasi belum lengkap"), [["settlement", 1]], v(1));
+    expect(rollCheck(u)).toEqual({ state: "unchecked", reason: "Riwayat sebelum memakai aplikasi belum lengkap" });
     const out = text(html(ready(data({ rolls: [u] }))));
     expect(out).toContain("Belum dapat dicocokkan");
-    expect(out).toContain("Riwayat sebelum cutover belum lengkap");
+    expect(out).toContain("Riwayat sebelum memakai aplikasi belum lengkap");
     expect(out).not.toMatch(/\bCocok\b/);
   });
 });
@@ -126,7 +126,7 @@ describe("K1, K4, K5 totals and unavailable ≠ Rp0", () => {
     expect(k5Total(rolls)).toEqual(v(10_500_000 + 1_600_000 + 0 + 300_000));
     expect(k5Total([pkg])).toEqual(na("Kewajiban layanan (dibayar belum diberikan) belum tersedia"));
     expect(section(html(ready()), "kpi-k5")).toContain("Rp12.400.000");
-    expect(section(html(ready()), "kpi-k5")).toContain("Paket kedaluwarsa ≤ 30 hari: Rp600.000");
+    expect(section(html(ready()), "kpi-k5")).toContain("Paket yang habis dalam 30 hari: Rp600.000");
   });
   it("K4 total from aging; a real 0 bucket reads Rp0; sum is unavailable when any part is", () => {
     expect(section(html(ready()), "kpi-k4")).toMatch(/Piutang Rp1\.750\.000 Lebih dari 90 hari: Rp250\.000/);
@@ -141,7 +141,7 @@ describe("cues, filter, drill-down and layout", () => {
     const t = text(out);
     expect(t).toContain("1 shift kasir belum ditutup");
     expect(t).not.toContain("selisih kas menunggu persetujuan");
-    expect(t).toContain("2 selisih rekonsiliasi");
+    expect(t).toContain("2 selisih dengan buku besar");
     expect(t).toContain("Rp750.000 pencairan tertunda · 3 transaksi");
     const calm = html(ready(data({ cues: { openShifts: 0, shiftVariance: 0, reconDiffs: 0, shiftHref: "/k", reconHref: "/r" }, gatewayPending: { amount: v(0), count: 0, href: "/g" } })));
     expect(calm).not.toContain("Perlu ditangani");
@@ -227,8 +227,8 @@ describe("hidden links to unbuilt destinations (Panel 2)", () => {
       gatewayPending: { amount: v(9), count: null }, cues: { openShifts: null, shiftVariance: null, reconDiffs: 3, shiftHref: "/kasir/tutup" } });
     const out = html(ready(d));
     for (const x of ["/keuangan/mutasi", "/keuangan/rekon", "/laporan"]) expect(out).not.toContain(`href="${x}`);
-    expect(text(out)).toContain("Kliring gateway belum diselesaikan: Rp9");   // shown with the money per method, not as a cue without a page
-    expect(text(out)).not.toContain("selisih rekonsiliasi");
+    expect(text(out)).toContain("QRIS, EDC, dan pembayaran online yang belum cair: Rp9");   // shown with the money per method, not as a cue without a page
+    expect(text(out)).not.toContain("selisih dengan buku besar");
     expect(text(out)).not.toContain("shift kasir belum ditutup");               // unreadable (null) is hidden, not "0"
   });
   it("K4 from the reader: complete → buckets (a real 0 stays Rp0); incomplete → every bucket unavailable with the count; refused → forbidden", () => {
@@ -302,14 +302,14 @@ describe("T-114 route mount: page, error boundary and page body (no database)", 
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/keuangan/ringkasan/error");
     const retry = vi.fn();
-    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { children: { props: { onRetry: unknown } }[] } };
+    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { onRetry: unknown } };
     const out = renderToStaticMarkup(el as never);
     expect(text(out)).toContain("Ringkasan Keuangan");
     expect(out).toContain("Ringkasan keuangan belum bisa dimuat. Tidak ada yang berubah.");
     expect(out).toContain('role="alert"');
     expect(out).toContain("Coba Lagi");
     expect(out).not.toContain("rahasia");
-    expect(el.props.children[1].props.onRetry).toBe(retry);
+    expect(el.props.onRetry).toBe(retry);
   });
   it("financeBody gate: every role outside the nav row (finance and owner) gets the permission state BEFORE any read; there is no pool to read from", async () => {
     gate.pool = null;
@@ -484,7 +484,7 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     expect(rollCheck(rec)).toEqual({ state: "balanced" });
     expect(rec.movements).toEqual(expect.arrayContaining([{ term: "created", rp: 250_000 }, { term: "collected", rp: -200_000 }, { term: "written_off", rp: -50_000 }]));
     const out = html({ scope: { ...scope, from: P10.from, to: P10.to }, ledgerHref: HREF.ledger, state: { kind: "ready", data: d } });
-    expect(section(out, "kpi-refund")).toContain("Dihapusbukukan: −Rp50.000".replace("−", "-"));
+    expect(section(out, "kpi-refund")).toContain("Dihapusbukukan: −Rp50.000");
     for (const x of ["/keuangan/mutasi", "/keuangan/rekon", "/laporan"]) expect(out).not.toContain(`href="${x}`);
     expect(out).not.toContain("Pasien Sentinel Keuangan");
   });
@@ -495,7 +495,7 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     const d = await as(FIN, (db) => readFinanceSummary(db, P10));
     expect(d.gatewayPending).toEqual({ amount: v(300_000), count: null });
     const k1 = text(html({ scope: { ...scope, from: P10.from, to: P10.to }, ledgerHref: HREF.ledger, state: { kind: "ready", data: d } }));
-    expect(k1).toContain("Kliring gateway belum diselesaikan: Rp300.000");
+    expect(k1).toContain("QRIS, EDC, dan pembayaran online yang belum cair: Rp300.000");
     expect((await as(FIN, (db) => readFinanceSummary(db, { ...P10, branchId: A.b1 }))).gatewayPending.amount).toEqual(v(0));
     expect((await as(FIN, (db) => readFinanceSummary(db, { ...P10, branchId: A.b2 }))).gatewayPending.amount).toEqual(v(300_000));
     // a payout of 200,000 recorded in October (rolled back: the other tests read the untouched period)
@@ -570,7 +570,7 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     expect(r.props.state.data.gatewayPending.amount).toEqual(v(300_000));
     const role = async (p: P) => { const x = await as(p, (db) => financeIn(db, { dari: "2026-10-01", sampai: "2026-10-31" }, new Date(), p.role)); return x.kind === "ok" ? x.props.settlement : null; };
     expect(await role(FIN)).toEqual({ href: "/keuangan/mutasi#setoran", label: "Catat Setoran QRIS/EDC" });
-    expect(await role(OWN)).toEqual({ href: "/keuangan/kewajiban?dari=2026-10-01&sampai=2026-10-31#h-gateway_clearing", label: "Lihat Kliring gateway" });
+    expect(await role(OWN)).toEqual({ href: "/keuangan/kewajiban?dari=2026-10-01&sampai=2026-10-31#h-gateway_clearing", label: "Lihat Uang yang Belum Cair" });
     expect(await as(FIN, (db) => financeIn(db, { cabang: A.b1 }, new Date()))).toMatchObject({ kind: "ok", props: { scope: { branch: A.b1 } } });
     const C = await tenant("PT Keuangan Lain C");
     expect(await as(FIN, (db) => financeIn(db, { cabang: C.b1 }, new Date()))).toEqual({ kind: "not-found" });
@@ -624,7 +624,7 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     expect(text(all)).toContain("Rp300.000 pencairan tertunda");
     const a1 = await body({ dari: P10.from, sampai: P10.to, cabang: A.b1 });
     // the period bar keeps the branch in its links and its form (UX4C-06)
-    expect(a1).toMatch(new RegExp(`href="/keuangan/ringkasan\\?dari=\\d{4}-\\d\\d-01&amp;sampai=\\d{4}-\\d\\d-\\d\\d&amp;cabang=${A.b1}"[^>]*>Bulan lalu<`));
+    expect(a1).toMatch(new RegExp(`href="/keuangan/ringkasan\\?dari=\\d{4}-\\d\\d-01&amp;sampai=\\d{4}-\\d\\d-\\d\\d&amp;cabang=${A.b1}"[^>]*>(?:<span[^>]*>)?Bulan lalu<`));
     expect(a1).toContain(`<input type="hidden" name="cabang" value="${A.b1}"/>`);
     expect(text(a1)).toContain("KU-A · 1–31 Oktober 2026");
     const seg = `/keuangan/ringkasan\\?dari=2026-10-01&amp;sampai=2026-10-31&amp;cabang=${A.b1}`;

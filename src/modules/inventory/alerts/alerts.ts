@@ -49,7 +49,7 @@ class AlertScanError extends Error {
 const oneClinics = (code: unknown): code is string => typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && !/^(08|53|57P|58)/.test(code);
 
 /** The daily scan (unbound worker connection): one statement, so one transaction, per clinic. A clinic that fails is logged by id and code and
- *  the others go on; the runner then sees `tenant_failed`. Returns the number of alerts raised, with the transfer differences told to the owner (0247). */
+ *  the others go on; the runner then sees `tenant_failed`. Returns the number of alerts raised, with the transfer differences told to the owner (0247) and the registration numbers about to end (0388). */
 export async function runStockAlertScan(db: Queryable, at?: string): Promise<number> {
   const { rows } = await db.query<{ id: string }>(`select t.id from stock_alert_tenants() as t(id)`);
   let raised = 0;
@@ -57,6 +57,7 @@ export async function runStockAlertScan(db: Queryable, at?: string): Promise<num
   for (const { id } of rows) {
     try {
       raised += (await db.query<{ n: number }>(`select stock_alert_scan_tenant($1, $2) as n`, [id, at ?? null])).rows[0].n;
+      raised += (await db.query<{ n: number }>(`select stock_registration_scan_tenant($1, $2) as n`, [id, at ?? null])).rows[0].n; // 0388
       raised += (await db.query<{ n: number }>(`select transfer_difference_scan_tenant($1, $2) as n`, [id, at ?? null])).rows[0].n;
     } catch (e) {
       const code = (e as { code?: unknown } | null)?.code;

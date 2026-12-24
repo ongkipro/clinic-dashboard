@@ -27,15 +27,15 @@ export function MonthsPanel({ s }: { s: CoretaxStatus }) {
         <div className={`${row} border-t border-border pt-2 font-semibold`}><dt>Selisih</dt><dd className="m-0 ml-auto tabular-nums">{rp(m.difference)}</dd></div>
       </dl>
       <p className={muted}>{s.basis === "billed"
-        ? "Masa ini sudah diekspor menurut bulan tagihan terbit, jadi filenya tetap memakai cara itu. Masa berikutnya memakai bulan uang diterima atau layanan diserahkan."
-        : "File Coretax dan buku memakai bulan uang diterima atau layanan diserahkan, mana yang lebih dulu. Angka menurut tagihan hanya pembanding."}</p>
+        ? "Masa ini sudah diekspor menurut bulan tagihan terbit, jadi berkasnya tetap memakai cara itu. Masa berikutnya memakai bulan uang diterima atau layanan diserahkan."
+        : "Berkas Coretax dan buku memakai bulan uang diterima atau layanan diserahkan, mana yang lebih dulu. Angka menurut tagihan hanya pembanding."}</p>
     </section>
   );
 }
 
 type Pending = BalanceVat["pending"][number];
 const wib = (iso: string) => dayLabel(new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }));
-const HOW: Record<string, string> = { use: "Bayar tagihan bebas PPN", to_package_restore: "Paket dibuka lagi", opening_reversal: "Saldo awal dibatalkan" };
+const HOW: Record<string, string> = { use: "Bayar tagihan bebas PPN", to_package_restore: "Paket dibuka lagi", opening_reversal: "Saldo awal dibatalkan", dp_correction_undo: "Koreksi DP dibatalkan" };
 /** T8 (0339): VAT that stays paid while the value is on a patient's balance, and the uses for something exempt that finance decides. A PKP only. */
 export function BalanceVatPanel({ b, pkp, ctx }: { b: BalanceVat; pkp: boolean; ctx: RenderedContext }) {
   if (!pkp && b.vat === 0 && b.pending.length === 0) return null;
@@ -59,7 +59,7 @@ export function BalanceVatPanel({ b, pkp, ctx }: { b: BalanceVat; pkp: boolean; 
         : <p className={muted}>Sekarang PPN langsung turun saat nilai paket atau DP pindah ke saldo. Cara yang lebih aman menunggu ditandatangani di <Link href="/kepatuhan/balance_vat_rule" className="font-medium text-primary underline underline-offset-2">Kepatuhan</Link>.</p>}
       {b.pending.length > 0 && (
         <>
-          <h3 className="m-0 text-sm font-semibold">Menunggu keputusan Finance</h3>
+          <h3 className="m-0 text-sm font-semibold">Menunggu keputusan Keuangan</h3>
           <p className={muted}>Saldo ini dipakai untuk yang bebas PPN. Tidak ada yang diturunkan otomatis.</p>
           <DataTable caption="PPN saldo yang menunggu keputusan" columns={columns} rows={b.pending} rowKey={(p) => p.id} />
         </>
@@ -86,7 +86,7 @@ export function OwnDocuments({ s, ctx, today }: { s: CoretaxStatus; ctx: Rendere
   return (
     <section aria-label="Tagihan dengan faktur pajak sendiri" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <h2 className={h2}>Tagihan dengan faktur pajak sendiri</h2>
-      <p className={muted}>Tagihan yang fakturnya sudah dibuat sendiri di Coretax tidak ikut file digunggung.</p>
+      <p className={muted}>Tagihan yang fakturnya sudah dibuat sendiri di Coretax tidak ikut berkas digunggung.</p>
       {docs.length > 0 && <DataTable caption="Tagihan dengan faktur pajak sendiri" columns={columns} rows={docs} rowKey={(d) => d.id} />}
       {s.can_mark && <Disclosure summary="Catat faktur pajak"><MarkForm ctx={ctx} today={today} /></Disclosure>}
     </section>
@@ -99,7 +99,7 @@ export function BookYear({ p, ctx }: { p: TaxProfile; ctx: RenderedContext }) {
   return (
     <section aria-label={`Omzet tahun ${p.book_year}`} className={panel}>
       <h2 className={h2}>{`Omzet tahun ${p.book_year}: ${rp(Number(p.turnover_year))}`}</h2>
-      {o && <p className={muted}>{`Termasuk ${rp(Number(o.amount))} dari sebelum memakai aplikasi${o.by ? `, dicatat ${o.by}` : ""}. Sumber: ${o.source}`}</p>}
+      {o && Number(o.amount) > 0 && <p className={muted}>{`Termasuk ${rp(Number(o.amount))} dari sebelum memakai aplikasi${o.by ? `, dicatat ${o.by}` : ""}. Sumber: ${o.source}`}</p>}
       {!o && p.data_since && <p className={muted}>{`Hanya tagihan sejak ${dayLabel(p.data_since)} yang ada di aplikasi. Omzet sebelum itu belum termasuk.`}</p>}
       {p.year_over && <p className="m-0 max-w-[65ch]" role="status">{`Sudah lewat Rp4,8 miliar. Daftarkan klinik sebagai PKP paling lambat akhir Desember ${p.book_year}, dan pungut PPN mulai Januari ${p.book_year + 1}. Penanggung jawab pajak klinik mendaftarkan di Coretax.`}</p>}
       {p.can_add_turnover && (

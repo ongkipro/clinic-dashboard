@@ -6,7 +6,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
+import { known } from "../kasir/retry";
 import { CommandError } from "../../../lib/command";
+import { keep, str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { draftRefusal } from "../../../modules/catalog/service/consent-starters";
 import { MAX_BYTES } from "../../../modules/compliance/compliance";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -18,10 +21,9 @@ import {
 
 export type PrivState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PURPOSES = ["care_notice", "clinical_photo", "marketing_wa", "publication"];
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Hanya Owner atau pemegang tugas pelindungan data yang dapat mengubah ini.",
+  ERR_FORBIDDEN: "Hanya Owner atau petugas pelindungan data yang dapat mengubah ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
@@ -36,14 +38,11 @@ const COPY: Record<string, string> = {
   notice: "Isi penerima, waktu kirim (setelah diketahui, tidak di masa depan), saluran dan ringkasan isi (10–2000 huruf).",
   processor: "Lengkapi nama, layanan, kategori data dan lokasi; pemroses lintas negara wajib punya dasar transfer.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = (prev: PrivState, s: PrivState): PrivState => ({ ...s, n: (prev.n ?? 0) + 1 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof NoticeFileError) return e.message === "file missing, too large or checksum mismatch" ? "Berkas tidak dapat dibaca. Unggah ulang." : e.message.startsWith("only") ? "Berkas harus PDF, PNG atau JPEG." : e.message;
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("privasi: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("privasi", e);
 };
 // datetime-local values are Jakarta wall time (the page shows WIB).
 const wib = (v: string) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? new Date(`${v}:00+07:00`) : null);
@@ -60,7 +59,7 @@ async function write<R>(prev: PrivState, f: FormData, work: (db: Parameters<Para
     r = await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key));
   } catch (e) {
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir rule).
-    if (!(e instanceof CommandError) && !(e instanceof NoticeFileError)) return { ...prev, error: message(e), ok: undefined, values: keep(f), n: prev.n ?? 0 };
+    if (!known(e) && !(e instanceof NoticeFileError)) return { ...prev, error: message(e), ok: undefined, values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: message(e), values: keep(f) });
   }
   revalidatePath("/privasi");

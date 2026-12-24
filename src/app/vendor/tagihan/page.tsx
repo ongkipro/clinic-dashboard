@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { billingList, type BillingGates, type DecisionKind } from "../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen } from "../_lib/shell";
+import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { day, rupiah } from "./labels";
 import { KIND, nearPkpLimit, SETTINGS_HREF } from "./pengaturan/labels";
@@ -54,13 +54,8 @@ export default async function TagihanPage() {
 
   return shell(
     <div className={s.page}>
-      <div className={s.header}>
-        <div className={s.head}>
-          <h1 className={s.title}>{TITLE}</h1>
-          <p className={s.lead}>Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya.</p>
-        </div>
-        <Link prefetch={false} className={s.plain} href={SETTINGS_HREF}>Pajak & Rekening</Link>
-      </div>
+      <PageHead href={HREF} lead="Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya."
+        actions={<Link prefetch={false} className={s.plain} href={SETTINGS_HREF}>Pajak & Rekening</Link>} />
       {waiting > 0 && (
         <Attention href={SETTINGS_HREF} goes="Buka Pajak & Rekening">{`${waiting} nilai penagihan belum lengkap.`}</Attention>
       )}
@@ -179,7 +174,7 @@ export default async function TagihanPage() {
             </li>
           ))}
         </ul>
-        <p className={s.boxMuted}>Diajukan Keuangan Vendor atau Pemilik Platform, lalu disetujui Pemilik Platform lain di <Link prefetch={false} className={s.inlineLink} href={SETTINGS_HREF}>Pajak & Rekening</Link>.</p>
+        <p className={s.boxMuted}>Diajukan Keuangan atau Pemilik Platform, lalu disetujui Pemilik Platform lain di <Link prefetch={false} className={s.inlineLink} href={SETTINGS_HREF}>Pajak & Rekening</Link>.</p>
       </section>
     </div>,
   );

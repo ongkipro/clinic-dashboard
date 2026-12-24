@@ -21,6 +21,7 @@ function PopoverContent({
   className,
   align = "start",
   sideOffset = 4,
+  collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -29,8 +30,10 @@ function PopoverContent({
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          "overlay-menu z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 rounded-md border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md outline-hidden",
+          // never higher than the room beside its button (a low laptop, a tablet with the keyboard open): then it scrolls by itself
+          "overlay-menu z-50 flex max-h-(--radix-popover-content-available-height) w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md outline-hidden",
           className
         )}
         {...props}

@@ -4,7 +4,7 @@ import type pg from "pg";
 import { call } from "./tax";
 
 export type FreeRow = {
-  id: string; at: string; branch: string; item: string; kind: string; quantity: number; reason: string; note: string | null; price: number | null;
+  id: string; at: string; branch: string; item: string; kind: string; quantity: number; unit: string | null; reason: string; note: string | null; price: number | null;
   cost: number | null; uncosted: boolean | null; invoice_id: string | null; invoice: string | null;
 };
 export const freeList = async (db: pg.ClientBase, period: string): Promise<FreeRow[]> => (await call(() => db.query<{ r: FreeRow[] }>(`select tax_free_list($1) as r`, [period]))).rows[0].r;

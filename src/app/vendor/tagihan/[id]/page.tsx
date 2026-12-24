@@ -9,7 +9,7 @@ import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { billingDetail, type ConsoleInvoice, type PlannedBill } from "../../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantViews } from "../../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantViews } from "../../_lib/shell";
 import s from "../../_lib/console.module.css";
 import { STATE, type State } from "../../tenant/tenant-list";
 import { FeeChangeForm, IssueButton, MoneyDecision, NoteForm, RequestActions, TaxInvoiceForm, TransferForm, WaiverForm } from "../billing-actions";
@@ -123,13 +123,8 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={name}>
       <div className={s.page}>
-        <div className={s.header}>
-          <div className={s.titleRow}>
-            <h1 className={s.title}>{name}</h1>
-            {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
-          </div>
-          {(finance || po) && <IssueButton tenantId={d.tenant.id} plan={d.plan.length === 0 ? undefined : d.plan.length === 1 ? `tagihan ${planned(d.plan[0])}` : `${d.plan.length} tagihan`} />}
-        </div>
+        <PageHead href={HREF} title={name} badge={state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
+          actions={(finance || po) && <IssueButton tenantId={d.tenant.id} plan={d.plan.length === 0 ? undefined : d.plan.length === 1 ? `tagihan ${planned(d.plan[0])}` : `${d.plan.length} tagihan`} />} />
         <LinkTabs label="Data klinik" items={tenantViews(roles, d.tenant.id, HREF)} as="nav" />
         {done && <p className={s.notice} role="status">{done}</p>}
 
@@ -151,7 +146,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
           <h2 id="tagihan" className={s.sectionTitle}>Tagihan</h2>
           {(finance || po) && (
             // V1: a person issues the first bill after reading it here; the daily job (vendor.billing_daily) issues the later months.
-            <p className={s.boxMuted}>Tagihan pertama diterbitkan Keuangan Vendor setelah memeriksa angkanya di sini. Bulan berikutnya terbit otomatis setiap tanggal 1.</p>
+            <p className={s.boxMuted}>Tagihan pertama diterbitkan Keuangan setelah memeriksa angkanya di sini. Bulan berikutnya terbit otomatis setiap tanggal 1.</p>
           )}
           {d.plan.length > 0 && (
             <div className={s.card} data-plan>

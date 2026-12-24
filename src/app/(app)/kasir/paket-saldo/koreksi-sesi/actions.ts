@@ -6,7 +6,7 @@ import type { PaketState } from "../actions";
 import { UUID } from "../data";
 import { runPaket, stay, str } from "../run";
 
-const WHY = "Tulis alasan (3–500 karakter).";
+const WHY = "Tulis alasan (3 sampai 500 huruf).";
 const LOST = "Data tidak ditemukan. Muat ulang halaman.";
 const REASON: Record<string, string> = {
   reason: WHY,
@@ -42,7 +42,7 @@ export async function answerReversalAction(p: PaketState, f: FormData): Promise<
     }
   }
   return runPaket(p, f, REASON, (db, key) => answerReversal(db, key, id, answer === "yes", reason, unopened),
-    (r) => (r === "confirmed" ? "Jawaban tersimpan. Menunggu keputusan owner." : "Jawaban tersimpan. Sesi tetap tercatat terpakai."));
+    (r) => (r === "confirmed" ? "Jawaban tersimpan. Menunggu keputusan Owner." : "Jawaban tersimpan. Sesi tetap tercatat terpakai."));
 }
 
 export async function decideReversalAction(p: PaketState, f: FormData): Promise<PaketState> {

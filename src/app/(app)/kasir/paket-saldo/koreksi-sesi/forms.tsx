@@ -9,6 +9,7 @@ import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FormSegmented } from "../../../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import type { SessionReversalPage } from "../../../../../modules/packages/reversal";
 import { useKept } from "../../kept";
@@ -19,10 +20,6 @@ import { answerReversalAction, decideReversalAction, requestReversalAction } fro
 type Props = { ctx: RenderedContext; x: SessionReversalPage };
 type Kept = ReturnType<typeof useKept>;
 const notice = "mx-[16px] mb-4 min-[700px]:mx-[24px]";
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const Reason = ({ kept, label, help, placeholder, optional }: { kept: Kept; label: string; help?: string; placeholder: string; optional?: boolean }) => (
   <Field label={label} help={help} optional={optional}>
     {(c) => <textarea {...c} name="reason" rows={3} minLength={3} maxLength={500} required={!optional} {...kept("reason")} placeholder={placeholder} className={`${FIELD_INPUT} py-2`} />}
@@ -36,8 +33,8 @@ function RequestForm({ ctx, x }: Props) {
   return (
     <form action={act} key={`q${s.n ?? 0}`} aria-label="Minta koreksi sesi" className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="session" value={x.session_id} />
-      <FormSection title="Minta koreksi" description="Untuk sesi yang terpotong dari paket pasien yang salah. Yang mengerjakan menjawab dulu, lalu owner memutuskan."
-        foot={<FormFoot note="Paket belum berubah sampai owner menyetujui."><SubmitButton pendingLabel="Mengirim…">Kirim Permintaan</SubmitButton></FormFoot>}>
+      <FormSection title="Minta koreksi" description="Untuk sesi yang terpotong dari paket pasien yang salah. Yang mengerjakan menjawab dulu, lalu Owner memutuskan."
+        foot={<FormFoot note="Paket belum berubah sampai Owner menyetujui."><SubmitButton pendingLabel="Mengirim…">Kirim Permintaan</SubmitButton></FormFoot>}>
         <Reason kept={kept} label="Apa yang salah" help="Tulis nomor RM pasien yang sebenarnya datang. Jangan tulis keluhan atau diagnosis." placeholder="Contoh: yang datang RM 000123, namanya sama" />
         <FormNotice answer={s} className={notice} />
       </FormSection>
@@ -61,7 +58,7 @@ function AnswerForm({ ctx, x }: Props) {
             {(c) => <FormInput {...c} name={`un:${m.line_id}`} lock="digits" maxLength={9} {...kept(`un:${m.line_id}`)} placeholder="0" className="tabular-nums" />}
           </Field>
         ))}
-        <Reason kept={kept} label="Keterangan" help="Dibaca kasir dan owner. Jangan tulis keluhan atau diagnosis." placeholder="Contoh: saya merawat pasien lain pada jam itu" />
+        <Reason kept={kept} label="Keterangan" help="Dibaca kasir dan Owner. Jangan tulis keluhan atau diagnosis." placeholder="Contoh: saya merawat pasien lain pada jam itu" />
         <FormNotice answer={s} className={notice} />
       </FormSection>
     </form>

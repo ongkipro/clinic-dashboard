@@ -6,7 +6,11 @@ import { redirect } from "next/navigation";
 import type pg from "pg";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { recordReferral, REFERRAL_REFUSAL } from "../../../../modules/crm/referrals/referrals";
+import { isPatientSource } from "../../../../modules/crm/sources/labels";
+import { recordSource } from "../../../../modules/crm/sources/sources";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { giveVoucher, type VoucherReason, withdrawVoucher } from "../../../../modules/promo/vouchers";
@@ -14,13 +18,12 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { known } from "../../kasir/retry";
 
 export type VoucherFormState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; branches?: string[] };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta manajer cabang.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   voucher_limit: "Di atas batas manajer. Minta Owner yang memberi voucher ini.",
   voucher_date: "Pilih tanggal berlaku dari hari ini sampai paling lama satu tahun.",
@@ -30,7 +33,6 @@ const COPY: Record<string, string> = {
   referral_not_ready: "Teman yang diajak belum datang dan membayar, atau belum setuju pengajaknya diberi tahu.",
 };
 const VOUCHER_THANKED = "Ucapan terima kasih untuk ajakan ini sudah diberikan.";
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const digits = (v: string) => Number(v.replace(/[^\d]/g, "") || NaN);
 
 async function run(p: VoucherFormState, f: FormData, work: (db: pg.ClientBase, key: string, patient: string) => Promise<string>, copy: Record<string, string>): Promise<VoucherFormState> {
@@ -48,13 +50,12 @@ async function run(p: VoucherFormState, f: FormData, work: (db: pg.ClientBase, k
   try {
     ok = await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key, patient));
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return next({ error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", ...kept });
+    if (e instanceof GoLiveBlockedError) return next({ error: "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", ...kept });
     if (e instanceof CommandError) {
-      const s = { error: copy[(e as { reason?: string }).reason ?? ""] ?? COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, ...kept };
+      const s = { error: copy[(e as { reason?: string }).reason ?? ""] ?? COPY[(e as { reason?: string }).reason ?? ""] ?? copy[e.code] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, ...kept };
       return known(e) ? next(s) : { ...s, n: p.n ?? 0 };
     }
-    console.error("pasien/voucher: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", ...kept, n: p.n ?? 0 };
+    return { error: unsure("pasien/voucher", e), ...kept, n: p.n ?? 0 };
   }
   revalidatePath(`/pasien/${patient}`);
   return next({ ok });
@@ -70,7 +71,7 @@ export async function giveVoucherAction(p: VoucherFormState, f: FormData): Promi
     const v = await giveVoucher(db, key, patient, { amount, minSpend: min, validTo: str(f, "valid_to"), note: str(f, "note"), reason: (friend ? "ajak_teman" : reason) as VoucherReason,
       referralId: friend || undefined, branchIds: f.getAll("branch").filter((x): x is string => typeof x === "string" && UUID.test(x)) });
     return `Voucher ${v.code} diberikan. Kasir melihatnya sendiri saat pasien ini membayar.`;
-  }, { referral_thanked: VOUCHER_THANKED, voucher: "Periksa nominal, belanja minimum, dan keterangannya." });
+  }, { referral_thanked: VOUCHER_THANKED, voucher: "Periksa lagi nominal, tagihan minimum, dan keterangannya." });
 }
 export async function withdrawVoucherAction(p: VoucherFormState, f: FormData): Promise<VoucherFormState> {
   const id = str(f, "voucher");
@@ -87,4 +88,12 @@ export async function patientReferralAction(p: VoucherFormState, f: FormData): P
     await recordReferral(db, key, { patientId: patient }, { inviterId: inviter || null, mayKnow: f.get("inviter_may_know") === "on" });
     return inviter ? "Pengajak disimpan." : "Pengajak dihapus.";
   }, REFERRAL_REFUSAL);
+}
+export async function patientSourceAction(p: VoucherFormState, f: FormData): Promise<VoucherFormState> {
+  const source = str(f, "source");
+  return run(p, f, async (db, key, patient) => {
+    if (source && !isPatientSource(source)) throw new CommandError("ERR_INVALID_INPUT");
+    await recordSource(db, key, { patientId: patient, source: source && isPatientSource(source) ? source : null });
+    return source ? "Sumber pasien disimpan." : "Sumber pasien dihapus.";
+  }, { ERR_FORBIDDEN: "Sumber pasien dicatat oleh front office atau CS pusat." });
 }

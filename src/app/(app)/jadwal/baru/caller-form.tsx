@@ -14,6 +14,7 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT } from "../../../../components/ui/form-styles";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type Patient, patientLine } from "../forms";
 import { callerAction, type CallerState } from "./caller-actions";
@@ -25,11 +26,6 @@ export function typedPatient(q = ""): { name: string; phone: string } {
   const x = q.trim();
   const phone = /^\+?[\d\s().-]+$/.test(x);
   return { name: phone || /\d/.test(x) ? "" : x, phone: phone ? x : "" };
-}
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 // `here`: the patient stands at the desk (Antrean, a walk-in), not on the phone. `preset`: what a lead already told. `full`: the long form, for a minor.
@@ -54,7 +50,7 @@ export function CallerForm({ ctx, branch, here = false, preset, full = "/pasien/
   if (!open) {
     return (
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-        <p className={FIELD_HINT}>{here ? "Belum terdaftar? Cukup empat data untuk mendapat nomor, sisanya ditanyakan sambil menunggu." : "Belum terdaftar? Cukup empat data, sisanya diisi saat pasien datang."}</p>
+        <p className={FIELD_HINT}>{here ? "Belum terdaftar? Isi nama, nomor HP, tanggal lahir, dan jenis kelamin. Pasien langsung mendapat nomor, sisanya ditanyakan sambil menunggu." : "Belum terdaftar? Isi nama, nomor HP, tanggal lahir, dan jenis kelamin. Sisanya diisi saat pasien datang."}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}><UserPlus aria-hidden="true" />Pasien Baru</Button>
       </div>
     );

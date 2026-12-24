@@ -2,7 +2,7 @@
 // (masked); Aturan Komisi for the owner, finance, the manager and the auditor; nobody else. No patient data in any commission reader.
 import "server-only";
 import { besideTabs } from "../../../components/shell/nav";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type BatchDetail, type BatchList, getBatch, getSlip, getStaffDebt, listBatches, listRules, performerTasks, ruleCautions, type RuleList, taxSheet } from "../../../modules/commission/commission";
 import { withoutAgreement } from "../../../modules/commission/employment";
@@ -14,7 +14,6 @@ export const BATCH_READERS = new Set(["owner", "finance", "auditor"]);
 export const RULE_READERS = new Set(["owner", "finance", "manager", "auditor"]);
 export const PERFORMER_READERS = new Set(["manager", "finance"]); // 0255; the command also takes the cashier (attribution_correction)
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not-found" };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Item = { id: string; name: string };
 
 async function frame<T>(readers: Set<string> | null, fn: (db: Db) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext } & T)> {

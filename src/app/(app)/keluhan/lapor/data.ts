@@ -2,7 +2,7 @@
 // (?pesan=), from a low survey score (?survei=) or for a patient without a visit today (?pasien=, else the search). The chat text is never read
 // here: the staff write their own summary.
 import "server-only";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import type { ActingContext } from "../../../../modules/org/identity";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -12,7 +12,6 @@ import { FLAGGERS, type TriageTargets } from "../labels";
 import { lowSurvey, surveyComplaints } from "./survey";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 type Row = { id: string; name: string };
 export type LaporFrom = "pesan" | "survei" | "pasien";
 export type LaporPatient = { id: string; name: string; mrn: string };

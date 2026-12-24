@@ -1,5 +1,5 @@
 // One lead (UX-18 detail; PR-29; T-092): the contact (masked per role), the stage with its facts (appointment, visit, the paying invoice), the
-// next step with its readiness ("Belum ada pembayaran untuk konversi" before converted, Scenario PR-29), Tandai Hilang, Buka Kembali,
+// next step with its readiness ("Pasien ini belum membayar" before converted, Scenario PR-29), Tandai Hilang, Buka Kembali,
 // Penanganan, Cocokkan Pasien (POST search, PR-76), Hubungi di Pesan / Buka Pasien / Buat Janji, and the timeline. No clinical content.
 import { CalendarPlus, MessageCircle, UserRound } from "lucide-react";
 import type { Metadata } from "next";
@@ -14,8 +14,8 @@ import { formatPhone } from "../../../../lib/phone";
 import { WRITERS as JADWAL_WRITERS } from "../../jadwal/data";
 import { LEAD_READERS, loadLead } from "../data";
 import { LEAD_BOOKERS } from "./janji/data";
-import { HandlingForms, LeadReferral, MatchSearch, StageForms } from "../forms";
-import { EVENT, LOST, NEXT, SOURCE, STAGE, when } from "../labels";
+import { ContactForm, HandlingForms, LeadReferral, MatchSearch, StageForms } from "../forms";
+import { addDays, answered, CONTACT_RESULT, dayText, EVENT, LOST, NEXT, SOURCE, STAGE, when } from "../labels";
 import { AskContact } from "../../privasi/calon-pasien/ask";
 import { ReadyText } from "../../../../components/ui/ready-text";
 import { leadReply } from "../../../../lib/ready-messages";
@@ -28,12 +28,13 @@ const ASKERS = new Set(["owner", "central_cs", "manager", "bc"]);
 const DONE: Record<string, string> = {
   created: "Lead disimpan.", contacted: "Lead ditandai dihubungi.", booked: "Lead ditandai booking.", janji: "Janji tersimpan dan lead ditandai Booking.", arrived: "Lead ditandai datang.",
   converted: "Lead ditandai bayar.", lost: "Lead ditandai hilang.", new: "Lead dibuka kembali.", assign: "Lead diambil.", unassign: "Lead dilepas.",
+  kontak: "Kontak dicatat.",
   route: "Lead diarahkan ke cabang.", campaign: "Kampanye lead disimpan.", match: "Lead dicocokkan dengan pasien.",
 };
 const BLOCKER: Record<string, string> = {
   contacted: "Belum ada janji temu untuk pasien ini. Buat janji di Jadwal lebih dulu.",
   booked: "Pasien belum datang untuk janji ini.",
-  arrived: "Belum ada pembayaran untuk konversi.",
+  arrived: "Pasien ini belum membayar, jadi lead belum bisa ditandai bayar.",
 };
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -55,13 +56,14 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const unmatched = l.stage === "contacted" && !l.patient_id;
   const matching = v.can_write && open && !l.patient_id;
   const [stage, tone] = STAGE[l.stage] ?? STAGE.new;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(v.now)); // lazy: the database checks the day in the branch's own zone
   const back = { label: "Lead & Pipeline", href: "/lead" };
   // PLAN 23: patient, appointment and the stage Booking in one path; only for the roles that may book (HYG-AUDIT-48: a BC may not). Past
   // Dihubungi (the booking was cancelled, a next visit) Jadwal opens with the patient filled in.
   const book = cleared ? null : v.can_write && LEAD_BOOKERS.includes(d.role) && (l.stage === "new" || l.stage === "contacted") ? { label: "Buat Janji", href: `/lead/${l.id}/janji` }
     : v.can_write && JADWAL_WRITERS.includes(d.role) ? { label: "Buat Janji di Jadwal", href: l.patient_id ? `/jadwal/baru?pasien=${l.patient_id}` : "/jadwal/baru" } : null;
   const handled = l.assignee_staff_id ? (l.assignee_staff_id === v.me ? "Ditangani Anda" : `Ditangani ${l.assignee_name ?? "staf lain"}`) : "Belum ditugaskan";
-  const minutes = l.response_minutes != null ? ` (${l.response_minutes < 1 ? "< 1" : l.response_minutes} menit)` : "";
+  const answer = answered(l);
   return (
     <DetailPage as="section" title={title} back={back} avatar status={{ tone, label: stage }}
       subtitle={[SOURCE[l.source] ?? l.source, l.campaign_name, l.branch_name ?? "Belum diarahkan ke cabang"].filter(Boolean).join(" · ")}
@@ -75,7 +77,8 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ...(l.patient_mrn ? [["No. RM", l.patient_mrn] as [string, React.ReactNode]] : []),
         ...(d.appointment ? [["Janji", <Link key="j" href={`/jadwal/${d.appointment.id}`} className={`${inline} -my-3 inline-block py-3 tabular-nums`}>{when(d.appointment.starts_at.toISOString())}</Link>] as [string, React.ReactNode]] : []),
         ["Penanganan", handled],
-        ["Respons pertama", l.first_response_at ? `${when(l.first_response_at)}${minutes}` : l.sla_overdue ? <StatusBadge key="s" tone="danger">{`Lewat ${l.sla_minutes} menit tanpa respons`}</StatusBadge> : "Belum ada respons"],
+        ...(l.contact_next_on ? [["Hubungi lagi", <span key="h" className="inline-flex min-w-0 flex-wrap items-center gap-2">{dayText(l.contact_next_on)}{l.contact_due === "late" ? <StatusBadge tone="danger">Terlambat</StatusBadge> : l.contact_due === "today" ? <StatusBadge tone="warning">Hari ini</StatusBadge> : null}</span>] as [string, React.ReactNode]] : []),
+        ["Respons pertama", l.first_response_at ? [when(l.first_response_at), answer].filter(Boolean).join(". ") : l.sla_overdue ? <StatusBadge key="s" tone="danger">{`Lewat ${l.sla_minutes} menit, belum dibalas`}</StatusBadge> : "Belum ada respons"],
       ]}
       sections={[
         { id: "tahap", label: open && v.can_write ? "Langkah berikutnya" : "Tahap", content: (
@@ -90,6 +93,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </div>
         ) },
         ...(v.can_write && !cleared && !l.first_response_at && l.stage === "new" && l.contact_phone ? [{ id: "jawaban-pertama", label: "Jawaban pertama", content: <ReadyText name="Pesan WhatsApp" text={leadReply(d.facts, SOURCE[l.source] ?? "klinik", d.facts.privacyLink)} phone={l.contact_phone} note="Sebut dari mana nomornya didapat pada pesan pertama. Setelah terkirim, tandai lead ini sudah dihubungi." /> }] : []),
+        ...(v.can_write && !cleared && (l.stage === "new" || l.stage === "contacted") ? [{ id: "catat-kontak", label: "Catat Kontak", content: <ContactForm ctx={d.ctx} lead={l.id} today={today} tomorrow={addDays(today, 1)} max={addDays(today, 90)} /> }] : []),
         ...(matching ? [{ id: "cocokkan-pasien", label: "Cocokkan Pasien", content: <MatchSearch ctx={d.ctx} lead={l.id} /> }] : []),
         ...(v.can_write && open ? [{ id: "penanganan", label: "Penanganan", side: true, content: (
           <div className="grid min-w-0 gap-3">
@@ -100,7 +104,8 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ...(d.referral !== undefined ? [{ id: "diajak-oleh", label: "Diajak oleh", side: true, content: <LeadReferral ctx={d.ctx} lead={l.id} current={d.referral} /> }] : []),
         ...(ASKERS.has(d.role) && !cleared && !l.patient_id ? [{ id: "data-pribadi", label: "Data pribadi", side: true, content: <AskContact ctx={d.ctx} lead={l.id} /> }] : []),
       ]}
-      timeline={l.events.map((e) => ({ at: e.at, label: `${EVENT[e.kind] ?? (STAGE[e.to_stage] ?? STAGE.new)[0]}${e.reason ? ` (${LOST[e.reason] ?? e.reason})` : ""}`, detail: e.actor_name ?? undefined }))}>
+      timeline={[...l.contacts.map((c) => ({ at: c.at, label: `Kontak: ${CONTACT_RESULT[c.result] ?? c.result}`,
+        detail: [c.actor_name, c.next_on ? `Hubungi lagi ${dayText(c.next_on)}` : null, c.note].filter(Boolean).join(" · ") || undefined })), ...l.events.map((e) => ({ at: e.at, label: `${EVENT[e.kind] ?? (STAGE[e.to_stage] ?? STAGE.new)[0]}${e.reason ? ` (${LOST[e.reason] ?? e.reason})` : ""}`, detail: e.actor_name ?? undefined }))].sort((x, y) => Date.parse(x.at) - Date.parse(y.at))}>
       {done && <SuccessNotice message={done} />}
     </DetailPage>
   );

@@ -60,7 +60,7 @@ export const NUMBER_STATE: Record<string, [string, StatusTone]> = {
   revoked: ["Dicabut", "locked"],
 };
 export const WABA_STATE: Record<string, string> = {
-  not_connected: "Belum terhubung", signup_started: "Pendaftaran dimulai", token_exchanged: "Token tersimpan", app_subscribed: "Aplikasi terhubung",
+  not_connected: "Belum terhubung", signup_started: "Pendaftaran dimulai", token_exchanged: "Sedang dihubungkan", app_subscribed: "Sedang dihubungkan",
   number_pending_registration: "Nomor menunggu registrasi", number_registered: "Nomor terdaftar", display_name_pending: "Nama tampil ditinjau",
   active: "Aktif", verification_required: "Perlu verifikasi bisnis Meta", quality_restricted: "Kualitas dibatasi", revoked: "Dicabut",
 };

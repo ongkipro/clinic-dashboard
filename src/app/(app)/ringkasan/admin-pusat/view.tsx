@@ -55,6 +55,7 @@ function branchCols(n: number) {
     n === 5 ? "@min-[56em]:grid-cols-6 @min-[56em]:[&>li]:col-span-2 @min-[56em]:[&>li:nth-child(n+4)]:col-span-3" : "@min-[56em]:grid-cols-3");
 }
 
+const waitingCount = (rows: readonly Pending[]) => rows.reduce((n, r) => n + (r.n ?? 1), 0);
 const LIST = 5; // rows of a list shown at once; the rest open in place
 function PendingRows({ label, rows }: { label: string; rows: readonly Pending[] }) {
   return (
@@ -72,7 +73,7 @@ function PendingRows({ label, rows }: { label: string; rows: readonly Pending[] 
 }
 function PendingCard({ id, title, rows }: { id: string; title: string; rows: Pending[] }) {
   return (
-    <SectionCard id={id} title={`${title} (${nf.format(rows.length)})`}>
+    <SectionCard id={id} title={`${title} (${nf.format(waitingCount(rows))})`}>
       <PendingRows label={title} rows={rows.slice(0, LIST)} />
       {rows.length > LIST && <ShowMore n={rows.length - LIST}><PendingRows label={`${title}, lanjutan`} rows={rows.slice(LIST)} /></ShowMore>}
     </SectionCard>
@@ -93,7 +94,7 @@ export function AdminHome(p: AdminHomeProps) {
   const waiting = d.pendingConfig.length + d.waitingOwner.length > 0;
   const lists = waiting && (
     <>
-      {d.pendingConfig.length > 0 && <PendingCard id="konfigurasi" title="Konfigurasi tertunda" rows={d.pendingConfig} />}
+      {d.pendingConfig.length > 0 && <PendingCard id="konfigurasi" title="Yang masih ditunggu" rows={d.pendingConfig} />}
       {d.waitingOwner.length > 0 && <PendingCard id="menunggu-owner" title="Menunggu Owner" rows={d.waitingOwner} />}
     </>
   );
@@ -109,7 +110,7 @@ export function AdminHome(p: AdminHomeProps) {
     <KpiGrid label="Yang perlu dilengkapi" cols={4}>
       <KpiCard id="cabang" label="Cabang belum lengkap" value={`${nf.format(incomplete)} dari ${nf.format(d.branches.length)}`} note={incomplete === 0 ? `Semua ${nf.format(d.branches.length)} cabang lengkap` : undefined} />
       <KpiCard id="hal" label="Hal belum lengkap" value={nf.format(gaps)} />
-      <KpiCard id="tertunda" label="Konfigurasi tertunda" value={nf.format(d.pendingConfig.length)} />
+      <KpiCard id="tertunda" label="Yang masih ditunggu" value={nf.format(waitingCount(d.pendingConfig))} />
       <KpiCard id="owner" label="Menunggu Owner" value={nf.format(d.waitingOwner.length)} />
     </KpiGrid>
   );
@@ -121,7 +122,7 @@ export function AdminHome(p: AdminHomeProps) {
   const cells = fillRows(all.filter((c) => c.body).map(({ cell, ...c }) => ({ ...c, ...cell })));
   return (
     <DashboardPage as={p.as}>
-      <DashboardHeader title={title} scope="Semua Cabang · Kelengkapan data dan konfigurasi" />
+      <DashboardHeader title={title} scope="Semua Cabang · Kelengkapan data dan pengaturan" />
       {waiting && figures}
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
     </DashboardPage>

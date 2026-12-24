@@ -10,12 +10,12 @@
 //     legal name). Both answers are returned in the body.
 // route kind "not-found": the by-id selector (?cabang=) answers 404 for another tenant's branch.
 import { reportIn } from "../../../src/app/(app)/laporan/_components/load";
-import { withTenantContext } from "../../../src/db/rls/context";
 import { openExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -43,12 +43,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   nameOf.set(k, display);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 
 let runs = 0;
 async function victim(env: IsolationEnv): Promise<string> {

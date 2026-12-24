@@ -125,7 +125,7 @@ export default defineCases(
           return mine(env, (db) => cancelPickup(db, k(), id, "Coba lintas"));
         })()),
       };
-      return { attempts, body: { ...attempts, read: await mine(env, (db) => pickupGet(db, s.item).then((x) => x.patient.name, () => null)) } };
+      return { attempts, body: { ...attempts, read: await mine(env, (db) => pickupGet(db, s.item)).then((x) => x.patient.name, () => null) } };
     },
   },
   {
@@ -134,7 +134,7 @@ export default defineCases(
       const s = await seed(env);
       const { id } = await as(env, env.victim, "pharmacist", (db) => requestPickup(db, k(), s.item, REPEAT));
       const attempts = { bill: await outcome(mine(env, (db) => billPickups(db, k(), [id]), "fo_cashier")) };
-      return { attempts, body: { ...attempts, read: await mine(env, (db) => pickupGet(db, s.item).then((x) => x.patient.name, () => null)) } };
+      return { attempts, body: { ...attempts, read: await mine(env, (db) => pickupGet(db, s.item)).then((x) => x.patient.name, () => null) } };
     },
   },
   {
@@ -143,7 +143,7 @@ export default defineCases(
     async run(env) {
       const s = await seed(env);
       const attempts = { profile: await outcome(mine(env, (db) => setProfile(db, k(), s.cream.stock, { group: "cosmetic", maker: "PT Coba Lintas" }))) };
-      return { attempts, body: { ...attempts, read: await mine(env, (db) => getProfile(db, s.cream.stock).then((x) => x.item_id, () => null)) } };
+      return { attempts, body: { ...attempts, read: await mine(env, (db) => getProfile(db, s.cream.stock)).then((x) => x.item_id, () => null) } };
     },
   },
 );

@@ -178,7 +178,7 @@ describe("a blind count on screen", () => {
     expect((await act(PH, stok.submitCountAction, { ...blank, do: "save", [`c:${l2}`]: "abc" })).error).toMatch(/^KP-2: isi jumlah terhitung/);
     expect((await act(PH, stok.submitCountAction, { ...blank, do: "save", [`c:${l1}`]: "9" })).ok).toBe("1 batch tercatat.");
     // the manager's page was opened before that: its first line is still blank and stays as the pharmacist wrote it
-    expect((await act(MGR, stok.submitCountAction, { ...blank, do: "submit", reason: "Hitung bersama" })).error).toBe("Isi jumlah terhitung untuk setiap batch.");
+    expect((await act(MGR, stok.submitCountAction, { ...blank, do: "submit", reason: "Hitung bersama" })).error).toBe("Isi jumlah hitungan untuk setiap batch.");
     expect((await act(MGR, stok.submitCountAction, { ...blank, do: "save", [`c:${l2}`]: "20" })).ok).toBe("1 batch tercatat.");
     expect([(await of()).get("KP-1")!.counted_qty, (await of()).get("KP-2")!.counted_qty]).toEqual([9, 20]);
     for (const p of [PHB2, BPH, NUR]) expect((await act(p, stok.submitCountAction, { ...blank, do: "save", [`c:${l1}`]: "1" })).error, p.role).toBeTruthy();
@@ -329,6 +329,13 @@ describe("Kartu Stok of a period and its CSV", () => {
 
 describe("Penarikan Batch, stok awal and pemusnahan", () => {
   const RECALL = () => import("../../src/app/(app)/stok/penarikan/page") as never;
+  it("the pharmacist gets from a found batch to the item where it is held or recalled; the facility head reads only", async () => {
+    const mine = await page(PH, RECALL, {}, { cari: "FL-1" });
+    expect(mine).toContain(`href="/stok/item/${filler}#batch"`);
+    expect(text(mine)).toContain("Tahan atau Tarik");
+    expect(text(await page(FH, RECALL, {}, { cari: "FL-1" }))).not.toContain("Tahan atau Tarik");
+    expect(await page(BPH, RECALL, {}, { cari: "FL-1" })).not.toContain(filler);
+  });
   it("the facility head finds and traces a batch, with nothing to change on the page; other roles and branches see none of it", async () => {
     const batch = (await h.admin.query(`select id from stock_batches where item_id = $1 and batch_no = 'FL-1'`, [filler])).rows[0].id as string;
     expect((await act(PH, stok.holdAction, { batch, state: "recalled", reason: "Penarikan produsen" })).error).toBeUndefined();
@@ -362,7 +369,7 @@ describe("Penarikan Batch, stok awal and pemusnahan", () => {
   it("the rule of Pemusnahan is the one the database applies, with the amount of the setting; the report prints and its papers are corrected", async () => {
     const LIST = () => import("../../src/app/(app)/stok/pemusnahan/page") as never;
     const PAPER = () => import("../../src/app/(app)/stok/pemusnahan/[id]/laporan/page") as never;
-    expect(text(await page(PH, LIST))).toContain("Batch karantina, ditarik, atau suhu menyimpang selalu perlu persetujuan. Batch kedaluwarsa mulai Rp1.000.000");
+    expect(text(await page(PH, LIST))).toContain("Batch yang ditahan (karantina), ditarik, atau suhunya menyimpang selalu perlu persetujuan. Batch kedaluwarsa perlu persetujuan mulai Rp1.000.000");
     const batch = (await h.admin.query(`select id from stock_batches where item_id = $1 and batch_no = 'GL-1'`, [gloves])).rows[0].id as string;
     await act(PH, stok.holdAction, { batch, state: "quarantined", reason: "Kemasan basah" });
     expect((await act(PH, stok.disposeAction, { batch, quantity: "10", witness: MGR.staffId, reason: "Kemasan basah" })).error).toBeUndefined();

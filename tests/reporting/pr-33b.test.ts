@@ -20,7 +20,7 @@ import {
   count, drill, isRole, money, projectSummary, resolveView, scopeFor, show, utilization, type Viewer, type ViewState, VIEWERS,
 } from "../../src/app/(app)/ringkasan/cabang/model";
 import { BranchSummaryView } from "../../src/app/(app)/ringkasan/cabang/view";
-import { type BranchToday, NOT_WATCHED, type StaffToday } from "../../src/app/(app)/ringkasan/cabang/today";
+import { type BranchToday, type StaffToday } from "../../src/app/(app)/ringkasan/cabang/today";
 import { ROLES, type Role } from "../../src/auth/policy";
 import pg from "pg";
 import { afterAll, beforeAll } from "vitest";
@@ -291,8 +291,8 @@ describe("unavailable is not zero", () => {
     expect(h).toMatch(/data-metric="in_treatment" data-state="unavailable"/);
     expect(h).toMatch(/data-metric="no_shows" data-state="value"[^>]*>.*?>0</);
     expect(h.split('<section id="besok"')[1].split("</section>")[0]).toMatch(/data-metric="appointments" data-state="unavailable"/);
-    // what nothing watches is one quiet line of words, never a card
-    expect(h).toContain(`Belum tersedia:</span> ${NOT_WATCHED.join("; ")}.`);
+    // what the app does not watch is not announced as missing
+    expect(h).not.toContain("bentrok cuti besok");
     const staff = h.split('id="staf"')[1].split("</section>")[0];
     const bcRow = staff.split("BC Sintetis")[1].split("</tr>")[0];
     expect(bcRow).toContain("Belum tersedia"); // K19 pending: not Rp0
@@ -324,7 +324,7 @@ describe("unavailable is not zero", () => {
   it("an untrusted list is shown as invalid, not as an empty list", () => {
     const p = payload({ hours: [{ hour: 30, booked: 1, arrived: 0 }] });
     const h = html(ok(p));
-    expect(h.split('id="jam"')[1].split("</section>")[0]).toContain("Data tidak valid.");
+    expect(h.split('id="jam"')[1].split("</section>")[0]).toContain("Data belum bisa dibaca.");
   });
 });
 
@@ -362,7 +362,7 @@ describe("no clinical or identity content (PR-33, SEC-2)", () => {
     expect(isRole("manager")).toBe(true);
     expect(isRole("vendor_finance")).toBe(false);
     const h = html(ok(payload({ staff: [{ staff_id: BC, name: "X", role: "patient", completions: 1, k17_rupiah: 0 }] })));
-    expect(h.split('id="staf"')[1]).toContain("Data tidak valid.");
+    expect(h.split('id="staf"')[1]).toContain("Data belum bisa dibaca.");
   });
 });
 
@@ -825,8 +825,8 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
       expect(r.state.now).toMatchObject({ staff: { present: [], absent: [] }, openBills: { n: 0, href: "/kasir/terbuka" } });
       expect(r.state.summary.chase.find((c) => c.key === "unconfirmed")!.metric.kind).toBe("count");
       expect(reads.findIndex((q) => q.sql.includes("branch_home_today"))).toBe(1); // after the branch list
-      expect(reads.filter((q) => q.locked).map((q) => /select (\w+)\(/.exec(q.sql)?.[1])).toEqual(["stock_item_list", "po_list", "target_list", "complaint_list", "transfer_difference_list", "branch_left_work"]);
-      expect(reads.slice(0, -6).some((q) => q.locked)).toBe(false);
+      expect(reads.filter((q) => q.locked).map((q) => /select (\w+)\(/.exec(q.sql)?.[1])).toEqual(["complaint_list", "transfer_difference_list", "branch_left_work"]);
+      expect(reads.slice(0, -3).some((q) => q.locked)).toBe(false);
     });
   });
 });

@@ -14,6 +14,7 @@ import { finishTreatment, startTreatment } from "../../src/modules/treatment/tre
 import { requestReversal, sessionReversal } from "../../src/modules/packages/reversal";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { dayAt, key, type PackageWorld, packageWorld, why } from "./package-world";
+import { png } from "../support/png";
 
 let w: PackageWorld;
 let item: string;
@@ -23,15 +24,6 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => w?.close());
 const bought = async () => { const pid = await w.patient(w.A, w.A.b1, "Pasien Uji"); return { pid, ...(await w.sell(w.FO, pid, item, 3_000_000)) }; };
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("review repairs", () => {

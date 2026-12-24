@@ -14,7 +14,7 @@ import { currentNote, day } from "./record-text";
 
 const CODE = "6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir.";
 const PLACE = "Contoh: Pipi kanan dan kiri, dua lapis, kemerahan ringan";
-type NoteOf = Pick<RoomRecord, "execution_id" | "name" | "may" | "notes">;
+type NoteOf = Pick<RoomRecord, "execution_id" | "name" | "may" | "notes" | "points">;
 // Who gave the care signs, or keeps the note without a signature for now (no authenticator at hand); the others only keep it.
 // Without an authenticator nothing can be signed, so the page says so before anything is written and shows where it is set up.
 export function NoteForm({ ctx, r, factor = true }: { ctx: RenderedContext; r: NoteOf; factor?: boolean }) {
@@ -45,7 +45,7 @@ function NoteSheet({ ctx, r, step, own = false }: { ctx: RenderedContext; r: Not
   const change = step === "correct" || step === "add";
   return (
     <PaperSheet ctx={ctx} action={noteAction} label={t.label} name={`${t.label} ${r.name}`} note={t.note} save={t.save}
-      hidden={{ execution: r.execution_id, ...(step === "write" ? {} : { sign: "on" }), ...(now && !now.signed_at ? { seen: now.written_at } : {}), ...(change ? { kind: step === "correct" ? "correction" : "addendum", version: String(last) } : {}) }}>
+      hidden={{ execution: r.execution_id, ...(step === "write" ? {} : { sign: "on", ...(r.points ? { points: String(r.points.version) } : {}) }), ...(now && !now.signed_at ? { seen: now.written_at } : {}), ...(change ? { kind: step === "correct" ? "correction" : "addendum", version: String(last) } : {}) }}>
       {(typed) => (
         <>
           <Field label="Catatan tindakan" help="Area, cara pengerjaan, dan reaksi pasien.">{(c) => <textarea {...c} name="body" required minLength={3} maxLength={4000} rows={5} defaultValue={typed("body", t.first)} placeholder={PLACE} className={FIELD_TEXTAREA} />}</Field>

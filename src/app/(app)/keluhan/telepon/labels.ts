@@ -11,6 +11,9 @@ export const STATE: Record<CallState, { tone: "neutral" | "warning" | "success" 
   unreached: { tone: "neutral", label: "Tidak terhubung" },
   stopped: { tone: "neutral", label: "Dihentikan dokter" },
 };
+/** A call that is not to be made yet is no work of today: it says so in grey, and its page only shows it. */
+export const waits = (c: { state: CallState; missed: number; due_on: string; ahead: boolean }, today: string) => c.state === "open" && c.missed === 0 && c.due_on > today && !c.ahead;
+export const callState = (c: Parameters<typeof waits>[0], today: string) => (waits(c, today) ? { tone: "neutral" as const, label: "Terjadwal" } : STATE[c.state]);
 export const AHEAD = "Besok klinik tutup, telepon hari ini atau atur siapa yang menelepon.";
 /** What the caller says first: no treatment before the patient is on the line. */
 export const opening = (staff: string, clinic: string, patient: string, yesterday: boolean) =>

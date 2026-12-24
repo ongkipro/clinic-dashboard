@@ -3,11 +3,11 @@ import type { DeskDeposit, DeskGroup, StopCause } from "../../../../modules/cash
 
 export const GROUPS: { id: DeskGroup; title: string; note: string }[] = [
   { id: "waiting", title: "Pasien perlu memilih", note: "DP ini tidak hangus. Tanyakan ke pasien: disimpan sebagai saldo atau uangnya dikembalikan." },
-  { id: "missed", title: "Pasien tidak datang, janji belum ditutup", note: "Janji ini sudah lewat harinya. Buka janjinya, lalu tandai tidak datang atau tutup sebagai datang." },
+  { id: "missed", title: "Janji sudah lewat, kedatangan belum dicatat", note: "Buka janjinya, lalu catat pasien datang atau tidak. Akibatnya untuk DP ditampilkan dulu." },
   { id: "unconfirmed", title: "Menunggu dokter memastikan", note: "Dokter memastikan alasannya di lembar pemeriksaan kunjungan ini, lalu pasien memilih. Salah catat? Tarik catatannya." },
   { id: "asked", title: "Uang akan dikembalikan", note: "Jumlahnya ditahan sampai dibayar, jadi tidak bisa dipakai di cabang mana pun." },
   { id: "arrived", title: "Pasien sudah datang, DP belum terpakai", note: "DP terpakai sendiri bila layanan yang dipesan ditagih. Bila layanan lain yang ditagih, pindahkan DP ke saldo." },
-  { id: "stuck", title: "Tertinggal setelah kunjungan ditutup", note: "Manajer cabang atau owner yang memutuskan, dengan alasan." },
+  { id: "stuck", title: "Tertinggal setelah kunjungan ditutup", note: "Manajer cabang atau Owner yang memutuskan, dengan alasan." },
   { id: "imported", title: "DP dari data awal klinik", note: "Pasangkan ke janji pasien, atau pindahkan ke saldo. DP ini tidak pernah hangus." },
   { id: "balance", title: "Sudah jadi saldo, uangnya masih bisa diminta", note: "Pasien boleh meminta uang selama saldonya belum dipakai." },
 ];

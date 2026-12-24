@@ -39,7 +39,7 @@ it("off: the list is shown, nobody can be picked and no number is asked for", as
 
 it("on: the owner gets the number and the chat or the lead of the one person picked; the day is the one in Jakarta", async () => {
   const chat = await show({ pilih: CHAT });
-  for (const x of ["tel:+6281300000071", `href="/pesan/${CHAT}"`, "Buka Chat", "Hapus Data", "1 Jul 2024", "2 foto atau file"]) expect(chat).toContain(x);
+  for (const x of ["tel:+6281300000071", `href="/pesan/${CHAT}"`, "Buka Chat", "Hapus Data", "1 Jul 2024", "2 foto atau berkas"]) expect(chat).toContain(x);
   expect(chat).not.toContain("minta Owner");
   expect(m.phone).toHaveBeenCalledTimes(1);
   expect(await show({ pilih: LEAD })).toContain(`href="/lead/${LEAD}"`);

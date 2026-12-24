@@ -98,7 +98,7 @@
     [data-slot="dashboard"]:has(.figure.f3:hover) .chart-reader:has([data-c="2"]) .chart-series:not(.chart-c2) { opacity: 0.22; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .figure-go { transition: translate 0.25s var(--spring); }
+    .figure-go { transition: translate 0.2s var(--spring); }
     .figure-link:has(> a:focus-visible) .figure-go { translate: 3px 0; }
     @media (hover: hover) { .figure-link:hover .figure-go { translate: 3px 0; } }
   }

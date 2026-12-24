@@ -69,7 +69,8 @@ async function request(patient: string, verified = true) {
   return id;
 }
 // a moment after the copy was made: the hand-over has milliseconds, the copy microseconds
-const handOver = async (id: string, copyRequestId: string) => (await h.admin.query(`select pg_sleep(0.02)`), as(OWN, (db) => confirmCopyHandoff(db, id, { copyRequestId, artifactSha256: "e".repeat(64), channel: "in_person", handedOffAt: new Date(), handoffRef: `SR-${++n}` })));
+// without a fingerprint: the app knows the file (0355)
+const handOver = async (id: string, copyRequestId: string, sha: string | null = null) => (await h.admin.query(`select pg_sleep(0.02)`), as(OWN, (db) => confirmCopyHandoff(db, id, { copyRequestId, artifactSha256: sha, channel: "in_person", handedOffAt: new Date(), handoffRef: `SR-${++n}` })));
 
 beforeAll(async () => {
   h = await createHarness();
@@ -245,7 +246,33 @@ describe("the check is a real check (0239)", () => {
     const old = (await h.admin.query(`insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, needs_check)
       values ($1, $2, $3, 1, 'Salinan lama', $4, 'records_officer', false) returning id`, [A.tenantId, A.b1, pt, RO.staffId])).rows[0].id as string;
     expect((await as(OWN, (db) => copyTaskFor(db, id))).old_copies).toEqual([old]);
-    expect(await handOver(id, old)).toEqual(expect.any(String));
+    expect(await why(handOver(id, old))).toBe("ERR_INVALID_INPUT:file_required"); // nobody opened it since the app notes the file
+    expect(await handOver(id, old, "e".repeat(64))).toEqual(expect.any(String));
+  });
+
+  it("0355: the hand-over names the file the app made; the file of another copy is refused, and only who opened a copy of the own branch notes one", async () => {
+    const pt = await mkPatient(A, "+6281400000091", FO);
+    await visit(A, A.b1, pt, FO);
+    const id = await request(pt);
+    const task = await as(OWN, (db) => sendCopyTask(db, key(), id, A.b1));
+    const c = await copy(A, A.b1, pt, RO);
+    const known = async () => (await as(OWN, (db) => copyTaskFor(db, id))).task?.file_known;
+    const note = (p: P, sha = "a".repeat(64)) => why(as(p, (db) => db.query(`select record_copy_file_note($1, $2)`, [c, sha])).catch((e) => Promise.reject(Object.assign(e, { message: "raw" }))));
+    expect(await known()).toBe(false);
+    for (const p of [RO, DOC2, BDOC]) expect(await note(p)).toBe("raw:P0002"); // not opened, other branch, other clinic
+    expect(await note(OWN)).toBe("raw:42501");
+    const sum = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+    const file = sum(await as(DOC, (db) => openTaskCopy(db, c)));
+    expect(sum(await as(DOC, (db) => openTaskCopy(db, c)))).toBe(file); // the same file again
+    expect(await raw(`update record_copy_files set sha256 = repeat('b', 64) where copy_request_id = '${c}'`)).toMatch(/^raw:/);
+    await as(DOC, (db) => approveCopyTask(db, key(), task, c));
+    expect(await known()).toBe(true);
+    expect(await why(handOver(id, c, "e".repeat(64)))).toBe("ERR_INVALID_INPUT:file_not_this_copy");
+    const at = new Date(Date.now() + 5); await h.admin.query(`select pg_sleep(0.05)`);
+    const give = () => as(OWN, (db) => confirmCopyHandoff(db, id, { copyRequestId: c, artifactSha256: null, channel: "in_person", handedOffAt: at, handoffRef: "SR-0355" }));
+    const [x, y] = await Promise.all([give(), give()]); // a double press
+    expect(x).toBe(y);
+    expect((await h.admin.query(`select f.sha256, h.artifact_sha256 from record_copy_files f join record_copy_handoffs h using (tenant_id, copy_request_id) where copy_request_id = $1`, [c])).rows).toEqual([{ sha256: file, artifact_sha256: file }]);
   });
 
   it("another branch is said, not swallowed; an unchecked task can be moved once per press, a checked one not", async () => {

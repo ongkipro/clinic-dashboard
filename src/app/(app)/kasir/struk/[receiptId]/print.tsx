@@ -53,7 +53,7 @@ export function PrinterHelp() {
         <p className="m-0 font-medium">Pertama kali mencetak di perangkat ini</p>
         <ol className="m-0 grid list-decimal gap-0.5 pl-4 text-muted-foreground">
           <li>Di jendela cetak, pilih printer struk dan kertasnya: 58 atau 80 mm.</li>
-          <li>Buka setelan lainnya, matikan Header dan footer.</li>
+          <li>Buka setelan lainnya, matikan "Header dan footer".</li>
           <li>Cetak satu struk untuk mencoba.</li>
         </ol>
       </div>

@@ -11,10 +11,10 @@ import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { formatPhone } from "../../../../../lib/phone";
 import { Facts } from "../../../katalog/page-parts";
 import { loadSupplier } from "../../data";
-import { factLink, link, Main, muted, NotOkState, Saved } from "../../frame";
+import { Corrected, Counted, factLink, link, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, LICENCE_KIND, qty, RETURN_REASON, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Pemasok — Pembelian" };
+export const metadata: Metadata = { title: "Pemasok · Pembelian" };
 const SHOWN = 30;
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -32,7 +32,7 @@ async function Body({ params, searchParams }: Props) {
     ["Jenis", l && LICENCE_KIND[l.kind]], ["Nomor izin", l?.licence_no], ["Izin sampai", l && (l.licence_until ? date(l.licence_until) : "Tanpa tanggal akhir")],
     ["Sertifikat", l?.certificate_no], ["Sertifikat sampai", l && date(l.certificate_until)], ["Dicatat", l && `${date(l.recorded_at)} oleh ${l.recorded_by}`],
   ] as [string, React.ReactNode][]).filter(([, v]) => v);
-  const goods = (r: { item: string; batch_no: string; reversed?: boolean }) => <ItemCell name={r.item} code={`Batch ${r.batch_no}`} badge={r.reversed && <StatusBadge tone="locked">Dikoreksi</StatusBadge>} />;
+  const goods = (r: { item: string; batch_no: string; reversed?: boolean }) => <ItemCell name={r.item} code={`Batch ${r.batch_no}`} badge={r.reversed && <Corrected />} />;
   const contact = ([
     ["Nama", s.contact_name],
     ["Telepon", s.phone && <a href={`tel:${s.phone}`} className={factLink}>{formatPhone(s.phone)}</a>],
@@ -50,7 +50,7 @@ async function Body({ params, searchParams }: Props) {
             <DataTable caption="Penerimaan dari pemasok ini" from={d.p.money ? "48em" : "32em"} rows={s.receipts.slice(0, SHOWN)} rowKey={(r) => r.id} columns={[
               { id: "barang", label: "Barang", cell: goods },
               { id: "tanggal", label: "Tanggal", cell: (r) => date(r.received_at) },
-              { id: "jumlah", label: "Jumlah", numeric: true, cell: (r) => `${qty(r.quantity)} ${r.unit}` },
+              { id: "jumlah", label: "Jumlah", numeric: true, cell: (r) => <Counted not={r.reversed}>{`${qty(r.quantity)} ${r.unit}`}</Counted> },
               ...cost,
             ]} />
             <Pager shown={SHOWN} total={s.receipts.length} noun="penerimaan terbaru" />

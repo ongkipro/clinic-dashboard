@@ -10,11 +10,11 @@ import { DetailPage } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadReceipt } from "../../data";
-import { branchQ, card, factLink, FOOT_CARD, Main, muted, NotOkState, Saved } from "../../frame";
+import { branchQ, card, Counted, factLink, FOOT_CARD, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, qty, RECEIPT_BLOCK, REVIEW_STATE, rp } from "../../labels";
 import { ReceiptAsk, ReceiptReverse } from "../../rules-forms";
 
-export const metadata: Metadata = { title: "Rincian Penerimaan — Pembelian" };
+export const metadata: Metadata = { title: "Rincian Penerimaan · Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -25,14 +25,14 @@ async function Body({ params, searchParams }: Props) {
   if (!canSee(d.p.role, "penerimaan")) return <NotOkState d={{ kind: "forbidden", role: d.p.role }} title="Rincian Penerimaan" page="/pembelian/po" />;
   const r = d.receipt;
   type Line = (typeof r.lines)[number];
-  const value: DataColumn<Line>[] = d.p.money ? [{ id: "nilai", label: "Nilai", numeric: true, cell: (l) => rp(l.grni) }] : [];
+  const value: DataColumn<Line>[] = d.p.money ? [{ id: "nilai", label: "Nilai", numeric: true, cell: (l) => <Counted not={!!r.reversed}>{rp(l.grni)}</Counted> }] : [];
   const facts: [string, React.ReactNode][] = [
     ["Pemasok", <Link key="p" href={`/pembelian/pemasok/${r.supplier_id}`} className={factLink}>{r.supplier_name}</Link>],
     ["PO", r.po_id && r.po_number ? <Link key="o" href={`/pembelian/po/${r.po_id}`} className={factLink}>{r.po_number}</Link> : "Tanpa PO"],
     ["Diterima", `${date(r.received_at)}${r.received_by ? ` oleh ${r.received_by}` : ""}`],
     ["Nomor surat jalan", r.delivery_note ?? "Tidak dicatat"],
-    ["Masuk ke", r.depot],
-    ["Nilai", d.p.money && rp(r.lines.reduce((n, l) => n + Number(l.grni ?? 0), 0))],
+    ["Masuk ke", r.reversed ? "Sudah keluar lagi dari stok" : r.depot],
+    ["Nilai", d.p.money && <Counted key="n" not={!!r.reversed}>{rp(r.lines.reduce((n, l) => n + Number(l.grni ?? 0), 0))}</Counted>],
     ["Suhu saat datang", r.checks?.temperature != null && `${qty(r.checks.temperature)} °C`],
   ];
   const review = r.review;
@@ -45,7 +45,7 @@ async function Body({ params, searchParams }: Props) {
           <DataTable caption="Barang yang diterima" rows={r.lines} rowKey={(l) => l.receipt_id} columns={[
             { id: "barang", label: "Barang", cell: (l) => <ItemCell name={l.item} code={`Batch ${l.batch_no}`} /> },
             { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (l) => date(l.expiry) },
-            { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => `${qty(l.quantity)} ${l.unit}` },
+            { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => <Counted not={!!r.reversed}>{`${qty(l.quantity)} ${l.unit}`}</Counted> },
             ...value,
             { id: "faktur", label: "Faktur", cell: (l) => (r.reversed ? "Tidak ditagih" : l.invoiced ? "Sudah difakturkan" : "Belum difakturkan"), off: (l) => !l.invoiced },
           ]} />

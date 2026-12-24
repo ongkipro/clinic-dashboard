@@ -20,6 +20,7 @@ import { list as listNotifications } from "../../src/modules/notifications/notif
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -54,15 +55,6 @@ const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof Co
 const reason = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e as { reason?: string }).reason ?? (e as Error).message);
 const key = () => crypto.randomUUID();
 
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, name = "Pasien Permintaan"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(

@@ -43,7 +43,7 @@ export function voucherTerms(v: Voucher): string[] {
     `Potongan ${promoValue({ discount_kind: "rupiah", discount_value: v.amount, max_discount: null, cap_pct: v.cap_pct })}`,
     `Berlaku sampai ${day(v.valid_to)}`,
     `Di ${v.branches.length ? v.branches.join(", ") : "semua cabang"}`,
-    ...(v.min_spend ? [`Belanja minimum ${rp(v.min_spend)}`] : []),
+    ...(v.min_spend ? [`Tagihan minimum ${rp(v.min_spend)}`] : []),
     "Sekali pakai, untuk pasien ini atau wali dan anak yang sudah tercatat",
     "Tidak bisa diuangkan, tanpa kembalian, dan tidak digabung dengan promo atau diskon lain pada item yang sama",
     "Tidak berlaku untuk obat",

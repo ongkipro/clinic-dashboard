@@ -9,6 +9,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { MAX_BYTES } from "../../../modules/compliance/compliance";
 import { verifyCredentialAlone } from "../../../modules/org/licences/alone";
 import { decideCredential, endCredential, recordCredential, type CredentialKind, type Profession } from "../../../modules/org/licences/licences";
@@ -21,26 +23,24 @@ import { nAfter } from "../kasir/retry";
 export type CredentialActionState = { error?: string; ok?: string; n?: number };
 
 const MESSAGES: Record<string, string> = {
-  ERR_FORBIDDEN: "Anda tidak punya akses untuk tindakan ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah izin staf ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan.",
-  ERR_INVALID_INPUT: "Periksa kembali isian kredensial.",
-  ERR_VERSION_CONFLICT: "Kredensial sudah berubah atau masih ada yang aktif. Muat ulang lalu coba lagi.",
-  ERR_APPROVER_IS_REQUESTER: "Pemegang, pencatat atau pengundang tidak boleh memverifikasi kredensial ini.",
+  ERR_INVALID_INPUT: "Periksa kembali data izinnya.",
+  ERR_VERSION_CONFLICT: "Izin ini sudah berubah, atau masih ada izin sejenis yang aktif. Muat ulang lalu coba lagi.",
+  ERR_APPROVER_IS_REQUESTER: "Orang lain yang harus memeriksa izin ini, bukan pemegangnya, pencatatnya, atau yang mengundangnya.",
   ERR_CREDENTIAL_INVALID: "Izin praktik tenaga kesehatan tidak berlaku.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang ditangguhkan; tindakan ini belum bisa dilakukan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi berbeda. Muat ulang halaman untuk melihat keadaannya.",
   ERR_INVALID_FILE: "Berkas harus PDF, PNG atau JPEG, paling besar 5 MB.",
   // reasons of a refusal, more exact than its code
-  already_replaced: "Izin lama ini sudah punya pengganti. Buka daftar kredensial staf untuk melihatnya.",
+  already_replaced: "Izin lama ini sudah punya pengganti. Lihat di bagian Kredensial di halaman staf.",
   other_verifier: "Sekarang ada orang lain yang bisa memeriksa izin ini. Minta Penanggung Jawab Klinik lain atau Owner lain memeriksanya.",
   not_facility_head: "Periksa sendiri hanya untuk izin Penanggung Jawab Klinik di cabang ini.",
   not_needed: "Anda bisa memeriksa izin ini dengan tombol Verifikasi di halaman staf.",
   not_pending: "Izin ini sudah diputuskan atau sudah diganti. Muat ulang untuk melihat keadaannya.",
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: CredentialActionState, s: CredentialActionState): CredentialActionState => ({ ...s, n: (p.n ?? 0) + 1 });
 
 const stay = (p: CredentialActionState, error: string): CredentialActionState => ({ error, n: p.n ?? 0 });
@@ -62,8 +62,7 @@ async function inContext(p: CredentialActionState, f: FormData, fn: (db: Paramet
       const reason = (e as { reason?: string }).reason ?? "";
       return { error: says[reason] ?? MESSAGES[reason] ?? MESSAGES[e.code] ?? MESSAGES.ERR_FORBIDDEN, n };
     }
-    console.error("kredensial: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Perubahan belum pasti tersimpan. Coba lagi, atau buka halaman staf untuk melihat keadaannya.", n };
+    return { error: unsure("kredensial", e, "Perubahan belum pasti tersimpan. Coba lagi, atau buka halaman staf untuk melihat keadaannya."), n };
   }
 }
 
@@ -84,7 +83,7 @@ export async function recordCredentialAction(p: CredentialActionState, f: FormDa
   }
   if (kind !== "str" && (branchId === null || expiresOn === null)) return stay(p, "SIP, SIPP dan SIPA wajib punya cabang dan tanggal berakhir.");
   if (kind === "str" && branchId !== null) return stay(p, MESSAGES.ERR_INVALID_INPUT);
-  if (!KIND_PROFESSIONS[kind].includes(profession)) return stay(p, "Profesi tidak cocok dengan jenis kredensial.");
+  if (!KIND_PROFESSIONS[kind].includes(profession)) return stay(p, "Profesi tidak cocok dengan jenis izinnya.");
   if (expiresOn !== null && expiresOn < validFrom) return stay(p, "Tanggal berakhir tidak boleh sebelum tanggal mulai berlaku.");
   const r = await inContext(p, f, (db, key) => recordCredential(db, key, staffId, {
     kind, profession, number, issuer, scope: str(f, "scope") || null, branchId, validFrom, expiresOn,
@@ -93,7 +92,7 @@ export async function recordCredentialAction(p: CredentialActionState, f: FormDa
   if (r) return r;
   revalidatePath(`/staf/${staffId}`);
   revalidatePath("/staf");
-  return next(p, { ok: "Kredensial dicatat dan menunggu pemeriksaan. Buka halaman staf untuk melihat siapa yang memeriksanya." });
+  return next(p, { ok: "Izin dicatat dan menunggu pemeriksaan. Buka halaman staf untuk melihat siapa yang memeriksanya." });
 }
 
 export async function decideCredentialAction(p: CredentialActionState, f: FormData): Promise<CredentialActionState> {
@@ -102,12 +101,12 @@ export async function decideCredentialAction(p: CredentialActionState, f: FormDa
   const verdict = str(f, "verdict");
   const reason = str(f, "reason");
   if (!UUID.test(id) || !UUID.test(staffId) || (verdict !== "verified" && verdict !== "rejected")) return stay(p, MESSAGES.ERR_INVALID_INPUT);
-  if (verdict === "rejected" && (reason.length < 3 || reason.length > 500)) return stay(p, "Tulis alasan penolakan (3–500 karakter).");
+  if (verdict === "rejected" && (reason.length < 3 || reason.length > 500)) return stay(p, "Tulis alasan penolakan (3 sampai 500 huruf).");
   const r = await inContext(p, f, (db, key) => decideCredential(db, key, id, verdict === "verified", verdict === "rejected" ? reason : null));
   if (r) return r;
   revalidatePath(`/staf/${staffId}`);
   revalidatePath("/staf");
-  return next(p, { ok: verdict === "verified" ? "Kredensial diverifikasi." : "Kredensial ditolak." });
+  return next(p, { ok: verdict === "verified" ? "Izin diverifikasi." : "Izin ditolak." });
 }
 
 export async function endCredentialAction(p: CredentialActionState, f: FormData): Promise<CredentialActionState> {
@@ -116,12 +115,12 @@ export async function endCredentialAction(p: CredentialActionState, f: FormData)
   const state = str(f, "state");
   const reason = str(f, "reason");
   if (!UUID.test(id) || !UUID.test(staffId) || (state !== "suspended" && state !== "revoked")) return stay(p, MESSAGES.ERR_INVALID_INPUT);
-  if (reason.length < 3 || reason.length > 500) return stay(p, "Tulis alasannya (3–500 karakter).");
+  if (reason.length < 3 || reason.length > 500) return stay(p, "Tulis alasannya (3 sampai 500 huruf).");
   const r = await inContext(p, f, (db, key) => endCredential(db, key, id, state, reason));
   if (r) return r;
   revalidatePath(`/staf/${staffId}`);
   revalidatePath("/staf");
-  return next(p, { ok: state === "suspended" ? "Kredensial ditangguhkan." : "Kredensial dicabut." });
+  return next(p, { ok: state === "suspended" ? "Izin ditangguhkan." : "Izin dicabut." });
 }
 
 export async function verifyAloneAction(p: CredentialActionState, f: FormData): Promise<CredentialActionState> {

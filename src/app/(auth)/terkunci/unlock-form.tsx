@@ -11,7 +11,7 @@ export function UnlockForm() {
   const page = useSyncExternalStore(never, lastPage, () => ""); // where this tab was; the action checks it
   const [state, action, pending] = useActionState<UnlockState, FormData>(unlockAction, {});
   return (
-    <form className={s.group} action={action}>
+    <form className={s.group} action={action} onSubmit={(e) => { if (pending) e.preventDefault(); /* a second press is a second try */ }}>
       <input type="hidden" name="halaman" value={page} />
       {state.error && (
         <p className={s.error} role="alert">

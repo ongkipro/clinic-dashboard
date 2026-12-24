@@ -22,7 +22,7 @@ import { type Interval, licenceComplete, licenceGaps } from "../../../../../modu
 import { PengaturanFrame, PengaturanRefused } from "../../frame";
 import { type DetailData, loadBranch } from "../data";
 import { ActiveToggle, AddClosureForm, DeviceForm, HoursForm, ProfileForm, RemoveClosure, RoomForm, ServicesForm } from "../forms";
-import { ABOUT, DAYS, DEVICE_LABEL, ROOM_LABEL, TABS, type TabId, TZ_LABEL } from "../labels";
+import { ABOUT, DAYS, DEVICE_LABEL, MIN_OPEN_HOURS, ROOM_LABEL, shortDays, TABS, type TabId, TZ_LABEL, drawnProfile } from "../labels";
 import { OpenSection } from "./open-section";
 import { ResponsibleNote } from "./responsible-note";
 
@@ -57,6 +57,12 @@ function HoursTable({ hours }: { hours: Interval[] }) {
   );
 }
 
+function ShortHours({ hours }: { hours: Interval[] }) {
+  const days = shortDays(hours);
+  if (days.length === 0) return null;
+  return <p role="note" className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`${days.map((d) => DAYS[d]).join(", ")} buka kurang dari ${MIN_OPEN_HOURS} jam. Standar klinik meminta layanan rawat jalan paling sedikit ${MIN_OPEN_HOURS} jam sehari. Jam ini tetap berlaku.`}</p>;
+}
+
 // Only the cards of the open tab.
 function cardsOf(tab: TabId, p: Data): React.ReactNode {
   const b = p.branch;
@@ -64,7 +70,7 @@ function cardsOf(tab: TabId, p: Data): React.ReactNode {
   const profile = (section: "identitas" | "kontak" | "lokasi" | "situs" | "izin", title: string, facts: [string, string | null | undefined][], description?: string, startOpen = false) => {
     const read = factRows(facts);
     return p.full
-      ? <ProfileForm title={title} description={description} ctx={p.ctx} branch={b.id} section={section} staff={p.staff} read={read} startOpen={startOpen} initial={{
+      ? <ProfileForm title={title} description={description} ctx={p.ctx} branch={b.id} section={section} seen={drawnProfile(b, section)} staff={p.staff} read={read} startOpen={startOpen} initial={{
           name: b.name, timezone: b.timezone, address: b.address ?? "", whatsapp_number: b.whatsappNumber ?? "", map_url: b.mapUrl ?? "",
           publish_from: localDate(b.publishFrom, tz), publish_until: localDate(b.publishUntil, tz), licence_number: b.licenceNumber ?? "", nib: b.nib ?? "",
           facility_code: b.facilityCode ?? "", satusehat_org_id: b.satusehatOrgId ?? "", responsible_staff_id: b.responsibleStaffId ?? "",
@@ -89,7 +95,7 @@ function cardsOf(tab: TabId, p: Data): React.ReactNode {
     case "jam":
       return (
         <>
-          <HoursForm ctx={p.ctx} branch={b.id} initial={p.hours} read={<div><HoursTable hours={p.hours} /></div>} />
+          <HoursForm ctx={p.ctx} branch={b.id} initial={p.hours} read={<div className="grid min-w-0 gap-3"><HoursTable hours={p.hours} /><ShortHours hours={p.hours} /></div>} />
           <FormSection title="Libur & Tutup Khusus" description={`Hari ini di cabang: ${DAYS[new Date(`${p.today}T12:00:00Z`).getUTCDay()]}, ${dayLabel(p.today)}.`}>
             {p.closures.length === 0
               ? <p className="m-0 text-sm text-muted-foreground">Belum ada libur terjadwal.</p>

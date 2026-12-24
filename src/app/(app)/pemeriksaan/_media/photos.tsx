@@ -15,12 +15,13 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { Comparison, MediaRow, PhotoAngle, PhotoArea } from "../../../../modules/clinical/media/media";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import { GrantConsent } from "../../pasien/[id]/forms";
+import { GrantConsent } from "../../pasien/[id]/consent-form";
 import { compareAction, type CompareState, type MediaState, removeAction, uploadAction } from "./actions";
 import { extension, type Prepared, preparePhoto } from "./encode";
 import { AreaField, AreaForm } from "./area";
-import { ANGLE_LABEL, type AreaChoice, areaReady, defaultPair, noArea, groupByAngle, nextAngle, type Photo, REASON_LABEL, SHOWN } from "./labels";
+import { ANGLE_LABEL, type AreaChoice, areaReady, defaultPair, noArea, groupByAngle, nextAngle, type Photo, photoBefore, REASON_LABEL, SHOWN } from "./labels";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Key } from "../../../../components/ui/form-key";
 
 const muted = "m-0 text-sm text-muted-foreground";
 const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
@@ -70,7 +71,7 @@ function Img({ id, width, height, label, thumb, eager = false, fill = false, hre
 // The action is called directly (not through useActionState), so a failed request (network drop, 413) is an unknown outcome too: n
 // stays, the form keeps its key and bytes instead of being torn down by the error boundary.
 const NETWORK = "Koneksi terputus sebelum jawaban diterima; foto mungkin sudah tersimpan. Tekan Simpan Foto lagi untuk memastikan; foto tidak akan tercatat dua kali.";
-function Upload({ ctx, path, upload }: { ctx: RenderedContext; path: string; upload: UploadTo }) {
+function Upload({ ctx, path, upload, photos }: { ctx: RenderedContext; path: string; upload: UploadTo; photos: PanelPhoto[] }) {
   const [area, setArea] = useState<AreaChoice>(() => noArea(upload.areas));
   const [angle, setAngle] = useState<PhotoAngle>("depan");
   const [s, setS] = useState<MediaState>({});
@@ -92,10 +93,10 @@ function Upload({ ctx, path, upload }: { ctx: RenderedContext; path: string; upl
       setArea((a) => (a.area === "intimate" ? { ...a, agreed: false, noFace: false, companion: "" } : a)); // each intimate photo is agreed on its own
     }
   }
-  return <UploadForm key={`u${s.n ?? 0}`} ctx={ctx} path={path} upload={upload} angle={angle} setAngle={setAngle} area={area} setArea={setArea} act={act} pending={pending} s={s} />;
+  return <UploadForm key={`u${s.n ?? 0}`} ctx={ctx} path={path} upload={upload} photos={photos} angle={angle} setAngle={setAngle} area={area} setArea={setArea} act={act} pending={pending} s={s} />;
 }
-function UploadForm({ ctx, path, upload, angle, setAngle, area, setArea, act, pending, s }: {
-  ctx: RenderedContext; path: string; upload: UploadTo; angle: PhotoAngle; setAngle: (a: PhotoAngle) => void; area: AreaChoice; setArea: (a: AreaChoice) => void;
+function UploadForm({ ctx, path, upload, photos, angle, setAngle, area, setArea, act, pending, s }: {
+  ctx: RenderedContext; path: string; upload: UploadTo; photos: PanelPhoto[]; angle: PhotoAngle; setAngle: (a: PhotoAngle) => void; area: AreaChoice; setArea: (a: AreaChoice) => void;
   act: (f: FormData) => void; pending: boolean; s: MediaState;
 }) {
   const id = useId();
@@ -107,6 +108,7 @@ function UploadForm({ ctx, path, upload, angle, setAngle, area, setArea, act, pe
   // are then locked, so "Simpan Foto" again replays the same request instead of adding the photo twice.
   const [sent, setSent] = useState(false);
   const locked = sent && !pending;
+  const before = photoBefore(photos, prep?.angle ?? angle, area.area);
   useEffect(() => () => { if (prep) URL.revokeObjectURL(prep.url); }, [prep]);
   async function choose(file: File | undefined) {
     setErr(null);
@@ -141,6 +143,10 @@ function UploadForm({ ctx, path, upload, angle, setAngle, area, setArea, act, pe
     setSent(true);
     act(f);
   }
+  const preview = prep && (
+    // eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared thumbnail
+    <img src={prep.url} alt={`Pratinjau foto ${ANGLE_LABEL[prep.angle]}`} className="block h-auto w-full rounded-lg bg-muted" />
+  );
   return (
     <form method="post" onSubmit={submit} aria-label="Ambil foto klinis" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} />
@@ -153,18 +159,29 @@ function UploadForm({ ctx, path, upload, angle, setAngle, area, setArea, act, pe
           options={(Object.keys(ANGLE_LABEL) as PhotoAngle[]).map((a) => ({ value: a, label: ANGLE_LABEL[a] }))} />
       </div>
       <AreaField areas={upload.areas} value={area} onChange={setArea} disabled={locked || pending} />
-      <div className="grid min-w-0 gap-1">
+      <div className={before ? "grid min-w-0 items-start gap-4 @min-[36em]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid min-w-0"}>
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-f`} className={FIELD_LABEL}>Ambil Foto</label>
         <FileInput id={`${id}-f`} accept="image/jpeg,image/png" capture="environment" aria-describedby={`${id}-h`} disabled={locked}
           onChange={(e) => void choose(e.currentTarget.files?.[0])} className="min-h-[var(--target-clinical)]" />
-        <p id={`${id}-h`} className={FIELD_HINT}>Kamera belakang di ponsel atau tablet. Foto dikecilkan dan lokasi atau data perangkat di dalam foto dihapus sebelum dikirim.</p>
+        <p id={`${id}-h`} className={FIELD_HINT}>Di ponsel atau tablet, kamera belakang terbuka. Lokasi dan data perangkat di dalam foto dihapus sebelum dikirim.</p>
+        {area.area !== "" && !before && <p className={muted}>{`Belum ada foto ${ANGLE_LABEL[prep?.angle ?? angle].toLowerCase()} sebelum tindakan untuk area ini.`}</p>}
+      </div>
+      {before && (
+        <figure className={`m-0 grid min-w-0 content-start gap-1 ${prep ? "" : "max-w-[16rem]"}`}>
+          <div className={prep ? "grid min-w-0 grid-cols-2 items-start gap-2" : "min-w-0"}>
+            <Img key={before.id} id={before.id} width={before.thumb_width ?? before.width} height={before.thumb_height ?? before.height} label={`Foto lalu, ${alt(before)}`} thumb={!!before.thumb_width && !!before.thumb_height} />
+            {prep && preview}
+          </div>
+          <figcaption className={muted}>{`Foto lalu ${day(before.taken_at)}${before.thisVisit ? ", kunjungan ini" : ""}${prep ? " di kiri, foto baru di kanan" : ""}. Samakan jarak dan cahaya, tanpa riasan.`}</figcaption>
+        </figure>
+      )}
       </div>
       {busy && <p role="status" className={muted}>Menyiapkan foto…</p>}
       {err && <p role="alert" className="m-0 text-[var(--danger)]">{err}</p>}
       {prep && (
         <div className="grid min-w-0 max-w-[16rem] gap-1">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared thumbnail */}
-          <img src={prep.url} alt={`Pratinjau foto ${ANGLE_LABEL[prep.angle]}`} className="block h-auto w-full rounded-lg bg-muted" />
+          {!before && preview}
           <span className={muted}>{`${ANGLE_LABEL[prep.angle]} · ${prep.p.width} × ${prep.p.height} px`}</span>
         </div>
       )}
@@ -194,10 +211,6 @@ function Remove({ ctx, path, photo }: { ctx: RenderedContext; path: string; phot
       </form>
     </Disclosure>
   );
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 // ── Bandingkan (CLIN-015): two photos side by side at equal size, warnings in plain words, never a score ──
@@ -258,13 +271,13 @@ export function PhotoPanel({ ctx, path, photos, documents, upload, consent, cons
       {upload && consent === false && (
         <div role="status" className="grid min-w-0 gap-1 rounded-lg border border-border bg-muted/40 p-3">
           <p className="m-0 font-medium text-foreground">Pasien belum memberi persetujuan foto klinis.</p>
-          <p className={muted}>{consentText === undefined ? "Minta dokter, Beauty Consultant, atau FO mencatatnya dulu. Setelah itu foto dapat diambil."
+          <p className={muted}>{consentText === undefined ? "Minta dokter, Beauty Consultant, atau front office mencatatnya dulu. Setelah itu foto dapat diambil."
             : consentText ? "Tunjukkan teks di bawah ke pasien. Setelah pasien setuju dan dicatat, foto dapat diambil."
-            : "Teks persetujuan foto klinis belum diterbitkan. Minta owner menerbitkannya di Privasi & Persetujuan."}</p>
+            : "Teks persetujuan foto klinis belum diterbitkan. Minta Owner menerbitkannya di Privasi & Persetujuan."}</p>
           {consentText && <div className="mt-2 max-w-[72ch]"><GrantConsent ctx={ctx} patient={upload.patient} texts={{ clinical_photo: consentText }} active={[]} only="clinical_photo" path={path} /></div>}
         </div>
       )}
-      {upload && consent === true && <Upload ctx={ctx} path={path} upload={upload} />}
+      {upload && consent === true && <Upload ctx={ctx} path={path} upload={upload} photos={photos} />}
       {photos.length === 0 ? <p className={muted}>{ctx.r === "bc" ? "Belum ada foto klinis yang dapat Anda lihat. Foto lain dibuka dokter atau perawat." : "Belum ada foto klinis."}</p> : (
         <div className="grid min-w-0 gap-4">
           {groups.map((g) => (

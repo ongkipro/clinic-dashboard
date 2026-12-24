@@ -19,7 +19,7 @@ export async function generateMetadata({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published" || !resolved.dto.sections.treatments) return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `Perawatan — ${resolved.dto.brand}`,
+    title: `Perawatan · ${resolved.dto.brand}`,
     description: `Informasi perawatan klinis yang tersedia di ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };
@@ -58,7 +58,7 @@ export default async function TreatmentsListPage({
         <header className="grid gap-2">
           <h1 className="m-0 text-[2rem] font-bold tracking-tight">Perawatan</h1>
           <p className="m-0 text-[1rem] text-[var(--label-2)]">
-            Informasi layanan klinis di {dto.brand}. Kelayakan tindakan ditentukan melalui evaluasi dokter.
+            Perawatan yang tersedia di {dto.brand}. Dokter memeriksa dulu apakah perawatannya cocok untuk Anda.
           </p>
         </header>
 

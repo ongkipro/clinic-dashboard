@@ -16,7 +16,7 @@ import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { OneVisitOpen, VisitLine, VisitMore } from "../../../components/visit-track/visit-line";
-import { currentStep, VisitTrack } from "../../../components/visit-track/visit-track";
+import { VisitTrack } from "../../../components/visit-track/visit-track";
 import type { RoomVisit, Waits } from "../../../modules/treatment/treatment";
 import { isNegated } from "../pemeriksaan/labels";
 import { waitMinutes, waitText } from "../pemeriksaan/worklist";
@@ -25,8 +25,9 @@ import { RowLink } from "../pemeriksaan/row-link";
 import { CLINICAL_CARD } from "../pemeriksaan/section";
 import { NotesDue } from "./record-sections";
 import { withChoice } from "./record-text";
-import { track } from "./track";
+import { standsAt, track } from "./track";
 import { loadList } from "./data";
+import { REPORT_DEVICE } from "../logbook/alat/link";
 import { CLINICAL_CONTROL, STAGE_LABEL, STATE_LABEL } from "./labels";
 import { NoBranch } from "./no-branch";
 
@@ -46,7 +47,7 @@ function readiness(v: RoomVisit, waits: Waits | null): { tone: StatusTone; label
 
 function VisitRow({ v, now, waits, allergies }: { v: RoomVisit; now: string; waits: Waits | null; allergies: string[] }) {
   const t = track(v);
-  const at = currentStep(t.states)?.step ?? "Selesai";
+  const at = standsAt(v, t.states);
   const start = readiness(v, waits);
   const running = v.items.some((i) => i.execution && i.execution.state !== "finished");
   return (
@@ -118,7 +119,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ tampil?: string 
   return (
     // one visit track open at a time, over all room cards
     <OneVisitOpen>
-    <ListPage as="section" title={TITLE} subtitle="Pasien dengan tindakan hari ini. Yang bisa dimulai ada di atas."
+    <ListPage as="section" title={TITLE} secondary={[REPORT_DEVICE]} subtitle="Pasien dengan tindakan hari ini. Yang bisa dimulai ada di atas."
       tabsLabel="Pasien yang ditampilkan" tabs={[{ label: "Semua pasien", href: "/ruang", active: !mine }, { label: "Tugas saya", href: "/ruang?tampil=saya", active: mine }]}
       toolbar={<Suspense fallback={null}><NotesDue /></Suspense>}
       state={visits.length === 0 && mine ? { kind: "empty", message: "Belum ada pasien untuk Anda hari ini. Petugas dipilih di Ceklis Tindakan pasien.", action: "Lihat Semua Pasien", actionHref: "/ruang" } : visits.length === 0 ? { kind: "empty", message: `Belum ada pasien dengan tindakan hari ini di ${branch_name}.`, art: <HariTenangScene /> } : { kind: "rows" }}>

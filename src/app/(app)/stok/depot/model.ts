@@ -17,3 +17,8 @@ export function checkMove(i: { from: string; to: string; batch: string; quantity
   if (available !== null && Number(i.quantity) > available) return { ok: false, error: "Jumlah melebihi stok batch di depot asal." };
   return { ok: true };
 }
+const days = (from: string, to: string) => Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from)) / 86_400_000);
+/** What a depot holds, in the order it needs a hand: what may not be used, then by date. `near`: the days left while they are inside the branch's warning. */
+export const inOrder = (hs: readonly Holding[], today: string, nearDays: number) => hs.filter((h) => h.quantity > 0)
+  .map((h) => { const left = days(today, h.expiry); return { ...h, near: !h.unfit && left <= nearDays ? left : null }; })
+  .sort((a, b) => Number(!!b.unfit) - Number(!!a.unfit) || a.expiry.localeCompare(b.expiry) || a.name.localeCompare(b.name, "id"));

@@ -8,13 +8,13 @@ export const PICKUP_BLOCKER: Record<PickupBlocker, { label: string; next: string
   copy_closed: { label: "Ditutup, beli di tempat lain", next: "Pasien memakai salinan resepnya di apotek lain." },
   all_taken: { label: "Sudah diambil semua", next: "Pasien perlu resep baru dari dokter." },
   prescription_expired: { label: "Resep sudah lewat masa berlaku", next: "Pasien perlu resep baru dari dokter." },
-  ask_doctor: { label: "Kembali ke dokter", next: "Ada perubahan pada pasien. Beri tahu dokternya langsung, sistem tidak mengirim pemberitahuan. Dokter menulis resep baru bila perlu." },
+  ask_doctor: { label: "Kembali ke dokter", next: "Pasien menyebut perubahan, misalnya alergi baru, hamil, atau keluhan. Dokter sudah diberi tahu dan menulis resep baru bila perlu." },
   still_waiting: { label: "Sedang diproses", next: "Selesaikan pengambilan yang sekarang dulu." },
   refund_first: { label: "Sudah dibayar, belum diserahkan", next: "Obat ini pernah ditagih lalu dibatalkan di apotek. Kasir mengembalikan uangnya dulu, baru obatnya dapat diminta lagi." },
   broken_quantity: { label: "Sisanya bukan bilangan bulat", next: "Pasien perlu resep baru dari dokter." },
 };
 /** "Ulang ke-1 dari 2" or "Sisa 6 tablet": what the patient may still take. */
-export const roundText = (x: Pick<PickupRow, "kind" | "round" | "repeats" | "handed">) => (x.kind === "repeat" ? `Ulang ke-${x.round} dari ${x.repeats}` : Number(x.handed) > 0 ? "Sisa pengambilan sebelumnya" : "Belum diambil");
+export const roundText = (x: Pick<PickupRow, "kind" | "round" | "repeats" | "handed">) => (x.kind === "repeat" ? (x.round > x.repeats ? "Semua sudah diambil" : `Ulang ke-${x.round} dari ${x.repeats}`) : Number(x.handed) > 0 ? "Sisa pengambilan sebelumnya" : "Belum diambil");
 /** iter, det and nedet as Indonesian pharmacies write them, with the amount when only a part was handed over. */
 export function handedText(i: { quantity: number; handed: boolean; handed_quantity?: number; repeats: number }, amount: (n: number) => string): string {
   const got = Number(i.handed_quantity ?? (i.handed ? i.quantity : 0));

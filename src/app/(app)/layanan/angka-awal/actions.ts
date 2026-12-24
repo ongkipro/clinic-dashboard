@@ -13,10 +13,12 @@ const REASONS = {
   source: "Tulis sumber angkanya, misalnya manual alat (minimal 3 huruf).",
   sort: "Pilih jenis tindakannya.",
   pairs: "Jarak antar tindakan ditulis 1 sampai 365 hari, atau dikosongkan.",
+  from: "Tanggal mulai menunggu surat pelimpahan tidak boleh sebelum hari ini.",
+  hold_from: "Pilih tanggal mulai menunggu surat pelimpahan.",
   rescue: "Lengkapi jawaban tentang penawar filler.",
   rescue_cosmetic: "Nomor yang diawali NA sampai NE adalah nomor kosmetik. Penawar filler yang disuntikkan harus punya nomor izin edar obat.",
   rescue_minutes: "Waktu ke rumah sakit ditulis 1 sampai 600 menit.",
-  rescue_asked_on: "Tanggal bertanya ke rumah sakit tidak boleh setelah hari ini.",
+  rescue_asked_on: "Tanggal bertanya ke rumah sakit paling lama 6 bulan lalu dan tidak boleh setelah hari ini.",
 };
 export async function adoptAction(p: PaperState, f: FormData): Promise<PaperState> {
   let values: AdoptInput;

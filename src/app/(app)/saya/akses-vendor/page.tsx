@@ -34,13 +34,13 @@ const STATE: Record<OwnerSession["state"], { label: string; tone: "warning" | "s
   tenant_closed: { label: "Klinik ditutup", tone: "neutral" },
   ended: { label: "Berakhir", tone: "neutral" },
 };
-const CLASS: Record<string, string> = { config: "konfigurasi", personal: "data pribadi", clinical: "isi medis layanan", money_total: "total uang", never: "tidak lagi dibuka untuk KlinikMu" };
+const CLASS: Record<string, string> = { config: "pengaturan", personal: "data pribadi", clinical: "isi medis layanan", money_total: "total uang", never: "tidak lagi dibuka untuk KlinikMu" };
 const END: Record<string, string> = { owner: "diakhiri Owner", operator: "diakhiri petugas KlinikMu", expired: "waktu habis", tenant_closed: "klinik ditutup" };
 // support_session_bind refusal codes (0049), plus the vendor guard's (session, role, network).
 const REFUSED: Record<string, string> = {
   not_active: "sesi tidak aktif", awaiting_owner: "belum disetujui Owner", not_opener: "bukan petugas yang membuka sesi",
   no_ticket: "tanpa izin akses", ticket_exists: "izin akses ganda", not_found: "sesi tidak ditemukan",
-  isolation_not_read_committed: "mode transaksi tidak diizinkan", no_session: "tanpa sesi masuk", role_not_held: "peran tidak sesuai",
+  isolation_not_read_committed: "cara membaca data tidak diizinkan", no_session: "tanpa sesi masuk", role_not_held: "peran tidak sesuai",
   ip_not_allowed: "jaringan tidak diizinkan", totp_not_verified: "verifikasi dua langkah kedaluwarsa", unknown: "alasan tidak tercatat",
 };
 
@@ -164,7 +164,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </Section>
 
       {p.isOwner && (
-        <Section id="onboarding" title="Akses onboarding" lead={p.grant?.grant ? "Tim onboarding KlinikMu hanya dapat menyiapkan konfigurasi selama akses ini berlaku." : undefined}>
+        <Section id="onboarding" title="Akses onboarding" lead={p.grant?.grant ? "Tim onboarding KlinikMu hanya dapat menyiapkan pengaturan klinik selama akses ini berlaku." : undefined}>
           {!p.grant?.grant ? (
             <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada akses onboarding.</p>
           ) : (

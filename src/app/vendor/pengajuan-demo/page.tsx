@@ -1,24 +1,47 @@
-// Konsol Vendor › Pengajuan Demo (HYG-AUDIT-94, RES2-20): the Ajukan Demo applications from KlinikMu's site, newest first, filtered
+// Konsol Vendor › Pengajuan Demo (HYG-AUDIT-94, RES2-20): the Ajukan Demo applications from KlinikMu's site, what is late first, filtered
 // by state (?status=, an unknown one is not found). Platform owner and onboarding only, the menu rule (19 §3): another vendor role
 // gets the permission state before any reader runs, and the database refuses and logs it anyway (vendor_console_demo_applications).
 // The list carries no contact detail but the name; WhatsApp and email are on the detail page. Applicant text is React text (SEC-21).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { demoApplications } from "../../../modules/vendor/demo/demo";
 import { BRANCH_LABEL, DEMO_STATES, isDemoState, KEEP_MONTHS, pastKeep, ROLE_LABEL, STATE_LABEL, STATE_TONE } from "../../../modules/vendor/demo/labels";
 import { LINKS, siteOrigin } from "../../klinikmu/_site";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { dayWords } from "../tenant/tenant-list";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Pengajuan Demo" };
 
 const HREF = "/vendor/pengajuan-demo";
 const TITLE = "Pengajuan Demo";
+const wibToday = (now: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(now);
+// Whom to call first: the date passed, today, new and never called, a later date, then the rest and the closed ones.
+type Follow = { state: string; follow_up_on: string | null; created_at: string };
+const isClosed = (a: Follow) => a.state === "ditolak" || a.state === "jadi_tenant";
+const rank = (a: Follow, today: string) => (isClosed(a) ? 5 : a.follow_up_on ? (a.follow_up_on < today ? 0 : a.follow_up_on === today ? 1 : 3) : a.state === "baru" ? 2 : 4);
+const byUrgency = (today: string) => (a: Follow, b: Follow) =>
+  rank(a, today) - rank(b, today) || (a.follow_up_on ?? "").localeCompare(b.follow_up_on ?? "") || b.created_at.localeCompare(a.created_at);
+function When({ a, today }: { a: Follow & { assigned_to: string | null }; today: string }) {
+  if (isClosed(a)) return <span className={s.boxMuted}>Selesai</span>;
+  return (
+    <div className="grid gap-1">
+      {a.follow_up_on ? (
+        <span className="flex flex-wrap items-center gap-1.5">
+          {dayWords(a.follow_up_on)}
+          {a.follow_up_on < today && <StatusBadge tone="danger">Terlambat</StatusBadge>}
+          {a.follow_up_on === today && <StatusBadge tone="warning">Hari ini</StatusBadge>}
+        </span>
+      ) : <span>{a.state === "baru" ? "Belum dihubungi" : "Belum ada tanggal"}</span>}
+      <span className={s.boxMuted}>{a.assigned_to ?? "Belum ada yang menangani"}</span>
+    </div>
+  );
+}
 // ACCESS-14, 0334: past its keeping time, not cleared and nobody told the applicant yet; a customer follows the contract file.
 type Due = { state: string; state_changed_at: string; cleared_at: string | null; told_at: string | null; tell_after: boolean };
 const late = (a: Due, now: Date) => a.state !== "jadi_tenant" && !a.cleared_at && !a.told_at && pastKeep(a.state_changed_at, now);
@@ -38,17 +61,20 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
   const status = raw ?? null;
   const r = await demoApplications(await vendorPool(), gate.caller, status);
   if (!r.ok) throw new Error("vendor_console_demo_applications refused");
-  const { rows, counts } = r.data;
+  const { counts } = r.data;
   const now = new Date();
+  const today = wibToday(now);
+  const rows = [...r.data.rows].sort(byUrgency(today));
   const site = siteOrigin();
   const tell = rows.filter((a) => flag(a, now));
   const total = DEMO_STATES.reduce((n, x) => n + (counts[x] ?? 0), 0);
   return shell(
     <div className={s.page}>
-      <div className={s.head}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>Pengajuan demo dari situs KlinikMu. Buka pengajuan untuk melihat kontaknya, mengubah status dan mencatat tindak lanjut.</p>
-      </div>
+      <PageHead
+        href={HREF}
+        lead="Calon klinik yang ingin melihat KlinikMu, dari yang paling perlu dihubungi."
+        actions={<Link prefetch={false} className={s.primary} href={`${HREF}/baru`}>Tulis Pengajuan</Link>}
+      />
       {tell.length > 0 && (
         <section className={s.section} aria-labelledby="kabari">
           <h2 id="kabari" className={s.sectionTitle}>{`Orang yang perlu dikabari (${count.format(tell.length)})`}</h2>
@@ -74,7 +100,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
             )
           }
         >
-          Pengajuan muncul di sini setelah calon klinik mengisi formulir Ajukan Demo di situs KlinikMu.
+          Pengajuan masuk sendiri dari formulir Ajukan Demo di situs KlinikMu. Yang datang lewat telepon atau WhatsApp bisa ditulis dengan Tulis Pengajuan.
         </ListEmpty>
       ) : (
         <section className={s.section} aria-labelledby="daftar">
@@ -110,10 +136,9 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                   <thead>
                     <tr>
                       <th scope="col">Klinik</th>
-                      <th scope="col">Kota</th>
-                      <th scope="col">Cabang</th>
                       <th scope="col">Kontak</th>
                       <th scope="col">Status</th>
+                      <th scope="col">Tindak lanjut</th>
                       <th scope="col">Diajukan</th>
                     </tr>
                   </thead>
@@ -124,16 +149,17 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                           <Link prefetch={false} className={s.rowLink} href={`${HREF}/${a.id}`}>
                             {a.clinic_name}
                           </Link>
+                          <p className={s.help}>{a.city}, {BRANCH_LABEL[a.branch_band] ?? a.branch_band}</p>
                         </th>
-                        <td>{a.city}</td>
-                        <td>{BRANCH_LABEL[a.branch_band] ?? a.branch_band}</td>
                         <td>
-                          {a.contact_name} · {ROLE_LABEL[a.contact_role] ?? a.contact_role}
+                          {a.contact_name}
+                          <p className={s.help}>{ROLE_LABEL[a.contact_role] ?? a.contact_role}</p>
                         </td>
                         <td className="space-x-1.5 whitespace-nowrap">
                           <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
                           <Flag a={a} now={now} />
                         </td>
+                        <td><When a={a} today={today} /></td>
                         <td>{whenWib(a.created_at)}</td>
                       </tr>
                     ))}
@@ -166,6 +192,10 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                         <dd>
                           {a.contact_name} · {ROLE_LABEL[a.contact_role] ?? a.contact_role}
                         </dd>
+                      </div>
+                      <div>
+                        <dt>Tindak lanjut</dt>
+                        <dd><When a={a} today={today} /></dd>
                       </div>
                       <div>
                         <dt>Diajukan</dt>

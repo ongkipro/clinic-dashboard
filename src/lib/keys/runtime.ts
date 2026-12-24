@@ -19,6 +19,13 @@ export function kekRing(): KekRing | null {
   return cached;
 }
 
+// The ring for a write or an opening that cannot go on without it.
+export function requireKekRing(): KekRing {
+  const ring = kekRing();
+  if (!ring) throw new EncryptionUnavailableError();
+  return ring;
+}
+
 // Tests only: a ring injected without a file, or reset.
 export function setKekRingForTests(ring: KekRing | null | undefined): void {
   cached = ring;
@@ -30,7 +37,8 @@ export class EncryptionUnavailableError extends KeyError {
   }
 }
 
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
+// One tenant's keys from the wrapped rows a definer returned; null when it has none.
+export function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
   if (!rows.length) return null;
   const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
   const current = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];

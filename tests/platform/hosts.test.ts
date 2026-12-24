@@ -136,6 +136,12 @@ describe("host resolver", () => {
     for (const h of Object.values(cfg)) expect(allowed(h, "/favicon.ico"), h).toBe(false);
   });
 
+  it("the manifest of the home screen is served on the app host alone", () => {
+    expect(allowed(cfg.app, "/manifest.webmanifest")).toBe(true);
+    for (const h of [cfg.booking, cfg.vendor]) expect(allowed(h, "/manifest.webmanifest")).toBe(false);
+    expect(allowed(cfg.app, "/manifest.webmanifest/x")).toBe(false);
+  });
+
   it("development-only /dev pages are refused in production on every host", () => {
     for (const h of Object.values(cfg)) {
       for (const p of ["/dev", "/dev/galeri", "/DEV/galeri"]) {
@@ -413,5 +419,75 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
     expect((await proxy(req("app.test", "/klinikmu"))).status).toBe(404);
     expect((await proxy(req("vendor.test", "/"))).status).toBe(308);
     expect((await proxy(req("booking.test", "/"))).status).toBe(404);
+  });
+});
+
+describe("proxy: the page of a refused address (ACCOUNT-FLOWS G1 to G5)", () => {
+  const HOSTS = { app: "app.test", booking: "booking.test", vendor: "vendor.test", site: "site.test" };
+  const load = async () => {
+    vi.resetModules();
+    Object.assign(process.env, { APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, SITE_HOST: HOSTS.site });
+    const { proxy } = await import("../../src/proxy");
+    const { NextRequest } = await import("next/server");
+    return (host: string, path: string, init: { method?: string; accept?: string; headers?: Record<string, string> } = {}) =>
+      proxy(new NextRequest(new URL(`http://${host}${path}`), { method: init.method ?? "GET", headers: { host, accept: init.accept ?? "text/html,*/*;q=0.8", ...init.headers } }));
+  };
+  const page = async (r: Response) => {
+    const nonce = /style-src 'nonce-([^']+)'/.exec(r.headers.get("content-security-policy") ?? "")?.[1];
+    const body = await r.text();
+    expect(nonce).toBeTruthy();
+    expect(body).toContain(`<style nonce="${nonce}">`);
+    return body.replaceAll(nonce!, "NONCE");
+  };
+
+  it("a browser gets one page per host, the same bytes for every reason, never the address", async () => {
+    const open = await load();
+    const refused = {
+      app: ["/klinik-a", "/vendor", "/vendor/tenant", "/%76endor", "/klinik-a/booking", "/ads.txt", "/x%2Fy", "/klinikmu"],
+      vendor: ["/masuk", "/saya", "/tidak-ada", "/klinik-a", "/x%2Fy"],
+      booking: ["/", "/masuk", "/vendor", "/klinik-a/xyz", "/login", "/x%2Fy"],
+      site: ["/masuk", "/vendor", "/xyz", "/klinikmu"],
+    };
+    for (const [kind, paths] of Object.entries(refused)) {
+      const seen = new Set<string>();
+      for (const p of paths) {
+        const r = await open(HOSTS[kind as keyof typeof HOSTS], p);
+        expect([r.status, r.headers.get("x-host-policy"), r.headers.get("cache-control"), r.headers.get("x-robots-tag")], `${kind}${p}`).toEqual([404, "refused", "no-store", "noindex, nofollow"]);
+        seen.add(await page(r));
+      }
+      expect(seen.size, kind).toBe(1);
+      const html = [...seen][0];
+      expect(html).toContain("<h1>Halaman tidak ditemukan</h1>");
+      expect(html).not.toMatch(/<script|\sstyle="|https?:|url\(/);
+      if (kind === "booking") expect(html).not.toMatch(/klinikmu/i);
+    }
+  });
+
+  it("everything a browser does not open stays a 404 without a body: API, asset, write, Server Action, unknown host", async () => {
+    const open = await load();
+    const bare = [
+      await open(HOSTS.app, "/api/v1/vendor/x", { accept: "application/json" }),
+      await open(HOSTS.app, "/favicon.ico", { accept: "image/avif,image/webp,*/*" }),
+      await open(HOSTS.vendor, "/vendor/tenant", { method: "POST" }),
+      await open(HOSTS.site, "/", { headers: { "next-action": "abc" } }),
+      await open("unknown.test", "/"),
+      await open(HOSTS.app, "/klinik-a", { method: "HEAD" }),
+    ];
+    for (const r of bare) {
+      expect([r.status, r.headers.get("x-host-policy")]).toEqual([404, "refused"]);
+      expect(await r.text()).toBe("");
+    }
+  });
+
+  it("the words people type for the sign-in lead there on the app host alone, and no clinic can own them", async () => {
+    const open = await load();
+    for (const [path, to] of [["/login", "/masuk"], ["/Login/", "/masuk"], ["/signin", "/masuk"], ["/lupa-password", "/masuk/bantuan"], ["/reset-password", "/masuk/bantuan"], ["/daftar", "/masuk/bantuan"], ["/register", "/masuk/bantuan"]]) {
+      const r = await open(HOSTS.app, `${path}?email=a@b.id`);
+      expect([r.status, r.headers.get("location")], path).toEqual([308, `http://app.test${to}`]);
+      const word = path.replaceAll("/", "").toLowerCase();
+      expect(RESERVED_SEGMENTS.has(word), word).toBe(true);
+      for (const h of [HOSTS.booking, HOSTS.vendor, HOSTS.site]) expect((await open(h, `/${word}`)).status, `${h}/${word}`).toBe(404);
+    }
+    for (const p of ["/daftar/x", "/constructor", "/masuk"]) expect((await open(HOSTS.app, p)).headers.get("location"), p).toBeNull();
   });
 });

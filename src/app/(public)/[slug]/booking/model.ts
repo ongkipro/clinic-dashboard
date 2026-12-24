@@ -2,9 +2,11 @@
 // Closes Findings #1, #3, #4 of t124/WAVE2-PLAN-T124-T126-T127-REVISED-20261124.md §2:
 // 1. Opaque public slugs ONLY (treatmentSlug, branchSlug, doctorSlug — never raw staff/branch/item UUIDs).
 // 2. prefill() drops unknown/unpublished/other-tenant/mismatched parameters silently (cannot probe existence).
-// 3. sourceTag() emits canonical `situs-<page>` or `situs` matching appointments_source_check (`^[a-z0-9][a-z0-9_-]{0,39}$`).
+// 3. sourceTag() emits canonical `situs-<page>`, `situs-<channel>` (LINK_CHANNELS: a closed list for links the clinic shares, 0377) or `situs` matching appointments_source_check (`^[a-z0-9][a-z0-9_-]{0,39}$`).
 // 4. whatsappLink() emits neutral wording + coarse ref ONLY (omits treatment/medical specifics & PII).
 // 5. publicState() returns one frozen NEUTRAL object for every closed/unpublished/unknown tenant.
+
+import { LINK_CHANNELS } from "../../../../modules/crm/sources/labels";
 
 export type PublishedBookingCatalog = {
   treatments: { slug: string; name: string; durationMin: number | null; dpRequired: boolean; dpAmount: number | null; dpNewOnly?: boolean; branchSlugs: string[] }[];
@@ -36,7 +38,7 @@ const findBySlug = <T extends { slug: string }>(list: T[], raw: string): T | und
 export function normalizeSourceHint(page: string | null | undefined): string {
   const p = (page ?? "").trim().toLowerCase();
   const stripped = p.startsWith("situs-") ? p.slice("situs-".length) : p;
-  return (PAGES as readonly string[]).includes(stripped) ? `situs-${stripped}` : "situs";
+  return ([...PAGES, ...LINK_CHANNELS] as readonly string[]).includes(stripped) ? `situs-${stripped}` : "situs";
 }
 export const sourceTag = normalizeSourceHint;
 export const SOURCE_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -86,6 +88,9 @@ export function stepHref(base: string, p: Prefill, to: { step: Step; date?: stri
   q.set("sumber", p.source);
   return `${base}?${q}`;
 }
+
+// The link the clinic puts in its Instagram profile, an ad, and so on; the channel becomes the source of a new patient.
+export const channelLink = (host: string, slug: string, channel: (typeof LINK_CHANNELS)[number]) => `https://${host}/${encodeURIComponent(slug)}/booking?sumber=${channel}`;
 
 // page null = a page outside PAGES (the policy pages): the generic "situs" source tag.
 export function bookingHref(
@@ -163,8 +168,8 @@ export type TenantPublic = { state: TenantState; sitePublished: boolean; brand: 
 
 export const NEUTRAL = Object.freeze({
   kind: "unavailable" as const,
-  title: "Halaman Tidak Ditemukan", // one wording with the site's not-found page ([slug]/not-found.tsx, NEUTRAL_NOT_FOUND_META)
-  body: "Halaman yang Anda cari tidak tersedia.",
+  title: "Halaman tidak ditemukan", // one wording with the site's not-found page ([slug]/not-found.tsx, NEUTRAL_NOT_FOUND_META)
+  body: "Alamat ini tidak ada atau sudah tidak berlaku. Periksa lagi tautan dari klinik Anda.",
 });
 
 export type PublicState = { kind: "open"; brand: string; whatsapp: string | null } | typeof NEUTRAL;

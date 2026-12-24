@@ -5,19 +5,18 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
 import { isMonth, recordAccessCheck } from "../../../../modules/audit/access-check";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { nAfter } from "../../kasir/retry";
 
 export type CheckState = { error?: string; ok?: string; n?: number; note?: string };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Penanggung Jawab Klinik cabang ini yang mencatat pemeriksaan.",
   ERR_INVALID_INPUT: "Bulan ini belum selesai atau sudah terlalu lama. Muat ulang halaman lalu pilih bulan lain.",
   ERR_IDEMPOTENCY_CONFLICT: "Pemeriksaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 export async function checkAction(p: CheckState, f: FormData): Promise<CheckState> {
   const note = str(f, "note");

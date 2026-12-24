@@ -76,7 +76,7 @@ describe("the record", () => {
 describe("before the start", () => {
   const notes = (over: object) => ({
     items: [{ plan_item_id: "i1", uses_device: true, device_types: ["laser"], ...over }],
-    devices: [{ id: "d1", label: "Laser Satu", type: "laser", due: [{ kind: "calibration", on: "2026-11-30" }] }, { id: "d2", label: "RF Dua", type: "rf", due: [{ kind: "maintenance", on: "2026-12-01" }] }, { id: "d3", label: "Laser Baik", type: "laser", due: [] }],
+    devices: [{ id: "d1", label: "Laser Satu", type: "laser", due: [{ kind: "calibration", on: "2026-11-30" }] }, { id: "d2", label: "RF Dua", type: "rf", due: [{ kind: "maintenance", on: "2026-12-01" }] }, { id: "d3", label: "Laser Baik", type: "laser", due: [] }, { id: "d4", label: "Facial Tiga", type: "facial_machine", due: [{ kind: "calibration", on: "2026-12-01" }] }],
   }) as never;
   const show = async (over: object, item = "i1") => {
     const { DeviceDue } = await import("../../src/app/(app)/ruang/room-notes");
@@ -87,9 +87,21 @@ describe("before the start", () => {
     expect(out).toContain("Laser Satu: Kalibrasi seharusnya 30 Nov 2026.");
     expect(out).toContain("Tindakan tetap bisa dimulai");
     expect(out).not.toMatch(/RF Dua|Laser Baik/);
-    expect(await show({ device_types: [] })).toMatch(/Laser Satu.*RF Dua/); // the service names no kind: every device past its check
+    expect(await show({ device_types: [] })).toMatch(/Laser Satu.*RF Dua/); // neither a kind nor a sort: every device past its check
+    expect(await show({ device_types: [], category: "laser_non_ablative" })).toMatch(/Laser Satu.*RF Dua/); // only a sort: the kinds that fit it
+    expect(await show({ device_types: [], category: "laser_non_ablative" })).not.toContain("Facial Tiga");
     expect(await show({ uses_device: false })).toBe(""); // no device, no warning
     expect(await show({}, "other")).toBe("");
+  });
+  it("names a device reported as unusable, with the way to its card, and still does not block (0406)", async () => {
+    const { DeviceDue } = await import("../../src/app/(app)/ruang/room-notes");
+    const n = notes({}) as { devices: { id: string; down?: boolean }[] };
+    n.devices = n.devices.map((d) => ({ ...d, down: d.id === "d3" || d.id === "d2" }));
+    const html = renderToStaticMarkup(createElement(DeviceDue, { notes: n as never, item: "i1" }));
+    expect(text(html)).toMatch(/Laser Baik dilaporkan tidak bisa dipakai.*Laser Satu: Kalibrasi seharusnya/);
+    expect(text(html)).not.toContain("RF Dua"); // a kind this service does not use
+    expect(html).toContain("/logbook/alat/d3");
+    expect(text(html)).toContain("Tindakan tetap bisa dimulai");
   });
 });
 

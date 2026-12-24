@@ -7,12 +7,12 @@ import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { formatQtyId } from "../../../../../modules/import/sheet";
 import type { ReceiptDraft } from "../../../../../modules/purchasing/rules/rules";
 import { loadReceiveForm } from "../../data";
-import { Fresh } from "../../forms";
+import { Fresh } from "../../form-parts";
 import { AskBranch, branchQ, Main, NotOkState, nothingToOrder, wideRole } from "../../frame";
 import { openLines } from "../../labels";
 import { ReceiveForm } from "../receive-form";
 
-export const metadata: Metadata = { title: "Terima Barang — Pembelian" };
+export const metadata: Metadata = { title: "Terima Barang · Pembelian" };
 const TITLE = "Terima Barang";
 
 const typed = (d: ReceiptDraft) => d.lines.map((l) => ({ item: l.item_id, name: l.name, unit: l.unit, batch: l.batch_no, expiry: l.expiry, quantity: formatQtyId(Number(l.quantity)) }));

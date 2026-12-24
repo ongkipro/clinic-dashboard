@@ -40,6 +40,7 @@ function DeviceFields({ devices, previous, fix, typed }: P & { typed: (name: str
           {choices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
         </FormSelect>
       )}</Field>
+      {devices.find((d) => d.id === device)?.down && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">Alat ini dilaporkan tidak bisa dipakai. Pastikan alat yang dipilih benar.</p>}
       {choices.find((d) => d.id === device)?.overdue && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">Kalibrasi atau perawatan alat ini sudah lewat jatuh tempo. Tanyakan manajer sebelum memakainya.</p>}
       {last && <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Sesi lalu, bukan anjuran (${date(last.at)}): ${last.area}, ${last.settings}`}</p>}
       {last?.outcome && last.outcome !== "completed" && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Reaksi sesi lalu: ${OUTCOME_LABEL[last.outcome].toLowerCase()}${last.stop_reason ? `. ${last.stop_reason}` : ""}`}</p>}

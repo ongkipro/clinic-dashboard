@@ -5,27 +5,14 @@
 // Webhooks are ingested on an unbound worker connection (no tenant context; the route resolves the tenant).
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, runCommand, type Json } from "../../lib/command";
 import { assertProductionGoLive, deployEnv } from "../vendor/profile/profile";
 import { currentKekVersion, MAX_BODY_BYTES, MockUnavailableError, mockSecret, SIGNATURE_HEADER, sign, verify } from "./mock";
+import { refusals } from "../refusals";
 
-export class PortError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class PortError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE", "ERR_MIN_DP_NOT_MET"]);
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PortError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+const { call } = refusals(PortError, KNOWN);
 // The deployment environment for this transaction (SET LOCAL: it ends with the transaction).
 export async function bindDeployEnv(db: pg.ClientBase, env = deployEnv()) {
   await db.query(`select set_config('app.deploy_env', $1, true)`, [env]);

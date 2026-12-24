@@ -3,7 +3,7 @@
 // for unpaid. An unpaid expense owns exactly one supplier invoice of kind expense (supplier_invoices.expense_id), paid through the supplier
 // payment flow; corrections are reversals (both reversed together). Posting (ExpenseRecorded / ExpenseReversed) integrates in M8.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
 import { suppliers } from "../purchasing/schema";
 
@@ -82,5 +82,69 @@ export const expenses = pgTable(
       and ${t.state} in (${inList(EXPENSE_STATES)}) and ((${t.state} = 'reversed') = (${t.reversedAt} is not null))
       and num_nonnulls(${t.reversedAt}, ${t.reversedBy}, ${t.reversedAs}, ${t.reverseReason}) in (0, 4)
       and (${t.reverseReason} is null or length(btrim(${t.reverseReason})) between 3 and 300)`),
+  ],
+);
+
+// Biaya Rutin (0372): what comes back every month, and what a person did with each month (one row per cost, month and attempt). A routine cost never books itself.
+export const routineCosts = pgTable(
+  "routine_costs",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    categoryId: uuid("category_id").notNull(),
+    name: text("name").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    dayOfMonth: smallint("day_of_month").notNull(),
+    firstMonth: text("first_month").notNull(),
+    lastMonth: text("last_month"),
+    version: integer("version").notNull().default(1),
+    commandKey: text("command_key").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAs: text("created_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    updatedBy: uuid("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_costs_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_costs_category_fk", columns: [t.tenantId, t.categoryId], foreignColumns: [expenseCategories.tenantId, expenseCategories.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_costs_created_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_costs_updated_by_fk", columns: [t.tenantId, t.updatedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("routine_costs_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("routine_costs_command_key").on(t.tenantId, t.commandKey),
+    index("routine_costs_branch_idx").on(t.tenantId, t.branchId),
+    check("routine_costs_check", sql`length(btrim(${t.name})) between 3 and 120 and ${t.amount} between 1 and 1000000000000 and ${t.dayOfMonth} between 1 and 31 and ${t.version} >= 1
+      and ${t.firstMonth} ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' and (${t.lastMonth} is null or ${t.lastMonth} ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$')
+      and ${KEY(t.commandKey)} and ${t.createdAs} in ('owner','finance','manager')`),
+  ],
+);
+export const routineCostMonths = pgTable(
+  "routine_cost_months",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    costId: uuid("cost_id").notNull(),
+    month: text("month").notNull(),
+    attempt: smallint("attempt").notNull(),
+    expenseId: uuid("expense_id"),
+    skipReason: text("skip_reason"),
+    commandKey: text("command_key").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_cost_months_cost_fk", columns: [t.tenantId, t.costId], foreignColumns: [routineCosts.tenantId, routineCosts.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_cost_months_expense_fk", columns: [t.tenantId, t.expenseId], foreignColumns: [expenses.tenantId, expenses.id] }).onDelete("restrict"),
+    foreignKey({ name: "routine_cost_months_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("routine_cost_months_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("routine_cost_months_once_key").on(t.tenantId, t.costId, t.month, t.attempt),
+    unique("routine_cost_months_expense_key").on(t.tenantId, t.expenseId),
+    unique("routine_cost_months_command_key").on(t.tenantId, t.commandKey),
+    check("routine_cost_months_check", sql`${t.month} ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' and ${t.attempt} between 1 and 100 and num_nonnulls(${t.expenseId}, ${t.skipReason}) = 1
+      and (${t.skipReason} is null or length(btrim(${t.skipReason})) between 3 and 200) and ${KEY(t.commandKey)} and ${t.recordedAs} in ('owner','finance','manager')`),
   ],
 );

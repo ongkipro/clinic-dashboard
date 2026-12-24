@@ -148,11 +148,11 @@ describe("Field", () => {
 });
 
 describe("FileInput", () => {
-  it("keeps the native input (focusable, sr-only) behind a Pilih File label and names no file yet", () => {
+  it("keeps the native input (focusable, sr-only) behind a Pilih Berkas label and names no file yet", () => {
     const html = renderToStaticMarkup(createElement(FileInput, { id: "f", name: "receipt", accept: "application/pdf", required: true }));
     const native = /<input[^>]*>/.exec(html)![0];
     for (const a of ['type="file"', 'id="f"', 'name="receipt"', 'accept="application/pdf"', 'required=""', 'class="peer sr-only"']) expect(native).toContain(a);
-    expect(html).toMatch(/<label for="f" class="[^"]*min-h-\[var\(--target\)\][^"]*">Pilih File<\/label>/);
+    expect(html).toMatch(/<label for="f" class="[^"]*min-h-\[var\(--target\)\][^"]*">Pilih Berkas<\/label>/);
     expect(html).toContain(`>${NO_FILE}</span>`);
   });
   it("names the chosen files", () => {

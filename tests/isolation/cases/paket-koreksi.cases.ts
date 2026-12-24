@@ -11,12 +11,13 @@ import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical
 import { signRecord } from "../../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { runPackageExpiryScan } from "../../../src/modules/packages/expiry";
-import { expiringPackages, extendPackage, packageExtension, restorePackage } from "../../../src/modules/packages/extension";
+import { expiringPackages, unscheduledPackages, extendPackage, packageExtension, restorePackage } from "../../../src/modules/packages/extension";
 import { reserveSession, setPackageContents } from "../../../src/modules/packages/packages";
 import { answerReversal, decideReversal, requestReversal, reversalsForMe, sessionReversal } from "../../../src/modules/packages/reversal";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
 import { stepUpForTests } from "../../support/step-up";
 import { defineCases, type IsolationEnv } from "../case";
+import { png } from "../../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -48,15 +49,6 @@ async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role
 }
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 const k = () => crypto.randomUUID();
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 
 type Seed = { name: string; pkg: string; expired: string; sessions: string[]; asked: string; confirmed: string; today: string; before: string; restore: { sessions: number; value: number } };
 const latest = new Map<string, Seed>();
@@ -140,6 +132,7 @@ const route = (id: string, expect: "filtered" | "not-found", run: (env: Isolatio
 const read = (env: IsolationEnv, session: string) => asMine(env, "owner", (db) => sessionReversal(db, session).then((x) => x.patient?.name ?? null, () => null));
 
 export default defineCases(
+  route("/kasir/paket-saldo/belum-dijadwalkan", "filtered", (env) => asMine(env, "manager", async (db) => ok(await unscheduledPackages(db)))),
   route("/kasir/paket-saldo/akan-berakhir", "filtered", (env) => asMine(env, "manager", async (db) => ok(await expiringPackages(db)))),
   route("/kasir/paket-saldo/[patientId]/perpanjang/[packageId]", "not-found", (env, v) => asMine(env, "owner", (db) => packageExtension(db, v.pkg).then(ok, notFound))),
   route("/kasir/paket-saldo/koreksi-sesi/[sessionId]", "not-found", async (env, v) => {

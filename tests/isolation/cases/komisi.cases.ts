@@ -150,25 +150,25 @@ export default defineCases(
     // T-088: Target & Scorecard Staf (the owner's list; no page yet) never lists B's staff
     targets: await asMine(env, "owner", (db) => listTargets(db as never, { period: thisMonth() })),
   })),
-  route("/komisi/batch/[id]", "not-found", batchMarker, (env, v) => asMine(env, "owner", (db) => getBatch(db as never, v.batch).then(ok, notFound))),
-  route("/komisi/batch/[id]/ekspor#route", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => exportBatch(db as never, v.approved)
-    .then((rows) => ({ status: 200, body: { batch: v.approved, rows } }), notFound))),
+  route("/komisi/batch/[id]", "not-found", batchMarker, (env, v) => asMine(env, "owner", (db) => getBatch(db as never, v.batch)).then(ok, notFound)),
+  route("/komisi/batch/[id]/ekspor#route", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => exportBatch(db as never, v.approved))
+    .then((rows) => ({ status: 200, body: { batch: v.approved, rows } }), notFound)),
   // 0278: the payment page reads the batch; the slips exist for a paid batch only, so B's own finance pays B's approved batch first
-  route("/komisi/batch/[id]/bayar", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved).then(ok, notFound))),
+  route("/komisi/batch/[id]/bayar", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved)).then(ok, notFound)),
   // 0349: the correction page reads the batch the same way
-  route("/komisi/batch/[id]/koreksi-pajak", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved).then(ok, notFound))),
+  route("/komisi/batch/[id]/koreksi-pajak", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved)).then(ok, notFound)),
   route("/komisi/batch/[id]/slip/[staf]", "not-found", bcMarker, async (env, v) => {
     const bc = await paidForBc(env, v);
-    return asMine(env, "finance", (db) => getSlip(db as never, v.approved, bc).then(ok, notFound));
+    return asMine(env, "finance", (db) => getSlip(db as never, v.approved, bc)).then(ok, notFound);
   }),
   route("/saya/komisi/slip/[batch]", "not-found", bcMarker, async (env, v) => {
     await paidForBc(env, v);
-    return asMine(env, "bc", (db) => getSlip(db as never, v.approved).then(ok, notFound));
+    return asMine(env, "bc", (db) => getSlip(db as never, v.approved)).then(ok, notFound);
   }),
   // 0269: a person of B who left owing; the case is written by the seeding pool, read and decided through the commands
   route("/komisi/piutang/[id]", "not-found", debtMarker, async (env) => {
     const id = await debtCase(env);
-    return asMine(env, "owner", (db) => getStaffDebt(db as never, id).then(ok, notFound));
+    return asMine(env, "owner", (db) => getStaffDebt(db as never, id)).then(ok, notFound);
   }),
   route("/komisi/aturan", "filtered", ruleMarker, async (env) => ok({
     owner: await asMine(env, "owner", (db) => listRules(db as never)), finance: await asMine(env, "finance", (db) => listRules(db as never)),

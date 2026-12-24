@@ -4,8 +4,10 @@
 // answer: n) and lets the database decide authority and money (DEC-097).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { keep, str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { MAX_BYTES } from "../../../../modules/compliance/compliance";
 import { type ExpenseFunding, recordExpense, reverseExpense, saveExpenseCategory } from "../../../../modules/expenses/expenses";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
@@ -16,7 +18,6 @@ import { nAfter } from "../../kasir/retry";
 
 // go: a server redirect; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
 export type BiayaState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; fields?: Record<string, string>; go?: string };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FUNDINGS = ["petty_cash", "bank", "unpaid"]; // 0273: no new expense from the drawer
 const COPY: Record<string, string> = {
@@ -24,7 +25,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat biaya.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
@@ -33,9 +34,9 @@ const REASON: Record<string, string> = {
   supplier_required: "Pilih pemasok untuk biaya yang belum dibayar.",
   business_date: "Tanggal biaya tidak boleh di masa depan.",
   category: "Pilih kategori biaya.",
-  expense: "Periksa jumlah dan keterangan biaya (3–200 karakter).",
+  expense: "Periksa jumlah dan keterangan biaya (3 sampai 200 huruf).",
   above_petty: "Jumlahnya melebihi saldo kas kecil cabang ini. Catat dulu pengisian di Kas Kecil, atau pilih sumber dana lain.",
-  reason: "Tulis alasan (3–300 karakter).",
+  reason: "Tulis alasan (3 sampai 300 huruf).",
   category_name_taken: "Nama kategori sudah dipakai.",
   duplicate_invoice_number: "Nomor faktur pemasok ini sudah tercatat.",
   expense_paid: "Utang biaya ini sudah dibayar sebagian atau lunas, jadi biaya tidak dapat dibatalkan.",
@@ -43,25 +44,21 @@ const REASON: Record<string, string> = {
   "category not found": "Kategori tidak ditemukan atau sudah nonaktif.",
   "supplier not found": "Pemasok tidak ditemukan atau sudah nonaktif.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 // The browser empties a file input after every answer, so a refusal asks for the receipt again (an unknown outcome, n kept, says to reload).
-const AGAIN = "Pilih lagi file buktinya.";
+const AGAIN = "Pilih lagi berkas buktinya.";
 const next = (p: BiayaState, s: BiayaState): BiayaState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: BiayaState, s: BiayaState): BiayaState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? REASON[r.split(" ")[0]] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("biaya: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("biaya", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: BiayaState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => BiayaState): Promise<BiayaState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -99,7 +96,7 @@ export async function recordAction(p: BiayaState, f: FormData): Promise<BiayaSta
   if (!DAY.test(date)) return bad("Isi tanggal biaya.", "date");
   if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000_000_000) return bad("Isi jumlah biaya.", "amount");
   if (!FUNDINGS.includes(funding)) return bad("Pilih sumber dana.", "funding");
-  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3–200 karakter).", "description");
+  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3 sampai 200 huruf).", "description");
   if (funding === "unpaid" && !UUID.test(supplier)) return bad(REASON.supplier_required, "supplier");
   if (invoiceNo.length > 60) return bad("Nomor faktur maksimal 60 karakter.", "invoice_number");
   if (hasFile && (file as File).size > MAX_BYTES) return bad("Berkas lebih dari 5 MB.", "receipt");
@@ -124,7 +121,7 @@ export async function saveCategoryAction(p: BiayaState, f: FormData): Promise<Bi
   const active = str(f, "active");
   const typed = { name, active }; // not keep(f): the unticked box posts 0 after the tick's 1, so its last value is always 0
   if (id && !UUID.test(id)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (name.length < 2 || name.length > 60) return stay(p, { error: "Tulis nama kategori (2–60 karakter).", values: typed });
+  if (name.length < 2 || name.length > 60) return stay(p, { error: "Tulis nama kategori (2 sampai 60 huruf).", values: typed });
   const r = await run(p, f, (db, key) => saveExpenseCategory(db, key, id || null, { name, active: active === "" ? undefined : active === "1" }),
     () => ({ ok: id ? "Kategori disimpan." : "Kategori ditambahkan." }));
   return r.values ? { ...r, values: typed } : r;

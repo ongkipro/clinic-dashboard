@@ -59,6 +59,8 @@ async function Body() {
       </FormSection>
       <FormSection stacked title="Nomor yang terdaftar">
         {d.d.numbers.length === 0 ? <p className={muted}>Belum ada nomor terdaftar.</p> : (
+          <>
+          {d.d.numbers.some((n) => n.state === "display_name_pending") && <p className={muted}>Nama tampil yang ditinjau sedang diperiksa Meta. Tidak ada yang perlu Anda lakukan sekarang. Bila sudah lama, tanyakan ke tim KlinikMu.</p>}
           <TableOrRows<N> label="Nomor" rows={d.d.numbers} rowKey={(n) => n.id}
             columns={[
               { id: "nama", label: "Nama tampil", cell: (n) => <ItemCell name={n.display_name} code={formatPhone(n.phone_number)} /> },
@@ -67,6 +69,7 @@ async function Body() {
               { id: "status", label: "Status", cell: stateOf },
             ]}
             row={(n) => <WorkRow key={n.id} name={n.display_name} badge={stateOf(n)} detail={[formatPhone(n.phone_number), purpose(n), n.is_coexistence ? also : null, `Kualitas ${quality(n).toLowerCase()}`].filter(Boolean).join(" · ")} />} />
+          </>
         )}
       </FormSection>
     </ListPage>

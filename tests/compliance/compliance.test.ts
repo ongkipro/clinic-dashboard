@@ -251,7 +251,7 @@ describe("who handles what (07)", () => {
     expect(r1.created).toBe(true);
     expect(r2).toEqual({ fileId: r1.fileId, created: false }); // the page says "tidak ada versi baru"
     // A real calendar date only (no unmapped database error).
-    expect(await code(up(fh, "appointment_pharmacist", pdf("tanggal"), "2026-02-30"))).toMatch(/^file:Tanggal dokumen tidak valid/);
+    expect(await code(up(fh, "appointment_pharmacist", pdf("tanggal"), "2026-02-30"))).toMatch(/^file:Tanggal dokumen belum benar/);
     expect((await itemOf(own, "appointment_pharmacist")).latestVersion).toBe((before ?? 0) + 1);
   });
 

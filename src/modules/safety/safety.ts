@@ -4,35 +4,16 @@
 // the auditor, handled by the facility head; the rest of 0227 is in registers.ts). Commands go through runCommand with the caller's key; database errors are mapped outside it. Results hold ids
 // only.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, type Json } from "../../lib/command";
 import { countEachTenant } from "../../lib/each-tenant";
-import { assertProductionGoLive } from "../vendor/profile/profile";
 import type { DEVICE_RESULTS, INCIDENT_CLASSES, INCIDENT_EVENT_KINDS, INCIDENT_STATES, LOGBOOK_ENTRY_KINDS, LOGBOOK_KINDS, REPORT_CHANNELS, SCHEDULE_KINDS, STERILIZATION_METHODS, WASTE_CATEGORIES } from "./schema";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class SafetyError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new SafetyError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class SafetyError extends CommandError {}
+const { call, command } = refusals(SafetyError, KNOWN);
+export { command };
 export const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]) => call(async () => (await db.query(sql, args)).rows[0].r as T);
 
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
@@ -177,6 +158,6 @@ export type PatientOption = { patient_id: string; visit_id: string; name: string
 export const incidentPatientOptions = (db: pg.ClientBase, branchId: string) => read<PatientOption[]>(db, `select incident_patient_options($1) as r`, [branchId]);
 
 /** The daily due scan (worker connection, no tenant context): alerts the manager of each branch per overdue schedule, the reminders of 0227 (kit, stored
- *  waste, outside reports past their date) and of 0231 (competence letters, delegations). One clinic per transaction. */
+ *  waste, outside reports past their date), of 0231 (competence letters, delegations) and of 0367 (a warranty near its end). One clinic per transaction. */
 export const runDueScan = (db: pg.Pool | pg.ClientBase, today?: string) =>
-  countEachTenant(db, "safety.logbook", `select logbook_due_scan_tenant($1, $2::date) + safety_reminder_scan_tenant($1, $2::date) + staff_paper_scan_tenant($1, $2::date) as n`, today ?? null);
+  countEachTenant(db, "safety.logbook", `select logbook_due_scan_tenant($1, $2::date) + safety_reminder_scan_tenant($1, $2::date) + staff_paper_scan_tenant($1, $2::date) + device_warranty_scan_tenant($1, $2::date) as n`, today ?? null);

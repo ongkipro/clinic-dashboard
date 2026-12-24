@@ -445,7 +445,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
       ["sby", branchA2],
     ]);
 
-    expect(LEDGER_MAP_VERSION).toBe("draft-11-2026-12-24-p30");
+    expect(LEDGER_MAP_VERSION).toBe("draft-12-2026-12-24-saldo");
     expect((await h.admin.query<{ v: string }>(`select public.ledger_map_version() as v`)).rows[0].v).toBe(
       LEDGER_MAP_VERSION,
     );

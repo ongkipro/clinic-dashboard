@@ -177,7 +177,7 @@ describe("the confirmation page (HYG-AUDIT-117)", () => {
     for (const query of [q(second), { langkah: "4", ...mine }]) {
       const html = await show(query, confirm);
       expect(html).toContain("Jadwal Diterima");
-      expect(html).not.toContain("Kode OTP tidak sesuai");
+      expect(html).not.toContain("Kode OTP belum cocok");
       expect(html).not.toContain("Pilih waktu kunjungan");
     }
   });
@@ -198,7 +198,7 @@ describe("the confirmation page (HYG-AUDIT-117)", () => {
     }
     cookieJar.set("cd_pub_booking_intent", "synthetic-intent-token");
     const open = await show({ langkah: "4", galat: "otp_salah", ...mine });
-    expect(open).toContain("Kode OTP tidak sesuai");
+    expect(open).toContain("Kode OTP belum cocok");
     expect(open).toContain("Masukkan kode OTP");
   });
 

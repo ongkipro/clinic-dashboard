@@ -1,4 +1,4 @@
-// T-118 (PR-62, UX-45, OBS-2–OBS-4; R3) — Konsol Vendor › Kesehatan Platform.
+// T-118 (PR-62, UX-45, OBS-2–OBS-4; R3) — Konsol Vendor › Kesehatan Sistem.
 // Slice 1 (now, no database): the allowlist projection of the reader's JSON, error-code sanitising, the OBS-4 thresholds, the Option A
 // "Belum terpantau" sources, filters and every page state, and the rendered view (Scenario PR-62's "no patient name or message text"
 // against a reader that leaks sentinels). Slice 2 (drizzle/0127_vendor_health.sql): the reader on PostgreSQL as clinic_vendor — Scenario
@@ -175,7 +175,7 @@ describe("GAP-04: worker heartbeat and backup age from ops_health_snapshot", () 
     const h = view(ops);
     expect(h).toMatch(/data-metric="worker_heartbeat" data-state="degraded"/);
     expect(h).toContain("Tanda terakhir lewat batas");
-    expect(h).toContain("Antrean event 4");
+    expect(h).toContain("Pekerjaan menunggu 4");
     expect(h).toMatch(/data-metric="backup_age" data-state="ok"/);
     expect(h).toContain("4 jam 0 menit");
     expect(h).not.toContain("Belum ada tanda proses berjalan");
@@ -185,7 +185,7 @@ describe("GAP-04: worker heartbeat and backup age from ops_health_snapshot", () 
       wal_readable: true, wal_archived_at: "2026-12-05T02:00:00Z", wal_failed_at: "2026-12-05T01:30:00Z" } })!;
     const h = view({ snapshot: gap, worker: evaluateWorker(gap, t), backup: evaluateBackup(gap, t) });
     expect(h).toMatch(/data-metric="backup_age" data-state="degraded"/);
-    expect(h).toContain("Arsip database mungkin tidak lengkap, perlu backup baru");
+    expect(h).toContain("Arsip database mungkin tidak lengkap, perlu cadangan baru");
   });
   it("no snapshot, a worker never seen or no backup record stays Belum terpantau", () => {
     expect(view(null)).toContain("Belum ada tanda proses berjalan");
@@ -244,7 +244,7 @@ describe("filters, roles and states", () => {
   });
   it("permission, error, empty, filtered-empty, ok — one at a time", () => {
     const r = (s: Parameters<typeof HealthView>[0]["state"]) => renderToStaticMarkup(HealthView({ state: s }));
-    expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Platform.");
+    expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Sistem.");
     const err = resolveView({ allowed: true, read: { ok: false }, filter: parseFilter({}) });
     expect(err).toEqual({ kind: "error" });
     expect(r(err)).toMatch(/role="alert".*Data kesehatan belum dapat dimuat\..*Coba Lagi/);

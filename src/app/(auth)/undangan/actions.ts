@@ -18,6 +18,7 @@ import { AccountExistsError, PasswordPolicyError } from "../../../auth/server";
 import { appPool } from "../../../modules/org/context/store";
 import { CommandError } from "../../../lib/command";
 import { acceptInvite, acceptOwnerInvite, acceptOwnerWithNewAccount, acceptWithNewAccount, lookupInvite, lookupOwnerInvite } from "../../../modules/org/staff/staff";
+import { unsure } from "../../../lib/unsure";
 
 export type AcceptState = { error?: string };
 // ACCESS-01 (0214): such a pair can only stand in an invitation made before that rule.
@@ -66,6 +67,7 @@ export async function viewInvitationAction(token: unknown): Promise<InvitationVi
   };
 }
 
+const LOST = "Undangan belum pasti diterima. Coba masuk dengan email undangan. Bila belum bisa, buka tautan undangan ini lagi.";
 
 export async function acceptAction(_prev: AcceptState, form: FormData): Promise<AcceptState> {
   const token = form.get("token");
@@ -86,7 +88,7 @@ export async function acceptAction(_prev: AcceptState, form: FormData): Promise<
     if (e instanceof PasswordPolicyError) return { error: e.message };
     if (e instanceof CommandError && e.code === "ERR_ROLE_CONFLICT") return { error: ROLES_APART };
     if (e instanceof AccountExistsError) return { error: "Email ini sudah punya akun. Masuk dengan akun itu, lalu buka tautan undangan ini lagi untuk menerimanya." };
-    throw e;
+    return { error: unsure("undangan", e, LOST) };
   }
   if (!accepted) return { error: GONE };
   redirect("/masuk?undangan=diterima");
@@ -105,7 +107,7 @@ export async function acceptSignedInAction(_prev: AcceptState, form: FormData): 
     if (await lookupOwnerInvite(pool, token)) await acceptOwnerInvite(pool, token, session.userId);
     else await acceptInvite(pool, token, session.userId);
   } catch (e) {
-    if (!(e instanceof CommandError)) throw e;
+    if (!(e instanceof CommandError)) return { error: unsure("undangan", e, LOST) };
     if (e.code === "ERR_FORBIDDEN") return { error: "Undangan ini untuk email lain. Keluar, lalu masuk dengan email undangan." };
     if (e.code === "ERR_ROLE_CONFLICT") return { error: ROLES_APART };
     if (e.code === "ERR_VERSION_CONFLICT") return { error: "Akun Anda sudah terdaftar di klinik ini. Buka Ganti Klinik di menu Saya." };

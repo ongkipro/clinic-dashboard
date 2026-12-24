@@ -32,6 +32,7 @@ import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { packageLine } from "../../../../modules/packages/sessions-left";
 import { AddAllergy, AllergyDecisions } from "../_alergi/forms";
 import { BeforeStart, DoneOnVisit } from "../after-sign";
+import { PastSessions } from "../sesi-lalu";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
 import { CurrentMedicines, MedicinesLoading } from "../current-medicines";
 import { PlanAdvice } from "../plan-advice";
@@ -320,7 +321,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               </div>
             )}
           </Section>
-          <Section id="periksa-h" title="Pemeriksaan" description={editable ? `Simpan dulu, lalu tanda tangani di Langkah berikutnya.${visit.closed ? " Kunjungan sudah ditutup: yang Anda ubah sekarang ditandai sebagai ditulis setelahnya." : ""}` : undefined}>
+          <Section id="periksa-h" title="Pemeriksaan" description={editable ? `Simpan dulu, lalu tanda tangani di bagian Langkah berikutnya.${visit.closed ? " Kunjungan sudah ditutup: yang Anda ubah sekarang ditandai sebagai ditulis setelahnya." : ""}` : undefined}>
             {!exam && (visit.closed ? <p className={muted}>Kunjungan sudah selesai tanpa pemeriksaan.</p>
               : d.isDoctor ? <p className={muted}>Belum dimulai. Tekan Mulai Pemeriksaan di bagian atas halaman.</p>
               : <><p className={muted}>Pemeriksaan belum dimulai dokter.</p>{d.alsoDoctor && <AsDoctor />}</>)}
@@ -341,13 +342,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             )}
             {correctable && ids && (
               <Disclosure summary="Koreksi rekam medis" className="border-t border-border pt-2"><div className="grid min-w-0 gap-4 pb-2 pt-1">
-                <p className={muted}>Dalam 2×24 jam sejak ditandatangani, koreksi menjadi versi baru dengan alasannya. Setelah itu isi klinis terkunci; tambahkan adendum bertanda tangan. Versi dan adendum tetap dapat dibaca.</p>
+                <p className={muted}>Koreksi bisa dibuat dalam 2×24 jam sejak ditandatangani dan disimpan sebagai versi baru. Versi lama tetap terbaca. Setelah itu hanya bisa menambah adendum.</p>
                 <SoapForm ids={ids} exam={exam} correct />
               </div></Disclosure>
             )}
             {addable && ids && (
               <Disclosure summary="Tambah Adendum" className="border-t border-border pt-2"><div className="grid min-w-0 gap-4 pb-2 pt-1">
-                <p className={muted}>{exam.signed_late ? "Pemeriksaan ini ditandatangani setelah hari kunjungan, jadi tidak ada masa koreksi." : "Sudah lewat 2×24 jam sejak ditandatangani, jadi isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30)."} Adendum adalah catatan baru bertanda tangan di bawah rekam medis ini; isi aslinya tetap.</p>
+                <p className={muted}>{exam.signed_late ? "Pemeriksaan ini ditandatangani setelah hari kunjungan, jadi tidak ada masa koreksi." : "Sudah lewat 2×24 jam sejak ditandatangani, jadi isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30)."} Adendum adalah catatan tambahan yang Anda tandatangani. Isi aslinya tidak berubah.</p>
                 <AddendumForm ids={ids} />
               </div></Disclosure>
             )}
@@ -361,6 +362,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           {exam && ids && (
             <Section id="peta-h" title="Peta Wajah & Tubuh">
               <FaceMap ids={ids} marks={exam.marks} catalog={d.catalog} editable={editable} />
+              <Suspense fallback={null}><PastSessions ctx={d.ctx} visit={visit.id} exam={editable ? exam.id : undefined} /></Suspense>
             </Section>
           )}
           {exam?.state === "signed" && <Suspense fallback={null}><DoneOnVisit visit={visit.id} patient={patient.id} /></Suspense>}
@@ -406,7 +408,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {exam.state === "signed" ? (
               <>
                 <p className={muted}>{`${visit.closed ? "Kunjungan sudah selesai. " : ""}Pemeriksaan sudah ditandatangani dan terkunci; ${exam.signed_late ? "ditandatangani setelah hari kunjungan, jadi perubahan hanya lewat adendum." : "perubahan lewat koreksi dalam 2×24 jam, setelah itu lewat adendum."}`}</p>
-                {!visit.closed && <Suspense fallback={null}><BeforeStart visit={visit.id} role={d.role} /></Suspense>}
+                {!visit.closed && <Suspense fallback={null}><BeforeStart visit={visit.id} role={d.role} held={plans.flatMap((p) => p.items.filter((i) => i.held).map((i) => i.id))} /></Suspense>}
               </>
             ) : exam.state === "unfinished" ? (
               <p className={muted}>Pemeriksaan ditutup sebagai tidak diselesaikan. Isinya tetap terbaca, tanpa tanda tangan.</p>
@@ -421,7 +423,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 <SignExam ids={ids} parts={exam.shown_parts} items={planItems} late={visit.past_day} closed={visit.closed} />
               </>
             ) : (
-              <p className={muted}>{`Menunggu tanda tangan dokter pemeriksa.${visit.closed ? "" : " Selama belum ditandatangani, tindakan di Ruang Tindakan belum dapat dimulai."}`}</p>
+              <p className={muted}>{`Menunggu tanda tangan dokter pemeriksa.${visit.closed ? "" : " Tindakan baru bisa dimulai di Ruang Tindakan setelah ditandatangani."}`}</p>
             )}
           </Section>
         )}

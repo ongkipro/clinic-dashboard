@@ -36,11 +36,11 @@ describe("a refusal names its reason", () => {
     field.mockRejectedValueOnce(db("duplicate key value", { code: "23505", constraint: "public_web_fields_tenant_slug_key" }));
     expect((await saveWebFieldAction({}, form(text))).error).toMatch(/dipakai perawatan lain/);
     field.mockRejectedValueOnce(db("violates check constraint", { code: "23514" }));
-    expect((await saveWebFieldAction({}, form(text))).error).toMatch(/^Isian belum valid/);
+    expect((await saveWebFieldAction({}, form(text))).error).toMatch(/^Isian belum benar/);
   });
   it("text changed while it was reviewed", async () => {
     approve.mockRejectedValueOnce(db("ERR_CONFLICT: reviewed content changed before approval", { code: "55000" }));
-    expect((await approveWebReviewAction({}, form({ itemId, expectedVersion: "1", expectedArtifactSha: "a".repeat(64) }))).error).toMatch(/Muat ulang dan tinjau kembali/);
+    expect((await approveWebReviewAction({}, form({ itemId, expectedVersion: "1", expectedArtifactSha: "a".repeat(64) }))).error).toMatch(/Muat ulang halaman, lalu periksa lagi/);
   });
   it("a colour without # is refused before the database", async () => {
     expect((await saveSiteSettingsAction({}, form({ ...site, accentHex: "007AFF" }))).error).toMatch(/Warna aksen/);

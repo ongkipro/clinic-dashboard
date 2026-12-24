@@ -95,7 +95,8 @@ export function DecisionForm({ kind, today, person, account }: { kind: DecisionK
       {kind === "settlement_rule" && (
         <>
           {field("Status dari AutoLaris", <input className={s.input} name="status" minLength={2} maxLength={40} pattern="[A-Za-z0-9_]{2,40}" title="Huruf, angka atau garis bawah." placeholder="Contoh: SUCCESS" required />, "Tulis persis seperti di jawaban AutoLaris.")}
-          {field("Artinya", <NativeSelect name="meaning" defaultValue="settled"><option value="settled">Lunas, uang sudah diterima</option><option value="expired">Kedaluwarsa</option><option value="failed">Gagal</option></NativeSelect>)}
+          {field("Artinya", <NativeSelect name="meaning" defaultValue="settled"><option value="settled">Lunas, uang sudah diterima</option><option value="expired">Kedaluwarsa</option><option value="failed">Gagal</option><option value="none">Tidak dipakai lagi</option></NativeSelect>,
+            "Mengganti arti yang salah atau mencabut status juga lewat sini.")}
         </>
       )}
       {kind === "fee_bearer" && field("Pembayaran lewat QRIS dan VA", <NativeSelect name="bearer" defaultValue="vendor">

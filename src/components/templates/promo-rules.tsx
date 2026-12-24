@@ -1,4 +1,4 @@
-// "Boleh dan jangan dalam promosi" (q-privacy-15), the same list wherever a clinic writes site text, campaigns or replies. Closed by default:
+// "Yang boleh dan tidak boleh dalam promosi" (q-privacy-15), the same list wherever a clinic writes site text, campaigns or replies. Closed by default:
 // it is a help beside the work, not the work.
 import { PROMO_DO, PROMO_DONT } from "../../modules/public-site/rules/promotion";
 import { Disclosure } from "../ui/disclosure";
@@ -11,7 +11,7 @@ export function PromoRules({ open, message, className }: { open?: boolean; messa
     </section>
   );
   return (
-    <Disclosure summary="Boleh dan jangan dalam promosi" open={open} className={className}>
+    <Disclosure summary="Yang boleh dan tidak boleh dalam promosi" open={open} className={className}>
       <div className="@container grid min-w-0 gap-3 pt-1">
         <div className="grid min-w-0 gap-4 @min-[36rem]:grid-cols-2">{list("Boleh", PROMO_DO)}{list("Jangan", PROMO_DONT)}</div>
         <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">

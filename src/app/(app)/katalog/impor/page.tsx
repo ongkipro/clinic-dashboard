@@ -50,9 +50,9 @@ async function Body() {
           { name: "nama", text: "Nama item (2 sampai 120 huruf)." },
           { name: "kategori_pajak", text: "jasa medis, jasa kena pajak, barang kena pajak, atau bukan objek pajak. Wajib untuk item baru; kosong = tetap. Layanan baru di klinik yang belum PKP boleh kosong: menjadi jasa kena pajak." },
           { name: "dasar_pajak", text: "Alasan kategori pajak berlaku. Wajib untuk item baru; kosong = tetap." },
-          { name: "harga_normal", text: "Rupiah bulat: 350000 atau 350.000. Titik hanya pemisah ribuan; koma dan desimal ditolak." },
-          { name: "kode_cabang", text: `Opsional, bersama harga_cabang: ${codes || "kode cabang klinik"}. Satu baris per cabang; ulangi kolom item yang sama.` },
-          { name: "harga_cabang", text: owner ? "Harga khusus cabang, berlaku hari ini; minimal Rp1, aturan angka yang sama. Jadwal harga yang sudah ada tetap berlaku pada tanggalnya." : "Hanya Owner yang dapat mengimpor harga cabang; kosongkan kolom ini." },
+          { name: "harga_normal", text: "Rupiah bulat, misalnya 350000 atau 350.000. Tanpa koma." },
+          { name: "kode_cabang", text: `Boleh kosong. Diisi bersama harga_cabang: ${codes || "kode cabang klinik"}. Satu baris per cabang; ulangi kolom item yang sama.` },
+          { name: "harga_cabang", text: owner ? "Harga khusus cabang, berlaku hari ini, minimal Rp1. Angkanya ditulis seperti harga normal. Jadwal harga yang sudah ada tetap berlaku pada tanggalnya." : "Hanya Owner yang dapat mengimpor harga cabang; kosongkan kolom ini." },
         ]}
         dryRun={dryRunCatalogAction}
         apply={applyCatalogAction}

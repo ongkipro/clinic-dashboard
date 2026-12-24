@@ -3,7 +3,7 @@
 // branches, BC photos only, audited media_listed); the panel only mirrors the write rules (media_add: BC, doctor, nurse at the visit's
 // branch on an open visit; media_remove: the uploader or a facility head at the branch) and reads the clinical_photo consent before
 // offering Ambil Foto. The default Bandingkan pair (earliest and latest of one angle) is compared here (audited media_compared).
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { compareMedia, type Comparison, listMedia, type MediaRow, type PhotoArea } from "../../../../modules/clinical/media/media";
 import { renderedContext } from "../../../../modules/org/context/context";
@@ -14,7 +14,6 @@ import { AREA_NAMERS, defaultPair, isPhoto, REMOVERS, UPLOADERS } from "./labels
 import { type PanelPhoto, PhotoPanel } from "./photos";
 
 const muted = "m-0 text-sm text-muted-foreground";
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // An optional read under its own savepoint: a refusal leaves the panel readable (null).
 async function optional<T>(db: Db, name: string, fn: () => Promise<T>): Promise<T | null> {
   await db.query(`savepoint ${name}`);
@@ -57,7 +56,7 @@ export async function MediaPanel({ patientId, visit, path, compare = true }: {
     const initial: Comparison | null = pair ? await optional(db, "media_compare", () => compareMedia(db, pair[0].id, pair[1].id)) : null;
     return { rows, consent, text, initial, areas };
   });
-  if (!out) return <p className={muted}>Foto klinis tidak dapat ditampilkan untuk peran atau cabang aktif ini.</p>;
+  if (!out) return <p className={muted}>Foto klinis tidak dapat ditampilkan untuk peran Anda di cabang ini.</p>;
   const removable = (m: MediaRow) =>
     REMOVERS.includes(role) && m.branch_id === c.activeBranchId && (role === "facility_head" || m.uploaded_by === c.staffId);
   const photos: PanelPhoto[] = out.rows.filter(isPhoto).map((m) => ({ ...m, removable: removable(m), nameable: AREA_NAMERS.includes(role) && m.branch_id === c.activeBranchId, thisVisit: m.visit_id === visit?.id }));

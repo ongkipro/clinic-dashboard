@@ -1,7 +1,7 @@
 // Persetujuan Tindakan data (UX-39, PR-11; T-054): the consents needed today at the active branch and one visit's
 // page. Doctor or nurse of the branch (DEC-065); the database decides.
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type ConsentPage, consentPage, type ConsentQueue, consentQueue, type ConsentText, consentText, contraindicationsOf } from "../../../modules/clinical/consent/consent";
 import { type Caution, cautionValues, patientCautions } from "../../../modules/clinical/intake/intake";
@@ -41,7 +41,6 @@ export type PageData =
       birthDate: string | null; today: string; cautions: Caution[] | null; risks: Record<string, string> };
 
 // The allergy cautions of the patient, as Ruang Tindakan reads them (patient_cautions: doctor and nurse of the branch), under a savepoint.
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 const cautionsOf = (db: Db, patientId: string): Promise<Caution[] | null> => underSavepoint(db, () => patientCautions(db, patientId));
 async function underSavepoint<T>(db: Db, fn: () => Promise<T>): Promise<T | null> {
   await db.query("savepoint consent_cautions");

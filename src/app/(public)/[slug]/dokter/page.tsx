@@ -22,7 +22,7 @@ export async function generateMetadata({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published" || !resolved.dto.sections.doctors) return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `Dokter — ${resolved.dto.brand}`,
+    title: `Dokter · ${resolved.dto.brand}`,
     description: `Daftar dokter praktik resmi di ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };

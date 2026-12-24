@@ -5,8 +5,10 @@
 // kept after an unknown outcome so a retry replays, and after a refusal before the database call) and lets the database decide authority.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { issuedToday } from "../../../modules/inventory/materials/issued";
 import { cancelRequest, issueMaterials } from "../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -25,17 +27,16 @@ import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 export type PharmacyFormState = { error?: string; ok?: string; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi apotek ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini di Apotek.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Aksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_STOCK_INSUFFICIENT: "Stok layak pakai di depot ini tidak cukup.",
-  ERR_STOCK_UNFIT: "Batch kedaluwarsa, ditahan (karantina/suhu menyimpang), atau ditarik.",
+  ERR_STOCK_UNFIT: "Batch ini kedaluwarsa, ditarik, atau ditahan karena karantina atau suhu menyimpang. Pilih batch lain.",
 };
 const REASON: Record<string, string> = {
   vial_disposal_pending: "Sisa vial batch ini menunggu persetujuan untuk dibuang; pakai stok tersegel.",
@@ -46,7 +47,7 @@ const REASON: Record<string, string> = {
   // P03 (0232)
   product_not_declined: "Kasir sudah mencabut tanda tidak diambil. Muat ulang halaman.",
   no_prescriber: "Produk ini tidak berasal dari resep, jadi tidak ada dokter yang diberi tahu.",
-  release: "Tulis alasannya (3–300 huruf).",
+  release: "Tulis alasannya, 3 sampai 300 huruf.",
   release_medicine_only: "Hanya obat dari resep yang bisa diserahkan sebelum dibayar.",
   release_not_needed: "Obat ini tidak menunggu pembayaran. Muat ulang halaman, lalu serahkan seperti biasa.",
   release_visit_only: "Obat ini punya tagihan sendiri. Obat bisa diserahkan setelah tagihannya dibayar.",
@@ -60,23 +61,20 @@ const REASON: Record<string, string> = {
   label_not_printed: "Cetak etiketnya sebelum menyerahkan. Racikan yang dibuat ulang perlu etiket baru.",
   "request issued": "Permintaan ini sudah dikeluarkan.",
   "request cancelled": "Permintaan ini sudah dibatalkan.",
-  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan; apoteker mengeluarkannya, tidak dibatalkan.",
+  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan, jadi tidak bisa dibatalkan. Apoteker mengeluarkan bahannya.",
   "a lapsed vial is open": "Di ruang tujuan masih ada vial terbuka dari batch yang sama yang sudah lewat batas pakai atau menunggu dibuang. Selesaikan Buang Sisa Vial itu dulu.",
   "source depot": "Pilih depot asal selain depot ruang tujuan, dan yang masih aktif.",
   "depot not found": "Depot asal tidak ditemukan di cabang ini. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
 // after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("apotek: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("apotek", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // `fn` may answer its own text: what left the shelf, from which batch (N08).
 async function run(p: PharmacyFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<unknown>): Promise<PharmacyFormState> {
   const key = str(f, "key");
@@ -122,7 +120,7 @@ export async function mapAction(p: PharmacyFormState, f: FormData): Promise<Phar
   if (!UUID.test(version) || !Number.isInteger(row) || row < 0 || row > 49) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(item)) return stay(p, { error: "Pilih item stok." });
   if (!QTY.test(qty) || Number(qty) <= 0) return stay(p, { error: `Tulis jumlah per tindakan. ${QTY_HINT}` });
-  return run(p, f, "Baris resep dipetakan.", (db, key) => mapRecipe(db, key, version, row, { stockItemId: item, quantity: qty }));
+  return run(p, f, "Bahan sudah dihubungkan ke stok.", (db, key) => mapRecipe(db, key, version, row, { stockItemId: item, quantity: qty }));
 }
 
 // Siapkan Bahan: the selected treatment's request (pharmacist), then issued from the chosen depot in one step.

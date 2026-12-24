@@ -12,7 +12,7 @@ export type BertugasData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string }
   | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; today: string; staff: OnDuty[] };
+  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; today: string; now: string; staff: OnDuty[] };
 
 export async function loadBertugas(q: { cabang?: string }): Promise<BertugasData> {
   const rc = await requestContext();
@@ -26,6 +26,7 @@ export async function loadBertugas(q: { cabang?: string }): Promise<BertugasData
     const branches = c.actingRole === "central_cs" ? all : all.filter((b) => allowed.includes(b.id));
     const branch = branches.find((b) => b.id === q.cabang) ?? branches.find((b) => b.id === c.activeBranchId) ?? branches[0];
     if (!branch) return { kind: "no-branch" as const };
-    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, ...(await dutyToday(db, branch.id)) };
+    const now = (await db.query(`select to_char(clock_timestamp() at time zone $1, 'HH24:MI') as t`, [branch.timezone])).rows[0].t as string;
+    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, now, ...(await dutyToday(db, branch.id)) };
   });
 }

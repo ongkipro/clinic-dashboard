@@ -74,7 +74,7 @@ try {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(url);
-      await page.getByText("Rantai log utuh.").waitFor();
+      await page.getByText("Log utuh:").waitFor();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       report.layout = {
         ...(report.layout as object),
@@ -91,28 +91,28 @@ try {
   }
   await page.setViewportSize({ width: 820, height: 900 });
   await page.goto(url);
-  await page.getByText("Rantai log utuh.").waitFor();
-  const firstRow = await page.evaluate(() => Math.round([...document.querySelectorAll('ul[aria-label="Entri log audit"] > li, [role="region"][aria-label="Entri log audit"] tbody tr')].find((e) => (e as HTMLElement).offsetParent)!.getBoundingClientRect().top));
+  await page.getByText("Log utuh:").waitFor();
+  const firstRow = await page.evaluate(() => Math.round([...document.querySelectorAll('ul[aria-label="Catatan log audit"] > li, [role="region"][aria-label="Catatan log audit"] tbody tr')].find((e) => (e as HTMLElement).offsetParent)!.getBoundingClientRect().top));
   flow.push([`UX4D-08: at 820 the first row starts above y 480 (${firstRow})`, firstRow < 480]);
   const text = await page.locator("main").innerText();
-  flow.push(["break-glass with reason shown", text.includes("Akses darurat (break-glass)") && text.includes("Alasan: Pasien gawat, riwayat alergi diperlukan segera")]);
+  flow.push(["break-glass with reason shown", text.includes("Akses darurat ke rekam medis") && text.includes("Alasan: Pasien gawat, riwayat alergi diperlukan segera")]);
   flow.push(["time shown", (await page.locator("main time").count()) >= 2]);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
-  await page.getByText("Rantai log utuh.").waitFor();
+  await page.getByText("Log utuh:").waitFor();
   const openFilter = () => page.locator("main summary", { hasText: "Filter" }).click(); // at 390 the fields sit behind "Filter" (UX4D-08)
   await openFilter();
   await pickOption(page.getByRole("combobox", { name: "Aksi" }), "break_glass");
   await page.getByRole("button", { name: "Terapkan" }).click();
   await page.waitForURL(/aksi=break_glass/);
   flow.push(["after filter url", page.url().replace(BASE, "")]);
-  await page.getByText("Rantai log utuh.").waitFor();
+  await page.getByText("Log utuh:").waitFor();
   flow.push(["filter by action", await page.locator("main li").count()]);
   // The period is a FormDateRangePicker (HYG-AUDIT-61 round 4): open it (a bottom sheet at 390), go two months back, pick the 1st
   // and the 2nd (max is today, so the empty period is in the past; the seed's entries are today) and apply. Only the period filters.
   await page.goto(url);
-  await page.getByText("Rantai log utuh.").waitFor();
+  await page.getByText("Log utuh:").waitFor();
   const back = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 2, 1));
   const d1 = back.toISOString().slice(0, 10), d2 = `${d1.slice(0, 8)}02`;
   await openFilter();
@@ -122,26 +122,26 @@ try {
   await page.locator(`[data-date="${d2}"]`).click();
   await page.getByRole("button", { name: "Terapkan" }).click();
   await page.waitForURL(new RegExp(`dari=${d1}&sampai=${d2}&aksi=&`));
-  await page.getByText("Tidak ada entri log untuk filter ini.").waitFor();
+  await page.getByText("Tidak ada catatan untuk filter ini.").waitFor();
   flow.push(["filtered empty state", true]);
   await page.screenshot({ path: `${OUT}/audit-empty-390.png`, fullPage: true });
 
   // A filtered page past the oldest entry still offers "Hapus Filter" (once), beside the way back to the newest.
   await page.goto(`${BASE}/audit?aksi=break_glass&sebelum=1`);
-  await page.getByText("Tidak ada entri yang lebih lama untuk filter ini.").waitFor();
+  await page.getByText("Tidak ada catatan yang lebih lama untuk filter ini.").waitFor();
   flow.push(["UX4D-08: past the last page of a filter, Hapus Filter shows once", (await page.getByRole("link", { name: "Hapus Filter", exact: true }).count()) === 1
     && (await page.getByRole("link", { name: "Hapus Filter", exact: true }).getAttribute("href")) === "/audit"]);
   await page.screenshot({ path: `${OUT}/audit-past-end-390.png`, fullPage: true });
 
   // URL selectors are ignored: the active context (owner) still decides.
   await page.goto(`${BASE}/audit?klinik=00000000-0000-7000-8000-000000000000&peran=manager`);
-  await page.getByText("Rantai log utuh.").waitFor();
+  await page.getByText("Log utuh:").waitFor();
   flow.push(["URL selectors ignored", true]);
   // A forged context cookie for another clinic falls back to the owner's own clinic.
   await ctx.addCookies([{ name: "clinic_context", value: JSON.stringify({ t: "00000000-0000-7000-8000-000000000000", r: "owner", b: null }), url: BASE }]);
   await page.goto(url);
-  await page.getByText("Rantai log utuh.").waitFor();
-  const fellBack = (await page.locator("main").innerText()).includes("Akses darurat (break-glass)");
+  await page.getByText("Log utuh:").waitFor();
+  const fellBack = (await page.locator("main").innerText()).includes("Akses darurat ke rekam medis");
   if (!fellBack) throw new Error("forged clinic cookie did not fall back to the owner's clinic");
   flow.push(["forged clinic cookie falls back", fellBack]);
   // Ganti Peran → Manajer (not a log reader): the permission message.

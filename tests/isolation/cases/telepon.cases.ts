@@ -2,14 +2,13 @@
 // (interval_booking_check), Kontrol Gratis (control_lines, control_schedule, control_move) and Kartu Filler (treatment_record). Each run seeds in B a filler
 // treatment of a fresh patient with a call due today, then runs as the same role of the caller's own branch: nothing of B is listed or found, every write is
 // refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { controlLines, moveControl, scheduleControl } from "../../../src/modules/cashier/consultation/consultation";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { QUESTIONS } from "../../../src/modules/treatment/call-questions";
 import { decideCall, followUpCalls, recordCall } from "../../../src/modules/treatment/calls";
 import { bookingEarly, intervalRule, setIntervalRule, visitIntervals } from "../../../src/modules/treatment/intervals";
@@ -19,6 +18,8 @@ import { finishTreatment, startTreatment } from "../../../src/modules/treatment/
 import { billAndPay } from "../../support/bill";
 import { stepUpForTests } from "../../support/step-up";
 import { defineCases, type IsolationEnv } from "../case";
+import { png } from "../../support/png";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -42,12 +43,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, staffId);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const mine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 // A verified STR + SIP for B's doctor so the start gate passes for the positive control.
@@ -59,16 +55,6 @@ async function credential(env: IsolationEnv, t: string, b: string, staff: string
       [t, staff, kind, `RG-${crypto.randomUUID().slice(0, 8)}`, br, br ? "2099-12-31" : null, by])).rows[0].id as string;
     await env.owner.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, verifier]);
   }
-}
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
 }
 
 const day = (n: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + n * 86_400_000));

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ segment: vi.fn(), schedule: vi.fn(), propose: vi.fn(), setting: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({ kind: "ok", active: { context: { actingRole: "marketing" } } })),
   appPool: vi.fn(async () => ({})),

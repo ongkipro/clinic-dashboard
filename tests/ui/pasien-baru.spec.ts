@@ -1,7 +1,7 @@
 // T-037 browser evidence (UX-4, PR-5) at 390/820/1180/1440 and 200 % text. Done when: scenario PR-5 in the
 // browser and the NIK never shown back. FO searches first (nothing), registers an adult with a NIK (MRN
 // shown); registers a minor without a guardian (refused with its copy), then with a guardian; registers
-// another person with the same phone (UX-4 copy "Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama. Pilih atau buat baru.",
+// another person with the same phone (UX-4 copy "Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama.",
 // both listed with masked phones; the NIK field shows only a mask and is never refilled; Buat Baru
 // registers); a duplicate NIK is refused with the existing record offered and no Buat Baru; the search by
 // phone lists both; the doctor gets no registration page; central CS on Semua Cabang picks a branch.
@@ -131,7 +131,7 @@ try {
       else await el.fill(value);
     }
   }
-  const adult = { "Nama lengkap": "Sinta Dewi", "Tanggal lahir": "1990-01-01", "Jenis kelamin": "female", "Nomor HP (WhatsApp)": "0812-1111-2222", "NIK (16 digit)": NIK_1,
+  const adult = { "Nama lengkap": "Sinta Dewi", "Tanggal lahir": "1990-01-01", "Jenis kelamin": "female", "Nomor HP (WhatsApp)": "0812-1111-2222", "NIK (16 angka)": NIK_1,
     "Agama": "islam", "Pekerjaan": "Karyawan", "Pendidikan": "s1", "Status perkawinan": "kawin" };
 
   const fCtx = await ctxOf("203.0.113.71");
@@ -194,24 +194,24 @@ try {
   await f.goto(`${BASE}/pasien/baru`);
   await step2(f);
   const minorBirth = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() - 10 * 365 * 86_400_000));
-  await fill(f, { ...adult, "Nama lengkap": "Adik Kecil", "Tanggal lahir": minorBirth, "Nomor HP (WhatsApp)": "0812-3333-4444", "NIK (16 digit)": NIK_CHILD, "Pendidikan": "sd", "Status perkawinan": "belum_kawin", "Pekerjaan": "Pelajar" });
+  await fill(f, { ...adult, "Nama lengkap": "Adik Kecil", "Tanggal lahir": minorBirth, "Nomor HP (WhatsApp)": "0812-3333-4444", "NIK (16 angka)": NIK_CHILD, "Pendidikan": "sd", "Status perkawinan": "belum_kawin", "Pekerjaan": "Pelajar" });
   flow.push(["the guardian section appears for a minor", (await reg(f).getByLabel("Nama wali").count()) === 1]);
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
   await reg(f).locator("p[role=alert]").waitFor();
   const minorErr = await reg(f).locator("p[role=alert]").innerText();
   const kept = await reg(f).getByLabel("Nama lengkap", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value);
-  const nikAfter = await reg(f).getByLabel("NIK (16 digit)", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value);
+  const nikAfter = await reg(f).getByLabel("NIK (16 angka)", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value);
   flow.push(["a minor without a guardian is refused with its copy; fields are kept but the NIK is not refilled", minorErr.includes("wajib punya wali") && kept === "Adik Kecil" && nikAfter === "" && (await noNik(f))]);
-  await fill(f, { "NIK (16 digit)": NIK_CHILD, "Nama wali": "Ibu Adik" });
+  await fill(f, { "NIK (16 angka)": NIK_CHILD, "Nama wali": "Ibu Adik" });
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
   await f.getByText("Pasien terdaftar").waitFor();
   flow.push(["with a guardian the minor registers", (await main(f)).includes("Adik Kecil")]);
   // The same phone as Sinta, a different person: the explicit decision (PR-5, UX-4).
   await f.goto(`${BASE}/pasien/baru`);
   await step2(f);
-  await fill(f, { ...adult, "Nama lengkap": "Rudi Suami", "Tanggal lahir": "1985-01-01", "Jenis kelamin": "male", "NIK (16 digit)": NIK_2 });
+  await fill(f, { ...adult, "Nama lengkap": "Rudi Suami", "Tanggal lahir": "1985-01-01", "Jenis kelamin": "male", "NIK (16 angka)": NIK_2 });
   await reg(f).getByRole("button", { name: "Daftarkan" }).click();
-  await f.getByText("Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama. Pilih atau buat baru.").waitFor();
+  await f.getByText("Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama.").waitFor();
   flow.push(["the duplicate step takes the focus, so it is in view", await reg(f).locator("div[role=alert]").evaluate((e: Element) => e === document.activeElement)]);
   const pauseText = await main(f);
   const masked = await reg(f).getByLabel("Nomor identitas", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value);
@@ -273,7 +273,7 @@ try {
   await c.goto(`${BASE}/pasien/baru?lead=${LEAD}`);
   await step2(c);
   await reg(c).getByLabel("Cabang pendaftaran", { exact: true }).waitFor();
-  await fill(c, { ...adult, "Cabang pendaftaran": seed.makassar, "Nama lengkap": "Pasien Makassar", "Nomor HP (WhatsApp)": "0813-7777-8888", "NIK (16 digit)": "3171010101800004" });
+  await fill(c, { ...adult, "Cabang pendaftaran": seed.makassar, "Nama lengkap": "Pasien Makassar", "Nomor HP (WhatsApp)": "0813-7777-8888", "NIK (16 angka)": "3171010101800004" });
   await reg(c).getByRole("button", { name: "Daftarkan" }).click();
   await c.getByText("Pasien terdaftar").waitFor();
   flow.push(["central CS on Semua Cabang picks a branch and registers", (await main(c)).includes("Pasien Makassar")]);

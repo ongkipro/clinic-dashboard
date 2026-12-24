@@ -2,13 +2,9 @@
 // Pembelian forms (UX-52; T-067). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key (Key, keyed on
 // the answer count n). Every form keeps what was typed after a refusal: it stops React's reset, and its pickers are controlled, because a
 // picker follows the reset event anyway. A form with a page of its own leaves, once saved, for the page that shows the result.
-import { cn } from "cn";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { createContext, Fragment, useActionState, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormColumns, FormFoot, FormGuide, FormRow, FormSection } from "../../../components/templates/form-page";
-import { buttonVariants } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -28,55 +24,12 @@ import { FormInput } from "../../../components/ui/form-input";
 import { formatQtyId } from "../../../modules/import/sheet";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
+import { BranchField, FORM, FormEnd, GRID, ONE, stay, useLeave } from "./form-parts";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
-export const GRID = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[36em]:grid-cols-2 @min-[80em]:grid-cols-3"; // the fields of a small form in a card, by the width of its container
-export const ONE = "max-w-xl"; // the only field of such a form
-// The cards of a form page (templates/form-page.tsx), then FormEnd. On a wide page all of them end where a FormSection does, unless FormColumns has two columns.
-export const FORM = "grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
-export const stay = (e: React.FormEvent) => e.preventDefault(); // onReset: what was typed survives a refusal
-
-export function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
-// Next keeps the last pages mounted when they are left, answers included: opened again, a saved form would leave at once for the record it
-// saved before. So a form that was saved is replaced by a new one when its page is hidden (the clean-up of a layout effect runs then); one
-// that was not saved keeps its draft. Give Fresh a key where the address's ?po= or ?cabang= chooses the record: Next keeps the state across
-// those, and a draft for one PO is not a draft for another.
-const SavedRef = createContext<React.RefObject<boolean> | null>(null);
-export function Fresh({ children }: { children: React.ReactNode }) {
-  const saved = useRef(false);
-  const [n, setN] = useState(0);
-  useLayoutEffect(() => () => {
-    if (saved.current) { saved.current = false; setN((x) => x + 1); }
-  }, []);
-  return <SavedRef value={saved}><Fragment key={n}>{children}</Fragment></SavedRef>;
-}
-// The saved form's address is replaced, so Back leads to the page before it and not to the form.
-export function useLeave(s: BuyFormState, to: string): boolean {
-  const router = useRouter();
-  const saved = !!s.ok;
-  const ref = useContext(SavedRef);
-  useEffect(() => {
-    if (!saved) return;
-    if (ref) ref.current = true;
-    router.replace(to);
-  }, [saved, router, to, ref]);
-  return saved;
-}
-/** The end of a form page: the answer, then Batal (back to the page before) and the save button. */
-export function FormEnd({ answer, back, note, children }: { answer: BuyFormState; back: string; note?: string; children: React.ReactNode }) {
-  return (
-    <div className="grid min-w-0 gap-3">
-      <FormNotice answer={answer} />
-      <FormFoot note={note}><Link href={back} className={cn(buttonVariants({ variant: "ghost" }), "no-underline")}>Batal</Link>{children}</FormFoot>
-    </div>
-  );
-}
 type Opt = { id: string; name: string };
-export const BranchField = ({ branch }: { branch: string | null }) => (branch ? <input type="hidden" name="branch" value={branch} /> : null);
 
 // ── Pemasok ────────────────────────────────────────────────────────────────────────────────────────────
 export function SupplierForm({ ctx, s0 }: { ctx: RenderedContext; s0?: { id: string; name: string; npwp: string | null; contact_name: string | null; phone: string | null;
@@ -358,18 +311,18 @@ export function AllocateForm({ ctx, payment, unallocated, invoices }: { ctx: Ren
   const [to, setTo] = useState("");
   if (unallocated <= 0) return s.ok ? <FormNotice answer={s} /> : null;
   // One invoice may take only a part: what is left can be allocated at once, so the form stays under its answer.
-  if (invoices.length === 0) return <><FormNotice answer={s} /><p className={hint}>Belum ada faktur terbuka dari pemasok ini untuk dialokasikan.</p></>;
+  if (invoices.length === 0) return <><FormNotice answer={s} /><p className={hint}>Semua faktur pemasok ini sudah lunas, jadi belum ada yang bisa dibayar dengan uang ini.</p></>;
   return (
-    <form action={act} onReset={stay} aria-label="Alokasikan pembayaran" className="grid min-w-0 gap-2">
+    <form action={act} onReset={stay} aria-label="Pakai pembayaran untuk faktur" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="payment" value={payment} />
-      <Field label={`Alokasikan ${rp(unallocated)} ke`} className="max-w-xl">{(c) => (
+      <Field label={`Pakai ${rp(unallocated)} untuk`} className="max-w-xl">{(c) => (
         <FormSelect {...c} name="invoice" value={invoices.some((x) => x.id === to) ? to : ""} onChange={(e) => setTo(e.target.value)}>
-          <option value="">Faktur jatuh tempo terlama dulu</option>
+          <option value="">Dahulukan yang paling awal jatuh tempo</option>
           {invoices.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
         </FormSelect>
       )}</Field>
       <FormNotice answer={s} />
-      <SubmitButton variant="outline" pendingLabel="Mengalokasikan…" className="justify-self-start">Alokasikan</SubmitButton>
+      <SubmitButton variant="outline" pendingLabel="Menyimpan…" className="justify-self-start">Pakai untuk Faktur</SubmitButton>
     </form>
   );
 }

@@ -3,5 +3,5 @@
 import { PageError } from "../../../components/templates/page-error";
 
 export default function HariIniError({ retry }: { error: unknown; retry: () => void }) {
-  return <PageError title="Hari Ini" message="Papan Hari Ini belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />;
+  return <PageError title="Hari Ini" message="Papan Hari Ini belum bisa dimuat. Tekan Coba Lagi. Bila tadi Anda menyimpan sesuatu, periksa dulu apakah sudah masuk sebelum mengulang." onRetry={retry} />;
 }

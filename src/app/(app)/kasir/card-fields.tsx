@@ -22,7 +22,7 @@ export function CardFields({ prefix = "", value: d, onChange }: { prefix?: strin
           <span id={`${id}-c`} className={FIELD_LABEL}>Cicilan kartu (bulan)</span>
           <FormSegmented name={`${prefix}instalment_months`} value={d.instalment_months || "penuh"} onValueChange={(v) => set({ instalment_months: v })} aria-labelledby={`${id}-c`} aria-describedby={`${id}-h`}
             options={[{ value: "penuh", label: "Tidak" }, ...INSTALMENT_MONTHS.map((m) => ({ value: m, label: m }))]} />
-          <p id={`${id}-h`} className={FIELD_HINT}>Pilih lamanya hanya kalau cicilan dipilih di mesin EDC. Cicilan yang diubah pasien sendiri lewat bank tidak perlu dicatat.</p>
+          <p id={`${id}-h`} className={FIELD_HINT}>Pilih hanya bila cicilannya diatur di mesin EDC. Cicilan yang diurus pasien sendiri ke bank tidak dicatat.</p>
         </div>
       )}
     </>

@@ -4,12 +4,12 @@ import { Suspense } from "react";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../../components/ui/states";
 import { loadTransfer } from "../../../data";
-import { Fresh } from "../../../forms";
+import { Fresh } from "../../../form-parts";
 import { Main, NotOkState } from "../../../frame";
 import { date, TRANSFER_STATE } from "../../../labels";
 import { ReceiveTransferForm } from "../../case-forms";
 
-export const metadata: Metadata = { title: "Terima Transfer — Pembelian" };
+export const metadata: Metadata = { title: "Terima Transfer · Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

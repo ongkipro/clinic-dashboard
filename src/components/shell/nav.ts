@@ -135,6 +135,8 @@ export const NAV: readonly NavGroup[] = [
     ["insiden", "Insiden Keselamatan Pasien", "/keluhan/insiden", "FH D N T PH BC M FO CS RO O AP F MK PU", "keluhan"],
     // The pharmacist: emergency kit and storage temperatures (CLINICAL-30, STOCK-24).
     ["logbook", "Logbook Alat, Sterilisasi & Limbah", "/logbook", "N M FH D T PH O AP AU"],
+    // 0367: the card, the schedules and the reported problems of each device.
+    ["kartu-alat", "Kartu Alat", "/logbook/alat", "N M FH D T PH O AP AU", "logbook"],
   ]),
   group("apotek", "Layanan & Stok", "goods", [
     // The pharmacist's work of the day first; no other role has these rows.
@@ -177,6 +179,7 @@ export const NAV: readonly NavGroup[] = [
   group("marketing", "Pesan & Marketing", "goods", [
     ["pesan", "Pesan", "/pesan", "CS FO BC M O"],
     ["lead", "Lead & Pipeline", "/lead", "CS BC MK M O"],
+    ["rekap-lead", "Rekap Hari Ini", "/lead/rekap", "CS BC M O", "lead"], // 0366
     ["survei", "Survei Kepuasan & Ulasan", "/lead/survei", "M MK", "lead"],
     ["tindak-lanjut", "Tindak Lanjut", "/lead/tindak-lanjut", "CS BC M", undefined, ["/lead?segmen=tindak-lanjut"]],
     ["otomasi", "Otomasi, Pengingat & Aftercare", "/otomasi", "AP MK FH M CS O"],
@@ -194,6 +197,7 @@ export const NAV: readonly NavGroup[] = [
     ["rekonsiliasi", "Rekonsiliasi", "/keuangan/rekon", "F"],
     ["saldo-bank", "Saldo Bank", "/keuangan/rekon/bank", "F O AU", "rekonsiliasi ringkasan-keuangan kas-kecil"],
     ["biaya", "Biaya Operasional & Kas Kecil", "/keuangan/biaya", "F M"],
+    ["biaya-rutin", "Biaya Rutin", "/keuangan/biaya-rutin", "F M O AU", "biaya ringkasan-keuangan kas-kecil"],
     ["kas-kecil", "Kas Kecil", "/keuangan/kas-kecil", "F M O AU", "biaya ringkasan-keuangan"],
     ["pajak", "Pajak", "/keuangan/pajak", "F"],
     ["buku-besar", "Jurnal & Buku Besar", "/keuangan/buku-besar", "F O AU"],
@@ -229,6 +233,9 @@ export const NAV: readonly NavGroup[] = [
     ["ekspor-data", "Ekspor Data Klinik", "/ekspor", "O", "privasi"],
     ["status-backup", "Status Backup", "/ekspor/backup", "O", "privasi"],
     ["kepatuhan", "Kepatuhan & Pendapat Ahli", "/kepatuhan", "O FH F AP AU"],
+    // 0397: the four national quality indicators, and the totals a clinic copies into the forms of its offices. The manager has no Kepatuhan and finds them as items of the sidebar.
+    ["mutu-layanan", "Mutu Layanan", "/kepatuhan/mutu", "FH M O AP AU", "kepatuhan"],
+    ["rekap-dinas", "Rekap untuk Dinas", "/kepatuhan/rekap", "FH RO M O AP AU", "kepatuhan"],
     ["satusehat", "SATUSEHAT", "/satusehat", "O AP M FH RO D"],
     // 19 §2.15 "Email & Google Business" has no page yet (owner decision H vs S pending, t130): no menu row leads to a 404 (HYG-AUDIT-49).
   ]),
@@ -281,6 +288,7 @@ const SAME_PAGE: ReadonlySet<string> = new Set(["papan-klinik", "check-in"]);
 const OWN_ITEM: Record<string, readonly Role[]> = {
   "booking-online": ["fo_cashier", "central_cs"],
   antrean: ["fo_cashier", "manager"],
+  "salinan-rm": ["records_officer"], // where the records officer starts
   "telepon-pasien": ["nurse"], // the calls after a treatment are the nurse's own work of the day (rulebook 139)
 };
 
@@ -362,7 +370,7 @@ const TABS: Record<Role, [label: string, id: string][]> = {
   admin_pusat: [["Ringkasan", "ringkasan-ap"], ["Cabang", "ringkasan-cabang"], ["Layanan", "master-layanan"], ["Staf", "data-staf"]],
   manager: [["Ringkasan", "ringkasan-cabang"], ["Hari Ini", "hari-ini"], ["Jadwal", "kalender"], ["Persetujuan", "persetujuan"]],
   facility_head: [["Ringkasan", "ringkasan-klinis"], ["Persetujuan", "persetujuan"], ["Keluhan", "keluhan"], ["Audit", "log-audit"]],
-  records_officer: [["Koreksi", "koreksi-rm"], ["Pasien", "daftar-pasien"], ["Audit", "log-audit"], ["SATUSEHAT", "satusehat"]],
+  records_officer: [["Salinan", "salinan-rm"], ["Pasien", "daftar-pasien"], ["Audit", "log-audit"], ["SATUSEHAT", "satusehat"]],
   fo_cashier: [["Hari Ini", "hari-ini"], ["Jadwal", "kalender"], ["Kasir", "kasir"], ["Pesan", "pesan"]],
   central_cs: [["Pesan", "pesan"], ["Lead", "lead"], ["Jadwal", "kalender"], ["Tindak Lanjut", "tindak-lanjut"]],
   bc: [["Pasienku", "pasienku"], ["Pendampingan", "pendampingan"], ["Tindak Lanjut", "tindak-lanjut"], ["Pesan", "pesan"]],
@@ -382,7 +390,7 @@ const LANDING: Record<Role, string> = {
   admin_pusat: "ringkasan-ap",
   manager: "ringkasan-cabang",
   facility_head: "ringkasan-klinis",
-  records_officer: "koreksi-rm",
+  records_officer: "salinan-rm", // the late corrections it once approved ended with 0169
   fo_cashier: "hari-ini",
   central_cs: "ringkasan-cs",
   bc: "pasienku",
@@ -504,11 +512,12 @@ export const BELOW: readonly NavPage[] = (
     ["/templat/surat/baru", "Buat Surat", "surat"],
     ["/templat/dokumen", "Templat Dokumen", "set-dokumen"],
     ["/simulasi", "Simulasi Pembayaran", "kasir"],
+    ["/kasir/paket-saldo/belum-dijadwalkan", "Belum Dijadwalkan", "paket-saldo", "tindak-lanjut"], // the BC and Central CS come from Tindak Lanjut
     ["/audit/kebijakan-akses", "Kebijakan Akses Rekam Medis", "pemeriksaan-akses"],
     ["/audit/internal/aktivitas", "Aktivitas Mencurigakan", "audit-internal"],
     ["/saya", "Saya", "saya"],
   ] as const
-).map(([href, label, parent]) => ({ id: href, label, href, roles: [], parent: [parent] }));
+).map(([href, label, ...parent]) => ({ id: href, label, href, roles: [], parent }));
 
 // Where a location is for a role: `current` is the menu entry to mark (the page, else the one it belongs to), `crumb` names the page as it
 // is, also when the role has no menu entry for it (a refused page, a filtered Saya page). `saya` is the role's own Saya list (sayaFor).
@@ -582,7 +591,7 @@ const groupOf = (id: string) => NAV.find((g) => g.pages.some((p) => p.id === id)
 // Pages whose own area icon (components/art/icons.tsx AREA_ICON) says more than their group's: on a phone tab (H-19: no icon twice in one
 // tab bar) and on a sidebar item that stands without a heading.
 const AREA: Record<string, string> = {
-  kalender: "jadwal", "antrean-dokter": "periksa", "ringkasan-keuangan": "dashboard", persetujuan: "persetujuan", ruang: "ruang", "ruang-saya": "ruang", satusehat: "integrasi",
+  kalender: "jadwal", "antrean-dokter": "periksa", "salinan-rm": "periksa", "ringkasan-keuangan": "dashboard", persetujuan: "persetujuan", ruang: "ruang", "ruang-saya": "ruang", satusehat: "integrasi",
   "daftar-pasien": "pasien", pasienku: "pasien", pengaturan: "pengaturan",
 };
 export const areaOf = (id: string): string => AREA[id] ?? groupOf(id);

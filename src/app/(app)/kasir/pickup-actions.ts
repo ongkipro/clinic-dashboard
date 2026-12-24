@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { billPickups } from "../../../modules/pharmacy/pickups";
@@ -14,18 +15,17 @@ import { known, nAfter } from "./retry";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat membuat tagihan.", ERR_NOT_FOUND: "Permintaan ini tidak ditemukan di cabang ini. Muat ulang halaman.", ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.", ERR_IDEMPOTENCY_CONFLICT: "Aksi ini sudah dikirim dengan isi lain. Muat ulang halaman.", ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk membuat tagihan. Minta kasir atau manajer cabang.", ERR_NOT_FOUND: "Permintaan ini tidak ditemukan di cabang ini. Muat ulang halaman.", ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.", ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.", ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
 };
 const MORE: Record<string, string> = { price: "Harga obat ini belum diisi di Katalog & Harga.", special_item: "Obat ini ada di daftar khusus dan tidak dapat ditagih di sini." };
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const why = (e as { reason?: string }).reason ?? "";
     return RX_REASON[why] ?? MORE[why] ?? COPY[e.code] ?? COPY.ERR_VERSION_CONFLICT;
   }
-  console.error("kasir: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("kasir", e, "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya.");
 };
 
 export async function billPickupsAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {

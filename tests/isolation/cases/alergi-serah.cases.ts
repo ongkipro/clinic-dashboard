@@ -68,7 +68,7 @@ async function victim(env: IsolationEnv) {
 }
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const marker = (env: IsolationEnv) => names.get(env.victim.tenantId) ?? "";
-const nameOnSheet = (env: IsolationEnv, visit: string) => as(env, env.actor, "doctor", (db) => examSheet(db, visit).then((x) => x.patient.name, () => null));
+const nameOnSheet = (env: IsolationEnv, visit: string) => as(env, env.actor, "doctor", (db) => examSheet(db, visit)).then((x) => x.patient.name, () => null);
 
 export default defineCases(
   {

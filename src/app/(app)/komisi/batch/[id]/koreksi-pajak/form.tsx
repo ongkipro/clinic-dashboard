@@ -6,12 +6,12 @@ import { Field } from "../../../../../../components/ui/field";
 import { FormInput } from "../../../../../../components/ui/form-input";
 import { FormNotice } from "../../../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../../../components/ui/form-select";
+import { Key } from "../../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../../../kasir/confirm";
 import { correctTaxAction, type KomisiState } from "../../../actions";
 import { rp } from "../../../labels";
 
-const Key = () => { const [k] = useState(() => crypto.randomUUID()); return <input type="hidden" name="key" value={k} />; };
 const MORE = [["transfer", "Dikembalikan orang itu lewat transfer"], ["petty_cash", "Dikembalikan tunai ke kas kecil"], ["salary", "Dipotong dari gajinya"], ["clinic", "Ditanggung klinik"]];
 const LESS = [["transfer", "Dibayarkan ke orang itu lewat transfer"], ["petty_cash", "Dibayarkan tunai dari kas kecil"], ["salary", "Ditambahkan ke gajinya"]];
 

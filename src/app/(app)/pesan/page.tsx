@@ -45,7 +45,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage as="section" title={TITLE} subtitle={ABOUT} secondary={READERS.includes(d.role) ? [{ label: "Jadwal Dokter", href: "/jadwal/dokter", icon: <Stethoscope aria-hidden="true" /> }, { label: "Daftar Harga", href: "/katalog/harga", icon: <Tags aria-hidden="true" /> }, { label: "Promo Berlaku", href: "/katalog/promo", icon: <BadgePercent aria-hidden="true" /> }] : undefined}
       tabs={segs.length > 1 ? segs : undefined} tabsLabel="Bagian Pesan" filters={quiet ? undefined : filters}
       toolbar={<>
-        {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini belum sampai ke pasien.</NotActive>}
+        {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini tidak dikirim ke pasien.</NotActive>}
         {unanswered && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning [overflow-wrap:anywhere]">{unanswered}</p>}
         {!l.can_write && <p className={muted}>Mode baca: Owner melihat percakapan tanpa membalas.</p>}
       </>}

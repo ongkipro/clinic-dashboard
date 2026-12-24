@@ -34,6 +34,8 @@ export const APPROVAL_TYPES: Record<string, { label: string; approverRoles: read
   cash_shift_variance: { label: "Selisih kas", approverRoles: ["owner", "manager"] },
   // 0273 (rulebook 86, SET-13): petty cash counted different from its balance; a manager within SET-13, never who counted.
   petty_cash_variance: { label: "Selisih kas kecil", approverRoles: ["owner", "manager"] },
+  // 0356: the method of a payment recorded wrong, in a shift still open; never the cashier who took it.
+  payment_method_correction: { label: "Koreksi metode pembayaran", approverRoles: ["owner", "manager"] },
   // 0196 (SET-43 "PO perlu owner mulai"): a PO at or above the limit; the owner only.
   purchase_order: { label: "Pembelian (PO)", approverRoles: ["owner"] },
   // 0234 (BILLING-PO-BYPASS): goods received without an order at or above the same limit; paid only after the owner approved.
@@ -235,7 +237,7 @@ export type ApprovalSubject =
   | { kind: "invoice_line"; invoice_id: string; number: string; item: string; quantity: number; gross: number }
   | { kind: "refund"; refund_id: string; number: string | null; item: string | null; line_total: number | null; held: number;
       /** 0250; type null: from before the rules of 0249. money and cash only while it is open, given only for goodwill */
-      type?: "undelivered" | "returned" | "goodwill" | "harm" | "balance" | null; cause?: "clinic" | "doctor" | "patient" | null; destination?: "balance" | "cash"; money?: number | null; cash?: number | null; given?: number | null; returned?: number | null; goods_left?: boolean | null }
+      type?: "undelivered" | "returned" | "goodwill" | "harm" | "balance" | null; cause?: "clinic" | "doctor" | "patient" | null; destination?: "balance" | "cash"; money?: number | null; cash?: number | null; by_paylater?: boolean; /* read beside it, refund_get (0336) */ given?: number | null; returned?: number | null; goods_left?: boolean | null }
   | { kind: "receivable"; receivable_id: string; amount: number; collected: number; created_at: string }
   | { kind: "cash_shift_count"; shift_id: string; opened_at: string; counted: number; expected: number; first: number | null; threshold: number; cashier: string | null }
   | { kind: "payout_batch"; batch_id: string; period: string; recipients: number; gross: number; adjustments: number; net: number; /** 0285; null: submitted before pay dates existed */ pay_on?: string | null; previous: { period: string; net: number } | null }
@@ -250,6 +252,7 @@ export type ApprovalSubject =
   // 0256
   | { kind: "supplier_write_off_request"; return_id: string; supplier: string; amount: number; returned_at: string; name: string; unit: string; quantity: number; uncosted: boolean; request_state: string; credited: boolean }
   | { kind: "handover_settlement"; name: string; quantity: number; handed_at: string; cost: number; request_state: string }
+  | { kind: "payment_method_correction"; receipt_id: string; number: string; shift_id: string; received_at: string; amount: number; from: string; to: string; reference: string | null; cashier: string | null; request_state: string } // 0356
   | { kind: "petty_cash_count"; branch_id: string; branch: string; counted: number; book: number; counted_at: string; threshold: number; counter: string | null }; // 0273
 export async function approvalSubjects(db: pg.ClientBase, approvalIds: string[]): Promise<Map<string, ApprovalSubject>> {
   if (approvalIds.length === 0) return new Map();

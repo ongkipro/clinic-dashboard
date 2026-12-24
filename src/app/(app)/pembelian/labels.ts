@@ -59,6 +59,12 @@ export const poApprovalBadge = (a: PoApproval | undefined): { label: string; ton
   : a.request?.state === "pending" ? { label: "Menunggu Owner", tone: "warning" }
   : a.request?.state === "rejected" ? { label: "Ditolak Owner", tone: "danger" }
   : { label: "Perlu persetujuan Owner", tone: "warning" };
+/** What the list says of a PO: a draft the owner approved is ready to send, and once it is sent the approval is history (the PO page tells it). */
+export const poBadges = (po: Parameters<typeof poState>[0], a: PoApproval | undefined): { label: string; tone: StatusTone }[] => {
+  const state = poState(po), owner = poApprovalBadge(a);
+  if (a?.needed && a.request?.state === "approved") return [po.state === "draft" ? { label: "Siap dikirim", tone: "warning" } : state];
+  return owner ? [state, owner] : [state];
+};
 // what is to pay stands first, the nearest due date on top; the rest by due date, newest first
 export const byDue = <T extends { state: string; due_date: string }>(xs: T[]) => [...xs].sort((a, b) => Number(b.state === "open") - Number(a.state === "open")
   || (a.state === "open" ? a.due_date.localeCompare(b.due_date) : b.due_date.localeCompare(a.due_date)));
@@ -109,17 +115,17 @@ export const NO_RETURN = "Belum ada batch dari pemasok aktif yang masih bisa dir
 
 // Goods received without an order at or above SET-43 (0234): what the owner decided.
 export const REVIEW_STATE: Record<string, { label: string; tone: StatusTone }> = {
-  pending: { label: "Menunggu persetujuan pemilik", tone: "warning" }, approved: { label: "Disetujui Owner", tone: "success" },
+  pending: { label: "Menunggu persetujuan Owner", tone: "warning" }, approved: { label: "Disetujui Owner", tone: "success" },
   rejected: { label: "Ditolak Owner", tone: "danger" }, cancelled: { label: "Permintaan dibatalkan", tone: "locked" },
 };
 export const PAY_BLOCK: Record<PayableBlock, string> = {
-  owner_review_pending: "Barangnya datang tanpa PO dan menunggu persetujuan pemilik, jadi faktur ini belum dapat dibayar.",
+  owner_review_pending: "Barangnya datang tanpa PO dan menunggu persetujuan Owner, jadi faktur ini belum dapat dibayar.",
   owner_review_refused: "Owner menolak barang yang datang tanpa PO ini, jadi fakturnya tidak dapat dibayar.",
   owner_review_cancelled: "Permintaan persetujuan untuk barang tanpa PO ini ditarik kembali, jadi fakturnya belum dapat dibayar.",
 };
 /** What takes the block away, and the short word of it in the list. */
 export const PAY_UNBLOCK: Record<PayableBlock, { how: string; label: string; tone: StatusTone }> = {
-  owner_review_pending: { how: "Owner memutuskannya di Persetujuan", label: "Menunggu persetujuan pemilik", tone: "warning" },
+  owner_review_pending: { how: "Owner memutuskannya di Persetujuan", label: "Menunggu persetujuan Owner", tone: "warning" },
   owner_review_refused: { how: "Kembalikan barangnya lewat Retur ke Pemasok lalu pakai nota kreditnya, atau ajukan lagi dari halaman penerimaannya", label: "Ditolak Owner", tone: "danger" },
   owner_review_cancelled: { how: "Ajukan lagi ke Owner dari halaman penerimaannya", label: "Belum disetujui Owner", tone: "warning" },
 };

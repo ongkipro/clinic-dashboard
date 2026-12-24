@@ -32,6 +32,7 @@ import {
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormSelect } from "../../../components/ui/form-select";
+import { Key } from "../../../components/ui/form-key";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { roleConflict } from "./roles";
 
@@ -125,12 +126,6 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
 
 // HYG-AUDIT-49 (2): the one-click destructive controls ask first (kasir ConfirmSubmit: the first press asks, "Ya, …" posts, Batal goes
 // back). The answer's n remounts the control, which closes the question.
-// m3: these session commands are keyed. Key is minted per mount and remounted when n moves (every known answer); an unknown outcome keeps
-// n, so a retry re-sends the same key and the action replays instead of running twice.
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(cancelInviteAction, {});
@@ -296,7 +291,7 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
           {pick?.branch && (
             <fieldset className="m-0 grid gap-1 border-0 p-0">
               <legend className={`mb-1 ${FIELD_LABEL}`}>Cabang</legend>
-              {request && <p className="m-0 text-sm text-muted-foreground">Permintaan belum menyimpan cabang: setelah menyetujui, Owner yang menetapkan cabangnya lewat Ubah Peran.</p>}
+              {request && <p className="m-0 text-sm text-muted-foreground">Cabangnya dipilih Owner lewat Ubah Peran, setelah permintaan ini disetujui.</p>}
               {branches.map((b) => {
                 const on = have?.branchIds.includes(b.id) ?? false;
                 return (

@@ -48,13 +48,23 @@ function controlledInputs(text: string, file = "scan.tsx"): { key: string; inRes
   return found;
 }
 
+const ANGKA_AWAL = "safe: its form stops the reset (onReset preventDefault)";
+const NOTICE = "safe: an onSubmit form that posts to the console route; no form action, no reset";
 const KNOWN: Record<string, string> = {
   "src/app/(app)/_impor/sheet-view.tsx checked={synthetic}": "safe: the apply form stops the reset (onReset preventDefault, HYG-AUDIT-96)",
   "src/app/(app)/pasien/impor/view.tsx checked={synthetic}": "safe: its form stops the reset (onReset preventDefault, HYG-AUDIT-62)",
   "src/app/(app)/situs/dokter/forms.tsx checked={showPhoto}": "safe: an onSubmit form that calls its action in a transition; no form action, no reset",
+  "src/app/(app)/jadwal/baru/control.tsx checked={ticked.includes(x.id)}": "safe: part of Janji Baru (janji-forms.tsx): useSend's onSubmit prevents React's own submission, so no reset",
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={answer === k}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={hold}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={r.on}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={useKit}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={usePairs}": ANGKA_AWAL,
   "src/app/(app)/jadwal/janji-forms.tsx checked={x.value === value}": "safe: useSend's onSubmit prevents React's own submission and posts the state, so no reset",
   "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.agreed}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
   "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.noFace}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
+  "src/app/vendor/sesi/session-actions.tsx checked={chosen.has(k.table)}": "safe: an onSubmit form that posts the state; no form action, no reset",
+  "src/app/vendor/tenant/[id]/closure.tsx checked={without}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/templat/actions.tsx checked={activate}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/tim/team-view.tsx checked={picked.includes(r)}": "safe: not in a form; Ubah Peran posts the state",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "normal"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
@@ -63,6 +73,14 @@ const KNOWN: Record<string, string> = {
   "src/app/(app)/persetujuan-tindakan/forms.tsx checked={signer === v}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "resolve"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "unresolvable"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={personal === false}': NOTICE,
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={personal === true}': NOTICE,
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={told}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={audience === "all"}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={audience === "chosen"}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={kind === k}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={parts.includes(p)}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={picked.includes(c.id)}': NOTICE,
 };
 
 describe("HYG-AUDIT-96: no controlled checkbox or radio in a form React resets after its action", () => {

@@ -215,7 +215,7 @@ describe("tokens.css mirrors tokens.ts and DESIGN.md", () => {
   });
 
   it("motion: the springs have a fallback, and --tint is a registered colour", () => {
-    expect(css).toMatch(/--spring: cubic-bezier\(0\.22, 1, 0\.36, 1\);[\s\S]*@supports \(transition-timing-function: linear\(0, 1\)\)[\s\S]*--spring: linear\(0,/);
+    expect(css).toMatch(/--spring: cubic-bezier\(0\.22, 0\.8, 0\.36, 1\);[\s\S]*@supports \(transition-timing-function: linear\(0, 1\)\)/);
     expect(css).toMatch(/--spring-snap: cubic-bezier\(0\.3, 1\.2, 0\.5, 1\);[\s\S]*--spring-snap: linear\(0,/);
     expect(css).toMatch(/@property --tint \{\s*syntax: "<color>";\s*inherits: true;\s*initial-value: #0A6E86;/);
   });

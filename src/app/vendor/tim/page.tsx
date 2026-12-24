@@ -1,20 +1,21 @@
-// Konsol Vendor › Tim Vendor (UX-46 minimal, HYG-003, DEC-036): vendor staff with roles,
+// Konsol Pengelola › Tim (UX-46, HYG-003, DEC-036; access review 0400): KlinikMu staff with roles,
 // state and TOTP enrolment; open invitations; Undang; Nonaktifkan / Aktifkan Kembali.
 // Platform owner only (19 §3); other roles see a permission state. Names and emails are
 // rendered as React text only.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { listTeam } from "../../../modules/vendor/team/team";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { Attention, ConsoleShell, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { gaps, unused } from "./model";
 import { TeamView } from "./team-view";
 import s from "../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Tim Vendor" };
+export const metadata: Metadata = { title: "Tim" };
 
 // HYG-AUDIT-50: the notice a write leads to (a fixed code, never text from the URL).
-const DONE: Record<string, string> = { peran: "Peran anggota tersimpan." };
+const DONE: Record<string, string> = { peran: "Peran anggota tersimpan.", akses: "Akses dicatat masih diperlukan." };
 
 export default async function TimVendorPage({ searchParams }: { searchParams: Promise<{ ok?: string | string[] }> }) {
   const gate = await consoleGate();
@@ -24,22 +25,23 @@ export default async function TimVendorPage({ searchParams }: { searchParams: Pr
   if (!gate.user.roles.includes("platform_owner")) {
     return (
       <ConsoleShell user={gate.user} current="/vendor/tim">
-        <PermissionState title="Tim Vendor" href="/vendor/tim" art={<PintuKhususScene />} />
+        <PermissionState title="Tim" href="/vendor/tim" art={<PintuKhususScene />} />
       </ConsoleShell>
     );
   }
   const r = await listTeam(await vendorPool(), gate.caller);
   if (!r.ok) throw new Error("vendor_console_staff_list refused");
+  const now = new Date();
+  const due = r.data.staff.filter((m) => m.review_due && m.id !== r.data.me).length;
   return (
     <ConsoleShell user={gate.user} current="/vendor/tim">
       <div className={s.page}>
-        <div className={s.head}>
-          <h1 className={s.title}>Tim Vendor</h1>
-          <p className={s.lead}>Staf vendor, peran, dan status autentikator. Undangan berlaku 7 hari.</p>
-        </div>
+        <PageHead href="/vendor/tim" lead="Orang KlinikMu yang bisa membuka konsol ini, perannya, dan kapan aksesnya terakhir dipakai." />
+        {due > 0 && <Attention>{`${due} anggota perlu diperiksa aksesnya. Buka menu di barisnya, lalu pilih Periksa Akses.`}</Attention>}
+        {gaps(r.data.staff).map((g) => <Attention key={g}>{g}</Attention>)}
         <TeamView
           me={r.data.me}
-          staff={r.data.staff}
+          staff={r.data.staff.map((m) => ({ ...m, unused: unused(m, now), seen: m.last_seen ? whenWib(m.last_seen) : "Belum pernah", reviewed: m.reviewed_at ? whenWib(m.reviewed_at) : "Belum pernah" }))}
           done={((k) => (Object.hasOwn(DONE, k) ? DONE[k] : undefined))(String((await searchParams).ok))}
           invitations={r.data.invitations.map((i) => ({ ...i, expires: whenWib(i.expires_at) }))}
         />

@@ -12,7 +12,7 @@ import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { ReportLine } from "../../../../modules/safety/safety";
-import { useTyped } from "../typed";
+import { useSaid, useTyped } from "../typed";
 import { declineAction, type IncidentFormState, lineAction } from "./actions";
 import { CHANNEL } from "./labels";
 
@@ -45,7 +45,9 @@ type P = { ctx: RenderedContext; incident: string };
 function LineSheet({ ctx, incident, line, step, label, buttonLabel, note, icon, children }: P & {
   line?: string; step: string; label: string; buttonLabel?: string; note: string; icon?: React.ReactNode; children: (typed: Typed) => React.ReactNode;
 }) {
-  const { s, act, typed } = useTyped<IncidentFormState>(lineAction);
+  // every step but the first takes its own button away
+  const said = useSaid(lineAction);
+  const { s, act, typed } = useTyped<IncidentFormState>(step === "add" ? lineAction : said);
   return (
     <FormSheet label={label} buttonLabel={buttonLabel} note={note} icon={icon} answer={s}>{(key, fresh) => (
       <form action={act} aria-label={buttonLabel ?? label} className="grid min-w-0 gap-4">

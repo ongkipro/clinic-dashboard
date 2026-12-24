@@ -4,63 +4,39 @@
 // Staff send through the mock port in three steps (queue, port, record: sendInboxMessage). No plaintext body reaches SQL, a log, an event or an audit row.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
+import { decryptField, encryptField, newWrappedDek, type TenantKeys } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { bindDeployEnv } from "../../payments/payments";
 import { assertProductionGoLive, deployEnv } from "../../vendor/profile/profile";
 import { MAX_WEBHOOK_BYTES, mockInboxPort, mockMetaAppSecret, verifyMeta } from "./mock";
 import { sendFailureOf, type InboxPort, type SendFailure, type SendInput } from "./port";
 import { whatsappConfig } from "../cloud/config";
+import { refusals } from "../../refusals";
 
-export class InboxError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class InboxError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE", "ERR_GATE_CLOSED"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new InboxError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export const { call } = refusals(InboxError, KNOWN);
 const P_BODY = "message.body";
 const P_CONTACT = "message.contact";
 const P_RAW = "message.webhook_raw";
 let defaultPort: InboxPort | null = null;
 const portOr = (p?: InboxPort) => p ?? (defaultPort ??= mockInboxPort());
 
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
 const dekRef = (sealed: string) => `dek:v${sealed.split(".")[1]}`;
 const tenantOf = async (db: pg.ClientBase) => (await db.query(`select app_tenant_id() t`)).rows[0].t as string;
 
 // The staff side's keys (any inbox or template role creates version 1 when missing; r1 P1-1).
 async function staffKeys(db: pg.ClientBase, create: boolean): Promise<TenantKeys | null> {
   const tenantId = await tenantOf(db);
-  const existing = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows);
+  const existing = await tenantKeys(db, tenantId);
   if (existing || !create) return existing;
-  const candidate = newWrappedDek(ring(), tenantId, 1);
+  const candidate = newWrappedDek(requireKekRing(), tenantId, 1);
   return keysOf(tenantId, (await call(() => db.query(`select version, wrapped from inbox_data_key_ensure($1)`, [candidate.wrapped]))).rows);
 }
 // The webhook side's keys (unbound; the routed tenant only).
 async function webhookKeys(db: pg.ClientBase, tenantId: string): Promise<TenantKeys> {
-  const r = ring();
+  const r = requireKekRing();
   let keys = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from inbox_webhook_keys($1)`, [tenantId])).rows);
   if (!keys) keys = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from inbox_webhook_keys($1, $2)`,
     [tenantId, newWrappedDek(r, tenantId, 1).wrapped])).rows);
@@ -271,7 +247,7 @@ async function ingestOne(pool: pg.Pool, ev: Exclude<Parsed, { kind: "refused" }>
     const p: Record<string, Json> = { provider_event_id: ev.providerEventId, kind: ev.kind, phone_number_id: ev.phoneNumberId, body_sha256: sha };
     if (route) {
       const keys = await webhookKeys(c, route.tenant_id);
-      const r = ring();
+      const r = requireKekRing();
       const sealedRaw = encryptField(r, keys, P_RAW, ev.raw);
       p.raw_payload_enc = sealedRaw;
       p.payload_dek_ref = dekRef(sealedRaw);
@@ -368,7 +344,7 @@ async function queueInboxMessage(db: pg.ClientBase, key: string, conversationId:
     const text = req.body.trim();
     if (!text || text.length > 4096) throw new InboxError("ERR_INVALID_INPUT", "body");
     const keys = await staffKeys(db, true);
-    const s = encryptField(ring(), keys!, P_BODY, text);
+    const s = encryptField(requireKekRing(), keys!, P_BODY, text);
     Object.assign(p, { body_enc: s, body_dek_ref: dekRef(s) });
   } else {
     p.template_id = req.templateId;
@@ -394,7 +370,7 @@ async function queueInboxMessage(db: pg.ClientBase, key: string, conversationId:
   if (!sealed) throw new InboxError("ERR_VERSION_CONFLICT", "no_active_token");
   const keys = await staffKeys(db, false);
   const to = { metaWabaId: route.meta_waba_id, phoneNumberId: route.phone_number_id, to: route.contact_wa_id,
-    accessToken: decryptField(ring(), keys!, "waba.token", sealed.encrypted_token) };
+    accessToken: decryptField(requireKekRing(), keys!, "waba.token", sealed.encrypted_token) };
   return { messageId: String(q.message_id), input: req.kind === "text" ? { kind: "text", ...to, body: req.body.trim() }
     : { kind: "template", ...to, templateName: String(q.template_name), language: String(q.template_language), params: req.params } };
 }
@@ -431,7 +407,7 @@ export async function syncTemplates(db: pg.ClientBase, o: { port?: InboxPort } =
   const sealed = w ? (await call(() => db.query(`select encrypted_token from inbox_sealed_token($1)`, [w.id]))).rows[0] : undefined;
   if (!w || !sealed) throw new InboxError("ERR_VERSION_CONFLICT", "no_waba");
   const keys = await staffKeys(db, false);
-  const list = await portOr(o.port).fetchTemplates({ metaWabaId: w.meta_waba_id, accessToken: decryptField(ring(), keys!, "waba.token", sealed.encrypted_token) });
+  const list = await portOr(o.port).fetchTemplates({ metaWabaId: w.meta_waba_id, accessToken: decryptField(requireKekRing(), keys!, "waba.token", sealed.encrypted_token) });
   const p = { templates: list.map((t) => ({ name: t.name, language: t.language, category: t.category, status: t.status, body: t.body, param_count: t.paramCount })) };
   return call(async () => (await db.query(`select wa_template_sync($1::jsonb) r`, [JSON.stringify(p)])).rows[0].r as number);
 }
@@ -446,7 +422,7 @@ export type InboxList = { role: string; can_write: boolean; now: string; sla_min
 const open = (keys: TenantKeys | null, purpose: string, v: string | null) => {
   if (!v || !keys) return null;
   try {
-    return decryptField(ring(), keys, purpose, v);
+    return decryptField(requireKekRing(), keys, purpose, v);
   } catch {
     return null;
   }

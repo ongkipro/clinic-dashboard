@@ -4,6 +4,7 @@ import "server-only";
 import type pg from "pg";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { unsure } from "../../../lib/unsure";
 import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -30,11 +31,10 @@ export async function act(p: Answer, f: FormData, ok: (r: unknown) => string, co
   }
 }
 function said(e: unknown, copy: Record<string, string>): string {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const reason = (e as { reason?: string }).reason ?? "";
     return copy[reason] ?? copy[e.code] ?? "Permintaan ini tidak dapat diproses. Muat ulang halaman.";
   }
-  console.error("pemeriksaan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("pemeriksaan", e);
 }

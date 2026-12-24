@@ -14,6 +14,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { envOf } from "../../../../modules/platform/residency";
 import { known } from "../../kasir/retry";
 import { applyRefusal, type SheetApplyState, type SheetDryState } from "../../_impor/sheet-types";
+import { NOT_READ, unsure } from "../../../../lib/unsure";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMPORTERS = ["owner", "admin_pusat"];
@@ -45,7 +46,12 @@ export async function dryRunCatalogAction(prev: SheetDryState, f: FormData): Pro
   if ("error" in x) return { error: x.error, n };
   const read = readCatalogSheet(str(f, "sheet"));
   if (!read.ok) return { issues: read.issues, error: `Ditemukan ${read.issues.length} kesalahan pada berkas.`, n };
-  const planned = await withTenantContext(await appPool(), x.c, (db) => planCatalogImport(db, read.items, x.c.actingRole === "owner"));
+  let planned;
+  try {
+    planned = await withTenantContext(await appPool(), x.c, (db) => planCatalogImport(db, read.items, x.c.actingRole === "owner"));
+  } catch (e) {
+    return { error: unsure("katalog/impor", e, NOT_READ), n };
+  }
   if (!planned.ok) return { issues: planned.issues, error: `Ditemukan ${planned.issues.length} kesalahan pada berkas.`, n };
   return { catalog: planned.plan, n };
 }
@@ -58,7 +64,7 @@ export async function applyCatalogAction(prev: SheetApplyState, f: FormData): Pr
   if ("error" in x) return { error: x.error, n };
   // MIG-2: outside production only a file declared synthetic is imported.
   if (envOf(process.env.DEPLOY_ENV) !== "production" && f.get("synthetic") !== "on") {
-    return { error: "Di lingkungan ini hanya data contoh (sintetis) yang boleh diimpor. Centang pernyataan data sintetis.", n };
+    return { error: "Di sini hanya data contoh yang boleh diimpor. Centang pernyataan data contoh.", n };
   }
   const read = readCatalogSheet(str(f, "sheet"));
   if (!read.ok) return { issues: read.issues, error: "Berkas berubah dan tidak lolos pemeriksaan. Jalankan uji coba lagi.", n };
@@ -73,10 +79,10 @@ export async function applyCatalogAction(prev: SheetApplyState, f: FormData): Pr
   } catch (e) {
     if (e instanceof ImportRowError) return { error: applyRefusal(e.code, e.rowNo, e.reason), n };
     if (e instanceof CommandError && e.code === "ERR_IDEMPOTENCY_CONFLICT") {
-      return { error: "Berkas ini berbeda dari impor yang sudah dikirim dengan kunci yang sama. Muat ulang halaman, lalu jalankan uji coba lagi.", n: prev.n ?? 0, keep: true };
+      return { error: "Berkas ini berbeda dari yang tadi dikirim di halaman ini, jadi belum diimpor. Muat ulang halaman, lalu jalankan uji coba lagi.", n: prev.n ?? 0, keep: true };
     }
     if (known(e)) return { error: applyRefusal((e as CommandError).code, 0), n };
     console.error("katalog/impor: apply failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Impor belum pasti tersimpan. Tekan Terapkan lagi (impor yang sama tidak diterapkan dua kali), atau muat ulang Katalog untuk memeriksa.", n: prev.n ?? 0, keep: true };
+    return { error: "Impor belum pasti tersimpan. Tekan Terapkan lagi: impor yang sama tidak masuk dua kali.", n: prev.n ?? 0, keep: true };
   }
 }

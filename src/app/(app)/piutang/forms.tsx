@@ -16,18 +16,16 @@ import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { rp, thousands } from "../kasir/labels";
 import { CardFields } from "../kasir/card-fields";
-import { useKept } from "../kasir/kept";
+import { enterMoves } from "../kasir/enter";
+import { useKept, useKeptCard } from "../kasir/kept";
+import { PrintSlip } from "../kasir/print-slip";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Field } from "../../../components/ui/field";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const field = "grid min-w-0 content-start gap-2";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function ConvertForm({ ctx, visit, amount }: { ctx: RenderedContext; visit: string; amount: number }) {
   const [s, act, pending] = useActionState<PiutangState, FormData>(convertAction, {});
@@ -45,10 +43,10 @@ export function CollectForm({ ctx, receivable, open, office = false }: { ctx: Re
   const [s, act] = useActionState<PiutangState, FormData>(collectAction, {});
   const kept = useKept(s);
   const [method, setMethod] = useState(office ? "transfer" : "cash");
-  const [card, setCard] = useState<Record<string, string>>({});
+  const [card, setCard] = useKeptCard(s);
   const err = s.fields ?? {};
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" className="grid min-w-0 gap-4">
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" onKeyDown={enterMoves} className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} />
       <Field label="Metode" help={office && method === "cash" ? "Uangnya masuk ke laci atas nama Anda. Hitung dan tutup laci itu di Shift Kasir." : undefined} error={err.method}>
         {(c) => (
@@ -67,6 +65,7 @@ export function CollectForm({ ctx, receivable, open, office = false }: { ctx: Re
         </Field>
       )}
       <FormNotice answer={s} />
+      {s.receipt && <div className="justify-self-start"><PrintSlip receipt={s.receipt} size="sm" /></div>}
       <SubmitButton pendingLabel="Memproses…" className="w-full">Terima Pembayaran</SubmitButton>
     </form>
   );
@@ -94,7 +93,7 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
             <AlertDialogTitle>{owner ? `Hapus buku piutang ${rp(open)}?` : `Ajukan hapus buku ${rp(open)}?`}</AlertDialogTitle>
             <AlertDialogDescription>{owner ? "Piutang ditutup dan tidak dapat dibuka lagi." : "Owner memutuskan. Jika disetujui, piutang ditutup dan tidak dapat dibuka lagi."}</AlertDialogDescription>
           </AlertDialogHeader>
-          <label htmlFor={`${id}-r`} className={field}><span className={FIELD_LABEL}>{owner ? "Alasan (minimal 10 karakter)" : "Alasan"}</span>
+          <label htmlFor={`${id}-r`} className={field}><span className={FIELD_LABEL}>{owner ? "Alasan (minimal 10 huruf)" : "Alasan"}</span>
             <textarea id={`${id}-r`} name="reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan hapus buku" className={`${input} py-2`} />
           </label>
           <FormNotice answer={s} />

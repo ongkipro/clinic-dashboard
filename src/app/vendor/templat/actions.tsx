@@ -1,5 +1,5 @@
 "use client";
-// Konsol Vendor › Templat Global save & activate form (UX-54 vendor scope; T-129 + HYG-024).
+// Konsol Pengelola › Dokumen Situs Klinik save & activate form (UX-54 vendor scope; T-129 + HYG-024).
 // Platform owner only; posts JSON to /vendor/api/console/template-save with 10-minute step-up & refusal states.
 // The text starts from the active version of the chosen kind (or the built-in text): changing one sentence never needs the whole text
 // from elsewhere. Activation is opt-in and says its reach before saving.
@@ -21,7 +21,7 @@ const TOKENS = [
   { label: "Kontak", token: "{{klinik.kontak}}" },
   { label: "Email", token: "{{klinik.email}}" },
   { label: "Masa simpan kontak", token: "{{klinik.masa_kontak}}" },
-  { label: "Nama vendor", token: "{{vendor.nama}}" },
+  { label: "Nama KlinikMu", token: "{{vendor.nama}}" },
 ] as const;
 
 export type TemplateStart = Record<string, { version: number | null; body: string }>;
@@ -66,7 +66,7 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
       setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== kind)));
       setActivate(false); // each version asks again
       const ver = typeof res.data.version === "number" ? `v${res.data.version}` : "versi baru";
-      setNotice(`Templat ${ver} berhasil disimpan${res.data.isActive ? " dan diaktifkan" : ""}.`);
+      setNotice(`Dokumen ${ver} disimpan${res.data.isActive ? " dan diaktifkan" : ""}.`);
       router.refresh();
     } finally {
       setBusy(false);
@@ -74,7 +74,7 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
   }
 
   return (
-    <form method="post" className={s.form} onSubmit={onSubmit} aria-label="Simpan versi templat legal global">
+    <form method="post" className={s.form} onSubmit={onSubmit} aria-label="Simpan versi dokumen situs">
       <div className={s.field}>
         <label className={s.label} htmlFor="tpl-kind">Jenis dokumen</label>
         <NativeSelect
@@ -89,10 +89,10 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
         </NativeSelect>
       </div>
       <div className={s.field}>
-        <label className={s.label} htmlFor="tpl-body">Isi templat (teks polos)</label>
+        <label className={s.label} htmlFor="tpl-body">Isi dokumen (teks polos)</label>
         {start && (
           <p className={s.help} id="tpl-start">
-            {start.version ? `Isi awal dari versi aktif, v${start.version}.` : "Isi awal dari templat bawaan, yang dipakai situs publik sampai ada versi yang diaktifkan."}
+            {start.version ? `Isi awal dari versi aktif, v${start.version}.` : "Isi awal dari teks bawaan, yang dipakai situs publik sampai ada versi yang diaktifkan."}
           </p>
         )}
         <textarea
@@ -121,13 +121,13 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
         <span>Aktifkan versi ini untuk situs publik</span>
       </label>
       <p className={s.help} id="tpl-reach">
-        Versi aktif dipakai oleh situs publik semua klinik saat klinik itu menerbitkan situsnya berikutnya.
+        Versi aktif dipakai situs semua klinik, mulai saat klinik itu menerbitkan situsnya lagi.
       </p>
       {error ? <p className={s.alert} role="alert">{error}</p> : null}
       {notice ? <p className={s.notice} role="status">{notice}</p> : null}
       <div className={s.actions}>
         <button type="submit" className={s.primary} aria-disabled={busy}>
-          {busy ? "Menyimpan…" : "Simpan Versi Templat"}
+          {busy ? "Menyimpan…" : "Simpan Versi"}
         </button>
         <p className={s.help}>Perlu verifikasi dua langkah dalam 10 menit terakhir.</p>
       </div>

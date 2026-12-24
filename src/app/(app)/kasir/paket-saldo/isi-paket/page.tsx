@@ -14,7 +14,7 @@ import { ContentsForm } from "../forms";
 import { PackagePicker } from "../package-picker";
 import { TooShort } from "../../../layanan/paket/too-short";
 
-export const metadata: Metadata = { title: "Isi Paket — Kasir" };
+export const metadata: Metadata = { title: "Isi Paket · Kasir" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -26,7 +26,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <section className="grid min-w-0 gap-4">
       <PageTitle title="Isi Paket" back={{ label: "Templat Paket", href: "/layanan/paket" }} subtitle="Layanan dan jumlah sesi dalam satu templat paket." />
       {d.packages.length === 0 ? (
-        <EmptyState message="Belum ada paket di Katalog. Buat paket di Katalog terlebih dahulu." />
+        <EmptyState message="Belum ada paket. Buat paketnya dulu di Katalog." />
       ) : (
         <>
           <PackagePicker value={c?.version_id ?? d.packages[0]?.id} packages={d.packages} />
@@ -39,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             <BlockedState reason="Paket ini sudah punya versi baru" unblock="Pilih lagi paketnya di atas untuk mengatur isi yang berlaku" />
           ) : c && (c.sold || !c.can_edit ? (
             <FormSection title="Layanan di paket ini" stacked
-              description={c.sold ? "Paket ini sudah terjual: isinya tidak dapat diubah. Untuk isi yang berbeda, ubah dulu paketnya di Katalog." : undefined}>
+              description={c.sold ? "Paket ini sudah terjual: isinya tidak dapat diubah. Untuk isi yang berbeda, ubah dulu paketnya di Katalog supaya ada versi baru, lalu atur isinya di sini." : undefined}>
               {c.rows.length === 0 ? <p className={muted}>Belum ada isi.</p> : (
                 <ol className="m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm">
                   {c.rows.map((r) => (

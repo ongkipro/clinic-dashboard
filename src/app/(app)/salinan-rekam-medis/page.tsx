@@ -12,6 +12,7 @@ import { LoadingList, SuccessNotice } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { unsignedExams } from "../../../modules/clinical/exam/unsigned";
 import { renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { copyTasks } from "../../../modules/privacy/copy-tasks";
@@ -29,7 +30,10 @@ async function load() {
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   if (!c.activeBranchId) return { kind: "no-branch" as const };
   try {
-    return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, rows: await withTenantContext(await appPool(), c, (db) => copyTasks(db)) };
+    const branch = c.activeBranchId;
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, rows: await copyTasks(db),
+      // This is where the records officer starts, and who still has to sign is the other half of that work: Antrean Dokter has no menu row for them.
+      unsigned: c.actingRole === "records_officer" ? (await unsignedExams(db, branch)).total : 0 }));
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const, role: c.actingRole };
     throw e;
@@ -44,6 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ ok?: string }> }
   const now = new Date().getTime();
   return (
     <ListPage as="section" title={TITLE} subtitle="Permintaan salinan dari pasien. Dokter memeriksanya lebih dulu."
+      secondary={d.unsigned > 0 ? [{ label: `Belum Ditandatangani (${d.unsigned})`, href: "/pemeriksaan#belum-ditandatangani" }] : undefined}
       state={d.rows.length === 0 ? { kind: "empty", message: "Tidak ada permintaan salinan di cabang ini." } : { kind: "rows" }}>
       {(await searchParams).ok && <SuccessNotice message="Salinan sudah diperiksa. Petugas data yang menyerahkannya ke pasien." />}
       <RowList label="Permintaan salinan rekam medis">

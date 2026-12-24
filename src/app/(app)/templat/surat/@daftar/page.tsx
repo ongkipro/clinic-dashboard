@@ -14,7 +14,7 @@ import { loadLetters } from "../../data";
 import { LETTER_TYPE_LABEL, when } from "../../labels";
 
 // A short badge word: "Ditandatangani" alone overflowed the row at 390 px with 200 % text (the row keeps a fixed right gutter).
-const status = (l: LetterRow) => <StatusBadge tone={l.state === "signed" ? "locked" : "draft"}>{l.state === "signed" ? "Tertanda" : "Draf"}</StatusBadge>;
+const status = (l: LetterRow) => <StatusBadge tone={l.state === "signed" ? "locked" : "draft"}>{l.state === "signed" ? "Ditandatangani" : "Draf"}</StatusBadge>;
 const kind = (l: LetterRow) => `${LETTER_TYPE_LABEL[l.letter_type]}${(l.version ?? 1) > 1 ? ", sudah dikoreksi" : ""}`;
 const columns = (tz: string, doctor: boolean): [DataColumn<LetterRow>, ...DataColumn<LetterRow>[]] => [
   { id: "pasien", label: "Pasien", cell: (l) => <PersonCell href={`/templat/surat/${l.id}`} name={l.patient_name} detail={l.patient_mrn} /> },

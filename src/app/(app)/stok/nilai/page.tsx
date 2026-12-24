@@ -39,9 +39,9 @@ async function Body() {
       ]}>
       <KpiRow items={[
         { label: many ? "Nilai stok semua cabang" : "Nilai stok", value: rp(t.value), basis: t.unpriced_items ? `${num.format(t.unpriced_items)} item belum ada harga beli, belum ikut dihitung` : "Semua item punya harga beli" },
-        { label: "Mendekati kedaluwarsa", value: `${num.format(t.near_batches)} batch`, basis: t.near_batches ? money(t.near_value, t.near_batches, t.near_unpriced) : "Tidak ada" },
-        { label: "Sudah kedaluwarsa", value: `${num.format(t.expired_batches)} batch`, basis: t.expired_batches ? money(t.expired_value, t.expired_batches, t.expired_unpriced) : "Tidak ada" },
-        { label: "Item di bawah minimum", value: num.format(t.low), basis: `${num.format(t.vials)} vial terbuka lewat batas pakai` },
+        { label: "Mendekati kedaluwarsa", value: `${num.format(t.near_batches)} batch`, basis: t.near_batches ? money(t.near_value, t.near_batches, t.near_unpriced) : "Tidak ada", link: t.near_batches ? { label: "Lihat batchnya", href: "/stok/batch" } : undefined },
+        { label: "Sudah kedaluwarsa", value: `${num.format(t.expired_batches)} batch`, basis: t.expired_batches ? money(t.expired_value, t.expired_batches, t.expired_unpriced) : "Tidak ada", link: t.expired_batches ? { label: "Lihat batchnya", href: "/stok/batch" } : undefined },
+        { label: "Item di bawah minimum", value: num.format(t.low), basis: `${num.format(t.vials)} vial terbuka lewat batas pakai`, link: t.low ? { label: "Lihat itemnya", href: "/stok/item?tampil=rendah" } : undefined },
       ]} />
       {!many ? <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{note}</p> : (
         <Section id="cabang" title="Per cabang" description={note}>

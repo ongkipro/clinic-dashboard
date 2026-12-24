@@ -39,7 +39,7 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
           ["Sisa", rp(r.open)], ["Total", rp(r.amount)], ["Terbayar", rp(r.collected)],
           ...(r.written_off > 0 ? [["Dihapus buku", rp(r.written_off)] as [string, string]] : []),
           ...(r.state === "open" ? [["Umur", `${r.age_days} hari`] as [string, string]] : []),
-          ["Penanggung tagih", r.collector ? nameParts(r.collector)[0] : "Belum ada"],
+          ["Yang menagih", r.collector ? nameParts(r.collector)[0] : "Belum ada"],
         ]}
       />
       <Split
@@ -53,7 +53,7 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
             )}
             {collects && (d.role === "owner" || d.role === "fo_cashier" || d.role === "finance") && (
               <FormSection title="Hapus Buku" description={r.write_off_pending ? undefined : `Untuk piutang yang tidak mungkin tertagih lagi.${d.role === "owner" ? "" : " Owner yang memutuskan."}`} stacked>
-                {r.write_off_pending ? <p className={muted}>Hapus buku sudah diajukan. Owner memutuskannya di <Link href="/persetujuan" className={link}>Persetujuan</Link>. Bila pasien melunasi lebih dulu, ajuan ini batal otomatis.</p>
+                {r.write_off_pending ? <p className={muted}>Hapus buku sudah diajukan. Owner memutuskannya di <Link href="/persetujuan" className={link}>Persetujuan</Link>. Bila pasien melunasi lebih dulu, pengajuan ini batal sendiri.</p>
                   : <WriteOffForm ctx={d.ctx} receivable={r.id} open={r.open} owner={d.role === "owner"} />}
               </FormSection>
             )}

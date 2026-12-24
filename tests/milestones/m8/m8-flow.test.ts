@@ -86,6 +86,7 @@ import { createHarness, type Harness, testPool } from "../../../tests/rls/harnes
 import { expectLedgerRewriteUnchanged } from "../../accounting/ledger-rewrite";
 import { dbWibDay, type WibAnchor, wibAnchor } from "./wib-anchor";
 import { signGate } from "../../support/gate";
+import { png } from "../../support/png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 const STEP: StepUp = stepUpForTests(); // the auth factory mints the real proof (HYG-026), as the M2 / M3 flows
@@ -135,15 +136,6 @@ async function credential(p: P, branch: string) {
       [tenantId, p.staffId, kind, `M8-${++n}`, b, b ? "2099-12-31" : null, OWN.staffId])).rows[0].id as string;
     await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, FH.staffId]);
   }
-}
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
 }
 async function patient(branch: string, name: string): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");

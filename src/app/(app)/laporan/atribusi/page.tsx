@@ -6,7 +6,9 @@ import { Suspense } from "react";
 import { ListPage, ReportTable } from "../../../../components/templates/templates";
 import { Figures } from "../../keuangan/figures";
 import { day } from "../../keuangan/kewajiban/labels";
-import { SOURCE } from "../../lead/labels";
+import { CHANNEL, SOURCE } from "../../lead/labels";
+import { PATIENT_SOURCE } from "../../../../modules/crm/sources/labels";
+import type { GrowthCounts } from "../../../../modules/crm/sources/sources";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -42,6 +44,40 @@ function FunnelTable({ id, title, first, rows, label = (r) => r.label }: { id: s
             { id: "datang", label: "Datang", numeric: true }, { id: "bayar", label: "Bayar", numeric: true }, { id: "konversi", label: "Konversi", numeric: true }]}
           rows={rows.map((r) => ({ kelompok: label(r), lead: String(r.lead), janji: String(r.booked), datang: String(r.arrived), bayar: String(r.paid), konversi: pct(r.paid, r.lead) }))}
         />
+      )}
+    </section>
+  );
+}
+
+const H2 = "m-0 text-base font-semibold text-foreground";
+const sub = "m-0 text-sm text-muted-foreground";
+const none = "m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground";
+
+// x-b-growth (0377): totals only, no names; advertising cost is not kept here.
+function NewPatients({ rows }: { rows: GrowthCounts["new_patients"] }) {
+  const all = rows.reduce((n, r) => n + r.patients, 0);
+  return (
+    <section aria-labelledby="h-baru" className="grid min-w-0 content-start gap-3">
+      <h2 id="h-baru" className={H2}>Pasien baru per sumber</h2>
+      <p className={sub}>{`${all} pasien datang pertama kali pada periode ini. Sumbernya dari jawaban saat pendaftaran, atau dari lead dan tautan booking.`}</p>
+      {rows.length === 0 ? <p className={none}>Belum ada pasien baru pada periode ini.</p> : (
+        <ReportTable caption="Pasien baru per sumber" columns={[{ id: "sumber", label: "Sumber" }, { id: "pasien", label: "Pasien baru", numeric: true }, { id: "bagian", label: "Bagian", numeric: true }]}
+          rows={rows.map((r) => ({ sumber: r.source ? PATIENT_SOURCE[r.source] : "Belum dicatat", pasien: String(r.patients), bagian: pct(r.patients, all) }))} />
+      )}
+    </section>
+  );
+}
+function Campaigns({ rows }: { rows: GrowthCounts["campaigns"] }) {
+  return (
+    <section aria-labelledby="h-kampanye" className="grid min-w-0 content-start gap-3">
+      <h2 id="h-kampanye" className={H2}>Per kampanye</h2>
+      <p className={sub}>Penjualan dari pasien lead periode ini, sejak lead masuk sampai hari ini, tanpa PPN dan setelah dikurangi refund. Biaya iklan tidak dicatat di sini.</p>
+      {rows.length === 0 ? <p className={none}>Belum ada lead pada periode ini.</p> : (
+        <ReportTable caption="Hasil per kampanye"
+          columns={[{ id: "kampanye", label: "Kampanye" }, { id: "saluran", label: "Saluran" }, { id: "lead", label: "Lead", numeric: true }, { id: "janji", label: "Janji", numeric: true },
+            { id: "datang", label: "Datang", numeric: true }, { id: "bayar", label: "Bayar", numeric: true }, { id: "konversi", label: "Konversi", numeric: true }, { id: "penjualan", label: "Penjualan", numeric: true }]}
+          rows={rows.map((r) => ({ kampanye: r.name ?? "Tanpa kampanye", saluran: r.channel ? CHANNEL[r.channel] ?? r.channel : "-", lead: String(r.lead), janji: String(r.booked), datang: String(r.arrived),
+            bayar: String(r.paid), konversi: pct(r.paid, r.lead), penjualan: `Rp${new Intl.NumberFormat("id-ID").format(r.sales)}` }))} />
       )}
     </section>
   );
@@ -98,6 +134,8 @@ async function Body({
         ]}
       />
 
+      {data.growth && <Campaigns rows={data.growth.campaigns} />}
+      {data.growth && <NewPatients rows={data.growth.new_patients} />}
       {data.referrals && (
         <section aria-labelledby="h-ajak" className="grid min-w-0 content-start gap-3">
           <h2 id="h-ajak" className="m-0 text-base font-semibold text-foreground">Diajak pasien lain</h2>
@@ -109,7 +147,7 @@ async function Body({
         </section>
       )}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-2">
-      <FunnelTable id="h-sumber" title="Per sumber & rujukan" first="Sumber" rows={data.bySource} label={(r) => SOURCE[r.key] ?? r.label} />
+      <FunnelTable id="h-sumber" title="Lead per sumber" first="Sumber" rows={data.bySource} label={(r) => SOURCE[r.key] ?? r.label} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t3/page:@max-t5/page:grid-cols-2">
         <FunnelTable id="h-cabang" title="Per cabang" first="Cabang" rows={data.byBranch} />
         <FunnelTable id="h-petugas" title="Per petugas" first="Petugas" rows={data.byAssignee} />

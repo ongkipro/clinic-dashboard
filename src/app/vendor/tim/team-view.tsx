@@ -1,18 +1,21 @@
 "use client";
 // Tim Vendor body: members (table at regular width, rows at compact) with a "..." menu each, open invitations,
 // and the Undang form behind "Undang Anggota". Writes go to the console JSON route; the database decides again.
-import { Ban, RotateCcw, UserCog } from "lucide-react";
+import { Ban, RotateCcw, ShieldCheck, UserCog, UserPlus } from "lucide-react";
 import { Fragment, useState } from "react";
+import type { TeamMember } from "../../../modules/vendor/team/team";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import { RowMenu } from "../_lib/row-menu";
 import { VENDOR_ROLE_LABEL } from "../_lib/shell";
+import { REVIEW_EVERY_DAYS } from "./model";
 import type { VendorRole } from "../_lib/server";
 import { initialsOf } from "../_lib/initials";
 import s from "../_lib/console.module.css";
 
-type Member = { id: string; name: string; email: string; state: "active" | "suspended" | "exited"; totp: boolean; roles: VendorRole[] };
+// `seen`, `reviewed`: what the page wrote for the last use and the last confirmation; `unused`: no use for 45 days.
+export type Member = TeamMember & { seen: string; unused: boolean; reviewed: string };
 type Invitation = { id: string; name: string; email: string; roles: VendorRole[]; invited_by: string; expires: string };
 
 const ROLES: VendorRole[] = ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"];
@@ -24,11 +27,11 @@ const STATE: Record<Member["state"], { label: string; tone: StatusTone }> = {
 const roleList = (roles: VendorRole[]) => roles.map((r) => VENDOR_ROLE_LABEL[r]).join(", ");
 // What each role may do (IAM-10, 19 §3), one line under its checkbox.
 const ROLE_HELP: Record<VendorRole, string> = {
-  platform_owner: "Kendali penuh: Tim Vendor, Profil Vendor, templat, menyetujui undangan Owner dan pengajuan tagihan.",
-  onboarding: "Menambahkan klinik, mengisi ceklis onboarding dan sesi dukungan.",
-  support: "Integrasi, Kesehatan Platform dan sesi dukungan dengan persetujuan Owner klinik.",
-  vendor_finance: "Mengajukan perubahan biaya dan pembebasan tagihan server.",
-  vendor_auditor: "Membaca tagihan server dan audit vendor; tidak dapat mengubah apa pun.",
+  platform_owner: "Kendali penuh: tim, profil perusahaan, dokumen situs, menyetujui undangan Owner dan pengajuan tagihan.",
+  onboarding: "Menambahkan klinik, mengisi ceklis penyiapan dan sesi dukungan.",
+  support: "Integrasi, kesehatan sistem, gangguan dan pengumuman, serta sesi dukungan dengan persetujuan Owner klinik.",
+  vendor_finance: "Menerbitkan tagihan server, mencatat transfer, mengajukan perubahan biaya dan pembebasan.",
+  vendor_auditor: "Membaca tagihan server dan catatan aktivitas; tidak dapat mengubah apa pun.",
 };
 // UI-3: the authenticator state is a badge (a missing authenticator is a security gap, not plain text).
 const Totp = ({ on }: { on: boolean }) => (on ? <StatusBadge tone="success">Terpasang</StatusBadge> : <StatusBadge tone="warning">Belum dipasang</StatusBadge>);
@@ -50,6 +53,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
   // HYG-AUDIT-50 Ubah Peran: one member's role editor at a time; the confirm names the new list and re-reads it.
   const [editing, setEditing] = useState<{ id: string; roles: VendorRole[] } | null>(null);
   const [stopping, setStopping] = useState<string | null>(null); // the member whose Nonaktifkan question is open
+  const [reviewing, setReviewing] = useState<string | null>(null); // the member whose Periksa Akses question is open
 
   async function run(action: string, body: unknown, after?: (d: Record<string, unknown>) => void, fail = setError) {
     if (busy) return;
@@ -74,7 +78,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
   }
 
   // Ubah Peran (platform owner; never self or an exited member; the database keeps one active platform owner and logs each role
-  // added or removed in Audit Vendor).
+  // added or removed in Catatan Aktivitas).
   const roleEditor = (m: Member) => {
     if (editing?.id !== m.id) return null;
     const picked = editing.roles;
@@ -101,7 +105,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           <ConfirmButton
             label="Simpan Peran"
             tone="plain"
-            question={`Ubah peran ${m.name} menjadi ${roleList(picked) || "—"}? Berlaku di halaman berikutnya yang dibuka ${m.name} dan tercatat di Audit Vendor.`}
+            question={`Ubah peran ${m.name} menjadi ${roleList(picked) || "—"}? Berlaku di halaman berikutnya yang dibuka ${m.name} dan tercatat di Catatan Aktivitas.`}
             busy={busy}
             check={() => (picked.length === 0 ? (setRoleError("Pilih minimal satu peran."), false) : same ? (setRoleError("Peran belum diubah."), false) : (setRoleError(undefined), true))}
             onConfirm={() => run("staff-roles", { staffId: m.id, roles: picked, expectedRoles: m.roles }, () => window.location.replace("/vendor/tim?ok=peran"), setRoleError)}
@@ -116,11 +120,21 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
     stopping === m.id ? (
       <ConfirmButton
         label="Nonaktifkan"
-        question={`Nonaktifkan ${m.name}? ${m.name} tidak bisa masuk ke Konsol Vendor sampai diaktifkan kembali.`}
+        question={`Nonaktifkan ${m.name}? ${m.name} tidak bisa masuk ke konsol ini sampai diaktifkan kembali.`}
         busy={busy}
         startAsking
         onCancel={() => { setBack(m.id); setStopping(null); }}
         onConfirm={() => { setBack(m.id); setStopping(null); run("staff-state", { staffId: m.id, state: "suspended" }); }}
+      />
+    ) : reviewing === m.id ? (
+      <ConfirmButton
+        label="Akses Masih Diperlukan"
+        tone="primary"
+        question={`Akses ${m.name} sebagai ${roleList(m.roles)} masih diperlukan? Terakhir dipakai: ${m.seen}. Bila tidak, tekan Batal lalu ubah perannya atau nonaktifkan.`}
+        busy={busy}
+        startAsking
+        onCancel={() => { setBack(m.id); setReviewing(null); }}
+        onConfirm={() => { setReviewing(null); run("staff-review", { staffId: m.id, expectedRoles: m.roles }, () => window.location.replace("/vendor/tim?ok=akses")); }}
       />
     ) : (
       roleEditor(m)
@@ -128,14 +142,20 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
 
   // Never for oneself or a member who left, and gone while its panel is open: Nonaktifkan next to Simpan Peran is one slip away.
   const menu = (m: Member) =>
-    m.id === me || m.state === "exited" || editing?.id === m.id || stopping === m.id ? null : (
-      <RowMenu label={`Tindakan ${m.name}`} autoFocus={back === m.id}>
-        <button type="button" className={s.popupRow} aria-disabled={busy} onClick={() => { if (busy) return; setRoleError(undefined); setBack(undefined); setStopping(null); setEditing({ id: m.id, roles: m.roles }); }}>
+    m.id === me || m.state === "exited" || editing?.id === m.id || stopping === m.id || reviewing === m.id ? null : (
+      <RowMenu label={`Aksi untuk ${m.name}`} autoFocus={back === m.id}>
+        {m.state === "active" && (
+          <button type="button" className={s.popupRow} aria-disabled={busy} onClick={() => { if (busy) return; setBack(undefined); setEditing(null); setStopping(null); setReviewing(m.id); }}>
+            <ShieldCheck aria-hidden="true" />
+            Periksa Akses
+          </button>
+        )}
+        <button type="button" className={s.popupRow} aria-disabled={busy} onClick={() => { if (busy) return; setRoleError(undefined); setBack(undefined); setStopping(null); setReviewing(null); setEditing({ id: m.id, roles: m.roles }); }}>
           <UserCog aria-hidden="true" />
           Ubah Peran
         </button>
         {m.state === "active" ? (
-          <button type="button" className={`${s.popupRow} ${s.popupDanger}`} aria-disabled={busy} onClick={() => { if (busy) return; setBack(undefined); setEditing(null); setStopping(m.id); }}>
+          <button type="button" className={`${s.popupRow} ${s.popupDanger}`} aria-disabled={busy} onClick={() => { if (busy) return; setBack(undefined); setEditing(null); setReviewing(null); setStopping(m.id); }}>
             <Ban aria-hidden="true" />
             Nonaktifkan
           </button>
@@ -161,6 +181,20 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
     </div>
   );
 
+  const seen = (m: Member) => (
+    <>
+      {m.seen}
+      {m.unused && m.state === "active" && <p className={s.help}>Tidak dipakai 45 hari</p>}
+    </>
+  );
+  // Another platform owner confirms every 90 days (0400); one cannot confirm oneself.
+  const reviewed = (m: Member) => m.state !== "active" ? "—" : m.review_due ? <StatusBadge tone="warning">Perlu diperiksa</StatusBadge> : (
+    <>
+      {m.reviewed}
+      {m.reviewed_by && <p className={s.help}>{`oleh ${m.reviewed_by}`}</p>}
+    </>
+  );
+
   return (
     <>
       {error && (
@@ -178,7 +212,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           <p className={s.notice} role="status">
             Undangan dibuat. Kirim tautan ini ke {link.email}. Tautan hanya tampil sekali dan berlaku 7 hari.
           </p>
-          <p className={s.link} aria-label="Tautan undangan Tim Vendor">
+          <p className={s.link} aria-label="Tautan undangan tim">
             {link.url}
           </p>
           <div className={s.actions}>
@@ -260,20 +294,23 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           </h2>
           {!inviting && (
             <button type="button" className={s.primary} autoFocus={back === "invite"} onClick={() => { setError(undefined); setInviting(true); }}>
+              <UserPlus aria-hidden="true" className="size-4 shrink-0" />
               Undang Anggota
             </button>
           )}
         </div>
-        <div className={s.tableWrap} role="region" aria-label="Anggota Tim Vendor" tabIndex={0}>
+        <div className={s.tableWrap} role="region" aria-label="Anggota tim" tabIndex={0}>
           <table className={s.table}>
-            <caption className="sr-only">Anggota Tim Vendor</caption>
+            <caption className="sr-only">Anggota tim</caption>
             <thead>
               <tr>
                 <th scope="col">Nama</th>
                 <th scope="col">Peran</th>
                 <th scope="col">Autentikator</th>
+                <th scope="col">Terakhir dipakai</th>
+                <th scope="col">Akses diperiksa</th>
                 <th scope="col">Status</th>
-                <th scope="col"><span className="sr-only">Tindakan</span></th>
+                <th scope="col"><span className="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody>
@@ -285,6 +322,8 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
                       <th scope="row">{who(m, true)}</th>
                       <td>{roleList(m.roles)}</td>
                       <td><Totp on={m.totp} /></td>
+                      <td>{seen(m)}</td>
+                      <td>{reviewed(m)}</td>
                       <td>
                         <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
                       </td>
@@ -292,7 +331,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
                     </tr>
                     {opened && (
                       <tr>
-                        <td colSpan={5}>{opened}</td>
+                        <td colSpan={7}>{opened}</td>
                       </tr>
                     )}
                   </Fragment>
@@ -301,7 +340,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
             </tbody>
           </table>
         </div>
-        <ul className={s.cards} aria-label="Anggota Tim Vendor">
+        <ul className={s.cards} aria-label="Anggota tim">
           {staff.map((m) => (
             <li key={m.id} className={s.card}>
               <div className={s.rowHead}>
@@ -316,6 +355,14 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
                 <div>
                   <dt>Autentikator</dt>
                   <dd><Totp on={m.totp} /></dd>
+                </div>
+                <div>
+                  <dt>Terakhir dipakai</dt>
+                  <dd>{seen(m)}</dd>
+                </div>
+                <div>
+                  <dt>Akses diperiksa</dt>
+                  <dd>{reviewed(m)}</dd>
                 </div>
                 <div>
                   <dt>Status</dt>
@@ -352,6 +399,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           </ul>
         </section>
       )}
+      <p className={s.help}>{`Akses tiap anggota diperiksa ulang oleh Pemilik Platform lain setiap ${REVIEW_EVERY_DAYS} hari.`}</p>
     </>
   );
 }

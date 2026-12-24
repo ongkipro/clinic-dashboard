@@ -118,7 +118,7 @@ describe("Ringkasan Owner Ekspor (HYG-AUDIT-49)", () => {
     io.summary = {
       kind: "ok", periods: p, league: [], branch: null, scope: { label: "Cabang A", filtered: true },
       data: {
-        attention: [], k1: { amount: v(1), previous: v(1), href: "/k1" }, k2: { amount: v(1), previous: v(1), href: "/k2" }, k3: { amount: v(1), previous: v(1), href: "/k3" },
+        attention: [], k1: { amount: v(1), previous: v(1), href: "/k1" }, k2: { amount: v(1), previous: v(1), href: "/k2" }, k3: { amount: v(1), previous: v(1), href: "/k3" }, k10: { state: "value", newPatients: 1, returning: 0 }, k20: { state: "value", average: 1, invoices: 1 },
         k4: { amount: v(0), href: "/k4", aging: { d0_30: v(0), d31_60: v(0), d61_90: v(0), d90: v(0) } }, k5: { amount: v(0), href: "/k5", packageExpiry30: v(0) },
         k6: { amount: v(0), href: "/k6" }, k17: { amount: v(0), href: "/k17" }, k18: { belowMin: 0, expiring30: 0, countVariance: 0, href: "/k18" },
         trend: [], mix: { state: "rows", rows: [] }, funnel: { state: "value", lead: 0, booked: 0, arrived: 0, paid: 0, sources: { state: "rows", rows: [] }, href: "/lead" },

@@ -12,7 +12,7 @@ export const DP_HELP = "Pakai DP bila minimal dua hal ini cocok: lebih dari 90 m
 export type FieldRefusal = { error: string; fields: Record<string, string> };
 const long = (s: string | null | undefined) => [...(s ?? "")].length;
 const TEXTS = [["indications", "Indikasi", 4000], ["contraindications", "Kontraindikasi", 4000], ["consent_template", "Penjelasan tindakan", 20_000],
-  ["delegation", "Delegasi", 2000], ["aftercare_text", "Petunjuk setelah tindakan", 4000]] as const;
+  ["delegation", "Delegasi", 2000], ["aftercare_text", "Petunjuk setelah tindakan", 4000], ["before_text", "Petunjuk sebelum tindakan", 2000]] as const;
 const DURATIONS = [["prep_min", "Persiapan", 0, 120], ["treatment_min", "Tindakan", 5, 480], ["buffer_min", "Jeda setelahnya", 0, 120]] as const;
 
 export function outsideLimits(x: CatalogFields): FieldRefusal | null {
@@ -41,5 +41,9 @@ export function outsideLimits(x: CatalogFields): FieldRefusal | null {
   if (draft) return no("consent_template", draft, draft);
   const care = draftRefusal(x.aftercare_text);
   if (care) return no("aftercare_text", care, care);
+  const before = draftRefusal(x.before_text);
+  if (before) return no("before_text", before, before);
+  if (x.before_days != null && (x.before_days < 1 || x.before_days > 90)) return no("before_days", "Petunjuk sebelum tindakan mulai 1 sampai 90 hari sebelumnya, atau kosongkan.", "1 sampai 90, atau kosongkan.");
+  if (x.before_days != null && !x.before_text?.trim()) return no("before_text", "Tulis petunjuk sebelum tindakan, atau kosongkan jumlah harinya.", "Tulis petunjuknya.");
   return null;
 }

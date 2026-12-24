@@ -362,6 +362,12 @@ describe("a parent or guardian under the new text (q-privacy-12)", () => {
       const d = await signed("ibu uji");
       expect(d.text).toBe(`${now.text}\n\n${shown}`);
       expect(d.content_hash).toBe(createHash("sha256").update(d.text).digest("hex"));
+      // The paragraph that was shown is the one that is signed: a paper noted, or a name corrected, in between is refused.
+      const seen = guardianText("Ibu Uji", "ibu", "Pasien Remaja", now.guardians);
+      const wali = { signer: "guardian", guardianName: "Ibu Uji", guardianRelation: "ibu" } as const;
+      for (const guardianText of ["", seen.replace("kartu keluarga", "KTP")]) await expect(consent(NUR, s.v, s.planId, { ...wali, guardianText })).rejects.toMatchObject({ reason: "plan_changed" });
+      const same = await consent(NUR, s.v, s.planId, { ...wali, guardianText: seen });
+      expect((await as(DOC, (db) => consentDocument(db, same.consentId))).text).toContain(seen);
       const grown = await planned([{ version: facial, qty: 1 }]);
       const { consentId } = await consent(NUR, grown.v, grown.planId, { signer: "guardian", guardianName: "Pendamping Uji", guardianRelation: "lainnya" });
       expect((await as(DOC, (db) => consentDocument(db, consentId))).text).not.toContain("yang belum berusia 18 tahun");

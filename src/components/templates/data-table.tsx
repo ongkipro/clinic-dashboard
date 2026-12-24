@@ -90,6 +90,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
 }) {
   const [first, ...rest] = columns;
   const listed = rest.filter((c) => !c.at); // the first cell says the others
+  const one = listed.length === 1 && listed[0].id !== "aksi" ? listed[0] : undefined;
   const key = (r: R, i: number) => rowKey?.(r, i) ?? i;
   const totals = columns.some((c) => c.total !== undefined);
   const sticky = columns.length <= STICKY_COLUMNS ? STICKY[columns.length <= 4 ? "48em" : "64em"] : undefined;
@@ -169,14 +170,15 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
         </Table>
       </div>
       <div className={cn("grid min-w-0 gap-2.5", FROM[from].list)}>
-      {/* the list has no column heads, so the same sort links stand above it */}
-      {sorts.length > 0 && (
-        <div role="group" aria-label={`Urutkan ${caption}`} className="flex min-w-0 flex-wrap items-center gap-1.5">
+      {/* the list has no column heads, so the same sort links stand above it, in words and quiet: they are no filters. Three rows need no sorting. */}
+      {sorts.length > 0 && rows.length > 3 && (
+        <div role="group" aria-label={`Urutkan ${caption}`} className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0 print:hidden">
+          <span aria-hidden="true" className="mr-1 text-xs text-muted-foreground">Urutkan</span>
           {sorts.map((c) => {
             const dir = c.sort?.dir && SORT[c.sort.dir];
             return (
               <Link key={c.id} href={c.sort!.href} scroll={false} prefetch={false} aria-current={dir ? "true" : undefined}
-                className={cn(buttonVariants({ variant: dir ? "secondary" : "outline", size: "sm" }), "min-w-[var(--target)] no-underline", !dir && "border-dashed")}>
+                className={cn(buttonVariants({ variant: dir ? "secondary" : "ghost", size: "sm" }), "min-w-[var(--target)] no-underline", !dir && "text-muted-foreground")}>
                 {c.label}
                 {dir && <><span className="sr-only"> {dir.text}</span><dir.Icon aria-hidden="true" className="size-3.5 shrink-0" /></>}
               </Link>
@@ -186,15 +188,18 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
       )}
       <ul aria-label={caption} data-slot="row-list" className="m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0">
         {rows.map((r, i) => (
-          <li key={key(r, i)} className={cn("grid gap-2 px-[16px] py-3", PICKED)}>
-            <p className="m-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{first.cell(r)}</p>
-            <dl className={cn("m-0 grid gap-y-1", listed.length > 1 && PAIRS)}>{listed.map((c) => pair(c, c.cell(r), c.off?.(r)))}</dl>
+          // a name and one value: one line, the value's label is only read aloud
+          <li key={key(r, i)} className={cn("px-[16px] py-3", one ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1" : "grid gap-2", PICKED)}>
+            <p className="m-0 min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{first.cell(r)}</p>
+            {one ? <p data-state={one.off?.(r) ? "unavailable" : undefined} className={cn("m-0 ml-auto min-w-0 text-right text-sm [overflow-wrap:anywhere]", one.numeric && "tabular", one.off?.(r) && "text-muted-foreground")}><span className="sr-only">{one.label}: </span>{one.cell(r)}</p> : <dl className={cn("m-0 grid gap-y-1", listed.length > 1 && PAIRS)}>{listed.map((c) => pair(c, c.cell(r), c.off?.(r)))}</dl>}
           </li>
         ))}
         {totals && (
-          <li className="grid gap-2 px-[16px] py-3">
+          <li className={cn("px-[16px] py-3", one ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1" : "grid gap-2")}>
             <p className="m-0 text-sm font-semibold text-foreground">Total</p>
-            <dl className={cn("m-0 grid gap-y-1 font-semibold", listed.length > 1 && PAIRS)}>{listed.filter((c) => c.total !== undefined).map((c) => pair(c, c.total))}</dl>
+            {one
+              ? <p className="tabular m-0 ml-auto text-right text-sm font-semibold"><span className="sr-only">{one.label}: </span>{one.total}</p>
+              : <dl className={cn("m-0 grid gap-y-1 font-semibold", listed.length > 1 && PAIRS)}>{listed.filter((c) => c.total !== undefined).map((c) => pair(c, c.total))}</dl>}
           </li>
         )}
       </ul>

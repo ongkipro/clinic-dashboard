@@ -4,17 +4,13 @@
 // inside withTenantContext; the database decides authority (owner, manager, FO/cashier, finance; a branch role at its
 // active branch) and refuses a PKP taxable line while the VAT gate is closed (ERR_GATE_CLOSED).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import type { TaxCategory } from "../../tax/policy";
 import { call } from "../../tax/tax";
 import { type DiscountWhy, whyFields } from "../discounts/reasons";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 
-export class InvoiceError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class InvoiceError extends CommandError {}
 async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T), InvoiceError);

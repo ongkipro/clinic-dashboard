@@ -18,7 +18,7 @@ import { READERS, filters, type Filters, loadBiaya, today } from "../data";
 import { CategoriesSheet, RecordForm } from "../forms";
 import { day, FUNDING, PAYABLE, rp } from "../labels";
 import { BiayaTotal } from "../total";
-import { FormDateRangePicker } from "../../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../../components/ui/form-date-range";
 import { FormCombobox } from "../../../../../components/ui/form-select";
 
 const TITLE = "Biaya Operasional & Kas Kecil";

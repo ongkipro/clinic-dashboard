@@ -9,6 +9,6 @@ export const left = (rows: ReceivableRow[]) => rp(rows.reduce((s, r) => s + r.op
 
 export function PiutangFigures({ rows }: { rows: ReceivableRow[] }) {
   const open = rows.filter((r) => r.state === "open");
-  const kpi = (label: string, of: ReceivableRow[]) => ({ label, value: left(of), basis: `${of.length} piutang terbuka` });
-  return <KpiRow items={[kpi("Total piutang terbuka", open), kpi("Lewat 30 hari", open.filter((r) => r.bucket !== "0-30")), kpi("Lewat 90 hari", open.filter((r) => r.bucket === ">90"))]} />;
+  const kpi = (label: string, of: ReceivableRow[]) => ({ label, value: left(of), basis: `${of.length} piutang belum lunas` });
+  return <KpiRow items={[kpi("Total belum lunas", open), kpi("Lebih dari 30 hari", open.filter((r) => r.bucket !== "0-30")), kpi("Lebih dari 90 hari", open.filter((r) => r.bucket === ">90"))]} />;
 }

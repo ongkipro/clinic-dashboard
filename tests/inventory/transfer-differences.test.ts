@@ -10,7 +10,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
-import { decideApproval } from "../../src/modules/approvals/approvals";
+import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
 import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { publish } from "../../src/modules/catalog/catalog";
 import { runStockAlertScan } from "../../src/modules/inventory/alerts/alerts";
@@ -491,5 +491,19 @@ describe("nobody else is left to decide", () => {
       expect(rows.map((r) => r.subject_id).sort()).toEqual([a.transfer, big.transfer].sort());
       expect(rows.every((r) => r.marks.includes("transfer"))).toBe(true);
     } finally { await free([...owners, ...mgrs], true); }
+  });
+  it("another owner who also manages the sending branch put it forward as manager: the owner who sent it cannot answer, the other takes it back and decides as owner", async () => {
+    const sender = await person(A, "pharmacist", A.b1);
+    const boss = await addRole(sender, "owner");
+    const second = await person(A, "manager", A.b1);
+    const secondOwner = await addRole(second, "owner");
+    const t = await shipped({ by: sender, item: await fresh(), cost: 6_000_000 }); await receive(t.transfer, "4");
+    const f = await diff(t.transfer);
+    const asked = await decide(second, f, { lost: "2" });
+    const ap = (await one(`select approval_id a from depot_transfer_decisions where id = $1`, [asked.id])).a;
+    expect(await why(as(boss, (db) => decideApproval(db, ap, true)))).toBe("ERR_FORBIDDEN: transfer_involved");
+    expect(await why(as(secondOwner, (db) => decideApproval(db, ap, true)))).toMatch(/^ERR_APPROVER_IS_REQUESTER/);
+    await as(secondOwner, (db) => cancelApproval(db, ap));
+    expect((await decide(secondOwner, f, { lost: "2" })).state).toBe("posted");
   });
 });

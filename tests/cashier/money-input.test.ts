@@ -81,7 +81,7 @@ describe("a long bill (outside review, r-cash)", () => {
   it("row 41 is read, row 101 is refused; none is dropped in silence", async () => {
     const before = io.poolCalls;
     const wrong = (await kasir.issueAction({} as never, form({ key: PATIENT, ...rows(41), "qty:40": "0" }))) as { error?: string };
-    expect(wrong.error).toBe("Pilih item dan jumlah (bilangan bulat ≥ 1).");
+    expect(wrong.error).toBe("Pilih item dan isi jumlahnya, paling sedikit 1.");
     const long = (await kasir.issueAction({} as never, form({ key: PATIENT, ...rows(101) }))) as { error?: string };
     expect(long.error).toBe("Paling banyak 100 item dalam satu tagihan.");
     expect(io.poolCalls).toBe(before);

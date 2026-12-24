@@ -9,10 +9,13 @@ import { visitedAction } from "./visited-actions";
 
 /** Tutup janji of a patient who was treated on another visit that day (P07). `lead`: the manager or the owner may also let the ordinary rule stand. */
 /** `forfeits`: false when the terms of this DP have no forfeit, so nothing here says it is lost (DEPOSIT-16). */
-export function VisitedForm({ ctx, id, lead, forfeits }: { ctx: RenderedContext; id: string; lead: boolean; forfeits: boolean }) {
+/** `noDp`: nothing was paid for this booking, so nothing is asked or said about a DP (0368). */
+/** `waits`: the clinic is the cause, so the patient chooses balance or money and nobody else decides (0325, 0390). */
+export function VisitedForm({ ctx, id, lead: chooses, forfeits, noDp = false, waits = false }: { ctx: RenderedContext; id: string; lead: boolean; forfeits: boolean; noDp?: boolean; waits?: boolean }) {
+  const lead = chooses && !noDp && !waits;
   return (
     <PaperSheet ctx={ctx} action={visitedAction} label="Datang, Layanan Tidak Dilakukan" save="Tutup Janji" hidden={{ id, ...(lead ? {} : { outcome: "balance" }) }}
-      note={lead ? "Janji ditutup dan slotnya dilepas." : "Janji ditutup dan slotnya dilepas. DP masuk saldo pasien, tidak hangus."}>{(typed) => (lead ? <Lead typed={typed} forfeits={forfeits} /> : null)}</PaperSheet>
+      note={waits ? "Janji ditutup dan slotnya dilepas. Klinik yang mengganti petugas atau petugasnya tidak ada, jadi DP tidak hangus: pasien memilih saldo atau uang kembali." : lead || noDp ? "Janji ditutup dan slotnya dilepas." : "Janji ditutup dan slotnya dilepas. DP masuk saldo pasien, tidak hangus."}>{(typed) => (lead ? <Lead typed={typed} forfeits={forfeits} /> : null)}</PaperSheet>
   );
 }
 function Lead({ typed, forfeits }: { typed: (name: string, first?: string) => string; forfeits: boolean }) {

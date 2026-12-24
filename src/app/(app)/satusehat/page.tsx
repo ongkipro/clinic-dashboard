@@ -38,7 +38,7 @@ const muted = "m-0 max-w-[80ch] text-sm text-muted-foreground [overflow-wrap:any
 const small = (variant: "outline" | "ghost") => cn(buttonVariants({ variant, size: "sm" }), "no-underline");
 type SP = Record<string, string | string[] | undefined>;
 const DONE: Record<string, string> = {
-  "dikirim-ulang": "Item dimasukkan lagi ke antrean.", identitas: "Identitas pasien disimpan.", "tidak-terselesaikan": "Identitas ditandai tidak dapat diselesaikan.",
+  "dikirim-ulang": "Data masuk antrean kirim lagi.", identitas: "Identitas pasien disimpan.", "tidak-terselesaikan": "Identitas ditandai tidak dapat diselesaikan.",
   ruang: "Ruang periksa disimpan.", nakes: "Nomor IHS tenaga kesehatan disimpan.", peta: "Kode ICD-9 CM disimpan.", kredensial: "Kredensial cabang disimpan.",
   dicabut: "Kredensial cabang dicabut.", "cari-nakes": "Pencarian nomor IHS lewat NIK dikirim. NIK tidak disimpan setelah pencarian selesai.",
 };
@@ -72,7 +72,7 @@ function lookupOf(d: SatusehatData, staff: string) {
 function Counts({ d }: { d: SatusehatData }) {
   const c = d.page.counts;
   if (!c) return null;
-  // The database names only the states that occur; Antre, Selesai and Dikonfirmasi are always shown, so a zero is said.
+  // The database names only the states that occur; Antre, Selesai and Diterima are always shown, so a zero is said.
   const none = Object.keys(c.outbox).length + Object.keys(c.links).length === 0;
   const counts = [...Object.entries({ queued: 0, done: 0, ...c.outbox }).map(([k, n]) => ({ id: `kunjungan-${k}`, of: "Kunjungan", k: counter(k, OUTBOX), n })),
     ...Object.entries({ confirmed: 0, ...c.links }).map(([k, n]) => ({ id: `data-${k}`, of: "Data", k: counter(k, LINK), n }))];
@@ -109,7 +109,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   // Visits held only because the branch has no active credentials (a count every role but the doctor reads). Kirim Ulang is named only while one waits
   // for it, and by its own roles: Admin Pusat fills the credentials but cannot resend.
   const heldN = p.counts?.outbox["held:credentials_missing"] ?? 0;
-  const blocked = [canCredentials ? "Isi kredensial di bawah." : "Minta Owner atau Admin Pusat mengisi kredensial cabang.",
+  const blocked = [canCredentials ? "Isi kredensial dari portal SATUSEHAT di bawah." : "Minta Owner atau Admin Pusat mengisinya dari portal SATUSEHAT.",
     heldN === 0 ? "Data kunjungan belum bisa dikirim sebelum kredensial aktif." : `Saat ini ${heldN} kunjungan ditahan. Setelah kredensial disimpan, ${canResend ? "pilih" : "minta Owner atau Manajer memilih"} Kirim Ulang pada kunjungan yang ditahan.`].join(" ");
   const credentials = canCredentials && (
     <FormSection title="Kredensial Cabang" stacked description={active ? undefined : "Belum ada kredensial aktif untuk cabang ini."}>

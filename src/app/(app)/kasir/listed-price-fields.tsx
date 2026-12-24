@@ -15,7 +15,7 @@ export function ListedPriceFields({ i, name, options, price, note, onChange }: {
 }) {
   return (
     <div className="grid min-w-0 basis-full gap-3 min-[700px]:grid-cols-2">
-      <Field label="Harga lama di daftar" optional help="Bila daftar harga di klinik masih memuat harga lama. Ini bukan diskon.">
+      <Field label="Harga lama di daftar" optional help="Pakai bila daftar harga di klinik masih memuat harga lama. Ini tidak dihitung sebagai diskon.">
         {(c) => (
           <FormSelect {...c} name={`lp:${i}`} aria-label={`Harga lama di daftar untuk ${name}`} value={price} placeholder="Tidak dipakai" onChange={(e) => onChange({ listed: e.target.value })}>
             <option value="">Tidak dipakai</option>

@@ -4,32 +4,13 @@
 // receiver's open shift by a trigger (a counter payment auto-opens one with an Rp0 float), so no payment writer changes here.
 // Blind first count (migration 0197): the cash figures of an open shift are null for whoever may count it, until a count is stored.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
+import { refusals } from "../../refusals";
 
-export class ShiftError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class ShiftError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ShiftError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+const { call, command } = refusals(ShiftError, KNOWN);
+export { call };
 
 export const SHIFT_STATES = ["open", "pending_approval", "recount", "closed"] as const;
 export type ShiftState = (typeof SHIFT_STATES)[number];
@@ -73,7 +54,8 @@ export type ShiftDetail = {
   role: string; staff_id: string; blind: boolean; can_count: boolean; manager_decides: boolean; threshold: number;
   undecided: number | null; // the first count's difference while no reviewer has decided on this shift
   shift: Omit<ShiftRow, "escalated" | "difference">; expected: TenderLine[]; counts: ShiftCount[];
-  payments: { id: string; method: string; amount: number | null; received_at: string; receipt_id: string; invoice_id: string | null; reference: string | null;
+  correction_pending?: number; // 0356: method corrections of this shift nobody has decided on; the count waits for them
+  payments: { id: string; method: string; first_method?: string | null; amount: number | null; received_at: string; receipt_id: string; invoice_id: string | null; reference: string | null;
     patient: { id: string; name: string | null; mrn: string } | null }[];
   k23: { received: number | null; sales: number | null }; open_tagihan: { count: number; total: number };
 };

@@ -169,7 +169,7 @@ try {
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan: frozen price, tax badge, remaining amount, unavailable tenders named",
-    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa\s+Rp333\.000/.test(t0) && /QRIS[^\n]*: Belum tersedia, menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
+    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa\s+Rp333\.000/.test(t0) && /QRIS[^\n]*: Belum bisa dipakai, pembayaran online klinik belum aktif/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
   flow.push(["QRIS, Link and Saldo chips are disabled",
     (await fo.p.getByRole("button", { name: "QRIS", exact: true }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
   await layouts(fo.p, inv, "tagihan");
@@ -178,7 +178,7 @@ try {
   await tf.getByLabel("Jumlah Tunai").fill("999000");
   await tf.getByLabel("Jumlah Tunai").press("Enter");
   await fo.p.waitForTimeout(800);
-  flow.push(["over the remaining amount: Enter in Jumlah posts nothing, the form says why", (await tf.getByText("Jumlah melebihi sisa tagihan.").count()) === 1
+  flow.push(["over the remaining amount: Enter in Jumlah posts nothing, the form says why", (await tf.getByText("Jumlahnya melebihi sisa tagihan.").count()) === 1
     && (await tf.getByRole("button", { name: "Terima Rp999.000" }).getAttribute("aria-disabled")) === "true" && (await tf.locator("[data-slot=form-error]").count()) === 0]);
   await tf.getByLabel("Jumlah Tunai").fill("200000");
   await tf.getByLabel("Uang diterima").fill("250000");
@@ -251,16 +251,16 @@ try {
   await pf.getByRole("button", { name: "Terbitkan Tagihan Paket" }).click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const pinv = fo.p.url().replace(BASE, "");
-  const card = fo.p.getByRole("region", { name: "Atribusi BC" });
+  const card = fo.p.getByRole("region", { name: "BC Penjualan Ini" });
   const closingBc = async () => (await card.innerText()).match(/BC Closing\s+(.+)/)?.[1]?.trim();
   flow.push(["E1-17: the package tagihan (no visit) is attributed to the closing BC chosen at sale", await closingBc() === "Maya BC"]);
   await fo.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp1.800.000" }).click();
   await ok(fo.p, /Pembayaran diterima/);
   // Correct the closing BC: replacing a set BC asks for a reason and waits for approval.
-  const af = card.getByRole("form", { name: "Atribusi BC" });
+  const af = card.getByRole("form", { name: "BC penjualan ini" });
   await pickOption(af.getByLabel("BC Closing"), { label: "Nina BC" });
   await af.getByLabel("Alasan koreksi").fill("Koreksi BC Closing paket");
-  await af.getByRole("button", { name: "Simpan Atribusi" }).click();
+  await af.getByRole("button", { name: "Simpan BC" }).click();
   // revalidation replaces the form (and its status) with the pending badge: wait for the persisted view
   await card.getByText("Menunggu persetujuan koreksi").waitFor();
   await fo.p.goto(`${BASE}${pinv}`);
@@ -344,7 +344,7 @@ try {
   const fo3 = await open("fo", "203.0.113.207");
   await fo3.p.goto(`${BASE}${pinv}`);
   await fo3.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
-  const card3 = fo3.p.getByRole("region", { name: "Atribusi BC" });
+  const card3 = fo3.p.getByRole("region", { name: "BC Penjualan Ini" });
   const t3 = await card3.innerText();
   flow.push(["E1-17: after approval the Atribusi BC card names the corrected BC (Nina BC), nothing pending",
     t3.match(/BC Closing\s+(.+)/)?.[1]?.trim() === "Nina BC" && !/Menunggu persetujuan koreksi/.test(t3)]);

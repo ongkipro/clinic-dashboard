@@ -16,6 +16,7 @@ import { FIELD_INPUT_CLINICAL, FIELD_LABEL, FIELD_TEXTAREA } from "../../../comp
 import { FormInput } from "../../../components/ui/form-input";
 import { formatQtyId } from "../../../modules/import/sheet";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 import { NoAuthenticator, TotpField } from "../pemeriksaan/forms";
 
 const input = FIELD_INPUT_CLINICAL;
@@ -25,11 +26,6 @@ const row = "flex min-h-[52px] min-w-0 items-center gap-3 py-1"; // py: rows of 
 const blockerList = (s: RoomFormState) => s.blockers && s.blockers.length > 0
   ? <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
   : null;
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // The running stage time (mm:ss), from the stage start shifted by the server/browser clock offset; frozen while paused.
 export function StageTimer({ stageStartedAt, pausedAt, serverNow }: { stageStartedAt: string; pausedAt: string | null; serverNow: string }) {
@@ -146,7 +142,7 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
       )}
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
-        {!ready && <p className={`${hint} flex-[1_1_16rem]`}>Mulai aktif setelah identitas dicocokkan, semua butir siap, dan pelaksana dipilih.</p>}
+        {!ready && <p className={`${hint} flex-[1_1_16rem]`}>Tombol Mulai aktif setelah identitas dicocokkan, semua butir siap, dan pelaksana dipilih.</p>}
         <SubmitButton size="lg" aria-disabled={!ready} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`} pendingLabel="Memulai…">Mulai</SubmitButton>
       </div>
     </form>
@@ -177,7 +173,7 @@ export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: 
 type Line = { request: string; item: string; name: string; unit: string; issued: number; open: number; batches: string };
 // Selesai Tindakan (UX-9): a sheet of four large outcomes, a reason for a stop, then material deviations only.
 // The note goes with it (GAPS N04): `signer`, the person who gave the care, may sign it at once with the authenticator code.
-export function FinishForm({ ctx, execution, lines, signer, factor = true }: { factor?: boolean; ctx: RenderedContext; execution: string; lines: Line[]; signer: boolean }) {
+export function FinishForm({ ctx, execution, lines, signer, points, factor = true }: { factor?: boolean; points?: number; ctx: RenderedContext; execution: string; lines: Line[]; signer: boolean }) {
   const [s, act, pending] = useActionState<RoomFormState, FormData>(finishAction, {});
   const [open, setOpen] = useState(false);
   const [closed, setClosed] = useState<RoomFormState | null>(null); // the refusal on screen when Batal was pressed: that one no longer holds the form open
@@ -194,7 +190,7 @@ export function FinishForm({ ctx, execution, lines, signer, factor = true }: { f
   if (!open && (!s.error || s === closed) && !pending) return <div className="grid min-w-0 border-t border-border pt-4 md:justify-end"><Button type="button" size="lg" onClick={() => setOpen(true)} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Selesai Tindakan</Button></div>;
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="@container grid min-w-0 gap-4 border-t border-border pt-4">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />{points && <input type="hidden" name="points" value={points} />}
       {/* What came of it at the left, what was used and written at the right, where the card has room for both. */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-4 @min-[52rem]:grid-cols-2">
       <div className="grid min-w-0 gap-3">

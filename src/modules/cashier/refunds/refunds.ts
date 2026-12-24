@@ -45,7 +45,7 @@ export type Refund = {
 };
 export const refundDetail = (db: pg.ClientBase, refundId: string) => call(async () => (await db.query(`select refund_get($1) as r`, [refundId])).rows[0].r as Refund);
 export type PayoutOptions = {
-  patient: Patient; role: string; balance: number; waiting: number; room: number; cash: number;
+  patient: Patient; role: string; balance: number; waiting: number; room: number; cash: number; /** from a paylater: goes back through the provider, before the rest (0358) */ paylater?: number;
   requests: { id: string; amount: number; state: "requested" | "approved"; requested_at: string }[];
 };
 export const payoutOptions = (db: pg.ClientBase, patientId: string) => call(async () => (await db.query(`select balance_payout_options($1) as r`, [patientId])).rows[0].r as PayoutOptions);

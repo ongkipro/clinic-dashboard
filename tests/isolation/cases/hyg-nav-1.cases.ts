@@ -20,7 +20,7 @@ import { setHours, setServices } from "../../../src/modules/org/branches/branche
 import { publish } from "../../../src/modules/catalog/catalog";
 import { calendar } from "../../../src/modules/scheduling/appointments/appointments";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
-import { setWeek, addLeave } from "../../../src/modules/scheduling/rosters/rosters";
+import { addLeave, sendLeaveRequest, setWeek, withdrawLeaveRequest } from "../../../src/modules/scheduling/rosters/rosters";
 import { changeSetting, settingValue } from "../../../src/modules/settings/settings";
 import { defineCases, type IsolationEnv } from "../case";
 
@@ -139,6 +139,8 @@ const staticRoute = (id: string, render: () => unknown) => ({
   async run(env: IsolationEnv) { return ok({ page: render(), runFor: env.actor.tenantId }); },
 });
 
+let asked = 0;
+const leaveAsked = new Map<string, string>();
 export default defineCases(
   { kind: "route", id: "/saya/target", expect: "filtered", marker: () => "12345678",
     async run(env) {
@@ -156,6 +158,20 @@ export default defineCases(
       const v = await victim(env);
       const attempts = { target: await outcome(mine(env, "owner", (db) => setStaffTarget(db as never, crypto.randomUUID(), v.bcId, thisMonth(), { closingValueTarget: 1 }))) };
       return { attempts, body: { ...attempts, bc: attempts.target === "done" ? v.bcId : null } };
+    } },
+  // 0384: A's own doctor asks for a leave at B's branch, and takes back the request of B's doctor. A fresh request for each run.
+  { kind: "action", id: "app/(app)/saya/jadwal/actions", marker: (env) => leaveAsked.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      await victim(env);
+      const b = env.victim.branchId;
+      const on = plus(today(), 60 + 2 * ++asked);
+      const id = await as(env, env.victim.tenantId, b, "doctor", (db) => sendLeaveRequest(db, { branchId: b, kind: "leave", from: on, to: on }));
+      env.victimSecret(id);
+      leaveAsked.set(env.victim.tenantId, id);
+      const send = await outcome(mine(env, "doctor", (db) => sendLeaveRequest(db, { branchId: b, kind: "leave", from: plus(on, 1), to: plus(on, 1) })));
+      const withdraw = await outcome(mine(env, "doctor", (db) => withdrawLeaveRequest(db, id)));
+      const attempts = { send, withdraw };
+      return { attempts, body: { ...attempts, request: withdraw === "done" ? id : null } };
     } },
   { kind: "route", id: "/saya/jadwal", expect: "filtered", marker: (env) => `${env.victim.legalName} Cabang`,
     async run(env) {

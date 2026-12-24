@@ -18,7 +18,7 @@ import { ListPage } from "../../../../components/templates/templates";
 import { ShowMore } from "../../../../components/dashboard/section-card";
 import { buttonVariants } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -175,7 +175,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </section>
       {part !== "ekspor" && <Figures items={[
         { id: "laba", label: "Laba (rugi) periode", value: rp(r.net_income), note: `${from === f.to ? day(f.to) : `${day(from)} – ${day(f.to)}`}${r.official && r.status.activated ? "" : " · pratinjau"}` },
-        { id: "jurnal", label: "Jurnal pada periode", value: j.entries.length >= 200 ? "200+" : String(j.entries.length), note: j.entries.length >= 200 ? "200 terbaru ditampilkan" : "Otomatis, manual dan pembalik" },
+        { id: "jurnal", label: "Jurnal pada periode", value: j.entries.length >= 200 ? "200+" : String(j.entries.length), note: j.entries.length >= 200 ? "Daftarnya memuat 200 yang terbaru" : "Otomatis, manual dan pembalik" },
         { id: "neraca", label: "Neraca saldo", value: r.balanced ? "Seimbang" : "Tidak seimbang", note: at ? "Debit = kredit untuk baris cabang ini saja" : "Debit = kredit" },
       ]} />}
 
@@ -262,7 +262,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <p className={muted}>CSV jurnal berisi tanggal, kode cabang, akun, debit, kredit dan referensi; tanpa nama atau data klinis pasien.</p>
         </section>
       ) : (
-        <p className={muted}>Mode baca: pemilik dan auditor melihat buku besar tanpa mengubah atau mengekspor.</p>
+        <p className={muted}>Mode baca: Owner dan Auditor melihat buku besar tanpa mengubah atau mengekspor.</p>
       ))}
     </ListPage>
   );

@@ -9,7 +9,7 @@ const css = read("src/app/globals.css");
 const tokens = read("src/styles/tokens.css");
 const hex = (name: string) => tokens.match(new RegExp(`--${name}: (#[0-9A-F]{6})`))![1];
 const start = css.indexOf("/* One look for every field");
-const block = css.slice(start, css.indexOf("/* Receipt print", start)).replace(/\/\*[\s\S]*?\*\//g, "");
+const block = css.slice(start, css.indexOf("/* Any staff page printed", start)).replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("field states", () => {
   it("hover contrasts more with the field than rest does", () => {
@@ -30,7 +30,7 @@ describe("field states", () => {
     expect(read("src/app/(auth)/auth.module.css")).toMatch(/\(pointer: fine\) \{\s*\.input \{\s*font-size: 0\.875rem/);
   });
   it("a date or time frame keeps its focus and danger border under the pointer, and its button draws no second ring", () => {
-    const src = read("src/components/ui/form-date.tsx");
+    const src = ["date", "month", "time"].map((f) => read(`src/components/ui/form-${f}.tsx`)).join("\n");
     const frame = (name: string) => src.match(new RegExp(`const ${name} =\\s*"([^"]+)"`))![1].split(" ");
     const hover = (name: string) => frame(name).filter((c) => /(^|:)hover:border-/.test(c));
     expect(hover("FRAME")).toEqual([]);
@@ -54,6 +54,6 @@ describe("field states", () => {
     expect(bad).toEqual([]);
   });
   it("no primitive fades its border on hover", () => {
-    for (const f of ["form-date", "form-select", "native-select", "select", "input-group"]) expect(read(`src/components/ui/${f}.tsx`)).not.toContain("hover:border-foreground/");
+    for (const f of ["form-date", "form-date-range", "form-month", "form-time", "form-select", "native-select", "select"]) expect(read(`src/components/ui/${f}.tsx`)).not.toContain("hover:border-foreground/");
   });
 });

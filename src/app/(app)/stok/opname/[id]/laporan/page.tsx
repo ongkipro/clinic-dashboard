@@ -12,7 +12,7 @@ import { NotOkState } from "../../../frame";
 import { COUNT_STATE, date, qty, WAIT_LABEL, when } from "../../../labels";
 
 const TITLE = "Laporan Selisih Hitung Stok";
-export const metadata: Metadata = { title: "Laporan Selisih — Stok" };
+export const metadata: Metadata = { title: "Laporan Selisih · Stok" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

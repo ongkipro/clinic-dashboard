@@ -14,16 +14,10 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { requestExportAction, type ExportActionState } from "./actions";
 import { downloadHref, NEW_EXPORT } from "./model";
 import { FormInput } from "../../../components/ui/form-input";
+import { Key } from "../../../components/ui/form-key";
 
 // F2-06 (c): the shared FIELD_INPUT style (FormInput default); only the width is narrowed for a 6-digit code.
 const codeCls = "max-w-48 tabular-nums";
-
-// The idempotency key is minted per mount of Key, remounted when the answer moves n (every known answer); an unknown outcome
-// keeps n, so a retry re-sends the same key and export_request replays instead of queueing a second export (HYG-AUDIT-22).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action] = useActionState<ExportActionState, FormData>(requestExportAction, {});

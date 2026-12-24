@@ -11,9 +11,10 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BuyFormState, vatCreditAction } from "../actions";
-import { Key, ONE, stay } from "../forms";
+import { ONE, stay } from "../form-parts";
 import { rp } from "../labels";
 
 export type TaxTyped = { mode: "" | "under" | "inside"; amount: string };

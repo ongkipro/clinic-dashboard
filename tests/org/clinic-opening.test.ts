@@ -9,7 +9,7 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
-import { listPapers, paperFile, recordPaper, runPaperReminders, type PaperInput } from "../../src/modules/compliance/papers";
+import { listPapers, openChanges, paperFile, recordPaper, runPaperReminders, runPracticeScan, type PaperInput } from "../../src/modules/compliance/papers";
 import { list as notifications } from "../../src/modules/notifications/notifications";
 import { updateProfile } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -338,6 +338,63 @@ describe("dated papers per branch", () => {
     expect((await h.admin.query(`select count(*)::int as n from feature_gates where obligation_key ~ 'paper|akreditasi|sertifikat'`)).rows[0].n).toBe(0);
     await expect(h.admin.query(`update branch_papers set valid_until = '2030-01-01' where id = $1`, [id])).rejects.toThrow(/never changed/);
     await runCredentialAlerts(app); // the neighbouring daily job is untouched
+  });
+});
+
+describe("SOP, contract and other papers; a change of doctor or responsible person (0387)", () => {
+  const paper = (o: Partial<PaperInput> = {}): PaperInput => ({ kind: "sop", title: "SOP sterilisasi", issuer: "Owner Uji", documentDate: "2026-01-02", validUntil: plus(today(), 20), fileName: "sop.pdf", content: pdf(), ...o });
+  const rec = (p: P, branch: string, o: Partial<PaperInput> = {}) => as(p, (db) => recordPaper(db, key(), branch, paper(o))).then((r) => r.paperId);
+  const got = async (t: T, type: string) => (await h.admin.query(`select recipient_role, branch_id, subject_id from notifications where tenant_id = $1 and type = $2 order by branch_id, subject_id, recipient_role`, [t.tenantId, type])).rows;
+
+  it("several of one kind stand beside each other; the same name, however typed, replaces the older one and silences it", async () => {
+    const { t, own } = await small("live");
+    const a = await rec(own, t.b1); const b = await rec(own, t.b1, { title: "SOP kebersihan ruang", validUntil: null });
+    const c = await rec(own, t.b1, { title: "sop STERILISASI", validUntil: plus(today(), 400) });
+    expect((await as(own, listPapers)).map((p) => [p.id, p.current]).sort()).toEqual([[a, false], [b, true], [c, true]].sort());
+    await runPaperReminders(app);
+    expect(await got(t, "branch_paper_expiry")).toEqual([]);
+    for (const [o, want] of [[{ title: null }, "title"], [{ title: "x" }, "title"], [{ kind: "akreditasi" }, "title"], [{ private: true }, "paper"]] as const)
+      expect(await code(rec(own, t.b1, o as Partial<PaperInput>)), JSON.stringify(o)).toBe(`ERR_INVALID_INPUT:${want}`);
+  });
+  it("a private contract is Owner's and Admin Pusat's: list, file and reminder", async () => {
+    const { t, own, pj } = await small("live");
+    const ap = await person(t, "admin_pusat"); const au = await person(t, "auditor");
+    const secret = await rec(own, t.b1, { kind: "perjanjian", title: "Kontrak staf", private: true });
+    const plain = await rec(ap, t.b1, { kind: "perjanjian", title: "Sewa ruko" });
+    for (const p of [own, ap]) expect((await as(p, listPapers)).map((x) => [x.id, x.private]).sort(), p.role).toEqual([[secret, true], [plain, false]].sort());
+    for (const p of [pj, au]) {
+      expect((await as(p, listPapers)).map((x) => x.id), p.role).toEqual([plain]);
+      expect(await code(as(p, (db) => paperFile(db, secret))), p.role).toMatch(/^ERR_NOT_FOUND/);
+    }
+    await runPaperReminders(app);
+    expect((await got(t, "branch_paper_expiry")).filter((x) => x.subject_id === secret).map((x) => x.recipient_role)).toEqual(["admin_pusat", "owner"]);
+    expect((await got(t, "branch_paper_expiry")).filter((x) => x.subject_id === plain).map((x) => x.recipient_role)).toEqual(["admin_pusat", "facility_head", "owner"]);
+  });
+  it("tells Owner and Admin Pusat once per change until a report is stored; the first look and a clinic still being set up tell nobody", async () => {
+    const { t, own, doc, pj } = await small("live");
+    await runPracticeScan(app);
+    expect(await got(t, "branch_practice_changed")).toEqual([]);
+    expect(await as(own, openChanges)).toEqual([]);
+    const next = await person(t, "doctor", t.b1);
+    await Promise.all([runPracticeScan(app), runPracticeScan(app)]); // two workers at once
+    expect((await got(t, "branch_practice_changed")).map((x) => [x.recipient_role, x.branch_id])).toEqual([["admin_pusat", t.b1], ["owner", t.b1]]);
+    expect((await as(pj, openChanges)).map((c) => [c.branchId, c.part, c.change, c.on])).toEqual([[t.b1, "doctor", "start", today()]]);
+    await rec(own, t.b1, { kind: "laporan_penanggung_jawab", title: null, validUntil: null });
+    expect(await as(own, openChanges)).toEqual([]);
+    await h.admin.query(`update branches set responsible_staff_id = $2 where id = $1`, [t.b1, doc.staffId]);
+    await h.admin.query(`update memberships set effective_to = clock_timestamp() where id = (select membership_id from staff where id = $1)`, [next.staffId]);
+    await runPracticeScan(app); await runPracticeScan(app);
+    expect((await as(own, openChanges)).map((c) => [c.part, c.change]).sort()).toEqual([["doctor", "stop"], ["responsible", "start"]]);
+    expect(await got(t, "branch_practice_changed")).toHaveLength(4);
+    expect(await code(as(await person(t, "manager", t.b1), openChanges))).toBe("ok");
+    expect(await as(await person(t, "manager", t.b1), openChanges)).toEqual([]);
+    const other = await small("live");
+    expect(await as(other.own, openChanges)).toEqual([]); // another clinic
+    await expect(as(own, (db) => db.query(`select branch_practice_scan_tenant($1)`, [t.tenantId]))).rejects.toThrow(/unbound worker/);
+    await expect(h.admin.query(`delete from branch_practice_changes where tenant_id = $1`, [t.tenantId])).rejects.toThrow(/never changed/);
+    const setup = await small("onboarding");
+    await runPracticeScan(app); await person(setup.t, "doctor", setup.t.b1); await runPracticeScan(app);
+    expect(await got(setup.t, "branch_practice_changed")).toEqual([]);
   });
 });
 

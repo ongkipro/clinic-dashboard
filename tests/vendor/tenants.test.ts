@@ -89,6 +89,16 @@ describe("Tambah Klinik (PR-1, Done-when)", () => {
     expect((await cancelOwnerInvite(consoleDb, as(onbTok), a.data.invitation_id)).ok).toBe(true);
     expect(id(await createTenant(consoleDb, as(onbTok), t))).not.toBe(id(a));
   });
+  it("the same clinic sent again with something changed is refused, never a second clinic and never a change dropped without a word", async () => {
+    const t = tenantInput({ legalName: "PT Teratai Sintetis", branchCode: "DPS" });
+    const first = await createTenant(consoleDb, as(onbTok), t);
+    if (!first.ok) throw new Error(first.code);
+    for (const x of [{ branchCode: "BDG" }, { branchName: "Cabang Lain" }, { timezone: "Asia/Jayapura" as const }, { sak: "ep" as const }, { ownerName: "Orang Lain" }])
+      expect(await createTenant(consoleDb, as(onbTok), { ...t, ...x }), JSON.stringify(x)).toMatchObject({ ok: false, code: "ERR_VERSION_CONFLICT", reason: "clinic_already_created" });
+    // a line end pasted after the name is the same name
+    expect(await createTenant(consoleDb, as(onbTok), { ...t, legalName: `${t.legalName}\n` })).toMatchObject({ ok: true, data: { tenant_id: first.data.tenant_id } });
+    expect((await h.admin.query(`select count(*)::int n from tenant_owner_invitations where email = $1`, [t.ownerEmail])).rows[0].n).toBe(1);
+  });
   it("writes exactly the registry (provisioning), the tenant and the first branch, plus a pending first-owner invitation", async () => {
     const r = await createTenant(consoleDb, as(onbTok), tenantInput({ legalName: "PT Klinik Aurelia Sintetis", branchCode: "KMG", branchName: "Cabang Kemang" }));
     expect(r.ok).toBe(true);

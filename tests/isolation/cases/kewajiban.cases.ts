@@ -111,7 +111,7 @@ export default defineCases(
       const owner = await asMine(env, "owner", (db) => rollforward(db as never, period()));
       const finance = await asMine(env, "finance", (db) => rollforward(db as never, period()));
       // a filter on B's branch is not found (never B's data)
-      const other = await asMine(env, "finance", (db) => rollforward(db as never, { ...period(), branchId: env.victim.branchId }).then((x) => x, () => null));
+      const other = await asMine(env, "finance", (db) => rollforward(db as never, { ...period(), branchId: env.victim.branchId })).then((x) => x, () => null);
       const age = await asMine(env, "owner", (db) => balanceAge(db as never)); // 0352: names of the caller's own patients only
       return ok({ owner, finance, age, other: env.actor.tenantId === env.victim.tenantId ? null : other });
     },

@@ -175,7 +175,7 @@ describe("Profil Pasien 360° tabs per role (07)", () => {
   it("the tabs of a role hold each of its sections once, the overview first; an unknown section opens the overview", () => {
     const of = (role: Role) => profileTabs(role).map((t) => `${t.label}: ${t.sections.join(" ")}`);
     expect(of("doctor")).toEqual(["Ringkasan: ringkasan wali", "Kunjungan: kunjungan", "Rekam Medis: rekam-medis tindakan resep salinan", "Foto & Dokumen: foto", "Paket & Saldo: paket-saldo", "Persetujuan: persetujuan"]);
-    expect(of("manager")).toEqual(["Ringkasan: ringkasan wali bc-pendamping diajak-oleh", "Kunjungan: kunjungan", "Paket & Tagihan: paket-saldo belum-dikerjakan tagihan voucher", "Persetujuan: persetujuan", "Komunikasi: komunikasi"]);
+    expect(of("manager")).toEqual(["Ringkasan: ringkasan wali bc-pendamping sumber diajak-oleh", "Kunjungan: kunjungan", "Paket & Tagihan: paket-saldo belum-dikerjakan tagihan voucher", "Persetujuan: persetujuan", "Komunikasi: komunikasi"]);
     const tabs = profileTabs("fo_cashier");
     expect(tabOf(tabs, "tagihan").id).toBe("paket-saldo");
     for (const x of [undefined, "", "rekam-medis", "constructor"]) expect(tabOf(tabs, x).id).toBe("ringkasan");

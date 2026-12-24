@@ -1,7 +1,6 @@
 "use client";
 // The form of Jarak Perawatan: every field starts with what is in force, or empty; the suggestion stands beside it. What was typed survives a refusal.
 import Link from "next/link";
-import { useState } from "react";
 import { ContextFields } from "../../../../../components/context-fields";
 import { FormColumns, FormFoot, FormGuide, FormSection } from "../../../../../components/templates/form-page";
 import { Button } from "../../../../../components/ui/button";
@@ -12,16 +11,13 @@ import { FormSelect } from "../../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../../components/ui/form-styles";
 import { BlockedState } from "../../../../../components/ui/states";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import type { IntervalRule } from "../../../../../modules/treatment/intervals";
 import { useTyped } from "../../../keluhan/typed";
 import type { PaperState } from "../../../pelimpahan/run";
 import { intervalAction } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const two = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[36em]:grid-cols-2";
 
 export function IntervalForm({ ctx, item, today, newest, seen, suggestions, licensed, back }: {
@@ -34,7 +30,7 @@ export function IntervalForm({ ctx, item, today, newest, seen, suggestions, lice
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
       <input type="hidden" name="item" value={item} /><input type="hidden" name="seen" value={seen} />
       <FormColumns side={<FormGuide title="Cara angka ini dipakai" items={[
-        "Jarak dihitung dari perawatan terakhir layanan ini, di cabang mana pun. Terlalu cepat hanya memberi peringatan.",
+        "Jarak dihitung dari perawatan terakhir layanan ini, di cabang mana pun. Bila pasien datang lebih cepat, hanya muncul peringatan.",
         "Telepon muncul di Telepon Pasien, kontrol memberi pasien kontrol gratis.",
         "Tagihan yang sudah dibuat tetap memakai angka lama. Sesi paket memakai angka pada hari sesinya dikerjakan.",
       ]} />}>

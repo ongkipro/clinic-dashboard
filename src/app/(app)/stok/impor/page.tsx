@@ -16,7 +16,7 @@ import { SheetImportView } from "../../_impor/sheet-view";
 import { NotOkState } from "../frame";
 import { applyStockAction, dryRunStockAction } from "./actions";
 
-export const metadata: Metadata = { title: "Impor Stok Awal — Stok" };
+export const metadata: Metadata = { title: "Impor Stok Awal · Stok" };
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
@@ -47,9 +47,9 @@ async function Body() {
           { name: "kode_item", text: "Kode produk atau bahan di Katalog." },
           { name: "no_batch", text: "Nomor batch (huruf, angka, titik, garis miring, tanda hubung)." },
           { name: "kedaluwarsa", text: "Tanggal kedaluwarsa, TTTT-BB-HH atau HH/BB/TTTT; harus setelah hari ini. Hanya bulan? Isi tanggal terakhir bulan itu." },
-          { name: "jumlah", text: "Bilangan bulat dalam satuan pakai item (misalnya ml): 5000 atau 5.000; titik hanya pemisah ribuan. Jumlah pecahan (mis. 2,5 ml) dicatat lewat Stok awal manual." },
-          { name: "harga_pokok_satuan", text: "Harga pokok per satuan pakai, rupiah bulat: 92000 atau 92.000 (aturan angka yang sama). Nilainya dicatat sebagai saldo awal di Buku Besar." },
-          { name: "satuan", text: "Satuan pakai. Wajib bila item belum ada di Master Item (item ditambahkan); bila sudah ada harus sama." },
+          { name: "jumlah", text: "Angka bulat dalam satuan pakai, misalnya 5000 atau 5.000 ml. Jumlah pecahan seperti 2,5 ml dicatat lewat Terima Stok." },
+          { name: "harga_pokok_satuan", text: "Harga beli per satuan pakai, rupiah bulat, misalnya 92000 atau 92.000. Nilainya dicatat sebagai saldo awal di Buku Besar." },
+          { name: "satuan", text: "Satuan pakai. Wajib untuk item yang belum ada di Master Item. Untuk item yang sudah ada, tulis satuan yang sama." },
         ]}
         dryRun={dryRunStockAction}
         apply={applyStockAction}

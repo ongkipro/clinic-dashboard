@@ -162,7 +162,7 @@ try {
   await sheet.getByLabel(/^Berlaku sampai/).fill("2030-01-01");
   await o.screenshot({ path: `${OUT}/tambah-1440.png` });
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
-  await sheet.getByText("Kredensial dicatat dan menunggu pemeriksaan. Buka halaman staf untuk melihat siapa yang memeriksanya.").waitFor();
+  await sheet.getByText("Izin dicatat dan menunggu pemeriksaan. Buka halaman staf untuk melihat siapa yang memeriksanya.").waitFor();
   flow.push(["owner: an SIPP recorded pending", true]);
   // A second credential from the same page, without a reload (review r1 P1-2: a fresh key per attempt).
   await sheet.getByRole("button", { name: "Tambah Lagi" }).click();
@@ -184,7 +184,7 @@ try {
   // The Owner may not verify dr. Budi while Kemang has a facility head: the reason in words, no buttons (review r1 P2-1).
   await o.goto(`${BASE}/staf/${seed.people.budi.staffId}`);
   await o.getByRole("heading", { name: "dr. Budi", level: 1 }).waitFor();
-  flow.push(["owner: no Verifikasi for dr. Budi, the reason in words", (await main(o)).includes("Penanggung Jawab Klinik cabang ini yang memverifikasi.")
+  flow.push(["owner: no Verifikasi for dr. Budi, the reason in words", (await main(o)).includes("Penanggung Jawab Klinik cabang ini yang memeriksanya.")
     && (await o.getByRole("button", { name: "Verifikasi", exact: true }).count()) === 0]);
   await oCtx.close();
 

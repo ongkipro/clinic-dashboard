@@ -13,11 +13,7 @@ import { CommandError, type ErrorCode } from "../../../lib/command";
 import { eachTenant } from "../../../lib/each-tenant";
 import { type AutolarisPort, type Channel, envelopeOk } from "./port";
 
-export class BillingError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class BillingError extends CommandError {}
 // The refusal reason: "ERR_X: (reason)" at the end (vendor_request_consume's form), else a message that is one snake_case token; else none.
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const reasonOf = (rest: string) => /\((\w+)\)$/.exec(rest)?.[1] ?? (/^[a-z][a-z_]*$/.test(rest) ? rest : undefined);

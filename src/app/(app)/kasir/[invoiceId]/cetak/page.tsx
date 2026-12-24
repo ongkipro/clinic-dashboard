@@ -13,7 +13,7 @@ import { link, Main, NotOkState } from "../../frame";
 import { payState, rp } from "../../labels";
 import { ZONE } from "../../../hari-ini/labels";
 
-export const metadata: Metadata = { title: "Cetak Tagihan — Kasir" };
+export const metadata: Metadata = { title: "Cetak Tagihan · Kasir" };
 
 async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await params;

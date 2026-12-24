@@ -32,7 +32,7 @@ export function Households({ all, note }: { all: Household[]; note?: string }) {
     <div data-slot="list-card" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[1180px]:p-[24px]">
       <div className="grid min-w-0 gap-1">
         <h2 className={SECTION_H2}>Wali dan pasien</h2>
-        <p role="status" className="m-0 text-xs tabular-nums text-muted-foreground">{`Menampilkan ${Math.min(limit, rows.length)} dari ${rows.length} pasien`}</p>
+        <p role="status" className="m-0 text-xs tabular-nums text-muted-foreground">{`Menampilkan ${Math.min(limit, rows.length)} dari ${rows.length} pasien yang punya wali. Nomor lengkap ada di profil pasien.`}</p>
       </div>
       <div role="search" className="flex min-w-0 max-[699px]:w-full min-[700px]:w-80 min-[700px]:max-w-full">
         <input type="search" value={q} onChange={(e) => search(e.target.value.slice(0, 60))} aria-label="Cari wali atau pasien" placeholder="Nama wali, pasien, atau No. RM" autoComplete="off"

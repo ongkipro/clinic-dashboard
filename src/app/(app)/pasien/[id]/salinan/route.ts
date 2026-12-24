@@ -13,11 +13,11 @@ import { GoLiveBlockedError } from "../../../../../modules/vendor/profile/profil
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 const COPY: Record<string, [number, string]> = {
-  ERR_FORBIDDEN: [403, "Peran Anda tidak dapat membuat salinan rekam medis, atau belum ada cabang aktif."],
+  ERR_FORBIDDEN: [403, "Salinan belum bisa dibuat. Pilih cabang dulu, atau minta petugas yang memiliki akses salinan rekam medis."],
   ERR_NOT_FOUND: [404, "Pasien tidak ditemukan atau belum pernah berkunjung di cabang aktif."],
-  ERR_TENANT_SUSPENDED: [409, "Klinik sedang tidak dapat membuat salinan rekam medis."],
+  ERR_TENANT_SUSPENDED: [409, "Salinan belum bisa dibuat: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner."],
   ERR_IDEMPOTENCY_CONFLICT: [409, "Permintaan ini sudah dikirim dengan alasan lain. Muat ulang halaman."],
-  ERR_INVALID_INPUT: [400, "Tulis alasan permintaan salinan (3–300 huruf)."],
+  ERR_INVALID_INPUT: [400, "Tulis alasan permintaan salinan (3 sampai 300 huruf)."],
   CONSENT_DATE: [400, "Isi tanggal pasien menyetujui: tidak lebih dari hari ini dan tidak sebelum kunjungan pertamanya."],
   ERR_VERSION_CONFLICT: [409, STALE_CONTEXT],
 };
@@ -75,7 +75,7 @@ export async function POST(req: Request, ctx: RouteContext<"/pasien/[id]/salinan
       },
     });
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return refuse("ERR_FORBIDDEN", [403, "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap)."]);
+    if (e instanceof GoLiveBlockedError) return refuse("ERR_FORBIDDEN", [403, "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu."]);
     if (e instanceof CommandError) return refuse(all && e.code === "ERR_INVALID_INPUT" ? "CONSENT_DATE" : e.code);
     console.error("salinan-rekam-medis: failed", { error: e instanceof Error ? e.name : "unknown" });
     return Response.json({ error: "ERR_INTERNAL", message: "Salinan belum pasti dibuat. Kirim ulang untuk memastikan." }, { status: 500, headers: NO_STORE });

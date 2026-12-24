@@ -44,7 +44,7 @@ export function checkItems(c: CloseCheck): CheckItem[] {
     {
       id: "jurnal", title: "Jurnal otomatis yang menunggu", state: waiting ? stops("postings_waiting") : "done",
       found: c.waiting > 0 ? `${c.waiting} transaksi` : waiting ? "Saldo awal yang diimpor" : "Semua transaksi sudah dijurnal",
-      help: "Biasanya selesai sendiri dalam beberapa menit. Muat ulang halaman ini. Kalau besok masih ada, hubungi dukungan aplikasi.", rows: [],
+      help: "Biasanya selesai sendiri dalam beberapa menit. Muat ulang halaman ini. Kalau besok masih ada, hubungi KlinikMu.", rows: [],
       link: waiting ? link(`/keuangan/tutup-bulan?bulan=${c.period}`, "Muat Ulang") : undefined,
     },
     {
@@ -93,7 +93,7 @@ export function lockState(c: CloseCheck, items: CheckItem[] = checkItems(c)): Lo
   const name = monthName(c.period);
   if (c.locked) return { kind: "locked", text: `${name} dikunci ${localDay(c.locked.at)}${c.locked.by ? ` oleh ${c.locked.by}` : ""}.` };
   if (c.before_start) return { kind: "locked", text: `${name} sebelum buku resmi dimulai, jadi sudah tertutup.` };
-  if (c.role !== "finance") return { kind: "read", text: "Finance yang mengunci bulan ini." };
+  if (c.role !== "finance") return { kind: "read", text: "Keuangan yang mengunci bulan ini." };
   const first = items.filter((i) => i.state === "block");
   if (first.length) return { kind: "blocked", text: `Belum dapat dikunci. Selesaikan dulu: ${first.map((i) => i.title.toLowerCase()).join(" dan ")}.` };
   const left = items.filter((i) => i.state === "warn").length;

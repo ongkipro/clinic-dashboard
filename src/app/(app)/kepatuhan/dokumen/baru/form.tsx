@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../../components/context-fields";
-import { FormFoot, FormSection } from "../../../../../components/templates/form-page";
+import { FormFoot, FormRow, FormSection } from "../../../../../components/templates/form-page";
 import { Button } from "../../../../../components/ui/button";
 import { Field } from "../../../../../components/ui/field";
 import { FileInput } from "../../../../../components/ui/file-input";
@@ -11,17 +11,13 @@ import { FormDatePicker } from "../../../../../components/ui/form-date";
 import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
-import { type PaperKind, PAPERS } from "../../../../../modules/compliance/paper-kinds";
+import { Key } from "../../../../../components/ui/form-key";
+import { isOpenKind, type PaperKind, PAPERS } from "../../../../../modules/compliance/paper-kinds";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { type PaperState, recordPaperAction } from "../actions";
 import { olderNote } from "../wording";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
-
-export function PaperForm({ branch, kind, before, ctx }: { branch: { id: string; name: string }; kind: PaperKind; before?: { issuer: string; documentDate: string }; ctx: RenderedContext }) {
+export function PaperForm({ branch, kind, before, ctx }: { branch: { id: string; name: string }; kind: PaperKind; before?: { issuer: string; documentDate: string; title: string | null; private: boolean }; ctx: RenderedContext }) {
   const [state, action] = useActionState<PaperState, FormData>(recordPaperAction, {});
   const [date, setDate] = useState("");
   const [until, setUntil] = useState("");
@@ -50,6 +46,16 @@ export function PaperForm({ branch, kind, before, ctx }: { branch: { id: string;
             </FormFoot>
           </div>
         }>
+        {isOpenKind(kind) && (
+          <Field label="Nama dokumen" help={before ? "Namanya tetap, supaya menggantikan dokumen yang lama." : undefined}>
+            {(c) => <input {...c} className={FIELD_INPUT} name="title" defaultValue={before?.title ?? undefined} readOnly={Boolean(before)} required minLength={2} maxLength={120} placeholder={paper.nameHint} autoComplete="off" />}
+          </Field>
+        )}
+        {kind === "perjanjian" && (
+          <FormRow label="Siapa yang boleh melihat" help="Untuk kontrak staf. Tanpa tanda ini, Auditor dan Penanggung Jawab Klinik cabang juga melihatnya.">
+            <label className="flex min-h-[var(--target)] items-center gap-2 text-sm"><input type="checkbox" name="private" value="1" defaultChecked={before?.private} className="size-4 accent-primary" />Hanya Owner dan Admin Pusat</label>
+          </FormRow>
+        )}
         <Field label="Berkas" help="PDF, PNG atau JPEG, paling besar 5 MB.">{(c) => <FileInput {...c} name="file" accept="application/pdf,image/png,image/jpeg" required />}</Field>
         <Field label={paper.issuer}>{(c) => <input {...c} className={FIELD_INPUT} name="issuer" defaultValue={before?.issuer} required minLength={2} maxLength={120} placeholder="Tulis namanya seperti di dokumen" autoComplete="off" />}</Field>
         <Field label="Nomor dokumen" optional>{(c) => <input {...c} className={FIELD_INPUT} name="number" minLength={2} maxLength={80} placeholder="Salin dari dokumennya" autoComplete="off" />}</Field>

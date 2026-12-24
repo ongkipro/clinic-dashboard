@@ -4,35 +4,16 @@
 // by default; a cash refund is an approved exception (Persetujuan), then paid at the drawer. A visit's delivered unpaid remainder
 // becomes a receivable so the visit can close; it is collected later (KW receipt) or written off by the owner.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, lockClinic, type Json } from "../../../lib/command";
+import { refusals } from "../../refusals";
 
-export class ReceivableError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class ReceivableError extends CommandError {}
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE",
   "ERR_APPROVER_IS_REQUESTER", "ERR_BALANCE_INSUFFICIENT",
 ]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ReceivableError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+const { call, command } = refusals(ReceivableError, KNOWN);
+export { call };
 
 // ── Refunds ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -43,7 +24,9 @@ export type RefundInput = {
   amount: number; destination?: "balance" | "cash"; reason: string; returnedQuantity?: number;
   cause?: RefundCause; patientAgreed?: boolean; complaintId?: string; goodsLeft?: boolean; account?: RefundAccount;
 };
-export async function requestRefund(db: pg.ClientBase, key: string, lineId: string, r: RefundInput) {
+// `seen`: what the page showed as refundable. The same refund sent from two open pages would be recorded twice; the lock lines them up and the second is
+// refused and read again (the caller's transaction rolls back). A resend of the same key answers as before.
+export async function requestRefund(db: pg.ClientBase, key: string, lineId: string, r: RefundInput, seen?: { invoiceId: string; room: number }) {
   const p: Record<string, Json> = { amount: r.amount, reason: r.reason };
   if (r.destination) p.destination = r.destination;
   if (r.returnedQuantity !== undefined) p.returned_quantity = r.returnedQuantity;
@@ -53,8 +36,12 @@ export async function requestRefund(db: pg.ClientBase, key: string, lineId: stri
   if (r.goodsLeft !== undefined) p.goods_left = r.goodsLeft;
   if (r.account) p.account = r.account;
   // fee_deducted (T-079): the consultation fee re-charged from this refund (PR-12), 0 otherwise.
+  if (seen) await db.query(`select pg_advisory_xact_lock(hashtextextended('refund_line:' || $1, 0))`, [lineId]);
+  if (seen) await lockClinic(db);
+  const before = seen && (await refundOptions(db, seen.invoiceId)).lines.find((l) => l.id === lineId)?.room;
   const out = await command<{ refund_id: string; state: string; approval_id: string | null; fee_deducted: number }>(db, "refund_request", key, { line_id: lineId, refund: p },
     `select refund_request($1, $2, $3::jsonb) as r`, [key, lineId, JSON.stringify(p)]);
+  if (seen && !out.replayed && before !== seen.room) throw new ReceivableError("ERR_VERSION_CONFLICT", "refund_moved");
   return out.result;
 }
 export async function payRefund(db: pg.ClientBase, key: string, refundId: string, method: "cash" | "transfer" | "split" | "paylater", details?: { bank?: string; reference?: string }) {
@@ -121,6 +108,7 @@ export type RefundLine = {
 export type RefundOptions = { invoice_id: string; number: string | null; state: string; patient: Patient | null; lines: RefundLine[]; complaints: { id: string; at: string }[] };
 export const refundOptions = (db: pg.ClientBase, invoiceId: string) =>
   call(async () => (await db.query(`select refund_line_options($1) as r`, [invoiceId])).rows[0].r as RefundOptions);
-export type RefundPick = { id: string; number: string; total: number; patient: Patient };
-export const refundPicks = (db: pg.ClientBase) => call(async () => (await db.query(`select refund_invoice_picks() as r`)).rows[0].r as RefundPick[]);
+export type RefundPick = { id: string; number: string; total: number; patient: Patient; issued_at: string; branch: string };
+/** Issued patient bills with something left to refund, newest first; the query looks in the bill number, the name and the No. RM. At most 31 (0393): the page shows 30. */
+export const refundPicks = (db: pg.ClientBase, query: string | null = null) => call(async () => (await db.query(`select refund_invoice_search($1) as r`, [query])).rows[0].r as RefundPick[]);
 

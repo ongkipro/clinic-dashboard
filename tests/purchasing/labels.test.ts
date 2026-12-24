@@ -1,6 +1,6 @@
 // Pembelian labels: what the pages say when Kirim Transfer cannot open, which lines still wait for goods, and the address a saved form leaves for.
 import { expect, it } from "vitest";
-import { daysTo, openLines, SAVED, SEGMENTS, transferBlock, withOk } from "../../src/app/(app)/pembelian/labels";
+import { daysTo, openLines, poBadges, SAVED, SEGMENTS, transferBlock, withOk } from "../../src/app/(app)/pembelian/labels";
 import { invoiceTotals } from "../../src/app/(app)/pembelian/utang/totals";
 
 it("Kirim Transfer says why it cannot open: no destination before no stock", () => {
@@ -35,3 +35,12 @@ it("Catat Faktur: Rp100.000 above the receipts is shown before saving; an emptie
   expect(invoiceTotals(rows, {}, 77_000)).toEqual({ received: 700_000, invoice: 777_000, difference: 0 }); // 0256: VAT under the lines is no price difference
 });
 it("daysTo counts whole days", () => { expect([daysTo("2026-12-31", "2027-01-30"), daysTo("2027-01-02", "2027-01-01")]).toEqual([30, -1]); });
+it("a PO in the list has one word for its state: an approved draft is ready to send, a sent one no longer says who approved", () => {
+  const a = (state?: string) => ({ needed: true, request: state ? { state } : null }) as never;
+  const words = (state: string, x?: never) => poBadges({ state } as never, x).map((b) => b.label);
+  expect(words("draft", a("approved"))).toEqual(["Siap dikirim"]);
+  expect(words("sent", a("approved"))).toEqual(["Terkirim"]);
+  expect(words("draft", a("pending"))).toEqual(["Draf", "Menunggu Owner"]);
+  expect(words("draft", a())).toEqual(["Draf", "Perlu persetujuan Owner"]);
+  expect(words("draft")).toEqual(["Draf"]);
+});

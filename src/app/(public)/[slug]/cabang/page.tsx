@@ -17,7 +17,7 @@ export async function generateMetadata({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published" || !resolved.dto.sections.branches) return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `Cabang — ${resolved.dto.brand}`,
+    title: `Cabang · ${resolved.dto.brand}`,
     description: `Lokasi dan jam operasional cabang resmi ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };
@@ -42,7 +42,7 @@ export default async function BranchesListPage({
         <header className="grid gap-2">
           <h1 className="m-0 text-[2rem] font-bold tracking-tight">Cabang</h1>
           <p className="m-0 text-[1rem] text-[var(--label-2)]">
-            Pilih cabang {dto.brand} untuk melihat alamat, jam operasional, dan penyesuaian jadwal.
+            Pilih cabang {dto.brand} untuk melihat alamat, jam buka, dan perubahan jadwalnya.
           </p>
         </header>
 
@@ -64,7 +64,7 @@ export default async function BranchesListPage({
               {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.address}</p>}
               {b.closures.length > 0 && (
                 <p className="m-0 text-[0.8125rem] font-medium text-[var(--warning)]">
-                  {b.closures.length} penyesuaian jadwal dalam 30 hari ke depan
+                  {b.closures.length} perubahan jadwal dalam 30 hari ke depan
                 </p>
               )}
               {b.mapUrl && (

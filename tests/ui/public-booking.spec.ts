@@ -270,7 +270,7 @@ async function run() {
       await stale.locator('input[name="kode"]').fill("246810");
       await stale.getByRole("button", { name: /^Konfirmasi Jadwal$/ }).first().click();
       await stale.getByRole("heading", { name: "Jadwal Diterima" }).waitFor({ timeout: 15_000 });
-      flow.push(["second_confirm_shows_booking", (await stale.getByText("Kode OTP tidak sesuai").count()) === 0]);
+      flow.push(["second_confirm_shows_booking", (await stale.getByText("Kode OTP belum cocok").count()) === 0]);
       await stale.goto(step4, { waitUntil: "networkidle" });
       await stale.getByRole("heading", { name: "Jadwal Diterima" }).waitFor({ timeout: 15_000 });
       flow.push(["back_to_step4_shows_booking", true]);

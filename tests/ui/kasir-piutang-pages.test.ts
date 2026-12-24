@@ -14,7 +14,7 @@ vi.mock("../../src/app/(app)/piutang/actions", () => ({ requestWriteOffAction: a
 // alert-dialog.tsx imports through the @/ alias, which vitest does not resolve
 vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 import * as kasir from "../../src/app/(app)/kasir/frame";
-import { InvoiceTable } from "../../src/app/(app)/kasir/invoice-table";
+import { InvoiceTable, openColumns } from "../../src/app/(app)/kasir/invoice-table";
 import { arrived, dpBack, payState } from "../../src/app/(app)/kasir/labels";
 import * as piutang from "../../src/app/(app)/piutang/frame";
 import { WriteOffForm } from "../../src/app/(app)/piutang/forms";
@@ -107,7 +107,7 @@ describe("a tagihan that became a receivable with nothing paid is not Lunas", ()
   it("in the state every page reads", () => {
     const st = (outstanding: number, received: number, state = "issued", total = 400_000) => payState({ total, outstanding, received, state }).label;
     expect([st(0, 0), st(0, 150_000), st(0, 400_000), st(100_000, 300_000), st(400_000, 0)]).toEqual(
-      ["Sisa tidak ditagih lagi", "Sisa tidak ditagih lagi", "Lunas", "Sebagian", "Belum dibayar"]);
+      ["Sisa tidak ditagih lagi", "Sisa tidak ditagih lagi", "Lunas", "Dibayar sebagian", "Belum dibayar"]);
     expect(st(100_000, 0)).toBe("Belum dibayar"); // the other Rp300.000 became a receivable: nobody paid a part
     expect(payState({ total: 0, outstanding: 0, received: 0, state: "issued", taken_off: 400_000 }).label).toBe("Semua item dibatalkan"); // 0250
     expect([st(0, 0, "void"), st(0, 0, "issued", 0)]).toEqual(["Dibatalkan", "Lunas"]); // a tagihan of Rp0 after a full discount
@@ -119,6 +119,12 @@ describe("a tagihan that became a receivable with nothing paid is not Lunas", ()
     expect(out(row("a", 0))).toContain("Sisa tidak ditagih lagi");
     expect(out(row("a", 0))).not.toContain("Lunas");
     expect(out(row("b", 400_000))).toContain("Lunas");
+  });
+  it("Tagihan Terbuka says of how much the rest is, only when a part was paid", () => {
+    const row = (outstanding: number) => ({ id: "x", number: "INV-x", state: "issued" as const, counter: false, visit_id: null, issued_at: "2026-12-23T03:00:00Z", patient: null, total: 400_000, outstanding, received: 400_000 - outstanding, void_pending: false });
+    const rest = (n: number) => html(h("p", null, openColumns(true).find((c) => c.id === "jumlah")!.cell(row(n))));
+    expect(rest(150_000)).toContain("dari Rp400.000");
+    expect(rest(400_000)).not.toContain("dari");
   });
   it("on Tagihan Kunjungan and the tagihan itself", () => {
     expect(src("kasir/kunjungan/[visitId]/page.tsx")).toContain("payState(d.issued)");
@@ -157,13 +163,13 @@ describe("refund, take off and payout forms", () => {
   const now = "2026-12-23T03:00:00Z";
   const text = (e: ReactElement) => html(e).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   it("Ajukan Refund shows how the item was paid and preselects no cause", () => {
-    const out = html(h(RefundForm, { ctx, lines: [line({})], complaints: [], cashApprover: "Owner", owner: false, now }));
+    const out = html(h(RefundForm, { ctx, invoice: "i1", lines: [line({})], complaints: [], cashApprover: "Owner", owner: false, now }));
     expect(out).toContain("Dibayar dengan EDC Rp600.000.");
     expect(out.match(/name="cause"/g)).toHaveLength(3);
     expect(out.match(/<input[^>]*name="cause"[^>]*>/g)!.join("")).not.toContain("checked");
     expect(out).not.toContain("Keluhan setelah tindakan");
     // paid by card today, but the money goes to the balance: undoing it on the machine too would pay the patient twice
-    expect(html(h(RefundForm, { ctx, lines: [line({ last_paid_at: now })], complaints: [], cashApprover: "Owner", owner: false, now }))).not.toContain("mesin EDC");
+    expect(html(h(RefundForm, { ctx, invoice: "i1", lines: [line({ last_paid_at: now })], complaints: [], cashApprover: "Owner", owner: false, now }))).not.toContain("mesin EDC");
   });
   it("Batalkan Item splits what is not paid, what covers the rest of the bill and what goes back", () => {
     const l = line({ line_total: 600_000, paid: 300_000, room: 0, methods: { cash: 300_000 } });
@@ -203,6 +209,7 @@ describe("refund, take off and payout forms", () => {
 it("Refund ke Saldo asks only about a refund that can go through", () => {
   const q = { cause: "patient", reason: "berubah pikiran", asked: 100_000, price: 275_000, name: "Serum", whole: false };
   expect(refundQuestion(q)).toMatch(/^Refund Rp100\.000 untuk Serum dihitung sebagai potongan/);
-  expect(refundQuestion({ ...q, whole: true })).toMatch(/tidak dapat dibatalkan/);
+  expect(refundQuestion({ ...q, whole: true })).toMatch(/tidak dapat dibatalkan\. Lanjutkan/);
+  expect(refundQuestion({ ...q, whole: true, given: 50_000 })).toMatch(/menunggu persetujuan Owner/);
   for (const bad of [{ cause: "" }, { reason: " a " }, { asked: 0 }, { asked: 275_001 }]) expect(refundQuestion({ ...q, ...bad })).toBeNull();
 });

@@ -143,7 +143,7 @@ describe("Antrean: the purpose never passes to the next patient (review of N02)"
     expect([given.number, given.given, purposeNow({ value: "kontrol", at: 0 }, given.given)]).toEqual(["A-001", 2, ""]);
     const next = await run(given, async () => { throw Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "already_open" }); });
     expect([next.error, next.number, purposeNow({ value: "kontrol", at: 0 }, next.given), purposeNow({ value: "produk", at: 2 }, next.given)])
-      .toEqual(["Pasien ini masih punya kunjungan terbuka di cabang ini.", undefined, "", "produk"]);
+      .toEqual(["Pasien ini sudah tercatat datang dan kunjungannya belum ditutup. Lihat di Hari Ini.", undefined, "", "produk"]);
   });
 });
 

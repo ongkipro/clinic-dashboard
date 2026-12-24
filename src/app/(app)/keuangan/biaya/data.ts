@@ -2,7 +2,7 @@
 // tenant-wide; a manager at the active branch; no Admin Pusat or purchasing: DEC-097) and never returns the receipt bytes here.
 import "server-only";
 import { cache } from "react";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { type ExpenseFunding, type ExpenseList, listExpenses, readExpense } from "../../../../modules/expenses/expenses";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
@@ -12,7 +12,6 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const READERS = new Set(["owner", "finance", "auditor", "manager"]);
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" } | { kind: "bad-period" };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Supplier = { id: string; name: string; active: boolean };
 export type Filters = { from: string; to: string; branch: string | null; category: string | null; funding: ExpenseFunding | null };
 

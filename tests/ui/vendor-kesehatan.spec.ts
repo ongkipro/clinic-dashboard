@@ -1,4 +1,4 @@
-// T-118 browser evidence — Konsol Vendor › Kesehatan Platform (UX-45, PR-62, 19 §3) on the vendor host at 390 / 820 / 1180 / 1440 and 200 %
+// T-118 browser evidence — Konsol Vendor › Kesehatan Sistem (UX-45, PR-62, 19 §3) on the vendor host at 390 / 820 / 1180 / 1440 and 200 %
 // text. Platform owner and support see the page (nav row present); vendor finance does not (nav row absent, direct URL → permission state).
 // The seed (slice 2, after the migration) gives tenant A a queued WhatsApp message older than 15 minutes, queued SATUSEHAT work and a free-
 // text error code, with sentinel patient names and message bodies in the source rows: the page shows counts, ages, "lainnya" and the
@@ -93,7 +93,7 @@ async function signIn(page: Page, email: string) {
   secrets.set(email, secret);
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${VENDOR}/vendor/tenant`);
+  await page.waitForURL(`${VENDOR}/vendor`);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 403") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -113,11 +113,11 @@ try {
   // platform owner
   const po = await open(seed.vendor.po);
   // W12: the shell (636c23a2) renders the nav list twice (sidebar + compact <details> menu); count in the sidebar nav after it renders
-  const sideNav = po.p.getByRole("navigation", { name: "Konsol Vendor" });
+  const sideNav = po.p.getByRole("navigation", { name: "Konsol Pengelola" });
   await sideNav.getByRole("link", { name: "Klinik" }).first().waitFor();
-  flow.push(["the sidebar lists Kesehatan Platform for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
-  await po.p.getByRole("link", { name: "Kesehatan Platform" }).click();
-  await po.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
+  flow.push(["the sidebar lists Kesehatan Sistem for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 1]);
+  await po.p.getByRole("link", { name: "Kesehatan Sistem" }).first().click();
+  await po.p.getByRole("heading", { name: "Kesehatan Sistem" }).waitFor();
   const main = await po.p.locator("main:visible").innerText();
   // GAP-04: the seed beats the worker and records a backup, so those two cards show values; uptime and the app error rate stay unmeasured
   flow.push(["uptime and error rate read Belum terpantau; worker heartbeat and backup age show values (GAP-04)",
@@ -141,22 +141,22 @@ try {
   await po.p.getByRole("link", { name: "Hanya yang perlu dicek" }).click();
   await po.p.waitForURL(/perlu=1/);
   flow.push(["the attention filter keeps the alerted clinic", (await po.p.locator("main:visible").innerText()).includes(seed.tenantName)]);
-  await layouts(po.p, "/vendor/kesehatan", "Kesehatan Platform", "kesehatan-po");
+  await layouts(po.p, "/vendor/kesehatan", "Kesehatan Sistem", "kesehatan-po");
   await po.c.close();
   // support
   const sup = await open(seed.vendor.sup);
-  const supNav = sup.p.getByRole("navigation", { name: "Konsol Vendor" }); // W12: count in the sidebar nav (see the platform owner above)
+  const supNav = sup.p.getByRole("navigation", { name: "Konsol Pengelola" }); // W12: count in the sidebar nav (see the platform owner above)
   await supNav.getByRole("link", { name: "Klinik" }).first().waitFor();
-  flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
+  flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 1]);
   await sup.p.goto(`${VENDOR}/vendor/kesehatan`);
-  await sup.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
+  await sup.p.getByRole("heading", { name: "Kesehatan Sistem" }).waitFor();
   flow.push(["support: no sentinel", !leak(await sup.p.content())]);
   await sup.c.close();
   // vendor finance: absent from the nav, the URL shows the permission state
   const fin = await open(seed.vendor.fin);
-  flow.push(["vendor finance has no Kesehatan Platform link (NAV-1: absent)", (await fin.p.getByRole("link", { name: "Kesehatan Platform" }).count()) === 0]);
+  flow.push(["vendor finance has no Kesehatan Sistem link (NAV-1: absent)", (await fin.p.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 0]);
   await fin.p.goto(`${VENDOR}/vendor/kesehatan`);
-  const denied = await fin.p.getByText("Anda tidak memiliki akses ke Kesehatan Platform.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  const denied = await fin.p.getByText("Anda tidak memiliki akses ke Kesehatan Sistem.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
   const finHtml = await fin.p.content();
   flow.push(["vendor finance by URL: the permission state", denied]);
   flow.push(["vendor finance by URL: no clinic data", !finHtml.includes(seed.tenantName)]);

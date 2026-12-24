@@ -43,7 +43,7 @@ export const arrived = (iso: string, now: string) => (day(iso) === day(now) ? ti
 
 export const TENDER: Record<TenderMethod, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link", balance: "Saldo", paylater: "Paylater" };
 export const TENDER_BLOCKED: Record<string, { reason: string; unblock: string }> = {
-  payment_port: { reason: "Belum tersedia, menunggu pembayaran online diaktifkan", unblock: "Owner dapat mengaktifkannya di Pengaturan › Pembayaran" },
+  payment_port: { reason: "Belum bisa dipakai, pembayaran online klinik belum aktif", unblock: "Owner meminta KlinikMu menghubungkan penyedia pembayaran" },
   balance: { reason: "Pasien ini belum punya saldo", unblock: "Gunakan Tunai, EDC, atau Transfer" },
   method_disabled: { reason: "Metode ini dimatikan", unblock: "Owner dapat menyalakannya di Pengaturan › Uang & Kasir" },
 };
@@ -51,13 +51,13 @@ export const TAX_BADGE: Record<TaxCategory, string> = { taxable_service: "Kena P
 export const STATE: Record<"draft" | "issued" | "void", { label: string; tone: StatusTone }> = {
   draft: { label: "Draf", tone: "draft" }, issued: { label: "Diterbitkan", tone: "warning" }, void: { label: "Dibatalkan", tone: "locked" },
 };
-// Nothing left to pay on the tagihan, but not all of it was paid: a part became a receivable or was cancelled. "Sebagian" likewise needs money received.
+// Nothing left to pay on the tagihan, but not all of it was paid: a part became a receivable or was cancelled. "Dibayar sebagian" likewise needs money received.
 const NO_REST: { label: string; tone: StatusTone } = { label: "Sisa tidak ditagih lagi", tone: "neutral" };
 export const payState = ({ total, outstanding, received, state, taken_off = 0 }: { total: number; outstanding: number; received: number; state: string; taken_off?: number }): { label: string; tone: StatusTone } =>
   state === "void" ? STATE.void
     : total === 0 && taken_off > 0 ? { label: "Semua item dibatalkan", tone: "neutral" } // 0250
     : outstanding === 0 ? (state === "issued" && received < total ? NO_REST : { label: "Lunas", tone: "success" })
-    : outstanding < total && received > 0 ? { label: "Sebagian", tone: "warning" } : { label: "Belum dibayar", tone: "warning" };
+    : outstanding < total && received > 0 ? { label: "Dibayar sebagian", tone: "warning" } : { label: "Belum dibayar", tone: "warning" };
 // The order of the menu and the catalogue (19:111-113): Kasir (Siap Ditagih), Jual Cepat, Tagihan Terbuka.
 // Empty where the shared tab bar shows these pages (besideTabs); a role that reaches one outside its menu keeps them.
 const PAGE = { kasir: "kasir", terbuka: "tagihan-terbuka", "jual-cepat": "jual-cepat" } as const;

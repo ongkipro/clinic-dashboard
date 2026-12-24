@@ -19,7 +19,7 @@ const GOOD = "246810"; // the one code the stubbed factory accepts
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown, fresh: false, loseAnswer: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {} }) }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 vi.mock("../../src/auth/instance", () => ({
@@ -274,7 +274,7 @@ describe("Resep actions (D-06)", () => {
     const f = await form(DOC, { visit: v });
     io.loseAnswer = true;
     const lost = await a.createRxAction({ n: 3 }, f);
-    expect(lost).toMatchObject({ retry: true, n: 3, error: expect.stringMatching(/^Belum pasti tersimpan/) });
+    expect(lost).toMatchObject({ retry: true, n: 3, error: expect.stringMatching(/^Perubahan belum pasti tersimpan/) });
     expect(await rxOf(v)).toHaveLength(1); // the first attempt did commit
     expect(await a.createRxAction(lost, f)).toMatchObject({ ok: "Draf resep dibuat.", n: 4 });
     expect(await rxOf(v)).toHaveLength(1); // replayed, not a second draft

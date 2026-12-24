@@ -1,6 +1,11 @@
 // Kebijakan Penyimpanan Data (ACCESS-15): the ten points of PP 33/2026 Pasal 75(2) and the record of processing of Pasal 74(2), filled in with
-// what the system does today. A draft: the periods marked "sementara" (chats and leads, 24 months) and the wording wait for the lawyer
-// (FUTURE-CHANGES.md). Change a period here together with what the code does. A plain module: the page and its test read it.
+// what the system does today. Chats and leads of people who are no patient follow the clinic's own period (0334, Lewat Masa Simpan): contactKeep.
+// Change a period here together with what the code does. A plain module: the page and its test read it.
+
+const CONTACT = "{masa_kontak}";
+/** Fills in the clinic's own period; without one the paper promises what the clinic's privacy page says (0333). */
+export const contactKeep = (keep: string, months: number | null) =>
+  keep.replace(CONTACT, months ? `${months} bulan sejak kontak terakhir` : "Sampai orangnya meminta dihapus. Lama simpan belum ditetapkan klinik");
 
 export type Period = { data: string; who: string; keep: string; basis: string };
 export const PERIODS: readonly Period[] = [
@@ -10,9 +15,9 @@ export const PERIODS: readonly Period[] = [
   { data: "Komisi staf", who: "Staf", keep: "Tidak ada batas akhir selama hak atas upah masih dapat dituntut", basis: "UU 27/2026 Pasal 152" },
   { data: "Data staf, jadwal, dan izin praktik", who: "Staf", keep: "Selama bekerja, lalu selama dibutuhkan pembukuan, paling singkat 10 tahun", basis: "Perjanjian kerja dan UU 8/1997" },
   { data: "Chat WhatsApp yang terhubung dengan pasien", who: "Pasien", keep: "Mengikuti rekam medis", basis: "Permenkes 24/2022" },
-  { data: "Chat WhatsApp orang yang bukan pasien", who: "Calon pasien", keep: "24 bulan sejak kontak terakhir (sementara)", basis: "Kepentingan klinik menjawab pertanyaan" },
-  { data: "Lead: nama, nomor, dan catatan", who: "Calon pasien", keep: "24 bulan sejak kontak terakhir (sementara)", basis: "Kepentingan klinik menjawab pertanyaan" },
-  { data: "Foto dan testimoni yang dipublikasikan", who: "Pasien", keep: "Sampai persetujuannya ditarik", basis: "Persetujuan pasien" },
+  { data: "Chat WhatsApp orang yang bukan pasien", who: "Calon pasien", keep: CONTACT, basis: "Kepentingan klinik menjawab pertanyaan" },
+  { data: "Lead: nama, nomor, dan catatan", who: "Calon pasien", keep: CONTACT, basis: "Kepentingan klinik menjawab pertanyaan" },
+  { data: "Foto yang dipublikasikan", who: "Pasien", keep: "Sampai persetujuannya ditarik", basis: "Persetujuan pasien" },
 ];
 
 // Pasal 75(2) a to j, in its order. `periods` marks where the table above stands (b and j are its columns).
@@ -31,7 +36,8 @@ export const POLICY: readonly { title: string; text: readonly string[]; periods?
   { title: "Penanggung jawab", text: ["Pemilik klinik, atau petugas pelindungan data yang ditunjuk."] },
   { title: "Pencatatan dan pemberitahuan", text: [
     "Setiap penghapusan dicatat: jenis data, jumlah, waktu, alasan, dan siapa yang memutuskan.",
-    "Orangnya dikabari dalam 3×24 jam: data apa yang dihapus, alasannya, tanggalnya, dan kontak klinik.",
+    "Bila data dihapus karena masa simpannya berakhir, orangnya dikabari paling lambat 3×24 jam sebelumnya.",
+    "Sesudah data dihapus, orangnya dikabari lagi dalam 3×24 jam: data apa yang dihapus, alasannya, tanggalnya, dan kontak klinik.",
   ] },
   { title: "Dasar hukum", text: ["UU 27/2022 tentang Pelindungan Data Pribadi, PP 33/2026, dan peraturan yang disebut di tabel."] },
 ];
@@ -41,7 +47,7 @@ export const ACTIVITIES: readonly Activity[] = [
   { purpose: "Pendaftaran dan janji pasien", data: "Nama, NIK, tanggal lahir, jenis kelamin, kontak, wali", source: "Pasien, booking online, telepon", basis: "Perjanjian layanan dan kewajiban hukum", access: "Front office, CS, staf klinis cabang", keep: "Mengikuti rekam medis" },
   { purpose: "Pemeriksaan dan tindakan", data: "Data kesehatan, alergi, foto klinis, resep, persetujuan tindakan", source: "Pasien dan tenaga kesehatan", basis: "Kewajiban hukum fasilitas kesehatan", access: "Dokter, Penanggung Jawab Klinik, Perekam Medis; perawat dan terapis untuk pasien yang dilayani", keep: "Paling singkat 25 tahun sejak kunjungan terakhir" },
   { purpose: "Kasir dan pembukuan", data: "Tagihan, pembayaran, paket, saldo", source: "Kasir", basis: "Perjanjian dan kewajiban hukum pajak", access: "Kasir, Manager, Keuangan, Owner, Auditor", keep: "Paling singkat 10 tahun setelah tahun buku" },
-  { purpose: "Menjawab chat dan pertanyaan", data: "Nama, nomor WhatsApp, isi chat", source: "Orangnya sendiri", basis: "Kepentingan sah klinik", access: "CS, front office, BC, Manager, Owner", keep: "24 bulan untuk yang bukan pasien (sementara)" },
+  { purpose: "Menjawab chat dan pertanyaan", data: "Nama, nomor WhatsApp, isi chat", source: "Orangnya sendiri", basis: "Kepentingan sah klinik", access: "CS, front office, BC, Manager, Owner", keep: `Untuk yang bukan pasien: ${CONTACT}` },
   { purpose: "Pengingat dan pesan promo", data: "Nama, nomor WhatsApp, persetujuan promo", source: "Pasien", basis: "Pengingat: perjanjian. Promo: persetujuan", access: "CS, Marketing, Admin Pusat", keep: "Promo sampai persetujuannya ditarik" },
   { purpose: "Kepegawaian dan komisi", data: "Identitas, izin praktik, jadwal, komisi", source: "Staf", basis: "Perjanjian kerja dan kewajiban hukum", access: "Owner, Admin Pusat, Manager, Keuangan", keep: "Selama bekerja, lalu paling singkat 10 tahun" },
   { purpose: "Pelaporan ke SATUSEHAT", data: "Identitas pasien dan ringkasan pelayanan", source: "Rekam medis", basis: "Kewajiban hukum", access: "Perekam Medis, Penanggung Jawab Klinik", keep: "Mengikuti rekam medis" },

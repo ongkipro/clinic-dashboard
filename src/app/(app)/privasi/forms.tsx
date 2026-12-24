@@ -19,7 +19,7 @@ import {
 } from "./actions";
 import { useFocusBack } from "../pasien/_components/focus";
 import { PURPOSE, RECIPIENT } from "./labels";
-import { FormDateTimePicker } from "../../../components/ui/form-date";
+import { FormDateTimePicker } from "../../../components/ui/form-time";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -28,16 +28,13 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { FormSheet } from "../../../components/ui/form-sheet";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-24`;
 const box = "grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border p-4";
 const two = "grid min-w-0 items-start gap-4 @[36rem]:grid-cols-2";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function Hidden({ ctx, id }: { ctx: RenderedContext; id?: string }) {
   return <><ContextFields ctx={ctx} /><Key />{id && <input type="hidden" name="id" value={id} />}</>;
 }
@@ -150,7 +147,7 @@ function ProcessorFields({ ctx, p, s, act, hidden }: Sheet & { p?: Processor }) 
       <label className="flex min-h-[var(--target)] items-center gap-2 text-sm">
         <input type="checkbox" name="cross_border" defaultChecked={cross} onChange={(e) => setCross(e.target.checked)} className="size-4 shrink-0 accent-primary" /> Data dikirim ke luar negeri
       </label>
-      {cross && <Field label="Dasar pengiriman ke luar negeri">{(c) => <input {...c} name="transfer_basis" className={input} defaultValue={val("transfer_basis", p?.transferBasis)} placeholder="Contoh: Persetujuan eksplisit / klausul standar" />}</Field>}
+      {cross && <Field label="Dasar transfer data ke luar negeri">{(c) => <input {...c} name="transfer_basis" className={input} defaultValue={val("transfer_basis", p?.transferBasis)} placeholder="Contoh: Persetujuan eksplisit / klausul standar" />}</Field>}
       <FormNotice answer={s} />
       <Buttons><SubmitButton size="lg">{p ? "Simpan" : "Tambah Pemroses"}</SubmitButton></Buttons>
     </form>

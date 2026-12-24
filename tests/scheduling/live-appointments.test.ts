@@ -10,7 +10,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { addClosure } from "../../src/modules/org/branches/branches";
+import { addClosure, weeklyHours } from "../../src/modules/org/branches/branches";
 import { renderedContext } from "../../src/modules/org/context/context";
 import { type ActingContext, assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { leftNow } from "../../src/modules/org/staff/leaving";
@@ -283,6 +283,19 @@ describe("a closure over live appointments", () => {
     expect(s.ok).toMatch(/^Jam buka tersimpan\. Ada \d+ janji temu dalam 60 hari ke depan di luar jam buka ini\./);
     expect((await h.admin.query(`select state from appointments where id = $1`, [early])).rows[0].state).toBe("booked");
     expect(await hoursAction({}, await form(MGR2, { branch, ...week("00:00", "24:00") }))).toMatchObject({ ok: "Jam buka tersimpan." });
+  });
+
+  it("two people at once: Jam Buka saved over somebody else's change is refused; the same sending twice is not", async () => {
+    const week = (open: string, close: string) => Object.fromEntries([1, 2, 3].flatMap((d) => [[`h_${d}_0_open`, open], [`h_${d}_0_close`, close]]));
+    const now = async () => JSON.stringify(await as(MGR2, (db) => weeklyHours(db, A.b2)));
+    const seen = await now();
+    const mine = async () => form(MGR2, { branch: A.b2, seen, ...week("10:00", "19:00") });
+    expect((await hoursAction({}, await mine())).ok).toMatch(/^Jam buka tersimpan/);
+    expect((await hoursAction({}, await mine())).ok).toMatch(/^Jam buka tersimpan/);
+    const stands = await now();
+    expect((await hoursAction({}, await form(MGR2, { branch: A.b2, seen, ...week("08:00", "12:00") }))).error).toMatch(/baru saja diubah orang lain/);
+    expect(await now()).toBe(stands);
+    expect((await hoursAction({}, await form(MGR2, { branch: A.b2, seen: stands, ...week("00:00", "24:00") }))).ok).toMatch(/^Jam buka tersimpan/);
   });
 
   it("the override gives no one more authority: another branch's manager, the front office and another tenant stay refused", async () => {

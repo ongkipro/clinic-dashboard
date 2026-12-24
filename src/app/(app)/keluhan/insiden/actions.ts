@@ -4,8 +4,10 @@
 // B2-1), carries the form's idempotency key (rotated after every answer: n), and lets the database decide authority.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { addReportLine, declineIncident, type ReportLineStep, stepReportLine } from "../../../../modules/safety/registers";
@@ -16,15 +18,14 @@ import { CHANNEL, CLASS_LABEL } from "./labels";
 
 export type IncidentFormState = { error?: string; ok?: string; n?: number; id?: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan langkah ini pada insiden.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan langkah ini pada insiden.",
   ERR_NOT_FOUND: "Insiden, pasien, atau kunjungan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Insiden sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat insiden.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
@@ -38,26 +39,23 @@ const REASON: Record<string, string> = {
   "already submitted": "Bukti kirim sudah dicatat.",
   "incident closed": "Insiden sudah ditutup.",
   occurred_at: "Waktu kejadian tidak boleh di masa depan atau lebih dari setahun lalu.",
-  patient_id: "Kondisi Potensial Cedera tidak menyebut pasien.",
+  patient_id: "Untuk Kondisi Potensial Cedera, pilih Tanpa pasien.",
   // 0227
   reviewer: "Anda ikut menangani pasien ini. Tulis nama dokter lain yang ikut meninjau.",
   sent_on: "Tanggal kirim tidak boleh di masa depan atau sebelum kejadian.",
   report_sent: "Laporan ini sudah dicatat terkirim.",
-  report_number: "Catat tanggal kirimnya lebih dulu, atau nomornya sudah tercatat.",
+  report_number: "Tanggal kirimnya belum dicatat, atau nomornya sudah ada. Muat ulang halaman untuk melihatnya.",
   report_withdrawn: "Laporan ini sudah dibatalkan.",
   incident_answered: "Pertanyaan ini sudah dijawab. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: IncidentFormState, s: IncidentFormState): IncidentFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // The key rule of HYG-AUDIT-95: a refusal before the database and an unknown outcome keep n, so the same key is sent again; an answer moves it.
 const stay = (p: IncidentFormState, error: string): IncidentFormState => ({ error, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("insiden: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("insiden", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: IncidentFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, id?: (r: R) => string): Promise<IncidentFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
@@ -152,7 +150,7 @@ export async function lineAction(p: IncidentFormState, f: FormData): Promise<Inc
     if (str(f, "reason").length < 3) return stay(p, "Tulis alasannya.");
     s = { step, reason: str(f, "reason") };
   } else return stay(p, COPY.ERR_INVALID_INPUT);
-  const ok = { send: "Pengiriman laporan dicatat.", number: "Nomor bukti kirim dicatat.", withdraw: "Laporan ke luar dibatalkan." }[s.step];
+  const ok = { send: "Laporan dicatat sudah dikirim.", number: "Nomor bukti kirim dicatat.", withdraw: "Laporan ke luar dibatalkan." }[s.step];
   return run(p, f, ok, (db, key) => stepReportLine(db, key, incident, line, s));
 }
 

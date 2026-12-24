@@ -52,6 +52,7 @@ import { RoleHomeView } from "../../src/app/(app)/ringkasan/peran/role-home-view
 import type { K14Extra, MarketingHome } from "../../src/modules/reporting/dashboards/dashboards";
 import { stepUpForTests } from "../support/step-up";
 import { explain } from "../inventory/explain";
+import { png } from "../support/png";
 
 // ── facts (synthetic; money facts from the signed scenarios) ───────────────────────────────────────────────────────────────────────
 type Branch = "A" | "B";
@@ -420,12 +421,6 @@ async function person(t: T, role: Role, ...branches: string[]): Promise<P> {
 }
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -1469,7 +1464,7 @@ describe("T-107 r3: review 3ba1bf52 findings", () => {
     const text = (k14: K14Extra) => renderToStaticMarkup(createElement(RoleHomeView, { data: home(k14) })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const html = text(x);
     expect(html).not.toMatch(/≤ 30 menit/);
-    expect(html).toMatch(/Dijawab sesuai SLA saat lead masuk 2 SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2/);
+    expect(html).toMatch(/Dijawab dalam batas waktu saat lead masuk 2 Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2/);
     expect(html).toMatch(/Dijawab ≤ 15 menit 1 dari 4 lead/);
     // the empty state is kept
     expect(text({ leads: 0, answered: 0, median_minutes: null, within_15m: 0, within_sla: 0, sla_minutes: 30, sla_mix: [] } as K14Extra)).toMatch(/Belum ada lead pada jam buka di periode ini/);

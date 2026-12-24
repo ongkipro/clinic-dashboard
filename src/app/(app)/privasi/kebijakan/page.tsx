@@ -8,12 +8,14 @@ import { PrintDocument } from "../../../../components/print/print-document";
 import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { clearingRule } from "../../../../modules/privacy/contacts/contacts";
 import { overview } from "../../../../modules/privacy/privacy";
 import { officerFrame } from "../calon-pasien/data";
 import { paperHead, printedAt } from "../head";
 import { ROLE } from "../labels";
 import { segments } from "../permintaan/view";
-import { ACTIVITIES, ACTIVITY_NOTES, PERIODS, POLICY } from "./text";
+import { EXPIRED } from "../lewat-masa-simpan/labels";
+import { ACTIVITIES, ACTIVITY_NOTES, contactKeep, PERIODS, POLICY } from "./text";
 
 export const metadata: Metadata = { title: "Kebijakan Penyimpanan Data" };
 const TITLE = "Kebijakan Penyimpanan Data";
@@ -23,17 +25,18 @@ type Q = { bagian?: string };
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const list = (await searchParams).bagian === "pengolahan";
-  const d = await officerFrame(async (db, staffId) => ({ head: await paperHead(db, staffId), processors: (await overview(db)).processors.filter((p) => p.active) }));
+  const d = await officerFrame(async (db, staffId) => ({ head: await paperHead(db, staffId), processors: (await overview(db)).processors.filter((p) => p.active), months: (await clearingRule(db)).months }));
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind !== "ok") return <><PageTitle title={TITLE} /><PermissionState object="kebijakan penyimpanan data" roles={["owner", "admin_pusat"]} role={d.kind === "forbidden" ? d.role : undefined} /></>;
-  const { head, processors } = d.v;
+  const { head, processors, months } = d.v;
   const bar = segments("kebijakan", d.role); // empty where the menu's own tabs stand above: then the two papers stand beside those, not in a second row
   const papers = [{ label: "Kebijakan", href: HREF, active: !list }, { label: LIST, href: `${HREF}?bagian=pengolahan`, active: list }];
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }} tabs={bar.length > 0 ? bar : papers} actionSlot={<PrintButton />}
+      secondary={[{ label: EXPIRED.label, href: EXPIRED.href }]}
       subtitle="Naskah untuk dibaca, diberi tanggal, dan ditandatangani klinik."
       filters={bar.length > 0 ? papers : undefined}>
-      <PrintPreview title="Sebelum dipakai" items={["Naskah ini hasil riset penyusun aplikasi, belum diperiksa advokat.", "Berlaku setelah pemilik klinik dan petugas pelindungan datanya membaca, mengisi tanggal, dan menandatangani.", list && "Pihak yang menerima data diambil dari Privasi, bagian Pemroses.", SAVE_PDF]}>
+      <PrintPreview title="Sebelum dipakai" items={["Naskah ini hasil riset penyusun aplikasi, belum diperiksa advokat.", "Berlaku setelah pemilik klinik dan petugas pelindungan datanya membaca, mengisi tanggal, dan menandatangani.", list && "Pihak yang menerima data diambil dari Privasi, bagian Pemroses.", !months && `Lama simpan data calon pasien ditetapkan di ${EXPIRED.label}.`, SAVE_PDF]}>
       <PrintDocument clinic={head.clinic} branch="Semua cabang" address={head.address} title={list ? LIST : TITLE} printedBy={head.by} printedAt={printedAt()}
         signatures={[{ role: "Pemilik klinik" }, { role: "Petugas Pelindungan Data" }]}>
         <p>Berlaku mulai tanggal: ........................</p>
@@ -41,7 +44,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           <>
             <table className="mt-3">
               <thead><tr><th>Kegiatan</th><th>Data</th><th>Sumber</th><th>Dasar</th><th>Yang dapat membuka</th><th>Lama disimpan</th></tr></thead>
-              <tbody>{ACTIVITIES.map((a) => <tr key={a.purpose}><td>{a.purpose}</td><td>{a.data}</td><td>{a.source}</td><td>{a.basis}</td><td>{a.access}</td><td>{a.keep}</td></tr>)}</tbody>
+              <tbody>{ACTIVITIES.map((a) => <tr key={a.purpose}><td>{a.purpose}</td><td>{a.data}</td><td>{a.source}</td><td>{a.basis}</td><td>{a.access}</td><td>{contactKeep(a.keep, months)}</td></tr>)}</tbody>
             </table>
             <p className="mt-4"><strong>Pihak yang menerima data</strong></p>
             {processors.length === 0 ? <p>Belum ada pihak yang tercatat. Isi dulu di Privasi, bagian Pemroses.</p> : (
@@ -62,7 +65,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             {p.periods && (
               <table className="mt-2">
                 <thead><tr><th>Data</th><th>Milik</th><th>Lama disimpan</th><th>Dasar</th></tr></thead>
-                <tbody>{PERIODS.map((x) => <tr key={x.data}><td>{x.data}</td><td>{x.who}</td><td>{x.keep}</td><td>{x.basis}</td></tr>)}</tbody>
+                <tbody>{PERIODS.map((x) => <tr key={x.data}><td>{x.data}</td><td>{x.who}</td><td>{contactKeep(x.keep, months)}</td><td>{x.basis}</td></tr>)}</tbody>
               </table>
             )}
           </section>

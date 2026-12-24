@@ -2,27 +2,18 @@
 // it) and "Pasien Tidak Membeli" with a fixed reason word. Every call runs inside withTenantContext; the database decides authority (a BC, at the active
 // branch, on an open visit whose doctor is done). Writers go through runCommand: the same key twice answers once.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { runCommand, type Json } from "../../lib/command";
 import { planOptions } from "../clinical/exam/exam";
 import type { QueueVisit } from "../clinical/intake/intake";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import { PharmacyError } from "./pharmacy";
 import type { NO_PURCHASE_REASONS } from "./schema";
+import { refusals } from "../refusals";
 
 export type NoPurchaseReason = (typeof NO_PURCHASE_REASONS)[number];
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PharmacyError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+const { call } = refusals(PharmacyError, KNOWN);
 async function command(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<string>(db, { command: name, key, body }, async (c) => (await c.query(sql, args)).rows[0].r as string));

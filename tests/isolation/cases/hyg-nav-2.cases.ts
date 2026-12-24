@@ -20,7 +20,7 @@ import { enableMockPort } from "../../../src/modules/payments/payments";
 import { mergeCheck, mergePatients, mergesOf, mergeView, unmergePatients, unmergeWithMoney } from "../../../src/modules/patients/merge/merge";
 import { getPatient } from "../../../src/modules/patients/patients";
 import { searchPatients } from "../../../src/modules/patients/search/search";
-import { calendar } from "../../../src/modules/scheduling/appointments/appointments";
+import { calendar, missedCalls } from "../../../src/modules/scheduling/appointments/appointments";
 import { addToWaitlist, waitlistList } from "../../../src/modules/scheduling/waitlist/waitlist";
 import { defineCases, type IsolationEnv } from "../case";
 
@@ -144,12 +144,18 @@ async function victimMerge(env: IsolationEnv, survivor: string): Promise<string>
 
 export default defineCases(
   // Daftar Reservasi and Booking Online read appointments_window of a branch: B's branch is not found for A.
+  // ?hari=besok also reads the unanswered calls of the branch day (0385).
   { kind: "route", id: "/jadwal/daftar", expect: "not-found", marker,
-    async run(env) { await victim(env); return mine(env, "fo_cashier", (db) => calendar(db, env.victim.branchId, day(0), day(29)).then(ok, nf)); } },
+    async run(env) {
+      await victim(env);
+      const list = await mine(env, "fo_cashier", (db) => calendar(db, env.victim.branchId, day(0), day(29))).then(ok, nf);
+      const calls = await mine(env, "fo_cashier", (db) => missedCalls(db, env.victim.branchId, day(3))).then(ok, nf);
+      return list.status === 404 && calls.status === 404 ? list : { status: 200, body: { list: list.body, calls: calls.body } };
+    } },
   { kind: "route", id: "/jadwal/online", expect: "not-found", marker: (env) => seeded.get(env.victim.tenantId)?.appt ?? "",
-    async run(env) { await victim(env); return mine(env, "fo_cashier", (db) => calendar(db, env.victim.branchId, day(0), day(29)).then(ok, nf)); } },
+    async run(env) { await victim(env); return mine(env, "fo_cashier", (db) => calendar(db, env.victim.branchId, day(0), day(29))).then(ok, nf); } },
   { kind: "route", id: "/jadwal/tunggu", expect: "not-found", marker,
-    async run(env) { await victim(env); return mine(env, "fo_cashier", (db) => waitlistList(db, env.victim.branchId).then(ok, nf)); } },
+    async run(env) { await victim(env); return mine(env, "fo_cashier", (db) => waitlistList(db, env.victim.branchId)).then(ok, nf); } },
   // Gabung: the two sides are read by id (patient_get) and their merges; B's ids are not found.
   { kind: "route", id: "/pasien/gabung", expect: "not-found", marker,
     async run(env) {

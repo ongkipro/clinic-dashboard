@@ -42,7 +42,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title={`Ubah ${a.name}`} back={{ label: a.name, href: `/katalog/${p.item.id}` }}
         subtitle="Perubahan berlaku untuk transaksi berikutnya. Transaksi yang sudah ada tetap memakai harga dan data lama." />
-      <VersionForm ctx={p.ctx} itemId={p.item.id} kind={p.item.kind} cancelHref={`/katalog/${p.item.id}`} initial={initial} defaults={p.defaults} pkp={p.pkp} canSeeClinical={p.seesClinical}
+      <VersionForm ctx={p.ctx} itemId={p.item.id} seen={p.versions[0]?.version} kind={p.item.kind} cancelHref={`/katalog/${p.item.id}`} initial={initial} defaults={p.defaults} pkp={p.pkp} canSeeClinical={p.seesClinical}
         clinicalActive={active
           ? { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation }
           : { indications: "", contraindications: "", consent_template: "", delegation: "" }} />

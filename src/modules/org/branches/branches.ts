@@ -8,11 +8,7 @@ import { CommandError, type ErrorCode } from "../../../lib/command";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT"]);
 
-export class BranchError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class BranchError extends CommandError {}
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();

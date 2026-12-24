@@ -128,7 +128,7 @@ describe("where growing stops", () => {
   });
   it("the kit arranges by the page's steps, never by the window, the orientation or a changed order", () => {
     for (const f of readdirSync("src/components/dashboard")) {
-      const src = readFileSync(`src/components/dashboard/${f}`, "utf8");
+      const src = readFileSync(`src/components/dashboard/${f}`, "utf8").replace(/low:[^\s"]*order-\d/g, ""); // the head on a low window (DECIDED-q-ux UX-2)
       expect(src, f).not.toMatch(/(?<![@\w-])min-\[\d+px\]:grid-cols|orientation:|\border-(first|last|\d)|@container\/page/);
     }
   });

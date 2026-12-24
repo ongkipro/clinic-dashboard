@@ -19,7 +19,7 @@ const wib = (iso: string) => dayLabel(new Date(iso).toLocaleDateString("en-CA", 
 
 const REASON: Record<string, string> = {
   touch_up: "Touch-up atau ulang", hadiah: "Hadiah", staf: "Staf atau keluarga", layanan: "Pelayanan kurang baik", setia: "Pasien langganan", janji_harga: "Harga yang sudah dijanjikan",
-  lain: "Alasan lain", promo: "Promo", perawatan: "Lanjutan keluhan atau kejadian",
+  sampel: "Tester atau sampel", lain: "Alasan lain", promo: "Promo", perawatan: "Lanjutan keluhan atau kejadian",
 };
 const CLASS: Record<FreeClass, [string, "warning" | "neutral"]> = { gift: ["Pemberian gratis", "warning"], sale: ["Bagian dari yang sudah dibayar", "neutral"], error: ["Kesalahan klinik", "neutral"] };
 
@@ -29,7 +29,7 @@ export function FreeGiven({ rows, period }: { rows: FreeRow[]; period: string })
   const unknown = gifts.filter((r) => r.cost === null || r.uncosted).length;
   const columns: [DataColumn<FreeRow>, ...DataColumn<FreeRow>[]] = [
     { id: "item", label: "Yang diberikan", fill: true, cell: (r) => (
-      <span className="grid min-w-0"><span className="[overflow-wrap:anywhere]">{`${r.item}${r.quantity > 1 ? ` × ${r.quantity}` : ""}`}</span>
+      <span className="grid min-w-0"><span className="[overflow-wrap:anywhere]">{`${r.item}${r.unit ? ` ${r.quantity.toLocaleString("id-ID")} ${r.unit}` : r.quantity > 1 ? ` × ${r.quantity}` : ""}`}</span>
         <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{[wib(r.at), r.branch].join(" · ")}</span></span>) },
     { id: "alasan", label: "Alasan", cell: (r) => <span className="grid justify-items-start gap-1">{REASON[r.reason] ?? "Alasan lain"}<StatusBadge tone={CLASS[freeClass(r.reason)][1]}>{CLASS[freeClass(r.reason)][0]}</StatusBadge></span> },
     { id: "harga", label: "Harga jual", numeric: true, cell: (r) => (r.price === null ? "Belum ada" : rp(r.price)) },
@@ -39,11 +39,11 @@ export function FreeGiven({ rows, period }: { rows: FreeRow[]; period: string })
   return (
     <section id="diberikan-gratis" aria-label="Yang diberikan gratis" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <h2 className={h2}>{`Diberikan gratis ${masa(period)}`}</h2>
-      <p className={muted}>Pemberian gratis oleh PKP tetap terutang PPN atas biayanya (harga jual dikurangi laba kotor). Kontrol atau ulang yang termasuk perawatan yang sudah dibayar kami baca sebagai bagian dari penjualan itu. Daftar ini hanya informasi: pasien tidak ditagih dan tidak ada yang dibukukan.</p>
+      <p className={muted}>Pemberian gratis oleh PKP tetap terutang PPN atas biayanya (harga jual dikurangi laba kotor). Kontrol atau ulang yang termasuk perawatan yang sudah dibayar di sini dianggap bagian dari penjualan itu, begitu juga konsultasi yang gratis karena pasien membeli atau memakai sesi paket. Tester dan sampel ikut dihitung. Daftar ini hanya informasi: pasien tidak ditagih dan tidak ada yang dibukukan.</p>
       {rows.length === 0 ? <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Tidak ada yang diberikan gratis pada masa ini.</p> : (
         <>
           {gifts.length > 0 && <p className="m-0 font-medium">{`${gifts.length} pemberian gratis, harga jual ${rp(gifts.reduce((t, r) => t + Number(r.price ?? 0), 0))}, biaya bahan yang diketahui ${rp(gifts.reduce((t, r) => t + Number(r.cost ?? 0), 0))}.`}</p>}
-          {unknown > 0 && <p className={muted}>{`${unknown} belum punya biaya bahan yang lengkap. Biaya bahan tidak termasuk upah. Finance melengkapi sebelum melaporkannya di Coretax.`}</p>}
+          {unknown > 0 && <p className={muted}>{`${unknown} belum punya biaya bahan yang lengkap. Biaya bahan tidak termasuk upah. Keuangan melengkapi sebelum melaporkannya di Coretax.`}</p>}
           <DataTable caption="Yang diberikan gratis" columns={columns} rows={rows} rowKey={(r) => r.id} />
         </>
       )}
@@ -64,7 +64,7 @@ export function CompanyTax({ p }: { p: TaxProfile }) {
         <div className={row}><dt>{`Omzet ${p.book_year} sampai hari ini`}</dt><dd className="m-0 ml-auto tabular-nums">{rp(Number(p.turnover_year))}</dd></div>
       </dl>
       {partial && <p className={muted}>{`Tagihan di aplikasi baru ada sejak ${dayLabel(p.data_since!)}, jadi omzet ${last} di sini belum tentu lengkap.`}</p>}
-      <p className={muted}>Aplikasi tidak menghitung PPh badan. Umumnya PT memakai tarif 22%.</p>
+      <p className={muted}>Aplikasi tidak menghitung PPh badan. Umumnya PT memakai tarif 22% dari penghasilan kena pajak.</p>
       <Disclosure summary="Aturan mana yang berlaku">
         <ul className="m-0 grid max-w-[65ch] gap-2 pl-5 text-muted-foreground">
           <li>Omzet setahun sampai Rp50 miliar: tarifnya setengah (11%) untuk laba dari bagian omzet sampai Rp4,8 miliar (Pasal 31E UU PPh).</li>
@@ -89,12 +89,12 @@ export function BadDebts({ rows, year, masked }: { rows: BadDebt[]; year: number
             <div className={row}><dt>Dihapus</dt><dd className="m-0 ml-auto tabular-nums">{`${rows.length} piutang`}</dd></div>
             <div className={`${row} font-semibold`}><dt>Jumlah</dt><dd className="m-0 ml-auto tabular-nums">{rp(rows.reduce((t, r) => t + Number(r.unpaid), 0))}</dd></div>
           </dl>
-          {lacking > 0 && <p className="m-0 text-warning">{`${lacking} belum lengkap datanya. Yang kurang ditulis di file.`}</p>}
+          {lacking > 0 && <p className="m-0 text-warning">{`${lacking} belum lengkap datanya. Yang kurang ditulis di berkas.`}</p>}
           <a href={`/keuangan/pajak/piutang?tahun=${year}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}><Download aria-hidden="true" className="size-4" />Unduh daftar (CSV)</a>
         </>
       )}
-      <Disclosure summary="Syarat menjadi biaya">
-        <p className={muted}>Daftar ini dilampirkan pada SPT Tahunan. Piutang sampai Rp5 juta per orang tidak perlu putusan pengadilan, perjanjian, atau pengumuman. NPWP boleh kosong sampai Rp50 juta (PMK 207/PMK.010/2015). File memuat nama, tanpa nama perawatan.</p>
+      <Disclosure summary="Syarat menjadi biaya untuk pajak">
+        <p className={muted}>Daftar ini dilampirkan pada SPT Tahunan. Piutang sampai Rp5 juta per orang tidak perlu putusan pengadilan, perjanjian, atau pengumuman. NPWP boleh kosong sampai Rp50 juta (PMK 207/PMK.010/2015). Berkas memuat nama, tanpa nama perawatan.</p>
       </Disclosure>
     </section>
   );

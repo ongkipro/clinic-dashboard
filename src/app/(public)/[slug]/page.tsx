@@ -183,7 +183,7 @@ export default async function ClinicHomePage({
                 {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.address}</p>}
                 {b.closures.length > 0 && (
                   <p className="m-0 text-[0.8125rem] font-medium text-[var(--warning)]">
-                    Ada penyesuaian jadwal operasional mendatang
+                    Jadwal buka akan berubah
                   </p>
                 )}
               </a>

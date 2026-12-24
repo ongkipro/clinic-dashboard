@@ -3,7 +3,6 @@
 // (free_work_list) and the touch-up list (touch_up_options). Each run seeds in B its own patients, DPs and visits, then runs as the same role of the
 // caller's own branch: nothing of B is listed or found, every write is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
 import { forfeitTerms } from "../../cashier/dp-forfeit";
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { attachOpeningDeposit, receiveDeposit } from "../../../src/modules/cashier/deposits/deposits";
 import {
@@ -13,12 +12,13 @@ import { freeWork, touchUpOptions } from "../../../src/modules/cashier/discounts
 import { publish } from "../../../src/modules/catalog/catalog";
 import { flagComplaint } from "../../../src/modules/clinical/complaints/complaints";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { markNoShow, rescheduleByClinic } from "../../../src/modules/scheduling/appointments/appointments";
 import { changeSetting } from "../../../src/modules/settings/settings";
 import { freeCare, markFreeCare, withdrawFreeCare } from "../../../src/modules/treatment/free-care";
 import { checkIn, closeVisit } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 type CaseRole = "doctor" | "owner" | "facility_head" | "fo_cashier" | "manager";
@@ -41,12 +41,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(at, staffId);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 export const mine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 export const k = () => crypto.randomUUID();
 const versions = new Map<string, string>();

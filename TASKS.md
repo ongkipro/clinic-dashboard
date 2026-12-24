@@ -30,7 +30,7 @@ Kit v0.7, re-validated at G1 on 2026-11-02 (P-27; Q-12 may still change PR-7, PR
 
 ## In progress
 
-Active work is tracked in `STATUS.md` (state and next action) and in the task rows under Pending. `scripts/gen-tasks.py` writes only `## Pending`; keep this section when regenerating.
+Active work is tracked in `STATUS.md` (state and next action) and in the task rows under Pending.
 
 ## Pending
 

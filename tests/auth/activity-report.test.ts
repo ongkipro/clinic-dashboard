@@ -37,6 +37,7 @@ const { BASE_URL, Client, PASSPHRASE } = await import("./helpers");
 const { DELETE, GET, POST } = await import("../../src/app/api/v1/activity/route");
 const { liftCoverAction, unlockAction } = await import("../../src/app/(auth)/terkunci/actions");
 const { lockedPage } = await import("../../src/lib/return-to");
+const { isIdle, lastReport } = await import("../../src/components/shell/activity");
 
 const MIN = 60_000;
 let h: Harness;
@@ -301,6 +302,14 @@ describe("the way back from /terkunci", () => {
   it.each([["/kasir", "/kasir"], ["/pasien/019a?tab=riwayat&q=a%20b", "/pasien/019a?tab=riwayat&q=a%20b"], ["/saya", "/saya"]])("%s is kept", (from, to) => expect(lockedPage(from, areas)).toBe(to));
   it.each(["", "/", "//evil.test/kasir", "/\\evil.test", "https://evil.test/kasir", "javascript:alert(1)", "kasir", "/masuk", "/terkunci", "/api/v1/activity", "/kasir/../vendor", "/kasir\n/x", `/kasir?${"a".repeat(600)}`, null, 7])(
     "%s ends at the start", (from) => expect(lockedPage(from, areas)).toBe("/"));
+
+  it("a report of another tab counts, but one from the future does not keep the page open after the clock was set back", () => {
+    const t = 1_800_000_000_000;
+    expect(lastReport(t, t - 90_000, t - 5_000)).toBe(t - 5_000);
+    expect(isIdle(t, lastReport(t, t - IDLE_LOCK_MS, t - 5_000), IDLE_LOCK_MS)).toBe(false);
+    expect(isIdle(t, lastReport(t, t - IDLE_LOCK_MS, t + 60 * MIN), IDLE_LOCK_MS)).toBe(true);
+    expect(lastReport(t, t + 5_000, t - 1_000)).toBe(t - 1_000); // this tab's own time from before: the other tab's report counts
+  });
 
   it("the unlock goes to the page the tab was on, never outside the app", async () => {
     for (const [halaman, to] of [["/kasir/terbuka?cabang=x", "/kasir/terbuka?cabang=x"], ["//evil.test", "/"], ["/vendor", "/"]] as const) {

@@ -5,6 +5,7 @@ import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/subledgers/subledgers";
 import { kpi, type KpiResult } from "../../../../modules/reporting/dashboards/dashboards";
 import { type ReferralCounts, referralCounts } from "../../../../modules/crm/referrals/referrals";
+import { type GrowthCounts, growthCounts } from "../../../../modules/crm/sources/sources";
 import { leadAssignees } from "../../../../modules/reporting/review/review";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +28,7 @@ export type AtribusiData = {
   byBranch: NamedFunnel[];
   byAssignee: NamedFunnel[];
   referrals: ReferralCounts | null; // Diajak oleh (q-market-7): counts only, no names
+  growth: GrowthCounts | null; // new patients per source and the funnel per campaign (0377)
   raw: KpiResult;
 };
 
@@ -87,12 +89,13 @@ export async function loadAtribusiIn(
 
   const names = await leadAssignees(db, filters);
   const referrals = await referralCounts(db, filters);
+  const growth = await growthCounts(db, filters);
   const totals = countsOf(res.by_dim);
   const bySource: NamedFunnel[] = Object.entries(res.by_grp1 ?? {})
     .map(([key, c]) => ({ key, label: key === "-" ? "Tanpa sumber" : key, ...countsOf(c) }))
     .sort((a, b) => b.lead - a.lead || a.label.localeCompare(b.label));
   const byBranch: NamedFunnel[] = Object.entries(res.by_branch ?? {})
-    .map(([key, c]) => ({ key, label: branchNames.get(key) ?? "Cabang", ...countsOf(c) }))
+    .map(([key, c]) => ({ key, label: key === "-" ? "Belum diarahkan" : branchNames.get(key) ?? "Cabang", ...countsOf(c) }))
     .sort((a, b) => b.lead - a.lead || a.label.localeCompare(b.label));
   const byAssignee: NamedFunnel[] = Object.entries(res.by_grp2 ?? {})
     .map(([key, c]) => ({
@@ -112,6 +115,7 @@ export async function loadAtribusiIn(
     byBranch,
     byAssignee,
     referrals,
+    growth,
     raw: res,
   };
 }

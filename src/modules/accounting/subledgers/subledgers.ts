@@ -2,26 +2,13 @@
 // the two finance-entered VAT facts (owner D-A1). The database decides who reads (owner, finance, auditor), who exports (owner, finance)
 // and who records VAT facts (finance, PKP tenants only); every amount is integer rupiah.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-export class SubledgerError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class SubledgerError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_NOT_AVAILABLE", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new SubledgerError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export const { call } = refusals(SubledgerError, KNOWN);
 
 export const LEDGERS = [
   "cash_bank", "gateway_clearing", "paid_not_delivered", "receivables", "patient_balance", "package_liability", "inter_branch", "booking_dp",

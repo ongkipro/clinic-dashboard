@@ -12,9 +12,11 @@ import {
   batchWatch, cancelCount, disposalView, disposeBatch, getCount, getItem, holdBatch, itemOptions, listCounts, listItems, openVial, receiveStock, recordCount, saveItem, setLevel,
   startCount, stockCard, stockContext, submitCount,
 } from "../../../src/modules/inventory/stock";
+import { receiveCosted } from "../../../src/modules/inventory/costing/costing";
 import { cardPeriod } from "../../../src/modules/inventory/card";
 import { addFoundBatch, countReport, noteCountLine } from "../../../src/modules/inventory/counts/counts";
 import { setRefillDays } from "../../../src/modules/inventory/refill";
+import { outOptions, takeOut } from "../../../src/modules/inventory/outs";
 import { sampleList, takeSample } from "../../../src/modules/inventory/samples";
 import { disposalReport } from "../../../src/modules/inventory/papers/papers";
 import { recallList } from "../../../src/modules/inventory/recall";
@@ -120,6 +122,17 @@ async function sampleSeed(env: IsolationEnv) {
   sampled.set(t, r);
   return r;
 }
+// 0388: goods of B with a known value, which only then leave through Catat Barang Keluar.
+async function costedSeed(env: IsolationEnv) {
+  const { tenantId: t, branchId: b } = env.victim;
+  const c = `KLR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const v = await as(env, t, b, "owner", (db) => publish(db, { kind: "material", code: c }, { name: `Kapas Rahasia ${c}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Uji isolasi"));
+  const { itemId } = await as(env, t, b, "pharmacist", (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: v.itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+  const { batchId } = await as(env, t, b, "purchasing", (db) => receiveCosted(db, crypto.randomUUID(), b, { itemId, batchNo: "KLR-1", expiry: "2099-01-01", quantity: "10", reason: "penerimaan", unitCost: 500 }));
+  const depotId = (await env.owner.query(`select id from depots where tenant_id = $1 and branch_id = $2 and is_default`, [t, b])).rows[0].id as string;
+  for (const x of [batchId, itemId]) env.victimSecret(x);
+  return { batchId, depotId };
+}
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "";
@@ -159,7 +172,7 @@ export default defineCases(
       env.victimSecret(reason);
       const special = await asMine(env, "pharmacist", async (db) => (await (db as { query: (q: string, p: unknown[]) => Promise<{ rows: unknown[] }> }).query(
         `select reason from pharmacy_special_items where catalog_item_id = $1`, [v.catalog])).rows);
-      return asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => ok({ item: x, special }), (e) => Promise.resolve(notFound(e)).then((r) => ({ ...r, body: JSON.parse(JSON.stringify({ special })) }))));
+      return asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null)).then((x) => ok({ item: x, special }), (e) => Promise.resolve(notFound(e)).then((r) => ({ ...r, body: JSON.parse(JSON.stringify({ special })) })));
     },
   },
   {
@@ -179,7 +192,7 @@ export default defineCases(
     marker: (env) => latest.get(env.victim.tenantId)?.batch ?? "",
     async run(env) {
       const v = await victim(env);
-      return asMine(env, "pharmacist", (db) => stockCard(db as never, v.item, null).then(ok, notFound));
+      return asMine(env, "pharmacist", (db) => stockCard(db as never, v.item, null)).then(ok, notFound);
     },
   },
   {
@@ -189,7 +202,7 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      await as(env, env.victim.tenantId, env.victim.branchId, "pharmacist", (db) => openVial(db as never, crypto.randomUUID(), v.batch).catch(() => undefined));
+      await as(env, env.victim.tenantId, env.victim.branchId, "pharmacist", (db) => openVial(db as never, crypto.randomUUID(), v.batch)).catch(() => undefined);
       return asMine(env, "pharmacist", (db) => batchWatch(db as never, null).then(ok));
     },
   },
@@ -210,7 +223,7 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asMine(env, "pharmacist", (db) => getCount(db as never, v.count).then(ok, notFound));
+      return asMine(env, "pharmacist", (db) => getCount(db as never, v.count)).then(ok, notFound);
     },
   },
   {
@@ -220,7 +233,7 @@ export default defineCases(
     marker: (env) => latest.get(env.victim.tenantId)?.batch ?? "",
     async run(env) {
       const v = await victim(env);
-      return asMine(env, "pharmacist", (db) => cardPeriod(db as never, v.item, null, null, null, 100).then(ok, notFound));
+      return asMine(env, "pharmacist", (db) => cardPeriod(db as never, v.item, null, null, null, 100)).then(ok, notFound);
     },
   },
   {
@@ -234,7 +247,7 @@ export default defineCases(
         await recordCount(db as never, crypto.randomUUID(), v.count, v.line, "100");
         await submitCount(db as never, crypto.randomUUID(), v.count, "Cocok semua");
       });
-      return asMine(env, "pharmacist", (db) => countReport(db as never, v.count).then(ok, notFound));
+      return asMine(env, "pharmacist", (db) => countReport(db as never, v.count)).then(ok, notFound);
     },
   },
   {
@@ -245,7 +258,7 @@ export default defineCases(
     async run(env) {
       const v = await victim(env);
       const id = await disposed(env, v.batch);
-      return asMine(env, "pharmacist", (db) => disposalReport(db as never, id).then(ok, notFound));
+      return asMine(env, "pharmacist", (db) => disposalReport(db as never, id)).then(ok, notFound);
     },
   },
   {
@@ -257,7 +270,7 @@ export default defineCases(
       const s = await sampleSeed(env);
       await as(env, env.victim.tenantId, env.victim.branchId, "pharmacist", (db) => takeSample(db, crypto.randomUUID(), s));
       const own = await asMine(env, "pharmacist", (db) => sampleList(db, null));
-      const theirs = await asMine(env, "pharmacist", (db) => sampleList(db, env.victim.branchId).then((x) => x, (e) => (e instanceof CommandError ? null : Promise.reject(e))));
+      const theirs = await asMine(env, "pharmacist", (db) => sampleList(db, env.victim.branchId)).catch((e) => (e instanceof CommandError ? null : Promise.reject(e)));
       return theirs ? ok({ own, theirs }) : own.rows.length || JSON.stringify(own).includes(s.name) ? ok(own) : { status: 404, body: null };
     },
   },
@@ -325,12 +338,18 @@ export default defineCases(
           const witness = (await env.owner.query(`select s.id from staff s join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [acc, env.actor.tenantId])).rows[0].id as string;
           return disposeBatch(db as never, k(), { batchId: v.batch, quantity: "1", witnessId: witness, reason: "Coba lintas" });
         })),
+        // 0388: Catat Barang Keluar on B's batch in B's depot, and its form for B's item
+        takeOut: await outcome((async () => {
+          const s = await costedSeed(env);
+          return asMine(env, "pharmacist", (db) => takeOut(db, k(), { batchId: s.batchId, depotId: s.depotId, quantity: "1", reason: "broken" }));
+        })()),
+        outForm: await outcome(asMine(env, "pharmacist", (db) => outOptions(db, v.item))),
         // HYG-AUDIT-22 (PR-18): Tandai obat khusus on B's catalog item
         special: await outcome(asMine(env, "pharmacist", (db) => addSpecialItem(db as never, k(), v.catalog, "Uji lintas"))),
         // HYG-AUDIT-25 (0175): Cabut Tanda Khusus on B's mark (as B it follows the add above and succeeds).
         retire: await outcome(asMine(env, "pharmacist", (db) => retireSpecialItem(db as never, k(), v.catalog, "Uji lintas"))),
       };
-      const read = await asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => x.name, () => null));
+      const read = await asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null)).then((x) => x.name, () => null);
       // The caller's Pemusnahan list: B's disposal (and its batch) never appears for A.
       const disposals = await asMine(env, "pharmacist", (db) => disposalView(db as never, null).then((x) => x.disposals.map((d) => JSON.stringify(d))));
       return { attempts, body: { ...attempts, read, disposals } };

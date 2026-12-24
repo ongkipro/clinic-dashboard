@@ -3,8 +3,10 @@
 // what is still missing and that it happens one time.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../../db/rls/context";
 import { CommandError } from "../../../../../lib/command";
+import { str, UUID } from "../../../../../lib/form";
+import { unsure } from "../../../../../lib/unsure";
 import { postManual } from "../../../../../modules/accounting/ledger/ledger";
 import { activateLedger, saveOpening } from "../../../../../modules/accounting/start/start";
 import { STALE_CONTEXT, staleContext } from "../../../../../modules/org/context/context";
@@ -15,7 +17,6 @@ import { nAfter } from "../../../kasir/retry";
 import type { FormState } from "../actions";
 import { BLOCK, correctionLines } from "./labels";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const START = /^\d{4}-(0[1-9]|1[0-2])-01$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan langkah ini.", ERR_INVALID_INPUT: "Periksa kembali isian.",
@@ -26,11 +27,9 @@ const REASON: Record<string, string> = {
   ...BLOCK, already_active: "Buku resmi sudah dimulai. Muat ulang halaman.", opening_empty: "Belum ada angka untuk saldo awal. Isi saldo kas atau bank.",
   opening_line: "Akun itu mengikuti daftar rinci, jadi tidak diisi di sini.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => { const v = parseWhole((s || "0").replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const stay = (p: FormState, error: string): FormState => ({ error, n: p.n ?? 0 });
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run(p: FormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<unknown>): Promise<FormState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -41,10 +40,9 @@ async function run(p: FormState, f: FormData, ok: string, fn: (db: Db, key: stri
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", n: nAfter(p, e) };
+    if (e instanceof GoLiveBlockedError) return { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n: nAfter(p, e) };
     if (e instanceof CommandError) return { error: REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, n: nAfter(p, e) };
-    console.error("mulai-buku: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", n: nAfter(p, e) };
+    return { error: unsure("mulai-buku", e), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/buku-besar", "layout");
   return { ok, n: (p.n ?? 0) + 1 };

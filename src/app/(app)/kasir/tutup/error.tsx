@@ -7,7 +7,7 @@ export default function TutupKasirError({ retry }: { error: unknown; retry: () =
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title="Shift Kasir" />
-      <ErrorState message="Data shift belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />
+      <ErrorState message="Data shift belum bisa dimuat. Tekan Coba Lagi. Bila tadi Anda menyimpan sesuatu, periksa dulu apakah sudah masuk sebelum mengulang." onRetry={retry} />
     </main>
   );
 }

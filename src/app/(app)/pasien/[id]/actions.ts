@@ -8,6 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
@@ -17,18 +19,18 @@ import { withdrawFromProfile } from "../../../../modules/patients/profile";
 import { HOST_PATH } from "../../pemeriksaan/_media/labels";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { replaceGuidingBc } from "../../../../modules/commission/commission";
+import { known, nAfter } from "../../kasir/retry";
 
 export type ConsentState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PURPOSES = ["care_notice", "clinical_photo", "marketing_wa", "publication"];
 const CHANNELS = ["in_person", "paper", "whatsapp", "phone"];
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mencatat persetujuan.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mencatat persetujuan.",
   ERR_NOT_FOUND: "Pasien, teks atau persetujuan tidak ditemukan. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   consent_text_changed: "Teks persetujuan baru saja diperbarui. Muat ulang dan tunjukkan teks terbaru ke pasien.",
   already_granted: "Persetujuan ini sudah aktif.",
@@ -38,13 +40,11 @@ const COPY: Record<string, string> = {
   reason: "Tulis alasan penarikan (minimal 3 huruf).",
   choice: "Pilih jenis persetujuan dan salurannya.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = <S extends { n?: number }>(prev: S, s: S): S => ({ ...s, n: (prev.n ?? 0) + 1 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("profil-pasien: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("profil-pasien", e);
 };
 
 async function write(prev: ConsentState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<{ ok: boolean; code?: string }>, ok: string, values: Record<string, string>) {
@@ -59,7 +59,7 @@ async function write(prev: ConsentState, f: FormData, work: (db: Parameters<Para
     const r = await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key));
     if (!r.ok) return done(prev, { error: COPY[r.code ?? ""] ?? COPY.ERR_FORBIDDEN, values });
   } catch (e) {
-    return done(prev, { error: message(e), values });
+    return { error: message(e), values, n: nAfter(prev, e) };
   }
   revalidatePath(`/pasien/${patient}`);
   const path = str(f, "path"); // recorded on the photo card of a visit
@@ -95,26 +95,26 @@ export async function withdrawAction(prev: ConsentState, f: FormData): Promise<C
 export type EditState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; keep?: boolean };
 const EDIT_FIELDS = ["full_name", "birth_date", "sex", "religion", "occupation", "education", "marital_status", "address", "phone"] as const;
 const EDIT_COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah data pasien.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah data pasien. Minta front office atau manajer cabang.",
   ERR_NOT_FOUND: "Pasien tidak ditemukan. Muat ulang halaman.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan data pasien.",
-  ERR_IDEMPOTENCY_CONFLICT: "Perubahan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_VERSION_CONFLICT: "Data pasien sudah diubah orang lain. Muat ulang halaman, lalu ulangi perubahan.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
   patient_merged: "Data ini sudah digabung ke pasien lain. Ubah data di profil pasien utama.",
   patient_changed: "Data pasien sudah diubah orang lain. Muat ulang halaman, lalu ulangi perubahan.",
   no_change: "Tidak ada data yang berubah.",
   reason: "Tulis alasan perubahan (minimal 3 huruf).",
-  kind: "Pilih jenis perubahan: data memang berubah, atau koreksi salah input.",
-  late_identity_needs_records_officer: "Nama, tanggal lahir dan jenis kelamin yang diinput lebih dari 2×24 jam lalu hanya diubah petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30), juga untuk perubahan seperti nama setelah menikah.",
-  late_admin_fix_needs_records_officer: "Data ini diinput lebih dari 2×24 jam lalu. Koreksi salah input dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). Bila datanya memang berubah, pilih \"Data berubah\".",
-  phone: "Nomor HP tidak valid. Contoh: 081234567890.",
-  "birth date": "Tanggal lahir tidak valid.",
-  guardian_required: "Pasien di bawah 18 tahun memerlukan wali tercatat. Catat wali lebih dulu.",
+  kind: "Pilih jenis perubahan: datanya memang berubah, atau dulu salah ketik.",
+  late_identity_needs_records_officer: "Nama, tanggal lahir, dan jenis kelamin yang dicatat lebih dari 2×24 jam lalu hanya diubah petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30), juga bila datanya memang berubah, misalnya nama setelah menikah.",
+  late_admin_fix_needs_records_officer: "Data ini dicatat lebih dari 2×24 jam lalu. Koreksi salah ketik dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). Bila datanya memang berubah, pilih \"Data berubah\".",
+  phone: "Nomor HP belum benar. Contoh: 081234567890.",
+  "birth date": "Tanggal lahir belum benar.",
+  guardian_required: "Pasien di bawah 18 tahun perlu wali. Catat walinya dulu.",
   required_fields: "Lengkapi nama, jenis kelamin, agama, pekerjaan, pendidikan dan status perkawinan.",
 };
 const editMessage = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return EDIT_COPY[(e as { reason?: string }).reason ?? ""] ?? EDIT_COPY[e.code] ?? EDIT_COPY.ERR_FORBIDDEN;
   console.error("profil-pasien: edit failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang untuk melihat keadaannya.";
@@ -154,7 +154,7 @@ export async function updateAction(prev: EditState, f: FormData): Promise<EditSt
     ({ changed } = await withTenantContext(await appPool(), rc.active.context, (db) => updatePatient(db, key, patient, before, after, values.reason, values.kind as PatientEditKind)));
   } catch (e) {
     // An unknown outcome may have committed: keep the form's key so a resend replays instead of writing twice.
-    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return done(prev, { error: editMessage(e), values, keep: true });
+    if (!known(e)) return done(prev, { error: editMessage(e), values, keep: true });
     return done(prev, { error: editMessage(e), values });
   }
   revalidatePath(`/pasien/${patient}`);
@@ -193,23 +193,23 @@ export async function completeAction(prev: EditState, f: FormData): Promise<Edit
 // The typed NIK is never kept in the state, a log or the message: after any answer the field is empty again; success names only
 // the masked number (the last four digits), as registration shows it.
 const NIK_COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mengoreksi NIK.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengoreksi NIK. Minta front office.",
   ERR_NOT_FOUND: "Pasien tidak ditemukan. Muat ulang halaman.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan data pasien.",
-  ERR_IDEMPOTENCY_CONFLICT: "Koreksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_VERSION_CONFLICT: "Data pasien sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  nik_format: "NIK harus 16 digit.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  nik_format: "NIK terdiri dari 16 angka. Periksa lagi.",
   reason: "Tulis alasan atau sumber NIK (minimal 3 huruf).",
   no_change: "NIK yang diisi sama dengan NIK yang tercatat.",
   not_nik: "Pasien ini tidak tercatat dengan NIK.",
   patient_merged: "Data ini sudah digabung ke pasien lain. Lengkapi atau koreksi NIK di profil pasien utama.",
   identity_changed: "NIK pasien ini sudah tercatat atau berubah sejak halaman dibuka. Muat ulang halaman; bila NIK-nya salah, pakai Koreksi NIK.",
   duplicate_identity: "NIK ini sudah tercatat untuk pasien lain. Bila orang yang sama, gabungkan datanya di Gabung Pasien.",
-  late_identity_needs_records_officer: "NIK ini diinput lebih dari 2×24 jam lalu. Koreksinya dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30).",
+  late_identity_needs_records_officer: "NIK ini dicatat lebih dari 2×24 jam lalu. Koreksinya dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30).",
 };
 const nikMessage = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return NIK_COPY[(e as { reason?: string }).reason ?? ""] ?? NIK_COPY[e.code] ?? NIK_COPY.ERR_FORBIDDEN;
   console.error("profil-pasien: nik correction failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Koreksi belum pasti tersimpan. Isi ulang NIK dan kirim lagi untuk memastikan, atau muat ulang untuk melihat keadaannya.";
@@ -246,19 +246,19 @@ export async function correctNikAction(prev: EditState, f: FormData): Promise<Ed
 const GUIDING_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya manajer cabang ini yang dapat mengajukan penggantian BC Pembimbing.",
   ERR_NOT_FOUND: "Rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_VERSION_CONFLICT: "Rencana sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  reason: "Tulis alasan penggantian (3–500 karakter).",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  reason: "Tulis alasan penggantian (3 sampai 500 huruf).",
   same_bc: "BC yang dipilih sudah menjadi BC Pembimbing rencana ini.",
   not_a_bc: "Pilih staf yang berperan BC.",
   pending: "Penggantian lain untuk rencana ini masih menunggu persetujuan.",
-  no_active: "Rencana ini belum punya BC Pembimbing. BC menetapkannya dari Pendampingan.",
+  no_active: "Rencana ini belum punya BC Pembimbing. BC memilihnya di halaman Pendampingan.",
   plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",
 };
 const guidingMessage = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return GUIDING_COPY[(e as { reason?: string }).reason ?? ""] ?? GUIDING_COPY[e.code] ?? GUIDING_COPY.ERR_FORBIDDEN;
   console.error("profil-pasien: guiding bc replace failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Pengajuan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang untuk melihat keadaannya.";
@@ -278,7 +278,7 @@ export async function replaceGuidingAction(prev: EditState, f: FormData): Promis
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => replaceGuidingBc(db, key, plan, values.staff, values.reason));
   } catch (e) {
-    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return done(prev, { error: guidingMessage(e), values, keep: true });
+    if (!known(e)) return done(prev, { error: guidingMessage(e), values, keep: true });
     // A known refusal may mean the plan changed meanwhile (another replacement pending): re-render to show the current state.
     revalidatePath(`/pasien/${patient}`);
     return done(prev, { error: guidingMessage(e), values });

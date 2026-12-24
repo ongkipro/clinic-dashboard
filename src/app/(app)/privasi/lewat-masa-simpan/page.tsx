@@ -36,10 +36,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const { active, months, rows, picked, phone, rule, facts } = d.v;
   const now = new Date().getTime();
   const today = new Date(now + 7 * 3_600_000).toISOString().slice(0, 10);
-  const next = rule.rules.find((r) => r.starts_on > today);
+  // Planned for later, and not overtaken by a newer decision that starts before it (contact_clearing_months).
+  const next = rule.rules.findLast((r) => r.months !== null && r.starts_on > today && !rule.rules.some((x) => x.set_at > r.set_at && x.starts_on <= r.starts_on));
   const name = (r: DueContact) => (r.conversation_id ? "Chat WhatsApp" : "Lead");
   const href = (r: DueContact) => (active && !r.blocked ? `${EXPIRED.href}?pilih=${idOf(r)}` : undefined);
-  const what = (r: DueContact) => `${countOf(r)}${r.files > 0 ? `, ${r.files} foto atau file` : ""}`;
+  const what = (r: DueContact) => `${countOf(r)}${r.files > 0 ? `, ${r.files} foto atau berkas` : ""}`;
   const badge = (r: DueContact) => (
     r.blocked ? <StatusBadge tone="warning">{WAITS[r.blocked]}</StatusBadge>
     : !active ? <StatusBadge tone="neutral">Belum dihapus</StatusBadge>

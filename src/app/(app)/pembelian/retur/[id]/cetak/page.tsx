@@ -12,7 +12,7 @@ import { branchQ, Main, NotOkState } from "../../../frame";
 import { canSee, date, qty, RETURN_REASON } from "../../../labels";
 
 const TITLE = "Surat Retur Barang";
-export const metadata: Metadata = { title: "Surat Retur Barang — Pembelian" };
+export const metadata: Metadata = { title: "Surat Retur Barang · Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

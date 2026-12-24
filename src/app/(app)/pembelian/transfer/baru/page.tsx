@@ -4,11 +4,12 @@ import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { loadTransfers } from "../../data";
-import { Fresh, TransferForm } from "../../forms";
+import { TransferForm } from "../../forms";
+import { Fresh } from "../../form-parts";
 import { AskBranch, branchQ, card, Main, NotOkState } from "../../frame";
 import { qty, transferBlock } from "../../labels";
 
-export const metadata: Metadata = { title: "Kirim Transfer — Pembelian" };
+export const metadata: Metadata = { title: "Kirim Transfer · Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang } = await searchParams;

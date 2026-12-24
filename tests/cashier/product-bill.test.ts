@@ -35,6 +35,7 @@ import { closeVisit } from "../../src/modules/visits/visits";
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 // The pages of the bill and of Siapkan are read as the signed-in person `io.ctx`; the request layer is replaced.
@@ -74,15 +75,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? ""}:${e.message}`));
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Paket"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -211,7 +203,7 @@ describe("Siapkan", () => {
     const stream = await renderToReadableStream(Page(), { onError: (e) => { throw e; } });
     await stream.allReady;
     const text = (await new Response(stream).text()).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    const [cards, bare] = text.split("Tidak perlu bahan");
+    const [cards, bare] = text.split("Tindakan tanpa daftar bahan");
     expect(cards.match(/Pasien Kartu Siapkan/g)?.length).toBeGreaterThan(0);
     const card = cards.slice(cards.indexOf("Pasien Kartu Siapkan"));
     expect(card.indexOf("Sunscreen Sachet")).toBeGreaterThan(0);
@@ -421,6 +413,22 @@ describe("a prescription at the cashier (rulebook 27)", () => {
     expect((await h.admin.query(`select 1 from notifications where type = 'medicine_stopped' and subject_id = $1`, [b.invoice_id])).rowCount).toBe(0);
   });
 
+  it("a medicine billed again without naming it, after its first bill was given back in full, is handed over once paid (0403)", async () => {
+    const { pid, v } = await seen();
+    await prescribe(v, [[cream, "1"]]);
+    const [c] = await waiting(v, cream);
+    const b = await bill(pid, v, [{ itemId: cream.item, quantity: 1, dispensingId: c }]);
+    await pay(b.invoice_id, 95_000);
+    const line = await lineOf(b.invoice_id, cream.item);
+    await as(MGR, (db) => requestRefund(db, key(), line, { amount: 95_000, reason: "Pasien tidak jadi" }));
+    await as(FO, (db) => withdrawDecline(db, key(), c));
+    const again = await bill(pid, v, [{ itemId: cream.item, quantity: 1 }]);
+    expect(await blocker(c)).not.toBeNull();
+    await pay(again.invoice_id, 95_000);
+    expect([await blocker(c), await why(ready(c))]).toEqual([null, "ok"]);
+    await give(c);
+    expect(await close(v)).toBe("ok");
+  });
   it("money back in full for a medicine: it waits as not taken, only the pharmacist takes it off, and it can be billed again before that", async () => {
     const { pid, v } = await seen();
     await prescribe(v, [[cream, "1"]]);

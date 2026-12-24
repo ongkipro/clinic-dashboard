@@ -30,11 +30,7 @@ const KNOWN = new Set([
   "ERR_IMMUTABLE",
 ]);
 
-export class DsrError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class DsrError extends CommandError {}
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -100,10 +96,11 @@ export type DsrLinkOptions = {
   consentWithdrawals: { id: string; purpose: string; withdrawnAt: Date }[];
 };
 
+// artifactSha256 null: the fingerprint of the file the app made counts (0355); a given one has to be a file of this copy.
 export async function confirmCopyHandoff(
   db: pg.ClientBase,
   requestId: string,
-  input: { copyRequestId: string; artifactSha256: string; channel: Channel; handedOffAt: Date; handoffRef: string },
+  input: { copyRequestId: string; artifactSha256: string | null; channel: Channel; handedOffAt: Date; handoffRef: string },
 ): Promise<string> {
   return (
     await call(() =>

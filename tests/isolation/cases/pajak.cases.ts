@@ -4,7 +4,7 @@
 // As B's staff (positive control) B's sale is in B's digunggung document. Synthetic data.
 import { withTenantContext } from "../../../src/db/rls/context";
 import { coretaxStatus, exportCoretax, recordTaxDocument, removeTaxDocument } from "../../../src/modules/accounting/coretax/coretax";
-import { issueKasirInvoice, openKasirInvoice } from "../../../src/modules/cashier/kasir/kasir";
+import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { writeOffAsOwner } from "../../../src/modules/cashier/receivables/receivables";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { saveItem } from "../../../src/modules/inventory/stock";
@@ -95,6 +95,8 @@ async function victim(env: IsolationEnv) {
   await as(env, t, "pharmacist", (db) => saveItem(db as never, crypto.randomUUID(), null, { catalogItemId: itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }), env.victim.branchId);
   const { invoiceId } = await as(env, t, "fo_cashier", (db) => openKasirInvoice(db as never, crypto.randomUUID(), { counter: true }), env.victim.branchId);
   await as(env, t, "fo_cashier", (db) => issueKasirInvoice(db as never, crypto.randomUUID(), invoiceId, [{ itemId, quantity: 1 }]), env.victim.branchId);
+  // 0346: a bill stands in the file of the month its money came in
+  await as(env, t, "fo_cashier", (db) => receivePayment(db as never, crypto.randomUUID(), invoiceId, [{ method: "cash", amount: price, cashTendered: price }] as never), env.victim.branchId);
   const row = (await env.owner.query(`select number, is_pkp_at_issue from invoices where id = $1`, [invoiceId])).rows[0];
   if (!row.is_pkp_at_issue) throw new Error("isolation case: B's sale must be PKP at issue");
   for (const x of [row.number as string, invoiceId]) env.victimSecret(x);

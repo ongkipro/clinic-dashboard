@@ -130,10 +130,10 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
       from: "2026-11-26T00:00:00+07:00",
       to: "2026-11-26T23:59:59.999999+07:00",
     });
-    expect(createdLinks).toMatchObject([{ href: "blob:audit-export-1", download: "audit-vendor.csv", clicked: true }]);
+    expect(createdLinks).toMatchObject([{ href: "blob:audit-export-1", download: "catatan-aktivitas.csv", clicked: true }]);
     expect(revokedUrls).toEqual(["blob:audit-export-1"]);
     expect(await capturedBlobs[0].text()).toBe("id,at\r\n1,2026-11-26T00:00:00Z\r\n");
-    expect(html).toContain('role="status">File audit-vendor.csv berhasil diunduh.</p>');
+    expect(html).toContain('role="status">Berkas catatan-aktivitas.csv diunduh.</p>');
     expect(html).not.toContain('role="alert"');
   });
 
@@ -255,7 +255,7 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     });
     expect(hookState.refresh).toHaveBeenCalledTimes(1);
     expect(findAll(afterTree, (el) => el.props.id === "tpl-body")[0].props.value).toBe("");
-    expect(html).toContain('role="status">Templat v2 berhasil disimpan dan diaktifkan.</p>');
+    expect(html).toContain('role="status">Dokumen v2 disimpan dan diaktifkan.</p>');
     expect(html).not.toContain('role="alert"');
   });
 
@@ -270,7 +270,7 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     expect(field("tpl-body").value).toBe("Konsep privasi yang belum disimpan.");
     await (renderTree(TemplateSaveForm, props).props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => {} });
     expect(field("tpl-body").value).toBe("Teks aktif privasi."); // the line above it says "Isi awal dari versi aktif, v2."
-    expect(htmlOf(renderTree(TemplateSaveForm, props))).toContain("Templat v3 berhasil disimpan.");
+    expect(htmlOf(renderTree(TemplateSaveForm, props))).toContain("Dokumen v3 disimpan.");
   });
 
   it("translates HTTP 403 totp_not_verified through real post.ts and renders step-up alert without refreshing", async () => {

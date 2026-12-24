@@ -23,7 +23,7 @@ export const MESSAGES: Record<string, string> = {
   already_present: "Rentang ini sudah ada di daftar; tidak ada yang berubah (dicatat).",
   invalid_input: "Isian tidak valid: CIDR (contoh 203.0.113.7/32), nama operator 2–80 karakter, alasan 10–500 karakter, label 2–80 karakter, user terminal yang valid.",
   range_too_wide: "Rentang terlalu luas: paling luas /16 (IPv4) atau /32 (IPv6). 0.0.0.0/0 dan ::/0 tidak pernah diterima.",
-  enforcement_off: "Pembatasan alamat konsol sedang mati: semua alamat sudah bisa masuk. Tambahkan rentang dari Konsol Vendor › Profil Vendor.",
+  enforcement_off: "Pembatasan alamat konsol sedang mati: semua alamat sudah bisa masuk. Tambahkan rentang dari Konsol Pengelola › Profil Perusahaan.",
 };
 
 export function osUser(): string {

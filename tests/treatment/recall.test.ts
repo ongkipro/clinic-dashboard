@@ -25,6 +25,7 @@ import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 import { billAndPay } from "../support/bill";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -54,15 +55,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
 const key = () => crypto.randomUUID();
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, branch: string) {
   for (const [kind, b] of [["str", null], ["sip", branch]] as const) {
     const id = (await h.admin.query(

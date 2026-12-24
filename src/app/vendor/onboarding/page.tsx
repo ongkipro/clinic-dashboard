@@ -1,22 +1,53 @@
-// Konsol Vendor › Onboarding (UX-41, PR-59): the tenants in onboarding, each opening its checklist.
-// Platform page: lifecycle state, legal name and branch count only (vendor_console_tenants); never
+// Konsol Pengelola › Penyiapan Klinik (UX-41, PR-59): every clinic between contract and opening, in the order somebody has to act: ready to
+// open, still for days, waiting for KlinikMu, waiting for the clinic. Step, count, turn and age come from vendor_clinic_stage (0402); never
 // patient, staff or clinical data (PR-60). Tenant names are React text (SEC-21).
 // The page rule is the menu rule (19 §3, PR-87): onboarding and platform owner only; another vendor role gets the permission state
 // before any reader runs.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { call, consoleGate } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen } from "../_lib/shell";
-import type { TenantRow } from "../tenant/tenant-list";
+import { StatusBadge } from "../../../components/ui/status-badge";
+import { type ClinicStage, stageView, STILL_DAYS } from "../../../modules/vendor/tenants/health";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
+import { NO_NAME, type TenantRow, wibDay } from "../tenant/tenant-list";
+import { Progress } from "../tenant/[id]/next-step";
 import s from "../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Onboarding" };
+export const metadata: Metadata = { title: "Penyiapan Klinik" };
 
 const HREF = "/vendor/onboarding";
-const TITLE = "Onboarding";
+const TITLE = "Penyiapan Klinik";
 const count = new Intl.NumberFormat("id-ID");
+
+type Prep = TenantRow & { stage: ClinicStage };
+const GROUPS: { key: string; title: string; lead: string; of: (t: Prep) => boolean }[] = [
+  { key: "siap", title: "Siap dibuka", lead: "Semua syarat selesai. Pemilik Platform menandai mulai beroperasi.", of: (t) => t.stage.step === "ready_to_open" },
+  { key: "kami", title: "Menunggu KlinikMu", lead: "Langkah berikutnya ada di tim KlinikMu.", of: (t) => t.stage.step !== "ready_to_open" && stageView(t.stage).turn === "KlinikMu" },
+  { key: "klinik", title: "Menunggu klinik", lead: "Langkah berikutnya ada di Owner klinik. Hubungi bila lama tidak berubah.", of: (t) => stageView(t.stage).turn === "Klinik" },
+];
+const longestFirst = (a: Prep, b: Prep) => b.stage.still_days - a.stage.still_days || a.created_at.localeCompare(b.created_at);
+
+function Card({ t }: { t: Prep }) {
+  const v = stageView(t.stage);
+  // Before the preparation starts the work is on the clinic's record (invitation, agreement, start); after that on the checklist.
+  const href = t.state === "onboarding" ? `${HREF}/${t.id}` : `/vendor/tenant/${t.id}`;
+  return (
+    <li className={s.card}>
+      <div className={`${s.rowHead} items-center!`}>
+        <Link prefetch={false} className={s.cardLink} href={href}>{t.name ?? NO_NAME}</Link>
+        <div className="shrink-0"><StatusBadge tone={v.tone}>{v.word}</StatusBadge></div>
+      </div>
+      <p className={s.boxMuted}>{t.branch_code ? `Kode ${t.branch_code} · ` : ""}{count.format(t.branches)} cabang · ditambahkan {wibDay(t.created_at)}</p>
+      {v.total !== null && v.done !== null && <Progress done={v.done} total={v.total} label={`Kemajuan penyiapan ${t.name ?? NO_NAME}`} />}
+      <p className={s.boxText}><strong>Berikutnya:</strong> {v.next}</p>
+      <p className={t.stage.still_days > STILL_DAYS ? s.warnNotice : s.boxMuted}>
+        {t.stage.still_days === 0 ? "Ada perubahan hari ini" : t.stage.still_days > STILL_DAYS ? `Tidak ada perubahan ${count.format(t.stage.still_days)} hari` : `Perubahan terakhir ${count.format(t.stage.still_days)} hari lalu`}
+      </p>
+    </li>
+  );
+}
 
 export default async function OnboardingPage() {
   const gate = await consoleGate();
@@ -27,43 +58,30 @@ export default async function OnboardingPage() {
   if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
   const r = await call<{ rows: TenantRow[] }>("vendor_console_tenants", gate.caller);
   if (!r.ok) throw new Error("vendor_console_tenants refused");
-  const rows = r.data.rows.filter((t) => t.state === "onboarding");
+  const rows = r.data.rows.filter((t): t is Prep => t.stage !== null).sort(longestFirst);
   return shell(
     <div className={s.page}>
-      <div className={s.head}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>Klinik yang sedang disiapkan untuk beroperasi, dengan ceklis per klinik dan per cabang.</p>
-      </div>
+      <PageHead
+        href={HREF}
+        lead="Klinik dari kontrak sampai mulai beroperasi: sudah sejauh mana, apa berikutnya, dan siapa yang ditunggu."
+        actions={<Link prefetch={false} className={s.primary} href="/vendor/tenant/baru">Tambah Klinik</Link>}
+      />
       {rows.length === 0 ? (
-        <ListEmpty
-          title="Tidak ada klinik dalam onboarding."
-          action={
-            <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-              Buka Klinik
-            </Link>
-          }
-        >
-          Klinik masuk ke sini setelah Mulai Onboarding dipilih di halaman kliniknya. Ceklis klinik yang sudah aktif tetap bisa dibuka dari halaman yang sama.
+        <ListEmpty title="Tidak ada klinik yang sedang disiapkan." action={<Link prefetch={false} className={s.plain} href="/vendor/tenant">Buka Klinik</Link>}>
+          Klinik tampil di sini sejak ditambahkan sampai mulai beroperasi.
         </ListEmpty>
       ) : (
-        <>
-          <p className={s.lead}>{count.format(rows.length)} klinik dalam onboarding</p>
-          <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill}`} aria-label="Klinik dalam onboarding">
-            {rows.map((t) => (
-              <li key={t.id} className={s.card}>
-                <Link prefetch={false} className={s.cardLink} href={`/vendor/onboarding/${t.id}`}>
-                  {t.name ?? "Belum ada nama badan usaha"}
-                </Link>
-                <dl className={s.pairs}>
-                  <div>
-                    <dt>Cabang</dt>
-                    <dd>{count.format(t.branches)}</dd>
-                  </div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </>
+        GROUPS.map((g) => ({ ...g, rows: rows.filter(g.of) })).filter((g) => g.rows.length > 0).map((g) => (
+          <section key={g.key} className={s.section} aria-labelledby={`tahap-${g.key}`}>
+            <div className={s.head}>
+              <h2 id={`tahap-${g.key}`} className={s.sectionTitle}>{g.title} ({count.format(g.rows.length)})</h2>
+              <p className={s.help}>{g.lead}</p>
+            </div>
+            <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill}`} aria-label={g.title}>
+              {g.rows.map((t) => <Card key={t.id} t={t} />)}
+            </ul>
+          </section>
+        ))
       )}
     </div>,
   );

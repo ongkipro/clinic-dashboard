@@ -8,6 +8,7 @@ export const STATES = ["pending_approval", "active", "expired", "ended"] as cons
 // `extended` and `mine` (HYG-AUDIT-2 G-03) decide whether Perpanjang (once) and Akhiri are offered: only the opener may use them.
 export type Row = {
   id: string; tenantId: string; state: SessionRow["state"]; kinds: number; requestedAt: string; endsAt: string | null; extended: boolean; mine: boolean;
+  records: number; operator: string | null;
 };
 
 const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
@@ -23,7 +24,8 @@ function validTimestamp(v: unknown): v is string {
 }
 
 // null = the answer is not the shape the reader promises (the page shows its error state, never a partial list).
-export function projectRows(raw: unknown): Row[] | null {
+// `supervisor`: a platform owner or auditor watches over who opened a session; everyone else never gets the name.
+export function projectRows(raw: unknown, supervisor = false): Row[] | null {
   if (!Array.isArray(raw)) return null;
   const out: Row[] = [];
   for (const r of raw as (Partial<SessionRow> | null)[]) {
@@ -33,7 +35,18 @@ export function projectRows(raw: unknown): Row[] | null {
     out.push({
       id: r.id, tenantId: r.tenant_id, state, kinds: r.scope.length, requestedAt: r.requested_at, endsAt: r.ends_at ?? null,
       extended: r.extended === true, mine: r.mine === true,
+      records: typeof r.records_read === "number" ? r.records_read : 0, operator: supervisor && typeof r.operator === "string" ? r.operator : null,
     });
   }
   return out;
 }
+
+// Pilih menurut masalah: by problem, only what it needs: a start that can still be changed below. Every table is a row of support_object_kinds; one the database no
+// longer offers is left out.
+export const PROBLEMS: { label: string; tables: string[] }[] = [
+  { label: "Jadwal atau jam buka salah", tables: ["branches", "branch_hours", "branch_closures", "rooms", "staff_shifts"] },
+  { label: "Layanan atau harga salah", tables: ["catalog_items", "branch_services", "branch_prices", "package_contents"] },
+  { label: "WhatsApp tidak terkirim", tables: ["waba_accounts", "wa_numbers", "wa_templates"] },
+  { label: "QRIS atau VA bermasalah", tables: ["payment_port_configs", "payment_webhook_events", "gateway_settlements"] },
+  { label: "Janji pasien tidak tampil", tables: ["appointments", "resource_reservations", "queue_tickets"] },
+];

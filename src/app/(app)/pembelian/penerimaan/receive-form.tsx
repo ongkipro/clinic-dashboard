@@ -13,13 +13,14 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import { formatQtyId } from "../../../../modules/import/sheet";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { COSMETIC_INJECTED } from "../../../../modules/inventory/cosmetic-number";
 import type { ReceivingFacts } from "../../../../modules/purchasing/rules/rules";
 import { type BuyFormState, receiveAction } from "../actions";
-import { BranchField, FORM, FormEnd, Key, stay, useLeave } from "../forms";
-import { daysTo, withOk } from "../labels";
+import { BranchField, FORM, FormEnd, stay, useLeave } from "../form-parts";
+import { date, daysTo, withOk } from "../labels";
 
 export const MAX_ROWS = 50; // receiveAction reads 50
 export type ReceiveLine = { item: string; name: string; unit: string; open?: number; got?: number; batch?: string; expiry?: string; quantity?: string };
@@ -87,6 +88,8 @@ export function ReceiveForm({ ctx, branch, role, supplier, suppliers = [], po, o
           const i = r.slot;
           const unit = r.unit || items.find((x) => x.id === r.item)?.unit || "";
           const left = r.expiry && /^\d{4}-\d{2}-\d{2}$/.test(r.expiry) ? daysTo(facts.today, r.expiry) : null;
+          const ends = facts.codes?.until[r.item];
+          const until = ends ? daysTo(facts.today, ends) : null; // 0388: it warns, nothing is refused
           return (
             <fieldset key={r.uid} className="m-0 grid min-w-0 gap-4 border-0 border-t border-border p-0 pt-4 first-of-type:border-t-0 first-of-type:pt-0">
               <legend className={r.fixed ? "float-left w-full text-sm font-medium [overflow-wrap:anywhere]" : "sr-only"}>
@@ -94,9 +97,9 @@ export function ReceiveForm({ ctx, branch, role, supplier, suppliers = [], po, o
               </legend>
               {r.fixed ? <input type="hidden" name={`item:${i}`} value={r.item} /> : (
                 <Field label="Item" error={e[`item:${i}`]}>{(c) => (
-                  <FormCombobox {...c} name={`item:${i}`} value={r.item} onChange={(ev) => set(r.uid, { item: ev.target.value })} searchPlaceholder="Cari item…">
+                  <FormCombobox {...c} name={`item:${i}`} value={r.item} onChange={(ev) => set(r.uid, { item: ev.target.value })} searchPlaceholder="Cari nama atau pindai barcode…">
                     <option value="" disabled>Pilih item</option>
-                    {items.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
+                    {items.map((x) => <option key={x.id} value={x.id} data-keywords={facts.codes?.barcode[x.id]}>{`${x.name} (${x.unit})`}</option>)}
                   </FormCombobox>
                 )}</Field>
               )}
@@ -108,6 +111,8 @@ export function ReceiveForm({ ctx, branch, role, supplier, suppliers = [], po, o
                 <Field label="Jumlah diterima" error={e[`qty:${i}`]} help={unit ? `Dalam ${unit}.` : undefined}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name={`qty:${i}`} defaultValue={r.quantity ?? ""} placeholder="1.000 atau 2,5" />}</Field>
               </div>
               {!po && !draft && <Field label="Harga satuan (Rp)" help="Bila pemasok menagih PPN, tulis harga termasuk PPN." error={e[`cost:${i}`]} className="min-[700px]:max-w-80">{(c) => <FormInput {...c} lock="digits" preview="rupiah" name={`cost:${i}`} placeholder="Contoh: 75000" />}</Field>}
+              {until !== null && until <= 90 && <p role="note" className={`m-0 text-sm [overflow-wrap:anywhere] ${until < 0 ? "text-destructive" : "text-warning"}`}>{until < 0
+                ? `Izin edar produk ini berakhir ${date(ends!)}. Cek dulu di cekbpom apakah sudah diperpanjang sebelum menerimanya.` : `Izin edar produk ini berlaku sampai ${date(ends!)}. Pastikan terjual sebelum tanggal itu.`}</p>}
               {facts.never?.includes(r.item) && <p role="note" className="m-0 text-sm text-destructive [overflow-wrap:anywhere]">{COSMETIC_INJECTED}</p>}
               <div className="flex min-w-0 flex-wrap gap-2 empty:hidden">
                 {r.item && free !== undefined && <Button type="button" variant="outline" size="sm" onClick={() => add({ item: r.item, name: r.name, unit: r.unit, fixed: r.fixed, extra: true }, at + 1)}><Plus aria-hidden="true" />Tambah Batch</Button>}

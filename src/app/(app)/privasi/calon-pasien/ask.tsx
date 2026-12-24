@@ -1,21 +1,17 @@
 "use client";
 // Passing a request about personal data on to the privacy officer, from a chat or a lead (ACCESS-12, -30). The staff member does not answer it.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { Field } from "../../../../components/ui/field";
-import { FormDateTimePicker } from "../../../../components/ui/form-date";
+import { FormDateTimePicker } from "../../../../components/ui/form-time";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { askContactAction, type ContactFormState } from "./actions";
 import { KIND } from "./labels";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // `askedAt`: the last message of the chat, as Jakarta wall time ("2026-12-24T09:30").
 export function AskContact({ ctx, lead, conversation, askedAt }: { ctx: RenderedContext; lead?: string; conversation?: string; askedAt?: string }) {

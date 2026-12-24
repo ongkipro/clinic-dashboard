@@ -1,15 +1,21 @@
-// Vendor console shell (UI-17, 19 §3) in the Volum Admin frame: a sidebar on the tinted frame (256 px, or a 48 px icon rail), and
+// The shell of the console (Konsol Pengelola; UI-17, 19 §3) in the Volum Admin frame: a sidebar on the tinted frame (256 px, or a 48 px icon rail), and
 // from 700 px the page in an inset white panel with a 56 px sticky header. Below 700 px the menu is a drawer from the left.
 // No inline style (SEC-21 CSP); menus are native <details>. The page itself renders no <button> on a read-only route
 // (tests/vendor/tree.spec.ts); the sidebar button exists only inside the layout's RailFrame.
-import { Activity, Building2, ChevronLeft, ChevronRight, ChevronsUpDown, ClipboardCheck, FileText, Flag, Inbox, Landmark, LifeBuoy, Lock, PanelLeft, Plug, Receipt, ScrollText, Shield, ShieldCheck, TriangleAlert, Users, X } from "lucide-react";
+import { Activity, Bell, Building2, ChevronLeft, ChevronRight, ChevronsUpDown, ClipboardCheck, FileText, Flag, House, Inbox, KeyRound, Landmark, LifeBuoy, Lock, Megaphone, PanelLeft, Plug, Receipt, ScrollText, Shield, ShieldCheck, TriangleAlert, Users, X } from "lucide-react";
 import Link from "next/link";
 import { KosongIcon } from "../../../components/art/icons";
+import { Tile } from "../../../components/ui/tile";
+import { PRODUCT } from "../../../lib/product";
+import { bellLines, NO_NAME, pageCount } from "../../../modules/vendor/home/labels";
+import type { Subject } from "../../../styles/tokens";
 import { DetailsMenu } from "./details-menu";
 import { initialsOf } from "./initials";
+import { MarkFrame } from "./mark";
 import { RailToggle } from "./rail";
 import type { ConsoleUser, VendorRole } from "./server";
 import { ScreenBrand } from "./screen-brand";
+import { ConsoleSearch, type Found, SearchButton } from "./search";
 import { VendorSignOut } from "./sign-out";
 import { BannerEnd } from "../sesi/session-actions";
 import s from "./console.module.css";
@@ -22,34 +28,43 @@ export const ZONE_LABEL: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia
 
 export const VENDOR_ROLE_LABEL: Record<VendorRole, string> = {
   platform_owner: "Pemilik Platform",
-  onboarding: "Onboarding",
+  onboarding: "Penyiapan Klinik",
   support: "Dukungan",
-  vendor_finance: "Keuangan Vendor",
-  vendor_auditor: "Auditor Vendor",
+  vendor_finance: "Keuangan",
+  vendor_auditor: "Auditor",
 };
 
 export const VENDOR_ROLES = ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"] as const satisfies readonly VendorRole[];
 
-export type VendorNavEntry = { href: string; label: string; icon: typeof Building2; roles: readonly VendorRole[]; menu?: false };
-// The menu has two labelled groups; every page from Kesehatan Platform down is about the platform itself.
-const PLATFORM = ["/vendor/kesehatan", "/vendor/tim", "/vendor/audit", "/vendor/profil", "/vendor/flag", "/vendor/templat"];
+// The menu (VENDOR-PLAN 4): Beranda alone, then three labelled groups. A group has the colour of its subject (DESIGN.md Subjects), Tagihan
+// Server that of money and goods. `words`: what somebody may type to find the page; never shown.
+export type NavGroup = "" | "Klinik" | "Layanan" | "KlinikMu";
+export type VendorNavEntry = { href: string; label: string; icon: typeof Building2; roles: readonly VendorRole[]; group: NavGroup; subject: Subject; words?: string; menu?: false };
 export const VENDOR_NAV: readonly VendorNavEntry[] = [
-  { href: "/vendor/tenant", label: "Klinik", icon: Building2, roles: VENDOR_ROLES },
-  { href: "/vendor/tenant/[id]", label: "Detail Klinik", icon: Building2, roles: VENDOR_ROLES, menu: false },
+  { href: "/vendor", label: "Beranda", icon: House, roles: VENDOR_ROLES, group: "", subject: "main", words: "dashboard home ringkasan tugas perlu ditangani" },
+  { href: "/vendor/tenant", label: "Klinik", icon: Building2, roles: VENDOR_ROLES, group: "Klinik", subject: "main", words: "tenant daftar perusahaan cabang" },
+  { href: "/vendor/tenant/[id]", label: "Detail Klinik", icon: Building2, roles: VENDOR_ROLES, group: "Klinik", subject: "main", menu: false },
+  { href: "/vendor/onboarding", label: "Penyiapan Klinik", icon: ClipboardCheck, roles: ["onboarding", "platform_owner"], group: "Klinik", subject: "main", words: "onboarding ceklis go live mulai beroperasi klinik baru" },
   // HYG-AUDIT-94: the site's Ajukan Demo applications, for the two roles /kebijakan-privasi names (drizzle/0185).
-  { href: "/vendor/pengajuan-demo", label: "Pengajuan Demo", icon: Inbox, roles: ["platform_owner", "onboarding"] },
-  { href: "/vendor/onboarding", label: "Onboarding", icon: ClipboardCheck, roles: ["onboarding", "platform_owner"] },
-  { href: "/vendor/integrasi", label: "Integrasi", icon: Plug, roles: ["support"] },
-  { href: "/vendor/tagihan", label: "Tagihan Server", icon: Receipt, roles: ["vendor_finance", "platform_owner", "vendor_auditor"] },
-  { href: "/vendor/sesi", label: "Sesi Dukungan", icon: LifeBuoy, roles: ["support", "onboarding"] },
-  { href: "/vendor/kesehatan", label: "Kesehatan Platform", icon: Activity, roles: ["platform_owner", "support"] },
-  { href: "/vendor/tim", label: "Tim Vendor", icon: Users, roles: ["platform_owner"] },
-  { href: "/vendor/audit", label: "Audit Vendor", icon: ScrollText, roles: ["platform_owner", "vendor_auditor"] },
-  { href: "/vendor/profil", label: "Profil Vendor", icon: Landmark, roles: ["platform_owner"] },
-  { href: "/vendor/flag", label: "Fitur Khusus Klinik", icon: Flag, roles: ["platform_owner"] },
-  { href: "/vendor/templat", label: "Templat Global", icon: FileText, roles: ["platform_owner"] },
+  { href: "/vendor/pengajuan-demo", label: "Pengajuan Demo", icon: Inbox, roles: ["platform_owner", "onboarding"], group: "Klinik", subject: "main", words: "lead calon pelanggan prospek hubungi penawaran" },
+  { href: "/vendor/tagihan", label: "Tagihan Server", icon: Receipt, roles: ["vendor_finance", "platform_owner", "vendor_auditor"], group: "Klinik", subject: "goods", words: "invoice biaya langganan pembayaran transfer pajak ppn rekening" },
+  { href: "/vendor/gangguan", label: "Gangguan & Pengumuman", icon: Megaphone, roles: VENDOR_ROLES, group: "Layanan", subject: "office", words: "incident insiden pemeliharaan maintenance notice down" },
+  { href: "/vendor/kesehatan", label: "Kesehatan Sistem", icon: Activity, roles: ["platform_owner", "support"], group: "Layanan", subject: "office", words: "platform status antrean backup error webhook" },
+  { href: "/vendor/integrasi", label: "Integrasi", icon: Plug, roles: ["support"], group: "Layanan", subject: "office", words: "whatsapp satusehat webhook meta" },
+  { href: "/vendor/sesi", label: "Sesi Dukungan", icon: LifeBuoy, roles: ["support", "onboarding", "platform_owner", "vendor_auditor"], group: "Layanan", subject: "office", words: "support bantuan akses izin owner" },
+  { href: "/vendor/pemulihan", label: "Pemulihan Akses", icon: KeyRound, roles: ["platform_owner", "onboarding", "support"], group: "Layanan", subject: "office", words: "lupa kata sandi ponsel hilang autentikator owner recovery reset tautan" },
+  { href: "/vendor/tim", label: "Tim", icon: Users, roles: ["platform_owner"], group: "KlinikMu", subject: "care", words: "vendor staf anggota undang peran akses autentikator" },
+  { href: "/vendor/audit", label: "Catatan Aktivitas", icon: ScrollText, roles: ["platform_owner", "vendor_auditor"], group: "KlinikMu", subject: "care", words: "audit log riwayat aksi ekspor csv" },
+  { href: "/vendor/profil", label: "Profil Perusahaan", icon: Landmark, roles: ["platform_owner"], group: "KlinikMu", subject: "care", words: "vendor badan usaha nib pse npwp lokasi data alamat jaringan ip bukti kepatuhan" },
+  { href: "/vendor/templat", label: "Dokumen Situs Klinik", icon: FileText, roles: ["platform_owner"], group: "KlinikMu", subject: "care", words: "templat global kebijakan privasi syarat ketentuan pembatalan legal" },
+  { href: "/vendor/flag", label: "Fitur Khusus Klinik", icon: Flag, roles: ["platform_owner"], group: "KlinikMu", subject: "care", words: "tender flag" },
 ];
-const ACCOUNT = { href: "/vendor/keamanan", label: "Keamanan Akun", icon: ShieldCheck };
+const GROUPS: readonly NavGroup[] = ["", "Klinik", "Layanan", "KlinikMu"];
+// Not a menu row: it stands in the account menu (foot and avatar) and in the search.
+const ACCOUNT = { href: "/vendor/keamanan", label: "Keamanan Akun", icon: ShieldCheck, subject: "care" as Subject, words: "password kata sandi totp autentikator sesi perangkat" };
+
+/** The name of a page as the menu gives it; a page takes its title from here, so both never differ. */
+export const pageName = (href: string): string => [...VENDOR_NAV, ACCOUNT].find((p) => p.href === href)?.label ?? "Konsol Pengelola";
 
 const holds = (held: readonly VendorRole[], wanted: readonly VendorRole[]) => wanted.some((r) => held.includes(r));
 export const navFor = (roles: readonly VendorRole[]): VendorNavEntry[] => VENDOR_NAV.filter((p) => p.menu !== false && holds(roles, p.roles));
@@ -63,11 +78,11 @@ export function mayOpen(roles: readonly VendorRole[], href: string): boolean {
 // admits (absent, never disabled; NAV-1). `here` marks the current one.
 const TENANT_VIEWS = [
   { label: "Ringkasan", section: "/vendor/tenant", href: (id: string) => `/vendor/tenant/${id}` },
-  { label: "Onboarding", section: "/vendor/onboarding", href: (id: string) => `/vendor/onboarding/${id}` },
+  { label: "Penyiapan", section: "/vendor/onboarding", href: (id: string) => `/vendor/onboarding/${id}` },
   { label: "Integrasi", section: "/vendor/integrasi", href: (id: string) => `/vendor/integrasi?tenant=${id}` },
   { label: "Tagihan", section: "/vendor/tagihan", href: (id: string) => `/vendor/tagihan/${id}` },
   { label: "Sesi Dukungan", section: "/vendor/sesi", href: (id: string) => `/vendor/sesi?tenant=${id}` },
-  { label: "Audit", section: "/vendor/audit", href: (id: string) => `/vendor/audit?tenant=${id}` },
+  { label: "Aktivitas", section: "/vendor/audit", href: (id: string) => `/vendor/audit?tenant=${id}` },
 ] as const;
 export function tenantViews(roles: readonly VendorRole[], id: string, here: string): { label: string; href: string; active: boolean }[] {
   return TENANT_VIEWS.filter((v) => mayOpen(roles, v.section)).map((v) => ({ label: v.label, href: v.href(id), active: v.section === here }));
@@ -82,10 +97,48 @@ export function tenantParam(v: string | string[] | undefined): TenantParam {
 
 // Breadcrumb section of a page: the menu label of its route, also for a page the role may not open (the permission state keeps a
 // truthful crumb).
-const crumbLabel = (current: string): string | null =>
-  [...VENDOR_NAV.filter((p) => p.menu !== false), ACCOUNT].find((p) => current === p.href || current.startsWith(`${p.href}/`))?.label ?? null;
+const underPage = (current: string, href: string) => current === href || (href !== "/vendor" && current.startsWith(`${href}/`));
+/** The menu row (icon, subject) a page belongs to. */
+export const entryOf = (current: string) => [...VENDOR_NAV.filter((p) => p.menu !== false), ACCOUNT].find((p) => underPage(current, p.href));
 
-const underPage = (current: string, href: string) => current === href || current.startsWith(`${href}/`);
+// The bell: what this person can act on, a line per kind (the same source as Beranda, vendor_home_queue). Nothing is stored or marked read:
+// a line goes when its matter is done.
+function BellMenu({ user }: { user: ConsoleUser }) {
+  const lines = bellLines(user.around?.todo ?? {});
+  const n = lines.reduce((sum, l) => sum + l.n, 0);
+  return (
+    <DetailsMenu className={s.barMenu}>
+      <summary className={`${s.iconBtn} ${s.bellBtn}`} aria-label={n > 0 ? `Perlu ditangani, ${n}` : "Perlu ditangani"} title="Perlu ditangani">
+        <Bell aria-hidden="true" />
+        {n > 0 && <span aria-hidden="true" className={s.bellCount}>{n > 99 ? "99+" : n}</span>}
+      </summary>
+      <div className={`${s.popup} ${s.bellPopup}`}>
+        <p className={s.popupHead}>Perlu ditangani</p>
+        {lines.length > 0 ? (
+          <ul className={s.bellList}>
+            {lines.map((l) => (
+              <li key={l.kind}>
+                <Link prefetch={false} className={s.popupRow} href={l.href}>
+                  <Tile size="sm" icon={entryOf(l.page)?.icon ?? Bell} subject={entryOf(l.page)?.subject} />
+                  <span className={s.bellLabel}>{l.label}</span>
+                  <span className={s.navCount}>{l.n}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={s.bellNone}>{user.around ? "Tidak ada yang menunggu Anda." : "Daftar ini belum dapat dimuat. Muat ulang halaman."}</p>
+        )}
+        <div className={s.popupGroup}>
+          <Link prefetch={false} className={s.popupRow} href="/vendor">
+            <House aria-hidden="true" />
+            Buka Beranda
+          </Link>
+        </div>
+      </div>
+    </DetailsMenu>
+  );
+}
 
 function UserMenu({ user, place }: { user: ConsoleUser; place: "foot" | "bar" }) {
   const roles = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
@@ -131,12 +184,15 @@ function UserMenu({ user, place }: { user: ConsoleUser; place: "foot" | "bar" })
 // assistive technology, as the H1 below already says where the reader is.
 export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleUser; current: string; leaf?: string; children: React.ReactNode }) {
   const pages = navFor(user.roles);
-  const groups = [
-    { label: "Klinik", items: pages.filter((p) => !PLATFORM.includes(p.href)) },
-    { label: "Platform", items: pages.filter((p) => PLATFORM.includes(p.href)) },
-    { label: "Akun", items: [ACCOUNT] },
-  ].filter((g) => g.items.length > 0);
-  const section = crumbLabel(current);
+  const groups = GROUPS.map((g) => ({ label: g, items: pages.filter((p) => p.group === g) })).filter((g) => g.items.length > 0);
+  const here = entryOf(current);
+  const section = here?.label ?? null;
+  const todo = user.around?.todo ?? {};
+  // The search knows only what this person may open: his own pages, and the clinics that Klinik lists for every role.
+  const found: Found[] = [
+    ...[...pages, ACCOUNT].map((p) => ({ key: p.href, href: p.href, label: p.label, words: p.words ?? "", kind: "page" as const, icon: <Tile size="sm" icon={<p.icon />} subject={p.subject} /> })),
+    ...(user.around?.clinics ?? []).map((c) => ({ key: c.id, href: `/vendor/tenant/${c.id}`, label: c.name ?? NO_NAME, note: c.codes.join(", "), words: c.codes.join(" "), kind: "clinic" as const, icon: <Tile size="sm" icon={<Building2 />} subject="main" /> })),
+  ];
 
   const brand = (
     <div className={s.brandRow}>
@@ -144,23 +200,32 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
         <Shield />
       </span>
       <div className={s.brandText}>
-        <p className={s.product}>Konsol Vendor</p>
-        <p className={s.productSub}>Admin Platform</p>
+        <p className={s.product}>{PRODUCT}</p>
+        <p className={s.productSub}>Konsol Pengelola</p>
       </div>
     </div>
   );
   const navList = groups.map((g) => (
     <div key={g.label} className={s.navGroup}>
-      <p className={s.navGroupLabel} aria-hidden="true">{g.label}</p>
-      <ul className={s.nav} aria-label={g.label}>
-        {g.items.map((p) => (
-          <li key={p.href}>
-            <Link className={s.navLink} href={p.href} aria-current={underPage(current, p.href) ? "page" : undefined} title={p.label} prefetch={false}>
-              <p.icon aria-hidden="true" />
-              <span className={s.navLabel}>{p.label}</span>
-            </Link>
-          </li>
-        ))}
+      {g.label && <p className={s.navGroupLabel} aria-hidden="true">{g.label}</p>}
+      <ul className={s.nav} aria-label={g.label || "Utama"}>
+        {g.items.map((p) => {
+          const n = pageCount(todo, p.href);
+          return (
+            <li key={p.href}>
+              <Link className={s.navLink} href={p.href} aria-current={underPage(current, p.href) ? "page" : undefined} title={p.label} prefetch={false}>
+                <Tile size="sm" icon={p.icon} subject={p.subject} />
+                <span className={s.navLabel}>{p.label}</span>
+                {n > 0 && (
+                  <span className={s.navCount}>
+                    <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
+                    <span className="sr-only">{`, ${n} perlu ditangani`}</span>
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </div>
   ));
@@ -172,12 +237,13 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
       </a>
       <aside className={s.sidebar} data-slot="sidebar-container">
         {brand}
-        <nav className={s.navScroll} aria-label="Konsol Vendor">
+        <SearchButton place="side" />
+        <nav className={s.navScroll} aria-label="Konsol Pengelola">
           {navList}
         </nav>
         <UserMenu user={user} place="foot" />
       </aside>
-      <div className={s.mainArea}>
+      <div className={s.mainArea} data-light={current === "/vendor" || undefined}>
         <header data-slot="shell-header" className={s.topbar}>
           <DetailsMenu className={s.mobileNav}>
             <summary className={s.iconBtn} aria-label="Buka menu navigasi">
@@ -194,10 +260,10 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
           <span className={s.barLine} aria-hidden="true" />
           <span className={s.workspace} data-detail={leaf && section ? "" : undefined}>
             <span className={s.workspaceMark} aria-hidden="true">K</span>
-            KlinikMu
+            {PRODUCT}
           </span>
           <nav className={s.crumb} aria-label="Lokasi">
-            <span className="sr-only">Konsol Vendor</span>
+            <span className="sr-only">Konsol Pengelola</span>
             {leaf && section && (
               <Link prefetch={false} className={s.crumbLink} href={current}>
                 <ChevronLeft aria-hidden="true" />
@@ -206,6 +272,8 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
             )}
             <span className="sr-only" aria-current="page">{leaf ?? section ?? "Konsol"}</span>
           </nav>
+          <SearchButton place="bar" />
+          <BellMenu user={user} />
           <UserMenu user={user} place="bar" />
         </header>
         <main id="isi" tabIndex={-1} className={s.content}>
@@ -213,27 +281,48 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
             // UI-17 / 17 :270: the clinic, the end time and Akhiri, in --warning.
             <div key={x.id} className={`${s.warnNotice} ${s.noticeRow}`} role="status" data-support-session={x.id}>
               <p className={s.boxText}>
-                Sesi dukungan: {x.tenantName ?? "Belum ada nama badan usaha"}{x.endsAt ? `, berakhir ${whenWib(x.endsAt)}` : ""}
+                Sesi dukungan: {x.tenantName ?? NO_NAME}{x.endsAt ? `, berakhir ${whenWib(x.endsAt)}` : ""}
               </p>
               <BannerEnd sessionId={x.id} />
             </div>
           ))}
-          {children}
+          <MarkFrame mark={here && <Tile size="lg" solid icon={<here.icon />} subject={here.subject} />}>{children}</MarkFrame>
         </main>
       </div>
+      <ConsoleSearch items={found} clinics={user.around !== undefined} />
+    </div>
+  );
+}
+
+/** The head of a page: the plate of its area, the title (its menu name), one muted line, the actions at the right. */
+export function PageHead({ href, title, lead, badge, actions }: { href: string; title?: string; lead?: React.ReactNode; badge?: React.ReactNode; actions?: React.ReactNode }) {
+  const p = entryOf(href);
+  return (
+    <div className={s.header} data-slot="page-header">
+      <div className={s.headMark}>
+        {p && <span className={s.headTile}><Tile size="lg" solid icon={p.icon} subject={p.subject} /></span>}
+        <div className={s.head}>
+          <div className={s.titleRow}>
+            <h1 className={s.title}>{title ?? pageName(href)}</h1>
+            {badge}
+          </div>
+          {lead && <p className={s.lead}>{lead}</p>}
+        </div>
+      </div>
+      {actions && <div className={s.headActions}>{actions}</div>}
     </div>
   );
 }
 
 // Permission state (10 State Copy Patterns: "Anda tidak memiliki akses ke {objek}."), with a lock, the roles the page is for (from the
-// navigation table, so it never drifts) and a way back to Klinik, which every vendor role opens. `art`: a scene from the page itself,
+// navigation table, so it never drifts) and a way back to Beranda, which every role opens. `art`: a scene from the page itself,
 // never on a money or audit page (DESIGN.md Illustration).
 const EITHER = new Intl.ListFormat("id", { type: "disjunction" });
 export function PermissionState({ title, href, art }: { title: string; href?: string; art?: React.ReactNode }) {
   const roles = VENDOR_NAV.find((p) => p.href === href)?.roles ?? [];
   return (
     <div className={s.page}>
-      <h1 className={s.title}>{title}</h1>
+      {href ? <PageHead href={href} title={title} /> : <h1 className={s.title}>{title}</h1>}
       <div className={`${s.box} ${s.refusal}`} role="status">
         {art}
         <p className={s.boxText}>
@@ -241,8 +330,8 @@ export function PermissionState({ title, href, art }: { title: string; href?: st
           Anda tidak memiliki akses ke {title}.
         </p>
         {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {EITHER.format(roles.map((r) => VENDOR_ROLE_LABEL[r]))}.</p>}
-        <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-          Buka Klinik
+        <Link prefetch={false} className={s.plain} href="/vendor">
+          Buka Beranda
         </Link>
       </div>
     </div>
@@ -287,16 +376,16 @@ export function ListEmpty({ title, filtered = false, children, action }: { title
 
 export function RefusedScreen({ reason }: { reason: string }) {
   const copy: Record<string, [string, string]> = {
-    ip_not_allowed: ["Alamat jaringan ini tidak diizinkan", "Buka Konsol Vendor dari jaringan kantor vendor, atau minta Pemilik Platform menambahkan alamatnya"],
-    totp_not_verified: ["Verifikasi dua langkah sudah kedaluwarsa", "Masuk kembali untuk memverifikasi ulang"],
-    vendor_staff_inactive: ["Akses vendor Anda tidak aktif", "Pemilik Platform dapat mengaktifkannya kembali"],
+    ip_not_allowed: ["Alamat jaringan ini belum diizinkan", "Buka konsol dari jaringan kantor KlinikMu, atau minta Pemilik Platform menambahkan alamat ini"],
+    totp_not_verified: ["Verifikasi dua langkah sudah lewat waktunya", "Keluar, lalu masuk kembali untuk memverifikasi ulang"],
+    vendor_staff_inactive: ["Akses Anda sedang dinonaktifkan", "Pemilik Platform dapat mengaktifkannya kembali"],
   };
-  const [title, body] = copy[reason] ?? ["Akun ini tidak memiliki akses ke Konsol Vendor", "Pemilik Platform dapat menambahkan Anda ke Tim Vendor"];
+  const [title, body] = copy[reason] ?? ["Akun ini bukan anggota tim KlinikMu", "Pemilik Platform dapat mengundang Anda dari halaman Tim"];
   return (
     <main className={s.screen}>
       <div className={s.panel}>
         <ScreenBrand />
-        <h1 className={s.title}>Akses ditolak</h1>
+        <h1 className={s.title}>Konsol belum bisa dibuka</h1>
         <div className={s.box} role="status">
           <p className={s.boxText}>
             <strong>{title}.</strong> {body}.

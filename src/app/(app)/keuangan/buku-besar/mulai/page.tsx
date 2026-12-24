@@ -11,7 +11,7 @@ import { type DataColumn, DataTable } from "../../../../../components/templates/
 import { ListPage } from "../../../../../components/templates/templates";
 import { Button } from "../../../../../components/ui/button";
 import { Disclosure } from "../../../../../components/ui/disclosure";
-import { FormMonthPicker } from "../../../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../../../components/ui/form-month";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import type { LedgerStart } from "../../../../../modules/accounting/start/start";
 import { today } from "../data";
@@ -39,7 +39,7 @@ const Lines = ({ s, names }: { s: LedgerStart; names: Record<string, string> }) 
     { id: "akun", label: "Akun", cell: (l) => account(l.label) },
     { id: "kelas", label: "Kelas", cell: (l) => CLASS[l.class] },
     { id: "cabang", label: "Cabang", cell: (l) => (l.branch_id ? names[l.branch_id] ?? "Cabang" : COMPANY) },
-    { id: "asal", label: "Asal angka", cell: (l) => (l.own ? "Diisi Finance" : l.account === "opening_balance_equity" ? "Penyeimbang" : "Daftar rinci") },
+    { id: "asal", label: "Asal angka", cell: (l) => (l.own ? "Diisi Keuangan" : l.account === "opening_balance_equity" ? "Penyeimbang" : "Daftar rinci") },
     { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => rp(natural(l)) },
   ];
   return <DataTable caption="Saldo awal" columns={columns} rows={s.lines} rowKey={(l) => `${l.account}-${l.branch_id ?? "-"}-${l.own}`} />;
@@ -112,7 +112,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 <dd className="m-0 ml-auto tabular-nums">{`Jurnal ${rp(Math.abs(d.journal))}, daftar ${rp(Math.abs(d.detail))}`}</dd></div>
             ))}
           </dl>
-          <p className={muted}>Selesaikan produk yang belum ditagih dan diskon yang menunggu. Sisanya dicatat Finance dengan jurnal manual.</p>
+          <p className={muted}>Selesaikan produk yang belum ditagih dan diskon yang menunggu. Sisanya dicatat Keuangan dengan jurnal manual.</p>
         </section>
       )}
       {finance && (

@@ -3,11 +3,13 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import "server-only";
 import { cache } from "react";
 import type { Role } from "../../../auth/policy";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { reviewTarget, type ReviewTarget } from "../../../modules/catalog/catalog";
+import { type ReviewBefore, reviewBefore } from "../../../modules/catalog/service/before-care";
 import { CommandError } from "../../../lib/command";
 import { getRecord } from "../../../modules/clinical/records/records";
 import { APPROVAL_TYPES, type ApprovalSubject, approvalSubject, approvalSubjects, decidableTypes, INBOX_READERS, inboxCounts, inboxDetail, type InboxDetail, type InboxRow, listInbox, nextInQueue, pendingLateCorrections } from "../../../modules/approvals/inbox";
+import { refundDetail } from "../../../modules/cashier/refunds/refunds";
 import { copyTasks } from "../../../modules/privacy/copy-tasks";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { correctionRows, type DeltaRow } from "./koreksi/delta";
@@ -51,7 +53,7 @@ export type DetailPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: Role }
   | { kind: "not-found" }
-  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; correction: CorrectionView | null; subject: SubjectView | null; counted: boolean; queue: QueueView };
+  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; before: ReviewBefore | null; correction: CorrectionView | null; subject: SubjectView | null; counted: boolean; queue: QueueView };
 
 // The queue around the open request: how many others wait for this person, the next one, and the request decided just before (?selesai=).
 export type QueueView = { waiting: number; next: string | null; done: { id: string; label: string; approved: boolean } | null };
@@ -64,7 +66,6 @@ export type CorrectionView =
   | { kind: "ok"; visitId: string; examVersion: number; rows: DeltaRow[]; applied: boolean }
   | { kind: "unavailable" };
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // The examination through the correction's own row (record_corrections RLS: a clinical reader of its branch), then the
 // record through record_get (one audited clinical read), under a savepoint: a refusal must not abort the page.
 export async function lateCorrection(db: Db, approvalId: string): Promise<CorrectionView> {
@@ -101,15 +102,18 @@ export async function loadDetail(id: string, doneId?: string): Promise<DetailPag
     if (!detail) return null;
     // T-033 review round 1 (P1), T-034: a catalog review shows what it decides.
     const catalog = CATALOG_REVIEWS.has(detail.type) ? await reviewTarget(db, id) : null;
+    const before = catalog && detail.type === "catalog_clinical_review" ? await reviewBefore(db, id) : null;
     const correction = detail.type === "record_late_correction" ? await lateCorrection(db, id) : null;
     const s: ApprovalSubject | null = catalog || correction?.kind === "ok" ? null : await approvalSubject(db, id);
+    // no cash in it: by transfer, or back through a paylater provider (q-market-4)
+    if (s?.kind === "refund" && s.refund_id && s.cash === 0 && ["owner", "manager"].includes(role)) s.by_paylater = (await refundDetail(db, s.refund_id)).by_paylater;
     const subject = s && subjectView(s, { role, state: detail.state, amount: detail.amountRupiah, branchId: detail.branchId });
     const counted = s?.kind === "stock_count" && s.counter; // whoever counted never decides the count (STOCK-13)
     const { rows } = await listInbox(db, role);
     const done = doneId && doneId !== id ? await inboxDetail(db, { staffId, role }, doneId) : null;
     const queue: QueueView = { waiting: rows.filter((r) => !r.own && r.id !== id).length, next: nextInQueue(rows, detail),
       done: done && (done.state === "approved" || done.state === "rejected") ? { id: done.id, label: done.typeLabel, approved: done.state === "approved" } : null };
-    return { detail, catalog, correction, subject, counted, queue };
+    return { detail, catalog, before, correction, subject, counted, queue };
   });
   return r ? { kind: "ok", ctx: renderedContext(rc.active.context), ...r } : { kind: "not-found" };
 }

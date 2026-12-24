@@ -1,6 +1,5 @@
 // Bertugas Hari Ini (GAPS N02): who works at the branch today, for the front desk and Central CS, who cannot open Jadwal Staf. Names, roles and
 // hours; a person who is away stands last as "Tidak hadir", without the reason. A read only.
-import { Stethoscope } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -11,7 +10,7 @@ import { PersonCell } from "../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { OnDuty } from "../../../../modules/scheduling/rosters/duty";
+import { dutyState, type OnDuty } from "../../../../modules/scheduling/rosters/duty";
 import { dayLabel, ZONE } from "../../antrean/labels";
 import { loadBertugas } from "./data";
 
@@ -27,20 +26,25 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const zone = ZONE[p.branch.timezone] ?? "";
   const hours = (s: OnDuty) => `${s.hours.map((h) => `${h.starts}–${h.ends}`.replaceAll(":", ".")).join(", ")} ${zone}`.trim();
   const roles = (s: OnDuty) => s.roles.map((r) => ROLE_LABEL[r]).join(", ");
-  const state = (s: OnDuty) => <StatusBadge tone={s.away ? "warning" : "success"}>{s.away ? "Tidak hadir" : "Bertugas"}</StatusBadge>;
+  const state = (s: OnDuty) => {
+    const d = dutyState(s, p.now);
+    return d.state === "away" ? <StatusBadge tone="warning">Tidak hadir</StatusBadge> : d.state === "on" ? <StatusBadge tone="success">Sedang bertugas</StatusBadge>
+      : <StatusBadge tone="neutral">{d.next ? `Mulai ${d.next.replace(":", ".")}` : "Sudah selesai"}</StatusBadge>;
+  };
   const columns: [DataColumn<OnDuty>, ...DataColumn<OnDuty>[]] = [
     { id: "staf", label: "Staf", cell: (s) => <PersonCell name={s.name} /> },
     { id: "peran", label: "Peran", cell: roles, fill: true },
     { id: "jam", label: "Jam kerja", cell: (s) => <span className="tabular">{s.away ? "–" : hours(s)}</span> },
     { id: "status", label: "Status", cell: state },
   ];
-  const staff = [...p.staff.filter((s) => !s.away), ...p.staff.filter((s) => s.away)]; // who can be asked today stands first
+  const ORDER = { on: 0, later: 1, over: 2, away: 3 };
+  const staff = [...p.staff].sort((a, b) => ORDER[dutyState(a, p.now).state] - ORDER[dutyState(b, p.now).state]); // who can be asked now stands first
   return (
-    <ListPage as="section" title={HEAD.title} subtitle={`${p.branch.name} · ${dayLabel(p.today)}`} secondary={[{ label: "Jadwal Dokter", href: "/jadwal/dokter", icon: <Stethoscope aria-hidden="true" /> }]}
+    <ListPage as="section" title={HEAD.title} subtitle={`${p.branch.name} · ${dayLabel(p.today)}`}
       branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/bertugas" />}
       state={staff.length === 0 ? { kind: "empty", message: "Belum ada staf terjadwal hari ini. Jadwal diisi manajer di Jadwal Praktik." } : { kind: "rows" }}>
       <TableOrRows label="Staf hari ini" columns={columns} rows={staff} rowKey={(s) => s.id} row={(s) => (
-        <WorkRow key={s.id} person name={s.name} detail={roles(s)} next={s.away ? state(s) : <span className="tabular text-sm text-foreground">{hours(s)}</span>} />
+        <WorkRow key={s.id} person name={s.name} detail={s.away ? roles(s) : `${roles(s)} · ${hours(s)}`} next={state(s)} />
       )} />
     </ListPage>
   );

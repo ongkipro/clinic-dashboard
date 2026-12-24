@@ -4,34 +4,14 @@
 // A refused score / diagnosis / signing field (PR-9, CLIN-003) is a committed, audited value {ok: false, code}
 // (never raised, so the audit row survives); database errors are mapped outside runCommand.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
 import type { FACT_KINDS, FACT_PROVENANCE, INTAKE_STATES, SKIN_CHIPS } from "../schema";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class IntakeError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new IntakeError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class IntakeError extends CommandError {}
+const { call, command } = refusals(IntakeError, KNOWN);
 
 export type FactKind = (typeof FACT_KINDS)[number];
 export type Provenance = (typeof FACT_PROVENANCE)[number];

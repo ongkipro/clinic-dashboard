@@ -7,8 +7,10 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "../../../auth/instance";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import {
   addPlanItem, closePlan, createPlan, openExam, removeMark, removePlanItem, saveExam, setMark, verifyFact, type DoseUnit, type MapLayer, type MapTemplate,
 } from "../../../modules/clinical/exam/exam";
@@ -21,8 +23,8 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { makeCopy } from "../../../modules/pharmacy/copy";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, setPrescriptionWeight, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { ICD10_MAX, icdRankOrder, outOfRange, parseC10, parseIcd10List, SECTION_LABEL, SHOWN_VERSION, STALE_VERSION, TEMPLATE_FIELDS, VITALS } from "./labels";
-import { parseQtyId, qtyField } from "../../../modules/import/sheet";
+import { DOSE_HINT, doseOf, ICD10_MAX, icdRankOrder, outOfRange, parseC10, parseIcd10List, SECTION_LABEL, SHOWN_VERSION, STALE_VERSION, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { qtyField } from "../../../modules/import/sheet";
 
 // values (GAP-07 round 5): on a refusal of the plan-item and map-mark forms the typed fields come back, so the remounted form keeps them.
 export type ExamState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
@@ -40,26 +42,15 @@ const keepSoap = (r: ExamState, f: FormData): ExamState => {
   }
   return { ...r, values };
 };
-const DOSE_HINT = "titik pemisah ribuan, koma desimal (mis. 4 atau 0,5)";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya dokter cabang ini yang memeriksa, dan hanya dokter pemeriksanya yang mengubah.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Pemeriksaan, rencana atau kunjungan ini sudah tidak bisa diubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
-// Round 4: a dose by the app's one number rule ("." thousands, "," decimal, up to 6 decimals) as integer micro-units (no float).
-function doseOf(text: string): number | null {
-  const q = parseQtyId(text, 6, 1000);
-  if (q === null) return null;
-  const [i, d = ""] = q.split(".");
-  const v = Number(i) * 1_000_000 + Number(d.padEnd(6, "0"));
-  return v >= 1 && v <= 1_000_000_000 ? v : null;
-}
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ExamState, s: ExamState): ExamState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-120: on a locked session the sheet's actions answer in place, since going to /terkunci would drop the text typed in any of its
 // forms; every other redirect still leaves the page. Nothing reached the database, so n (the key) stays: an earlier attempt may have used it.
@@ -70,14 +61,12 @@ const lockedState = (p: ExamState, to: Parameters<typeof locked>[0]): ExamState 
 const stay = (p: ExamState, s: ExamState): ExamState => ({ ...s, n: p.n ?? 0 });
 const refused = (p: ExamState, r: { error?: string; keep?: boolean }): ExamState => (r.keep ? stay : next)(p, { error: r.error });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError && (e as { reason?: string }).reason === "stale_version") return STALE_VERSION;
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("pemeriksaan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("pemeriksaan", e);
 };
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function inContext<T>(f: FormData, fn: (db: Db, key: string) => Promise<T>, fail = message): Promise<{ value?: T; error?: string; keep?: boolean }> {
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT };
@@ -137,7 +126,7 @@ function examPayload(f: FormData): { payload: Record<string, unknown> } | { erro
     if (!raw) continue;
     if (v.key === "suhu_c10") {
       const c10 = parseC10(raw);
-      if (c10 === null) return { error: "Suhu diisi dalam °C dengan satu desimal, mis. 36,5." };
+      if (c10 === null) return { error: "Suhu diisi dalam °C dengan satu desimal. Contoh: 36,5." };
       vitals[v.key] = c10;
     } else if (!/^\d{1,4}$/.test(raw)) return { error: "Tanda vital diisi angka bulat." };
     else vitals[v.key] = Number(raw);
@@ -175,11 +164,11 @@ const SIGN_COPY: Record<string, string> = {
   signed_late: "Pemeriksaan ini ditandatangani setelah hari kunjungan, jadi tidak ada masa koreksi. Tambahkan adendum.",
   examination_unfinished: "Pemeriksaan ini sudah ditutup sebagai tidak diselesaikan.",
   correction_window_closed: "Lewat 2×24 jam sejak ditandatangani, isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30). Tambahkan adendum.",
-  body: "Tulis isi adendum (3–2000 huruf).",
+  body: "Tulis isi adendum, 3 sampai 2.000 huruf.",
   no_change: "Isi koreksi sama dengan versi sekarang.",
   not_signed: "Pemeriksaan belum ditandatangani.",
   stale_version: STALE_VERSION,
-  reason: "Tulis alasannya (3–500 huruf).",
+  reason: "Tulis alasannya, 3 sampai 500 huruf.",
 };
 const signMessage = (e: unknown) => (e instanceof CommandError ? SIGN_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e);
 async function stepUpProof(f: FormData): Promise<StepUp | null> {
@@ -391,15 +380,15 @@ const RX_COPY: Record<string, string> = {
   "product not found": "Pilih produk aktif dari katalog.",
   paid_waiting: "Masih ada obat di resep ini yang sudah ditagih. Kasir mengembalikan uangnya dulu, atau apoteker menyerahkannya.",
   weight: "Berat badan diisi 0,5 sampai 400 kg, paling banyak satu angka di belakang koma.",
-  "prescription validity setting": "Masa berlaku resep (SET-48) belum diatur.",
-  quantity: "Jumlah diisi angka lebih dari 0: titik pemisah ribuan, koma desimal (mis. 10, 1.000 atau 0,5).",
+  "prescription validity setting": "Masa berlaku resep belum diatur. Apoteker mengusulkannya di Pengaturan, lalu Penanggung Jawab Klinik menyetujuinya.",
+  quantity: "Jumlah diisi angka lebih dari 0: titik pemisah ribuan, koma desimal, contoh: 10, 1.000, atau 0,5.",
   item: "Periksa kembali isian obat.",
   // P17 (0253)
   repeats_need_days: "Isi obat ini cukup untuk berapa hari supaya resep boleh ditebus ulang.",
   repeats_too_long: "Semua ulangan harus mulai dalam 90 hari. Kurangi jumlah ulangan atau lama pakainya.",
   repeats_whole_units: "Obat yang boleh ditebus ulang harus berjumlah bulat.",
 };
-const RETRY = "Belum pasti tersimpan. Kirim ulang tanpa mengubah isian untuk mengulang permintaan yang sama, atau muat ulang halaman untuk melihat keadaannya.";
+const RETRY = "Perubahan belum pasti tersimpan. Kirim lagi tanpa mengubah isian, atau muat ulang halaman untuk melihat keadaannya.";
 const rxMessage = (e: unknown) => (e instanceof CommandError ? RX_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? signMessage(e);
 async function rxRun(p: RxState, f: FormData, ok: string, fn: (db: Db, key: string, proof: StepUp | null) => Promise<unknown>, signing = false): Promise<RxState> {
   const visit = str(f, "visit");
@@ -445,7 +434,7 @@ export async function addRxItemAction(p: RxState, f: FormData): Promise<RxState>
   if (!dose || !freq || dose.length > 90 || freq.length > 100) return stay(p, { error: "Isi dosis dan frekuensi pemakaian.", values: typed });
   const signa = `${dose}, ${freq}`;
   const kfa = str(f, "kfa");
-  if (kfa && !/^[0-9A-Za-z.-]{3,40}$/.test(kfa)) return stay(p, { error: "Kode KFA berisi 3–40 huruf, angka, titik atau tanda hubung.", values: typed });
+  if (kfa && !/^[0-9A-Za-z.-]{3,40}$/.test(kfa)) return stay(p, { error: "Kode KFA berisi 3 sampai 40 huruf, angka, titik, atau tanda hubung.", values: typed });
   const days = str(f, "days");
   const repeats = str(f, "repeats");
   if (days && (!/^\d{1,3}$/.test(days) || Number(days) < 1 || Number(days) > 366)) return stay(p, { error: "Isi lama pakai 1 sampai 366 hari, atau kosongkan.", values: typed });
@@ -495,7 +484,7 @@ export async function signRxAction(p: RxState, f: FormData): Promise<RxState> {
 // waits in Kasir ▸ Siap ditagih. Same key rule as Resep: an unknown outcome keeps the key and the chosen rows (`values`).
 const SELECTION_REASON: Record<string, string> = {
   special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
-  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta admin melengkapi katalog.",
+  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta Admin Pusat melengkapinya di katalog.",
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi dan dikirim ke Kasir.",
   "the visit is closed": "Kunjungan sudah selesai.",
@@ -503,7 +492,7 @@ const SELECTION_REASON: Record<string, string> = {
   needs_prescription: "Salah satu obat yang dipilih diserahkan dengan resep dokter klinik. Muat ulang halaman, lalu kirim yang lain.",
   item_refused: "Pasien menolak salah satu tindakan yang dipilih. Muat ulang halaman, lalu kirim yang lain.",
   "plan item not found": "Item rencana tidak ditemukan atau rencananya sudah ditutup. Muat ulang halaman.",
-  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000; koma desimal, mis. 2,5).",
+  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000; koma desimal, contoh: 2,5).",
   // The doctor path's database rules (0156): the examining doctor, after signing, on a visit no BC accompanies.
   "only the examining doctor confirms": "Hanya dokter pemeriksa kunjungan ini yang mengirim pilihan ke Kasir.",
   "the examination is not signed": "Tanda tangani pemeriksaan dulu, lalu kirim ke Kasir.",
@@ -540,5 +529,5 @@ export async function sendToKasirAction(p: RxState, f: FormData): Promise<RxStat
   revalidatePath(`/pemeriksaan/${visit}`);
   revalidatePath("/pemeriksaan");
   revalidatePath("/kasir");
-  return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
+  return next(p, { ok: "Pilihan pasien dikirim ke Kasir." });
 }

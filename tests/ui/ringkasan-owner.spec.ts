@@ -213,7 +213,7 @@ try {
   }
   const legend = await trend.getByRole("list", { name: "Keterangan grafik" }).innerText();
   flow.push(["legend shows K1 and K2", legend.includes("Uang masuk") && legend.includes("Layanan selesai") && !/\(K\d/.test(legend)]);
-  const note = trend.getByText(/Minggu di bawah garis dasar berarti/);
+  const note = trend.getByText(/Di bawah garis Rp0 berarti/);
   flow.push(["negative-week note present", (await note.count()) === 1 && (await note.isVisible())]);
 
   // Rp0 baseline: the reference line sits at the "Rp0" tick, and the negative week's K1 point lies below it (SVG y grows downward)

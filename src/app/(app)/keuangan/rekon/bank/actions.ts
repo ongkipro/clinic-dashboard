@@ -2,8 +2,10 @@
 // Saldo Bank actions (P13): add or close an account, type the closing balance of a month. Finance only (the database decides); a refusal keeps what was typed.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../../db/rls/context";
 import { CommandError } from "../../../../../lib/command";
+import { keep, str, UUID } from "../../../../../lib/form";
+import { unsure } from "../../../../../lib/unsure";
 import { closeBankAccount, saveBankAccount, saveBankBalance } from "../../../../../modules/accounting/cash/bank";
 import { STALE_CONTEXT, staleContext } from "../../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
@@ -12,28 +14,24 @@ import { GoLiveBlockedError } from "../../../../../modules/vendor/profile/profil
 import { nAfter } from "../../../kasir/retry";
 
 export type BankState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; fields?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Keuangan yang dapat mengisi saldo bank.",
   ERR_NOT_FOUND: "Rekening tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat saldo bank.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, [text: string, field?: string]> = {
   account: ["Isi nama rekening (3 sampai 60 karakter) dan 4 angka terakhirnya."],
   balance: ["Isi saldo dalam rupiah penuh.", "balance"],
   month: ["Pilih bulan yang sudah selesai."],
-  note: ["Saldo bulan ini sudah pernah diisi. Tulis alasan perubahannya (3 sampai 300 karakter).", "note"],
+  note: ["Saldo bulan ini sudah pernah diisi. Tulis alasan perubahannya (3 sampai 300 huruf).", "note"],
   account_closed: ["Rekening ini sudah ditutup pada bulan itu."],
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: BankState, s: BankState): BankState => ({ ...s, n: (p.n ?? 0) + 1 });
 const stay = (p: BankState, s: BankState): BankState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const refusal = (p: BankState, f: FormData, reason: string) => { const [error, field] = REASON[reason]; return stay(p, { error, fields: field ? { [field]: error } : undefined, values: keep(f) }); };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run(p: BankState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<unknown>): Promise<BankState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -44,11 +42,11 @@ async function run(p: BankState, f: FormData, ok: string, fn: (db: Db, key: stri
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    let error = "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+    let error: string;
     let field: string | undefined;
-    if (e instanceof GoLiveBlockedError) error = "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+    if (e instanceof GoLiveBlockedError) error = "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
     else if (e instanceof CommandError) [error, field] = REASON[(e as { reason?: string }).reason ?? ""] ?? [COPY[e.code] ?? COPY.ERR_FORBIDDEN];
-    else console.error("saldo-bank: action failed", { error: e instanceof Error ? e.name : "unknown" });
+    else error = unsure("saldo-bank", e);
     return { error, fields: field ? { [field]: error } : undefined, values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/rekon/bank");

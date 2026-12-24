@@ -12,7 +12,7 @@ const ID = "00000000-0000-4000-8000-000000000099";
 // Roles that work clinic-wide: no active branch unless they pick one. Every other role binds one (approval_actor, 0048).
 const WIDE = new Set(["owner", "admin_pusat", "finance", "central_cs", "marketing", "purchasing", "auditor"]);
 // Pages that open for another branch than the active one: the person's own, the clinic's (an item of the master list), or readable at every allowed branch.
-const ANY_BRANCH = /^\/(saya\/|persetujuan\/|layanan\/|staf(\?|$)|pesan\/nomor$|stok\/item\/|kepatuhan\/dokumen$|pasien\/|kasir\/paket-saldo\/koreksi-sesi\/|privasi\/)/;
+const ANY_BRANCH = /^\/(saya\/|persetujuan\/|layanan\/|staf(\?|$)|pesan\/nomor$|stok\/item\/|kepatuhan\/dokumen$|jadwal-staf\?cabang=|pasien\/|kasir\/paket-saldo\/koreksi-sesi\/|privasi\/)/;
 const APP = join(import.meta.dirname, "../../src/app/(app)");
 // Types a person receives by name (recipient_staff_id), whatever role they then work in.
 const PERSONAL = new Set(["credential_expiry", "request_approved", "request_declined"]);
@@ -55,6 +55,8 @@ beforeAll(async () => {
     [/^\/staf\/[^/]+\/pekerjaan(\?|$)/, (await import("../../src/modules/org/staff/page-data")).LEFT_WORK_READERS],
     [/^\/staf(\?|$)/, (await import("../../src/modules/org/staff/page-data")).STAFF_READERS],
     [/^\/kepatuhan\/dokumen$/, (await import("../../src/app/(app)/kepatuhan/dokumen/data")).PAPER_READERS],
+    [/^\/jadwal-staf(\?|$)/, (await import("../../src/app/(app)/jadwal-staf/data")).WRITERS],
+    [/^\/logbook\/alat\//, (await import("../../src/app/(app)/logbook/labels")).READERS],
     [/^\/logbook(\?|$)/, (await import("../../src/app/(app)/logbook/labels")).READERS],
     [/^\/pesan\/nomor$/, (await import("../../src/app/(app)/pesan/data")).NUMBER_READERS],
     [/^\/stok\/(peringatan|item)/, (await import("../../src/app/(app)/stok/labels")).READERS],
@@ -99,7 +101,7 @@ describe("every notification type of the registry", () => {
     expect([...known].filter((k) => real(k) && !opened.has(k)).sort()).toEqual(Object.keys(NO_PAGE).filter((k) => real(k) && !k.includes(":")).sort());
   });
   it("request_approved and request_declined open the person's own request in every role, whatever its kind", () => {
-    for (const type of ["request_approved", "request_declined"]) for (const subjectKind of ["approval", "clinical_request", "role_request", "package_substitution"]) for (const role of ROLES)
+    for (const type of ["request_approved", "request_declined"]) for (const subjectKind of ["approval", "clinical_request", "role_request", "package_substitution", "leave_request"]) for (const role of ROLES)
       expect(link({ type, subjectKind, subjectId: ID, branchId: "b1" }, { role, branchId: "b2" })).toEqual({ href: `/saya/permintaan/${ID}`, elsewhere: false });
   });
   it("staff_left opens the list of what is left, at the branch the notice is about; the manager reads it at their own branch only", () => {

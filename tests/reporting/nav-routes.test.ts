@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadAuditInternalIn, parseAuditFilters, READ_LIMIT, todayJakarta as auditToday } from "../../src/app/(app)/audit/internal/data";
 import {
   STOCK_COUNT_WINDOW_NOTE,
-  UNAVAILABLE,
+  
 } from "../../src/app/(app)/audit/internal/labels";
 import { AuditInternalView } from "../../src/app/(app)/audit/internal/view";
 import { loadMutasiIn, parseMutasiFilters, todayJakarta as mutasiToday } from "../../src/app/(app)/keuangan/mutasi/data";
@@ -84,9 +84,6 @@ describe("hyg-nav-3 filter & unavailable contracts (pure)", () => {
       ok: false,
       reason: "bad-date",
     });
-    const missing = UNAVAILABLE.map((u) => u.label);
-    expect(missing).toEqual(["daftar persetujuan", "ekspor"]); // the unusual actions have their own page since 0236
-    expect(JSON.stringify(UNAVAILABLE)).not.toMatch(/Tidak ada|Rp|\d/);
     expect(STOCK_COUNT_WINDOW_NOTE).toBe("Hitung stok 60 hari terakhir");
   });
 
@@ -236,8 +233,8 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     expect(all.total).toBe(300_000);
     expect(all.rows.reduce((s, r) => s + r.amount, 0)).toBe(all.total);
     expect(all.byMethod).toEqual([
+      { dim: "transfer", amount: 200_000 }, // the largest first
       { dim: "cash", amount: 100_000 },
-      { dim: "transfer", amount: 200_000 },
     ]);
 
     const b2Only = await as(tenantA, branchA1, "finance", (db) =>
@@ -350,11 +347,7 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     const html = renderToStaticMarkup(createElement(AuditInternalView, { data, today }));
     expect(html).not.toContain("Pasien Sentinel Audit");
     expect(html).not.toContain("RM-9999999999001");
-    // What the page cannot show yet is one line, said once: no panel of its own, no number, no "nothing found".
-    const line = /<p[^>]*data-kpi="unavailable"[^>]*>(.*?)<\/p>/.exec(html)?.[1] ?? "";
-    expect(line).toContain("Belum tersedia:");
-    for (const u of UNAVAILABLE) expect(line).toContain(u.label);
-    expect(html.split("Belum tersedia")).toHaveLength(2);
+    expect(html).not.toContain("Belum tersedia"); // what the page does not do is not announced
     expect(html.toLowerCase()).toContain(STOCK_COUNT_WINDOW_NOTE.toLowerCase());
     // Each kind with rows is a list that opens its subject; the kinds without rows share one line.
     const voided = data.voids[0];

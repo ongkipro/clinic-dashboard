@@ -18,15 +18,12 @@ import { ConfirmSubmit } from "../../kasir/confirm";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FileInput } from "../../../../components/ui/file-input";
+import { Key } from "../../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 type Opt = { id: string; name: string };
 
 // Catat Biaya: branch (tenant-wide recorders pick it; a manager records at the active branch), date (≤ today), category, amount,

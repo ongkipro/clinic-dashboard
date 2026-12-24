@@ -3,7 +3,7 @@
 // unmapped) and serum with its FEFO batch, the unsigned prescription and the unpaid visit as blocked rows; maps the
 // row and prepares the materials (issued into the room depot); prepares the serum and the external-use cream; on
 // Serahkan the cream's handover is refused until the etiket biru is printed, then needs an exception note for an
-// unchecked check; the recorded handover shows; Tandai Keluhan Klinis opens the complaint report. The front office has
+// unchecked check; the recorded handover shows; Laporkan Keluhan opens the complaint report. The front office has
 // no access. No console error. HYG-AUDIT-96: the six checks ticked before the checks_incomplete refusal stay ticked through the
 // form reset that follows it, and the recorded handover shows exactly those six ✓ and the unticked one ✗.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/apotek.spec.ts out-dir
@@ -132,15 +132,15 @@ try {
   await ph.p.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor();
   const list = await main(ph.p);
   flow.push(["PR-18: the confirmed selection's treatment materials and product listed with no manual entry; FEFO batch suggested",
-    /Ayu Lestari[\s\S]*Laser Peremajaan[\s\S]*Gel Pendingin: 5 ml[\s\S]*Kasa steril \(2 lembar\), belum dipetakan/.test(list) && /Serum Vitamin C · 2 btl[\s\S]*Batch disarankan \(kedaluwarsa terdekat\): SRM-A/.test(list)]);
+    /Ayu Lestari[\s\S]*Laser Peremajaan[\s\S]*Gel Pendingin: 5 ml[\s\S]*Kasa steril \(2 lembar\), belum dihubungkan ke stok/.test(list) && /Serum Vitamin C · 2 btl[\s\S]*Batch disarankan \(kedaluwarsa terdekat\): SRM-A/.test(list)]);
   flow.push(["blocked rows stay listed: unsigned prescription, unpaid visit", /Bunga Citra[\s\S]*Resep belum ditandatangani/.test(list) && /Citra Dewi[\s\S]*Belum dibayar/.test(list)]);
   await layouts(ph.p, "/apotek/siapkan", "siapkan");
   // Map the unmapped recipe row, then Siapkan Bahan (request + issue into the room depot).
-  await ph.p.getByRole("button", { name: "Petakan Kasa steril…" }).click();
-  const map = ph.p.getByRole("form", { name: "Petakan Kasa steril" });
+  await ph.p.getByRole("button", { name: "Hubungkan Kasa steril ke Stok" }).click();
+  const map = ph.p.getByRole("form", { name: "Hubungkan Kasa steril ke stok" });
   await pickOption(map.getByLabel("Item stok"), { label: "Kasa Steril (lembar)" });
   await map.getByLabel("Per tindakan").fill("2");
-  await map.getByRole("button", { name: "Simpan Peta" }).click();
+  await map.getByRole("button", { name: "Simpan" }).click();
   // the mapped row leaves the unmapped state: its form is replaced by Siapkan Bahan (wait for the new view)
   const mats = ph.p.getByRole("form", { name: "Siapkan bahan Laser Peremajaan" });
   await mats.waitFor();
@@ -212,8 +212,8 @@ try {
   await ph.p.setViewportSize({ width: 390, height: 900 });
   await measure(ph.p, "tercatat-390", "tercatat-390");
   await ph.p.setViewportSize({ width: 1440, height: 900 });
-  // CLIN-024: "Tandai Keluhan Klinis" opens the complaint report preset to this visit (pharmacist source).
-  await ph.p.getByRole("link", { name: "Tandai Keluhan Klinis" }).click();
+  // CLIN-024: "Laporkan Keluhan" opens the complaint report preset to this visit (pharmacist source).
+  await ph.p.getByRole("link", { name: "Laporkan Keluhan" }).click();
   await ph.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor(); await loaded(ph.p);
   flow.push(["CLIN-024: the pharmacist's flag opens the clinical complaint report for the visit", /Bunga Citra/.test(await main(ph.p))]);
   await ph.c.close();

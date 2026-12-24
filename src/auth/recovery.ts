@@ -1,4 +1,4 @@
-// IAM-15 account and factor recovery for clinic staff (migration 0181). The Owner issues a one-time link after a TOTP step-up and an
+// IAM-15 account and factor recovery (migration 0181 for clinic staff; 0415 through KlinikMu, src/modules/vendor/recovery). The Owner issues a one-time link after a TOTP step-up and an
 // in-person identity check; the holder sets a new password with it, which removes the old authenticator and backup codes and ends
 // every session (createAuth().recoverAccount). Only the token's SHA-256 hash is stored; the token is returned once, to be shown once.
 import { createHash, randomBytes } from "node:crypto";
@@ -49,21 +49,35 @@ export async function openRecovery(db: pg.ClientBase, staffId: string): Promise<
   return rows[0] ? { id: rows[0].id, issuedAt: rows[0].issued_at, expiresAt: rows[0].expires_at } : null;
 }
 
-// Outside a tenant context (the link page).
-export type RecoveryInfo = { accountId: string; displayName: string; clinic: string; email: string };
-export async function lookupRecovery(app: pg.Pool, token: string): Promise<RecoveryInfo | null> {
+// Outside a tenant context (the link page). A link comes from the clinic's Owner (0181) or from KlinikMu (0415): the clinic host asks for both, the vendor
+// host only for its own. A link of the other host is unknown, like any unusable one.
+const DOORS = {
+  app: [{ lookup: "account_recovery_lookup", use: "account_recovery_use" }, { lookup: "platform_recovery_lookup_app", use: "platform_recovery_use_app" }],
+  vendor: [{ lookup: "platform_recovery_lookup_vendor", use: "platform_recovery_use_vendor" }],
+} as const;
+export type RecoverySurface = keyof typeof DOORS;
+export type RecoveryInfo = { accountId: string; displayName: string; clinic: string | null; email: string };
+
+async function find(db: pg.Pool, token: string, surface: RecoverySurface) {
   if (!RECOVERY_TOKEN.test(token)) return null;
-  const { rows } = await app.query(`select * from account_recovery_lookup($1)`, [hashToken(token)]);
-  return rows[0] ? { accountId: rows[0].account_id, displayName: rows[0].display_name, clinic: rows[0].clinic, email: rows[0].email } : null;
+  for (const door of DOORS[surface]) {
+    const { rows } = await db.query(`select * from ${door.lookup}($1)`, [hashToken(token)]);
+    if (rows[0]) return { door, info: { accountId: rows[0].account_id, displayName: rows[0].display_name, clinic: rows[0].clinic, email: rows[0].email } as RecoveryInfo };
+  }
+  return null;
+}
+export async function lookupRecovery(db: pg.Pool, token: string, surface: RecoverySurface = "app"): Promise<RecoveryInfo | null> {
+  return (await find(db, token, surface))?.info ?? null;
 }
 
 export type Recoverer = {
   recoverAccount(accountId: string, password: string, consume: () => Promise<boolean>): Promise<"ok" | "gone" | { policy: string }>;
 };
 // The link is used: "gone" for any unusable link (unknown, used, cancelled, expired, no longer allowed): one neutral answer.
-export async function recoverWithLink(app: pg.Pool, auth: Recoverer, token: string, password: string): Promise<"ok" | "gone" | { policy: string }> {
-  const info = await lookupRecovery(app, token);
-  if (!info) return "gone";
+export async function recoverWithLink(app: pg.Pool, auth: Recoverer, token: string, password: string, surface: RecoverySurface = "app"): Promise<"ok" | "gone" | { policy: string }> {
+  const found = await find(app, token, surface);
+  if (!found) return "gone";
+  const { door, info } = found;
   // Its own short transaction with bounded waits (staff_access of the tenant is taken inside), so the caller's open auth
   // transaction never waits on it unboundedly.
   return auth.recoverAccount(info.accountId, password, async () => {
@@ -72,7 +86,7 @@ export async function recoverWithLink(app: pg.Pool, auth: Recoverer, token: stri
       await c.query("begin");
       await c.query(`set local lock_timeout = '5s'`);
       await c.query(`set local statement_timeout = '10s'`);
-      const ok = (await c.query<{ ok: boolean }>(`select account_recovery_use($1, $2) as ok`, [hashToken(token), info.accountId])).rows[0].ok === true;
+      const ok = (await c.query<{ ok: boolean }>(`select ${door.use}($1, $2) as ok`, [hashToken(token), info.accountId])).rows[0].ok === true;
       await c.query("commit");
       return ok;
     } catch (e) {

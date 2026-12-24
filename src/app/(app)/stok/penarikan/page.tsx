@@ -54,14 +54,19 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <ListPage as="section" title={TITLE} subtitle={`Batch yang ditarik atau ditahan di ${d.branch_name}, dan siapa yang sudah menerimanya.`}
         search={{ name: "cari", label: "Cari nomor batch atau item", value: d.query, action: "/stok/penarikan" }}
         state={rows.length > 0 ? { kind: "rows" } : d.query ? { kind: "filtered-empty", message: `Tidak ada batch yang cocok dengan "${d.query}".`, clearHref: "/stok/penarikan" }
-          : { kind: "empty", message: "Tidak ada batch yang ditarik atau ditahan. Batch lain bisa dicari dengan nomornya." }}>
+          : { kind: "empty", message: d.role === "pharmacist" ? "Tidak ada batch yang ditarik atau ditahan. Untuk menarik batch, cari nomornya di atas." : "Tidak ada batch yang ditarik atau ditahan. Batch lain bisa dicari dengan nomornya." }}>
         <DataTable caption="Batch" rows={rows} rowKey={(b) => b.id} columns={[
           { id: "item", label: "Item", cell: (b) => <span className="font-medium">{b.name}</span> },
           { id: "batch", label: "Batch", cell: (b) => b.batch_no },
           { id: "status", label: "Status", cell: (b) => <Badged badge={<StatusBadge tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</StatusBadge>}>{b.hold && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{b.hold.reason}</span>}</Badged> },
           { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (b) => date(b.expiry) },
           { id: "sisa", label: "Sisa", numeric: true, cell: (b) => qty(b.quantity, b.unit) },
-          { id: "surat", label: "Surat dan batas waktu", cell: (b) => (b.state !== "recalled" ? "Belum ditarik" : (
+          { id: "surat", label: "Surat dan batas waktu", cell: (b) => (b.state !== "recalled" ? (
+            <div className="grid min-w-0 justify-items-start gap-2">
+              <span className="text-sm">Belum ditarik</span>
+              {d.itemOf[b.id] && <Link href={`/stok/item/${d.itemOf[b.id]}#batch`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Tahan atau Tarik<span className="sr-only">{` ${b.name}, batch ${b.batch_no}`}</span></Link>}
+            </div>
+          ) : (
             <div className="grid min-w-0 justify-items-start gap-2">
               <Letter b={b} today={d.today} />
               <div className="flex min-w-0 flex-wrap gap-2">

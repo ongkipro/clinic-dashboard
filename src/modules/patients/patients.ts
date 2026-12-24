@@ -4,30 +4,17 @@
 // migration 0057). The number is never logged, returned, put in an event or an error message.
 import type pg from "pg";
 import { blindIndex, decryptField, encryptField, type KekRing, type TenantKeys } from "../../lib/keys/envelope";
-import { EncryptionUnavailableError, ensureTenantKeys, kekRing, tenantKeys } from "../../lib/keys/runtime";
-import { CommandError, runCommand, type ErrorCode } from "../../lib/command";
+import { ensureTenantKeys, requireKekRing, tenantKeys } from "../../lib/keys/runtime";
+import { CommandError, runCommand } from "../../lib/command";
 import { bindResidencyContext } from "../platform/residency";
 import { assertProductionGoLive, GoLiveBlockedError } from "../vendor/profile/profile";
+import { refusals } from "../refusals";
 
 export const IDENTITY_PURPOSE = "patient.identity";
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class PatientError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PatientError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class PatientError extends CommandError {}
+export const { call } = refusals(PatientError, KNOWN);
 
 export type IdentityType = "nik" | "passport" | "kitas" | "newborn_via_guardian";
 
@@ -55,16 +42,11 @@ export const maskIdentity = (normalised: string) => `${"•".repeat(Math.max(nor
 
 export type Sealed = { enc: string; bidx: string; masked: string };
 
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
 const indexOf = (r: KekRing, keys: TenantKeys, type: IdentityType, normalised: string) => blindIndex(r, keys, IDENTITY_PURPOSE, `${type}:${normalised}`);
 
 // Seals a normalised identity number for a write (creates the tenant data key at the first write).
 export async function sealIdentity(db: pg.ClientBase, tenantId: string, type: IdentityType, normalised: string): Promise<Sealed> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await ensureTenantKeys(db, r, tenantId);
   return { enc: encryptField(r, keys, IDENTITY_PURPOSE, normalised), bidx: indexOf(r, keys, type, normalised), masked: maskIdentity(normalised) };
 }
@@ -72,7 +54,7 @@ export async function sealIdentity(db: pg.ClientBase, tenantId: string, type: Id
 // The blind index for a search; null when the tenant has no key yet (then nothing is encrypted, so
 // nothing can match) — a read never creates a key (plan r1 open point 1).
 export async function identityIndexForSearch(db: pg.ClientBase, tenantId: string, type: IdentityType, normalised: string): Promise<string | null> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await tenantKeys(db, tenantId);
   return keys ? indexOf(r, keys, type, normalised) : null;
 }
@@ -80,7 +62,7 @@ export async function identityIndexForSearch(db: pg.ClientBase, tenantId: string
 // A sealed pair posted back by the duplicate step: it must open under the tenant key and index to the
 // posted index, or it was tampered with (plan r2 P3-1). Returns the masked display.
 export async function verifySealed(db: pg.ClientBase, tenantId: string, type: IdentityType, enc: string, bidx: string): Promise<string | null> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await tenantKeys(db, tenantId);
   if (!keys) return null;
   try {

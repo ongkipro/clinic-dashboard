@@ -4,14 +4,11 @@ import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { approveCopyAction, type CopyState } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // The check of CLINICAL-39: the right patient and complete. Whether the patient may have it is not asked here.
 export function ApproveCopy({ ctx, task, copy, name, mrn, records }: { ctx: RenderedContext; task: string; copy: string; name: string; mrn: string; records: number }) {
   const [s, act, pending] = useActionState<CopyState, FormData>(approveCopyAction, {});

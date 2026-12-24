@@ -12,10 +12,10 @@ import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { Section } from "../../stok/frame";
 import { loadReceipts, RECEIPTS_SHOWN } from "../data";
-import { factLink, listQ, Main, NotOkState, Saved, siblings } from "../frame";
+import { Corrected, Counted, factLink, listQ, Main, NotOkState, Saved, siblings } from "../frame";
 import { canSee, date, qty, REVIEW_STATE, rp } from "../labels";
 
-export const metadata: Metadata = { title: "Penerimaan — Pembelian" };
+export const metadata: Metadata = { title: "Penerimaan · Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -53,13 +53,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <ul className="m-0 grid list-none gap-1 p-0">
             {r.lines.map((l) => (
               <li key={l.receipt_id} className="grid min-w-0 gap-x-4 [overflow-wrap:anywhere] @t4/page:grid-cols-[minmax(0,1fr)_auto] @t4/page:items-baseline">
-                <span className="min-w-0">{`${l.item}, ${qty(l.quantity)} ${l.unit}`}<span className="block text-xs text-muted-foreground">{`Batch ${l.batch_no}`}</span></span>
-                {(l.grni != null || l.invoiced) && <span className="min-w-0 text-xs text-muted-foreground @t4/page:text-right">{l.grni != null && <span className="tabular-nums @t4/page:block @t4/page:text-sm @t4/page:text-foreground">{rp(l.grni)}</span>}{l.grni != null && l.invoiced && <span className="@t4/page:hidden"> · </span>}{l.invoiced && "Sudah difakturkan"}</span>}
+                <span className="min-w-0"><Counted not={!!r.reversed}>{`${l.item}, ${qty(l.quantity)} ${l.unit}`}</Counted><span className="block text-xs text-muted-foreground">{`Batch ${l.batch_no}`}</span></span>
+                {(l.grni != null || l.invoiced) && <span className="min-w-0 text-xs text-muted-foreground @t4/page:text-right">{l.grni != null && <span className="tabular-nums @t4/page:block @t4/page:text-sm @t4/page:text-foreground"><Counted not={!!r.reversed}>{rp(l.grni)}</Counted></span>}{l.grni != null && l.invoiced && <span className="@t4/page:hidden"> · </span>}{l.invoiced && "Sudah difakturkan"}</span>}
               </li>
             ))}
           </ul>
         ) },
-        ...(d.receipts.some((r) => r.reversed || r.review) ? [{ id: "status", label: "Status", cell: (r: Receipt) => (r.reversed ? <StatusBadge tone="locked">Dikoreksi</StatusBadge>
+        ...(d.receipts.some((r) => r.reversed || r.review) ? [{ id: "status", label: "Status", cell: (r: Receipt) => (r.reversed ? <Corrected />
           : r.review ? <StatusBadge tone={REVIEW_STATE[r.review.state].tone}>{REVIEW_STATE[r.review.state].label}</StatusBadge> : "Diterima"), off: (r: Receipt) => !r.reversed && !r.review }] : []),
       ]} />}
       {d.receipts.length === RECEIPTS_SHOWN && <Pager text={`Menampilkan ${RECEIPTS_SHOWN} penerimaan terbaru.`} />}

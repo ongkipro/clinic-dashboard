@@ -28,7 +28,7 @@ export const readers = (area: string) => AND.format([ROLE_LABEL.owner, areaRole(
 // Who does what next, for this reader; without a full stop at the end (BlockedState adds it). Null: nothing is left to do.
 export function nextStep(r: Pick<RegisterRow, "scope" | "status" | "area" | "mayAct" | "mayDecide"> & { obligationKey?: string }, proposal = false): string | null {
   if (r.status === "approved") return null;
-  if (r.scope === "vendor") return "Penyedia aplikasi yang melengkapinya; klinik tidak perlu melakukan apa pun";
+  if (r.scope === "vendor") return "KlinikMu yang melengkapinya; klinik tidak perlu melakukan apa pun";
   const who = handlers(r.area);
   switch (r.status) {
     case "missing":

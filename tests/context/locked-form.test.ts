@@ -10,7 +10,7 @@ import type { PanelPhoto } from "../../src/app/(app)/pemeriksaan/_media/photos";
 const io = vi.hoisted(() => ({ to: "/terkunci", rc: null as unknown, poolCalls: 0, answer: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, useRouter: () => ({}) }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); }, useRouter: () => ({}) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {}, get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: async () => io.rc ?? { kind: "redirect", to: io.to },

@@ -50,7 +50,7 @@ async function Body() {
             <WorkRow key={t.id} name={t.language === "id" ? t.name : `${t.name} · ${t.language}`} badge={<StatusBadge tone={tone}>{label}</StatusBadge>}
               detail={`${CATEGORY[t.category] ?? t.category} · Diperbarui ${when(t.updated_at)}`}>
               <p className="m-0 whitespace-pre-line text-sm text-foreground [overflow-wrap:anywhere]">{t.body}</p>
-              {t.category === "marketing" && promoWarnings(t.body).map((w) => <p key={w} className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Periksa sebelum dipakai. ${w}.`}</p>)}
+              {t.category === "marketing" && promoWarnings(t.body).map((w) => <p key={w} className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Periksa sebelum dipakai. ${w}.${l.can_manage ? "" : " Beri tahu Marketing supaya diperbaiki."}`}</p>)}
             </WorkRow>
           );
         })}

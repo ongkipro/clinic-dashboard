@@ -14,6 +14,7 @@ import { FormCombobox } from "../../../../components/ui/form-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { CARD_LIMIT, loadCard } from "../data";
 import { branchQ, NotOkState, otherPages, Two, wideRole } from "../frame";
+import { OutForm } from "./out";
 import { balances, CARD_EXPORTERS, CardPeriodFields, exportHref, refusalText } from "./period";
 import { date, moveName, otherSide, qty, REASON_LABEL, ROLE_LABEL, when } from "../labels";
 
@@ -35,9 +36,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const refusal = refusalText(one(q.ekspor));
   const csv = p && CARD_EXPORTERS.has(d.stock.role) ? [{ label: "Unduh CSV", href: exportHref({ item: p.id, branch: wide ? d.branch.id : null, from, to }), icon: <Download />, download: true },
     { label: "Cetak Kartu", href: exportHref({ item: p.id, branch: wide ? d.branch.id : null, from, to }).replace("/ekspor?", "/cetak?"), icon: <Printer /> }] : [];
-  const by = (m: Move) => (m.created_by_name ? <PersonCell name={m.created_by_name} role={ROLE_LABEL[m.created_as]} detail={ROLE_LABEL[m.created_as]} /> : "Sistem");
+  const by = (m: Move) => (m.created_by_name ? <PersonCell name={m.created_by_name} role={ROLE_LABEL[m.created_as]} detail={<span className="low:hidden">{ROLE_LABEL[m.created_as]}</span>} /> : "Sistem");
   return (
-    <ListPage as="section" title="Kartu Stok" subtitle="Riwayat stok masuk dan keluar satu item, yang terbaru di atas." {...otherPages(d.stock.role, "kartu", d.branch.id, csv)}
+    <ListPage as="section" title="Kartu Stok" subtitle="Riwayat stok masuk dan keluar satu item, yang terbaru di atas." actionSlot={p && d.out ? <OutForm key={p.id} ctx={d.ctx} name={p.name} unit={p.unit} options={d.out} /> : undefined} {...otherPages(d.stock.role, "kartu", d.branch.id, csv)}
       branch={<BranchSelect ctx={d.ctx} branches={d.stock.branches} active={d.branch.id} path="/stok/kartu" keep={{ item: p?.id, dari: from ?? undefined, sampai: to ?? undefined }} />}
       toolbar={d.items.length > 0 && (
         <form method="get" action="/stok/kartu" aria-label="Pilih item" className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-center gap-2">
@@ -46,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             <span className="sr-only">Item stok</span>
             <FormCombobox name="item" defaultValue={p?.id ?? ""} searchPlaceholder="Cari item stok…">
               {d.items.map((i) => (
-                <option key={i.id} value={i.id}>{i.name}</option>
+                <option key={i.id} value={i.id} data-keywords={d.codes[i.id]}>{i.name}</option>
               ))}
             </FormCombobox>
           </label>
@@ -70,7 +71,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         { id: "jumlah", label: "Jumlah", numeric: true, cell: (m) => <span className="whitespace-nowrap">{`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, p?.unit)}`}</span> },
         { id: "saldo", label: "Sisa batch", numeric: true, cell: (m) => <span className="whitespace-nowrap">{qty(m.balance_after, p?.unit)}</span> },
         { id: "batch", label: "Batch", cell: (m) => <Two a={m.batch_no} b={`Kedaluwarsa ${date(m.expiry)}${m.depot ? `, ${m.depot}` : ""}`} /> },
-        { id: "waktu", label: "Waktu", cell: (m) => when(m.created_at) },
+        { id: "waktu", label: "Waktu", cell: (m) => <span className="@t3/page:whitespace-nowrap">{when(m.created_at)}</span> },
         { id: "oleh", label: "Dicatat oleh", cell: by },
       ]} />
       {d.rows.length > CARD_LIMIT && <Pager shown={CARD_LIMIT} total="lebih" noun={filtered ? "catatan terbaru pada periode ini" : "catatan terbaru"} />}

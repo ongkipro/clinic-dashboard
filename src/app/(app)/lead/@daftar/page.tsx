@@ -5,7 +5,7 @@
 // queue by due date (Semua terbuka, Jatuh tempo hari ini, Terlambat) and scope; central CS, manager and BC close, postpone, skip or take tasks.
 // No second bar under the shared tabs: a role whose menu has no Tindak Lanjut or Kampanye gets a link to it in the header of Lead (for
 // marketing one link, so it stays in sight on a phone), and those lists then link back.
-import { CalendarClock, ListChecks, Megaphone } from "lucide-react";
+import { CalendarClock, CalendarPlus, ListChecks, Megaphone, PhoneCall } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../../auth/policy";
@@ -27,7 +27,7 @@ import { REASON as RULE } from "../../pasienku/model";
 import { CAMPAIGN_READERS, FOLLOWUP_RULES, LEAD_READERS, leadFilter, loadCampaigns, loadFollowups, loadLeads } from "../data";
 import { Choice } from "../choice";
 import { CampaignForm, CreateLeadForm, FollowupItem } from "../forms";
-import { addDays, CHANNEL, dayText, FU_DONE, FU_VIEWS, SCOPE_FILTERS, SOURCE, STAGE, STAGE_FILTERS, when } from "../labels";
+import { addDays, answered, CALL_FILTERS, CHANNEL, CONTACT_RESULT, dayText, FU_DONE, FU_VIEWS, SCOPE_FILTERS, SOURCE, STAGE, STAGE_FILTERS, when } from "../labels";
 
 const TITLE = "Lead & Pipeline";
 const FU_TITLE = "Tindak Lanjut";
@@ -39,13 +39,16 @@ const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const FU_ONLY: Record<string, string> = { marketing: " Yang tampil di sini hanya pasien yang lama tidak datang.", finance: " Yang tampil di sini hanya sisa tagihan dan cicilan tertahan." };
 const FU_NONE: Record<string, string> = {
   marketing: "Belum ada pasien lama tidak datang yang perlu dihubungi. Tugas dibuat otomatis.", finance: "Belum ada tindak lanjut tagihan yang terbuka. Tugas dibuat otomatis.",
-  bc: "Belum ada tindak lanjut terbuka untuk BC. Tugas dibuat otomatis dari kontrol, paket, rencana perawatan dan perawatan ulang.",
+  bc: "Belum ada tindak lanjut terbuka untuk BC. Tugas dibuat otomatis dari kontrol, paket, rencana perawatan, perawatan ulang dan produk yang hampir habis.",
 };
 const SCOPES = new Set(SCOPE_FILTERS.map(([k]) => k as string));
 type SP = Record<string, string | string[] | undefined>;
 
 const scopeText = (k: string) => SCOPE_FILTERS.find(([x]) => x === k)?.[1] ?? k;
 const inMenu = (role: string, id: string) => menuFor(role as Role).some((g) => g.pages.some((p) => p.id === id));
+// Leads to call today or already late stand in the header with their number, since the stages fold into one button beside an open lead.
+const callsOf = (calls: { today: number; late: number }, stage: string) => CALL_FILTERS.map(([k, label]) => ({ k, label, n: Number(k === "call_today" ? calls.today : calls.late) }))
+  .filter((x) => x.n > 0 && x.k !== stage).map((x) => ({ label: `${x.label} (${x.n})`, href: `/lead?tahap=${x.k}`, icon: <PhoneCall aria-hidden="true" /> }));
 const linksOf = (role: string) => [
   ...(inMenu(role, "tindak-lanjut") ? [] : [{ label: FU_TITLE, href: "/lead?segmen=tindak-lanjut", icon: <ListChecks aria-hidden="true" /> }]),
   ...(inMenu(role, "kampanye") ? [] : [{ label: "Kampanye", href: "/lead?segmen=kampanye", icon: <Megaphone aria-hidden="true" /> }]),
@@ -54,16 +57,21 @@ const linksOf = (role: string) => [
 // One choice inside the "Filter" panel of a list.
 const nameOf = (x: LeadRow) => x.patient_name ?? x.contact_name ?? `Lead ${SOURCE[x.source] ?? x.source} · ${when(x.created_at)}`;
 const isHidden = (x: LeadRow) => x.consent_masked && !x.patient_name && !x.contact_name;
-const response = (x: LeadRow) => (x.response_minutes == null ? null : `Respons ${x.response_minutes < 1 ? "< 1" : x.response_minutes} menit`);
+const response = (x: LeadRow) => answered(x);
 const stageBadge = (x: LeadRow) => { const [label, tone] = STAGE[x.stage] ?? STAGE.new; return <StatusBadge tone={tone}>{label}</StatusBadge>; };
-const lateText = (x: LeadRow) => `Lewat ${x.sla_minutes} menit tanpa respons`;
+const lateText = (x: LeadRow) => `Lewat ${x.sla_minutes} menit, belum dibalas`;
 const lateBadge = (x: LeadRow) => x.sla_overdue && <StatusBadge tone="danger">{lateText(x)}</StatusBadge>;
+// Hubungi Lagi (0366): the day written in Catat Kontak, and what came of the last contact.
+const again = (x: LeadRow) => (x.contact_next_on ? `Hubungi lagi ${dayText(x.contact_next_on)}` : null);
+const lastContact = (x: LeadRow) => (x.last_contact ? `Kontak terakhir: ${CONTACT_RESULT[x.last_contact.result] ?? x.last_contact.result}` : null);
+const dueBadge = (x: LeadRow) => (x.contact_due === "late" ? <StatusBadge tone="danger">Terlambat dihubungi</StatusBadge> : x.contact_due === "today" ? <StatusBadge tone="warning">Hubungi hari ini</StatusBadge> : null);
 const handled = (x: LeadRow) => x.assignee_name ?? "Belum ditugaskan";
 // A tablet only: beside an open lead, from t4, the list is rows.
 const COLUMNS: [DataColumn<LeadRow>, ...DataColumn<LeadRow>[]] = [
   { id: "lead", label: "Lead", cell: (x) => (
     <PersonCell name={nameOf(x)} href={`/lead/${x.id}`} detail={<>
       {isHidden(x) && <span className="block">Kontak tersembunyi</span>}
+      {again(x) && <span className={`block ${x.contact_due === "late" ? "font-medium text-destructive" : ""}`}>{again(x)}</span>}
       <UntilTier at="t3">{SOURCE[x.source] ?? x.source}</UntilTier><UntilTier at="t4">{x.branch_name ?? "Belum diarahkan"}</UntilTier>
     </>} />
   ) },
@@ -86,14 +94,16 @@ async function Leads({ sp }: { sp: SP }) {
   // every stage chip carries its count (0 included): Terbuka = the open stages, Semua = all
   const n = (k: string) => Number(l.counts[k as keyof typeof l.counts] ?? 0);
   const total = (ks: readonly string[]) => ks.reduce((a, k) => a + n(k), 0);
-  const chips = STAGE_FILTERS.map(([k, label]) => ({ label, count: k === "open" ? total(["new", "contacted", "booked", "arrived"]) : k === "all" ? total(Object.keys(STAGE)) : n(k),
+  const chips: { label: string; count: number; href: string; active: boolean }[] = STAGE_FILTERS.map(([k, label]) => ({ label, count: k === "open" ? total(["new", "contacted", "booked", "arrived"]) : k === "all" ? total(Object.keys(STAGE)) : n(k),
     href: q("tahap", k), active: stage === k }));
+  // The two views of Hubungi Lagi stand first after Terbuka: what has to be done today.
+  chips.splice(1, 0, ...CALL_FILTERS.map(([k, label]) => ({ label, count: Number(k === "call_today" ? l.calls.today : l.calls.late), href: q("tahap", k), active: stage === k })));
   const filtered = stage !== "open" || scope !== "all";
   const campaigns = (d.campaigns?.campaigns ?? []).filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }));
   const reads = l.role === "marketing" || l.role === "auditor" ? " Mode baca: identitas tampil hanya bila diizinkan (persetujuan promosi untuk Marketing)."
     : l.role === "owner" ? " Mode baca: Owner melihat lead tanpa mengubahnya." : "";
   return (
-    <ListPage pane as="section" title={TITLE} subtitle={ABOUT + reads} actionSlot={l.can_write && <CreateLeadForm ctx={d.ctx} campaigns={campaigns} />} secondary={linksOf(l.role)}
+    <ListPage pane as="section" title={TITLE} subtitle={ABOUT + reads} actionSlot={l.can_write && <CreateLeadForm ctx={d.ctx} campaigns={campaigns} />} secondary={[...callsOf(l.calls, stage), ...linksOf(l.role)]}
       tabs={chips} tabsLabel="Tahap"
       toolbar={
         <form method="get" action="/lead" className={FILTER_FORM}>
@@ -103,13 +113,13 @@ async function Leads({ sp }: { sp: SP }) {
           </FilterFields>
         </form>
       }
-      state={l.leads.length > 0 ? { kind: "rows" } : filtered ? { kind: "filtered-empty", message: "Tidak ada lead untuk filter ini.", clearHref: "/lead" }
+      state={l.leads.length > 0 ? { kind: "rows" } : filtered ? { kind: "filtered-empty", message: stage === "call_today" ? "Tidak ada lead yang harus dihubungi hari ini." : stage === "call_late" ? "Tidak ada lead yang terlambat dihubungi." : "Tidak ada lead untuk filter ini.", clearHref: "/lead" }
         : { kind: "empty", art: <PesanSepiScene />, message: l.can_write ? "Belum ada lead. Tambahkan lead dari Pesan atau dengan Tambah Lead." : "Belum ada lead." }}>
       <TableOrRows label="Daftar lead" rows={l.leads} rowKey={(x) => x.id} columns={COLUMNS} row={(x) => (
-        <WorkRow key={x.id} person name={nameOf(x)} href={`/lead/${x.id}`} badge={<>{stageBadge(x)}{lateBadge(x)}</>}
+        <WorkRow key={x.id} person name={nameOf(x)} href={`/lead/${x.id}`} badge={<>{stageBadge(x)}{lateBadge(x)}{dueBadge(x)}</>}
           detail={[SOURCE[x.source] ?? x.source, x.campaign_name, x.branch_name ?? "Belum diarahkan ke cabang", x.assignee_name ? `Ditangani ${x.assignee_name}` : "Belum ditugaskan",
             // an unnamed lead already carries its time in the title
-            x.patient_name || x.contact_name ? `Dibuat ${when(x.created_at)}` : null, response(x), isHidden(x) ? "Kontak tersembunyi" : null].filter(Boolean).join(" · ")} />
+            x.patient_name || x.contact_name ? `Dibuat ${when(x.created_at)}` : null, response(x), again(x), lastContact(x), isHidden(x) ? "Kontak tersembunyi" : null].filter(Boolean).join(" · ")} />
       )} />
       {l.leads.length >= 200 && <p role="status" className={muted}>Menampilkan 200 lead yang terakhir diubah. Pakai filter untuk mempersempit daftar.</p>}
     </ListPage>
@@ -169,6 +179,8 @@ async function FollowUps({ sp }: { sp: SP }) {
     ...(scope === "all" ? [] : [{ label: scopeText(scope), clearHref: q("lingkup", "all") }]),
     ...(rule ? [{ label: RULE[rule as keyof typeof RULE] ?? rule, clearHref: q("alasan", "") }] : []),
   ];
+  const product = (f: FollowupRow) => (f.refill?.product && f.refill.handed_on && f.refill.ends_on
+    ? `${f.refill.product}, diserahkan ${dayText(f.refill.handed_on)}, diperkirakan habis ${dayText(f.refill.ends_on)}` : null);
   const facts = (f: FollowupRow) => ({
     name: who(f),
     href: opens && f.patient_id && !f.consent_masked ? `/pasien/${f.patient_id}` : undefined,
@@ -178,6 +190,7 @@ async function FollowUps({ sp }: { sp: SP }) {
     </>,
     detail: <>
       {f.patient_name && f.patient_mrn && <span className="block">{f.patient_mrn}</span>}
+      {product(f) && <span className="block">{product(f)}</span>}
       <UntilTier at="t4">{[reason(f), `Jatuh tempo ${dayText(f.due_on)}`, f.snooze_count > 0 ? `ditunda ${f.snooze_count}×` : null, f.branch_name, f.assignee_name ? `Ditangani ${f.assignee_name}` : "Belum ditugaskan"].filter(Boolean).join(" · ")}</UntilTier>
     </>,
     cells: [reason(f), <span key="tempo">{`Jatuh tempo ${dayText(f.due_on)}`}{f.snooze_count > 0 && <span className={`block ${muted}`}>{`Ditunda ${f.snooze_count}×`}</span>}</span>,
@@ -186,6 +199,7 @@ async function FollowUps({ sp }: { sp: SP }) {
   return (
     <ListPage as="section" title={FU_TITLE} back={inMenu(l.role, "tindak-lanjut") || !LEAD_READERS.has(l.role) ? undefined : BACK}
       subtitle={l.can_write ? "Pasien yang perlu dihubungi lagi, yang paling dulu jatuh tempo di atas." : `Mode baca: tindak lanjut dikerjakan CS Pusat, manajer dan BC.${FU_ONLY[l.role] ?? ""}`}
+      secondary={["owner", "manager", "central_cs", "bc"].includes(l.role) ? [{ label: "Paket Belum Dijadwalkan", href: "/kasir/paket-saldo/belum-dijadwalkan", icon: <CalendarPlus aria-hidden="true" /> }] : undefined}
       toolbar={
         <form method="get" action="/lead" className={FILTER_FORM}>
           {done && <div className="basis-full"><SuccessNotice message={done} /></div>}

@@ -56,7 +56,7 @@ function JobRow({ j, now, ctx }: { j: Job; now: string; ctx: RenderedContext | n
 // F2-06 (a): the page container lives on <main> (page.tsx) like every other page; this view fills it.
 export function EksporView({ model, ctx = null, role }: { model: EksporModel; ctx?: RenderedContext | null; role?: string }) {
   const history = model.kind === "ok" && (
-    <FormSection title="Riwayat ekspor" description="Statusnya berubah sendiri." stacked>
+    <FormSection title="Riwayat ekspor" description="Statusnya diperbarui sendiri saat berkasnya siap." stacked>
       {!model.canStart && <WorklistRefresh />}
       {model.jobs.length === 0 ? <EmptyState message="Belum ada ekspor." /> : (
         <RowList label="Riwayat ekspor">

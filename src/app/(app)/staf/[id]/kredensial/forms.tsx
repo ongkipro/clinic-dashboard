@@ -13,16 +13,12 @@ import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { type CredentialActionState, recordCredentialAction, verifyAloneAction } from "../../kredensial-actions";
 import { KIND_LABEL, KIND_PROFESSIONS, PROFESSION_LABEL } from "../../kredensial-labels";
 
 const stay = (e: React.FormEvent) => e.preventDefault();
-// A fresh key for each answered attempt; a second press before the answer sends the same one.
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const Done = ({ answer, back, children }: { answer: CredentialActionState; back: string; children?: React.ReactNode }) => (
   <div className="grid min-w-0 gap-4">
     <FormNotice answer={answer} />

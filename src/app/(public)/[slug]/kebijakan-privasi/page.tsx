@@ -17,7 +17,7 @@ export async function generateMetadata({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published") return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `Kebijakan Privasi — ${resolved.dto.brand}`,
+    title: `Kebijakan Privasi · ${resolved.dto.brand}`,
     description: `Kebijakan pelindungan data pribadi pasien di ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };

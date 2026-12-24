@@ -26,7 +26,7 @@ async function Body({ params }: Props) {
   const note = x.state === "cancelled" ? "Paket ini sudah dibatalkan."
     : x.restore.package_id ? "Sesi paket ini sudah dipulihkan ke paket baru."
     : x.restored_from_id ? "Paket hasil pemulihan tidak dapat diperpanjang lagi."
-    : !x.own_branch ? (d.role === "manager" ? `Paket ini dijual di ${x.sold_branch.name}. Manajer cabang itu atau owner yang dapat memperpanjang.` : "Perpanjangan dilakukan oleh manajer cabang penjual atau owner.")
+    : !x.own_branch ? (d.role === "manager" ? `Paket ini dijual di ${x.sold_branch.name}. Manajer cabang itu atau Owner yang dapat memperpanjang.` : "Perpanjangan dilakukan oleh manajer cabang penjual atau Owner.")
     : x.state === "expired" && x.restore.taxed ? "Paket ini kena PPN, jadi belum dapat dipulihkan di sini. Hubungi bagian keuangan."
     : x.state === "expired" && x.restore.closed_sessions === 0 ? "Semua sesi paket ini sudah terpakai, jadi tidak ada yang dipulihkan."
     : x.state === "expired" ? "Tidak ada sesi yang dapat dipulihkan: saldo yang masih ada dari paket ini tidak cukup untuk satu sesi."

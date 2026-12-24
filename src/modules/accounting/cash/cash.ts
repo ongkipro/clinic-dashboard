@@ -3,35 +3,15 @@
 // the balances and whether a difference waits for approval. Integer rupiah; every command carries its key; corrections are new rows.
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, lockClinic, type Json } from "../../../lib/command";
 import { MAX_BYTES, sniffType } from "../../compliance/compliance";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { isCalendarDate } from "../subledgers/subledgers";
 import type { CashPlace } from "./schema";
+import { refusals } from "../../refusals";
 
-export class CashError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class CashError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_NOT_AVAILABLE", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new CashError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export const { call, command } = refusals(CashError, KNOWN);
 export const isRupiah = (n: number, min = 0) => Number.isSafeInteger(n) && n >= min;
 
 // ── the cash of a shift ──
@@ -60,6 +40,7 @@ export type FloatWaiting = { branch_id: string; left: number; added: number; fro
 export type TakenFloat = { shift: string; amount: number; from: string | null };
 export async function withTakenFloat<R>(db: pg.ClientBase, during: () => Promise<R>): Promise<{ r: R; taken: TakenFloat | null }> {
   const mine = () => call(async () => (await db.query(`select cash_shift_mine(null) as r`)).rows[0].r as { id: string; opening_float: number; auto_opened: boolean } | null);
+  await lockClinic(db);
   const had = await mine();
   const left = had ? [] : (await floatWaiting(db, null)).filter((x) => !x.own);
   const r = await during();

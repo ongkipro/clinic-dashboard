@@ -19,7 +19,7 @@ import { PengaturanFrame, PengaturanRefused } from "../frame";
 import { ActivateForm, PrintTexts, WithdrawForm } from "./forms";
 import { asRead, FORFEIT_WARNING, stateText } from "./model";
 
-export const metadata: Metadata = { title: "Syarat DP — Pengaturan" };
+export const metadata: Metadata = { title: "Syarat DP · Pengaturan" };
 const text = "m-0 max-w-[80ch] whitespace-pre-line text-sm leading-relaxed [overflow-wrap:anywhere]";
 const PROPOSAL = "Usulan dari produk. Berlaku setelah penanggung jawab klinik mengaktifkannya dengan nama dan tanggal.";
 
@@ -46,6 +46,12 @@ async function Body() {
         </div>
       </FormSection>
   );
+  // read before switching on: this text stands above the variant with a forfeit, also in one column
+  const read = (
+      <FormSection title="Teks yang dibaca pasien" description={`Versi ${d.version}. ${PROPOSAL} Tampil di halaman booking dan di kuitansi DP.`} stacked>
+        <p className={text}>{asRead(d.plain, d.cutoff_hours)}</p>
+      </FormSection>
+  );
   const other = (
       <FormSection title="Pilihan lain: DP hangus" description="Tidak disarankan, dan tidak aktif bila Anda tidak memilihnya." stacked>
         <p className={text}>{FORFEIT_WARNING}</p>
@@ -58,10 +64,8 @@ async function Body() {
   );
   return (
     <PengaturanFrame role={role} active="set-uang" body="fill">
-      <TwoStacks left={<>{status}{other}</>} right={<>
-      <FormSection title="Teks yang dibaca pasien" description={`Versi ${d.version}. ${PROPOSAL} Tampil di halaman booking dan di kuitansi DP.`} stacked>
-        <p className={text}>{asRead(d.plain, d.cutoff_hours)}</p>
-      </FormSection>
+      <TwoStacks left={<>{status}{read}</>} right={<>
+      {other}
       {d.history.length > 0 && (
         <FormSection title="Riwayat" stacked>
           <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">

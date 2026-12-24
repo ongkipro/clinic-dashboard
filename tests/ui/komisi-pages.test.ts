@@ -101,6 +101,21 @@ describe("Aturan Komisi", () => {
   });
 });
 
+it("a rule for who performs or assists is refused for a role that never does, because it would never pay (0347)", async () => {
+  const { createRuleAction } = await import("../../src/app/(app)/komisi/actions");
+  const { rolePays } = await import("../../src/modules/commission/kinds");
+  const send = (type: string, role: string) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ ctx_t: "00000000-0000-4000-8000-000000000001", ctx_r: "finance", ctx_b: "", key: ID, contribution_type: type, role, name: "Asisten facial", kind: "fixed", amount: "15.000" })) f.set(k, v);
+    return createRuleAction({}, f);
+  };
+  for (const type of ["performer", "assistant"]) for (const role of ["fo_cashier", "pharmacist", "bc"]) {
+    const s = await send(type, role);
+    expect([s.error, s.values?.role], `${type} ${role}`).toEqual(["Pelaksana dan asisten adalah dokter, perawat, atau terapis. Pilih salah satunya atau Semua peran.", role]);
+  }
+  expect(["", "doctor", "nurse", "therapist"].every((r) => rolePays("assistant", r)) && rolePays("closing_bc", "bc")).toBe(true);
+});
+
 describe("Aturan Komisi: ending a rule (0318)", () => {
   it("only the owner gets the button, on the value in force or scheduled", async () => {
     const page = await import("../../src/app/(app)/komisi/aturan/page");
@@ -196,7 +211,7 @@ describe("Piutang Staf (0269)", () => {
     expect((await send({ collected: "1" })).error).toBe("Pilih cara uang diterima.");
     expect((await send({ waived: "100.000" })).error).toMatch(/^Tulis alasan/);
     const short = await send({ collected: "500.000", method: "transfer", received_on: "2026-12-20", reference: "TRF-1", reason: "ok" });
-    expect([short.error, short.values?.reason, short.n]).toEqual(["Tulis alasan (3–500 karakter).", "ok", 0]);
+    expect([short.error, short.values?.reason, short.n]).toEqual(["Tulis alasan (3 sampai 500 huruf).", "ok", 0]);
   });
   it("0274: a case whose rest waits for instalments is not shown as waiting for the owner", async () => {
     const { debtState } = await import("../../src/app/(app)/komisi/piutang");
@@ -357,7 +372,7 @@ describe("one batch", () => {
     const b = batch("draft", []).batch;
     io.r = { role: "finance", staff_id: ID, can_open: true, can_pay: true, can_approve: false, unbatched: { gross: 0, adjustments: 0 }, receivables: [], batches: [{ ...b, pay_on: null, submitted_by: null, recipients: 0, net_payable: 0 }] };
     const t = text(await render(await import("../../src/app/(app)/komisi/page")));
-    expect(t).toContain("Angka sementara di dalam batch");
+    expect(t).toContain("Belum pasti, lihat batch");
     expect(t).not.toMatch(/Dihitung saat diajukan/i);
   });
   it("a refused role gets the title", async () => {

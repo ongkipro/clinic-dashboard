@@ -1,18 +1,23 @@
 // Rekonsiliasi (UX-22 ▸ Rekon, PR-34; T-108). Presentational server component: the engine's report in, markup out; no data access
-// (page.tsx and the `recon_report` reader land after T-107). Verdict first, then every difference with its document reference (worst
-// first), inter-branch clearing per day, handover exceptions, and the day × branch table of KPI vs ledger per metric. Days without
+// (page.tsx and the `recon_report` reader land after T-107). Verdict first, then every difference with its document reference (by
+// kind, what needs a person first), inter-branch clearing per day, handover exceptions, and the day × branch table of KPI vs ledger per metric. Days without
 // activity and without differences collapse into one line so the table stays readable. Cards below a 48 em CONTAINER (so 200 % text
 // reflows to cards, WCAG 1.4.10, as Ringkasan Shift), table at or above it.
 // One state per screen via ListPage; unavailable reads "Belum tersedia", never Rp0. No clinical content.
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { ListPage } from "../../../../components/templates/templates";
+import { ShowMore } from "../../../../components/dashboard/section-card";
+import type { DataColumn } from "../../../../components/templates/data-table";
+import { ItemCell } from "../../../../components/templates/person";
+import { TableOrRows } from "../../../../components/templates/rows";
+import { ListPage, Row as RowLink } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { METRIC_LABEL, METRICS, type ReconReport, type Row } from "../../../../modules/accounting/recon/recon";
+import { type Item, METRIC_LABEL, METRICS, type ReconReport, type Row } from "../../../../modules/accounting/recon/recon";
 import { PeriodBar } from "../period-bar";
-import { amount, day, explain, KIND, type RekonProps, signed, STATUS, UNAVAILABLE, VERDICT } from "./model";
+import { PlainRow } from "../plain-row";
+import { amount, day, explain, HELP, KIND, period, refName, type RekonProps, signed, STATUS, UNAVAILABLE, VERDICT } from "./model";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm min-[700px]:p-6";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -27,33 +32,42 @@ function cellText(c: Row["cells"][number]) {
   return c.difference === 0 ? amount(c.fact) : `${amount(c.fact)} / ${amount(c.ledger)}`;
 }
 
+const SHOWN = 10;
+const GROUPS = ["missing", "amount", "placement", "orphan", "queued", "timing"] as const; // what needs a person first, what settles itself last
 function Items({ d, p }: { d: ReconReport; p: RekonProps }) {
   const name = (id: string) => p.scope.branches.find((b) => b.id === id)?.name ?? "Cabang";
   if (d.items.length === 0) return null;
+  const where = (i: Item) => `${METRIC_LABEL[i.metric]} · ${name(i.branchId)}`;
+  const key = (i: Item) => `${i.kind}-${i.metric}-${i.ref.kind}-${i.ref.id}-${i.branchId}-${i.day}-${i.entryId ?? i.eventId ?? ""}`;
+  const columns: [DataColumn<Item>, ...DataColumn<Item>[]] = [
+    { id: "dokumen", label: "Dokumen", fill: true, cell: (i) => <ItemCell name={i.kind === "timing" ? `${refName(i)}, dibukukan ${period(i.bookedPeriod ?? "")}` : refName(i)} code={where(i)} href={p.hrefFor(i.ref)} /> },
+    { id: "tanggal", label: "Tanggal", cell: (i) => <span className="whitespace-nowrap">{day(i.day)}</span> },
+    { id: "operasional", label: "Operasional", numeric: true, cell: (i) => (i.fact === null ? NONE : amount(i.fact)) },
+    { id: "buku", label: "Buku besar", numeric: true, cell: (i) => (i.ledger === null ? NONE : amount(i.ledger)) },
+    { id: "selisih", label: "Selisih", numeric: true, cell: (i) => <span className="font-medium whitespace-nowrap">{signed(i.difference)}</span> },
+  ];
+  const list = (label: string, rows: Item[]) => <TableOrRows label={label} columns={columns} rows={rows} rowKey={key} row={(i) => {
+    const href = p.hrefFor(i.ref);
+    const line = `${where(i)} · ${day(i.day)} · operasional ${i.fact === null ? NONE : amount(i.fact)} · buku besar ${i.ledger === null ? NONE : amount(i.ledger)}`;
+    return href ? <RowLink key={key(i)} href={href} title={explain(i)} subtitle={line} /> : <PlainRow key={key(i)} title={explain(i)} subtitle={line} trailing="" />;
+  }} />;
   return (
-    <section aria-labelledby="rincian" className="grid min-w-0 gap-2">
+    <section aria-labelledby="rincian" className="grid min-w-0 gap-4">
       <h2 id="rincian" className={h2}>{`Rincian (${d.items.length})`}</h2>
-      <ul aria-label="Rincian selisih" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0">
-        {d.items.map((i, n) => {
-          const href = p.hrefFor(i.ref);
-          const body = (
-            <span className="grid min-w-0 gap-0.5">
-              <span className="font-medium [overflow-wrap:anywhere]">{explain(i)}</span>
-              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{`${METRIC_LABEL[i.metric]} · ${day(i.day)} · ${name(i.branchId)} · operasional ${i.fact === null ? NONE : amount(i.fact)} · buku besar ${i.ledger === null ? NONE : amount(i.ledger)}`}</span>
-            </span>
-          );
-          return (
-            <li key={`${i.kind}-${i.ref.kind}-${i.ref.id}-${i.branchId}-${n}`} data-item={i.kind} data-ref={i.ref.id}
-              className="border-b border-border px-4 py-3 text-sm last:border-b-0">
-              {href ? (
-                <Link href={href} className="flex min-h-[var(--target)] min-w-0 items-center justify-between gap-3 text-foreground no-underline hover:underline">
-                  {body}<ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                </Link>
-              ) : body}
-            </li>
-          );
-        })}
-      </ul>
+      {GROUPS.map((k) => {
+        const rows = d.items.filter((i) => i.kind === k);
+        if (rows.length === 0) return null;
+        return (
+          <section key={k} aria-label={KIND[k]} data-group={k} className="grid min-w-0 gap-2">
+            <div className="grid min-w-0 gap-0.5">
+              <h3 className="m-0 text-sm font-medium text-foreground">{`${KIND[k]} (${rows.length})`}{k !== "timing" && <span className="font-normal tabular-nums text-muted-foreground">{`, selisih ${signed(rows.reduce((s, i) => s + i.difference, 0))}`}</span>}</h3>
+              <p className={muted}>{HELP[k]}</p>
+            </div>
+            {list(KIND[k], rows.slice(0, SHOWN))}
+            {rows.length > SHOWN && <ShowMore n={rows.length - SHOWN}><div className="pt-2">{list(`${KIND[k]}, lainnya`, rows.slice(SHOWN))}</div></ShowMore>}
+          </section>
+        );
+      })}
     </section>
   );
 }
@@ -79,7 +93,7 @@ function Table({ d, p }: { d: ReconReport; p: RekonProps }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={`${r.day}-${r.branchId}`} data-row={`${r.day}:${r.branchId}`} data-status={r.status} className="border-b border-border last:border-b-0 hover:bg-accent">
-                    <th scope="row" className="h-13 px-3 py-2 font-medium">{day(r.day)}{" "}<span className="block text-xs font-normal text-muted-foreground">{name(r.branchId)}</span></th>
+                    <th scope="row" className="h-13 px-3 py-2 font-medium whitespace-nowrap">{day(r.day)}{" "}<span className="block text-xs font-normal text-muted-foreground">{name(r.branchId)}</span></th>
                     {r.cells.map((c) => <td key={c.metric} data-cell={c.status} className={cn("tabular px-3 py-2 text-right", c.status === "selisih" && "font-semibold")}>{cellText(c)}</td>)}
                     <td className="px-3 py-2"><StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</StatusBadge></td>
                   </tr>
@@ -115,22 +129,20 @@ function Table({ d, p }: { d: ReconReport; p: RekonProps }) {
 export function Rekon(p: RekonProps) {
   const title = "Rekonsiliasi";
   const s = p.scope;
-  const period = <PeriodBar action={s.action} from={s.from} to={s.to} today={s.today} branches={s.branches} branch={s.branch} />;
+  const bar = <PeriodBar action={s.action} from={s.from} to={s.to} today={s.today} branches={s.branches} branch={s.branch} />;
   const subtitle = "Apakah catatan operasional sama dengan buku besar, per hari dan cabang.";
-  if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} subtitle={subtitle} toolbar={period} state={p.state} />;
+  if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} subtitle={subtitle} toolbar={bar} state={p.state} />;
   const d = p.state.data;
   const v = VERDICT[d.verdict];
   const name = (id: string) => s.branches.find((b) => b.id === id)?.name ?? "Cabang";
-  const counts = (["missing", "amount", "placement", "orphan", "queued", "timing"] as const).map((k) => [k, d.items.filter((i) => i.kind === k).length] as const).filter(([, n]) => n > 0);
   return (
-    <ListPage as={p.as} title={title} subtitle={subtitle} toolbar={period} state={{ kind: "rows" }}>
+    <ListPage as={p.as} title={title} subtitle={subtitle} toolbar={bar} state={{ kind: "rows" }}>
       <section aria-labelledby="hasil" data-verdict={d.verdict} className={panel}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <h2 id="hasil" className={h2}>{s.period}</h2>
           <StatusBadge tone={v.tone}>{v.label}</StatusBadge>
           <Link href={p.ledgerHref} className={cn(button, "min-[700px]:ml-auto")}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
         </div>
-        {counts.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{counts.map(([k, n]) => <li key={k} className="tabular">{`${n} · ${KIND[k]}`}</li>)}</ul>}
         {d.unavailable.map((u) => <p key={`${u.metric}-${u.branchId}`} className={muted}>{`${METRIC_LABEL[u.metric]}${u.branchId ? ` · ${name(u.branchId)}` : ""}: ${u.reason}`}</p>)}
         <p className={muted}>Angka buku besar masih sementara sampai pemetaan akun disetujui penanggung jawab keuangan klinik.</p>
       </section>

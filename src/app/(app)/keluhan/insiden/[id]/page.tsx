@@ -10,6 +10,7 @@ import type { Role } from "../../../../../auth/policy";
 import { splitName } from "../../../../../components/shell/sidebar";
 import { PersonCell } from "../../../../../components/templates/person";
 import { DetailPage, PageTitle } from "../../../../../components/templates/templates";
+import { Announcement, Announcer } from "../../../../../components/ui/announcer";
 import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { loadIncident } from "../data";
 import { CloseForm, DetermineForm, InvestigateForm, TakeForm } from "../forms";
@@ -97,8 +98,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function InsidenDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<LoadingList rows={4} />}>
-      <Body params={params} />
-    </Suspense>
+    <Announcer>
+      <Announcement />
+      <Suspense fallback={<LoadingList rows={4} />}>
+        <Body params={params} />
+      </Suspense>
+    </Announcer>
   );
 }

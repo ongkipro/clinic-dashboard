@@ -26,13 +26,7 @@ import { finishTreatment, startTreatment } from "../../../src/modules/treatment/
 import { periods, wibToday } from "../../../src/app/(app)/ringkasan/owner/period";
 import { stepUpForTests } from "../../support/step-up";
 import { startSeed } from "./_clinic";
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
+import { png } from "../../support/png";
 
 // oldest first, as the trend: index i = 7 − weeks ago
 const EXPECTED = [[900_000, 500_000], [1_200_000, 500_000], [0, 0], [1_900_000, 500_000], [-600_000, 500_000], [1_500_000, 500_000], [600_000, 0], [500_000, 500_000]];

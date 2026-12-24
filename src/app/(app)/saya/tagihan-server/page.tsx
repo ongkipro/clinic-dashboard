@@ -118,7 +118,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       {/* The provider refused: not a green message. */}
       {done && <FormNotice answer={sp.ok === "gagal" ? { error: done } : { ok: done }} />}
       {d.invoices.some((i) => i.state === "issued") && <CaraBayar account={d.bank_account} online={payable} />}
-      {d.credit_balance > 0 && <p className="m-0 text-sm font-medium">{`Saldo di KlinikMu: ${rupiah(d.credit_balance)} (dipotong otomatis pada tagihan berikutnya).`}</p>}
+      {d.credit_balance > 0 && <p className="m-0 text-sm font-medium">{`Saldo di KlinikMu: ${rupiah(d.credit_balance)} (dipakai otomatis saat ada tagihan yang harus dibayar).`}</p>}
       <ul className="m-0 grid list-none gap-4 p-0" aria-label="Daftar tagihan server">
         {d.invoices.map((i) => {
           const st = INVOICE[i.state] ?? INVOICE.issued;

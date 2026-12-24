@@ -1,12 +1,13 @@
 "use client";
 // Jual Cepat ▸ Resep menunggu tagihan (P17, rulebook 144): the rest or a repeat of a prescription the pharmacist checked and asked the bill for. One bill per
 // patient; it opens after. The cashier sees the medicine and its price, never why the patient takes it.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { WorkRow } from "../../../components/templates/rows";
 import { RowList } from "../../../components/templates/templates";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { WaitingPickup } from "../../../modules/pharmacy/pickups";
 import type { KasirFormState } from "./actions";
@@ -23,10 +24,6 @@ function BillForm({ ctx, rows }: { ctx: RenderedContext; rows: WaitingPickup[] }
       <SubmitButton variant="outline" className="justify-self-start" pendingLabel="Membuat…">Buat Tagihan</SubmitButton>
     </form>
   );
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 export function WaitingPickups({ ctx, rows }: { ctx: RenderedContext; rows: WaitingPickup[] }) {

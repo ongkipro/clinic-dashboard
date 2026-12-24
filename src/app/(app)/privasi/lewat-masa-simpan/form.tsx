@@ -14,6 +14,7 @@ import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { ReadyText } from "../../../../components/ui/ready-text";
 import { BlockedState, SuccessNotice } from "../../../../components/ui/states";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import { formatPhone } from "../../../../lib/phone";
 import { clearingAfter, clearingBefore, KEEP_HOURS } from "../../../../lib/ready-messages";
 import type { RenderedContext } from "../../../../modules/org/context/context";
@@ -21,10 +22,6 @@ import { ConfirmSubmit } from "../../kasir/confirm";
 import { type ExpireState, expireAction, noticeAction, ruleAction } from "./actions";
 import { EXPIRED, NOTICE, NOTICE_CHANNEL } from "./labels";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[34em]:grid-cols-2";
 const wib = (t: number) => new Date(t + 7 * 3_600_000).toISOString();
 const Check = ({ on }: { on: boolean }) => (
@@ -79,7 +76,7 @@ export function ClearFlow({ ctx, picked, facts, months, now }: { ctx: RenderedCo
     <form action={act} aria-label="Hapus data yang lewat masa simpan" className="min-w-0">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />{subject}
       <FormSection title="Hapus data orang ini" stacked
-        description={`${kept}${files > 0 ? ` Ada ${files} foto atau file di chatnya: periksa dulu, siapa tahu bukti pembayaran.${owner ? "" : " Chat hanya bisa dibuka Owner, jadi minta Owner memeriksanya."}` : ""}`}
+        description={`${kept}${files > 0 ? ` Ada ${files} foto atau berkas di chatnya: periksa dulu, siapa tahu bukti pembayaran.${owner ? "" : " Chat hanya bisa dibuka Owner, jadi minta Owner memeriksanya."}` : ""}`}
         foot={(
           <FormFoot>
             <Button variant="ghost" asChild><Link href={EXPIRED.href}>Batal</Link></Button>
@@ -139,7 +136,7 @@ function NoticeForm({ ctx, subject, about, kept, facts, months, phone, now, only
         foot={<FormFoot><Button variant="ghost" asChild><Link href={EXPIRED.href}>Batal</Link></Button><SubmitButton>Catat</SubmitButton></FormFoot>}>
         {about}
         <ReadyText name="Pesan untuk orangnya" text={clearingBefore(facts, months, new Date(now + (KEEP_HOURS + 24) * 3_600_000))} phone={phone} />
-        <p className="m-0 text-sm text-muted-foreground">Tidak ada nomor, atau pesan dan teleponnya tidak sampai? Pilih Tidak bisa dihubungi. Datanya tetap dihapus 3 x 24 jam kemudian.</p>
+        <p className="m-0 text-sm text-muted-foreground">Tidak ada nomor, atau pesan dan teleponnya tidak sampai? Pilih Tidak bisa dihubungi, lalu datanya bisa langsung dihapus.</p>
         {fields}
       </FormSection>
     </form>

@@ -9,6 +9,7 @@ import { batchWatch, disposalView, type DisposalView, stockContext, type StockCo
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { settingValue } from "../../../../modules/settings/settings";
+import { part } from "../../ringkasan/part";
 import { ownAsked } from "../data";
 import type { Thresholds } from "./model";
 
@@ -28,7 +29,7 @@ export async function loadPemusnahan(cabang?: string): Promise<PemusnahanData> {
       const stock = await stockContext(db);
       const branch = stock.branches.find((b) => b.id === cabang) ?? stock.branches.find((b) => b.id === stock.active_branch_id) ?? stock.branches[0];
       if (!branch) return { kind: "no-branch" as const };
-      const v = (await settingValue(db, "SET-43").catch(() => null)) as Record<string, unknown> | null;
+      const v = ((await part(db, () => settingValue(db, "SET-43")).catch(() => null)) ?? null) as Record<string, unknown> | null;
       const n = (k: string) => (typeof v?.[k] === "number" ? (v[k] as number) : null);
       const t = [n("musnah_kedua_kejadian"), n("musnah_kedua_bulan"), n("musnah_owner")];
       const disposals = await disposalView(db, branch.id);

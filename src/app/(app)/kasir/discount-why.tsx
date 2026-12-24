@@ -32,7 +32,7 @@ export function DiscountWhyFields({ i, name, why, full, visit, originals, onChan
         {(c) => <FormInput {...c} name={`note:${i}`} maxLength={200} aria-label={`Catatan diskon ${name}`} value={why.note} placeholder="Contoh: dijanjikan manajer" onChange={(e) => onChange({ note: e.target.value })} />}
       </Field>
       {reason === "touch_up" && (originals.length > 0 ? (
-        <Field label="Mengulang tindakan yang mana" className="min-[700px]:col-span-2" help="Potongannya paling banyak sebesar yang dibayar untuk tindakan itu. Pengulangan kedua dan seterusnya diputuskan owner.">
+        <Field label="Mengulang tindakan yang mana" className="min-[700px]:col-span-2" help="Potongannya paling banyak sebesar yang dibayar untuk tindakan itu. Pengulangan kedua dan seterusnya diputuskan Owner.">
           {(c) => (
             <FormSelect {...c} name={`orig:${i}`} aria-label={`Tindakan yang diulang untuk ${name}`} value={why.original} placeholder="Pilih tindakan" onChange={(e) => onChange({ original: e.target.value })}>
               <option value="">Pilih tindakan</option>

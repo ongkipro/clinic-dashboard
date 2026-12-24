@@ -6,14 +6,15 @@ import { type PaperState, runPaper, stay, str, UUID } from "../pelimpahan/run";
 
 const LOST = "Janji tidak ditemukan. Muat ulang halaman.";
 const REASONS: Record<string, string> = {
-  before_release_time: "Slot belum bisa dilepas. Tunggu sampai lewat batas terlambat.", slot_released: "Slot ini sudah dilepas. Muat ulang halaman.",
+  before_release_time: "Slot belum bisa dilepas. Tunggu sampai batas terlambatnya lewat.", slot_released: "Slot ini sudah dilepas. Muat ulang halaman.",
   start: "Pilih jam lain hari ini.", start_passed: "Jam janji ini sudah lewat. Buat janji baru untuk pasien.", slot_taken: "Jam itu baru saja terisi. Pilih jam lain.",
   patient_overlap: "Pasien sudah punya janji di jam yang sama.", not_today: "Janji ini bukan untuk hari ini. Pakai Ubah Jadwal.", no_deposit: "Tidak ada DP yang ditahan. Pakai Ubah Jadwal atau Batalkan.",
-  visited_here: "Pasien ini sudah dilayani hari ini. Tutup janjinya sebagai Datang, Layanan Tidak Dilakukan.", still_room: "Masih ada jam kosong hari ini. Tawarkan dulu ke pasien.",
+  visited_here: "Pasien ini sudah dilayani hari ini. Buka janjinya, lalu pilih Gabungkan atau Datang, Layanan Tidak Dilakukan.", still_room: "Masih ada jam kosong hari ini. Tawarkan dulu ke pasien.",
+  clinic_cause: "Petugas janji ini tidak ada karena klinik, bukan karena pasien terlambat. Pakai Ubah Jadwal atau Batalkan: DP tidak hangus dan pasien memilih saldo atau uang kembali.",
   not_held: "Janji ini tidak sedang menunggu DP. Muat ulang halaman.", hold_expired: "Batas waktu DP sudah lewat. Muat ulang halaman.", hold_running: "Batas waktu DP belum lewat. Muat ulang halaman.",
   reference: "Isi nomor referensi dari bukti bayar, 6 sampai 60 huruf atau angka tanpa spasi.", reference_used: "Nomor referensi ini sudah dicatat untuk booking lain.",
   already_noted: "Ini sudah dicatat. Muat ulang halaman.", service_gone: "Layanan ini tidak lagi ditawarkan di cabang ini. Buat janji baru untuk layanan lain.",
-  sent_at: "Waktu kirim harus setelah booking dibuat dan tidak di masa depan.", late_money: "Periksa jumlah, nomor referensi dan pilihan pasien.", not_rebooked: "Pesan ulang jam yang sama dulu, lalu catat uangnya.",
+  sent_at: "Waktu kirim harus setelah booking dibuat dan tidak di masa depan.", late_money: "Periksa lagi jumlah, nomor referensi, dan pilihan pasien.", not_rebooked: "Pesan ulang jam yang sama dulu, lalu catat uangnya.",
   hold_exists: "Pasien ini masih punya booking lain yang menunggu DP.", reason: "Tulis alasannya, minimal 3 huruf.", not_scheduled: "Janji ini sudah tidak terjadwal. Muat ulang halaman.",
   ERR_NOT_FOUND: LOST,
 };

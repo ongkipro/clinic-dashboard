@@ -346,7 +346,7 @@ export function RequestDetailView({ detail, options, copy, ctx, facts }: { detai
                 {task && !task.approved_at
                   ? <p className="m-0 text-sm">{`Diteruskan ke ${task.branch_name}, ${at(new Date(task.sent_at))} WIB. Serah terima dibuka setelah dokter di sana memeriksa salinannya.`}</p>
                   : !task && copy.branches.length > 0 && copies.length === 0 ? <SendCopyTaskForm {...step} main={next === "salinan"} branches={copy.branches} />
-                  : <ConfirmCopyHandoffForm {...step} main={next === "salinan"} verifiedAt={verified} copies={copies} />}
+                  : <ConfirmCopyHandoffForm {...step} main={next === "salinan"} verifiedAt={verified} copies={copies} fileKnown={task?.file_known === true} />}
                 {!task && copy.branches.length > 0 && copies.length > 0 && <Disclosure summary="Minta dokter memeriksa salinannya dulu"><div className="pt-1"><SendCopyTaskForm {...step} main={false} branches={copy.branches} /></div></Disclosure>}
                 {elsewhere.length > 0 && <Disclosure summary="Pindahkan ke cabang lain"><div className="pt-1"><MoveCopyTaskForm {...step} main={false} branches={elsewhere} /></div></Disclosure>}
                 {copy.branches.length > 0 && (

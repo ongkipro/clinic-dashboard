@@ -26,7 +26,7 @@ import {
   addPrescriptionItem, cancelDispensing, createPrescription, getDispensing, getPrescription, handOver, prepareDispensing, printLabel, signPrescription,
 } from "../../src/modules/pharmacy/pharmacy";
 import { declineProduct, releaseMedicine, releaseOptions } from "../../src/modules/pharmacy/product-bill";
-import { billPickups, cancelPickup, pickupGet, pickupList, requestPickup, setSupplyDays, splitDispensing, waitingPickups } from "../../src/modules/pharmacy/pickups";
+import { billPickups, cancelPickup, pickupGet, pickupList, requestPickup, setSupplyDays, sentBack, splitDispensing, waitingPickups } from "../../src/modules/pharmacy/pickups";
 import { receiveFromSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { closeVisit } from "../../src/modules/visits/visits";
 import { runOutboxBatch } from "../../src/workers/outbox";
@@ -285,7 +285,15 @@ describe("repeats (STOCK-02, STOCK-03)", () => {
     const { pid, v } = await visitOf("Pasien Berubah");
     const { items: [item] } = await prescribe(v, [{ p: cream, q: "1", repeats: 1, days: 20 }]);
     await first(pid, v, cream, 95_000, 1);
-    expect(await come(item, 1, undefined, { ...NO, pregnancy: true })).toMatchObject({ state: "doctor" });
+    const notices = () => h.admin.query(`select recipient_role, recipient_staff_id, branch_id, subject_kind from notifications where tenant_id = $1 and type = 'pickup_doctor' and subject_id = $2`, [A.tenantId, v]).then((r) => r.rows);
+    const said = (p: P) => as(p, (db) => sentBack(db, [item]));
+    expect(await said(DOC)).toEqual({});
+    const twice = key();
+    for (let i = 0; i < 2; i++) expect(await as(PH, (db) => requestPickup(db, twice, item, { quantity: 1, changed: { ...NO, pregnancy: true } }))).toMatchObject({ state: "doctor" });
+    // 0354: the prescriber hears of it once, by the visit; what the patient said is read there, by who may read the prescription
+    expect(await notices()).toEqual([{ recipient_role: null, recipient_staff_id: DOC.staffId, branch_id: A.b1, subject_kind: "visit" }]);
+    expect((await said(DOC))[item].changed).toEqual({ ...NO, pregnancy: true });
+    for (const p of [FO, PHB2, PUR, BPH]) expect(await said(p), p.role).toEqual({});
     expect(await why(come(item, 1, "Tetap mau"))).toBe("ERR_VERSION_CONFLICT:ask_doctor");
     expect((await as(FO, (db) => waitingPickups(db, null))).some((w) => w.patient === "Pasien Berubah")).toBe(false);
   });

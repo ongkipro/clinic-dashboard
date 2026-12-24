@@ -1,7 +1,7 @@
 // Permintaan Calon Pasien data (ACCESS-12, -13, -30), and the frame of the officers' other pages: the privacy officers only; the database
 // decides in the reader each page calls (contact_clearing_list 0228, privacy_overview).
 import "server-only";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -10,7 +10,6 @@ import { OFFICERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type No = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not_found" };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 
 export async function officerFrame<T>(fn: (db: Db, staffId: string) => Promise<T>): Promise<No | { kind: "ok"; ctx: RenderedContext; role: string; v: T }> {
   const rc = await requestContext();

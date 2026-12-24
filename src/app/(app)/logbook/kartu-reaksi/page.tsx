@@ -32,7 +32,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadLogbook(typeof q.cabang === "string" ? q.cabang : undefined, "emergency_kit");
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "logbook", page: "/logbook", role: d.role }} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const hospital = await referral();
   return (
     <>

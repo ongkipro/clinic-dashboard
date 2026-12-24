@@ -40,7 +40,7 @@ describe("an allergy in the name of a medicine", () => {
     expect(allergiesInName(["Lido"], "Lidokain 2%")).toEqual([]);
     expect(allergiesInName([], "Lidokain 2%")).toEqual([]);
   });
-  const rx = (state: "draft" | "signed") => ({ id: U(1), state, mine: true, prescriber: "dr. Uji", is_acute: false, signed_at: "2026-12-24T01:00:00Z", valid_until: null, valid_days: null, released: [],
+  const rx = (state: "draft" | "signed") => ({ id: U(1), state, mine: true, prescriber: "dr. Uji", is_acute: false, signed_at: "2026-12-24T01:00:00Z", valid_until: null, valid_days: null, released: [], sentBack: {},
     items: [{ id: U(2), item: { id: U(3), name: "Gel Klindamisin 1%", unit: "tube" }, quantity: 1, signa: "Oles tipis", kfa_code: null, external_use: true, supply_days: null, repeats: 0, dispensing: null }] });
   const panel = (state: "draft" | "signed", allergies: string[]) => text(renderToStaticMarkup(createElement(ResepPanel, { ctx, visit: U(4), prescriptions: [rx(state)], catalog: [], planVersions: [], canWrite: true, allergies } as never)));
   it("stands on the line before the signature, stays on a signed one, and is absent without a match", () => {
@@ -61,7 +61,7 @@ describe("photo consent on the photo card", () => {
     expect(open).toContain("Catat Persetujuan");
     expect(open).toContain(`value="${path}"`);
     const nurse = card(undefined);
-    expect(text(nurse)).toContain("Minta dokter, Beauty Consultant, atau FO mencatatnya dulu.");
+    expect(text(nurse)).toContain("Minta dokter, Beauty Consultant, atau front office mencatatnya dulu.");
     expect(nurse).not.toContain("Catat Persetujuan");
     expect(card(null)).not.toContain("Catat Persetujuan");
   });

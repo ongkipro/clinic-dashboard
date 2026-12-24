@@ -14,8 +14,8 @@ export const KIND_PROFESSIONS: Record<string, readonly string[]> = {
 };
 // Why the viewer cannot verify a credential, in words (review r1 P2-1; plan r1 P3-1).
 export const DECIDE_BLOCKED: Record<string, string> = {
-  holder: "Anda pemegang kredensial ini; orang lain yang memverifikasi.",
-  recorder: "Anda yang mencatat kredensial ini; orang lain yang memverifikasi.",
-  inviter: "Anda yang mengundang staf ini; orang lain yang memverifikasi.",
-  facility_head: "Penanggung Jawab Klinik cabang ini yang memverifikasi.",
+  holder: "Ini izin Anda sendiri, jadi orang lain yang memeriksanya.",
+  recorder: "Anda yang mencatat izin ini, jadi orang lain yang memeriksanya.",
+  inviter: "Anda yang mengundang staf ini, jadi orang lain yang memeriksa izinnya.",
+  facility_head: "Penanggung Jawab Klinik cabang ini yang memeriksanya.",
 };

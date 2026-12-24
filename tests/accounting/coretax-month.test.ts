@@ -130,6 +130,50 @@ describe("the month of the money", () => {
     await same(now());
   });
 
+  it("0407: several parts of a balance and several payouts lose no rupiah; a package from before the app is its own document; a clinic that left PKP still files a return", async () => {
+    const [p1, p2, p3] = [await w.patient(w.A, w.A.b1), await w.patient(w.A, w.A.b1), await w.patient(w.A, w.A.b1)];
+    const payout = async (pid: string, amount: number, by: "cash" | "transfer" = "cash") => {
+      const r = await w.as(w.MGR, (db) => requestPayout(db, key(), pid, w.A.b1, { amount, cause: "patient", reason: "Pasien minta uangnya kembali" } as never));
+      if (r.approval_id) await w.as(w.OWN, (db) => decideApproval(db, r.approval_id!, true));
+      await w.as(w.FO, (db) => payRefund(db, key(), r.refund_id, by, by === "transfer" ? { bank: "BCA", reference: "TRF-0407" } : undefined));
+    };
+    // three balances of 106 carry 11 each, the bill of 318 they pay carries 32: the rupiah left over is a return
+    const [tiny, three] = [await item("taxable_service", "CM-T1", 106), await item("taxable_service", "CM-T3", 318)];
+    for (let i = 0; i < 3; i++) await cancel((await buy(p1, tiny, [cash(106)])).pkg);
+    await buy(p1, three, [{ method: "balance", amount: 318 }]);
+    await same(now());
+    // one package paid out in three parts
+    const a = await buy(p2, taxed, [cash(G)]);
+    await cancel(a.pkg);
+    for (const n of [300_000, 300_000, 510_000]) await payout(p2, n);
+    const back = of(await file(now(), "retur"), a.number);
+    expect([back.length, back.reduce((t, r) => t + r.vat, 0), back.reduce((t, r) => t + r.base, 0)]).toEqual([3, V, G - V]);
+    // a package without a bill line of the app: closed to the balance nothing is returned, its payout is
+    const old = await buy(p3, small, [cash(333_000)]);
+    await cancel(old.pkg);
+    await surgery("packages", "invoice_line_id = null, invoice_id = null, restored_from_id = $2", "id = $1", [old.pkg, a.pkg]);
+    const doc = `PAKET-${old.pkg.replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+    expect(of(await file(now(), "retur"), doc)).toEqual([]);
+    await same(now());
+    await payout(p3, 333_000, "transfer"); // no payment of the app behind it
+    expect(of(await file(now(), "retur"), doc)).toEqual([expect.objectContaining({ vat: 33_000 })]);
+    await same(now());
+    // no longer PKP: a month that holds only this return is still filed, a month with nothing is not
+    const block = async (m: string) => (await w.h.admin.query(`select coretax_block($1, $2) as b`, [w.A.tenantId, m])).rows[0].b as string | null;
+    const e = (await w.h.admin.query(`select id, effective_at::text as at from vat_events where tenant_id = $1 order by created_at desc, id desc limit 1`, [w.A.tenantId])).rows[0];
+    const pkp = (await w.h.admin.query(`select pkp_effective_from::text as d from tenants where id = $1`, [w.A.tenantId])).rows[0].d;
+    await surgery("vat_events", "effective_at = $2::timestamptz", "id = $1", [e.id, "2023-05-10 10:00+07"]);
+    await w.h.admin.query(`update tenants set is_pkp = false, pkp_effective_from = null where id = $1`, [w.A.tenantId]);
+    try {
+      expect((await w.h.admin.query(`select count(*)::int as n from coretax_rows($1, '2023-05')`, [w.A.tenantId])).rows[0].n).toBe(0);
+      expect(await block("2023-05")).not.toBe("not_pkp");
+      expect(await block("2023-04")).toBe("not_pkp");
+    } finally {
+      await w.h.admin.query(`update tenants set is_pkp = true, pkp_effective_from = $2::date where id = $1`, [w.A.tenantId, pkp]);
+      await surgery("vat_events", "effective_at = $2::timestamptz", "id = $1", [e.id, e.at]);
+    }
+  });
+
   it("a month exported by the month of the bill keeps that rule; its bill is not filed again when it is paid later, only what lowers it", async () => {
     const pid = await w.patient(w.A, w.A.b1);
     const { invoiceId } = await w.as(w.FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));

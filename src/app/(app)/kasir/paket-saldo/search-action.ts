@@ -15,13 +15,13 @@ export async function balanceSearchAction(_prev: BalanceSearchState, f: FormData
   const q = typeof raw === "string" ? raw.trim() : "";
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: "Peran Anda tidak dapat mencari pasien di Kasir.", q };
+  if (rc.kind === "blocked") return { error: "Anda tidak memiliki akses untuk mencari pasien di Kasir.", q };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, q };
   if (q.length < 2 || q.length > 80) return { error: "Tulis minimal 2 huruf nama atau No. RM.", q };
   try {
     return { hits: (await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q))) as PatientHit[], q };
   } catch (e) {
-    if (e instanceof CommandError) return { error: e.code === "ERR_FORBIDDEN" ? "Peran Anda tidak dapat mencari pasien di Kasir." : "Periksa kata pencarian.", q };
+    if (e instanceof CommandError) return { error: e.code === "ERR_FORBIDDEN" ? "Anda tidak memiliki akses untuk mencari pasien di Kasir." : "Kata pencarian belum bisa dipakai. Tulis nama atau No. RM.", q };
     // the error's name only: its text may repeat the query
     console.error("paket-saldo: search failed", { error: e instanceof Error ? e.name : "unknown" });
     return { error: "Pencarian belum berhasil. Coba lagi.", q };

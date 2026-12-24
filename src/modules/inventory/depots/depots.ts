@@ -13,11 +13,7 @@ const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "E
 // Domain refusals stored by runCommand: a replay of the same key gets the same refusal without running.
 const STORED = new Set(["ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class DepotError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class DepotError extends CommandError {}
 const asError = (e: unknown): DepotError | null => {
   if (e instanceof DepotError) return e;
   const m = CODE.exec((e as { message?: string }).message ?? "");
@@ -60,6 +56,16 @@ const qty = (q: Qty) => {
 export type Line = { batchId: string; quantity: Qty };
 const lines = (ls: Line[]) => ls.map((l) => ({ batch_id: l.batchId, quantity: qty(l.quantity) }));
 
+/** After a refusal for too little or unusable stock: which of the lines it was, with what is there now. Asked in a transaction of its own. */
+export async function refusedLines(db: pg.ClientBase, depotId: string, ls: Line[]): Promise<{ name: string; batchNo: string; unit: string; available: number; unfit: boolean }[]> {
+  const { holdings } = await getDepot(db, depotId);
+  return ls.flatMap((l) => {
+    const h = holdings.find((x) => x.batch_id === l.batchId);
+    if (!h) return [];
+    const available = Math.round((Number(h.quantity) - Number(h.vial?.remaining ?? 0)) * 10_000) / 10_000; // an opened vial stays where it is
+    return h.unfit || available < Number(l.quantity) ? [{ name: h.name, batchNo: h.batch_no, unit: h.unit, available, unfit: !!h.unfit }] : [];
+  });
+}
 export async function createDepot(db: pg.ClientBase, key: string, d: { branchId: string | null; name: string; kind: DepotKind; roomId?: string | null }) {
   const p = { branch_id: d.branchId, name: d.name, kind: d.kind, room_id: d.roomId ?? null };
   const out = await command<string>(db, "depot_save", key, { depot_id: null, depot: p }, `select depot_save(null, $1::jsonb) as r`, [JSON.stringify(p)]);

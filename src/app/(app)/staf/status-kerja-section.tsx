@@ -9,7 +9,7 @@ import { day } from "../komisi/labels";
 import { DeductionForm, EmploymentForm } from "./status-kerja-form";
 
 export async function EmploymentSection({ staffId, manage, today, ctx }: { staffId: string; manage: boolean; today: string; ctx: RenderedContext }) {
-  const rc = await requestContext({ activity: false });
+  const rc = await requestContext();
   if (rc.kind !== "ok" || !["owner", "admin_pusat"].includes(rc.active.context.actingRole)) return null;
   const [rows, agreement] = await withTenantContext(await appPool(), rc.active.context, async (db) => [await employmentOf(db, staffId), await deductionOf(db, staffId)] as const);
   return <EmploymentView rows={rows} agreement={agreement} staffId={staffId} manage={manage} today={today} ctx={ctx} />;

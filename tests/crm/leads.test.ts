@@ -440,3 +440,15 @@ describe("T-092 roles, masking and tenants", () => {
     expect(trg).toHaveLength(7);
   });
 });
+
+it("Tambah Lead: two people who write down the same number at once make one open lead; another person on that number and another clinic are allowed", async () => {
+  const lead = (contactName: string, onePerNumber = true) => ({ source: "phone" as const, contactName, contactPhone: "+6281290017733", onePerNumber });
+  const k = key();
+  const first = await as(CS, (db) => createLead(db, k, lead("Larissa Satu")));
+  const two = await Promise.all([1, 2].map(() => why(as(CS, (db) => createLead(db, key(), { ...lead("Mira Dua"), contactPhone: "+6281290017734" })))));
+  expect(two.sort()).toEqual(["ERR_VERSION_CONFLICT:open_lead_same_number", "ok"]);
+  expect(await why(as(CS, (db) => createLead(db, key(), lead("Larissa Satu"))))).toBe("ERR_VERSION_CONFLICT:open_lead_same_number");
+  expect((await as(CS, (db) => createLead(db, k, lead("Larissa Satu")))).leadId).toBe(first.leadId); // a resend
+  expect(await why(as(CS, (db) => createLead(db, key(), lead("Ibu Larissa", false))))).toBe("ok");
+  expect(await why(as(BCS, (db) => createLead(db, key(), lead("Larissa Satu"))))).toBe("ok");
+});

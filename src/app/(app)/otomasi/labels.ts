@@ -7,7 +7,7 @@ export const SCENARIOS: [string, string, string][] = [
   ["aftercare", "Aftercare", "hari setelah kunjungan"],
   ["kepuasan", "Survei kunjungan", "hari setelah kunjungan"],
   ["belum_jadwal", "Kontrol yang diminta dokter", "hari setelah kunjungan"],
-  ["rencana", "Rencana yang belum dipilih", "hari setelah kunjungan"],
+  ["rencana", "Rencana perawatan yang belum dipilih", "hari setelah kunjungan"],
   ["isi_ulang", "Isi ulang kosmetik", "hari sebelum perkiraan habis"],
 ];
 export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"], ["ulasan", "Ajakan ulasan"]]);
@@ -15,7 +15,7 @@ export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCE
 export const HELP: Record<string, string> = {
   kepuasan: "Menyebut tanggal kunjungan dan cabang. Berhenti bila pasien menolak pesan.",
   belum_jadwal: "Hanya bila dokter meminta kontrol dan janjinya belum dibuat.",
-  rencana: "Promo.", isi_ulang: "Promo. Hanya kosmetik yang lama pakainya sudah diisi di Master Item, tidak pernah obat atau alat.", ulang_tahun: "Promo.",
+  rencana: "Promo.", isi_ulang: "Promo. Hanya untuk kosmetik yang lama pakainya sudah diisi di Master Item, bukan obat atau alat.", ulang_tahun: "Promo.",
 };
 export const TEMPLATES: [string, string, string][] = [
   ["pengingat", "Perawatan", "pengingat_janji"], ["aftercare", "Perawatan", "tindak_lanjut_perawatan"], ["kepuasan", "Perawatan", "survei_kunjungan"],
@@ -28,8 +28,8 @@ export const FIELDS: Record<string, string> = {
   pengingat: "{{1}} nama pasien, {{2}} klinik, cabang, hari dan jam janji", aftercare: `${NAME_PLACE}, {{3}} tanggal kunjungan`, kepuasan: `${NAME_PLACE}, {{3}} tanggal kunjungan`,
   belum_jadwal: `${NAME_PLACE}, {{3}} tanggal kunjungan`, rencana: NAME_PLACE, isi_ulang: NAME_PLACE, ulang_tahun: NAME_PLACE, ulasan: NAME_PLACE,
 };
-export const ONE_FIELD = "Templat promo dengan satu isian saja: {{1}} berisi cabang, bukan nama.";
-export const WAITS_LOCKED = "WhatsApp belum mengirim pesan, aturan sudah tersimpan. Pesan promo juga menunggu dokumen persetujuan promo klinik disetujui.";
+export const ONE_FIELD = "Bila templat promo hanya punya satu isian, {{1}} berisi cabang, bukan nama pasien.";
+export const WAITS_LOCKED = "Kirim pesan WhatsApp belum aktif, tetapi aturannya sudah tersimpan. Pesan promo juga menunggu dokumen persetujuan promo klinik disetujui.";
 export const LOCKED = "Kirim promo masih dikunci sampai dokumen persetujuan promo klinik disetujui. Skenario promo belum membuat pesan. Pesan perawatan tetap berjalan.";
 export const STATE_FILTERS: [string, string][] = [["all", "Semua"], ["queued", "Antre"], ["sent", "Terkirim"], ["capped", "Batas tercapai"], ["skipped", "Dilewati"], ["failed", "Gagal"], ["unknown", "Belum pasti"]];
 export const DELIVERY: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {

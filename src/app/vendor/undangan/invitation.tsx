@@ -1,5 +1,5 @@
 "use client";
-// Undangan Tim Vendor body (HYG-003, DEC-036; HYG-AUDIT-69): reads the token from the link's fragment (useLinkToken) and posts it to
+// Undangan Tim KlinikMu body (HYG-003, DEC-036; HYG-AUDIT-69): reads the token from the link's fragment (useLinkToken) and posts it to
 // the console's sessionless staff-invite-lookup (the vendor host takes no Server Action, src/proxy.ts). Shows the invited name and
 // roles; an invalid, used or expired token shows one message and the way to sign in.
 import Link from "next/link";

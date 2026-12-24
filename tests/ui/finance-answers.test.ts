@@ -33,7 +33,7 @@ describe("a payment on a receivable", () => {
   };
   it("in full: the receipt opens, since the form with its answer leaves the page; in part: the answer stays", async () => {
     expect(await pay(0)).toEqual({ to: `redirect /kasir/struk/${U(9)}?dari=${U(2)}` });
-    expect(await pay(10_000)).toMatchObject({ ok: "Pembayaran piutang diterima. Struk KW-1. Kembalian Rp5.000." });
+    expect(await pay(10_000)).toMatchObject({ ok: "Pembayaran piutang diterima. Struk KW-1. Kembalian Rp5.000.", receipt: U(9) }); // its receipt is printed from the answer
   });
 });
 

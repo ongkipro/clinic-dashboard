@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ContextFields } from "../../../../components/context-fields";
-import { InviterField } from "../../../../components/patients/inviter-field";
+import { SourceFields } from "../../../../components/patients/source-fields";
 import { GUARDIAN_DOC } from "../[id]/labels";
 import { FormColumns, FormFoot, FormGuide, FormSection } from "../../../../components/templates/form-page";
 import { PersonCell } from "../../../../components/templates/person";
@@ -65,12 +65,12 @@ function MatchList({ label, matches, lead }: { label: string; matches: Match[]; 
 }
 
 // The placeholder follows the chosen field, so a name is never typed into a phone search (visual P2).
-const SEARCH_HINT: Record<string, string> = { phone: "Contoh: 081234567890", name: "Nama pasien", mrn: "Contoh: RM-000123", nik: "16 digit NIK" };
+const SEARCH_HINT: Record<string, string> = { phone: "Contoh: 081234567890", name: "Nama pasien", mrn: "Contoh: RM-000123", nik: "16 angka NIK" };
 
 const STEP_H2 = "m-0 w-fit text-base font-semibold text-foreground";
 // Both steps stay mounted, so going back to the search keeps what was typed. `run` starts everything over: a link to this same page
 // would keep the answer on screen.
-export function Registration(p: { ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; lead?: string }) {
+export function Registration(p: { ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; lead?: string; source?: string }) {
   const [run, setRun] = useState(0);
   const [step, setStep] = useState(1);
   // the heading of the step now shown takes the focus, since the pressed button is gone
@@ -89,8 +89,8 @@ export function Registration(p: { ctx: RenderedContext; branches: Branch[]; need
       <div hidden={step !== 1}>
         <FormColumns side={<FormGuide title="Setelah mencari" items={[
           "Pasien sudah ada: buka profilnya atau langsung buat janji.",
-          "Belum ada: isi data pasien baru. Nama atau nomor HP yang dicari ikut terisi.",
-          "Pasien di bawah umur perlu data wali.",
+          "Belum ada: tekan Isi Data Pasien Baru. Nama atau nomor HP yang Anda cari sudah terisi di sana.",
+          "Pasien di bawah 18 tahun dan bayi baru lahir perlu data wali.",
         ]} />}>
           <section aria-labelledby="cari-dulu" className={`grid min-w-0 gap-4 ${SURFACE_CARD}`}>
             <div className="grid min-w-0 gap-1">
@@ -149,8 +149,8 @@ function SearchFirst({ ctx, lead, onNew }: { ctx: RenderedContext; lead?: string
 
 type Branch = { id: string; name: string };
 
-export function RegisterForm({ ctx, branches, needsBranch, lead, onBack, restart }: {
-  ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; lead?: string; onBack?: () => void; restart?: () => void;
+export function RegisterForm({ ctx, branches, needsBranch, lead, source, onBack, restart }: {
+  ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; lead?: string; source?: string; onBack?: () => void; restart?: () => void;
 }) {
   const [state, action] = useActionState<RegisterState & { n: number }, FormData>(
     async (prev, f) => ({ ...(await registerAction(prev, f)), n: prev.n + 1 }),
@@ -173,11 +173,11 @@ export function RegisterForm({ ctx, branches, needsBranch, lead, onBack, restart
       </Answer>
     );
   }
-  return <RegisterFields key={state.n} ctx={ctx} branches={branches} needsBranch={needsBranch} state={state} action={action} lead={lead} onBack={onBack} restart={restart} />;
+  return <RegisterFields key={state.n} ctx={ctx} branches={branches} needsBranch={needsBranch} state={state} action={action} lead={lead} source={source} onBack={onBack} restart={restart} />;
 }
 
-function RegisterFields({ ctx, branches, needsBranch, state, action, lead, onBack, restart }: {
-  ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; state: RegisterState; action: (f: FormData) => void; lead?: string; onBack?: () => void; restart?: () => void;
+function RegisterFields({ ctx, branches, needsBranch, state, action, lead, source, onBack, restart }: {
+  ctx: RenderedContext; branches: Branch[]; needsBranch: boolean; state: RegisterState; action: (f: FormData) => void; lead?: string; source?: string; onBack?: () => void; restart?: () => void;
 }) {
   const v = state.values ?? {};
   const err = state.fields ?? {};
@@ -212,7 +212,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, onBac
             </>
           ) : (
             <>
-              <p className="m-0 text-sm font-semibold">Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama. Pilih atau buat baru.</p>
+              <p className="m-0 text-sm font-semibold">Sudah ada pasien dengan nomor HP ini, atau dengan nama dan tanggal lahir yang sama.</p>
               <MatchList label="Pasien yang mirip" matches={pause.matches} lead={lead} />
               <p className={hintCls}>Bila orang yang sama, buka profilnya di atas. Bila orang berbeda, tekan Buat Baru.</p>
               {sealed && (
@@ -255,7 +255,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, onBac
             )}
           </Field>
         </div>
-        <InviterField value={v.inviter} name={v.inviter_name} mayKnow={v.inviter_may_know === "on"} />
+        <SourceFields source={state.values ? v.source : source} lead={source && lead} inviter={v.inviter} inviterName={v.inviter_name} mayKnow={v.inviter_may_know === "on"} />
       </FormSection>
       }>
       <FormSection title="Identitas" stacked>
@@ -298,7 +298,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, onBac
               {(c) => <input {...c} className={input} value={sealed.masked} readOnly />}
             </Field>
           ) : (
-            <Field label={type === "nik" ? "NIK (16 digit)" : "Nomor identitas"} help="Disimpan aman dan tidak ditampilkan lagi." error={err.identity_number}>
+            <Field label={type === "nik" ? "NIK (16 angka)" : "Nomor identitas"} help={state.error ? "Isi lagi nomornya. Demi keamanan, nomor tadi tidak ditampilkan ulang." : "Disimpan aman dan tidak ditampilkan lagi."} error={err.identity_number}>
               {(c) => <FormInput {...c} lock={type === "nik" ? "digits" : "code"} maxLength={type === "nik" ? 16 : undefined} name="identity_number" placeholder={type === "nik" ? "Contoh: 3171012345670001" : "Masukkan nomor identitas"} autoComplete="off" />}
             </Field>
           ))}

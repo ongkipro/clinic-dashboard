@@ -92,7 +92,7 @@ async function signIn(page: Page, email: string) {
   secrets.set(email, secret);
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${VENDOR}/vendor/tenant`);
+  await page.waitForURL(`${VENDOR}/vendor`);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 403") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));

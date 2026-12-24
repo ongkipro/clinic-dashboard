@@ -28,19 +28,17 @@ import { useAnnounce } from "../../../components/ui/announcer";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { FormColumns, FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
-import { FORM, FormEnd, stay, useLeave } from "../pembelian/forms";
+import { Key } from "../../../components/ui/form-key";
+import { FORM, FormEnd, stay, useLeave } from "../pembelian/form-parts";
 import { COSMETIC_INJECTED, COSMETIC_NUMBER } from "../../../modules/inventory/cosmetic-number";
 import { formatQtyId } from "../../../modules/import/sheet";
-import { ItemMarks, ItemPack, type ItemExtra } from "./item/extras";
+import { ItemMarks, ItemNumber, ItemPack, type ItemExtra } from "./item/extras";
+import { FindBox, findByCode } from "./opname/find";
 import { LetterFields } from "./penarikan/letter";
 
 const GRID2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2";
 const CHECK = "flex min-h-[var(--target)] items-center gap-3 text-sm";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // A sheet: a plain button that opens the form in place; kept open once used.
 function Sheet({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -52,12 +50,12 @@ export type ItemFormValue = {
   id?: string; name?: string; unit: string; vial_size: number | null; opened_use_hours: number | null; storage: string; registration_no: string | null; high_value: boolean; active: boolean;
   material_class?: string; opened_use_source?: string | null;
 } & ItemExtra;
-export function ItemForm({ ctx, options, value, unitLocked = false }: {
-  ctx: RenderedContext; options?: { catalog_item_id: string; name: string; code: string }[]; value?: ItemFormValue; unitLocked?: boolean;
+export function ItemForm({ ctx, options, value, unitLocked = false, pick = "" }: {
+  ctx: RenderedContext; options?: { catalog_item_id: string; name: string; code: string }[]; value?: ItemFormValue; unitLocked?: boolean; pick?: string;
 }) {
   const [s, act] = useActionState<StockFormState, FormData>(saveItemAction, {});
   const v = value;
-  const [catalog, setCatalog] = useState("");
+  const [catalog, setCatalog] = useState(pick);
   const [storage, setStorage] = useState(v?.storage ?? "ruang");
   const [toxin, setToxin] = useState(v?.toxin ?? false);
   const [number, setNumber] = useState(v?.registration_no ?? "");
@@ -71,7 +69,7 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
   if (options?.length === 0) return null;
   const basic = (
     <>
-      <Field label="Satuan pakai" help={unitLocked ? "Tidak dapat diubah: item sudah punya batch, batas stok, atau hitungan." : "Satuan saat barang dipakai. Tidak dapat diubah setelah ada stok."}>{(c) => (
+      <Field label="Satuan pakai" help={unitLocked ? "Tidak dapat diubah lagi, karena item sudah punya batch, batas stok, atau hitungan." : "Satuan saat barang dipakai. Tidak dapat diubah setelah ada stok."}>{(c) => (
         <input {...c} name="unit" required maxLength={12} defaultValue={v?.unit ?? ""} placeholder="Contoh: ml, U, pcs" className={FIELD_INPUT} readOnly={unitLocked} aria-readonly={unitLocked || undefined} />
       )}</Field>
       <Field label="Suhu simpan">{(c) => (
@@ -80,6 +78,7 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
         </FormSelect>
       )}</Field>
       <Field label="Nomor izin edar (BPOM/KFA)" optional help={COSMETIC_NUMBER.test(number) && (toxin || size) ? <span className="text-destructive">{COSMETIC_INJECTED}</span> : undefined}>{(c) => <FormInput {...c} lock="uppercaseCode" name="registration_no" maxLength={40} onChange={(e) => setNumber(e.target.value)} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" />}</Field>
+      <ItemNumber value={v} typed={s.values} />
     </>
   );
   const vial = (
@@ -152,7 +151,7 @@ export function ReceiveForm({ ctx, item, branch, unit: base, pack, suppliers }: 
           )}</Field>
           {reason === "penerimaan" && (
             <Field label="Pemasok" help={suppliers.length === 0 ? "Belum ada pemasok aktif. Tambahkan dulu di Pembelian › Pemasok." : undefined}>{(c) => (
-              <FormCombobox {...c} name="supplier" required requiredMessage="Pilih pemasok, atau ubah Asal ke Stok awal." defaultValue={s.values?.supplier ?? ""} searchPlaceholder="Cari pemasok…">
+              <FormCombobox {...c} name="supplier" required requiredMessage="Pilih pemasok. Untuk stok awal, ubah Asal menjadi Stok awal." defaultValue={s.values?.supplier ?? ""} searchPlaceholder="Cari pemasok…">
                 <option value="" disabled>Pilih pemasok</option>
                 {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </FormCombobox>
@@ -165,7 +164,7 @@ export function ReceiveForm({ ctx, item, branch, unit: base, pack, suppliers }: 
           )}</Field>}
           <Field label={`Jumlah (${unit})`}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="quantity" required defaultValue={s.values?.quantity} placeholder="Contoh: 1.000 atau 2,5" />}</Field>
           {/* HYG-AUDIT-46: Stok awal is valued too (opening stock at its unit cost, 11), so the price is asked for both origins. */}
-          <Field label={`Harga satuan per ${unit} (Rp)`} help={reason === "stok_awal" ? "Nilai pokok stok awal; dipakai untuk nilai persediaan dan pemusnahan." : undefined}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="unit_cost" required defaultValue={s.values?.unit_cost} placeholder="Contoh: 75000" />}</Field>
+          <Field label={`Harga satuan per ${unit} (Rp)`} help={reason === "stok_awal" ? "Harga beli barangnya. Dipakai untuk menghitung nilai stok." : undefined}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="unit_cost" required defaultValue={s.values?.unit_cost} placeholder="Contoh: 75000" />}</Field>
           {reason === "penerimaan" && (
             <Field label="Nomor surat jalan (opsional)">{(c) => <FormInput {...c} lock="none" name="note" maxLength={40} defaultValue={s.values?.note} placeholder="Contoh: SJ-2026-001" />}</Field>
           )}
@@ -261,7 +260,7 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, op
 
 // A started count opens its own page (a redirect, so no answer comes back), while Next keeps this one mounted: it starts afresh once left,
 // or the next count would post the used key and open the old count again.
-export function StartCountForm(p: { ctx: RenderedContext; items: { id: string; name: string }[]; depots: { id: string; name: string }[] }) {
+export function StartCountForm(p: { ctx: RenderedContext; items: { id: string; name: string; barcode?: string }[]; depots: { id: string; name: string }[] }) {
   const [n, setN] = useState(0);
   useLayoutEffect(() => () => setN((x) => x + 1), []);
   return <StartCount key={n} {...p} />;
@@ -286,6 +285,12 @@ function StartCount({ ctx, items, depots }: React.ComponentProps<typeof StartCou
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">
           <legend className="mb-1 text-sm font-medium">Item yang dihitung</legend>
           <p className={FIELD_HINT}>Kosongkan untuk menghitung semua item yang punya stok.</p>
+          <FindBox label="Cari item atau pindai barcode" find={(text) => {
+            const hit = findByCode(items, text);
+            const box = hit && document.querySelector<HTMLInputElement>(`input[name="items"][value="${hit.id}"]`);
+            if (box) { box.checked = true; box.scrollIntoView({ block: "nearest" }); }
+            return box ? `${hit.name} dipilih.` : null;
+          }} />
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 min-[700px]:grid-cols-2">
             {items.map((i) => (
               <label key={i.id} className="flex min-h-[44px] min-w-0 items-center gap-3 text-sm [overflow-wrap:anywhere]"><input type="checkbox" name="items" value={i.id} className="size-5 shrink-0" />{i.name}</label>
@@ -363,7 +368,7 @@ export function CancelCountForm({ ctx, count }: { ctx: RenderedContext; count: s
 
 // E2-08: Kelas Bahan, its own form and key (separate from Simpan Item).
 const CLASS_HINT: Record<string, string> = {
-  bulk: "Curah: dipakai dari stok ruang tanpa hitung per tindakan.",
+  bulk: "Curah: diambil dari stok ruang, tidak dihitung per tindakan.",
   standard: "Standar: dicatat per permintaan bahan.",
   precise: "Presisi: dicatat per batch dan jumlah tepat.",
 };
@@ -465,7 +470,7 @@ export function RetireSpecialForm({ ctx, catalog, name, listed }: { ctx: Rendere
     <Sheet label="Cabut Tanda Khusus">
       <form action={act} onReset={stay} aria-label={`Cabut tanda obat khusus ${name}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="catalog" value={catalog} />
-        <Field label="Alasan pencabutan" help="Riwayat tanda (siapa, kapan, alasan) tetap tersimpan. Item dapat ditandai lagi bila perlu.">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: salah tandai, bukan golongan psikotropika" className={FIELD_INPUT} />}</Field>
+        <Field label="Alasan pencabutan" help="Riwayat tandanya tetap tersimpan. Item dapat ditandai lagi bila perlu.">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: salah tandai, bukan golongan psikotropika" className={FIELD_INPUT} />}</Field>
         <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />{/* a success from the other state is not replayed */}
         <ConfirmSubmit label="Cabut Tanda Khusus" pending={pending}
           ask={(f) => `Cabut tanda obat khusus ${name} dengan alasan "${String(f.get("reason") ?? "").trim()}"? Item kembali dapat diresepkan, diserahkan, dan dipakai di ruang tindakan.`} />
@@ -495,8 +500,8 @@ export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, wi
           </FormCombobox>
         )}</Field>
         <Field label="Alasan" help={lapsed
-            ? "Lewat batas pakai: langsung dibuang bila nilainya di bawah ambang persetujuan kedua (per kejadian dan per bulan); selain itu menunggu persetujuan."
-            : "Alasan selain lewat batas pakai selalu menunggu persetujuan kedua (Owner untuk nilai tinggi); vial tetap seperti sekarang sampai disetujui."}>{(c) => (
+            ? "Nilai kecil langsung dibuang. Bila nilainya melewati batas, sekali ini atau dalam sebulan, menunggu persetujuan dulu."
+            : "Alasan ini selalu menunggu persetujuan, dari Owner bila nilainya tinggi. Sampai disetujui, vial tetap seperti sekarang."}>{(c) => (
           <input {...c} name="reason" required minLength={3} maxLength={500} defaultValue={lapsed ? "Lewat batas pakai setelah dibuka" : ""}
             placeholder="Contoh: sisa vial tidak terpakai, terkontaminasi" className={FIELD_INPUT} />
         )}</Field>

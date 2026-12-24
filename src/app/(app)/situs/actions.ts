@@ -26,13 +26,13 @@ export type SitusActionState = {
 
 const MESSAGES: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola situs klinik.",
-  ERR_INVALID_INPUT: "Isian belum valid. Periksa kembali alamat, tautan, atau teks.",
+  ERR_INVALID_INPUT: "Isian belum benar. Periksa lagi alamat, tautan, dan teksnya.",
   ERR_SLUG_IMMUTABLE: "Alamat situs tidak dapat diubah setelah pertama kali diterbitkan.",
   ERR_SLUG_TAKEN: "Alamat situs sudah digunakan klinik lain. Pilih alamat lain.",
   ERR_SLUG_RESERVED: "Alamat ini tidak bisa dipakai. Pilih alamat lain.",
   ERR_GATE_CLOSED: "Isi situs belum diaktifkan oleh Owner di Kepatuhan, atau masa berlakunya sudah habis.",
   ERR_NOT_FOUND: "Data situs atau layanan tidak ditemukan.",
-  ERR_CONFLICT: "Konten atau versi layanan berubah sejak halaman dimuat. Muat ulang dan tinjau kembali sebelum melanjutkan.",
+  ERR_CONFLICT: "Teks atau layanan ini berubah setelah Anda membukanya. Muat ulang halaman, lalu periksa lagi.",
   ERR_INVALID_SNAPSHOT: "Isi situs belum lolos pemeriksaan aturan Permenkes 1787/2010, tinjauan klinis, atau harga.",
 };
 
@@ -58,7 +58,7 @@ async function runAction(
     if (db.constraint === "public_web_fields_tenant_slug_key") return { error: "Alamat halaman ini sudah dipakai perawatan lain. Pilih alamat lain." };
     const code = e instanceof CommandError ? e.code : CODE.exec(db.message ?? "")?.[1] ?? (db.code === "23514" ? "ERR_INVALID_INPUT" : undefined);
     if (code) return { error: MESSAGES[code] ?? "Belum tersimpan. Periksa isian lalu coba lagi." };
-    return { error: "Belum pasti tersimpan. Muat ulang halaman untuk memeriksa status." };
+    return { error: "Belum pasti tersimpan. Muat ulang halaman untuk melihat keadaannya." };
   }
 }
 
@@ -78,7 +78,7 @@ export async function saveSiteSettingsAction(
   const doctorTitlesAllowed = f.get("doctorTitlesAllowed") === "on";
 
   if (!validSlug(slug)) return { error: "Alamat situs hanya boleh huruf kecil, angka, dan tanda hubung, dan bukan nama yang dipakai sistem." };
-  if (brandName.length < 2 || brandName.length > 120) return { error: "Nama klinik harus 2 sampai 120 karakter." };
+  if (brandName.length < 2 || brandName.length > 120) return { error: "Nama klinik harus 2 sampai 120 huruf." };
   if (accentHex && !/^#[0-9a-f]{6}$/i.test(accentHex)) return { error: "Warna aksen harus tanda # diikuti 6 angka atau huruf A sampai F, contoh #007AFF." };
 
   const res = await runAction(f, async (db) => {
@@ -120,16 +120,16 @@ export async function saveWebFieldAction(
 
   if (!UUID.test(itemId)) return { error: MESSAGES.ERR_NOT_FOUND };
   if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(publicSlug)) return { error: "Alamat halaman hanya boleh huruf kecil, angka, dan tanda hubung." };
-  if (purpose.length < 3) return { error: "Tujuan tindakan minimal 3 karakter." };
+  if (purpose.length < 3) return { error: "Tujuan tindakan minimal 3 huruf." };
   if (performedBy.length < 2) return { error: "Isi pelaksana tindakan." };
 
   const sessions = sessionsRaw ? Number.parseInt(sessionsRaw, 10) : null;
   const intervalDays = intervalRaw ? Number.parseInt(intervalRaw, 10) : null;
   if (sessions !== null && (!Number.isSafeInteger(sessions) || sessions < 1 || sessions > 50)) {
-    return { error: "Jumlah sesi harus 1–50." };
+    return { error: "Jumlah sesi harus 1 sampai 50." };
   }
   if (intervalDays !== null && (!Number.isSafeInteger(intervalDays) || intervalDays < 1 || intervalDays > 365)) {
-    return { error: "Jarak antar sesi harus 1–365 hari." };
+    return { error: "Jarak antar sesi harus 1 sampai 365 hari." };
   }
 
   const res = await runAction(f, async (db) => {
@@ -175,7 +175,7 @@ export async function approveWebReviewAction(
       version: expectedVersion,
       artifactSha256: expectedArtifactSha,
     });
-    return { ok: "Teks perawatan disetujui sesuai yang ditinjau." };
+    return { ok: "Teks perawatan disetujui." };
   });
   if (res.ok) {
     revalidatePath("/situs");
@@ -194,7 +194,7 @@ export async function publishSiteAction(
       if (out.reason === "counsel_evidence") return { error: MESSAGES.ERR_GATE_CLOSED };
       if (out.reason === "no_branch") return { error: "Minimal satu cabang harus berada dalam masa tayang di situs." };
       if (out.reason === "no_contact") return { error: "Isi nomor WhatsApp cabang dulu di Data Cabang. Kebijakan Privasi harus menyebut kontak yang bisa dihubungi." };
-      if (out.reason === "slug") return { error: "Alamat situs belum valid." };
+      if (out.reason === "slug") return { error: "Alamat situs belum benar. Pakai huruf kecil, angka, dan tanda hubung." };
       if (out.reason === "invalid_media") return { error: "Foto utama tidak dapat dipakai. Hubungi KlinikMu untuk memeriksa foto situs." };
       // F2-08 (a): group the refusal under the four checklist headings (rules.ts CHECKLIST), naming the page (the
       // treatment slug, or brand / oneLine) and the phrase. Every RuleId belongs to one heading.
@@ -204,7 +204,7 @@ export async function publishSiteAction(
         byPage.set(page, [...(byPage.get(page) ?? []), v]);
       }
       return {
-        error: "Penerbitan ditolak karena masih ada temuan aturan Permenkes 1787/2010 atau tinjauan klinis.",
+        error: "Situs belum diterbitkan, karena masih ada temuan aturan Permenkes 1787/2010 atau tinjauan klinis.",
         violations: checklist([...byPage].map(([name, violations]) => ({ name, violations })))
           .filter((c) => !c.pass)
           .map((c) => `${c.label} ✗ ${c.failing.join("; ")}`),
@@ -235,7 +235,7 @@ const MEDIA_REASON: Record<string, string> = {
   size: "Ukuran gambar maksimal 5 MB.",
   type: "Gunakan gambar JPEG, PNG, atau WebP. Logo SVG belum didukung.",
   exif: "Gambar masih membawa data kamera atau lokasi. Pilih ulang gambarnya di halaman ini.",
-  storage: "Gambar yang sama tersimpan di penyimpanan berkas, tetapi penyimpanan berkas belum dikonfigurasi di server ini. Hubungi KlinikMu.",
+  storage: "Gambar ini belum bisa dipakai, karena tempat penyimpanan berkasnya sedang tidak tersedia. Hubungi KlinikMu.",
 };
 export async function uploadSiteMediaAction(_prev: SitusActionState, f: FormData): Promise<SitusActionState> {
   const kind = String(f.get("kind") ?? "");

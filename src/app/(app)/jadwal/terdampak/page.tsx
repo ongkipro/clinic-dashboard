@@ -26,7 +26,7 @@ import { dateText, dayLabel, localDate } from "../labels";
 
 export const metadata: Metadata = { title: "Janji Terdampak" };
 type Q = { cabang?: string; sebab?: string; dari?: string; sampai?: string };
-const HEAD = { title: "Janji Terdampak", subtitle: "Cari janji yang terkena bila tenaga, ruang, atau alat berhalangan." };
+const HEAD = { title: "Janji Terdampak", subtitle: "Cari janji yang terkena bila petugas, ruang, atau alat tidak bisa dipakai." };
 const RESOURCE_WRITERS = ["owner", "admin_pusat", "manager"]; // Ruang, Bed & Alat (room_set_active, device_set_active) and Jadwal Staf (leave_add)
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
@@ -69,17 +69,17 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         <input type="hidden" name="cabang" value={p.branch.id} />
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 @min-[36rem]:grid-cols-2 @min-[52rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
           <div className="grid min-w-0 gap-1.5 @min-[36rem]:col-span-2 @min-[52rem]:col-span-1">
-            <label htmlFor="sebab" className={FIELD_LABEL}>Yang tidak bisa dipakai</label>
-            <FormSelect id="sebab" name="sebab" required requiredMessage="Pilih tenaga, ruang, atau alat." placeholder="Pilih salah satu" defaultValue={p.cause ? causeValue(p.cause) : ""}
-              options={[{ value: "", label: "Pilih salah satu", disabled: true }, ...opt("staff", "Tenaga", p.options.performers), ...opt("room", "Ruang", p.options.rooms), ...opt("device", "Alat", p.options.devices)]} />
+            <label htmlFor="sebab" className={FIELD_LABEL}>Petugas, ruang, atau alat yang berhalangan</label>
+            <FormSelect id="sebab" name="sebab" required requiredMessage="Pilih petugas, ruang, atau alat." placeholder="Pilih salah satu" defaultValue={p.cause ? causeValue(p.cause) : ""}
+              options={[{ value: "", label: "Pilih salah satu", disabled: true }, ...opt("staff", "Petugas", p.options.performers), ...opt("room", "Ruang", p.options.rooms), ...opt("device", "Alat", p.options.devices)]} />
           </div>
           <div className="grid min-w-0 gap-1.5"><label htmlFor="dari" className={FIELD_LABEL}>Dari tanggal</label><FormDatePicker id="dari" name="dari" min={p.today} defaultValue={p.from} /></div>
           <div className="grid min-w-0 gap-1.5"><label htmlFor="sampai" className={FIELD_LABEL}>Sampai tanggal</label><FormDatePicker id="sampai" name="sampai" min={p.today} defaultValue={p.to} /></div>
           <Button type="submit" className="@min-[36rem]:col-start-2 @min-[36rem]:justify-self-end @min-[52rem]:col-start-auto"><Search aria-hidden="true" />Lihat Janji</Button>
         </div>
       </form>
-      {p.unknown && <Empty message="Tenaga, ruang, atau alat itu tidak ada di cabang ini, atau tidak punya janji mendatang. Pilih dari daftar." />}
-      {!p.cause && !p.unknown && <Empty art={<StateTile of="search" />} message="Pilih tenaga, ruang, atau alat di atas, lalu tekan Lihat Janji. Janji yang terkena muncul di sini." />}
+      {p.unknown && <Empty message="Petugas, ruang, atau alat itu tidak ada di cabang ini, atau tidak punya janji mendatang. Pilih dari daftar." />}
+      {!p.cause && !p.unknown && <Empty art={<StateTile of="search" />} message={`${p.down.length === 0 ? "Sekarang tidak ada janji yang terkena. " : ""}Untuk memeriksa rencana cuti atau perbaikan, pilih petugas, ruang, atau alat di atas, lalu tekan Lihat Janji.`} />}
       {p.cause && (
         <section aria-labelledby="daftar-terdampak" className={`${SURFACE_CARD} grid min-w-0 gap-4`}>
           <div className="grid min-w-0 gap-1">

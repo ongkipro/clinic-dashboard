@@ -9,4 +9,5 @@ it("says det, nedet, a part, and how many of the allowed rounds went out", () =>
   // a page that still reads the older answer
   expect(handedText({ quantity: 10, handed: true, repeats: 0 }, String)).toBe("det (sudah diserahkan)");
   expect(roundText({ kind: "repeat", round: 1, repeats: 2, handed: 30 })).toBe("Ulang ke-1 dari 2");
+  expect(roundText({ kind: "repeat", round: 3, repeats: 2, handed: 90 })).toBe("Semua sudah diambil"); // was "Ulang ke-3 dari 2"
 });

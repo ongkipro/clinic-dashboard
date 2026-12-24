@@ -8,3 +8,8 @@ import { countEachTenant } from "../../../lib/each-tenant";
 export async function runFollowupScan(worker: pg.Pool | pg.ClientBase, today?: string): Promise<number> {
   return countEachTenant(worker, "crm.followups", `select followup_scan_tenant($1, $2::date) as n`, today ?? null);
 }
+
+/** Daftar Isi Ulang (0374): a handed cosmetic that is about to run out, in a scan of its own; also closes the tasks that are no longer due. */
+export async function runRefillScan(worker: pg.Pool | pg.ClientBase, today?: string): Promise<number> {
+  return countEachTenant(worker, "crm.refill", `select product_refill_scan_tenant($1, $2::date) as n`, today ?? null);
+}

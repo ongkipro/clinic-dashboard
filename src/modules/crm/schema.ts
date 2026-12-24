@@ -113,6 +113,7 @@ export const leads = pgTable(
     stage: text("stage", { enum: LEAD_STAGES }).notNull().default("new"),
     lostReason: text("lost_reason", { enum: LEAD_LOST_REASONS }),
     lostNote: text("lost_note"),
+    contactNextOn: date("contact_next_on"), // Hubungi Lagi (0366): only while new or contacted; booking, losing or clearing takes it away (leads_guard)
     clearingId: uuid("clearing_id"), // contact_clearings (0228): name, phone and note are gone; the row never changes again
     firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
     contactedAt: timestamp("contacted_at", { withTimezone: true }),
@@ -136,6 +137,8 @@ export const leads = pgTable(
     uniqueIndex("leads_open_patient_key").on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null and ${t.stage} not in ('converted','lost')`),
     index("leads_stage_idx").on(t.tenantId, t.branchId, t.stage),
     index("leads_created_idx").on(t.tenantId, t.createdAt), // 0187 (HYG-AUDIT-109)
+    index("leads_contact_next_idx").on(t.tenantId, t.contactNextOn).where(sql`${t.contactNextOn} is not null`),
+    check("leads_contact_next_check", sql`${t.contactNextOn} is null or ${t.stage} in ('new','contacted')`),
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.campaignId], foreignColumns: [campaigns.tenantId, campaigns.id] }).onDelete("restrict"),
@@ -184,6 +187,7 @@ export const leadEvents = pgTable(
   (t) => [
     unique("lead_events_tenant_id_id_key").on(t.tenantId, t.id),
     index("lead_events_lead_idx").on(t.tenantId, t.leadId, t.createdAt),
+    index("lead_events_day_idx").on(t.tenantId, t.createdAt), // 0366: Rekap Hari Ini
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id] }).onDelete("restrict"),
@@ -196,8 +200,39 @@ export const leadEvents = pgTable(
   ],
 );
 
-export const FOLLOWUP_RULES = ["control_due", "package_stage", "package_expiry", "instalment_locked", "receivable", "plan_unselected", "no_show", "dormant", "reschedule_request", "survey_low", "recall"] as const;
-export const FOLLOWUP_SOURCES = ["consultation_control", "package", "instalment_row", "receivable", "care_plan", "appointment", "patient", "survey", "treatment_execution"] as const;
+// Catat Kontak (0366): each contact with a lead and what came of it. Insert-only; a clearing (0228) empties the note, as it does the name.
+export const LEAD_CONTACT_RESULTS = ["dijawab", "tidak_merespons", "minta_dihubungi_lagi"] as const;
+export const leadContacts = pgTable(
+  "lead_contacts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    leadId: uuid("lead_id").notNull(),
+    result: text("result", { enum: LEAD_CONTACT_RESULTS }).notNull(),
+    nextOn: date("next_on"),
+    note: text("note"),
+    actorId: uuid("actor_id").notNull(),
+    actorRole: text("actor_role").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    unique("lead_contacts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("lead_contacts_command_key").on(t.tenantId, t.commandKey),
+    index("lead_contacts_lead_idx").on(t.tenantId, t.leadId, t.createdAt),
+    index("lead_contacts_day_idx").on(t.tenantId, t.createdAt),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "lead_contacts_lead_fk", columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("restrict"),
+    foreignKey({ name: "lead_contacts_actor_fk", columns: [t.tenantId, t.actorId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("lead_contacts_check", sql`${KEY(t.commandKey)} and ${t.result} in (${inList(LEAD_CONTACT_RESULTS)})
+      and (${t.result} <> 'minta_dihubungi_lagi' or ${t.nextOn} is not null)
+      and (${t.note} is null or length(btrim(${t.note})) between 3 and 200)
+      and ${t.actorRole} in ('central_cs','bc','manager')`),
+  ],
+);
+
+export const FOLLOWUP_RULES = ["control_due", "package_stage", "package_expiry", "instalment_locked", "receivable", "plan_unselected", "no_show", "dormant", "reschedule_request", "survey_low", "recall", "product_refill"] as const;
+export const FOLLOWUP_SOURCES = ["consultation_control", "package", "instalment_row", "receivable", "care_plan", "appointment", "patient", "survey", "treatment_execution", "dispensing"] as const;
 export const FOLLOWUP_STATES = ["open", "done", "dismissed"] as const;
 export const FOLLOWUP_QUEUES = ["cs", "bc"] as const;
 export const FOLLOWUP_DONE_OUTCOMES = ["dihubungi", "jadwal_dibuat", "sudah_bayar", "tidak_tertarik", "tidak_merespons", "lainnya"] as const;
@@ -207,7 +242,7 @@ const RULE_SHAPE = sql.raw(
   "(('control_due','consultation_control','bc'), ('package_stage','package','bc'), ('package_expiry','package','bc'), " +
     "('instalment_locked','instalment_row','cs'), ('receivable','receivable','cs'), ('plan_unselected','care_plan','bc'), " +
     "('no_show','appointment','cs'), ('dormant','patient','cs'), ('reschedule_request','appointment','cs'), ('survey_low','survey','cs'), " +
-    "('recall','treatment_execution','bc'))",
+    "('recall','treatment_execution','bc'), ('product_refill','dispensing','bc'), ('product_refill','dispensing','cs'))", // 0374: cs in a branch without a BC
 );
 
 export const followups = pgTable(
@@ -513,6 +548,38 @@ export const patientReferrals = pgTable(
     foreignKey({ name: "patient_referrals_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     check("patient_referrals_check", sql`${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and num_nonnulls(${t.patientId}, ${t.leadId}) = 1
       and ${t.inviterId} is distinct from ${t.patientId} and ${t.recordedAs} in ('owner','manager','fo_cashier','central_cs','bc')
+      and ${t.state} in ('active','superseded') and ((${t.state} = 'superseded') = (${t.supersededAt} is not null))`),
+  ],
+);
+
+// "Tahu klinik dari mana?" of a patient (x-b-growth, 0377): one active answer, a correction supersedes it. patient_source_now falls back on the lead, then on the booking link.
+export const patientSources = pgTable(
+  "patient_sources",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id"), // where it was written down
+    patientId: uuid("patient_id").notNull(),
+    source: text("source").notNull(),
+    leadId: uuid("lead_id"), // the lead the form was filled from
+    state: text("state", { enum: ["active", "superseded"] }).notNull().default("active"),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    unique("patient_sources_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("patient_sources_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("patient_sources_one_patient").on(t.tenantId, t.patientId).where(sql`${t.state} = 'active'`),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_sources_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_sources_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_sources_lead_fk", columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_sources_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("patient_sources_check", sql`${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and ${t.source} in ('whatsapp','walk_in','phone','instagram','tiktok','google','website','referral','ads','other')
+      and ${t.recordedAs} in ('fo_cashier','central_cs')
       and ${t.state} in ('active','superseded') and ((${t.state} = 'superseded') = (${t.supersededAt} is not null))`),
   ],
 );

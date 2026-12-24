@@ -11,7 +11,6 @@ import { branchHref, BranchSelect } from "../../../../components/shell/branch-se
 import type { DataColumn } from "../../../../components/templates/data-table";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
-import { buttonVariants } from "../../../../components/ui/button";
 import { CopyText } from "../../../../components/ui/copy-text";
 import type { DoctorSchedule, ScheduleBranch, ScheduleDoctor } from "../../../../modules/scheduling/rosters/doctors";
 import { dayLabel } from "../labels";
@@ -49,15 +48,23 @@ function DoctorCard({ d, places }: { d: ScheduleDoctor; places: DoctorPlace[] })
   };
   // A week at once; the second week opens in place, so one full doctor does not push the next one out of sight.
   const week = [...new Set(places.flatMap((p) => p.days.map((x) => x.date)))].sort()[6];
-  const first = rows.filter((r) => r.day.date <= week).length || rows.length;
-  const item = ({ branch, day }: (typeof rows)[number]) => (
-    <li key={`${branch.id}|${day.date}`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-      <span className="tabular min-w-24 text-sm font-medium">{dayLabel(day.date)}</span>
-      <span className="grid min-w-0 flex-[1_1_9rem]">
-        <span className="tabular text-sm">{day.hours}</span>
-        {places.length > 1 && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{branch.name}</span>}
-      </span>
-      {branch.book && <Link href={bookHref(branch.id, day.date, d.id)} prefetch={false} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Buat Janji<span className="sr-only">{` dengan ${d.name}, ${dayLabel(day.date)}, ${branch.name}`}</span></Link>}
+  // One row per day, its hours under each other: the day is said once.
+  const dates = [...new Set(rows.map((r) => r.day.date))];
+  const first = dates.filter((x) => x <= week).length || dates.length;
+  const item = (date: string) => (
+    <li key={date} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 py-1.5">
+      <span className="tabular min-w-24 pt-1.5 text-sm leading-5 font-medium">{dayLabel(date)}</span>
+      <div className="grid min-w-0 flex-[1_1_13rem] gap-1">
+        {rows.filter((r) => r.day.date === date).map(({ branch, day }) => (
+          <div key={branch.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+            <span className="grid min-w-0 flex-[1_1_8rem]">
+              <span className="tabular text-sm">{day.hours}</span>
+              {places.length > 1 && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{branch.name}</span>}
+            </span>
+            {branch.book && <Link href={bookHref(branch.id, day.date, d.id)} prefetch={false} className={cn(link, "inline-flex min-h-[var(--target)] items-center text-sm no-underline")}>Buat Janji<span className="sr-only">{` dengan ${d.name}, ${dayLabel(day.date)}, ${branch.name}`}</span></Link>}
+          </div>
+        ))}
+      </div>
     </li>
   );
   return (
@@ -67,16 +74,16 @@ function DoctorCard({ d, places }: { d: ScheduleDoctor; places: DoctorPlace[] })
         : (
           <>
           <ul aria-label={`Hari praktik ${d.name}`} className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
-            {rows.slice(0, first).map(item)}
+            {dates.slice(0, first).map(item)}
           </ul>
-          {rows.length > first && <ShowMore n={rows.length - first}><ul aria-label={`Hari praktik ${d.name}, minggu kedua`} className="m-0 grid min-w-0 list-none divide-y divide-border p-0">{rows.slice(first).map(item)}</ul></ShowMore>}
+          {dates.length > first && <ShowMore n={dates.length - first}><ul aria-label={`Hari praktik ${d.name}, minggu kedua`} className="m-0 grid min-w-0 list-none divide-y divide-border p-0">{dates.slice(first).map(item)}</ul></ShowMore>}
           </>
         )}
       {rows.length > 0 && (["off", "closed", "unknown"] as const).map((k) => rest(k).length > 0 && (
         <p key={k} className="m-0 text-xs text-muted-foreground"><span className="font-medium text-foreground">{STATE_TEXT[k]}:</span> {days(rest(k))}</p>
       ))}
       {places.filter((p) => !p.branch.book && rows.some((r) => r.branch.id === p.branch.id)).map((p) => <Contact key={p.branch.id} b={p.branch} />)}
-      <div className="mt-auto flex min-w-0 flex-wrap pt-1"><CopyText size="sm" text={doctorText(d, places)} name={`jadwal ${d.name}`} /></div>
+      {rows.length > 0 && <div className="mt-auto flex min-w-0 flex-wrap pt-1"><CopyText size="sm" text={doctorText(d, places)} name={`jadwal ${d.name}`} /></div>}
     </SectionCard>
   );
 }
@@ -137,7 +144,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       search={{ name: "cari", label: "Cari nama dokter", value: cari || undefined, action: PATH }}
       state={found.length === 0 ? { kind: "filtered-empty", message: `Tidak ada dokter bernama "${cari}".`, clearHref: PATH } : { kind: "rows" }}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t3/page:grid-cols-2 @t5/page:grid-cols-3">
-        {found.map((d) => <DoctorCard key={d.id} d={d} places={doctorPlaces(p, d)} />)}
+        {/* who practises first: a short card beside a long one leaves half the page empty */}
+        {found.map((d) => ({ d, places: doctorPlaces(p, d) })).map((x) => ({ ...x, none: !x.places.some((y) => y.days.some((z) => z.state === "work")) })).sort((x, y) => Number(x.none) - Number(y.none)).map((x) => <DoctorCard key={x.d.id} d={x.d} places={x.places} />)}
       </div>
     </ListPage>
   );

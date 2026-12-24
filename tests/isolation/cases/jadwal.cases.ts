@@ -13,10 +13,11 @@ import { CommandError } from "../../../src/lib/command";
 import { cancelAppointmentByClinic } from "../../../src/modules/cashier/deposits/deposits";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { beforeCare } from "../../../src/modules/catalog/service/before-care";
 import { setHours, setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import {
-  affectedAppointments, appointmentDetail, calendar, cancelAppointment, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, markNoShow, permitsExpired, reschedule, rescheduleShown, resourcesDown,
+  affectedAppointments, appointmentDetail, calendar, cancelAppointment, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, markNoShow, noteUnanswered, permitsExpired, reschedule, rescheduleShown, resourcesDown,
 } from "../../../src/modules/scheduling/appointments/appointments";
 import { setWeek } from "../../../src/modules/scheduling/rosters/rosters";
 import { addToWaitlist, removeFromWaitlist, waitlistList } from "../../../src/modules/scheduling/waitlist/waitlist";
@@ -163,6 +164,19 @@ export default defineCases(
       return okOr404(as(env, env.actor.tenantId, (db) => appointmentDetail(db as never, v.appt)));
     },
   },
+  // Cetak Petunjuk Sebelum Tindakan: the appointment and the text of its service, neither found from another clinic.
+  {
+    kind: "route",
+    id: "/jadwal/[id]/sebelum",
+    expect: "not-found",
+    marker: (env) => seeded.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const page = await okOr404(as(env, env.actor.tenantId, (db) => appointmentDetail(db as never, v.appt)));
+      const text = await as(env, env.actor.tenantId, (db) => beforeCare(db as never, v.version));
+      return page.status === 404 && text === null ? page : { status: 200, body: { page: page.body, text } };
+    },
+  },
   {
     kind: "route",
     id: "/jadwal/terdampak",
@@ -184,17 +198,17 @@ export default defineCases(
       const v = await victim(env);
       // The calendar of the victim branch, as the caller (B itself for the positive control; A must get
       // not-found and nothing of B).
-      const out = await as(env, env.actor.tenantId, (db) => calendar(db as never, env.victim.branchId, v.d, v.d).then(
+      const out = await as(env, env.actor.tenantId, (db) => calendar(db as never, env.victim.branchId, v.d, v.d)).then(
         (c) => ({ status: 200, body: JSON.parse(JSON.stringify(c)) }),
         (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
-      ));
+      );
       // T-099: the waitlist of B's branch (A: not found; B: its entries, with the secret patient's name)
       await as(env, env.victim.tenantId, (db) => addToWaitlist(db, crypto.randomUUID(), { branchId: env.victim.branchId, patientId: v.pt, itemId: v.item })).catch(
         (e) => (e instanceof CommandError && e.code === "ERR_IDEMPOTENCY_CONFLICT" ? null : Promise.reject(e)));
-      const wl = await as(env, env.actor.tenantId, (db) => waitlistList(db as never, env.victim.branchId).then(
+      const wl = await as(env, env.actor.tenantId, (db) => waitlistList(db as never, env.victim.branchId)).then(
         (rows) => ({ status: 200, body: JSON.parse(JSON.stringify(rows)) }),
         (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
-      ));
+      );
       return out.status === 404 && wl.status === 404 ? { status: 404, body: null } : { status: 200, body: { calendar: out.body, waitlist: wl.body } };
     },
   },
@@ -229,7 +243,9 @@ export default defineCases(
       const cancelShown = await refused(as(env, me, (db) => cancelAppointmentShown(db, crypto.randomUUID(), fresh3, "Uji isolasi", "none")));
       const clinicShown = await refused(as(env, me, (db) => cancelByClinicShown(db, crypto.randomUUID(), fresh5, "Uji isolasi", "none")));
       const moveShown = await refused(as(env, me, (db) => rescheduleShown(db, crypto.randomUUID(), fresh4, at(v.d, "08:00"), null, "none")));
-      const attempts = { confirm, move, noShow, cancel, wlAdd, wlRemove, clinicCancel, cancelShown, clinicShown, moveShown };
+      const fresh6 = await bookedB(env, v); // 0385: Tidak Diangkat
+      const unanswered = await refused(as(env, me, (db) => noteUnanswered(db, crypto.randomUUID(), fresh6, 0)));
+      const attempts = { unanswered, confirm, move, noShow, cancel, wlAdd, wlRemove, clinicCancel, cancelShown, clinicShown, moveShown };
       return { attempts, body: { ...attempts, appt: cancel === "done" ? v.appt : null } };
     },
   },

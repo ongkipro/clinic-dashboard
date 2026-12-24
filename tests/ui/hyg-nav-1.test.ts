@@ -150,15 +150,15 @@ describe("pages (server-rendered with fake context and database)", () => {
     const row = (name: string, bc: boolean) => ({ staff_id: `00000000-0000-4000-8000-00000000000${bc ? 1 : 2}`, staff: name, is_bc: bc, target: null, closing_value_actual: 0,
       branch_closing_value: null, plans_actual: 0, attainment_bps: null, scorecard: { completed_services: 0, executed_minutes: 0, rostered_minutes: 0, utilization_bps: 5000, commission_gross: 0, commission_adjustments: 0, commission_net: 0 } });
     io.ctx = ctx("owner");
-    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "owner", period: "2026-11", period_kind: "bulanan", branch_id: null, can_set: true, rows: [row("BC Satu", true), row("Dokter Dua", false)] } }] : []);
+    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "owner", period: "2026-11", period_kind: "bulanan", branch_id: null, can_set: true, rows: [row("BC Satu", true), row("Dokter Dua", false)] } }] : s.includes("to_regprocedure") ? [{ t: false }] : []);
     const out = await render(await import("../../src/app/(app)/staf/target/page"), sp());
-    expect(io.sql).toEqual(["select target_list($1, $2) as r"]);
+    expect(io.sql).toContain("select target_list($1, $2) as r");
     expect(text(out)).toContain("BC Satu");
     expect(text(out)).toContain("Target belum ditetapkan");
     // the table and the phone list hold the same rows (one is display:none): one button per BC in each, none for the doctor
     expect(out.match(/aria-label="Tetapkan Target untuk [^"]*"/g)).toEqual(Array(2).fill('aria-label="Tetapkan Target untuk BC Satu"'));
     expect(text(out)).toContain("Dokter Dua");
-    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "manager", period: "2026-11", period_kind: "bulanan", branch_id: "b1", can_set: false, rows: [row("BC Satu", true)] } }] : []);
+    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "manager", period: "2026-11", period_kind: "bulanan", branch_id: "b1", can_set: false, rows: [row("BC Satu", true)] } }] : s.includes("to_regprocedure") ? [{ t: false }] : []);
     const m = await render(await import("../../src/app/(app)/staf/target/page"), sp());
     expect(m).not.toContain("Tetapkan Target");
     expect(text(m)).toContain("hanya lihat");

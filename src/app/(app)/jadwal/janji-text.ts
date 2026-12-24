@@ -14,7 +14,7 @@ export const resultNow = (d: DepositView): DepositResult => d?.resultNow ?? "non
 
 /** The patient was treated on another visit that day (0262): the booking is closed as came and not served, or the manager decides. */
 export const visitedText = (r: DepositResult | null): string | null =>
-  r === "visited_here" ? "Pasien ini dilayani di cabang ini pada hari yang sama lewat kunjungan lain, jadi DP tidak hangus. Tutup janji ini sebagai Datang, Layanan Tidak Dilakukan."
+  r === "visited_here" ? "Pasien ini dilayani di cabang ini pada hari yang sama lewat kunjungan lain, jadi DP tidak hangus. Gabungkan janji ini bila layanannya dikerjakan, atau tutup sebagai Datang, Layanan Tidak Dilakukan."
     : r === "visited_elsewhere" ? "Pasien ini dilayani di cabang lain pada hari yang sama. Manajer cabang yang memutuskan DP-nya." : null;
 /** The clinic's or the doctor's cause: never forfeited. It waits for the patient's choice, unless there is nothing to choose (paid from the balance). */
 export const clinicResult = (d: DepositView, noChoice: boolean): DepositResult => (d?.state !== "held" ? "none" : noChoice ? "moved_to_balance" : "waiting");

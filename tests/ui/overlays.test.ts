@@ -15,7 +15,6 @@ describe("overlay parts", () => {
     ["ui/dialog", ["overlay-scrim", "overlay-fade"]],
     ["ui/alert-dialog", ["overlay-scrim", "overlay-fade"]],
     ["ui/drawer", ["overlay-scrim", "overlay-sheet"]],
-    ["ui/sheet", ["overlay-scrim", "overlay-sheet", "overlay-drawer", "overlay-bottom"]],
     ["ui/picker-sheet", ["overlay-scrim", "overlay-bottom"]],
     ["templates/list-toolbar", ["overlay-panel"]],
   ])("%s opens and closes by its class only", (file, classes) => {

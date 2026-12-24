@@ -9,17 +9,18 @@ import { ContextFields } from "../../../../components/context-fields";
 import { FormFoot, FormSection } from "../../../../components/templates/form-page";
 import { Button } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
-import { FormDatePicker, FormDateTimePicker } from "../../../../components/ui/form-date";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateTimePicker } from "../../../../components/ui/form-time";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { IncidentPrefill } from "../../../../modules/safety/registers";
 import type { PatientOption } from "../../../../modules/safety/safety";
-import { Key } from "../forms";
-import { useTyped } from "../typed";
+import { useSaid, useTyped } from "../typed";
 import { type IncidentFormState, reportAction, stepAction } from "./actions";
 import { ReportTo } from "./report-forms";
 import { CLASS_LABEL } from "./labels";
@@ -49,7 +50,7 @@ export function ReportForm({ ctx, branch, patients, now, from }: { ctx: Rendered
     <form action={act} aria-label="Catat insiden" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="branch" value={branch} />
       {from && <><input type="hidden" name="source_patient" value={chosen} />{"executionId" in from.source ? <input type="hidden" name="execution" value={from.source.executionId} /> : <input type="hidden" name="complaint" value={from.source.complaintId} />}</>}
-      <FormSection title="Kejadian" description="Laporan dibaca Penanggung Jawab Klinik, Owner dan Auditor.">
+      <FormSection title="Kejadian" description="Laporan dibaca Penanggung Jawab Klinik, Owner, dan Auditor. Apoteker ikut membaca bila obat, kosmetik, atau alat dilaporkan ke instansi luar.">
         <Field label="Jenis insiden">{(c) => (
           <FormSelect {...c} name="classification" required defaultValue={typed("classification")}>
             <option value="" disabled>Pilih jenis</option>
@@ -58,7 +59,7 @@ export function ReportForm({ ctx, branch, patients, now, from }: { ctx: Rendered
         )}</Field>
         <Field label="Waktu kejadian">{(c) => <FormDateTimePicker {...c} name="occurred_at" required defaultValue={typed("occurred_at", from?.at ?? now)} max={`${now.slice(0, 10)}T23:59`} />}</Field>
         {people.length > 0 && (
-          <Field label="Pasien (opsional)" help="Kunjungan 7 hari terakhir di cabang ini. Kosongkan untuk Kondisi Potensial Cedera.">{(c) => (
+          <Field label="Pasien (opsional)" help="Daftar ini memuat kunjungan 7 hari terakhir di cabang ini. Untuk Kondisi Potensial Cedera, pilih Tanpa pasien.">{(c) => (
             <FormCombobox {...c} name="patient_visit" defaultValue={typed("patient_visit", chosen)} searchPlaceholder="Cari pasien…">
               <option value="">Tanpa pasien</option>
               {people.map((x) => <option key={`${x.patient_id}:${x.visit_id}`} value={`${x.patient_id}:${x.visit_id}`}>{`${x.name} · ${x.mrn}`}</option>)}
@@ -81,7 +82,7 @@ const Hidden = ({ ctx, incident, step }: { ctx: RenderedContext; incident: strin
   <><ContextFields ctx={ctx} /><input type="hidden" name="incident" value={incident} /><input type="hidden" name="step" value={step} /></>
 );
 export function TakeForm({ ctx, incident }: { ctx: RenderedContext; incident: string }) {
-  const { s, act } = useTyped<IncidentFormState>(stepAction);
+  const { s, act } = useTyped<IncidentFormState>(useSaid(stepAction));
   return (
     <form action={act} aria-label="Tangani" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} incident={incident} step="take" /><Key key={s.n ?? 0} />
@@ -95,7 +96,7 @@ type Typed = (name: string, first?: string) => string;
 function Step({ ctx, incident, step, label, note, icon, prominent, children }: {
   ctx: RenderedContext; incident: string; step: string; label: string; note: string; icon: React.ReactNode; prominent?: boolean; children: (typed: Typed) => React.ReactNode;
 }) {
-  const { s, act, typed } = useTyped<IncidentFormState>(stepAction);
+  const { s, act, typed } = useTyped<IncidentFormState>(useSaid(stepAction));
   return (
     <FormSheet label={label} note={note} icon={icon} prominent={prominent} answer={s}>{(key, fresh) => (
       <form action={act} aria-label={label} className="grid min-w-0 gap-4">

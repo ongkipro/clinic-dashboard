@@ -11,7 +11,7 @@ import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../compo
 import { ItemCell } from "../../../../components/templates/person";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CashMove, PettyBranch, PettyCount, PettyRow } from "../../../../modules/accounting/cash/cash";
@@ -20,7 +20,7 @@ import { monthToDate } from "../period";
 import { PlainRow } from "../plain-row";
 import { loadKas, READERS } from "./data";
 import { type Branch, CountSheet, DepositSheet, DrawerSheet, FillSheet, ReverseSheet } from "./forms";
-import { COUNT_STATE, day, instant, PLACE, placeOf, rp, signedRp, SUBTITLE, termLabel, TITLE } from "./labels";
+import { COUNT_STATE, day, instant, placeOf, routeOf, rp, signedRp, SUBTITLE, termLabel, TITLE } from "./labels";
 
 export const metadata: Metadata = { title: "Kas Kecil" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -69,11 +69,11 @@ async function Body({ searchParams }: Props) {
   // an expense by its own name; a place of ours in lower case; a supplier or a person as written
   const what = (x: PettyRow) => { const p = placeOf(x.label); return !p ? termLabel(x.term) : x.source_kind === "expense" ? p : `${x.amount < 0 ? "Ke" : "Dari"} ${p === x.label ? p : p.toLowerCase()}`; };
   const rowCols: [DataColumn<PettyRow>, ...DataColumn<PettyRow>[]] = [
-    { id: "ket", label: "Keterangan", fill: true, cell: (x) => <ItemCell name={what(x)} code={one ? termLabel(x.term) : `${termLabel(x.term)} · ${name(x.branch_id)}`} href={x.source_kind === "expense" ? `/keuangan/biaya/${x.source_id}` : undefined} /> },
+    { id: "ket", label: "Keterangan", fill: true, cell: (x) => <ItemCell name={what(x)} code={[what(x) !== termLabel(x.term) && termLabel(x.term), !one && name(x.branch_id)].filter(Boolean).join(" · ") || undefined} href={x.source_kind === "expense" ? `/keuangan/biaya/${x.source_id}` : undefined} /> },
     { id: "tanggal", label: "Tanggal", cell: (x) => <span className="whitespace-nowrap">{day(x.day)}</span> },
     { id: "jumlah", label: "Jumlah", numeric: true, cell: (x) => <span className="font-medium whitespace-nowrap">{signedRp(x.amount)}</span> },
   ];
-  const route = (m: CashMove) => `${PLACE[m.from]} ke ${PLACE[m.to].toLowerCase()}`;
+  const route = routeOf;
   const detail = (m: CashMove) => [m.reversal_of && "Catatan balik", m.shift_id && "Dari shift kasir", m.drawer_of && `laci ${m.drawer_of}`, m.received_by ? `diterima ${m.received_by}` : `oleh ${m.by}`, m.reference, m.note, !one && name(m.branch_id)].filter(Boolean).join(" · ");
   const open = (m: CashMove) => d.can_write && !m.reversed && !m.reversal_of && !m.shift_id;
   const moveCols: [DataColumn<CashMove>, ...DataColumn<CashMove>[]] = [
@@ -110,7 +110,7 @@ async function Body({ searchParams }: Props) {
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Part id="h-mutasi" title="Uang masuk dan keluar" note="Biaya, pembayaran pemasok, dan komisi tunai dari kas kecil masuk ke daftar ini dengan sendirinya.">
         {d.rows.length === 0 ? <p role="status" className={none}>Belum ada uang masuk atau keluar di periode ini.</p>
-          : <TableOrRows label="Uang masuk dan keluar" columns={rowCols} rows={d.rows} rowKey={(x) => `${x.source_id}-${x.term}-${x.branch_id}`} row={(x) => <PlainRow key={`${x.source_id}-${x.term}-${x.branch_id}`} title={what(x)} subtitle={[termLabel(x.term), day(x.day), !one && name(x.branch_id)].filter(Boolean).join(" · ")} trailing={signedRp(x.amount)} />} />}
+          : <TableOrRows label="Uang masuk dan keluar" columns={rowCols} rows={d.rows} rowKey={(x) => `${x.source_id}-${x.term}-${x.branch_id}`} row={(x) => <PlainRow key={`${x.source_id}-${x.term}-${x.branch_id}`} title={what(x)} subtitle={[what(x) !== termLabel(x.term) && termLabel(x.term), day(x.day), !one && name(x.branch_id)].filter(Boolean).join(" · ")} trailing={signedRp(x.amount)} />} />}
       </Part>
       <Part id="h-hitung" title="Hitungan">
         {d.counts.length === 0 ? <p role="status" className={none}>Belum ada hitungan di periode ini.</p> : (

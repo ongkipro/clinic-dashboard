@@ -13,7 +13,7 @@ export const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
 export const choice = "flex min-h-[var(--target)] min-w-0 items-center gap-2.5 rounded-md border border-border px-3 py-2 text-sm font-medium has-checked:border-primary has-checked:bg-tint-select [&_input]:size-4 [&_input]:shrink-0 [&_input]:accent-primary";
 type Kept = (field: string, initial?: string) => { value: string; onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void };
 
-export function CauseField({ value, onChange, error, help = "Menentukan siapa yang memilih cara pengembalian dan apakah biaya konsultasi ditagih." }: {
+export function CauseField({ value, onChange, error, help = "Penyebabnya menentukan siapa yang memilih cara pengembalian dan apakah biaya konsultasi ditagih." }: {
   value: RefundCause | ""; onChange: (c: RefundCause) => void; error?: string; help?: string;
 }) {
   return (

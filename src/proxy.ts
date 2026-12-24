@@ -1,6 +1,7 @@
 // Host isolation (ARCH-3, SEC-21): every request is checked against the host resolver
-// before any route renders. Refusals are a plain 404 with no body, the same for every
-// reason, so a host never reveals routes that belong to another host.
+// before any route renders. A refusal is a 404, the same for every reason, so a host never
+// reveals routes that belong to another host: a browser that opens the address gets the host's
+// fixed "Halaman tidak ditemukan" (src/lib/not-found-page.ts), every other request no body.
 //
 // Vendor console (SEC-21): every response on the vendor host carries a strict CSP with a
 // fresh nonce (no inline script or style runs without it; Next.js reads the nonce from the
@@ -23,7 +24,9 @@ import {
 } from "./app/(public)/_pixel-policy";
 import { APP_GROUP_ROLE } from "./db/rls/context";
 import { openAppPool } from "./db/rls/pool";
-import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
+import { appAlias, type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
+import { notFoundDocument } from "./lib/not-found-page";
+import { PAGE_HEADER } from "./lib/return-to";
 import { resolvePublicSiteBySlug } from "./modules/public-site";
 
 let cachedProxyPoolUrl: string | undefined;
@@ -107,11 +110,18 @@ export function vendorCsp(nonce: string): string {
   ].join("; ");
 }
 
-function refused() {
-  return new NextResponse(null, {
-    status: 404,
-    headers: { "cache-control": "no-store", "x-host-policy": "refused" },
-  });
+function refuse(request: NextRequest) {
+  const headers = new Headers({ "cache-control": "no-store", "x-host-policy": "refused" });
+  const host = hostKind(config(), request.headers.get("host"));
+  const opened = (request.method === "GET" || request.method === "HEAD") && (request.headers.get("accept") ?? "").includes("text/html");
+  if (!host || !opened || request.headers.has("next-action")) return new NextResponse(null, { status: 404, headers });
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
+  headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("content-security-policy", `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
+  headers.set("x-robots-tag", "noindex, nofollow");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("referrer-policy", "no-referrer");
+  return new NextResponse(request.method === "HEAD" ? null : notFoundDocument(host, nonce), { status: 404, headers });
 }
 
 function mediaTypeOf(contentType: string | null): string {
@@ -119,10 +129,14 @@ function mediaTypeOf(contentType: string | null): string {
 }
 
 export async function proxy(request: NextRequest) {
+  const refused = () => refuse(request);
   // G-23: the vendor host's bare root opens the console instead of an empty 404 (the booking host's root stays refused).
   if (request.nextUrl.pathname === "/" && hostKind(config(), request.headers.get("host")) === "vendor") {
     return NextResponse.redirect(new URL("/vendor", request.url), 308);
   }
+  // Words people type for the sign-in (/login, /lupa-password): the app host leads them to the real page.
+  const alias = request.method === "GET" && hostKind(config(), request.headers.get("host")) === "app" ? appAlias(request.nextUrl.pathname) : undefined;
+  if (alias) return NextResponse.redirect(new URL(alias, request.url), 308);
   const decision = resolveRequest(config(), request.headers.get("host"), request.nextUrl.pathname);
   if (!decision.allow) return refused();
   const method = request.method.toUpperCase();
@@ -267,6 +281,10 @@ export async function proxy(request: NextRequest) {
     const forwarded = new Headers(request.headers);
     forwarded.set("content-security-policy", csp);
     if (!sandboxed) forwarded.set("x-nonce", nonce);
+    // The address of this page for the way back after a sign-in (lib/return-to.ts signInFor). Always set here, never taken from the browser.
+    const page = request.nextUrl.clone();
+    page.searchParams.delete("_rsc");
+    forwarded.set(PAGE_HEADER, page.pathname + page.search);
     const response = NextResponse.next({ request: { headers: forwarded } });
     response.headers.set("content-security-policy", csp);
     response.headers.set("x-content-type-options", "nosniff");

@@ -5,13 +5,13 @@ export const TYPE: Record<string, string> = {
   MedicationRequest: "Resep", MedicationDispense: "Penyerahan obat",
 };
 export const LINK: Record<string, string> = {
-  queued: "Antre", sending: "Sedang dikirim", confirmed: "Dikonfirmasi", failed: "Ditolak", outcome_unknown: "Menunggu kepastian", exception: "Perlu ditangani",
+  queued: "Antre", sending: "Sedang dikirim", confirmed: "Diterima", failed: "Ditolak", outcome_unknown: "Menunggu kepastian", exception: "Perlu ditangani",
   held: "Ditahan", withdrawal_pending: "Perlu penarikan manual",
 };
 export const REASON: Record<string, string> = {
   http_4xx: "ditolak SATUSEHAT", retry_exhausted: "gagal setelah beberapa percobaan", reconcile_unresolved: "tidak ditemukan setelah jawaban hilang",
   update_unresolved: "perubahan belum terkonfirmasi", duplicate_remote: "ditemukan ganda di SATUSEHAT", organization_changed: "ID organisasi cabang berubah",
-  source_removed: "data sumber sudah dihapus", terminology_unmapped: "kode belum dipetakan", mapping_unvalidated: "kode belum divalidasi di mode uji coba SATUSEHAT",
+  source_removed: "data sumber sudah dihapus", terminology_unmapped: "kode layanan, kode obat, atau satuannya belum diisi", mapping_unvalidated: "kode belum divalidasi di mode uji coba SATUSEHAT",
   practitioner_unresolved: "nomor IHS tenaga kesehatan belum diisi", identity_review: "identitas pasien perlu ditinjau", credentials_missing: "kredensial cabang belum aktif",
   facility_context: "data fasilitas tidak cocok", no_room: "ruang periksa belum dipilih", location_missing: "ruang belum punya ID lokasi SATUSEHAT",
   location_conflict: "ID lokasi dipakai cabang lain", practitioner_credential: "STR/SIP dokter tidak berlaku", no_nik: "pasien tanpa NIK",

@@ -5,7 +5,6 @@
 // found; every write on B's rows is refused. As B's staff (positive control) everything succeeds. HYG-AUDIT-22: each run
 // also seeds two open room requests by B's nurse; Siapkan's issue queue never lists them for A, and A's pharmacist can
 // neither issue (Keluarkan) nor cancel (Batalkan Permintaan) them. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -13,7 +12,7 @@ import { openExam } from "../../../src/modules/clinical/exam/exam";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { cancelRequest, issueMaterials, issueQueue, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import {
   addPrescriptionItem, CHECKS, type Check, cancelDispensing, confirmSelection, createPrescription, getDispensing, handOver, handoverList, mapRecipe,
   prepareDispensing, prepareMaterials, prepList, printLabel, signPrescription,
@@ -23,6 +22,7 @@ import { declineProduct, releaseMedicine, releaseOptions, settleDecline, withdra
 import { queuedBeforeGate } from "../../support/product-gate";
 import { stepUpForTests } from "../../support/step-up";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -46,12 +46,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, staffId);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "pharmacist", fn);
 const ALL = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean>;
 
@@ -158,7 +153,7 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asMine(env, (db) => getDispensing(db as never, v.prepared).then(ok, notFound));
+      return asMine(env, (db) => getDispensing(db as never, v.prepared)).then(ok, notFound);
     },
   },
   {
@@ -171,7 +166,7 @@ export default defineCases(
       await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => signPrescription(db as never, crypto.randomUUID(), v.rx, stepUpForTests()));
       const id = (await env.owner.query(`select d.id from dispensings d join prescription_items i on i.tenant_id = d.tenant_id and i.id = d.prescription_item_id where i.prescription_id = $1`, [v.rx])).rows[0].id as string;
       env.victimSecret(id);
-      return asMine(env, (db) => prescriptionCopy(db as never, id).then(ok, notFound));
+      return asMine(env, (db) => prescriptionCopy(db as never, id)).then(ok, notFound);
     },
   },
   {
@@ -206,7 +201,7 @@ export default defineCases(
         issueRequest: await outcome(asMine(env, (db) => issueMaterials(db as never, k(), v.toIssue, { fromDepotId: s.gudang }))),
         cancelRequest: await outcome(asMine(env, (db) => cancelRequest(db as never, k(), v.toCancel))),
       };
-      const read = await asMine(env, (db) => getDispensing(db as never, v.prepared).then((x) => x.patient.name, () => null));
+      const read = await asMine(env, (db) => getDispensing(db as never, v.prepared)).then((x) => x.patient.name, () => null);
       return { attempts, body: { ...attempts, read } };
     },
   },

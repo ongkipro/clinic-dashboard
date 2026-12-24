@@ -1,7 +1,7 @@
 "use client";
 // Saya › Tagihan Server forms (UX-49; T-103; 0331): Bayar, "Kami potong PPh 23", its slip and taking it back. Bayar posts its rendered context and a fresh idempotency key (remounted after every answer).
 // The channel list comes from the server (the provider's list at render); the database re-validates it against the runtime list.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
@@ -16,11 +16,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { batalPotongAction, type BayarState, bayarAction, buktiPotongAction, potongAction, type PotongState } from "./actions";
 import { CHANNEL, rupiah } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
+import { Key } from "../../../../components/ui/form-key";
 
 export function BayarForm({ ctx, invoice, number, channels }: { ctx: RenderedContext; invoice: string; number: string; channels: string[] }) {
   const [s, act, pending] = useActionState<BayarState, FormData>(bayarAction, {});

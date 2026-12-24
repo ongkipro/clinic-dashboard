@@ -10,7 +10,7 @@ const logDsr = vi.hoisted(() => vi.fn());
 const publish = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("../../src/auth/instance", () => ({ getAuth: vi.fn(async () => ({ stepUp: async () => ({ at: 1 }), freshStepUp: async () => ({ at: 1 }) })) }));
 vi.mock("../../src/modules/org/context/store", () => ({
@@ -90,7 +90,7 @@ describe("/privasi/permintaan Catat Permintaan key rule", () => {
 
     logDsr.mockRejectedValueOnce(new CommandError("ERR_IDEMPOTENCY_CONFLICT"));
     const s4 = await logDsrAction({ n: 3 }, form(key, fields));
-    expect(s4.n).toBe(4);
+    expect(s4.n).toBe(3); // the key was used with other values, so the first sending may be stored: kept (kasir/retry.ts)
     expect(s4.ok).toBeUndefined();
   });
 

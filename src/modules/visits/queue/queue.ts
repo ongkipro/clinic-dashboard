@@ -4,28 +4,15 @@
 // tenant context with the token's hash and carries numbers and room names only.
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { hashToken } from "../../org/staff/staff";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class QueueError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new QueueError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class QueueError extends CommandError {}
+const { call } = refusals(QueueError, KNOWN);
 async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, unknown>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command, key, body: body as never }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));

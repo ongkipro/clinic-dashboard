@@ -19,7 +19,7 @@ export function ProductSearch({ branch, cari, note }: { branch: string | null; c
     }}>
       {branch && <input type="hidden" name="cabang" value={branch} />}
       <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <FormInput type="search" name="cari" defaultValue={cari} aria-label="Cari produk" placeholder="Nama atau kode produk" className="min-w-0 flex-[1_1_9rem] min-[700px]:max-w-80" aria-describedby="jual-cepat-cari-h" />
+        <FormInput type="search" name="cari" defaultValue={cari} aria-label="Cari produk" placeholder="Nama, kode, atau barcode" className="min-w-0 flex-[1_1_9rem] min-[700px]:max-w-80" aria-describedby="jual-cepat-cari-h" />
         <Button type="submit" variant="outline"><Search aria-hidden="true" /> Cari</Button>
       </div>
       <p id="jual-cepat-cari-h" className={FIELD_HINT}>{note}</p>

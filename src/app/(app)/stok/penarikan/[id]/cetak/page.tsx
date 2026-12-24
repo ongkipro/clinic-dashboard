@@ -11,7 +11,7 @@ import { NotOkState } from "../../../frame";
 import { date, qty, when } from "../../../labels";
 
 const TITLE = "Daftar Pengembalian";
-export const metadata: Metadata = { title: "Daftar Pengembalian — Stok" };
+export const metadata: Metadata = { title: "Daftar Pengembalian · Stok" };
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ id }, q] = [await params, await searchParams];

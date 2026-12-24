@@ -1,13 +1,13 @@
 // KlinikMu site chrome (HYG-AUDIT-93, DEC-219; DESIGN.md UI-16 tokens, light only, system font). Plain <a> links: no client
 // navigation, no prefetch. One prominent tinted action per view: the header's Ajukan Demo is the soft variant. Below 700 px the
 // other links move into Menu, a native disclosure.
-import { Menu } from "lucide-react";
+import { Flower2, Menu } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatPhone } from "../../lib/phone";
 import { appPool } from "../../modules/org/context/store";
 import { vendorIdentity } from "../../modules/vendor/profile/profile";
 import type { VendorProfileField } from "../../modules/vendor/schema";
-import { LINKS, signInUrl } from "./_site";
+import { LINKS, MEASURE, signInUrl } from "./_site";
 
 export type SiteIdentity = { legalName?: string; nib?: string; email?: string; phone?: string };
 
@@ -39,10 +39,31 @@ async function readIdentity(): Promise<SiteIdentity> {
 
 type Active = "home" | "keamanan" | "kebijakan-privasi" | "ajukan-demo";
 
-const LINK = "inline-flex min-h-[var(--target)] items-center underline-offset-4 hover:underline [overflow-wrap:anywhere]";
+const LINK = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center underline-offset-4 hover:underline [overflow-wrap:anywhere]";
 const FOOT_HEAD = "m-0 font-semibold text-[var(--label)]";
 
-export function SiteShell({ active, identity, children }: { active: Active; identity: SiteIdentity; children: ReactNode }) {
+function BrandMark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-field)] bg-[var(--tint)] text-[var(--on-tint)]"
+    >
+      <Flower2 className="size-4" />
+    </span>
+  );
+}
+
+export function SiteShell({
+  active,
+  identity,
+  wide = false,
+  children,
+}: {
+  active: Active;
+  identity: SiteIdentity;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   const masuk = signInUrl();
   const pages = [
     { label: "Fitur", href: `${LINKS.home}#fitur` },
@@ -65,13 +86,14 @@ export function SiteShell({ active, identity, children }: { active: Active; iden
   const phoneHref = identity.phone ? `tel:${identity.phone.replace(/[^+\d]/g, "")}` : undefined;
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-grouped)] text-[1rem] text-[var(--label)] antialiased [overflow-wrap:break-word]">
-      <header className="relative border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-[1088px] flex-wrap items-center gap-x-2 gap-y-2 px-4 py-3 min-[700px]:px-6">
+      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className={`${MEASURE} flex flex-wrap items-center gap-x-2 gap-y-2 py-3`}>
           <a
             href={LINKS.home}
             aria-current={active === "home" ? "page" : undefined}
-            className="mr-auto inline-flex min-h-11 items-center text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
+            className="mr-auto inline-flex min-h-11 items-center gap-2.5 text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
           >
+            <BrandMark />
             KlinikMu
           </a>
           <nav aria-label="Navigasi KlinikMu" className="flex flex-wrap items-center gap-1 max-[700px]:hidden">
@@ -100,12 +122,15 @@ export function SiteShell({ active, identity, children }: { active: Active; iden
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1088px] flex-1 px-4 py-8 min-[700px]:px-6 min-[700px]:py-12">{children}</main>
+      <main className={wide ? "w-full flex-1" : `${MEASURE} flex-1 py-8 min-[700px]:py-12`}>{children}</main>
 
-      <footer className="mt-8 border-t border-[var(--border)] bg-[var(--rail)]">
-        <div className="mx-auto grid max-w-[1088px] gap-8 px-4 py-8 text-[0.9375rem] text-[var(--label-2)] min-[700px]:grid-cols-3 min-[700px]:px-6">
+      <footer className={`${wide ? "" : "mt-8 "}border-t border-[var(--border)] bg-[var(--rail)]`}>
+        <div className={`${MEASURE} grid gap-8 py-8 text-[0.9375rem] text-[var(--label-2)] min-[700px]:grid-cols-3`}>
           <div>
-            <p className={FOOT_HEAD}>KlinikMu</p>
+            <p className={`${FOOT_HEAD} inline-flex items-center gap-2.5`}>
+              <BrandMark />
+              KlinikMu
+            </p>
             {identity.legalName && <p className="m-0 mt-2">{identity.legalName}</p>}
             {identity.nib && <p className="m-0 mt-1">NIB {identity.nib}</p>}
           </div>

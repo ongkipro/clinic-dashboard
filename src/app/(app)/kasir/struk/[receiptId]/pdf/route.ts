@@ -6,6 +6,7 @@ import { getReceipt } from "../../../../../../modules/cashier/kasir/kasir";
 import { renderPdf } from "../../../../../../modules/clinical/records/pdf";
 import { appPool, requestContext } from "../../../../../../modules/org/context/store";
 import { receiptLines } from "../../body";
+import { correctionLines } from "../../correction";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,7 +18,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/kasir/struk/[receip
   try {
     const r = await withTenantContext(await appPool(), rc.active.context, (db) => getReceipt(db, receiptId));
     // The same display rules as the screen (receiptLines). The page is A4 for every paper until renderPdf takes a page size (E1-11).
-    const pdf = renderPdf(receiptLines(r.body).map((t, i) => ({ text: t, bold: i === 0 })));
+    const pdf = renderPdf([...receiptLines(r.body), ...correctionLines(r)].map((t, i) => ({ text: t, bold: i === 0 })));
     return new Response(new Uint8Array(pdf), {
       headers: {
         "content-type": "application/pdf",

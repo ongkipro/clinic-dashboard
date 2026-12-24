@@ -37,6 +37,7 @@ const OLD: [file: string, fns: string[]][] = [
 // - the VAT of an interruption before the cutover is cut to whole rupiah as its writer cuts it (HYG-AUDIT-110);
 // - K4 ages a receivable from its bill from kpi_definition_since on: the comparison runs without such a day (`since` null: the old age);
 // - K12 and K18 answer with more in `extra` (the clinic's own cancellations; shortages and surpluses), which the old bodies do not have.
+// 0366 (Hubungi Lagi): the lead list also counts the leads to call today and the late ones (`calls`).
 export const CUT: [string, string] = ["(x.rec * b.amount) / x.line_total)", "div(x.rec * b.amount, x.line_total))"];
 // 0189 and 0207 changed on purpose when `p_to` counts as over for a check against today's stored columns: once it has ended at the first
 // branch where it ends (Asia/Jayapura at 22:00 WIB), because those columns may hold the next day of that branch from then on. The 0121 body
@@ -53,7 +54,8 @@ const OVER: [string, string][] = [
 const NO_DAY = "create or replace function public.kpi_definition_since(p_kpi text) returns date language sql immutable set search_path = pg_catalog, pg_temp as $$ select null::date $$";
 const ADDED = ["clinic_cause", "doctor_decision", "since", "short", "surplus", "by_branch", "short_value", "surplus_value", "uncosted"];
 function without(v: unknown): unknown {
-  const r = v as { kpi?: string; extra?: Record<string, unknown> | null } | null;
+  const r = v as { kpi?: string; extra?: Record<string, unknown> | null; calls?: unknown; sla_minutes?: unknown } | null;
+  if (r?.calls && r.sla_minutes !== undefined) return Object.fromEntries(Object.entries(r).filter(([k]) => k !== "calls"));
   if (!r?.extra || (r.kpi !== "k12" && r.kpi !== "k18")) return v;
   const extra = Object.fromEntries(Object.entries(r.extra).filter(([k]) => !ADDED.includes(k)));
   return { ...r, extra: Object.keys(extra).length > 0 ? extra : null };

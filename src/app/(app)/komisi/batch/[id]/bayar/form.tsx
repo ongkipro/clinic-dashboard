@@ -8,6 +8,7 @@ import { Field } from "../../../../../../components/ui/field";
 import { FormInput } from "../../../../../../components/ui/form-input";
 import { FormNotice } from "../../../../../../components/ui/form-notice";
 import { FormSegmented } from "../../../../../../components/ui/form-segmented";
+import { Key } from "../../../../../../components/ui/form-key";
 import type { TaxPerson } from "../../../../../../modules/commission/commission";
 import { EMPLOYMENT } from "../../../../../../modules/commission/kinds";
 import { proposedTax, type TaxRule } from "../../../../../../modules/commission/tax";
@@ -16,7 +17,6 @@ import { ConfirmSubmit } from "../../../../kasir/confirm";
 import { type KomisiState, markPaidAction } from "../../../actions";
 import { rp } from "../../../labels";
 
-const Key = () => { const [k] = useState(() => crypto.randomUUID()); return <input type="hidden" name="key" value={k} />; };
 const digits = (s: string) => Number(s.replace(/\D/g, "") || 0);
 const whole = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 

@@ -5,31 +5,18 @@
 // (idempotency key, go-live gate); the command body is kept only as a fingerprint and the stored results hold ids.
 import type pg from "pg";
 import { blanksIn, DRAFT_SQL } from "../../lib/draft-text";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, runCommand, type Json } from "../../lib/command";
 import { renderPdf } from "../clinical/records/pdf";
 import { at } from "../clinical/records/records";
 import { type StepUp, verifyStepUp } from "../../auth/server";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import type { LETTER_STATES, LETTER_TYPES, LETTER_VERSION_KINDS, PAPER_SIZES, TEMPLATE_KINDS, TEMPLATE_STATES } from "./schema";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class DocumentError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new DocumentError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class DocumentError extends CommandError {}
+const { call } = refusals(DocumentError, KNOWN);
 async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[], after?: (c: pg.ClientBase, r: T) => Promise<void>) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => {

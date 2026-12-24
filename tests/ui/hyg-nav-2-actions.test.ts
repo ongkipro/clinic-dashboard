@@ -118,15 +118,11 @@ describe("SharingForm: a fresh idempotency key per completed attempt (review r1 
     const outer = src.slice(src.indexOf("export function SharingForm"));
     expect(outer).not.toMatch(/useState\(\(\) => crypto\.randomUUID\(\)\)/);
     expect(outer).toMatch(/<form action=\{act\} key=\{`s\$\{s\.n \?\? 0\}`\}[^>]*>\s*<ContextFields ctx=\{ctx\} \/><Key \/>/);
+    expect(src).toContain("components/ui/form-key\"");
   });
   it("two mounts of the key field draw two different keys (what a completed attempt's remount does); enable → disable → enable runs in the browser flow", async () => {
     const React = await import("react");
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const src = readFileSync(join(import.meta.dirname, "../../src/app/(app)/layanan/paket/forms.tsx"), "utf8");
-    expect(src).toMatch(/function Key\(\) \{\n  const \[k\] = useState\(\(\) => crypto\.randomUUID\(\)\);\n  return <input type="hidden" name="key" value=\{k\} \/>;/);
-    // the same component shape, mounted twice: two keys
-    function Key() { const [k] = React.useState(() => crypto.randomUUID()); return React.createElement("input", { type: "hidden", name: "key", value: k, readOnly: true }); }
+    const { Key } = await import("../../src/components/ui/form-key");
     const v = (h: string) => /value="([^"]+)"/.exec(h)![1];
     expect(v(renderToStaticMarkup(React.createElement(Key)))).not.toBe(v(renderToStaticMarkup(React.createElement(Key))));
   });

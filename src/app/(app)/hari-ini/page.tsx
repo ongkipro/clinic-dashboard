@@ -7,7 +7,7 @@
 // Filters Semua · Sedang Berjalan · Belum Bayar · Selesai. Panggil lives on Antrean (the queue number and the room); Tagih on Kasir. The board refreshes itself every 30 s (19:39 "Papan Klinik (live)"). Names and MRNs
 // only: no diagnosis or photos.
 import { cn } from "cn";
-import { CalendarDays, ChartColumn, Megaphone, Package, ReceiptText, UserPlus, UserRound, Users } from "lucide-react";
+import { CalendarDays, ChartColumn, Megaphone, Package, Phone, ReceiptText, UserPlus, UserRound, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -28,11 +28,12 @@ import { BLOCKER_COPY, closeBlocker, STEP_COLUMNS, trackStates, unpaid, type Vis
 import { ArrivalBadges } from "../antrean/badges";
 import { PURPOSE } from "../antrean/labels";
 import { Empty } from "../jadwal/daftar/view";
-import { dayLabel as shortDay, localDate } from "../jadwal/labels";
+import { dayLabel as shortDay, localDate, overdue } from "../jadwal/labels";
 import { READERS as KASIR_READERS } from "../kasir/labels";
 import { Board, type BoardRow } from "./board";
 import { BOARD, loadHariIni } from "./data";
 import { CheckIn, CloseVisit, Refresh, VisitMenu } from "./forms";
+import { JoinVisit } from "./join";
 import { beingSeen, billPage, boardBlocker, dayLabel, mainStep, time, type View, VIEWS, ZONE } from "./labels";
 import { READERS } from "./ringkasan/load";
 import { standing } from "./standing";
@@ -69,13 +70,15 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const href = (v: View) => `/hari-ini?${new URLSearchParams({ cabang: p.branch.id, ...(v === "semua" ? {} : { tampilan: v }) })}`;
   const now = p.board.now.getTime();
   const { visits, arrivals } = p.board;
-  const open = visits.filter((v) => v.closedAt === null);
+  const open = visits.filter((v) => v.closedAt === null).sort((a, b) => a.checkedInAt.getTime() - b.checkedInAt.getTime()); // as they came, so the queue numbers follow each other
   const closed = visits.filter((v) => v.closedAt !== null);
   const owed = visits.filter(unpaid);
   const shownOwed = view === "semua" || view === "belum-bayar" ? owed : [];
   const shownArrivals = view === "semua" ? arrivals : [];
   const shownOpen = view === "semua" || view === "menunggu" ? open : [];
   const shownClosed = view === "semua" || view === "selesai" ? closed : [];
+  // Its time is over (or the later time the patient gave), and she is not here.
+  const missed = (a: (typeof arrivals)[number]) => overdue({ state: a.state, startsAt: a.startsAt, expectedAt: p.late[a.id] }, now) && !p.same.joinable.some((x) => x.appointmentId === a.id && x.open);
   const nothingToday = visits.length === 0 && arrivals.length === 0;
   // The board also holds visits left open since an earlier day: their time alone would read as today's.
   const since = (v: Visit) => { const d = localDate(v.checkedInAt, tz); return d === p.board.today ? null : shortDay(d); };
@@ -98,14 +101,19 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const arrivalRow = (a: (typeof arrivals)[number]) => {
     const due = now >= a.checkInFrom.getTime();
     const ask = asks(a.patientId, a.patientName);
+    // Her patient is here already (0368): the appointment joins that visit. After a visit that is closed she may also come a second time.
+    const here = p.same.joinable.find((x) => x.appointmentId === a.id);
+    const join = here && <JoinVisit ctx={p.ctx} visit={here.visitId} appointment={a.id} name={a.patientName} what={`${a.serviceName} ${time(a.startsAt, tz)}`} came={`${time(here.checkedInAt, tz)} ${zone}`} open={here.open} deposit={here.deposit} />;
     return (
       <WorkRow key={a.id} work={a.id} person name={a.patientName} lead={`${time(a.startsAt, tz)} ${zone}`} detail={[a.patientMrn, a.serviceName, p.late[a.id] && `terlambat, ditunggu ${time(p.late[a.id], tz)}`].filter(Boolean).join(" · ")}
-        badge={<StatusBadge tone={a.state === "confirmed" ? "success" : "neutral"}>{a.state === "confirmed" ? "Dikonfirmasi" : "Terjadwal"}</StatusBadge>}
-        next={<CheckIn ctx={p.ctx} id={a.id} label={`${a.patientName} ${time(a.startsAt, tz)}`} ready={due} missing={p.facts?.missing[a.patientId]} />}
-        more={<RowMenu label={`Tindakan lain untuk ${a.patientName} ${time(a.startsAt, tz)}`} links={pages(a.patientId, a.id)} />}>
-        {ask || !due ? (
+        badge={<StatusBadge tone={here?.open || missed(a) ? "warning" : a.state === "confirmed" ? "success" : "neutral"}>{here?.open ? "Sudah di klinik" : missed(a) ? "Lewat jamnya" : a.state === "confirmed" ? "Dikonfirmasi" : "Terjadwal"}</StatusBadge>}
+        next={here?.open ? join : <CheckIn ctx={p.ctx} id={a.id} label={`${a.patientName} ${time(a.startsAt, tz)}`} ready={due} missing={p.facts?.missing[a.patientId]} />}
+        more={<RowMenu label={`Aksi lain untuk ${a.patientName} ${time(a.startsAt, tz)}`} links={pages(a.patientId, a.id)} />}>
+        {ask || !due || here || missed(a) ? (
           <div className="grid min-w-0 gap-1">
-            {!due && <p id={`${a.id}-from`} className="m-0 text-xs text-muted-foreground">{`Bisa dicatat datang mulai ${time(a.checkInFrom, tz)} ${zone}.`}</p>}
+            {here && !here.open && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"><span>{`Tadi datang ${time(here.checkedInAt, tz)} ${zone}. Bila layanan ini sudah dikerjakan waktu itu, gabungkan.`}</span>{join}</div>}
+            {missed(a) && !here && <p className="m-0 text-xs text-muted-foreground">Belum datang. <Link href={`/jadwal/${a.id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center font-medium text-primary underline-offset-2 hover:underline">Hubungi atau tandai tidak datang<span className="sr-only">{` ${a.patientName}`}</span></Link></p>}
+            {!due && !here?.open && <p id={`${a.id}-from`} className="m-0 text-xs text-muted-foreground">{`Bisa dicatat datang mulai ${time(a.checkInFrom, tz)} ${zone}.`}</p>}
             {ask}
           </div>
         ) : null}
@@ -122,17 +130,19 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     const bill = v.closedAt ? null : tagih(v);
     const before = since(v);
     const fact = p.facts?.visits[v.id];
-    const why = fact?.service ?? PURPOSE[fact?.purpose ?? ""];
+    const joined = p.same.joined.filter((x) => x.visitId === v.id);
+    const others = v.closedAt ? [] : p.same.joinable.filter((x) => x.visitId === v.id);
+    const why = [fact?.service ?? PURPOSE[fact?.purpose ?? ""], ...joined.map((x) => x.service)].filter(Boolean).join(" + ");
     const ticket = p.numbers[v.id];
     const main = v.closedAt ? null : mainStep({ bill: bill !== null, blocked: cb !== null, paid: v.payment === "done", list: ticket?.list, seen: beingSeen(v) || held || p.choosing.includes(v.id), sale: v.id in p.sales });
-    const now = standing(v, t, held, main === "tutup");
+    const now = standing(v, t, held, main === "tutup", role === "fo_cashier" && v.doctor === "done" && v.selection === "not_started");
     const of = <span className="sr-only">{` ${label(v)}`}</span>;
     const next = main === "tagih" ? <Link href={bill!} className={step}>Tagih{of}</Link>
       : main === "jual" ? <Link href={p.sales[v.id]} className={step}>Jual Paket{of}</Link>
-      : main === "panggil" ? <Link href={`${queue}#${ticket.list}`} className={step}>Panggil{of}</Link>
+      : main === "panggil" ? <Link href={`${queue}#${ticket.list}`} className={step}>{ticket.list === "dipanggil" ? "Panggil Ulang" : "Panggil"}{of}</Link>
       : main === "tutup" ? <CloseVisit ctx={p.ctx} id={v.id} label={label(v)} />
       : null;
-    const more = v.closedAt ? <RowMenu label={`Tindakan lain untuk ${label(v)}`} links={pages(v.patientId, v.appointmentId)} /> : (
+    const more = v.closedAt ? <RowMenu label={`Aksi lain untuk ${label(v)}`} links={pages(v.patientId, v.appointmentId)} /> : (
       <VisitMenu ctx={p.ctx} id={v.id} label={label(v)} close={main === "tutup" ? "step" : { blocker: cb ? BLOCKER_COPY[cb] : null }}
         links={[
           ...(bill && main !== "tagih" ? [{ label: "Tagih", href: bill, icon: <ReceiptText /> }] : []),
@@ -152,8 +162,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           </span>
         )}
         // Beside the name only what the desk has to act on: a visit of an earlier day, and data to ask for.
-        badge={before || (missing?.length ?? 0) > 0 ? (
+        badge={before || others.length > 0 || (missing?.length ?? 0) > 0 ? (
           <>
+            {others.length > 0 && <StatusBadge tone="warning">{`${others.length} janji lain hari ini`}</StatusBadge>}
             {before && <StatusBadge tone="warning">{`Belum ditutup sejak ${before}`}</StatusBadge>}
             {(missing?.length ?? 0) > 0 && <StatusBadge tone="warning">Data belum lengkap</StatusBadge>}
           </>
@@ -168,6 +179,20 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             <span>{v.startsAt ? `Janji ${time(v.startsAt, tz)} ${zone}, datang ${time(v.checkedInAt, tz)} ${zone}` : `Datang tanpa janji, ${time(v.checkedInAt, tz)} ${zone}`}</span>
             {!v.closedAt && fact && <ArrivalBadges named patientId={v.patientId} name={v.patientName} missing={missing} pack={fact.package} openPack={p.openPack} />}
           </div>
+          {joined.length > 0 && <p className="m-0 text-sm text-muted-foreground">{`Janji yang digabung: ${joined.map((x) => `${x.service} ${time(x.startsAt, tz)}`).join(", ")}.`}</p>}
+          {others.length > 0 && (
+            <div className="grid min-w-0 gap-1.5">
+              <h3 className="m-0 text-sm font-medium">Janji lain hari ini</h3>
+              <ul className="m-0 grid min-w-0 list-none gap-1.5 p-0">
+                {others.map((x) => (
+                  <li key={x.appointmentId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{`${time(x.startsAt, tz)} ${zone} ${x.service}`}</span>
+                    <JoinVisit ctx={p.ctx} visit={v.id} appointment={x.appointmentId} name={v.patientName} what={`${x.service} ${time(x.startsAt, tz)}`} came={`${time(v.checkedInAt, tz)} ${zone}`} open deposit={x.deposit} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} waits={t.waits} /> : <VisitTrack states={t.states} />}
         </VisitMore>
       </WorkRow>
@@ -207,18 +232,19 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         action={{ label: "Pasien Datang tanpa janji", href: `${queue}${wide ? "&" : "?"}aksi=datang#datang`, icon: <UserPlus /> }}
         secondary={[
           ...(summary ? [{ label: "Ringkasan Shift", href: summary, icon: <ChartColumn /> }] : []),
+          { label: "Janji Besok", href: `/jadwal/daftar?${new URLSearchParams({ cabang: p.branch.id, hari: "besok" })}`, icon: <Phone /> },
           ...(role === "fo_cashier" ? [{ label: "Bertugas Hari Ini", href: `/jadwal/bertugas?${new URLSearchParams({ cabang: p.branch.id })}`, icon: <Users /> }] : []),
         ]}
         tabs={{ label: "Tampilan", items: (Object.keys(VIEWS) as View[]).map((v) => ({ label: VIEWS[v], href: href(v), active: view === v })) }} />
       <Announcement quiet />
       <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/hari-ini" />
-      {!p.facts && !nothingToday && <p role="status" className="m-0 text-xs text-muted-foreground">Kelengkapan data dan paket pasien belum bisa dimuat. Muat ulang halaman.</p>}
+      {!p.facts && !nothingToday && <p role="status" className="m-0 text-xs text-muted-foreground">Tanda data belum lengkap dan paket pasien belum bisa dimuat. Muat ulang halaman.</p>}
       {nothingToday ? (
         <Empty art={<HariTenangScene />} message={EMPTY.semua} />
       ) : (
         <>
-          <DayCard done={closed.length} all={visits.length + arrivals.length} line={`${open.length} sedang berjalan · ${arrivals.length} belum datang`}
-            next={coming ? `${time(coming.startsAt, tz)} ${coming.patientName}` : "Tidak ada lagi hari ini"} />
+          <DayCard done={closed.length} all={visits.length + arrivals.length} line={`${open.length} sedang berjalan · ${arrivals.length} belum datang${arrivals.some(missed) ? `, ${arrivals.filter(missed).length} lewat jamnya` : ""}`}
+            next={coming ? `${time(coming.startsAt, tz)} ${coming.patientName}` : "Tidak ada janji berikutnya"} />
           <OneVisitOpen><Board key={`${p.branch.id}|${view}`} groups={groups} rows={rows} unfolded={view === "selesai"} empty={<Empty message={EMPTY[view]} action={{ label: "Hapus Filter", href: href("semua") }} />} /></OneVisitOpen>
         </>
       )}

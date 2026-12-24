@@ -3,6 +3,7 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { recordReferral, referralOf } from "../../../src/modules/crm/referrals/referrals";
+import { recordSource, sourceOf } from "../../../src/modules/crm/sources/sources";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { giveVoucher, patientVouchers, withdrawVoucher } from "../../../src/modules/promo/vouchers";
 import { defineCases, type IsolationEnv } from "../case";
@@ -11,8 +12,8 @@ process.env.DEPLOY_ENV = "local";
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 const accounts = new Map<string, { acc: string; staffId: string }>();
-async function asOwner<T>(env: IsolationEnv, tenantId: string, fn: (db: Db) => Promise<T>): Promise<T> {
-  const ctx = await resolveContext(env.app, (await owner(env, tenantId)).acc, { tenantId, actingRole: "owner" });
+async function asOwner<T>(env: IsolationEnv, tenantId: string, fn: (db: Db) => Promise<T>, actingRole: "owner" | "central_cs" = "owner"): Promise<T> {
+  const ctx = await resolveContext(env.app, (await owner(env, tenantId)).acc, { tenantId, actingRole });
   return withTenantContext(env.app, ctx, fn);
 }
 async function owner(env: IsolationEnv, tenantId: string) {
@@ -24,6 +25,7 @@ async function owner(env: IsolationEnv, tenantId: string) {
   const c = await env.owner.connect();
   try {
     await assignRole(c, { tenantId, staffId, role: "owner" });
+    await assignRole(c, { tenantId, staffId, role: "central_cs" });
   } finally {
     c.release();
   }
@@ -75,9 +77,12 @@ export default defineCases(
       const give = await outcome(as((db) => giveVoucher(db, crypto.randomUUID(), v.pid, { amount: 10_000, reason: "maaf", validTo: day(5) })));
       const refer = await outcome(as((db) => recordReferral(db, crypto.randomUUID(), { patientId: v.pid }, { inviterId: inviter, mayKnow: false })));
       const read = await outcome(as((db) => referralOf(db, { patientId: v.pid })));
+      const cs = <T>(fn: (db: Db) => Promise<T>) => asOwner(env, env.actor.tenantId, fn, "central_cs");
+      const source = await outcome(cs((db) => recordSource(db, crypto.randomUUID(), { patientId: v.pid, source: "ads" })));
+      const readSource = await outcome(cs((db) => sourceOf(db, v.pid)));
       const codes = await as((db) => patientVouchers(db, v.pid)).then((d) => d!.vouchers.map((x) => x.code), () => []);
       const withdraw = await outcome(as((db) => withdrawVoucher(db, v.voucher_id)));
-      return { attempts: { give, refer, read, withdraw }, body: { give, refer, read, withdraw, codes } };
+      return { attempts: { give, refer, read, withdraw, source, readSource }, body: { give, refer, read, withdraw, source, readSource, codes } };
     },
   },
 );

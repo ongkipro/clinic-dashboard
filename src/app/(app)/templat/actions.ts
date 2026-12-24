@@ -8,8 +8,10 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "../../../auth/instance";
 import { type StepUp, verifyStepUp } from "../../../auth/server";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import {
   correctLetter, createLetter, DocumentError, type LetterType, type Paper, retireTemplate, saveLetter, saveTemplate, signLetter, type TemplateKind,
 } from "../../../modules/documents/documents";
@@ -26,7 +28,6 @@ import { FIELDS, hasField, LETTER_TYPE_LABEL, OFFERED, PAPER_LABEL, PLACEHOLDER_
 export type DocFormState = { error?: string; ok?: string; n?: number; id?: string; values?: Record<string, string> };
 const keepBody = (r: DocFormState, f: FormData): DocFormState => (r.error ? { ...r, values: { body: raw(f, "body"), reason: str(f, "reason") } } : r);
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat mengubah dokumen ini.",
   ERR_NOT_FOUND: "Dokumen tidak ditemukan. Muat ulang halaman.",
@@ -60,19 +61,16 @@ const REASON: Record<string, string> = {
   "only the examining doctor writes a letter for this visit": "Surat untuk kunjungan ini dibuat oleh dokter yang memeriksa.",
   "only the doctor who wrote the letter changes it": "Hanya dokter penulis yang dapat mengubah surat ini.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const raw = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string) : "");
 const next = (p: DocFormState, s: DocFormState): DocFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // The HYG-AUDIT-95 rule: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an unknown
 // outcome: a second template or letter otherwise); a malformed key rotates with next, since only a remount draws a valid one.
 const stay = (p: DocFormState, s: DocFormState): DocFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("templat: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("templat", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: DocFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, id?: (r: R) => string): Promise<DocFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });

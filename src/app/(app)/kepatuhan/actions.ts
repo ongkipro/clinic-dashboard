@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { unsure } from "../../../lib/unsure";
 import { adoptProposal, decideEvidence, EvidenceFileError, MAX_BYTES, uploadEvidence } from "../../../modules/compliance/compliance";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -13,7 +14,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 export type EvidenceState = { error?: string; ok?: string };
 
 const MESSAGES: Record<string, string> = {
-  ERR_FORBIDDEN: "Anda tidak punya akses untuk bukti ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses ke bukti ini.",
   ERR_INVALID_INPUT: "Isian belum lengkap atau tanggalnya tidak sesuai.",
   ERR_INVALID_FILE: "Berkas harus PDF, PNG atau JPEG, paling besar 5 MB.",
   ERR_NOT_FOUND: "Bukti tidak ditemukan.",
@@ -38,8 +39,7 @@ async function inContext(f: FormData, fn: Parameters<typeof withTenantContext>[2
   } catch (e) {
     if (e instanceof EvidenceFileError) return { error: e.message };
     if (e instanceof CommandError) return { error: MESSAGES[e.code] ?? "Belum tersimpan. Coba lagi." };
-    console.error("kepatuhan: action failed", { error: e instanceof Error ? e.message : String(e) });
-    return { error: "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya." };
+    return { error: unsure("kepatuhan", e, "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya.") };
   }
 }
 
@@ -51,8 +51,8 @@ export async function uploadAction(_p: EvidenceState, f: FormData): Promise<Evid
   if (!KEY.test(key)) return { error: MESSAGES.ERR_NOT_FOUND };
   if (!(file instanceof File) || file.size === 0) return { error: "Pilih berkas PDF, PNG atau JPEG." };
   if (file.size > MAX_BYTES) return { error: "Berkas lebih dari 5 MB." };
-  if (expert.length < 2 || expert.length > 120) return { error: "Tulis nama penyusun dokumen (2–120 karakter)." };
-  if (!realDate(date)) return { error: "Isi tanggal dokumen yang valid." };
+  if (expert.length < 2 || expert.length > 120) return { error: "Tulis nama penyusun dokumen (2 sampai 120 huruf)." };
+  if (!realDate(date)) return { error: "Isi tanggal dokumen seperti yang tertulis di dokumennya." };
   if (date > today()) return { error: "Tanggal dokumen tidak boleh di masa depan." };
   const content = Buffer.from(await file.arrayBuffer());
   let created = true;
@@ -72,8 +72,8 @@ export async function adoptAction(_p: EvidenceState, f: FormData): Promise<Evide
   const name = String(f.get("name") ?? "").trim();
   const position = String(f.get("position") ?? "").trim();
   if (!KEY.test(key) || !Number.isInteger(version)) return { error: MESSAGES.ERR_NOT_FOUND };
-  if (name.length < 2 || name.length > 120) return { error: "Tulis nama lengkap (2–120 karakter)." };
-  if (position.length < 2 || position.length > 120) return { error: "Tulis jabatan (2–120 karakter)." };
+  if (name.length < 2 || name.length > 120) return { error: "Tulis nama lengkap (2 sampai 120 huruf)." };
+  if (position.length < 2 || position.length > 120) return { error: "Tulis jabatan (2 sampai 120 huruf)." };
   if (f.get("accept") !== "ya") return { error: "Centang pernyataan tanggung jawab lebih dulu." };
   const r = await inContext(f, (db) => adoptProposal(db, { obligationKey: key, version, name, position, accept: true }));
   if (r) return r;
@@ -92,8 +92,8 @@ export async function decideAction(_p: EvidenceState, f: FormData): Promise<Evid
   const seen = String(f.get("seen") ?? "");
   if (!/^\d{1,6}$/.test(seen)) return { error: MESSAGES.ERR_VERSION_CONFLICT };
   if (!KEY.test(key) || !UUID.test(item) || !UUID.test(fileId) || !["approved", "rejected", "revoked"].includes(decision)) return { error: MESSAGES.ERR_NOT_FOUND };
-  if (decision !== "approved" && (reason.length < 3 || reason.length > 500)) return { error: "Tulis alasannya (3–500 karakter)." };
-  if (valid && !realDate(valid)) return { error: "Tanggal berlaku tidak valid." };
+  if (decision !== "approved" && (reason.length < 3 || reason.length > 500)) return { error: "Tulis alasannya (3 sampai 500 huruf)." };
+  if (valid && !realDate(valid)) return { error: "Tanggal berlaku belum benar." };
   if (valid && valid < today()) return { error: "Tanggal berlaku tidak boleh di masa lalu." };
   const r = await inContext(f, (db) => decideEvidence(db, item, fileId, decision as "approved" | "rejected" | "revoked", reason || undefined, valid || undefined, Number(seen)));
   if (r) return r;

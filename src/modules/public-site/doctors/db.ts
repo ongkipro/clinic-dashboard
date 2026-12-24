@@ -208,11 +208,7 @@ export async function listDoctorListingConsents(db: Db): Promise<DoctorConsentRe
 }
 
 // The staff commands behind /situs/dokter: the definers above with the form's idempotency key and stable codes (`reason` names the field).
-export class DoctorListingError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class DoctorListingError extends CommandError {}
 const CODE = /^(ERR_(?:FORBIDDEN|NOT_FOUND|INVALID_INPUT|CONFLICT)): (.*)$/;
 async function command<T extends Json>(db: ClientBase, name: string, key: string, body: Record<string, Json>, fn: (db: ClientBase) => Promise<T>): Promise<T> {
   const out = await runCommand<T>(db, { command: name, key, body }, async (c) => {

@@ -5,23 +5,25 @@
 // after every answer: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { captureConsent, type GuardianRelation, reviewContraindication, withdrawConsent } from "../../../modules/clinical/consent/consent";
 import { endRefusal, refuseTreatment } from "../../../modules/clinical/consent/refusal";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { nAfter } from "../kasir/retry";
 
 export type ConsentFormState = { error?: string; ok?: string; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya dokter atau perawat cabang ini yang mencatat persetujuan tindakan.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Rencana atau kunjungan sudah berubah. Muat ulang halaman, lalu bacakan teks yang baru.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
@@ -37,15 +39,12 @@ const REASON: Record<string, string> = {
   refusal_not_active: "Penolakan ini sudah berakhir. Muat ulang halaman.",
   consent_not_active: "Persetujuan ini sudah tidak berlaku. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ConsentFormState, s: ConsentFormState): ConsentFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("persetujuan-tindakan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("persetujuan-tindakan", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run(p: ConsentFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<unknown>): Promise<ConsentFormState> {
   const key = str(f, "key");
   const visit = str(f, "visit");
@@ -57,7 +56,7 @@ async function run(p: ConsentFormState, f: FormData, ok: string, fn: (db: Db, ke
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    return next(p, { error: message(e) });
+    return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath(`/persetujuan-tindakan/${visit}`);
   revalidatePath("/persetujuan-tindakan");
@@ -74,7 +73,7 @@ export async function captureAction(p: ConsentFormState, f: FormData): Promise<C
   const signer = str(f, "signer") === "guardian" ? "guardian" : "patient";
   return run(p, f, "Persetujuan tercatat.", (db, key) => captureConsent(db, key, {
     visitId: str(f, "visit"), planId: plan, signer, expectedHash: hash, signature: Buffer.from(sig[1], "base64"),
-    ...(signer === "guardian" ? { guardianName: str(f, "guardian_name"), guardianRelation: str(f, "guardian_relation") as GuardianRelation } : {}),
+    ...(signer === "guardian" ? { guardianName: str(f, "guardian_name"), guardianRelation: str(f, "guardian_relation") as GuardianRelation, guardianText: str(f, "guardian_text") } : {}),
   }));
 }
 

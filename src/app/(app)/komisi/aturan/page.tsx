@@ -88,7 +88,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   <h2 className="m-0 min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{r.name}<span className="sr-only">{` · ${TYPE[r.contribution_type]}`}</span></h2>
                   <p className={muted}>{scope}</p>
                 </div>
-                <p className={live ? "m-0 text-right text-lg font-bold tabular-nums" : "m-0 text-right text-sm text-muted-foreground"}>{live ? value(live) : "Belum berlaku"}</p>
+                <p className={live ? "m-0 text-right text-lg font-bold tabular-nums" : "m-0 text-right text-sm text-muted-foreground"}>{live ? value(live) : r.versions.length > past.length ? "Belum berlaku" : "Sudah dihentikan"}</p>
                 {/* Keyed by the decided values: once a draft is put in force or cancelled, "Draf nilai baru disimpan." no longer stands here. */}
                 {l.can_prepare && <NewVersionForm key={r.versions.filter((v) => v.state !== "draft").length} ctx={d.ctx} rule={r.id} name={r.name} type={r.contribution_type} first={live?.kind} />}
               </div>

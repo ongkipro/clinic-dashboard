@@ -132,9 +132,9 @@ try {
   // FO: the receivables, aging filters, the refunds and Siap.
   const fo = await open("fo", "203.0.113.231");
   await fo.p.goto(`${BASE}/piutang`);
-  await fo.p.getByText(/Total piutang terbuka/).filter({ visible: true }).waitFor();
+  await fo.p.getByText(/Total belum lunas/).filter({ visible: true }).waitFor();
   const l0 = await main(fo.p);
-  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total piutang terbuka\s*Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
+  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total belum lunas\s*Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
   await layouts(fo.p, "/piutang", "piutang");
   await fo.p.goto(`${BASE}/piutang?umur=31-60`);
   await fo.p.getByText(/45 hari/).waitFor();
@@ -195,7 +195,7 @@ try {
   await rr.getByLabel("Uang", { exact: true }).check();
   await rr.getByLabel(/Pasien mengembalikan barangnya/).check();
   await rr.getByRole("button", { name: "Ajukan Refund Uang" }).click();
-  await rr.getByRole("alert").filter({ hasText: "Tulis alasan (3–500 karakter)." }).waitFor();
+  await rr.getByRole("alert").filter({ hasText: "Tulis alasan (3 sampai 500 huruf)." }).waitFor();
   const kept = {
     tunai: await rr.getByLabel("Uang", { exact: true }).isChecked(),
     notSaldo: !(await rr.getByLabel("Saldo pasien", { exact: true }).isChecked()),
@@ -277,7 +277,7 @@ try {
   const of = own.p.getByRole("alertdialog").getByRole("form", { name: "Hapus buku piutang" });
   await of.getByLabel(/Alasan/).fill("Hilang");
   await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click(); // HYG-AUDIT-39 confirm step
-  await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 karakter." }).waitFor();
+  await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 huruf." }).waitFor();
   const refused = true;
   // the refusal keeps the dialog open with the typed reason; closed and opened again it is still there
   const keptReason = (await of.getByLabel(/Alasan/).inputValue()) === "Hilang";
@@ -319,7 +319,7 @@ try {
   // Auditor: masked, no actions.
   const au = await open("au", "203.0.113.235", true);
   await au.p.goto(`${BASE}/piutang`);
-  await au.p.getByText(/Total piutang terbuka/).filter({ visible: true }).waitFor();
+  await au.p.getByText(/Total belum lunas/).filter({ visible: true }).waitFor();
   const a1 = await main(au.p);
   flow.push(["the auditor reads the receivables masked with no action", !/Sari Wulandari|Nina Kartika/.test(a1) && /Rp333\.000/.test(a1)
     && (await au.p.getByRole("link", { name: "Ajukan Refund" }).count()) === 0]);

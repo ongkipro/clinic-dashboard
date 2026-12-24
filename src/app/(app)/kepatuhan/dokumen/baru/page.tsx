@@ -1,10 +1,10 @@
-// Kepatuhan ▸ Dokumen Cabang ▸ Catat (N07): one paper of one branch, chosen in the list (?cabang, ?jenis). Owner, Admin Pusat.
+// Kepatuhan ▸ Dokumen Cabang ▸ Catat (N07): one paper of one branch, chosen in the list (?cabang, ?jenis; ?ganti the paper of an open kind that is renewed, whose name stays). Owner, Admin Pusat.
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
-import { isPaperKind } from "../../../../../modules/compliance/paper-kinds";
+import { isOpenKind, isPaperKind } from "../../../../../modules/compliance/paper-kinds";
 import { loadPapers, PAPER_READERS } from "../data";
 import { PaperForm } from "./form";
 
@@ -13,7 +13,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 const BACK = { label: "Dokumen Cabang", href: "/kepatuhan/dokumen" };
 
 async function Body({ searchParams }: Props) {
-  const { cabang, jenis } = await searchParams;
+  const { cabang, jenis, ganti } = await searchParams;
   const p = await loadPapers();
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <PermissionState title="Catat Dokumen Cabang" object="dokumen cabang" roles={PAPER_READERS} role={p.role} />;
@@ -27,11 +27,12 @@ async function Body({ searchParams }: Props) {
   }
   const branch = p.branches.find((b) => b.id === cabang);
   if (!branch || !isPaperKind(jenis)) notFound();
-  const before = p.papers.find((x) => x.branchId === branch.id && x.kind === jenis && x.current);
+  const before = p.papers.find((x) => x.branchId === branch.id && x.kind === jenis && x.current && (!isOpenKind(jenis) || x.id === ganti));
+  if (ganti !== undefined && !before) notFound(); // renewed meanwhile, or not this branch's
   return (
     <>
       <PageTitle title={before ? "Perbarui Dokumen Cabang" : "Catat Dokumen Cabang"} back={BACK} subtitle={branch.name} />
-      <PaperForm branch={branch} kind={jenis} before={before && { issuer: before.issuer, documentDate: before.documentDate }} ctx={p.ctx} />
+      <PaperForm branch={branch} kind={jenis} before={before && { issuer: before.issuer, documentDate: before.documentDate, title: before.title, private: before.private }} ctx={p.ctx} />
     </>
   );
 }

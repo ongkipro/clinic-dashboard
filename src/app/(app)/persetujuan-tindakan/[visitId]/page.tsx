@@ -72,7 +72,7 @@ async function Body({ params, searchParams }: Props) {
               {p.consent === "refused" && <p className={muted}>Pasien menolak semua tindakan dalam rencana ini. Tindakan tidak dapat dimulai.</p>}
             </div>
             {/* In two columns the text to read and sign stands at the left; what it covers and its history at the right. From t5 the signature stands beside the text. On a phone: items, text, history. */}
-            <Section heading="h3" id={`item-${p.plan_id}`} title="Item dan dosis" className={reads ? "@t3/page:col-start-2" : "self-start"}>
+            <Section heading="h3" id={`item-${p.plan_id}`} title="Isi rencana" className={reads ? "@t3/page:col-start-2" : "self-start"}>
               {p.items.length === 0 ? <p className={muted}>Rencana belum berisi item.</p> : (
                 <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
                   {p.items.map((i) => (

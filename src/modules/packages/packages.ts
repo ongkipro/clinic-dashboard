@@ -3,15 +3,12 @@
 // paid value and the money moves. A package is sold on a Kasir invoice (openKasirInvoice with a patient and no visit,
 // issueKasirInvoice with its one package line) and paid by ordinary Terima receipts (Bayar Cicilan).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, lockClinic, runCommand, type Json } from "../../lib/command";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import { contentsMark, savedMark } from "./contents";
+import { refusals } from "../refusals";
 
-export class PackageError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class PackageError extends CommandError {}
 /** Somebody else saved this package's contents after the form was opened. `rows` is what it holds now, `waiting` what its change that waits for a
  *  review holds when somebody filled that one apart; `mark` is what a person who read both sends back as `seen`. */
 export class PackageContentsChanged extends PackageError {
@@ -21,21 +18,11 @@ export class PackageContentsChanged extends PackageError {
     this.mark = savedMark(rows, waiting);
   }
 }
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE",
   "ERR_SESSION_NOT_UNLOCKED", "ERR_PACKAGE_EXPIRED", "ERR_MIN_DP_NOT_MET", "ERR_BALANCE_INSUFFICIENT", "ERR_APPROVER_IS_REQUESTER",
 ]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PackageError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export const { call } = refusals(PackageError, KNOWN);
 // `before` and `after` run inside the command, `after` under the locks it took; a refusal it throws undoes the command.
 export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[],
   after?: (c: pg.ClientBase) => Promise<void>, before?: (c: pg.ClientBase) => Promise<void>) {
@@ -64,7 +51,7 @@ export async function setPackageContents(db: pg.ClientBase, key: string, version
     if (state !== "active" && state !== "pending_review") throw new PackageError("ERR_VERSION_CONFLICT", "package_replaced");
     if (state === "active" && waiting) await c.query(`select package_contents_set($1, $2::jsonb)`, [waiting, JSON.stringify(p)]);
   }, seen === undefined ? undefined : async (c) => {
-    // the reader takes the clinic's lock, so two saves at once are compared one after the other
+    await lockClinic(c); // two saves at once are compared one after the other
     const now = (await c.query(`select package_contents_get($1) as r`, [versionId])).rows[0].r as PackageContents;
     const v = (await c.query(`select v.state, (select w.id from catalog_versions w where w.item_id = v.item_id and w.state = 'pending_review' and w.id <> v.id) waiting
                                 from catalog_versions v where v.id = $1`, [versionId])).rows[0] ?? {};
@@ -77,10 +64,16 @@ export async function setPackageContents(db: pg.ClientBase, key: string, version
     }
   });
 }
-export async function reserveSession(db: pg.ClientBase, key: string, packageId: string, visitId: string, serviceItemId?: string) {
+// `seen`: how many sessions of the package the page showed as reserved. Two people who pressed Pesan Sesi for the same visit took two sessions for one
+// treatment; the second page is refused and read again (the caller's transaction rolls back). A resend of the same key answers as before.
+export async function reserveSession(db: pg.ClientBase, key: string, packageId: string, visitId: string, serviceItemId?: string, seen?: number) {
   const p: Record<string, Json> = serviceItemId ? { service_item_id: serviceItemId } : {};
   const out = await command<{ session_id: string }>(db, "package_reserve", key, { package_id: packageId, visit_id: visitId, reserve: p },
     `select package_reserve($1, $2, $3, $4::jsonb) as r`, [key, packageId, visitId, JSON.stringify(p)]);
+  if (seen !== undefined && !out.replayed) {
+    const now = Number((await db.query(`select count(*) n from package_sessions where package_id = $1 and state = 'reserved'`, [packageId])).rows[0].n);
+    if (now !== seen + 1) throw new PackageError("ERR_VERSION_CONFLICT", "session_moved");
+  }
   return { sessionId: out.result.session_id, replayed: out.replayed };
 }
 export async function releaseSession(db: pg.ClientBase, key: string, sessionId: string) {

@@ -9,15 +9,10 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type CredentialActionState, decideCredentialAction, endCredentialAction } from "./kredensial-actions";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
+import { Key } from "../../../components/ui/form-key";
 
 const field = "grid min-w-0 gap-1.5";
 const input = FIELD_INPUT;
-// A fresh idempotency key per attempt (review r1 P1-2): the action bumps state.n on every answer and the
-// Key remounts with it; a retry of the same submission before an answer reuses it.
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // The page remounts these forms after a decision, so a refusal is the only answer after which React would empty the reason.
 const stay = (e: React.FormEvent) => e.preventDefault();
@@ -56,7 +51,7 @@ export function DecideCredential({ id, staffId, ctx }: { id: string; staffId: st
         <>
           <label className={field}>
             <span className={FIELD_LABEL}>Alasan penolakan</span>
-            <input className={input} name="reason" autoFocus required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan kredensial" />
+            <input className={input} name="reason" autoFocus required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" />
           </label>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" name="verdict" value="rejected" variant="destructive" aria-disabled={pending}>Tolak Kredensial</Button>
@@ -98,8 +93,8 @@ export function EndCredential({ id, staffId, canSuspend, ctx }: { id: string; st
       <input type="hidden" name="state" value={open} />
       <p className="m-0 text-sm text-muted-foreground">
         {open === "suspended"
-          ? "Kredensial yang ditangguhkan langsung tidak berlaku. Untuk memakai lagi, catat kredensial baru yang diverifikasi ulang."
-          : "Kredensial yang dicabut tidak bisa dipulihkan."}
+          ? "Izin yang ditangguhkan langsung tidak berlaku. Untuk memakainya lagi, catat sebagai izin baru, lalu minta diperiksa."
+          : "Izin yang dicabut tidak bisa dipulihkan."}
       </p>
       <label className={field}>
         <span className={FIELD_LABEL}>Alasan</span>

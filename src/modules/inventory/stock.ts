@@ -14,11 +14,7 @@ const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "E
 // Domain refusals stored by runCommand (a retry with the same key gets the same answer, src/lib/command.ts).
 const STORED = new Set(["ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class StockError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class StockError extends CommandError {}
 const asStockError = (e: unknown): StockError | null => {
   if (e instanceof StockError) return e;
   const m = CODE.exec((e as { message?: string }).message ?? "");
@@ -69,6 +65,8 @@ export type ItemInput = {
   openedUseSource?: string | null; // P10 (0329): the leaflet the hours come from; left out = unchanged
   // 0217: left out = unchanged. patientUse: one patient per opened vial, several, or a tool never shared. markReason: why a mark is removed.
   toxin?: boolean; patientUse?: PatientUse | null; purchaseUnit?: string | null; packSize?: Qty | null; markReason?: string | null;
+  // 0388: left out = unchanged (the dates go with the number: a new number without them has none)
+  registrationUntil?: string | null; registrationCheckedOn?: string | null; barcode?: string | null;
 };
 export type PatientUse = (typeof PATIENT_USES)[number];
 export async function saveItem(db: pg.ClientBase, key: string, itemId: string | null, i: ItemInput) {
@@ -80,6 +78,9 @@ export async function saveItem(db: pg.ClientBase, key: string, itemId: string | 
   if (i.purchaseUnit !== undefined) p.purchase_unit = i.purchaseUnit;
   if (i.packSize !== undefined) p.pack_size = i.packSize ? qty(i.packSize) : null;
   if (i.markReason) p.mark_reason = i.markReason;
+  if (i.registrationUntil !== undefined) p.registration_until = i.registrationUntil;
+  if (i.registrationCheckedOn !== undefined) p.registration_checked_on = i.registrationCheckedOn;
+  if (i.barcode !== undefined) p.barcode = i.barcode;
   if (i.openedUseSource !== undefined) p.opened_use_source = i.openedUseSource;
   const out = await command<string>(db, "stock_item_save", key, { item_id: itemId, item: p }, `select stock_item_save($1, $2::jsonb) as r`, [itemId, JSON.stringify(p)]);
   return { itemId: out.result, replayed: out.replayed };

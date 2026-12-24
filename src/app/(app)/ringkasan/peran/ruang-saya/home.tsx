@@ -4,7 +4,8 @@
 // Pasien berikutnya = a checked-in patient, who can start now first, then the longest waiting (next.ts), name, MRN, arrival and service → the visit in Ruang. Janji berikutnya
 // = the next booking, who has not arrived → that day in Jadwal. The page refreshes itself (rank 7).
 // Komisi saya bulan ini = target_mine's commission_net for this month (gross + adjustments; K17 earned, Panel 2 slice 4).
-import { FILLED_LATER, WhenOpen } from "../../../../../components/shell/not-open";
+import { FILLED_LATER } from "../../../../../components/shell/filled-later";
+import { WhenOpen } from "../../../../../components/shell/not-open";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { EmptyState } from "../../../../../components/ui/states";
 import { WorklistRefresh } from "../../../../../components/ui/worklist-refresh";

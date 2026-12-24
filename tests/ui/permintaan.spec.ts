@@ -151,10 +151,10 @@ try {
   const inbox = await main(doc.p);
   flow.push(["inbox: card with type, patient, requester, reason and price impact",
     /Sari Tambah[\s\S]*Tindakan Tambahan[\s\S]*Filler Asam Hialuronat × 2[\s\S]*\+Rp600\.000[\s\S]*Rani[\s\S]*Lipatan nasolabial dalam/.test(inbox)]);
-  flow.push(["inbox: Setujui / Tolak on the row", (await doc.p.getByRole("form", { name: /Putuskan Tukar Treatment Rina Tunggu/ }).getByRole("button", { name: "Setujui" }).count()) === 1]);
+  flow.push(["inbox: Setujui / Tolak on the row", (await doc.p.getByRole("form", { name: /Putuskan Tukar Layanan Rina Tunggu/ }).getByRole("button", { name: "Setujui" }).count()) === 1]);
   await doc.p.setViewportSize({ width: 1440, height: 900 });
   await doc.p.getByText("Pilih permintaan").waitFor();
-  flow.push(["inbox at 1440: the rows leave Setujui / Tolak to the open request", (await doc.p.getByRole("form", { name: /Putuskan Tukar Treatment Rina Tunggu/ }).count()) === 0]);
+  flow.push(["inbox at 1440: the rows leave Setujui / Tolak to the open request", (await doc.p.getByRole("form", { name: /Putuskan Tukar Layanan Rina Tunggu/ }).count()) === 0]);
   await layouts(doc.p, "/permintaan", "kotak");
   await doc.p.getByRole("link", { name: /Sari Tambah/ }).first().click();
   await doc.p.getByRole("heading", { name: "Sari Tambah", level: 1 }).waitFor();
@@ -222,7 +222,7 @@ try {
   await uf.getByLabel("Jumlah").fill("0");
   await uf.getByLabel("Alasan").fill("Respon pasien baik, tambah satu sesi");
   await uf.getByRole("button", { name: "Kirim Permintaan" }).click();
-  await uf.getByRole("alert").filter({ hasText: "Tahap 1–20 dan jumlah 1–1000." }).waitFor();
+  await uf.getByRole("alert").filter({ hasText: "Isi tahap 1 sampai 20 dan jumlah 1 sampai 1.000." }).waitFor();
   const kindKept = await uf.getByLabel("Ubah Rencana").isChecked() && !(await uf.getByLabel("Tindakan Tambahan").isChecked());
   const reasonKept = (await uf.getByLabel("Alasan").inputValue()) === "Respon pasien baik, tambah satu sesi";
   await uf.getByLabel("Jumlah").fill("2");

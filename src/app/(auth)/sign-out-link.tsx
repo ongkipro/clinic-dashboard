@@ -5,6 +5,7 @@
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { callAuth } from "./client";
+import { forgetWay } from "./masuk/way";
 import s from "./auth.module.css";
 
 export function SignOutLink({ base, to = "/masuk", label = "Keluar", prompt }: { base?: string; to?: string; label?: string; prompt?: string }) {
@@ -27,6 +28,7 @@ export function SignOutLink({ base, to = "/masuk", label = "Keluar", prompt }: {
             setState("busy");
             const r = await callAuth("/sign-out", {}, base);
             if (!r.ok) return setState("failed");
+            forgetWay(); // the next person starts at their own home
             window.location.replace(to);
           }}
         >

@@ -20,7 +20,7 @@ vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async ()
 import { KamusKpiView, parseReport } from "../../src/app/(app)/laporan/kamus-kpi/view";
 import { type ReportKpi, type ReportProps, ReportView, reportState } from "../../src/app/(app)/laporan/_components/report-view";
 import {
-  addMonths, type DispensingFact, type ExamFact, type Invoice, k20, k21, k22, k23, k24, k25, k26, k27, type PaymentFact,
+  addMonths, type DispensingFact, type ExamFact, type Invoice, k20, k21, k22, k23, k24, k25, k26, k27, k28, k29, type PaymentFact,
   type PromoUsageFact, type RequestFact, type SaleReduction, type SurveyFact, type VisitFact,
 } from "../../src/modules/reporting/reports/calculators";
 import { anchor, BY_ID, DICTIONARY, definitionHref, REPORTS, reportsOf } from "../../src/modules/reporting/reports/dictionary";
@@ -71,9 +71,9 @@ describe("KPI dictionary K1–K27 (UX-59)", () => {
     return [c[0], { kpi: c[1], definition: c[2], attribution: c[3], sources: c[4] }] as const;
   }));
 
-  it("has exactly K1–K27, in order, each equal to its Appendix A row", () => {
-    expect(DICTIONARY.map((k) => k.id)).toEqual(Array.from({ length: 27 }, (_, i) => `K${i + 1}`));
-    expect(rows.size).toBe(27);
+  it("has exactly K1–K29, in order, each equal to its Appendix A row", () => {
+    expect(DICTIONARY.map((k) => k.id)).toEqual(Array.from({ length: 29 }, (_, i) => `K${i + 1}`));
+    expect(rows.size).toBe(29);
     for (const k of DICTIONARY) expect(k.spec, k.id).toEqual(rows.get(k.id));
   });
 
@@ -85,6 +85,7 @@ describe("KPI dictionary K1–K27 (UX-59)", () => {
       expect([k.version, k.since], k.id).toEqual(["K4", "K12", "K17"].includes(k.id) ? [2, "2026-12-24"] : [1, undefined]); // 0235: a new definition counts from a day
     }
     expect(BY_ID.get("K7")!.markers.map((m) => m.kind)).toContain("estimasi");
+    expect(DICTIONARY.filter((k) => k.markers.some((m) => m.kind === "draf")).map((k) => k.id)).toEqual(["K28", "K29"]);
     expect(BY_ID.get("K11")!.versionedBy).toBe("SET-22");
     expect(BY_ID.get("K21")!.versionedBy).toBe("SET-22");
     // store words never appear (P-13 glossary)
@@ -319,6 +320,25 @@ describe("K27 Aktivitas dokter", () => {
   });
 });
 
+describe("K28 Waktu tunggu pasien and K29 Pemakaian ruang dan alat (draft)", () => {
+  it("K28: the median over the visits already cared for; the waiting ones are said, not measured; care stamped before check-in waits 0", () => {
+    const v = (min: number | null, branch = "A", day = "2026-10-02") => ({ branch_id: branch, day, checked_in_at: "2026-10-02T09:00:00+07:00", care_at: min === null ? null : new Date(Date.parse("2026-10-02T09:00:00+07:00") + min * 60_000).toISOString() });
+    const d = decode.k28({ from: P.from, to: P.to, visits: [v(10), v(30), v(null), v(20, "B"), v(-5), v(500, "A", "2026-11-01")] });
+    expect(k28(d.vs, d.period)).toEqual({ wait: D(15 * 60), cared: 4, visits: 5 }); // -5→0, 10, 20, 30
+    expect(k28(d.vs, d.period, "B")).toEqual({ wait: D(1200), cared: 1, visits: 1 });
+    expect(k28([], P)).toEqual({ wait: { kind: "unavailable", reason: "no_data" }, cared: 0, visits: 0 });
+  });
+  it("K29: rooms and devices apart; one without an open minute has no share and is not in the total", () => {
+    const x = (kind: string, id: string, booked: number, open: number) => ({ kind, id, branch_id: "A", label: id, device_type: kind === "device" ? "laser" : null, booked, open });
+    const r = k29(decode.k29({ resources: [x("room", "R1", 60, 480), x("room", "R2", 0, 480), x("room", "R3", 30, 0), x("device", "D1", 120, 480)] }));
+    expect([r.rooms, r.devices]).toEqual([R(60, 960), R(120, 480)]);
+    expect(r.rows.map((y) => y.use)).toEqual([R(60, 480), R(0, 480), { kind: "unavailable", reason: "no_data" }, R(120, 480)]);
+    const idle = k29(decode.k29({ resources: [x("room", "R1", 0, 480), x("device", "D1", 5, 480)] })); // no booking named a room: unknown, not 0%
+    expect([idle.rooms, idle.rows[0].use, idle.devices]).toEqual([{ kind: "unavailable", reason: "no_data" }, { kind: "unavailable", reason: "no_data" }, R(5, 480)]);
+    expect(() => decode.k29({ resources: [x("staff", "S1", 1, 1)] })).toThrow(ReaderShapeError);
+  });
+});
+
 // ── K20–K27 reader payloads (slice 4): the JSON each report_kNN returns, decoded at the boundary, gives the SAME fixture numbers
 // through the same calculator (the SQL migration is pending a slot; its DB proof runs on a throwaway database, see the handoff).
 describe("K20–K27 reader boundary (decode → calculator = fixture)", () => {
@@ -440,16 +460,17 @@ describe("Scenario PR-95: report definition", () => {
 describe("Kamus KPI view (UX-59)", () => {
   const h = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner" } }));
   it("lists K1–K27 with formula, attribution, source, version and markers", () => {
-    expect(h.match(/<article /g)).toHaveLength(27);
+    expect(h.match(/<article /g)).toHaveLength(29);
     for (const k of DICTIONARY) expect(h).toContain(`id="${anchor(k.id)}"`);
-    expect(h.match(/Versi 1/g)).toHaveLength(24);
+    expect(h.match(/Versi 1/g)).toHaveLength(26);
+    expect(h.match(/masih rancangan dan dapat berubah/g)).toHaveLength(2); // K28 and K29 say they are a draft
     expect(h.match(/Versi 2/g)).toHaveLength(3);
     expect(h).not.toMatch(/Definisi sementara|menunggu persetujuan|perlu keputusan/); // question 7: fixed on 24 December 2026
-    expect(h).toContain("Ditetapkan 24 Desember 2026. Perubahan dibuat sebagai versi baru dengan tanggal.");
+    expect(h).toContain("Ditetapkan 24 Desember 2026, kecuali yang bertanda Rancangan. Perubahan dibuat sebagai versi baru dengan tanggal.");
     expect(BY_ID.get("K14")!.definition).toContain("Hanya lead yang masuk pada jam buka");
     // codes stay in each entry's own "Kode" line: no setting, decision or KPI code in a definition or a note
     for (const k of DICTIONARY) for (const x of [k.label, k.definition, k.attribution, k.sources]) expect(x, k.id).not.toMatch(/\bK\d+\b|SET-|\b[A-Z]-\d+/);
-    expect(h.match(/<details/g)).toHaveLength(27);
+    expect(h.match(/<details/g)).toHaveLength(29);
     expect(h).not.toMatch(/<details[^>]* open/); // closed until asked for
     expect(h).toContain("Estimasi");
     expect(h.match(/<main/g)).toHaveLength(1);
@@ -469,7 +490,7 @@ describe("Kamus KPI view (UX-59)", () => {
   });
   it("filters by report; loading and permission states", () => {
     const f = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner", report: parseReport("operasional") } }));
-    expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K12", "K20", "K23", "K24"]);
+    expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K12", "K20", "K23", "K24", "K28", "K29"]);
     expect(parseReport("tidak-ada")).toBeUndefined();
     expect(parseReport("__proto__")).toBeUndefined();
     const l = renderToStaticMarkup(KamusKpiView({ state: { kind: "loading" } }));
@@ -557,7 +578,7 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     expect([...KAMUS_ROLES].sort()).toEqual(["auditor", "central_cs", "finance", "manager", "marketing", "owner", "pharmacist", "purchasing"]); // the nav row "O F M MK CS PH PU AU"
     for (const r of KAMUS_ROLES) {
       gate.rc = ctxOf(r);
-      expect(renderToStaticMarkup(await kamusBody(Promise.resolve({}))).match(/<article /g), r).toHaveLength(27);
+      expect(renderToStaticMarkup(await kamusBody(Promise.resolve({}))).match(/<article /g), r).toHaveLength(29);
     }
     // N13: a report the reader has is a link, another one only its name.
     gate.rc = ctxOf("purchasing");
@@ -571,7 +592,7 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     gate.rc = ctxOf("owner");
     const f = renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "pasien" })));
     expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K10", "K11", "K21", "K22"]);
-    expect(renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "tidak-ada" }))).match(/<article /g)).toHaveLength(27);
+    expect(renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "tidak-ada" }))).match(/<article /g)).toHaveLength(29);
     gate.rc = { kind: "redirect", to: "/masuk" };
     await expect(kamusBody(Promise.resolve({}))).rejects.toThrow("NEXT_REDIRECT /masuk");
     gate.rc = { kind: "blocked", accountId: "x" };
@@ -736,7 +757,7 @@ describe("fromKpi: units, ratios and unavailable semantics (crafted reader paylo
     const k = fromKpi("K14", kr({ extra: { leads: 4, answered: 3, median_minutes: 10.5, within_15m: 1, within_sla: 2, sla_minutes: 30,
       sla_mix: [{ minutes: 15, leads: 2, within: 1 }, { minutes: 30, leads: 2, within: 1 }] } }));
     expect(k.map((x) => x.metric)).toEqual([D(630), R(1, 4), R(2, 4)]);
-    expect(k[2].basis).toContain("SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2");
+    expect(k[2].basis).toContain("Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2");
     expect(k.map((x) => `${x.label} ${x.basis}`).join(" ")).not.toMatch(/≤ 30 menit/);
     expect(fromKpi("K14", kr({ extra: { leads: 0, answered: 0, median_minutes: null, within_15m: 0, within_sla: 0, sla_minutes: 15, sla_mix: [] } }))[0].metric).toEqual(NONE);
   });
@@ -744,7 +765,7 @@ describe("fromKpi: units, ratios and unavailable semantics (crafted reader paylo
     const k14 = { leads: 4, answered: 3, median_minutes: 10, within_15m: 1, within_sla: 2, sla_minutes: 15, sla_mix: [] };
     expect(fromKpi("K14", kr({ extra: k14 })).slice(0, 2).map((k) => k.basis)).toEqual(["3 dari 4 lead pada jam buka sudah dijawab", "1 dari 4 lead pada jam buka"]);
     expect(fromKpi("K14", kr({ extra: { ...k14, leads: 0 } }))[0].basis).toContain("jam buka");
-    expect(fromKpi("K11", kr({ by_dim: { new: 4, second_visit: 1 } }))[0].basis).toBe("1 dari 4 pasien baru datang lagi dalam batas hari di Pengaturan");
+    expect(fromKpi("K11", kr({ by_dim: { new: 4, second_visit: 1 } }))[0].basis).toBe("1 dari 4 pasien baru datang lagi dalam 60 hari, atau batas lain bila diubah di Pengaturan");
     expect(fromKpi("K17", kr({ total: 1 }))[0].basis).toBe("Hak komisi yang belum dibayar, per 31 Okt 2026");
   });
   it("K18 is three counts; reader bigints that arrive as strings stay exact", () => {
@@ -1027,6 +1048,56 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect((await as(FIN, (db) => read.k27(db, { from: d, to: d }))).rows).toEqual([]);
   });
 
+  it("K28 / K29: check-in to first care and booked against open minutes on a past day; roles, branches and tenants as the report", async () => {
+    const t = await tenant("PT Laporan Tunggu"); const o = await person(t, "owner"); const m = await person(t, "manager", t.b1); const doc = await person(t, "doctor", t.b1);
+    const D1 = "2026-10-05"; // a Monday
+    const at = (hm: string, b = "+07:00") => `${D1}T${hm}:00${b}`;
+    const one = async (sql: string, v: unknown[]) => (await h.admin.query(sql, v)).rows[0]?.id as string;
+    const svc = await one(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'RP-TGU', $2) returning id`, [t.tenantId, o.staffId]);
+    const cv = await one(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, reason, created_by, created_as)
+      values ($1, $2, 1, 'active', 'Layanan Tunggu', 'exempt_medical', 'Jasa medis', 100000, 'Layanan baru', $3, 'owner') returning id`, [t.tenantId, svc, o.staffId]);
+    await h.admin.query(`insert into branch_hours (tenant_id, branch_id, weekday, opens, closes) values ($1, $2, 1, '09:00', '12:00'), ($1, $2, 1, '13:00', '18:00')`, [t.tenantId, t.b1]);
+    const room = await one(`insert into rooms (tenant_id, branch_id, name, kind, created_at) values ($1, $2, 'Ruang Uji', 'treatment', '2026-09-01') returning id`, [t.tenantId, t.b1]);
+    const late = await one(`insert into rooms (tenant_id, branch_id, name, kind, created_at) values ($1, $2, 'Ruang Baru', 'treatment', '2026-10-06T00:00:00+07:00') returning id`, [t.tenantId, t.b1]);
+    const dev = await one(`insert into branch_devices (tenant_id, branch_id, device_type, label, created_at) values ($1, $2, 'laser', 'Laser Uji', '2026-09-01') returning id`, [t.tenantId, t.b1]);
+    await seedRaw(["branch_closures", "appointments", "resource_reservations", "visits", "examinations"], async () => {
+      await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, from_time, until_time, reason, created_by) values ($1, $2, $3, '11:00', '14:00', 'Listrik padam', $4)`, [t.tenantId, t.b1, D1, o.staffId]);
+      const ap = async (state: string, from: string, to: string) => one(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, state_reason, state_changed_at, state_changed_by, channel, created_by, created_as)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, case when $8 = 'cancelled' then 'Batal uji' end, case when $8 <> 'booked' then now() end, case when $8 <> 'booked' then $5::uuid end, 'staff', $5, 'owner') returning id`, [t.tenantId, t.b1, await patient(t, t.b1), cv, doc.staffId, at(from), at(to), state]);
+      const hold = (a: string, kind: string, id: string, from: string, to: string, active: boolean) =>
+        h.admin.query(`insert into resource_reservations (tenant_id, branch_id, appointment_id, kind, resource_id, starts_at, ends_at, active) values ($1, $2, $3, $4, $5, $6, $7, $8)`, [t.tenantId, t.b1, a, kind, id, at(from), at(to), active]);
+      const done = await ap("arrived", "09:00", "10:00"); // a finished visit: released when it closed, still counted
+      await hold(done, "room", room, "09:00", "10:00", false); await hold(done, "device", dev, "09:00", "10:00", false);
+      const moved = await ap("arrived", "10:00", "10:30"); // came late: the first interval was given up, the second one counts
+      await hold(moved, "room", room, "10:00", "10:30", false); await hold(moved, "room", room, "10:30", "11:00", false);
+      const booked = await ap("booked", "14:00", "14:45"); await hold(booked, "room", room, "14:00", "14:45", true);
+      const freed = await ap("booked", "15:00", "15:30"); await hold(freed, "room", room, "15:00", "15:30", false); // the place was given away
+      const off = await ap("cancelled", "16:00", "17:00"); await hold(off, "room", room, "16:00", "17:00", false);
+      const none = await ap("no_show", "17:00", "18:00"); await hold(none, "room", room, "17:00", "18:00", false);
+      for (const [hm, care] of [["09:00", "09:20"], ["09:30", "10:10"], ["10:00", null]] as const) {
+        const pid = await patient(t, t.b1);
+        const v = await one(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_at, checked_in_by) values ($1, $2, $3, 'walk_in', $4, $5) returning id`, [t.tenantId, t.b1, pid, at(hm), o.staffId]);
+        if (care) await h.admin.query(`insert into examinations (tenant_id, branch_id, visit_id, patient_id, state, author_id, created_at) values ($1, $2, $3, $4, 'draft', $5, $6)`, [t.tenantId, t.b1, v, pid, doc.staffId, at(care)]);
+      }
+    });
+    const q = { from: D1, to: D1 };
+    expect(await as(o, (db) => read.k28(db, q))).toEqual({ wait: D(30 * 60), cared: 2, visits: 3 }); // 20 and 40 minutes
+    expect(await as(m, (db) => read.k28(db, { from: "2026-10-06", to: "2026-10-07" }))).toMatchObject({ visits: 0 });
+    // open: 09–12 and 13–18 less 11–14 = 2 h + 4 h = 360; booked: 60 + 30 + 45
+    const use = await as(m, (db) => read.k29(db, q));
+    expect(use.rows.map((r) => [r.id, r.booked, r.open]).sort()).toEqual([[room, 135, 360], [late, 0, 0], [dev, 60, 360]].sort());
+    expect([use.rooms, use.devices]).toEqual([R(135, 360), R(60, 360)]);
+    const readers = { k28: (db: pg.PoolClient, x: Parameters<typeof read.k28>[1]): Promise<unknown> => read.k28(db, x), k29: (db: pg.PoolClient, x: Parameters<typeof read.k29>[1]): Promise<unknown> => read.k29(db, x) };
+    for (const k of ["k28", "k29"] as const) {
+      expect(await code(as(m, (db) => readers[k](db, { ...q, branchId: t.b2 }))), k).toMatch(/^ERR_NOT_FOUND/);
+      expect(await code(as(OWN, (db) => readers[k](db, { ...q, branchId: t.b1 }))), k).toMatch(/^ERR_NOT_FOUND/); // another clinic's branch
+      expect(await code(as(doc, (db) => readers[k](db, q))), k).toMatch(/^ERR_FORBIDDEN/);
+      expect(await code(as(o, (db) => readers[k](db, { from: "2026-10-02", to: "2026-10-01" }))), k).toMatch(/^ERR_INVALID_INPUT/);
+    }
+    expect(JSON.stringify(await as(OWN, (db) => read.k29(db, q)))).not.toContain(room);
+    expect((await as(OWN, (db) => read.k28(db, q))).visits).toBe(0);
+  });
+
   // ── R3 161ff9b9 regressions (synthetic, a separate tenant with fixed historical days; raw rows with the named triggers paused, the
   // dashboards.test.ts seedRaw pattern, because the writers cannot backdate) ──
   async function seedRaw(tables: string[], fn: () => Promise<void>) {
@@ -1175,7 +1246,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     const range = await as(OWN, (db) => reportIn(db, "pasien", "owner", { dari: "2026-01-01", sampai: d }, new Date()));
     if (range.kind !== "ok") throw new Error(range.kind);
     expect(range.props.kpis.find((k) => k.id === "K21")!.basis).toContain(`per ${dayName}`);
-    expect(range.props.kpis.find((k) => k.id === "K22")!.basis).toContain(`sampai ${dayName}`);
+    expect(range.props.table!.note!).toContain(`sampai ${dayName}`);
   });
   it("page core: a foreign branch is not found (TEN-1); a reader fault is the error state with a period-keeping retry link, never an empty report", async () => {
     const d = today();
@@ -1293,7 +1364,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
       if (NEEDS_FACTS.has(id)) continue; // K7 needs a DELIVERED product, K18 an item below its minimum, K13 a lead: this clinic has none of them (those pages are the empty state here); a test below seeds real facts for each, in a clinic of its own
       const out = await page(first[id], id);
       const seen = new Set([...out.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1]));
-      for (const k of REPORTS[id].kpis) expect(seen.has(k), `${id} ${k}`).toBe(true);
+      for (const k of REPORTS[id].kpis) expect(k === "K22" ? out.includes("Pasien teratas") : seen.has(k), `${id} ${k}`).toBe(true); // K22 is a list, never one figure
       expect(out, id).toContain("<h1");
       expect((out.match(/<main/g) ?? []).length, id).toBe(1); // a page owns one <main>
     }

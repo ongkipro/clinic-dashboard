@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import type pg from "pg";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { clearExpired, noticeContact, type NoticeOutcome, setClearingRule } from "../../../../modules/privacy/contacts/contacts";
@@ -15,14 +16,13 @@ import { CONTACTS } from "../calon-pasien/labels";
 import { EXPIRED, NOTICE, NOTICE_CHANNEL } from "./labels";
 
 export type ExpireState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; done?: { phone: string | null; at: string } };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner dan petugas pelindungan data yang dapat mengubah ini.",
   ERR_NOT_FOUND: "Data ini tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data ini sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah data.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_GATE_CLOSED: "Penghapusan berkala belum aktif, jadi tidak ada yang dihapus.",
   contact_is_patient: "Nomor ini sekarang milik pasien atau wali pasien, jadi datanya tetap disimpan.",
@@ -38,7 +38,6 @@ const COPY: Record<string, string> = {
   from: "Tanggal mulai tidak boleh sebelum hari ini.",
   responsible_on: "Tanggal keputusan tidak boleh di masa depan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 async function run<T>(p: ExpireState, f: FormData, values: Record<string, string>, fn: (db: pg.ClientBase, key: string) => Promise<T>, unsure: string): Promise<{ stay: ExpireState } | { v: T }> {
   const stay = (error: string, n = p.n ?? 0) => ({ stay: { error, values, n } });

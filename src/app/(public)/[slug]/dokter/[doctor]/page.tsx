@@ -24,7 +24,7 @@ export async function generateMetadata({
   const detail = await resolvePublicDoctorDetail(resolved.dto.slug, doctor, await appPool());
   if (detail.state !== "found") return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `${detail.doctor.name} — ${resolved.dto.brand}`,
+    title: `${detail.doctor.name} · ${resolved.dto.brand}`,
     description: `Profil dokter praktik ${detail.doctor.name} di ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };

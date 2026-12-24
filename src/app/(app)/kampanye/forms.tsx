@@ -21,13 +21,9 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // The segment editor, in a sheet from "Segmen Baru" or the row's "Ubah": the closed rule set (no service, procedure or package — DEC-112); members always need marketing consent.
 export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; branches: { id: string; name: string }[];

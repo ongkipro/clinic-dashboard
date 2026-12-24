@@ -34,7 +34,9 @@ import { batchText, withChoice } from "../record-text";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
 import { EarlyReason, IntervalNotes, loadIntervals } from "../intervals";
 import { Advice, Confirmed, DeviceDue, DeviceLines, FillerRescue, loadNotes, SameVisitOrder, StartNotes } from "../room-notes";
+import { loadPoints, TreatmentPoints } from "../points";
 import { track } from "../track";
+import { REPORT_DEVICE } from "../../logbook/alat/link";
 import { VialNotices } from "./vial";
 
 export const metadata: Metadata = { title: "Ceklis Tindakan" };
@@ -89,6 +91,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const v = d.view;
   const notes = v.items.length > 0 ? await loadNotes(v.visit.id) : null;
   const record = v.items.some((i) => i.execution?.state === "finished") ? await loadRecord(v.visit.id) : null;
+  const points = v.items.length > 0 ? await loadPoints(v.visit.id) : null;
   const factor = v.items.some((i) => i.execution) ? await hasAuthenticator() : true;
   const gaps = v.items.length > 0 ? await loadIntervals(v.visit.id) : null;
   const waitingRoom = !v.visit.closed && v.items.length > 0 && v.items.every((i) => !i.execution);
@@ -108,7 +111,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       {/* The room's 52 px targets (--target-clinical) for the header's back link too. */}
       <div className="min-w-0 [--target:var(--target-clinical)]">
         <PageTitle avatar title={v.patient.name} subtitle={[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")} back={{ label: "Ruang Tindakan", href: "/ruang" }}
-          secondary={visitLinks(d.role, v.visit.id, v.patient.id, "ruang")}
+          secondary={[...visitLinks(d.role, v.visit.id, v.patient.id, "ruang"), REPORT_DEVICE]}
           status={v.visit.closed ? { tone: "neutral", label: "Kunjungan selesai" } : undefined} />
       </div>
       <header aria-label="Ringkasan tindakan" className="grid min-w-0 gap-4">
@@ -175,6 +178,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {!e && !skipped && !v.visit.closed && <IntervalNotes n={gaps} item={i.plan_item_id} />}
             {e?.state !== "finished" && !skipped && !v.visit.closed && <Advice notes={notes} item={i.plan_item_id} today={v.now} />}
             {e?.state !== "finished" && !skipped && !v.visit.closed && <FillerRescue notes={notes} item={i.plan_item_id} />}
+            {!e && !skipped && !v.visit.closed && <TreatmentPoints ctx={d.ctx} data={points} item={i.plan_item_id} name={i.name} factor={factor} />}
             {!e && !skipped && !v.visit.closed && (
               <StartForm early={Boolean(gaps?.early[i.plan_item_id] ?? gaps?.pairs?.[i.plan_item_id])} key={`${v.assigned?.room_id}${v.assigned?.staff_id}`} ctx={d.ctx} visit={v.visit.id} item={{ id: i.plan_item_id, name: i.name }} performers={i.performers} supervisors={v.supervisors}
                 assistants={v.assistants} rooms={v.rooms} blockers={i.blockers} me={d.staffId} assigned={v.assigned}
@@ -198,6 +202,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                   <Button asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/permintaan/baru?visit=${v.visit.id}`} className="no-underline">Usul Tindakan Tambahan</Link></Button>
                 </div>
                 <DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />
+                <TreatmentPoints ctx={d.ctx} data={points} item={i.plan_item_id} name={i.name} factor={factor} />
                 {waiting(v, i.plan_item_id, e.material_request_id).map((r) => (
                   <div key={r.id} className="grid min-w-0 gap-2 rounded-md border border-border p-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -213,11 +218,11 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                     {`Vial terbuka ${o.item_name ?? ""} sudah lewat batas pakai. Pakai vial yang masih tersegel, dan minta apoteker membuang sisanya.`}
                   </p>
                 ))}
-                <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} signer={e.performer_staff_id === d.staffId} factor={factor} />
+                <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} signer={e.performer_staff_id === d.staffId} factor={factor} points={points?.items.find((x) => x.plan_item_id === i.plan_item_id)?.done?.version} />
               </>
             )}
             {e?.state === "finished" && (
-              <FinishedRecord factor={factor} controls={gaps?.controls[i.plan_item_id]} record={record} item={i.plan_item_id} ctx={d.ctx} devices={<DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />} fallback={[`Selesai ${when(e.finished_at!)}`, nameOf(i), roomName(e.room_id), e.stop_reason].filter(Boolean).join(" · ")} />
+              <FinishedRecord factor={factor} points={<TreatmentPoints ctx={d.ctx} data={points} item={i.plan_item_id} name={i.name} factor={factor} />} controls={gaps?.controls[i.plan_item_id]} record={record} item={i.plan_item_id} ctx={d.ctx} devices={<DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />} fallback={[`Selesai ${when(e.finished_at!)}`, nameOf(i), roomName(e.room_id), e.stop_reason].filter(Boolean).join(" · ")} />
             )}
             {e && <EarlyReason n={gaps} item={i.plan_item_id} />}
             {e?.state === "finished" && <Confirmed notes={notes} item={i.plan_item_id} />}

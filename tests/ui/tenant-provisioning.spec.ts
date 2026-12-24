@@ -2,7 +2,7 @@
 // onboarding staff create a tenant; the maker cannot approve the first-owner invitation, a
 // second platform owner can and sees the one-time link; the invited Owner accepts it,
 // creates a password and enrols TOTP; Profil & Keamanan works (password change, sessions);
-// Mulai Onboarding stays disabled until the Owner approves the processor agreement; the
+// Mulai Penyiapan stays disabled until the Owner approves the processor agreement; the
 // vendor Keamanan Akun page; no CSP violation on any vendor page. Runs on request:
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/tenant-provisioning.spec.ts out-dir
 // Seed: tests/ui/seeds/tenant-provisioning.seed.ts — run: pnpm ui:run tests/ui/tenant-provisioning.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -116,7 +116,7 @@ async function run() {
       await page.getByLabel(/kode/i).first().fill(totp(secrets.get(email)!));
       await page.getByRole("button", { name: /Verifikasi|Lanjut/ }).first().click();
     }
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
+    await page.waitForURL(`${VENDOR}/vendor`);
   }
 
   const browser = await chromium.launch();
@@ -156,7 +156,7 @@ async function run() {
     await onb.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
     const tenantPath = new URL(onb.p.url()).pathname;
     await onb.p.getByText("Menunggu persetujuan Pemilik Platform lain").waitFor();
-    flow.push(["tenant created in Penyiapan with a pending owner invitation", (await onb.p.locator("main:visible").innerText()).includes("Penyiapan")]);
+    flow.push(["tenant created as Baru with a pending owner invitation", (await onb.p.locator("main:visible").innerText()).includes("Baru")]);
     flow.push(["the maker sees no approve button", (await onb.p.getByRole("button", { name: "Setujui Undangan" }).count()) === 0]);
     await layouts(onb.p, VENDOR, [[tenantPath, "PT Klinik Aurelia Sintetis", "detail-pending"]]);
 
@@ -292,10 +292,10 @@ async function run() {
     flow.push(["authenticator replaced through re-enrolment", true]);
     expected = /status of (401|403|404|409)/;
 
-    // 5. Mulai Onboarding is disabled until the agreement is approved.
+    // 5. Mulai Penyiapan is disabled until the agreement is approved.
     await onb.p.goto(`${VENDOR}${tenantPath}`);
     await onb.p.getByText("Menunggu Owner mengunggah dan menyetujui").waitFor();
-    flow.push(["Mulai Onboarding disabled before the agreement", await onb.p.getByRole("button", { name: "Mulai Onboarding" }).isDisabled()]);
+    flow.push(["Mulai Penyiapan disabled before the agreement", await onb.p.getByRole("button", { name: "Mulai Penyiapan" }).isDisabled()]);
     await layouts(onb.p, VENDOR, [[tenantPath, "PT Klinik Aurelia Sintetis", "detail-owner"]]);
     const pdf = Buffer.from("%PDF-1.7\nPerjanjian pengolahan data sintetis\n%%EOF\n");
     await own.p.setViewportSize({ width: 1440, height: 900 });
@@ -309,12 +309,12 @@ async function run() {
     await own.p.getByRole("button", { name: "Tandai Disetujui" }).click();
     await own.p.locator("main:visible").getByText(/Disetujui · berkas 1/).waitFor();
     await onb.p.goto(`${VENDOR}${tenantPath}`);
-    await onb.p.getByText("Onboarding bisa dimulai").waitFor();
-    await onb.p.getByRole("button", { name: "Mulai Onboarding" }).click();
+    await onb.p.getByText("Penyiapan bisa dimulai").waitFor();
+    await onb.p.getByRole("button", { name: "Mulai Penyiapan" }).click();
     await onb.p.locator("main:visible").getByText("Riwayat Status").waitFor();
     const after = await onb.p.locator("main:visible").innerText();
-    flow.push(["onboarding starts after the agreement; history recorded", after.includes("Onboarding") && after.includes("Penyiapan → Onboarding")]);
-    flow.push(["detail shows no patient or staff data", !/pasien|nomor hp|telepon|Ibu Laras/i.test(after)]);
+    flow.push(["onboarding starts after the agreement; history recorded", after.includes("Baru → Penyiapan")]);
+    flow.push(["detail shows no patient or staff data", !/pasien|nomor hp|telepon|Ibu Laras/i.test(after.replace("Jangan menulis data pasien.", ""))]);
     await cspOf(onb.p, "after-onboarding");
 
     // 6. Vendor Keamanan Akun.

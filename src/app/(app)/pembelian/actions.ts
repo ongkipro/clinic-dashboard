@@ -5,10 +5,12 @@
 // outcome or a refusal before the database call: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { cancelApproval } from "../../../modules/approvals/approvals";
-import { cancelTransfer, sendToBranch } from "../../../modules/inventory/depots/depots";
+import { cancelTransfer, refusedLines, sendToBranch } from "../../../modules/inventory/depots/depots";
 import { type Bearer, decideDifference, disposeDamaged, moveLoss, noteRequest, receiveChecked, releaseDamaged, type RequestInput, type Shortage } from "../../../modules/inventory/transfers/transfers";
 import { packLine } from "../../../modules/inventory/pack";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -25,31 +27,32 @@ import { returnToSupplier, saveSupplier, type ReturnReason } from "../../../modu
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 import { RETURN_REASON, SHORTAGE, withOk } from "./labels";
+import { refusedText, STOCK_REFUSED } from "../stok/labels";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
 // draft: a receipt was prepared for the pharmacist, not received
 export type BuyFormState = { error?: string; ok?: string; n?: number; id?: string; draft?: boolean; fields?: Record<string, string> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONEY = /^\d{1,15}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi pembelian ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan aksi pembelian ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
-  ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Data ini baru saja berubah. Muat ulang halaman, lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat melakukan pembelian.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Akses klinik sedang dibatasi, jadi pembelian belum bisa dicatat. Tanyakan ke Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.",
   ERR_STOCK_UNFIT: "Batch kedaluwarsa, ditahan, atau ditarik.",
   ERR_STOCK_INSUFFICIENT: "Stok tidak cukup.",
 };
 const REASON: Record<string, string> = {
+  "an approval for this subject is already pending or granted": "Ini sudah diajukan. Tunggu keputusannya di Persetujuan.",
   duplicate_name: "Nama pemasok sudah ada.",
   duplicate_invoice_number: "Nomor faktur sudah ada untuk pemasok ini.",
   duplicate_credit_note_number: "Nomor nota kredit sudah ada untuk pemasok ini.",
-  receipt_already_invoiced: "Sebagian penerimaan sudah difakturkan.",
+  receipt_already_invoiced: "Sebagian penerimaan sudah masuk faktur lain. Muat ulang halaman.",
   expiry_missing: "Batch tanpa tanggal kedaluwarsa tidak dapat diterima.",
   "a batch without expiry cannot be received": "Batch tanpa tanggal kedaluwarsa tidak dapat diterima.",
   expired: "Batch sudah kedaluwarsa dan tidak dapat diterima.",
@@ -66,16 +69,16 @@ const REASON: Record<string, string> = {
   po_already_requested: "Persetujuan untuk PO ini sudah diminta. Muat ulang halaman.",
   po_approval_not_needed: "PO ini tidak perlu persetujuan Owner. Muat ulang halaman, lalu kirim ke pemasok.",
   not_delivered: "Jumlah retur melebihi yang dikirim pemasok ini.",
-  nothing_outstanding: "Faktur ini sudah lunas.",
+  nothing_outstanding: "Faktur ini sudah lunas. Muat ulang halaman.",
   invoice_changed: "Sisa faktur ini berubah setelah Anda membukanya, jadi pembayaran belum dicatat. Muat ulang halaman, lalu periksa jumlahnya.",
   above_petty: "Jumlahnya melebihi saldo kas kecil cabang ini. Bayar lewat transfer, atau catat dulu pengisian di Kas Kecil.",
-  nothing_to_apply: "Tidak ada yang dapat diterapkan.",
+  nothing_to_apply: "Tidak ada sisa yang bisa dipakai untuk faktur. Muat ulang halaman.",
   "the supplier is inactive": "Pemasok nonaktif.",
   "the depot is inactive": "Depot nonaktif.",
   source_held: "Batch dalam transfer ini ditahan atau ditarik oleh cabang pengirim setelah dikirim. Jangan dipakai; minta cabang pengirim membatalkan transfer ini.",
   "same branch": "Pilih cabang tujuan yang lain.",
   // HYG-AUDIT-22 Batalkan (pembalikan)
-  reversal: "Tulis alasan pembatalan (3–300 karakter).",
+  reversal: "Tulis alasan pembatalan (3 sampai 300 huruf).",
   invoice_settled: "Faktur ini sudah dibayar atau dikreditkan. Batalkan pembayaran atau nota kreditnya dulu.",
   expense_invoice: "Faktur ini milik catatan biaya. Batalkan dari Keuangan › Biaya.",
   "payment reversed": "Pembayaran ini sudah dibatalkan.",
@@ -96,8 +99,8 @@ const REASON: Record<string, string> = {
   above_invoice_vat: "PPN faktur ini sudah dikreditkan. Muat ulang halaman.",
   not_pkp: "Klinik belum PKP pada masa pajak itu, jadi PPN tidak dapat dikreditkan.",
   // HYG-AUDIT-46 Alokasikan
-  nothing_unallocated: "Pembayaran ini sudah teralokasi seluruhnya.",
-  allocations: "Pilih faktur yang dialokasikan.",
+  nothing_unallocated: "Pembayaran ini sudah terpakai seluruhnya.",
+  allocations: "Pilih faktur yang dibayar.",
   "return not found": "Retur tidak ditemukan. Muat ulang halaman.",
   "expectation received": "Nota kredit untuk retur ini sudah dicatat.",
   "expectation written_off": "Tagihan ke pemasok ini sudah dihapus.",
@@ -164,7 +167,6 @@ const REASON: Record<string, string> = {
   "transfer received": "Transfer ini sudah diterima. Muat ulang halaman.",
   "pack price": "Harga per kemasan tidak habis dibagi isinya. Isi jumlah dan harga dalam satuan pakai.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Round 4: one quantity rule across the app (parseQtyId: "." thousands, "," decimal); an invalid value becomes "x" (refused by QTY).
 const dec = (s: string) => qtyField(s);
 const money = (s: string) => s.replace(/[.\s]/g, "");
@@ -173,16 +175,14 @@ const next = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: (p.
 // after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? REASON[r.replace(/^.*: /, "")] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("pembelian: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("pembelian", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function run<R>(p: BuyFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, id?: (r: R) => string): Promise<BuyFormState> {
+async function run<R>(p: BuyFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, id?: (r: R) => string, explain?: (db: Db) => Promise<string | null>): Promise<BuyFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
@@ -195,6 +195,10 @@ async function run<R>(p: BuyFormState, f: FormData, ok: string, fn: (db: Db, key
   } catch (e) {
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir pattern).
     if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
+    if (explain && e instanceof CommandError && STOCK_REFUSED.has(e.code)) {
+      const which = await withTenantContext(await appPool(), rc.active.context, explain).catch(() => null);
+      if (which) return next(p, { error: which });
+    }
     return next(p, { error: message(e) });
   }
   revalidatePath("/pembelian", "layout");
@@ -211,7 +215,7 @@ export async function supplierAction(p: BuyFormState, f: FormData): Promise<BuyF
   const name = str(f, "name");
   const terms = str(f, "terms");
   if (name.length < 2) return stay(p, { error: "Tulis nama pemasok." });
-  if (terms && !/^\d{1,3}$/.test(terms)) return stay(p, { error: "Syarat bayar dalam hari (0–180)." });
+  if (terms && !/^\d{1,3}$/.test(terms)) return stay(p, { error: "Isi syarat bayar, 0 sampai 180 hari." });
   return run(p, f, id ? "Pemasok disimpan." : "Pemasok ditambahkan.", (db, key) => saveSupplier(db, key, UUID.test(id) ? id : null, {
     name, npwp: str(f, "npwp") || null, contactName: str(f, "contact") || null, phone: str(f, "phone") || null, email: str(f, "email") || null,
     address: str(f, "address") || null, paymentTermsDays: terms ? Number(terms) : 30, active: UUID.test(id) ? f.get("active") === "on" : true, // an unchecked box is absent from the form (review 2665ab81 P1-2)
@@ -284,7 +288,7 @@ export async function poRequestAction(p: BuyFormState, f: FormData): Promise<Buy
   const po = str(f, "po");
   const note = str(f, "note");
   if (!UUID.test(po)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (note.length > 500) return stay(p, { error: "Catatan paling banyak 500 karakter." });
+  if (note.length > 500) return stay(p, { error: "Catatan paling banyak 500 huruf." });
   return run(p, f, "Permintaan dikirim ke Owner.", (db, key) => requestPurchaseOrderApproval(db, key, po, note || null));
 }
 
@@ -417,7 +421,7 @@ export async function returnAction(p: BuyFormState, f: FormData): Promise<BuyFor
   if (!QTY.test(q) || Number(q) <= 0) return stay(p, { error: `Tulis jumlah retur. ${QTY_HINT}` });
   if (!(reason in RETURN_REASON)) return stay(p, { error: "Pilih alasan retur." });
   if (note.length < 3) return stay(p, { error: "Tulis catatan retur (minimal 3 huruf)." });
-  return run(p, f, "Retur dicatat; nota kredit ditunggu dari pemasok.", (db, key) => returnToSupplier(db, key, branchOf(f), {
+  return run(p, f, "Retur dicatat. Nota kredit ditunggu dari pemasok.", (db, key) => returnToSupplier(db, key, branchOf(f), {
     supplierId: supplier, batchId: batch, quantity: q, reason, note, depotId: UUID.test(depot) ? depot : null,
   }), (r) => r.returnId);
 }
@@ -438,7 +442,7 @@ export async function transferSendAction(p: BuyFormState, f: FormData): Promise<
     const r = await sendToBranch(db, key, { fromDepotId: from, toBranchId: to, lines });
     if (asked?.request) await after(r.replayed, noteRequest(db, key, r.transferId, asked.request)); // one transaction: a refused request sends nothing
     return r;
-  }, (r) => r.transferId);
+  }, (r) => r.transferId, async (db) => refusedText(await refusedLines(db, from, lines)));
 }
 async function transferRequest(f: FormData): Promise<{ request?: RequestInput; refused?: BuyFormState }> {
   const refuse = (error: string, field: string) => ({ refused: { error, fields: { [field]: error } } });
@@ -529,7 +533,7 @@ export async function transferActAction(p: BuyFormState, f: FormData): Promise<B
   const t = str(f, "transfer");
   const action = str(f, "action");
   if (!UUID.test(t)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (action === "cancel") return run(p, f, "Transfer dibatalkan; stok kembali ke depot asal.", (db, key) => cancelTransfer(db, key, t));
+  if (action === "cancel") return run(p, f, "Transfer dibatalkan. Stok kembali ke depot asal.", (db, key) => cancelTransfer(db, key, t));
   // A loss still waiting for approval, taken back by who asked (approval_cancel takes a pending request of the caller only, so a second press changes nothing).
   if (action === "withdraw" && UUID.test(str(f, "approval"))) return run(p, f, "Pengajuan ditarik. Selisihnya dapat diputuskan lagi.", (db) => cancelApproval(db, str(f, "approval")));
   return stay(p, { error: COPY.ERR_INVALID_INPUT });
@@ -621,8 +625,8 @@ export async function applyCreditAction(p: BuyFormState, f: FormData): Promise<B
 
 // ── Batalkan (HYG-AUDIT-22): a supplier invoice (purchasing, finance; only while nothing is paid or credited), a payment or a credit note
 // (finance) is reversed with a reason, never deleted; a payment's or credit note's allocations are reversed and the invoices reopen.
-const REVERSED: Record<string, string> = { invoice: "Faktur dibatalkan (dibalik).", payment: "Pembayaran dibatalkan (dibalik). Fakturnya terbuka lagi.",
-  credit_note: "Nota kredit dibatalkan (dibalik). Fakturnya terbuka lagi.", credit_refund: "Uang kembali dibatalkan (dibalik). Sisa nota kreditnya bertambah lagi." };
+const REVERSED: Record<string, string> = { invoice: "Faktur dibatalkan.", payment: "Pembayaran dibatalkan. Fakturnya menjadi belum lunas lagi.",
+  credit_note: "Nota kredit dibatalkan. Faktur yang dipotong menjadi belum lunas lagi.", credit_refund: "Uang kembali dibatalkan. Sisa nota kreditnya bertambah lagi." };
 export async function reverseAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const kind = str(f, "kind");
   const id = str(f, "id");
@@ -639,7 +643,7 @@ export async function allocateAction(p: BuyFormState, f: FormData): Promise<BuyF
   const invoice = str(f, "invoice");
   if (!UUID.test(payment)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (invoice && !UUID.test(invoice)) return stay(p, { error: REASON.allocations });
-  return run(p, f, "Pembayaran dialokasikan ke faktur.", (db, key) => allocatePayment(db, key, payment, invoice ? [{ invoiceId: invoice }] : null));
+  return run(p, f, "Pembayaran dipakai untuk faktur.", (db, key) => allocatePayment(db, key, payment, invoice ? [{ invoiceId: invoice }] : null));
 }
 
 // ── Hapus Tagihan ke Pemasok (0256, rulebook 81): finance asks, the owner decides in Persetujuan; an owner does it at once. The return and its

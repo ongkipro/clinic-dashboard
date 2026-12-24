@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { billingSettings, type DecisionKind } from "../../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen } from "../../_lib/shell";
+import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../../_lib/shell";
 import s from "../../_lib/console.module.css";
 import { day, rupiah, when } from "../labels";
 import { DECISION_STATE, inForce, KIND, KINDS, nearPkpLimit, said, SETTINGS_HREF } from "./labels";
@@ -42,10 +42,7 @@ export default async function PajakRekeningPage({ searchParams }: { searchParams
   if (edit !== undefined && !(KINDS as readonly string[]).includes(edit)) notFound();
   const kind = edit as DecisionKind | undefined;
   const head = (
-    <div className={s.head}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>Nilai yang dipakai semua tagihan server. Diajukan satu orang, dipakai setelah Pemilik Platform lain menyetujui.</p>
-    </div>
+    <PageHead href={HREF} title={TITLE} lead="Nilai yang dipakai semua tagihan server. Diajukan satu orang, dipakai setelah Pemilik Platform lain menyetujui." />
   );
   if (kind && asks && !waiting.some((d) => d.kind === kind)) {
     return shell(

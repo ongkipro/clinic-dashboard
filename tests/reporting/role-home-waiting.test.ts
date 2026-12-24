@@ -117,6 +117,18 @@ describe("Ringkasan Klinis", () => {
     await as(OWN, (db) => cancelApproval(db, id));
     expect((await klinis(FH)).approvals).toEqual([]);
   });
+  it("examinations nobody signed: the drafts of earlier days of this branch, as Belum Ditandatangani counts them", async () => {
+    expect((await klinis(FH)).unsigned).toEqual({ n: 0, href: "/pemeriksaan#belum-ditandatangani" });
+    const pt = (await h.admin.query(`insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+      values ($1, 'RM-7700001', 'Pasien Sintetis', '1990-01-01', 'female', 'nik', 'v1.1.aa.bb.cc', $2, 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier') returning id`, [A.tenantId, "u".repeat(43), A.b1, FH.staffId])).rows[0].id;
+    const draft = async (daysAgo: number) => {
+      const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - make_interval(days => $5)) returning id`, [A.tenantId, A.b1, pt, FH.staffId, daysAgo])).rows[0].id;
+      await h.admin.query(`insert into examinations (tenant_id, branch_id, visit_id, patient_id, author_id) values ($1, $2, $3, $4, $5)`, [A.tenantId, A.b1, v, pt, FH.staffId]);
+    };
+    await draft(2);
+    expect((await klinis(FH)).unsigned!.n).toBe(1);
+    expect([(await klinis(FH2)).unsigned!.n, (await klinis(BFH)).unsigned!.n]).toEqual([0, 0]); // other branch, other clinic
+  });
   it("devices past their day = the overdue list of Logbook, of this branch and clinic only", async () => {
     const id = (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'laser', 'Laser Satu') returning id`, [A.tenantId, A.b1])).rows[0].id as string;
     expect((await klinis(FH)).devices).toEqual({ n: 0, href: "/logbook?tab=calibration" });

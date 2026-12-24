@@ -76,7 +76,7 @@ const invoice = (tenantId: string, due: string, state: "issued" | "paid" | "waiv
      values ($1, $2, 'monthly', $3, $4::date, $4::date, $4::date, $4::date, 'default', 1000000, '{}', 1000000, 0, 1000000, '{}', 'uji', $5, case when $5 = 'issued' then null else now() end)`,
     [tenantId, `VND-209901-${String(9000 + ++inv)}`, `20${String(10 + inv).padStart(2, "0")}-01`, due, state]);
 
-type ListRow = { id: string; state: string; name: string | null; branches: number; fee: number; fee_source: string; go_live: string | null; payment: string; health: string };
+type ListRow = { id: string; state: string; name: string | null; branches: number; fee: number | null; fee_source: string | null; go_live: string | null; payment: string | null; health: string };
 const list = async (tok: string) => {
   const r = await call<{ rows: ListRow[] }>(consoleDb, `select vendor_console_tenants($1, $2) as r`, [tok, IP]);
   if (!r.ok) throw new Error(JSON.stringify(r));
@@ -110,7 +110,7 @@ afterAll(async () => {
 });
 
 describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
-  it("fee in force, go-live date, payment status and health, per tenant; every vendor role reads it", async () => {
+  it("fee in force, go-live date, payment status and health, per tenant; the money only for the roles of Tagihan Server (0402)", async () => {
     const a = await clinic("PT Kolom Satu");
     const b = await clinic("PT Kolom Dua", "onboarding");
     const d = await clinic("PT Kolom Tiga");
@@ -131,14 +131,16 @@ describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
       `insert into payment_webhook_events (tenant_id, provider, provider_account, environment, provider_event_id, order_ref, signature_ok, timestamp_ok, outcome, body_sha256, received_at)
        values ($1, 'mock', 'acct-1', 'local', 'evt-l1', 'ORD-1', false, true, 'rejected_signature', repeat('a', 64), clock_timestamp())`, [d.tenantId]);
 
-    for (const tok of [poTok, supTok, audTok]) {
+    for (const tok of [poTok, audTok]) {
       const rows = await list(tok);
       const by = (id: string) => rows.find((r) => r.id === id)!;
-      expect(Object.keys(by(a.tenantId)).sort()).toEqual(["branches", "fee", "fee_source", "go_live", "health", "id", "name", "payment", "state"]);
+      expect(Object.keys(by(a.tenantId)).sort()).toEqual(["branch_code", "branches", "created_at", "fee", "fee_source", "go_live", "health", "health_reasons", "id", "name", "payment", "stage", "state", "used_days_7"]);
       expect(by(a.tenantId)).toMatchObject({ fee: 1_400_000, fee_source: "version", go_live: "2026-11-02", payment: "due", health: "ok", branches: 1 });
       expect(by(b.tenantId)).toMatchObject({ fee: 1_000_000, fee_source: "default", go_live: null, payment: "none", health: "ok", state: "onboarding" });
       expect(by(d.tenantId)).toMatchObject({ payment: "overdue", health: "warning", go_live: null });
     }
+    const noMoney = { fee: null, fee_source: null, payment: null };
+    for (const r of await list(supTok)) expect(r).toMatchObject(noMoney);
     // Paid when no invoice is open.
     const e = await clinic("PT Kolom Empat");
     await invoice(e.tenantId, "2020-01-10", "paid");
@@ -149,8 +151,10 @@ describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
     expect((await list(poTok)).find((r) => r.id === f.tenantId)).toMatchObject({ payment: "closed" });
   });
 
-  it("a backlog older than 15 minutes reads as alert", async () => {
+  // The connection of SATUSEHAT itself is in clinic-follow-up.test.ts: without it a queue is a neutral line (0402).
+  it("a backlog older than 15 minutes reads as alert once SATUSEHAT is connected", async () => {
     const t = await clinic("PT Kolom Lima");
+    await h.admin.query(`create or replace function public.vendor_service_connected(p_tenant uuid, p_service text) returns boolean language sql stable set search_path = pg_catalog, pg_temp as $$ select true $$`);
     // A queued SATUSEHAT item 10 minutes old is not yet an alert; 20 minutes old is (OBS-4 backlog > 15 minutes).
     // Synthetic outbox rows without their visit (foreign keys off for this insert only, as tests/vendor/health.test.ts does).
     const queued = async (age: string) => {

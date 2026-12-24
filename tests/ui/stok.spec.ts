@@ -161,11 +161,11 @@ try {
   await recv.getByRole("button", { name: "Terima" }).click();
   // The Pemasok field's own required guard answers first (FormCombobox requiredMessage, W18 round 2; nothing is posted). The server's
   // supplier_required copy stays for a request that skips the browser.
-  const FIELD_COPY = "Pilih pemasok, atau ubah Asal ke Stok awal.";
+  const FIELD_COPY = "Pilih pemasok. Untuk stok awal, ubah Asal menjadi Stok awal.";
   const refusal = recv.getByRole("alert").filter({ hasText: FIELD_COPY }).first();
   const refused = await refusal.waitFor({ timeout: 10_000 }).then(() => true, () => false);
   report.supplierRefusalCopy = refused ? (await refusal.innerText()).trim() : await recv.getByRole("alert").allInnerTexts().catch(() => null);
-  flow.push(["HYG-AUDIT-20: Penerimaan dari pemasok without a supplier → \"Pilih pemasok, atau ubah Asal ke Stok awal.\"", refused && report.supplierRefusalCopy === FIELD_COPY]);
+  flow.push(["HYG-AUDIT-20: Penerimaan dari pemasok without a supplier → \"Pilih pemasok. Untuk stok awal, ubah Asal menjadi Stok awal.\"", refused && report.supplierRefusalCopy === FIELD_COPY]);
   await ph.p.screenshot({ path: `${OUT}/w18-penerimaan-tanpa-pemasok-1440.png`, fullPage: true });
   flow.push(["HYG-AUDIT-20: nothing received (no batch TOX-S)", (await ph.p.getByText("Batch TOX-S").count()) === 0]);
   await pickOption(recv.getByLabel("Asal"), { label: "Stok awal" });
@@ -175,7 +175,7 @@ try {
   // Stok awal is costed since HYG-AUDIT-46 (receiveCosted): the unit cost is required.
   await recv.getByLabel(/Harga satuan/).fill("12500");
   await recv.getByRole("button", { name: "Terima" }).click();
-  await ok(ph.p, "Stok awal diterima dengan nilainya.");
+  await ok(ph.p, "Stok awal dicatat.");
   await ph.p.getByText("Batch TOX-C").first().waitFor();
   await recv.waitFor({ state: "detached" });
   flow.push(["receive: the new batch appears; the sheet closes and the result stays by the button", (await ph.p.getByRole("status").filter({ hasText: /Stok (awal )?diterima/ }).count()) === 1]);
@@ -280,7 +280,7 @@ try {
   await pickOption(mv.getByLabel("Batch"), { label: "Toksin Botulinum 100U · TOX-C · sisa 200 U" });
   await mv.getByLabel("Jumlah").fill("50");
   await mv.getByRole("button", { name: "Pindahkan" }).click();
-  await ok(ph.p, "Stok dipindahkan antar depot.");
+  await ok(ph.p, "Stok dipindahkan.");
   await ph.p.goto(`${BASE}/stok/item/${seed.items.toxin}`);
   await ph.p.getByRole("heading", { name: "Toksin Botulinum 100U", level: 1 }).waitFor();
   const ov = ph.p.getByRole("form", { name: "Buka vial TOX-C" });

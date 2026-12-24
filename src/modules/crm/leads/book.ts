@@ -3,7 +3,7 @@
 // each keeps its own role, branch, slot and stage checks (DEC-104: a staff member confirms the step; nothing moves by itself).
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { runCommand } from "../../../lib/command";
+import { lockClinic, runCommand } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { book, type BookingChannel } from "../../scheduling/booking/booking";
 import { LeadError, leadGet, setLeadStage, updateLead } from "./leads";
@@ -14,6 +14,7 @@ export async function bookLead(db: pg.ClientBase, key: string, i: LeadBooking) {
   const body = { lead_id: i.leadId, patient_id: i.patientId, branch_id: i.branchId, version_id: i.versionId, start: i.startsAt.toISOString(), staff_id: i.staffId, channel: i.channel,
     note: i.note ? createHash("sha256").update(i.note).digest("hex") : null };
   const out = await runCommand<string>(db, { command: "lead.book", key, body }, async (c) => {
+    await lockClinic(c); // two bookings of one lead are decided one after the other
     const { lead, can_write } = await leadGet(c, i.leadId);
     if (!can_write) throw new LeadError("ERR_FORBIDDEN");
     if (lead.stage !== "new" && lead.stage !== "contacted") throw new LeadError("ERR_INVALID_INPUT", "lead_booked");

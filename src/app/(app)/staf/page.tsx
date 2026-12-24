@@ -22,7 +22,7 @@ async function Credentials({ searchParams }: Props) {
   });
   const chosen = q.segmen === "kredensial" ? (STATUS_FILTERS.find((x) => x.key === q.status) ?? STATUS_FILTERS[0]).key : null;
   return (
-    <SectionCard id="status-izin" title="Kredensial staf klinis" description="Dicatat Owner atau Admin Pusat, diverifikasi Penanggung Jawab Klinik.">
+    <SectionCard id="status-izin" title="Kredensial staf klinis" description="Dicatat Owner atau Admin Pusat, diperiksa Penanggung Jawab Klinik.">
       <PaneList label="Status kredensial staf klinis" items={STATUS_FILTERS.map((x) => ({ ...x, n: states.filter((r) => matches(x.key, r)).length })).filter((x) => x.n > 0 || x.key === chosen).map((x) => ({
         key: x.key,
         href: `/staf?segmen=kredensial${x.key === "semua" ? "" : `&status=${x.key}`}`,
@@ -36,7 +36,7 @@ async function Credentials({ searchParams }: Props) {
 
 export default function StafPage(props: Props) {
   return (
-    <ChooseRecord title="Pilih staf" text="Peran, cabang, izin, dan sesinya muncul di sini.">
+    <ChooseRecord title="Pilih staf" text="Peran, cabang, izin, dan perangkat yang sedang masuk muncul di sini.">
       <Suspense fallback={null}><Credentials {...props} /></Suspense>
     </ChooseRecord>
   );

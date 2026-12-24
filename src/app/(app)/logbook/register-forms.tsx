@@ -81,7 +81,7 @@ function KitCheckFields({ typed, fix, today, contents }: { typed: Typed; fix?: E
           <legend className={`${FIELD_LABEL} mb-1`}>Centang yang ada dan tidak kedaluwarsa</legend>
           {lines.map((x, n) => (
             <label key={`${n}${x}`} className="flex min-h-[var(--target)] min-w-0 cursor-pointer items-start gap-2.5 text-sm">
-              <input type="checkbox" checked={there.includes(x)} onChange={(e) => setThere(e.target.checked ? [...there, x] : there.filter((y) => y !== x))} className="mt-0.5 size-5 shrink-0 accent-primary" />
+              <input type="checkbox" defaultChecked={there.includes(x)} onChange={(e) => setThere(e.target.checked ? [...there, x] : there.filter((y) => y !== x))} className="mt-0.5 size-5 shrink-0 accent-primary" />
               <span className="min-w-0 [overflow-wrap:anywhere]">{x}</span>
             </label>
           ))}

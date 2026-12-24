@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Impor Pasien" };
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <PageTitle title="Impor Pasien" subtitle="Data awal dari sistem lama: uji coba, setujui, lalu terapkan." />
+      <PageTitle title="Impor Pasien" subtitle="Pindahkan data awal dari sistem lama ke klinik Anda secara bertahap." />
       {children}
     </main>
   );
@@ -40,7 +40,7 @@ export default function Page() {
     <Suspense
       fallback={
         <Shell>
-          <LoadingList label="Memuat ruang kerja impor data awal" />
+          <LoadingList label="Memuat halaman impor pasien" />
         </Shell>
       }
     >

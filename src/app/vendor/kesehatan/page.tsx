@@ -9,7 +9,7 @@ import { opsView, readHealth } from "./data";
 import { HEALTH_ROLES, parseFilter, resolveView } from "./model";
 import { HealthView } from "./view";
 
-export const metadata: Metadata = { title: "Kesehatan Platform" };
+export const metadata: Metadata = { title: "Kesehatan Sistem" };
 
 export default async function KesehatanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const gate = await consoleGate();

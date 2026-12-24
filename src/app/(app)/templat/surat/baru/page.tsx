@@ -37,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <RowList label="Surat kunjungan ini">
         {d.letters.map((l) => (
           <Row key={l.id} href={`/templat/surat/${l.id}`} title={LETTER_TYPE_LABEL[l.letter_type]}
-            badge={<StatusBadge tone={l.state === "signed" ? "locked" : "draft"}>{l.state === "signed" ? "Tertanda" : "Draf"}</StatusBadge>} />
+            badge={<StatusBadge tone={l.state === "signed" ? "locked" : "draft"}>{l.state === "signed" ? "Ditandatangani" : "Draf"}</StatusBadge>} />
         ))}
       </RowList>
     </section>

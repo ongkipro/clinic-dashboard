@@ -43,6 +43,7 @@ const NOT_MENU: Record<string, string> = {
   "Paket & Saldo ▸ Akan Berakhir": "button of Paket & Saldo for owner and manager (/kasir/paket-saldo/akan-berakhir)",
   "Paket & Saldo ▸ Cairkan Saldo": "record page /kasir/paket-saldo/[patientId]/cairkan",
   "Tagihan ▸ Batalkan Item": "record page /kasir/[invoiceId]/batalkan-item",
+  "Pekerjaan yang Ditinggalkan": "record page /staf/[id]/pekerjaan, from Data Staf and the notice staff_left",
   "Koreksi Sesi Paket": "record page /kasir/paket-saldo/koreksi-sesi/[sessionId], and /permintaan/koreksi-sesi/[sessionId] for the treatment room",
   "Struk & Invoice": "after payment (/kasir/struk/[receiptId])",
   "Void & Koreksi": "action on an invoice",
@@ -76,12 +77,14 @@ const CAPABILITY: Record<string, string | string[]> = {
   "keluhan": "Complaint tasks", "telepon-pasien": "Complaint tasks", "insiden": "Incident report",
   "persetujuan-tindakan": ["Examination, plan, sign", "Treatment checklist"], // doctor, or the nurse of the visit's branch (DEC-065)
   "surat": ["Examination, plan, sign", "Late record correction approval"], // the doctor writes; facility head and records officer read (DEC-067)
+  "kartu-alat": ["Treatment checklist", "Stock & purchasing", "Compliance register"], // 0367: the readers of the logbook
   "logbook": ["Treatment checklist", "Stock & purchasing", "Compliance register"], // room staff log cycles; the manager owns devices and waste; the facility head reads
   "piutang": "Cashier & receipts", "pembayaran": "Cashier & receipts", "check-in": "Booking & schedule", "hari-ini": "Booking & schedule",
-  "antrean": "Booking & schedule", "lead": "WhatsApp inbox", "tindak-lanjut": "WhatsApp inbox", "kampanye": "Templates & reminder rules",
+  "antrean": "Booking & schedule", "lead": "WhatsApp inbox", "rekap-lead": "WhatsApp inbox", "tindak-lanjut": "WhatsApp inbox", "kampanye": "Templates & reminder rules",
   "whatsapp": ["WhatsApp inbox", "Templates & reminder rules"], // numbers per brand: Admin Pusat holds templates, not the inbox
   "mutasi": "Ledger, periods, exports", "kewajiban": "Ledger, periods, exports",
   "rekonsiliasi": "Ledger, periods, exports", "pajak": "Ledger, periods, exports",
+  "biaya-rutin": ["Ledger, periods, exports", "Stock & purchasing"], // 0372: the readers of expenses
   "biaya": ["Ledger, periods, exports", "Stock & purchasing"], // the manager records branch costs (19:182 "Finance, manager")
   "audit-internal": "Audit log, data requests", "privasi": "Audit log, data requests", "status-backup": "Tenant data export",
   "matriks-persetujuan": "Tenant/branch settings", "jam-operasional": "Tenant/branch settings", "ruang-alat": "Tenant/branch settings",
@@ -95,7 +98,9 @@ const CAPABILITY: Record<string, string | string[]> = {
   "undangan": "Staff & invitations", "aturan-komisi": "Commission rules & batches", "rekap-komisi": "Commission rules & batches",
   "pesan": "WhatsApp inbox", "buku-besar": "Ledger, periods, exports", "tutup-bulan": "Ledger, periods, exports", "ekspor-keuangan": "Ledger, periods, exports",
   "tagihan-server": "Server-fee invoices", "log-audit": "Audit log, data requests", "pemeriksaan-akses": "Audit log, data requests", "permintaan-data": "Audit log, data requests",
-  "ekspor-data": "Tenant data export", "kepatuhan": "Compliance register", "satusehat": "SATUSEHAT monitor", "akses-vendor": "Vendor access",
+  "ekspor-data": "Tenant data export", "kepatuhan": "Compliance register",
+  "mutu-layanan": ["Compliance register", "Treatment checklist", "Stock & purchasing"], "rekap-dinas": ["Compliance register", "Treatment checklist", "Stock & purchasing", "Clinical notes, diagnosis"], // 0397: totals only; the manager keeps the logbook
+  "satusehat": "SATUSEHAT monitor", "akses-vendor": "Vendor access",
   "komisi-saya": "Own commission & target", "target-saya": "Own commission & target", "pengguna-akses": "Staff & invitations",
   "templat-wa": "Templates & reminder rules", "otomasi": "Templates & reminder rules",
 };
@@ -190,6 +195,7 @@ const GUARDS: Guard[] = [
   { page: "rekonsiliasi", file: "keuangan/rekon/load", name: "READERS", load: () => import("../../src/app/(app)/keuangan/rekon/load") },
   { page: "kewajiban", file: "keuangan/kewajiban/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/kewajiban/data") },
   { page: "biaya", file: "keuangan/biaya/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/biaya/data") },
+  { page: "biaya-rutin", file: "keuangan/biaya-rutin/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/biaya-rutin/data") },
   { page: "kas-kecil", file: "keuangan/kas-kecil/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/kas-kecil/data") },
   { page: "saldo-bank", file: "keuangan/rekon/bank/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/rekon/bank/data") },
   { page: "tutup-bulan", file: "keuangan/tutup-bulan/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/tutup-bulan/data") },

@@ -6,15 +6,15 @@
 // succeeds. HYG-AUDIT-22 Tukar Sesi Paket: the inbox and the action case also seed, for B's patient, a sold package
 // whose first session B's FO asked to swap; A's doctor never lists it (package_substitution_pending) and cannot
 // decide it; B's doctor (positive control) lists and approves it. Synthetic data on a local database (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { cancelRequest, createRequest, decideRequest, getRequest, listRequests, requestOptions } from "../../../src/modules/clinical/requests/requests";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { decideSubstitution, pendingSubstitutions, requestSubstitution, setPackageContents } from "../../../src/modules/packages/packages";
 import { type IsolationCase, defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -36,12 +36,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;

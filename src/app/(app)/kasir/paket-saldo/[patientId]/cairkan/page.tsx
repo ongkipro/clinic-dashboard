@@ -20,9 +20,9 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
   if (d.kind !== "ok") return <NotOkState d={d} title="Cairkan Saldo" page="/kasir/paket-saldo" missing="Pasien tidak ditemukan di cabang ini." />;
   if (d.role === "auditor") return <NotOkState d={{ kind: "forbidden", role: d.role }} title="Cairkan Saldo" page="/kasir/paket-saldo" />;
   const { o } = d;
-  const stop = d.role === "owner" ? "Owner yang menyetujui pencairan. Minta FO, manajer atau keuangan mengajukannya."
+  const stop = d.role === "owner" ? "Owner yang menyetujui pencairan. Minta kasir, manajer, atau Keuangan mengajukannya."
     : o.room <= 0 ? (o.waiting > 0 ? "Seluruh saldo sudah diajukan untuk dicairkan." : "Pasien ini tidak punya saldo.")
-    : d.role === "finance" && !d.ctx.b ? "Pilih cabang aktif dulu untuk mengajukan pencairan." : null;
+    : d.role === "finance" && !d.ctx.b ? "Pilih cabang dulu untuk mengajukan pencairan." : null;
   return (
     <>
       <PageTitle title="Cairkan Saldo" subtitle={[o.patient.name ?? "Pasien", o.patient.mrn].join(" · ")} back={{ label: "Paket & Saldo", href: `/kasir/paket-saldo/${patientId}` }} />
@@ -32,6 +32,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
             <div className={pair}><dt className="text-muted-foreground">Saldo</dt><dd className="m-0 text-lg font-bold">{rp(o.balance)}</dd></div>
             {o.waiting > 0 && <div className={pair}><dt className="text-muted-foreground">Sedang diajukan</dt><dd className="m-0">{rp(o.waiting)}</dd></div>}
             <div className={pair}><dt className="text-muted-foreground">Berasal dari uang tunai</dt><dd className="m-0">{rp(o.cash)}</dd></div>
+            {(o.paylater ?? 0) > 0 && <div className={pair}><dt className="text-muted-foreground">Berasal dari paylater</dt><dd className="m-0">{rp(o.paylater!)}</dd></div>}
           </dl>
           <p className={muted}>Saldo tidak kedaluwarsa, jadi pasien boleh menyimpannya.</p>
           {o.requests.length > 0 && (
@@ -46,7 +47,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
           )}
         </FormSection>
       )}>
-        {stop ? <EmptyState message={stop} /> : <PayoutForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} room={o.room} cash={Math.max(0, Math.min(o.cash, o.room))} waiting={o.waiting > 0} approver={d.approver} />}
+        {stop ? <EmptyState message={stop} /> : <PayoutForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} room={o.room} cash={Math.max(0, Math.min(o.cash, o.room))} paylater={o.paylater ?? 0} waiting={o.waiting > 0} approver={d.approver} />}
       </FormColumns>
     </>
   );

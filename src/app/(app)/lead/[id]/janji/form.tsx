@@ -13,16 +13,13 @@ import { FormCombobox, FormSelect } from "../../../../../components/ui/form-sele
 import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../../../../../components/ui/form-styles";
 import { RefusalAlert } from "../../../../../components/ui/refusal-alert";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { type SlotState, slotsAction } from "../../../jadwal/actions";
 import { CallerForm } from "../../../jadwal/baru/caller-form";
 import { CHANNEL } from "../../../jadwal/labels";
 import { leadBookAction, type LeadBookState } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // A lead who is not a patient yet: the four data of a caller, with the name and number the lead already gave; then the page goes on with that patient.
 export function LeadCaller({ ctx, lead, branch, name, phone }: { ctx: RenderedContext; lead: string; branch: string; name: string; phone: string }) {
   const router = useRouter();

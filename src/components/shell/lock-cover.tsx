@@ -9,13 +9,16 @@ import { PasswordInput } from "../../app/(auth)/password-input";
 import { SignOutLink } from "../../app/(auth)/sign-out-link";
 import { type CoverState, liftCoverAction } from "../../app/(auth)/terkunci/actions";
 
-export function LockCover({ staffId, name, clinic, minutes, onOpen }: { staffId: string; name: string; clinic: string; minutes: number; onOpen: () => void }) {
+export function LockCover({ staffId, name, clinic, minutes, ready, onOpen }: { staffId: string; name: string; clinic: string; minutes: number; /** the lock is on its way: it must not arrive after the password */ ready: (on: boolean) => Promise<unknown>; onOpen: () => void }) {
   const [state, action, pending] = useActionState<CoverState, FormData>(async (prev, form) => {
     try {
+      await ready(true);
       return await liftCoverAction(prev, form);
     } catch (e) {
       unstable_rethrow(e); // the way to the sign-in screen
       return { error: "Koneksi terputus. Coba Lagi." };
+    } finally {
+      void ready(false);
     }
   }, {});
   const id = useId();
@@ -35,7 +38,7 @@ export function LockCover({ staffId, name, clinic, minutes, onOpen }: { staffId:
           <CircleUser aria-hidden="true" />
           <span>Masuk sebagai <strong>{name}</strong></span>
         </p>
-        <form className={s.group} action={action}>
+        <form className={s.group} action={action} onSubmit={(e) => { if (pending) e.preventDefault(); /* a second press is a second try, and five wrong ones end the session */ }}>
           <input type="hidden" name="staf" value={staffId} />
           {state.error && <p className={s.error} role="alert">{state.error}</p>}
           <div className={s.field}>

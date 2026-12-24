@@ -7,7 +7,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setHours } from "../../../src/modules/org/branches/branches";
-import { addLeave, branchLeave, cancelLeave, isStaffAvailable, otherBranches, returnFromLeave, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
+import { addLeave, branchLeave, cancelLeave, decideLeaveRequest, isStaffAvailable, openLeaveRequests, otherBranches, returnFromLeave, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
 import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
@@ -85,6 +85,10 @@ async function runningLeave(env: IsolationEnv, doctor: string): Promise<string> 
     c.release();
   }
 }
+let requested = 0;
+const askedLeave = async (env: IsolationEnv, doctor: string): Promise<string> => (await env.owner.query(
+  `insert into leave_requests (tenant_id, branch_id, kind, from_date, to_date, requested_by, requested_as) values ($1, $2, 'leave', $3, $3, $4, 'doctor') returning id`,
+  [env.victim.tenantId, env.victim.branchId, day(100 + ++requested), doctor])).rows[0].id as string;
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
@@ -122,9 +126,12 @@ export default defineCases(
       // A leave of B that began yesterday, fresh for each run: the return ends it.
       const running = await runningLeave(env, v.doctor);
       const back = await refused(as(env, me, (db) => returnFromLeave(db, running)));
+      const asked = await askedLeave(env, v.doctor); // 0384: a leave B's doctor asked for, fresh for each run
+      const requests = await refused(as(env, me, (db) => openLeaveRequests(db, b)));
+      const decide = await refused(as(env, me, (db) => decideLeaveRequest(db, asked, false, "Uji isolasi")));
       const others = (await as(env, me, (db) => otherBranches(db, v.doctor, randomUUID()))).length ? "done" : "ERR_NOT_FOUND";
       const window = await refused(as(env, me, (db) => rosterWindow(db, b, v.week, v.week)));
-      const attempts = { week, add, cancel, back, others, window, avail: avail ? "done" : "ERR_NOT_FOUND" };
+      const attempts = { week, add, cancel, back, requests, decide, others, window, avail: avail ? "done" : "ERR_NOT_FOUND" };
       return { attempts, body: { ...attempts, leave: cancel === "done" ? v.leave : null } };
     },
   },

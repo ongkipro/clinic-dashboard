@@ -43,6 +43,13 @@ export async function requestPickup(db: pg.ClientBase, key: string, itemId: stri
     [key, itemId, JSON.stringify(p)]);
   return { ...out.result, replayed: out.replayed };
 }
+export type SentBack = { at: string; changed: Changed };
+/** The medicines the pharmacist sent back to the doctor, with what the patient said, by prescription item. */
+export async function sentBack(db: pg.ClientBase, itemIds: string[]): Promise<Record<string, SentBack>> {
+  if (itemIds.length === 0) return {};
+  const r = await db.query<{ item_id: string; at: Date; changed: Changed }>(`select item_id, at, changed from prescription_sent_back($1::uuid[])`, [itemIds]);
+  return Object.fromEntries(r.rows.map((x) => [x.item_id, { at: new Date(x.at).toISOString(), changed: x.changed }]));
+}
 export async function cancelPickup(db: pg.ClientBase, key: string, pickupId: string, reason: string) {
   const out = await command(db, "prescription_pickup_cancel", key, { pickup_id: pickupId, reason }, `select prescription_pickup_cancel($1, $2) as r`, [pickupId, reason]);
   return { replayed: out.replayed };

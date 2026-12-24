@@ -4,6 +4,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import type pg from "pg";
+import { cache } from "react";
 import { getAuth } from "../../../auth/instance";
 import { APP_GROUP_ROLE } from "../../../db/rls/context";
 import { openAppPool } from "../../../db/rls/pool";
@@ -31,7 +32,14 @@ export async function storedSelection(): Promise<Selection> {
   return parseSelection((await cookies()).get(CONTEXT_COOKIE)?.value);
 }
 
-export async function requestContext(opts: { activity?: boolean } = {}): Promise<RequestContext> {
+// One answer per page render: the layout, the page and its parts ask together (3 to 5 times a page, about ten round trips each). React keeps it for
+// that render only; a server action, a route handler and the render after an action ask again.
+export function requestContext(opts: { activity?: boolean } = {}): Promise<RequestContext> {
+  return askContext(opts.activity);
+}
+
+const askContext = cache(async (activity: boolean | undefined): Promise<RequestContext> => {
+  const opts = activity === undefined ? {} : { activity };
   const h = await headers(); // request-time first: nothing below runs at prerender
   const gate = await (await getAuth()).checkSession(h, opts);
   if (gate.gate === "anonymous") return { kind: "redirect", to: "/masuk" };
@@ -52,4 +60,4 @@ export async function requestContext(opts: { activity?: boolean } = {}): Promise
     return { kind: "redirect", to: "/masuk" };
   }
   return { kind: "blocked", accountId: gate.userId };
-}
+});

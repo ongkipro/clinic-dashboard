@@ -40,10 +40,10 @@ const BY_CATEGORY: Record<string, Sort[]> = {
 };
 /** The sorts a service can be, by its category and devices; one of them only when nothing has to be chosen. The name is never used to guess. */
 export function sortsOf(category: string | null, devices: readonly string[]): readonly Sort[] {
-  if (category === null || category === "laser_non_ablative" || category === "body_treatment") {
+  if (category === null || category === "laser_non_ablative" || category === "body_treatment" || category === "facial") {
     if (devices.includes("hifu")) return ["hifu"];
     if (devices.includes("rf")) return ["rf"];
-    if (devices.includes("ipl")) return ["ipl_face", "hair_face", "hair_body"];
+    if (category !== "facial" && devices.includes("ipl")) return ["ipl_face", "hair_face", "hair_body"];
   }
   return (category && BY_CATEGORY[category]) || SORTS;
 }

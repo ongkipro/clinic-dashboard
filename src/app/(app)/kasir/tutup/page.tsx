@@ -32,11 +32,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadShifts({ branch: s("cabang"), state: s("status") });
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <PermissionState title={TITLE} object="tutup kasir" page="/kasir/tutup" role={d.role} />;
-  if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const l = d.l;
   const wide = !["manager", "fo_cashier"].includes(l.role);
   const q = (st: string) => `/kasir/tutup?${new URLSearchParams({ ...(d.branch ? { cabang: d.branch } : {}), ...(st ? { status: st } : {}) })}`;
-  const shown = pageOf(l.rows, sp.hal);
+  const shown = pageOf(l.rows, sp.hal, 15);
   const filters = SEGMENTS.map(([k, label]) => ({ label, href: q(k), active: (d.state ?? "") === k }));
   const mine = d.mine && (
     <section aria-label="Shift saya" className={cn(card, "low:py-[10px]")}>
@@ -87,7 +87,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // A till role starts at its own drawer (the shift, or Buka Kasir), above every list state. Owner, finance and auditor rarely run a
   // till: they start at the list, and opening a drawer of their own is folded away below it.
   return (
-    <ListPage as="section" title={TITLE} subtitle="Uang di laci kasir: modal awal, hitungan, dan selisihnya." state={{ kind: "rows" }}>
+    <ListPage as="section" title={TITLE} subtitle={wide ? "Buka kasir, hitung uang di laci, dan lihat riwayat shift." : "Buka shift, hitung uang di laci, lalu tutup kasir."} state={{ kind: "rows" }}>
       {mine || (!wide && l.can_open && <OpenForm ctx={d.ctx} branches={null} hint={l.role === "manager" ? "own" : "auto"} waiting={d.waiting} />)}
       <UndividedShifts rows={d.undivided} />
       {history}
@@ -95,7 +95,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <Disclosure summary="Buka shift untuk saya sendiri" tone="heading">
           <div className="pt-2"><OpenForm ctx={d.ctx} branches={l.branches} hint="own" waiting={d.waiting} /></div>
         </Disclosure>
-      ) : <p className={muted}>Peran Anda hanya dapat melihat shift.</p>)}
+      ) : <p className={muted}>Anda hanya dapat melihat shift.</p>)}
     </ListPage>
   );
 }

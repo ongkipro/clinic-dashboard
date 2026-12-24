@@ -7,6 +7,6 @@ export function refuseExport(req: Request, page: string, status: number, [text, 
   return new Response(null, { status: 303, headers: { ...headers, location: `${page}?${new URLSearchParams({ ...query, ekspor: code })}` } });
 }
 // The refusals every export route shares: unusable input, a role that may not export, something that is not there.
-export const COMMON = { 400: ["Permintaan tidak valid", "isian"], 403: ["Tidak diizinkan", "akses"], 404: ["Tidak ditemukan", "data"], 429: ["Terlalu banyak unduhan. Tunggu 5 menit, lalu coba lagi.", "batas"] } as const;
+export const COMMON = { 400: ["Isian ekspor belum benar. Kembali, lalu pilih lagi periodenya.", "isian"], 403: ["Tidak diizinkan", "akses"], 404: ["Tidak ditemukan", "data"], 429: ["Terlalu banyak unduhan. Tunggu 5 menit, lalu coba lagi.", "batas"] } as const;
 // The words of ?ekspor=batas on every page an export comes back to (RATE-5: 5 downloads in 5 minutes, export_allowance).
 export const LIMIT_REACHED = "Ekspor tidak dibuat: Anda sudah mengunduh 5 berkas dalam 5 menit. Tunggu 5 menit, lalu coba lagi.";

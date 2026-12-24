@@ -1,25 +1,21 @@
 "use client";
 // Otomasi forms (UX-55; T-097). Every write form posts its rendered context (HYG-009 B2-1); marketing's proposal carries a fresh
 // idempotency key (remounted after every known answer: n). The database and the settings writer decide authority and bounds (DEC-109).
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelDraftAction, decideDraftAction, type OtomasiState, proposeScenarioAction, saveReminderAction, saveScenarioAction } from "./actions";
 import { HELP, SCENARIOS, SCENARIO_LABEL } from "./labels";
-import { FormTimePicker } from "../../../components/ui/form-date";
+import { FormTimePicker } from "../../../components/ui/form-time";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // One row per scenario, as Volum's notification settings: the name at the left, "Aktif" and the days at the right ("[7] hari setelah
 // kunjungan"), then the birthday and the daily cap per patient.

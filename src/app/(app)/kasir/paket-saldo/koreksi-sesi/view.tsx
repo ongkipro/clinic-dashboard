@@ -29,7 +29,7 @@ export async function ReversalView({ side, session, back: home }: { side: "kasir
   const d = await loadReversal(side, session);
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <PermissionState title={TITLE} object="koreksi sesi" page={home.href} role={d.role} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   if (d.kind === "not-found") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Sesi tidak ditemukan.", action: home.label, actionHref: home.href }} />;
   const { x } = d;
   const r = x.request;
@@ -39,7 +39,7 @@ export async function ReversalView({ side, session, back: home }: { side: "kasir
     ...(r.decided_at ? [{ id: "putus", title: r.state === "approved" ? "Disetujui" : "Ditolak", by: who(r.decided_by, "owner"), at: r.decided_at, text: r.decision }] : []),
   ] : [];
   const waits = r?.state === "requested" && !x.can_answer ? `Menunggu jawaban ${x.performer ?? "yang mengerjakan"}, dokter penanggung jawab, atau penanggung jawab klinik.`
-    : r?.state === "confirmed" && !x.can_decide ? "Menunggu keputusan owner." : null;
+    : r?.state === "confirmed" && !x.can_decide ? "Menunggu keputusan Owner." : null;
   return (
     <DetailPage as="section" title={TITLE} back={side === "ruang" ? home : { label: "Paket pasien", href: `/kasir/paket-saldo/${x.owner_patient_id}` }}
       subtitle={[x.patient?.name, x.patient?.mrn].filter(Boolean).join(" · ")} status={r ? REVERSAL_STATE[r.state] : undefined}

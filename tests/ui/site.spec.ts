@@ -265,7 +265,7 @@ async function run() {
         flow.push([`${p.key}_no_jsonld`, m.ld.length === 0]);
       }
       if (p.key === "privasi") {
-        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 15 Desember 2026") && m.text.includes("Jangan kirim data pasien")]);
+        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 24 Desember 2026") && m.text.includes("Jangan kirim data pasien")]);
         flow.push(["privasi_no_turnstile_sentence_without_key", !m.text.includes("Turnstile")]);
       }
       for (const w of [390, 820, 1180, 1440]) {

@@ -5,7 +5,7 @@ import { CLASS_LABEL, GROUP_LABEL } from "../../apotek/labels";
 export const GROUPS = ["prescription", "otc", "cosmetic", "device", "compounded"] as const;
 export { CLASS_LABEL, GROUP_LABEL };
 export const MISSING: Record<NonNullable<Profile["incomplete"]>, string> = {
-  group: "Golongan belum dipilih", number: "Nomor izin edar belum ada", mismatch: "Nomor izin edar tidak cocok dengan golongannya",
+  group: "Golongan belum dipilih", number: "Nomor izin edar belum ada", mismatch: "Nomor izin edar tidak cocok dengan golongannya", ended: "Izin edar sudah berakhir",
 };
 /** The facts of one product, only what was filled in. */
 export const profileFacts = (p: Profile): [string, string][] => [

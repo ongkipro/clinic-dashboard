@@ -18,7 +18,7 @@ import {
 import { bookingHref, type Page, whatsappLink } from "./booking/model";
 
 export const NEUTRAL_NOT_FOUND_META: Metadata = {
-  title: "Halaman Tidak Ditemukan",
+  title: "Halaman tidak ditemukan",
   description: "Halaman yang Anda cari tidak tersedia.",
   robots: { index: false, follow: false },
   referrer: "no-referrer",

@@ -18,13 +18,13 @@ import { PART, Section } from "./section";
 const muted = "m-0 text-sm text-muted-foreground";
 
 /** Whether the treatments can start. The signature alone never says so: the blockers are those of the room and of the start itself. */
-export async function BeforeStart({ visit, role }: { visit: string; role: string }) {
+export async function BeforeStart({ visit, role, held }: { visit: string; role: string; held: string[] }) {
   const d = await ownRead("open-points", (db) => treatmentOpenPoints(db, visit));
   if (!d) return <p className={muted}>Belum dapat ditampilkan apakah tindakan sudah bisa dimulai. Lihat di Ruang Tindakan.</p>;
   if (d.closed || d.items.length === 0) return null;
-  const p = openPoints(d, withChoice);
+  const p = openPoints(d, withChoice, held);
   const links = [
-    (p.consent || p.refused.length > 0) && { href: `/persetujuan-tindakan/${visit}?dari=/pemeriksaan/${visit}`, label: "Buka Persetujuan Tindakan" },
+    (p.consent || p.refused.length > 0 || p.held.length > 0) && { href: `/persetujuan-tindakan/${visit}?dari=/pemeriksaan/${visit}`, label: "Buka Persetujuan Tindakan" },
     p.choice && { href: `/pendampingan/${visit}`, label: "Buka Pendampingan" },
     p.payment && { href: "/kasir", label: "Buka Kasir" },
     p.ready && { href: `/ruang/${visit}`, label: "Buka Ruang Tindakan" },
@@ -32,6 +32,7 @@ export async function BeforeStart({ visit, role }: { visit: string; role: string
   return (
     <div className="grid min-w-0 gap-3" role="group" aria-label="Kesiapan tindakan">
       {p.refused.length > 0 && <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Ditolak pasien, jadi tidak dilakukan: ${p.refused.join(", ")}.`}</p>}
+      {p.held.length > 0 && <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Ditahan dokter, jadi belum dilakukan: ${p.held.join(", ")}.`}</p>}
       {p.items.length === 0 ? null : p.ready ? <p className="m-0 text-sm">Tindakan dapat dimulai di Ruang Tindakan. Pelaksananya dipilih dan diperiksa saat menekan Mulai.</p> : (
         <>
           <p className="m-0 text-sm font-medium">Tindakan belum dapat dimulai. Yang masih kurang:</p>

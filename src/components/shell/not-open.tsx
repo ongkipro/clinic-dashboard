@@ -40,7 +40,6 @@ export function NotOpenArea({ notOpen, role, children }: { notOpen?: boolean; ro
 // On every other page a failure is a real one and keeps its own words.
 const PATIENT_WORK = /^\/(ringkasan\/peran|hari-ini|antrean|pendampingan|pemeriksaan|persetujuan-tindakan|ruang|permintaan|pelimpahan|keluhan|logbook|templat|salinan-rekam-medis|ekspor)(\/|$)/;
 
-export const FILLED_LATER = "Halaman ini baru terisi setelah klinik dibuka.";
 /** An error panel of a page of patient work (`children`), or, before the clinic opens, the quiet panel that says what the page waits for: nothing failed, and trying again does not help. */
 export function WhenOpen({ children, before }: { children: React.ReactNode; before: React.ReactNode }) {
   const here = usePathname();

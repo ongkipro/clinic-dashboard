@@ -389,7 +389,8 @@ export async function loadAuditInternalIn(
         and l.discount_kind = 'manual'
         and l.discount > 0
         and ($1::uuid is null or i.branch_id = $1::uuid)
-        and (i.issued_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
+        -- the bare column, so that the index finds the period before the read policy is asked per bill
+        and i.issued_at >= $2::date::timestamp at time zone 'Asia/Jakarta' and i.issued_at < ($3::date + 1)::timestamp at time zone 'Asia/Jakarta'`,
     [filters.branchId, filters.from, filters.to],
   );
   const voidTotalRow = await db.query<{ total: string }>(

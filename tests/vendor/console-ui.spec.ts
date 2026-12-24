@@ -69,7 +69,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
           await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
           await page.getByRole("button", { name: "Aktifkan" }).click();
-          await page.waitForURL(`${VENDOR}/vendor/tenant`);
+          await page.waitForURL(`${VENDOR}/vendor`);
           return { ctx, page };
         };
 
@@ -78,7 +78,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
         try {
           // 1a. /vendor/audit: reversed range -> 0 HTTP requests, real DOM alert
           await po.page.goto(`${VENDOR}/vendor/audit`);
-          await po.page.getByRole("heading", { name: "Audit Vendor" }).waitFor();
+          await po.page.getByRole("heading", { name: "Catatan Aktivitas" }).waitFor();
           let exportPosts = 0;
           po.page.on("request", (req: { url(): string; method(): string }) => {
             if (req.url().includes("/vendor/api/console/audit-export") && req.method() === "POST") exportPosts += 1;
@@ -106,7 +106,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           const csvText = readFileSync(dlPath!, "utf8");
           expect(csvText.startsWith("id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n")).toBe(true);
           await po.page.locator('main form [role="status"]').waitFor();
-          expect(await po.page.locator('main form [role="status"]').innerText()).toBe("File audit-vendor.csv berhasil diunduh.");
+          expect(await po.page.locator('main form [role="status"]').innerText()).toBe("Berkas audit-vendor.csv diunduh.");
           expect(exportPosts).toBe(1);
 
           // 1c. /vendor/audit: HTTP 403 totp_not_verified -> real DOM alert
@@ -135,7 +135,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
 
           // 2a. /vendor/templat: real POST save + activate -> real DOM status + router.refresh() shows v1 Aktif
           await po.page.goto(`${VENDOR}/vendor/templat`);
-          await po.page.getByRole("heading", { name: "Templat Global" }).waitFor();
+          await po.page.getByRole("heading", { name: "Dokumen Situs Klinik" }).waitFor();
           await po.page.locator("#tpl-kind").selectOption("syarat-ketentuan");
           await po.page.locator("#tpl-body").fill("Syarat dan ketentuan resmi {{klinik.nama}} untuk publik.");
           await po.page.getByLabel("Aktifkan versi ini untuk situs publik").check();
@@ -163,15 +163,15 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           // 3. /vendor/profil (storageLocations) & /vendor/flag + responsive 390/820/1180/1440 checks
           const layoutReport: Record<string, number> = {};
           for (const [path, heading] of [
-            ["/vendor/profil", "Profil Vendor"],
-            ["/vendor/profil?ubah=profil", "Profil Vendor"],
-            ["/vendor/profil?bagian=kepatuhan", "Profil Vendor"],
-            ["/vendor/profil?bagian=lokasi", "Profil Vendor"],
-            ["/vendor/profil?bagian=lokasi&ubah=lokasi", "Profil Vendor"],
-            ["/vendor/profil?bagian=jaringan", "Profil Vendor"],
+            ["/vendor/profil", "Profil Perusahaan"],
+            ["/vendor/profil?ubah=profil", "Profil Perusahaan"],
+            ["/vendor/profil?bagian=kepatuhan", "Profil Perusahaan"],
+            ["/vendor/profil?bagian=lokasi", "Profil Perusahaan"],
+            ["/vendor/profil?bagian=lokasi&ubah=lokasi", "Profil Perusahaan"],
+            ["/vendor/profil?bagian=jaringan", "Profil Perusahaan"],
             ["/vendor/flag", "Fitur Khusus Klinik"],
-            ["/vendor/audit", "Audit Vendor"],
-            ["/vendor/templat", "Templat Global"],
+            ["/vendor/audit", "Catatan Aktivitas"],
+            ["/vendor/templat", "Dokumen Situs Klinik"],
           ] as const) {
             for (const width of [390, 820, 1180, 1440]) {
               await po.page.setViewportSize({ width, height: 900 });

@@ -40,8 +40,6 @@ type Counts = {
   today: string; open_shifts: BranchToday["cash"]["open"]; waiting_shifts: number; recount_shifts: number; last_shift: BranchToday["cash"]["last"];
   overdue_complaints: number | null; open_bills: number; unbilled_additions: number; open_receivables: number;
 };
-// What the home still cannot answer: one quiet line, never a card. K17 is not one of them: DEC-152 keeps commission off this page.
-export const NOT_WATCHED = ["pasien tidak datang yang perlu dijadwalkan ulang", "ruang dan alat terpakai", "bentrok cuti besok"] as const;
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));

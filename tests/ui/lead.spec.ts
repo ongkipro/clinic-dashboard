@@ -1,6 +1,6 @@
 // T-092 browser evidence (Lead & Pipeline, UX-18, PR-29) at 390/820/1180/1440 and 200 % text: the Kemang BC sees Kemang's open leads,
 // takes Rina (Ambil), marks her contacted, then cannot mark her booked without an appointment ("Belum ada janji temu"); Citra arrived with an
-// unpaid invoice: "Belum ada pembayaran untuk konversi" and Tandai Bayar refused (Scenario PR-29); Dewi paid: converts (Bayar); Eka lost with
+// unpaid invoice: "Pasien ini belum membayar" and Tandai Bayar refused (Scenario PR-29); Dewi paid: converts (Bayar); Eka lost with
 // a reason, then reopened; Tambah Lead; the Hilang filter empty (filtered-empty, the filter row stays); Tindak Lanjut is an honest blocked
 // state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked, reaches Tindak Lanjut with one tap on a phone and adds a
 // campaign (Kampanye); the auditor reads
@@ -167,11 +167,11 @@ try {
   await bc.p.goto(`${BASE}/lead/${L.citra}`);
   await stageForm(bc.p).waitFor();
   const c0 = await main(bc.p);
-  flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Belum ada pembayaran untuk konversi", /Datang/.test(c0) && /Belum ada pembayaran untuk konversi/.test(c0)
+  flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Pasien ini belum membayar", /Datang/.test(c0) && /Belum ada pembayaran untuk konversi/.test(c0)
     && /Citra Pasien Sintetis/.test(c0) && /No\. RM\s*RM-/.test(c0)]);
   await layouts(bc.p, `/lead/${L.citra}`, "detail-unpaid");
   await stageForm(bc.p).getByRole("button", { name: "Tandai Bayar" }).click();
-  await bc.p.getByRole("alert").filter({ hasText: "Belum ada pembayaran untuk konversi" }).first().waitFor();
+  await bc.p.getByRole("alert").filter({ hasText: "Pasien ini belum membayar" }).first().waitFor();
   await bc.p.reload();
   await stageForm(bc.p).waitFor();
   flow.push(["Scenario PR-29: Tandai Bayar refused; the lead stays Datang", /Datang/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);

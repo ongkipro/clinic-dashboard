@@ -13,10 +13,10 @@ import { buttonVariants } from "../../../../components/ui/button";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadWatch } from "../data";
-import { Badged, branchQ, NotOkState, otherPages, RecallRecipients, Section } from "../frame";
-import { BATCH_STATE, date, qty, UNFIT_LABEL, when } from "../labels";
+import { Badged, branchQ, link, NotOkState, otherPages, RecallRecipients, Section } from "../frame";
+import { BATCH_STATE, date, nearTone, qty, UNFIT_LABEL, when } from "../labels";
 
-export const metadata: Metadata = { title: "Batch & Kedaluwarsa — Stok" };
+export const metadata: Metadata = { title: "Batch & Kedaluwarsa · Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -26,8 +26,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const item = (id: string) => `/stok/item/${id}${branchQ(d.stock.role, d.branch.id)}`;
   type Batch = (typeof w.batches)[number];
   const state = (b: Batch) => (b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge>
-    : b.state === "active" ? <StatusBadge tone={b.days_left <= 30 ? "danger" : b.days_left <= 90 ? "warning" : "neutral"}>{b.days_left === 0 ? "Kedaluwarsa hari ini" : `${b.days_left} hari lagi`}</StatusBadge>
+    : b.state === "active" ? <StatusBadge tone={nearTone(b.days_left)}>{b.days_left === 0 ? "Kedaluwarsa hari ini" : `${b.days_left} hari lagi`}</StatusBadge>
       : <StatusBadge tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</StatusBadge>);
+  // What may not be used stands first; the rest stays in the order of its date.
+  const batches = [...w.batches].sort((a, b) => Number(!!b.unfit) - Number(!!a.unfit));
+  const removes = (b: Batch) => d.stock.role === "pharmacist" && b.unfit !== null && b.quantity > 0;
   const traced = w.batches.find((b) => d.recalls[b.id]);
   const trace = d.stock.role === "pharmacist" && w.batches.some((b) => b.state === "recalled");
   return (
@@ -44,12 +47,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <DashboardGrid>
       <DashboardCell span={{ t3: 12, t4: trace ? 12 : 8, t5: 8 }}>
       <Section id="batch" title={`Batch perlu perhatian (${w.batches.length})`}
-        description={`${d.stock.near_expiry_raised_from ? `Pengaturan masih ${d.stock.near_expiry_raised_from} hari, sistem memakai paling sedikit 90 hari. ` : ""}Kedaluwarsa dalam ${w.near_expiry_days} hari, ditahan, atau tidak layak pakai. Semua batch ada di halaman itemnya.`}>
+        description={`${d.stock.near_expiry_raised_from ? `Pengaturan masih ${d.stock.near_expiry_raised_from} hari, tetapi peringatan selalu muncul paling lambat 90 hari sebelumnya. ` : ""}Kedaluwarsa dalam ${w.near_expiry_days} hari, ditahan, atau tidak layak pakai. Semua batch ada di halaman itemnya.`}>
         {w.batches.length === 0 ? <CardNote>Tidak ada batch yang perlu perhatian sekarang.</CardNote> : (
-          <DataTable caption="Batch perlu perhatian" rows={w.batches} rowKey={(b) => b.id} columns={[
+          <DataTable caption="Batch perlu perhatian" rows={batches} rowKey={(b) => b.id} columns={[
             { id: "item", label: "Item", cell: (b) => <ItemCell href={item(b.item_id)} name={b.name} /> },
             { id: "batch", label: "Batch", cell: (b) => b.batch_no },
-            { id: "status", label: "Status", cell: (b) => <Badged badge={state(b)}>{b.hold_reason && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{b.hold_reason}</span>}</Badged> },
+            { id: "status", label: "Status", cell: (b) => <Badged badge={state(b)}>{(b.hold_reason || removes(b)) && <>
+              {b.hold_reason && <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{b.hold_reason}</span>}
+              {removes(b) && <Link href="/stok/pemusnahan" className={link}>Buka Pemusnahan<span className="sr-only">{` untuk batch ${b.batch_no}`}</span></Link>}
+            </>}</Badged> },
             { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (b) => date(b.expiry) },
             { id: "jumlah", label: "Sisa", numeric: true, cell: (b) => qty(b.quantity, b.unit) },
             ...(trace ? [{ id: "lacak", label: "Penerima", cell: (b: Batch) => (b.state === "recalled"

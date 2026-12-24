@@ -17,12 +17,12 @@ export const BLOCKER_LABEL: Record<Blocker, string> = {
   refunded: "Uang produk ini sudah dikembalikan ke pasien",
   special_item: "Obat khusus (narkotika/psikotropika) tidak dapat diserahkan",
   stock_unavailable: "Batch kedaluwarsa, ditahan, atau stok tidak cukup",
-  no_recipe: "Tindakan ini tanpa resep bahan",
-  recipe_unmapped: "Resep bahan belum dipetakan ke item stok",
+  no_recipe: "Tindakan ini tidak punya daftar bahan",
+  recipe_unmapped: "Bahan tindakan ini belum dihubungkan ke stok",
   room_depot_missing: "Cabang ini belum punya depot ruang tindakan",
   // P17 (0253)
   needs_prescription: "Produk ini perlu resep dokter",
-  product_incomplete: "Golongan atau nomor izin edar produk belum lengkap",
+  product_incomplete: "Golongan atau nomor izin edar produk belum lengkap atau sudah berakhir",
   batch_too_short: "Tidak ada batch yang tahan sampai obatnya habis dipakai",
   not_compounded: "Racikan belum dibuat",
 };

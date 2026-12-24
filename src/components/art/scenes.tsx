@@ -40,6 +40,89 @@ export const MasukScene = (p: ArtProps) => (
   </SceneSvg>
 );
 
+/** The way in for staff: the reception desk in the morning, door open, lamp lit, today's page on the wall. */
+export const ResepsiPagiScene = (p: ArtProps) => (
+  <SceneSvg {...p}>
+    <path d="M8 18A10 10 0 0 1 18 8h124a10 10 0 0 1 10 10v90H8Z" fill="var(--art-soft)" opacity="0.5" />
+    <path d="M8 82h144v26H8Z" fill="var(--art-tone)" opacity="0.6" />
+    <path d="M18 108V46a17 17 0 0 1 34 0v62Z" fill="var(--art-mid)" />
+    <path d="M21 108V46a14 14 0 0 1 28 0v62Z" fill="var(--surface)" />
+    <circle cx="38" cy="48" r="6" fill="var(--art-warm)" opacity="0.7" />
+    <path d="M21 88c7-6 11-1 15-4s8-4 13-1v25H21Z" fill="var(--art-soft)" />
+    <g data-move="door">
+      <path d="M21 108V46a14 14 0 0 1 3.5-9.3L34 42v72l-13-6Z" fill="var(--art-main)" />
+      <path d="M24 48l7 2.5v22l-7-1.5Z" fill="var(--art-mid)" />
+      <rect x="29" y="78" width="2.5" height="8" rx="1.25" fill="var(--surface)" />
+    </g>
+    <rect x="62" y="26" width="24" height="27" rx="3" fill="var(--surface)" />
+    <path d="M62 29a3 3 0 0 1 3-3h18a3 3 0 0 1 3 3v5H62Z" fill="var(--art-main)" />
+    <rect x="68" y="23" width="2" height="6" rx="1" fill="var(--art-ink)" />
+    <rect x="78" y="23" width="2" height="6" rx="1" fill="var(--art-ink)" />
+    <rect x="66" y="38" width="4" height="4" rx="1" fill="var(--art-soft)" />
+    <rect x="72" y="38" width="4" height="4" rx="1" fill="var(--art-soft)" />
+    <rect x="78" y="38" width="4" height="4" rx="1" fill="var(--art-soft)" />
+    <rect x="66" y="45" width="4" height="4" rx="1" fill="var(--art-soft)" />
+    <rect x="72" y="45" width="4" height="4" rx="1" fill="var(--art-main)" />
+    <rect x="78" y="45" width="4" height="4" rx="1" fill="var(--art-soft)" />
+    <path d="M97 45h24l11 26H86Z" fill="var(--surface)" opacity="0.65" />
+    <line x1="109" y1="8" x2="109" y2="33" stroke="var(--art-ink)" strokeWidth="1.5" />
+    <path d="M97 45a12 12 0 0 1 24 0Z" fill="var(--art-main)" />
+    <circle cx="109" cy="45.5" r="3" fill="var(--surface)" />
+    <rect x="92" y="55" width="22" height="14" rx="2" fill="var(--art-ink)" />
+    <rect x="94" y="57" width="18" height="10" rx="1" fill="var(--art-soft)" />
+    <path d="M101 69h4l1 4h-6Z" fill="var(--art-mid)" />
+    <path d="M68 73a5 5 0 0 1 10 0Z" fill="var(--art-main)" />
+    <rect x="72" y="65.5" width="2" height="3" rx="1" fill="var(--art-ink)" />
+    <rect x="60" y="73" width="68" height="5" rx="2.5" fill="var(--art-mid)" />
+    <rect x="64" y="78" width="60" height="30" fill="var(--surface)" />
+    <rect x="70" y="83" width="14" height="20" rx="2" fill="var(--art-soft)" />
+    <rect x="87" y="83" width="14" height="20" rx="2" fill="var(--art-soft)" />
+    <rect x="104" y="83" width="14" height="20" rx="2" fill="var(--art-soft)" />
+    <path d="M139 92c-1-13-9-17-10-24 8 3 12 10 11 24Z" fill="var(--art-mid)" />
+    <path d="M140 92c-1-14 1-22 7-29 2 10-1 20-6 29Z" fill="var(--art-main)" />
+    <path d="M139 92c-3-14-5-22-2-34 5 9 6 21 3 34Z" fill="var(--art-main)" />
+    <path d="M131 90h17l-2 18h-13Z" fill="var(--art-ink)" opacity="0.8" />
+    <line x1="4" y1="108" x2="156" y2="108" stroke="var(--art-mid)" strokeWidth="2" strokeLinecap="round" />
+  </SceneSvg>
+);
+
+/** The way in for the console: three clinics in a row, a lamp lit in each. */
+export const DeretKlinikScene = (p: ArtProps) => (
+  <SceneSvg {...p}>
+    <path d="M8 18A10 10 0 0 1 18 8h124a10 10 0 0 1 10 10v90H8Z" fill="var(--art-soft)" opacity="0.5" />
+    <path d="M22 26a5 5 0 0 1 9.5-2 4 4 0 0 1 5.5 4H19a3 3 0 0 1 3-2Z" fill="var(--surface)" />
+    <path d="M118 22a5 5 0 0 1 9.5-2 4 4 0 0 1 5.5 4h-18a3 3 0 0 1 3-2Z" fill="var(--surface)" />
+    <rect x="14" y="54" width="40" height="54" fill="var(--surface)" />
+    <path d="M12 50h44l3 10a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2Z" fill="var(--art-mid)" />
+    <rect x="19" y="70" width="14" height="18" rx="2" fill="var(--art-soft)" />
+    <path d="M22 78a4 4 0 0 1 8 0Z" fill="var(--art-main)" />
+    <path d="M38 108V76a5.5 5.5 0 0 1 11 0v32Z" fill="var(--art-mid)" />
+    <circle cx="46.5" cy="93" r="1.25" fill="var(--surface)" />
+    <rect x="106" y="54" width="40" height="54" fill="var(--surface)" />
+    <path d="M104 50h44l3 10a2 2 0 0 1-2 2h-46a2 2 0 0 1-2-2Z" fill="var(--art-mid)" />
+    <path d="M111 108V76a5.5 5.5 0 0 1 11 0v32Z" fill="var(--art-mid)" />
+    <circle cx="113.5" cy="93" r="1.25" fill="var(--surface)" />
+    <rect x="127" y="70" width="14" height="18" rx="2" fill="var(--art-soft)" />
+    <path d="M130 78a4 4 0 0 1 8 0Z" fill="var(--art-main)" />
+    <rect x="54" y="36" width="52" height="72" fill="var(--surface)" />
+    <path d="M52 30h56l4 13a2 2 0 0 1-2 3H50a2 2 0 0 1-2-3Z" fill="var(--art-main)" />
+    <rect x="66" y="35" width="28" height="4" rx="2" fill="var(--art-soft)" />
+    <rect x="59" y="56" width="16" height="34" rx="2" fill="var(--art-soft)" />
+    <rect x="85" y="56" width="16" height="34" rx="2" fill="var(--art-soft)" />
+    <line x1="67" y1="56" x2="67" y2="63" stroke="var(--art-ink)" strokeWidth="1.5" />
+    <line x1="93" y1="56" x2="93" y2="63" stroke="var(--art-ink)" strokeWidth="1.5" />
+    <path d="M61.5 69a5.5 5.5 0 0 1 11 0Z" fill="var(--art-main)" />
+    <g data-move="lamp">
+      <path d="M87.5 69a5.5 5.5 0 0 1 11 0Z" fill="var(--art-main)" />
+      <circle cx="93" cy="69.5" r="1.5" fill="var(--art-warm)" />
+    </g>
+    <path d="M76 108V74a4 4 0 0 1 8 0v34Z" fill="var(--art-ink)" opacity="0.8" />
+    <path d="M57 108v-6a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6Z" fill="var(--art-mid)" />
+    <path d="M85 108v-6a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6Z" fill="var(--art-mid)" />
+    <line x1="4" y1="108" x2="156" y2="108" stroke="var(--art-mid)" strokeWidth="2" strokeLinecap="round" />
+  </SceneSvg>
+);
+
 /** Setup: a new reception desk, one closed carton, a plant being set down. */
 export const PersiapanScene = (p: ArtProps) => (
   <SceneSvg {...p}>

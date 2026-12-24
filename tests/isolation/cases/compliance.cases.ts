@@ -6,7 +6,7 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { decideEvidence, downloadEvidence, itemDetail, register, uploadEvidence } from "../../../src/modules/compliance/compliance";
-import { listPapers, paperFile, recordPaper } from "../../../src/modules/compliance/papers";
+import { listPapers, openChanges, paperFile, recordPaper } from "../../../src/modules/compliance/papers";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
 
@@ -65,6 +65,7 @@ async function victimPaper(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const known = papers.get(t);
   if (known) return known;
+  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [t]); // a clinic that is not live stores no paper
   const issuer = `Lembaga Rahasia ${t.slice(0, 8)}`;
   const { paperId } = await as(env, t, "owner", (db) => recordPaper(db, crypto.randomUUID(), env.victim.branchId, paperOf(issuer)));
   const v = { paperId, issuer };
@@ -75,7 +76,7 @@ async function victimPaper(env: IsolationEnv) {
 }
 const paperPage = async (env: IsolationEnv) => {
   await victimPaper(env);
-  return { status: 200, body: await as(env, env.actor.tenantId, "owner", async (db) => (await listPapers(db)).map((p) => [p.id, p.issuer])) };
+  return { status: 200, body: await as(env, env.actor.tenantId, "owner", async (db) => ({ papers: (await listPapers(db)).map((p) => [p.id, p.issuer]), changes: await openChanges(db) })) };
 };
 
 export default defineCases(

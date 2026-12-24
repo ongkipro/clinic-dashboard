@@ -125,7 +125,7 @@ describe("Ringkasan Klinis with permits and devices", () => {
   it("four lists stand two by two under the figures on every step, and none has rows for complaints or incidents", () => {
     const out = renderToStaticMarkup(h(RoleHomeView, { data, waiting }));
     const spans = spansOf(out);
-    expect(spans).toHaveLength(5);
+    expect(spans).toHaveLength(4); // the figures stand over the grid
     [0, 1, 2, 3, 4].forEach((i) => expect(rowsOf(spans, i).every((r) => r === 12), `${i}: ${rowsOf(spans, i)}`).toBe(true));
     expect(out).toMatch(/Maya Lestari[\s\S]*Laser Satu[\s\S]*Kalibrasi jatuh tempo 20 Des 2026/);
     expect(out).not.toMatch(/id="rk-(keluhan|insiden)"/);

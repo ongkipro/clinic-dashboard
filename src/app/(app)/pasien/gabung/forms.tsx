@@ -2,7 +2,7 @@
 // Gabung Data Ganda forms (PR-85; HYG-NAV-2): search a patient for side A or B (POST; the result links set ?a= / ?b=, ids only), the
 // merge form (survivor and duplicate chosen explicitly, reason required). The undo is the page batal/[id]. Each form posts
 // its rendered context and a per-mount idempotency key.
-import { useActionState, useId, useState } from "react";
+import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { FormFoot, FormRow, FormSection } from "../../../../components/templates/form-page";
 import { PersonCell } from "../../../../components/templates/person";
@@ -15,13 +15,10 @@ import { useFocusBack } from "../_components/focus";
 import { REASON_MAX, REASON_MIN } from "./model";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Key } from "../../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground";
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "b"; other: string | null }) {
   const [s, act, pending] = useActionState<FindState, FormData>(findAction, {});
@@ -58,7 +55,7 @@ export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string
       <ContextFields ctx={ctx} /><Key />
       {/* The duplicate is the side not kept: the action derives it from the pair (model.pairToMerge). */}
       <input type="hidden" name="pair_a" value={a.id} /><input type="hidden" name="pair_b" value={b.id} />
-      <FormSection title="Gabungkan data" description="Pilih data yang tetap dipakai. Data yang satu lagi akan membuka data ini."
+      <FormSection title="Gabungkan data" description="Pilih data yang tetap dipakai. Membuka data yang satu lagi akan mengarah ke data ini."
         foot={<FormFoot><Button type="submit" aria-disabled={pending}>Gabungkan</Button></FormFoot>}>
         <FormRow label="Data yang dipertahankan">
           <fieldset aria-label="Data yang dipertahankan" className="m-0 grid min-w-0 gap-2 border-0 p-0">

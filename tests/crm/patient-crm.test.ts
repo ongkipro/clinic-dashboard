@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
+import { meet } from "../support/held";
 
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
@@ -264,7 +265,7 @@ describe("PLAN 4: unanswered chats first, with a count", () => {
     expect(await go(chatLeadAction({ n: 4 }, await form(BC, { key: key(), conversation: c.conversation })))).toEqual({ error: expect.stringContaining("Sudah ada lead terbuka"), n: 5 });
     const d = await inbound(WA, "6281900000022", "halo", 3);
     for (const p of [BCS, await person(A, "manager", A.b2)]) expect(await go(chatLeadAction({ n: 0 }, await form(p, { key: key(), conversation: d.conversation })))).toEqual({ error: "Percakapan tidak ditemukan. Muat ulang halaman.", n: 1 });
-    expect(await go(chatLeadAction({ n: 0 }, await form(FO, { key: key(), conversation: d.conversation })))).toEqual({ error: "Peran ini tidak dapat membuat lead.", n: 1 });
+    expect(await go(chatLeadAction({ n: 0 }, await form(FO, { key: key(), conversation: d.conversation })))).toEqual({ error: "Peran Anda tidak dapat membuat lead.", n: 1 });
     expect((await h.admin.query(`select 1 from leads where conversation_id = $1`, [d.conversation])).rowCount).toBe(0);
     // the same key replays; a brand-wide chat makes a lead without a branch
     const e = await inbound(WA, "6281900000023", "halo", 3, true);
@@ -390,8 +391,8 @@ describe("PLAN 22: a complaint outside today's visits", () => {
     expect(await task((await laporAction({}, await form(CS, { ...base, key: key(), branch: A.b2 }))).taskId!)).toMatchObject({ branch_id: A.b2 });
     expect((await laporAction({}, await form(CS, { ...base, key: key(), branch: B.b1 }))).error).toContain("tidak ditemukan");
     expect((await laporAction({}, await form(BFO, { ...base, key: key() }))).error).toContain("tidak ditemukan");
-    expect((await laporAction({}, await form(THER, { ...base, key: key() }))).error).toBe("Peran ini tidak dapat melaporkan keluhan ini.");
-    expect((await laporAction({}, await form(MGR, { ...base, key: key() }))).error).toBe("Peran ini tidak dapat melaporkan keluhan jenis ini.");
+    expect((await laporAction({}, await form(THER, { ...base, key: key() }))).error).toBe("Peran Anda tidak dapat melaporkan keluhan ini.");
+    expect((await laporAction({}, await form(MGR, { ...base, key: key() }))).error).toBe("Peran Anda tidak dapat melaporkan keluhan jenis ini.");
     await signIn(THER);
     expect(await loadLapor({ pasien: pt.id })).toEqual({ kind: "forbidden", role: "therapist" });
     await signIn(BFO);
@@ -433,7 +434,7 @@ describe("PLAN 23: from a lead to a booking in one path", () => {
     const { leadId } = await as(CS, (db) => createLead(db, key(), { source: "phone", contactName: "Lead Dua Tekan" }));
     const s = await free();
     const i = { leadId, patientId: pt.id, branchId: A.b1, versionId: facial.versionId, channel: "phone" as const, note: null };
-    const r = await Promise.all([[CS, s[0]], [MGR, s[s.length - 1]]].map(([p, x]) => {
+    const r = await meet(h.admin, A.tenantId, () => [[CS, s[0]], [MGR, s[s.length - 1]]].map(([p, x]) => {
       const slot = x as (typeof s)[number];
       return why(as(p as P, (db) => bookLead(db, key(), { ...i, startsAt: slot.startsAt, staffId: slot.staffId })));
     }));
@@ -481,7 +482,7 @@ describe("PLAN 21 and HYG-AUDIT-106: patient search", () => {
     // another branch's cashier, another tenant: nothing; roles without the right: refused before the database
     expect((await ask(FO2, number)).rows).toEqual([]);
     for (const q of [number, "zulaikha", "081366660001", pt.mrn]) expect((await ask(BFO, q)).rows, q).toEqual([]);
-    for (const p of [MKT, AU]) expect(await ask(p, "zulaikha")).toEqual({ error: "Peran Anda tidak dapat mencari pasien." });
+    for (const p of [MKT, AU]) expect(await ask(p, "zulaikha")).toEqual({ error: "Anda tidak memiliki akses untuk mencari pasien." });
     expect(await why(as(MKT, (db) => findPatients(db, number)))).toMatch(/^ERR_FORBIDDEN/);
     // counted without the text; nothing printed
     const log = (await h.admin.query(`select * from patient_search_log where staff_id = $1`, [FO.staffId])).rows;
@@ -516,7 +517,7 @@ describe("PLAN 21 and HYG-AUDIT-106: patient search", () => {
     expect(await find(FO, "m")).toEqual({ error: "Tulis minimal 2 huruf nama atau No. RM.", q: "m" });
     expect(await find(FO, "tidak ada orang ini")).toEqual({ hits: [], q: "tidak ada orang ini" });
     expect((await find(BFO, "maharani")).hits).toEqual([]);
-    expect((await find(DOC, "maharani")).error).toBe("Peran Anda tidak dapat mencari pasien di Kasir.");
+    expect((await find(DOC, "maharani")).error).toBe("Anda tidak memiliki akses untuk mencari pasien di Kasir.");
     const f = await form(FO, { q: "maharani" });
     f.set("ctx_b", A.b2);
     expect((await balanceSearchAction({}, f)).error).toBe(STALE_CONTEXT);

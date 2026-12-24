@@ -15,6 +15,7 @@
 // emergency_kit_lists, temperature_places and safety_alerts. These seven have no grant and no policy: only the 0227 definers read and write them.
 // 0231, the same way and in SQL only: treatment_delegations, delegation_holds, treatment_confirmations, treatment_device_lines, staff_competence_letters
 // and staff_practice_places (delegation.ts).
+// 0367, the same way: device_cards and device_reports (devices.ts). 0397, the same way: quality_results (quality.ts).
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { branchDevices, rooms } from "../org/branches/schema";
@@ -275,3 +276,57 @@ export const temperaturePlaces = pgTable("temperature_places", {
   setBy: uuid("set_by").notNull(),
   setAt: timestamp("set_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 }, (t) => [unique("temperature_places_tenant_id_id_key").on(t.tenantId, t.id), unique("temperature_places_tenant_branch_id_key").on(t.tenantId, t.branchId, t.id)]);
+
+// 0367, no grant and no policy: the card of a device and the reports of a problem (devices.ts).
+export const deviceCards = pgTable("device_cards", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  deviceId: uuid("device_id").notNull(),
+  serialNo: text("serial_no"),
+  permitNo: text("permit_no"),
+  boughtOn: date("bought_on"),
+  warrantyUntil: date("warranty_until"),
+  technicianName: text("technician_name"),
+  technicianPhone: text("technician_phone"),
+  version: integer("version").notNull().default(1),
+  warrantyTold: date("warranty_told"),
+  setBy: uuid("set_by").notNull(),
+  setAt: timestamp("set_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [unique("device_cards_tenant_id_id_key").on(t.tenantId, t.id), unique("device_cards_device_key").on(t.tenantId, t.deviceId)]);
+
+export const deviceReports = pgTable("device_reports", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  deviceId: uuid("device_id").notNull(),
+  usable: boolean("usable").notNull(),
+  problem: text("problem").notNull(),
+  entryId: uuid("entry_id"),
+  commandKey: text("command_key").notNull(),
+  reportedBy: uuid("reported_by").notNull(),
+  reportedAs: text("reported_as").notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  closedBy: uuid("closed_by"),
+  closedAs: text("closed_as"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedEntryId: uuid("closed_entry_id"),
+}, (t) => [unique("device_reports_tenant_id_id_key").on(t.tenantId, t.id), unique("device_reports_command_key").on(t.tenantId, t.commandKey), index("device_reports_device_idx").on(t.tenantId, t.deviceId, t.reportedAt.desc())]);
+
+// 0397, no grant and no policy: the counts of the four national quality indicators, one row per version (quality.ts).
+export const QUALITY_INDICATORS = ["hand_hygiene", "protective_equipment", "identification", "satisfaction"] as const;
+export const qualityResults = pgTable("quality_results", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  indicator: text("indicator", { enum: QUALITY_INDICATORS }).notNull(),
+  periodOn: date("period_on").notNull(),
+  version: integer("version").notNull(),
+  observed: integer("observed").notNull(),
+  met: integer("met").notNull(),
+  respondents: integer("respondents"),
+  commandKey: text("command_key").notNull(),
+  recordedBy: uuid("recorded_by").notNull(),
+  recordedAs: text("recorded_as").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [unique("quality_results_tenant_id_id_key").on(t.tenantId, t.id), unique("quality_results_command_key").on(t.tenantId, t.commandKey), unique("quality_results_version_key").on(t.tenantId, t.branchId, t.indicator, t.periodOn, t.version)]);

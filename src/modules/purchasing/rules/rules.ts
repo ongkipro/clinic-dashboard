@@ -3,6 +3,7 @@
 // papers. The medicine rules hold per branch from the date set in purchasing_rule_starts. Same call path as payables.ts.
 import { createHash } from "node:crypto";
 import type pg from "pg";
+import type { ItemCodes } from "../../inventory/registration";
 import type { Json } from "../../../lib/command";
 import { command, type InvoiceState, type PayableBlock, read, type ReceiptLine, type ReceiptRow, PayablesError } from "../payables/payables";
 import type { SupplierReturn } from "../suppliers/suppliers";
@@ -94,7 +95,7 @@ export async function purchasingPaper(db: pg.ClientBase, kind: "invoice" | "dele
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────
 export type ReceivingFacts = {
   rules_on: boolean; today: string; near_days: number; next: { starts_on: string; active: boolean } | null; can_start: boolean; can_end: boolean; confirmer: boolean; sipa: boolean;
-  medicine: string[]; cold: string[]; unlicensed: string[]; never?: string[]; // never: a cosmetic number on something that is injected (C11, 0344)
+  medicine: string[]; cold: string[]; unlicensed: string[]; never?: string[]; codes?: ItemCodes; // codes: barcodes and the end of a registration number (0388). never: a cosmetic number on something that is injected (C11, 0344)
 };
 export const receivingFacts = (db: pg.ClientBase, branchId: string | null) => read<ReceivingFacts>(db, `select receiving_facts($1) as r`, [branchId]);
 export type Letterhead = { clinic: string; branch: string; address: string | null; licence_number: string | null; printed_at: string };

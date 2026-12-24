@@ -17,14 +17,11 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 type Base = { ctx: RenderedContext; cabang: string };
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function Hidden({ ctx, cabang }: Base) {
   return <><ContextFields ctx={ctx} /><input type="hidden" name="cabang" value={cabang} /></>;
 }
@@ -146,7 +143,7 @@ export function CodeMapForm({ ctx, cabang, item, name, map }: Base & { item: str
     <FormSheet label={`Kode ICD-9 CM untuk ${name}`} note="Contoh: 86.3, Other local excision or destruction of lesion." button={map ? "Ubah kode" : "Isi kode"}
       buttonLabel={`${map ? "Ubah kode" : "Isi kode"} ${name}`} answer={s}>
       {(key, fresh) => (
-        <form action={act} key={`c${item}${s.n ?? 0}`} aria-label={`Pemetaan ICD-9 CM untuk ${name}`} className="grid min-w-0 gap-4">
+        <form action={act} key={`c${item}${s.n ?? 0}`} aria-label={`Kode ICD-9 CM untuk ${name}`} className="grid min-w-0 gap-4">
           <Hidden ctx={ctx} cabang={cabang} />{key}<input type="hidden" name="item" value={item} />
           <Field label="Kode ICD-9 CM">{(c) => <FormInput {...c} lock="decimal" name="code" required pattern="[0-9]{2}(\.[0-9]{1,2})?" defaultValue={s.values?.code ?? map?.code ?? ""} placeholder="Contoh: 86.3" />}</Field>
           <Field label="Nama tindakan ICD-9 CM">{(c) => <input {...c} name="display" required minLength={2} maxLength={200} defaultValue={s.values?.display ?? map?.display ?? ""} placeholder="Nama resmi dalam bahasa Inggris" className={input} />}</Field>

@@ -137,7 +137,7 @@ describe("the page", () => {
     expect(page).not.toContain("Kunci Bulan</button>");
     expect(text(page)).toContain("Kunci bulannya dulu");
     const o = await html(own);
-    expect(text(o)).toContain("Finance yang mengunci bulan ini.");
+    expect(text(o)).toContain("Keuangan yang mengunci bulan ini.");
     expect(text(o)).not.toContain("Jurnal untuk akuntan");
     for (const p of [aud, mgr, fo]) expect(text(await html(p)), p.role).toContain("Anda tidak memiliki akses ke tutup bulan.");
     const b = await html(finB);

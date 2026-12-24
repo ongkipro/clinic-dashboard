@@ -108,7 +108,7 @@ describe("Perpanjang Paket and Akan Berakhir", () => {
     expect(await page("habis", "manager", ext({ ...no, state: "expired", ended: true }))).toContain("Semua sesi paket ini sudah terpakai");
     const other = await page("cabang-lain", "manager", ext({ ...no, own_branch: false }));
     expect(other).not.toContain("<form");
-    expect(other).toContain("Manajer cabang itu atau owner yang dapat memperpanjang.");
+    expect(other).toContain("Manajer cabang itu atau Owner yang dapat memperpanjang.");
   });
   it("lists the packages about to end with their last day", async () => {
     load.expiring = { kind: "ok", ctx, role: "owner", days: 14, rows: [{ id: "k1", patient, name: "Paket Glow 5x", branch: "Cabang Tebet", last_day: "2026-12-31", left: 2, extended: false }] };

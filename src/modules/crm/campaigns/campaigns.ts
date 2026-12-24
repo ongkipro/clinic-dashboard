@@ -9,11 +9,7 @@ import { assertProductionGoLive } from "../../vendor/profile/profile";
 
 export const SEND_LOCKED = "Kampanye belum bisa dikirim sampai diaktifkan Owner";
 
-export class CampaignError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CampaignError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_GATE_CLOSED",
   "ERR_IDEMPOTENCY_CONFLICT"]);

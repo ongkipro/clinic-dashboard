@@ -5,13 +5,15 @@ import type { ProductClass, ProductGroup } from "../pharmacy/pharmacy";
 import { command, read } from "./stock";
 
 export type Profile = {
-  item_id: string; code: string; name: string; kind: string; unit: string; registration_no: string | null; suggested: ProductGroup | null; class: ProductClass | null;
-  incomplete: "group" | "number" | "mismatch" | null; group: ProductGroup | null; injectable: boolean; counts_injectable: boolean; no_pack_number: boolean;
+  item_id: string; code: string; name: string; kind: string; unit: string; registration_no: string | null;
+  registration_until: string | null; registration_checked_on: string | null; registration_days: number | null; // 0388; days until it ends, below 0 once it has
+  suggested: ProductGroup | null; class: ProductClass | null;
+  incomplete: "group" | "number" | "mismatch" | "ended" | null; group: ProductGroup | null; head_names?: boolean; injectable: boolean; counts_injectable: boolean; no_pack_number: boolean;
   maker: string | null; form: string | null; strength: string | null; pack_content: string | null; at: string | null; by: string | null;
 };
 /** P3B, P18: who works at a branch and whether its front office may hand over cosmetics. */
 export type BranchHandover = { id: string; name: string; pharmacist: boolean; sipa: boolean; cosmetics: boolean; at: string | null; by: string | null };
-export type ProfileList = { role: string; start: { starts_on: string; active: boolean; at: string; by: string | null } | null; branches: BranchHandover[]; rows: Profile[] };
+export type ProfileList = { role: string; ended_stop: { active: boolean; at: string; by: string | null } | null; start: { starts_on: string; active: boolean; at: string; by: string | null } | null; branches: BranchHandover[]; rows: Profile[] };
 export type ProfileInput = { group: ProductGroup; injectable?: boolean; noPackNumber?: boolean; maker?: string | null; form?: string | null; strength?: string | null; packContent?: string | null };
 
 export const getProfile = (db: pg.ClientBase, itemId: string) => read<Profile>(db, `select stock_item_profile_get($1) as r`, [itemId]);

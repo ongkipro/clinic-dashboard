@@ -66,7 +66,7 @@ export default defineCases(
       const owner = await asMine(env, "owner", (db) => journal(db as never, period()));
       const finance = await asMine(env, "finance", (db) => journal(db as never, period()));
       const statements = await asMine(env, "finance", (db) => report(db as never, period()));
-      const other = await asMine(env, "finance", (db) => report(db as never, { ...period(), branchId: env.victim.branchId }).then((x) => x, () => null));
+      const other = await asMine(env, "finance", (db) => report(db as never, { ...period(), branchId: env.victim.branchId })).then((x) => x, () => null);
       return ok({ owner, finance, statements, other: env.actor.tenantId === env.victim.tenantId ? null : other });
     },
   },

@@ -46,6 +46,14 @@ describe("Ringkasan Apotek", () => {
     expect(lists.find((l) => l?.id === "ra-vial")!.rows.map((r) => r.key)).toEqual(["lewat", "besok"]);
     expect(lists.filter(Boolean).map((l) => l!.href).some((x) => x.startsWith("/apotek/"))).toBe(false);
   });
+  it("a temperature outside its limits is a card of its own, also when every place was read; else no card", () => {
+    const d = { home: "apotek", today: TODAY, to_prepare: 0, to_hand_over: 0, returns_waiting: 0, near_expiry: 0, vials_lapsed: 0, vials_due_24h: 0, po_received_today: 0, batches_held: { recalled: 0, quarantined: 0 } } as unknown as RoleHome;
+    const at = (missing: number, out: number) => html(h(RoleHomeView, { data: d, waiting: { cold: { missing, out } } }));
+    expect(at(0, 1)).toContain("Suhu di luar batas");
+    expect(at(0, 1)).not.toContain("Suhu belum dicatat");
+    expect(at(2, 1).match(/id="kpi-/g)).toHaveLength(2);
+    expect(at(2, 0)).not.toContain("Suhu di luar batas");
+  });
 });
 
 describe("the PO list and Utang Pemasok", () => {

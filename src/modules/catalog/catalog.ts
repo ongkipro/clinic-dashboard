@@ -10,13 +10,9 @@ const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_IDEMPOTENCY_CONFLICT"]);
 
 // Reasons the screens word specifically.
-const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility", "dp_not_below_price"]);
+const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility", "dp_not_below_price", "changed_since"]);
 
-export class CatalogError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CatalogError extends CommandError {}
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -54,6 +50,8 @@ export type CatalogFields = {
   buffer_min?: number;
   online_bookable?: boolean;
   aftercare_text?: string | null;
+  before_text?: string | null;
+  before_days?: number | null; // 1 to 90, only with a text
   // GAP-10: days to the recall follow-up (1–730); null turns it off; omitted carries forward.
   recall_after_days?: number | null;
   resources?: { kind: "room" | "device"; code: string; required?: boolean }[];
@@ -71,6 +69,7 @@ export async function publish(
   target: { itemId: string } | { kind: "service" | "product" | "package" | "material"; code: string },
   fields: CatalogFields,
   reason: string,
+  seen?: number, // the newest version of the item when the form was drawn
 ): Promise<Published> {
   const r = await call(() =>
     db.query(`select catalog_publish($1, $2, $3, $4::jsonb, $5) as r`, [
@@ -82,6 +81,12 @@ export async function publish(
     ]),
   );
   const j = r.rows[0].r;
+  // Asked after the write, which waits for every other writer of the clinic: a version beside the one the form was drawn from is somebody
+  // else's change (or this form's own first sending), and the form posts every field, so it would undo it. The throw takes the write back.
+  if (seen !== undefined) {
+    const { rows } = await db.query<{ v: number | null }>(`select max(version)::int as v from catalog_versions where item_id = $1 and id <> $2`, [j.item_id, j.version_id]);
+    if ((rows[0].v ?? 0) !== seen) throw new CatalogError("ERR_VERSION_CONFLICT", "changed_since");
+  }
   return { itemId: j.item_id, versionId: j.version_id, version: j.version, state: j.state, approvalId: j.approval_id, materialsApprovalId: j.materials_approval_id };
 }
 
@@ -111,7 +116,7 @@ export type VersionRow = {
   consentTemplate: string | null; delegation: string | null; reason: string; createdBy: string; createdAs: string; createdAt: Date;
   approvalId: string | null; materialsApprovalId: string | null; decidedAt: Date | null; referencedAt: Date | null;
   category: string | null; prepMin: number | null; treatmentMin: number | null; bufferMin: number | null; onlineBookable: boolean; aftercareText: string | null;
-  recallAfterDays: number | null;
+  beforeText: string | null; beforeDays: number | null; recallAfterDays: number | null;
 };
 
 // Every version of an item the caller may read (RLS decides: clinical-content roles see active and
@@ -126,7 +131,7 @@ export async function itemVersions(db: pg.ClientBase, itemId: string): Promise<V
     reason: r.reason, createdBy: r.created_by, createdAs: r.created_as, createdAt: r.created_at, approvalId: r.approval_id,
     materialsApprovalId: r.materials_approval_id, decidedAt: r.decided_at, referencedAt: r.referenced_at,
     category: r.category, prepMin: r.prep_min, treatmentMin: r.treatment_min, bufferMin: r.buffer_min, onlineBookable: r.online_bookable, aftercareText: r.aftercare_text,
-    recallAfterDays: r.recall_after_days,
+    beforeText: r.before_text, beforeDays: r.before_days, recallAfterDays: r.recall_after_days,
   }));
 }
 

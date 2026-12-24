@@ -223,14 +223,14 @@ try {
   const map = d.getByRole("img", { name: /Peta Wajah depan/ });
   await map.click();
   const mf = d.getByRole("form", { name: "Tambah titik" });
-  const tapped = (await mf.getByLabel("Posisi X").inputValue()) !== "";
+  const tapped = (await mf.getByLabel("Posisi dari kiri").inputValue()) !== "";
   await mf.getByLabel("Keterangan titik").fill("Papul pipi kanan");
   await mf.getByRole("button", { name: "Tambah Titik" }).click();
   await d.getByText("Titik tersimpan.").waitFor();
   const mf2 = d.getByRole("form", { name: "Tambah titik" });
-  await mf2.getByLabel("Posisi X").fill("500");
-  await mf2.getByLabel("Posisi Y").fill("300");
-  await pickOption(mf2.getByRole("radiogroup", { name: "Lapisan" }), "tindakan");
+  await mf2.getByLabel("Posisi dari kiri").fill("500");
+  await mf2.getByLabel("Posisi dari atas").fill("300");
+  await pickOption(mf2.getByRole("radiogroup", { name: "Jenis titik" }), "tindakan");
   await mf2.getByLabel("Keterangan titik").fill("Dahi");
   await mf2.getByLabel("Dosis titik").fill("0,5");
   await pickOption(mf2.getByLabel("Satuan"), "ml");
@@ -360,7 +360,7 @@ try {
   // and moves focus to the code field (review R5).
   await soap.getByLabel("Suhu").fill("365");
   await sf.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
-  await sf.getByText("Suhu diisi dalam °C dengan satu desimal, mis. 36,5.").waitFor();
+  await sf.getByText("Suhu diisi dalam °C dengan satu desimal. Contoh: 36,5.").waitFor();
   const onRefusal = {
     objektif: await soap.getByLabel("Objektif").inputValue(),
     suhu: await soap.getByLabel("Suhu").inputValue(),
@@ -450,7 +450,7 @@ try {
     const opened = await main(d);
     flow.push(["HYG-AUDIT-55: the Tambah Adendum panel carries the Pasal 30 copy (content cannot be changed; the original stays)",
       opened.includes("Sudah lewat 2×24 jam sejak ditandatangani, jadi isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30)")
-      && opened.includes("isi aslinya tetap")]);
+      && opened.includes("Isi aslinya tidak berubah")]);
     await d.setViewportSize({ width: 390, height: 900 });
     await measure(d, "lama-form-390", "lama-form-390");
     await d.setViewportSize({ width: 1440, height: 900 });

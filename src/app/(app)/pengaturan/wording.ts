@@ -128,16 +128,16 @@ export function refusal(def: SettingDef, v: Value): string | null {
 // One sentence under the name, only where the name and the value do not say it.
 const NOTE: Record<string, string> = {
   "SET-1": "Logo diunggah di Situs Klinik.",
-  "SET-6": "Aturan pembebasan biaya konsultasi tetap.",
-  "SET-7": "Jumlah ini mengisi layanan baru. Layanan yang sudah ada diubah di Master Layanan. Masa berlaku dihitung dari tanggal kontrol yang dijadwalkan.",
-  "SET-8": "Templat paket boleh berbeda.",
-  "SET-9": "Templat paket boleh berbeda.",
+  "SET-6": "Kapan biaya konsultasi dibebaskan sudah ditetapkan aplikasi.",
+  "SET-7": "Jumlah ini dipakai untuk layanan baru. Layanan yang sudah ada diubah di Master Layanan. Masa berlaku dihitung dari tanggal kontrol yang dijadwalkan.",
+  "SET-8": "Paket tertentu boleh memakai angka lain.",
+  "SET-9": "Paket tertentu boleh memakai angka lain.",
   // 0093 deposit_on_patient_change: the limit decides what happens to the DP; it never blocks a change.
   "SET-10": "Pasien diminta memberi kabar paling lambat sekian jam sebelum janji. DP yang tidak terpakai masuk saldo pasien, kecuali klinik mengaktifkan DP hangus di Syarat DP. DP yang sudah diterima tetap memakai aturan saat itu.",
   "SET-12": "Persen dan rupiah dihitung, yang lebih kecil berlaku. Owner tanpa batas.",
   "SET-13": "Setiap selisih kas selalu perlu persetujuan manajer.",
   // 0090 kasir tenders: with the mock provider, QRIS / VA / payment links are simulated and never offered in production.
-  "SET-14": "Pembayaran online belum aktif: QRIS otomatis dan link bayar hanya simulasi dan tidak tersedia di klinik yang sudah beroperasi. Stiker QRIS dicatat dengan nomor referensi dan ikut pilihan QRIS. Biaya dari bank atau penyedia ditanggung klinik.",
+  "SET-14": "Pembayaran online belum aktif: QRIS otomatis dan link bayar hanya simulasi dan tidak tersedia di klinik yang sudah beroperasi. Pembayaran lewat stiker QRIS dicatat dengan nomor referensi dan mengikuti pilihan QRIS. Biaya dari bank atau penyedia ditanggung klinik.",
   "SET-43": "Pengaju tidak pernah menyetujui permintaannya sendiri.",
   "SET-15": "Setelah waktu ini staf boleh melepas ruang dan jam tenaga. Janji, DP dan sesi pasien tetap. Bila kosong: 15 menit.",
   "SET-17": "Slot booking online ditahan 24 jam, atau sampai 2 jam sebelum jadwal bila lebih dulu. Tidak pernah lebih singkat dari angka ini.",
@@ -154,7 +154,7 @@ const NOTE: Record<string, string> = {
   // media_compare (0072) warns when a compared photo's angle is not in this list; nothing else reads it.
   "SET-29": "Dipakai saat membandingkan foto. Foto dengan sudut lain diberi peringatan.",
   "SET-47": "Persetujuan harus diambil ulang bila tindakan, area atau jumlahnya berubah.",
-  "SET-48": "Apoteker mengusulkan, penanggung jawab klinik menyetujui.",
+  "SET-48": "Apoteker mengusulkan, Penanggung Jawab Klinik menyetujui.",
   "SET-35": "Berlaku untuk staf selain resepsionis dan kasir, yang layarnya selalu terkunci setelah 2 menit. Tanda tangan rekam medis selalu memakai kode autentikator.",
   // Links to another page: what is set there.
   "SET-2": "Jam buka setiap cabang dan hari liburnya.",
@@ -165,7 +165,7 @@ const NOTE: Record<string, string> = {
   "SET-24": "Nilai komisi diatur untuk setiap aturan.",
   "SET-26": "Jumlah minimum dan target setiap barang di setiap cabang.",
   "SET-28": "Disediakan aplikasi. Klinik belum dapat mengubahnya.",
-  "SET-30": "Siapa yang boleh mengerjakan tindakan. Perlu penanggung jawab klinik dan owner, dua orang berbeda.",
+  "SET-30": "Siapa yang boleh mengerjakan tindakan. Perlu Penanggung Jawab Klinik dan Owner, dua orang berbeda.",
   "SET-32": "Struk dan surat dokter. Lebar struk mengikuti kertas yang dipilih di printer, 58 atau 80 mm.",
   "SET-33": "Ditetapkan untuk setiap jenis dokumen dan tidak dapat diubah.",
   "SET-34": "Peran tingkat tinggi perlu persetujuan Owner. Tidak ada yang bisa mengubah perannya sendiri.",

@@ -12,7 +12,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: STALE_VERSION,
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   visit_closed: "Kunjungan ini sudah ditutup. Beri tahu dokter cabang ini; dokter masih bisa mencatatnya.",
   allergy: "Tulis nama alerginya, 2 sampai 200 huruf. Untuk pasien tanpa alergi, dokter memakai Hapus.",

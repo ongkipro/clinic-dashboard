@@ -34,7 +34,7 @@ const FIELDS: { key: keyof ProfileValues; label: string; placeholder: string; ty
   { key: "meta_business_id", label: "Meta Business ID", placeholder: "5–25 angka" },
   { key: "website", label: "Situs", placeholder: "https://…", type: "url" },
   { key: "privacy_url", label: "Kebijakan privasi", placeholder: "https://…/privasi", type: "url" },
-  { key: "support_email", label: "Email dukungan", placeholder: "Contoh: dukungan@vendor.id", type: "email" },
+  { key: "support_email", label: "Email dukungan", placeholder: "Contoh: bantuan@perusahaan.id", type: "email" },
   { key: "support_phone", label: "Telepon dukungan", placeholder: "+62…", type: "tel" },
 ];
 const KINDS: { kind: string; label: string }[] = [
@@ -360,7 +360,7 @@ type Open = { obligation: string; panel: "submit" | "decide" };
 export function EvidenceList({ items }: { items: EvidenceView[] }) {
   const [open, setOpen] = useState<Open | null>(null);
   return (
-    <ul className={s.facts} aria-label="Bukti kepatuhan vendor">
+    <ul className={s.facts} aria-label="Bukti kepatuhan">
       {items.map((e) => (
         <EvidenceRow key={e.obligation} e={e} panel={open?.obligation === e.obligation ? open.panel : null}
           onPanel={(panel) => setOpen(panel && { obligation: e.obligation, panel })} />

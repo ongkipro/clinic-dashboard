@@ -48,12 +48,12 @@ const OPENED = 3;
 const QUEUE_CAP = 200;
 
 export const SECTION: Record<string, string> = {
-  ringkasan: "Ringkasan", wali: "Wali", "diajak-oleh": "Diajak oleh", voucher: "Voucher", "bc-pendamping": "BC Pembimbing", kunjungan: "Kunjungan", "rekam-medis": "Rekam Medis", tindakan: "Tindakan yang dilakukan", resep: "Resep",
+  ringkasan: "Ringkasan", wali: "Wali", sumber: "Sumber pasien", "diajak-oleh": "Diajak oleh", voucher: "Voucher", "bc-pendamping": "BC Pembimbing", kunjungan: "Kunjungan", "rekam-medis": "Rekam Medis", tindakan: "Tindakan yang dilakukan", resep: "Resep",
   salinan: "Salinan Rekam Medis", foto: "Foto & Dokumen", "paket-saldo": "Paket & Saldo", "belum-dikerjakan": "Sudah dibayar, belum dikerjakan", tagihan: "Tagihan", persetujuan: "Persetujuan", komunikasi: "Komunikasi",
 };
 // The tabs in order, each with the sections that are read together. A tab with one section for the role is named after that section.
 const GROUPS: { label: string; sections: string[] }[] = [
-  { label: "Ringkasan", sections: ["ringkasan", "wali", "bc-pendamping", "diajak-oleh"] },
+  { label: "Ringkasan", sections: ["ringkasan", "wali", "bc-pendamping", "sumber", "diajak-oleh"] },
   { label: "Kunjungan", sections: ["kunjungan"] },
   { label: "Rekam Medis", sections: ["rekam-medis", "tindakan", "resep", "salinan"] },
   { label: "Foto & Dokumen", sections: ["foto"] },
@@ -67,7 +67,7 @@ export function profileTabs(role: Role): ProfileTab[] {
     ...profileSections(role),
     // Tagihan and "Sudah dibayar, belum dikerjakan" (07 "Cashier & receipts") and Komunikasi (07 "WhatsApp inbox") only for their readers.
     ...(MONEY_READERS.includes(role) ? ["belum-dikerjakan", "tagihan"] : []), ...(INBOX.includes(role) ? ["komunikasi"] : []),
-    ...(VOUCHER_READERS.includes(role) ? ["voucher"] : []), ...(REFERRAL_READERS.includes(role) ? ["diajak-oleh"] : []),
+    ...(VOUCHER_READERS.includes(role) ? ["voucher"] : []), ...(REFERRAL_READERS.includes(role) ? ["sumber", "diajak-oleh"] : []),
     ...(GUIDING_MANAGERS.includes(role) ? ["bc-pendamping"] : []), ...(RECORD_COPIERS.includes(role) ? ["salinan"] : []),
     ...(RECORD_READERS.includes(role) ? ["tindakan"] : []),
   ];

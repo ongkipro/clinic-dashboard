@@ -37,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sorted = [...p.rows].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
   const groups = [
     { label: "Kewajiban klinik", note: "Diurus oleh klinik. Buka satu kewajiban untuk melihat buktinya.", rows: sorted.filter((r) => r.scope === "tenant") },
-    { label: "Kewajiban penyedia aplikasi", note: "Diurus oleh penyedia aplikasi; klinik hanya melihat statusnya.", rows: sorted.filter((r) => r.scope === "vendor") },
+    { label: "Kewajiban KlinikMu", note: "Diurus KlinikMu. Klinik hanya melihat statusnya.", rows: sorted.filter((r) => r.scope === "vendor") },
   ].filter((g) => g.rows.length);
   return (
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} secondary={p.papers ? [{ label: "Dokumen Cabang", href: "/kepatuhan/dokumen", icon: <FileText /> }] : []} filters={filters} state={state}>

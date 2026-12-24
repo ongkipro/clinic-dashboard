@@ -28,12 +28,12 @@ export const REASONS = {
   visits: "Antrean pendampingan belum bisa dibaca",
   full: "Daftar tindak lanjut penuh (200); mungkin masih ada yang belum tampil",
   skipped: "Ada tugas yang tidak bisa ditampilkan karena datanya tidak lengkap",
-  k9: "Rencana dipilih per BC belum tersedia: pembaca dashboard tidak melayani peran BC",
-  dormant: "Pasien lama tidak datang ada di antrean CS; BC belum punya pembacanya",
-  noteUnselected: "Jumlah item dan nilai rencana belum tersedia: pembaca tindak lanjut tidak membawanya.",
+  k9: "Angka rencana terpilih per BC belum bisa ditampilkan",
+  dormant: "Pasien lama yang tidak datang dihubungi CS. Daftarnya belum bisa dibuka dari sini",
+  noteUnselected: "Jumlah item dan nilai rencana belum bisa ditampilkan.",
   notePackage: "Sisa sesi dan masa berlaku sebagian paket belum bisa ditampilkan.",
   noteWaiting: "Sisa sesi paket belum bisa ditampilkan.",
-  badAmount: "Nilai dari pembacaan tidak valid",
+  badAmount: "Data belum bisa dibaca",
 } as const;
 
 export type Branch = { id: string; name: string };
@@ -68,7 +68,7 @@ const gap = (reason: string): { state: "unavailable"; reason: string } => ({ sta
 
 const REASON_OF: Record<string, FollowupReason> = {
   control_due: "control_due", package_stage: "package_stage", package_expiry: "package_expiry", instalment_locked: "instalment_locked", receivable: "receivable",
-  plan_unselected: "plan_unselected", no_show: "no_show", dormant: "dormant", reschedule_request: "reschedule_request", survey_low: "survey_low", recall: "recall",
+  plan_unselected: "plan_unselected", no_show: "no_show", dormant: "dormant", reschedule_request: "reschedule_request", survey_low: "survey_low", recall: "recall", product_refill: "product_refill",
 };
 // "Perlu Dihubungi" holds the BC's due-or-overdue contact tasks; the plan and package rules have their own sections below.
 const OWN_SECTION_RULES: FollowupRule[] = ["plan_unselected", "package_expiry"];

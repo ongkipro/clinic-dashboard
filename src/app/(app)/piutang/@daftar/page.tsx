@@ -86,13 +86,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage pane as="section" title="Piutang & Refund" subtitle="Tagihan yang belum dilunasi pasien." tabs={tabs} figures={all.length > 0 && <PiutangFigures rows={all} />}
       toolbar={(
         <SecondTrack label="Filter piutang" short="Umur" items={[
-          { label: "Semua terbuka", href: bucketHref({}), active: !settled && !umur },
+          { label: "Semua", href: bucketHref({}), active: !settled && !umur },
           ...BUCKETS.map((b) => ({ label: `${b} hari`, href: bucketHref({ umur: b }), active: !settled && b === umur })),
           { label: "Lunas & dihapus buku", href: bucketHref({ status: "selesai" }), active: settled },
         ]} />
       )}
-      state={all.length === 0 ? { kind: "empty", message: "Belum ada piutang." } : rows.length === 0 ? { kind: "filtered-empty", message: "Tidak ada piutang yang cocok dengan filter.", clearHref: "/piutang" } : { kind: "rows" }}>
-      <TableOrRows label={settled ? "Piutang selesai" : "Piutang terbuka"} from="40em" rows={rows} rowKey={(r) => r.id} columns={[
+      state={all.length === 0 ? { kind: "empty", message: "Belum ada piutang." } : rows.length === 0 && !umur ? { kind: "empty", message: settled ? "Belum ada piutang yang lunas atau dihapus." : "Tidak ada piutang yang belum lunas." }
+        : rows.length === 0 ? { kind: "filtered-empty", message: "Tidak ada piutang yang cocok dengan filter.", clearHref: "/piutang" } : { kind: "rows" }}>
+      <TableOrRows label={settled ? "Piutang selesai" : "Piutang belum lunas"} from="40em" rows={rows} rowKey={(r) => r.id} columns={[
         { id: "pasien", label: "Pasien", cell: (r) => <Person p={r.patient} href={`/piutang/${r.id}`} /> },
         ...(settled ? [
           { id: "dibuat", label: "Dibuat", cell: (r: Receivable) => noWrap(date(r.created_at)) },
@@ -100,7 +101,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           { id: "status", label: "Status", cell: badge },
         ] : [
           { id: "umur", label: "Umur", numeric: true, cell: (r: Receivable) => noWrap(`${r.age_days} hari`) },
-          { id: "penagih", label: "Penanggung tagih", cell: who, off: (r: Receivable) => !r.collector },
+          { id: "penagih", label: "Yang menagih", cell: who, off: (r: Receivable) => !r.collector },
           { id: "sisa", label: "Sisa", numeric: true, cell: (r: Receivable) => <span className="whitespace-nowrap font-medium">{rp(r.open)}</span> },
           ...(writer ? [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Receivable) => (
             <Link href={`/piutang/${r.id}`} prefetch={false} aria-label={`Terima Pembayaran ${r.patient?.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`}><span>Terima<span className="@min-[28rem]:@max-[42rem]:hidden"> Pembayaran</span></span></Link>
@@ -109,7 +110,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       ]} row={(r) => (
         <Row key={r.id} href={`/piutang/${r.id}`} title={r.patient?.name ?? "Pasien"} badge={settled ? badge(r) : undefined}
           trailing={<span className="text-sm font-medium tabular-nums">{rp(settled ? r.amount : r.open)}</span>}
-          subtitle={[r.patient?.mrn, ...(settled ? [`Dibuat ${date(r.created_at)}`] : [`${r.age_days} hari`, r.collector ? `Penagih ${who(r)}` : "Belum ada penagih"])].filter(Boolean).join(" · ")} />
+          subtitle={[r.patient?.mrn, ...(settled ? [`Dibuat ${date(r.created_at)}`] : [`${r.age_days} hari`, r.collector ? `Penagih ${who(r)}` : "Belum ada yang menagih"])].filter(Boolean).join(" · ")} />
       )} />
     </ListPage>
   );

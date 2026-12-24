@@ -3,22 +3,22 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { known } from "../retry";
 import type { PaketState } from "./actions";
 import { UUID } from "./data";
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta kasir atau manajer cabang.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat perubahan.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_PACKAGE_EXPIRED: "Paket sudah tidak berlaku. Muat ulang halaman.",
   ERR_APPROVER_IS_REQUESTER: "Orang yang sama tidak dapat menjawab atau memutuskan. Minta orang lain.",
 };
@@ -43,9 +43,8 @@ export async function runPaket<R>(p: PaketState, f: FormData, reasons: Record<st
       const error = reasons[reason] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
       return known(e) ? next({ error }) : stay(p, error);
     }
-    if (known(e)) return next({ error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap)." });
-    console.error("paket-saldo: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return stay(p, "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.");
+    if (known(e)) return next({ error: "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu." });
+    return stay(p, unsure("paket-saldo", e));
   }
   for (const at of ["/kasir", "/permintaan", "/persetujuan"]) revalidatePath(at, "layout");
   return next({ ok: done(r) });

@@ -11,6 +11,7 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { registrationState } from "../../../../modules/patients/patients";
+import { leadGet } from "../../../../modules/crm/leads/leads";
 import { Registration } from "./forms";
 
 export const metadata: Metadata = { title: "Pendaftaran Pasien" };
@@ -49,11 +50,12 @@ async function Body({ searchParams }: Props) {
   }
   const ctx = renderedContext(rc.active.context);
   const needsBranch = !rc.active.context.activeBranchId;
+  // only central CS books from a lead (lead/[id]/janji) of the two roles here; the lead also says where the patient heard of the clinic
+  const from = rc.active.context.actingRole === "central_cs" && typeof lead === "string" && UUID.test(lead) ? lead : undefined;
+  const source = from && await withTenantContext(await appPool(), rc.active.context, (db) => leadGet(db, from)).then((x) => x.lead.source, () => undefined);
   return (
     <Main>
-      {/* only central CS books from a lead (lead/[id]/janji) of the two roles here */}
-      <Registration ctx={ctx} branches={rc.active.branches} needsBranch={needsBranch}
-        lead={rc.active.context.actingRole === "central_cs" && typeof lead === "string" && UUID.test(lead) ? lead : undefined} />
+      <Registration ctx={ctx} branches={rc.active.branches} needsBranch={needsBranch} lead={from} source={source} />
     </Main>
   );
 }

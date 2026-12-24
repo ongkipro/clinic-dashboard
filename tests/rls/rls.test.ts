@@ -439,6 +439,7 @@ describe("functions (TEN-16)", () => {
     "exam_hand_over_options(uuid)", // P20 (0219): approval_actor, doctor / facility head of the branch, names only
     "visit_unsigned_doctor(uuid)", // P20 (0219): approval_actor, the closing roles of the visit's branch, a doctor's name only
     "exam_answers_save(uuid,jsonb)", // P20 (0219): the author's draft only
+    "exam_answers_save(uuid,jsonb,jsonb)", // 0391: the same, with the answers the page showed
     "plan_options(uuid)",
     "record_sign(uuid,timestamp with time zone,text)", // 0338: with what the page showed around the record
     "record_sign(uuid,timestamp with time zone)", // HYG-AUDIT-90 (0191): the version the page showed
@@ -677,6 +678,8 @@ describe("functions (TEN-16)", () => {
     "cash_shift_submit(text,uuid,jsonb)",
     "cash_shift_list(uuid,text)",
     "cash_shift_get(uuid)",
+    "payment_method_correct(text,uuid,jsonb)", // 0356: only the cashier who took the payment; decided through approvals
+    "payment_correction_sheet(uuid)",
     "cash_shift_unbilled(uuid)",
     "cash_shift_mine(uuid)",
     "approval_manager_decides_shift(uuid)",
@@ -753,6 +756,8 @@ describe("functions (TEN-16)", () => {
     "report_k25(date,date,uuid)",
     "report_k26(date,date,uuid)",
     "report_k27(date,date,uuid)",
+    "report_k28(date,date,uuid)", // waiting time and use of rooms and devices: the readers of Laporan Operasional
+    "report_k29(date,date,uuid)",
     // P29 (0236): the report details and the list of unusual money actions (dashboard_actor guard, as above; read only, no table, no patient).
     "report_treatments(date,date,uuid)",
     "report_treatment_stops(date,date,uuid)",
@@ -882,6 +887,13 @@ describe("functions (TEN-16)", () => {
     "referral_record(text,jsonb)",
     "referral_of(uuid,uuid)",
     "referral_counts(date,date,uuid)",
+    "patient_source_record(text,jsonb)", // 0377: where a patient heard of the clinic, and the counts of Laporan Atribusi
+    "patient_source_of(uuid)",
+    "growth_counts(date,date,uuid)",
+    "lead_contact_record(text,uuid,jsonb)", // 0366: Hubungi Lagi
+    "lead_day_recap()",
+    "product_refill_due(uuid)", // 0374: Daftar Isi Ulang at the counter
+    "product_refill_scan_tenant(uuid,date)",
     "branch_target_progress(text,uuid)",
     "branch_target_set(text,uuid,text,bigint)",
     "target_mine(text)",
@@ -940,6 +952,7 @@ describe("functions (TEN-16)", () => {
     "piutang_get(uuid)",
     "refund_line_options(uuid)",
     "refund_invoice_picks()",
+    "refund_invoice_search(text)",
     // 0249 (P02, P05): Batalkan Item, Cairkan Saldo, Tarik Refund and their readers.
     "invoice_line_take_off(text,uuid,jsonb)",
     "balance_payout_request(text,uuid,uuid,jsonb)",
@@ -972,6 +985,13 @@ describe("functions (TEN-16)", () => {
     "dispensing_release_options(uuid)",
     "stock_sample_out(text,uuid,uuid,numeric,uuid,text)",
     "stock_sample_list(uuid,date)",
+    // 0388 (g-goods): the end of a registration number (stock readers read, the pharmacist stops the sale), goods that broke or that the clinic used itself (pharmacist of the
+    // branch), and the daily reminder, which refuses a bound connection.
+    "registration_end_set(text,boolean)",
+    "stock_registration_dates(uuid)",
+    "stock_registration_scan_tenant(uuid,timestamp with time zone)",
+    "stock_take_out(text,uuid,uuid,numeric,text,text)",
+    "stock_out_options(uuid)",
     // P27 (0243): the days one cosmetic lasts (pharmacist, purchasing, Admin Pusat write; the stock readers read), the promo gate (yes or no for any
     // bound staff member) and the stop word of the unbound webhook
     "stock_refill_days_set(text,uuid,integer)",
@@ -986,6 +1006,7 @@ describe("functions (TEN-16)", () => {
     "dispensing_split(text,uuid,numeric)",
     "prescription_pickup_list(text)",
     "prescription_pickup_get(uuid)",
+    "prescription_sent_back(uuid[])", // 0354: what the patient said at a repeat, for who may read the prescription
     "prescription_pickup_request(text,uuid,jsonb)",
     "prescription_pickup_cancel(uuid,text)",
     "prescription_pickup_waiting(uuid)",
@@ -1043,6 +1064,7 @@ describe("functions (TEN-16)", () => {
     "purchasing_context()",
     "po_list(uuid,text)",
     "po_get(uuid)",
+    "po_last_prices(uuid)", // 0354
     // 0196 (SET-43, FLOW-01): the owner's approval of a PO, and the record behind an approval.
     "po_request_approval(text,uuid,text)",
     "po_approval_get(uuid)",
@@ -1158,12 +1180,23 @@ describe("functions (TEN-16)", () => {
     "promo_offers(uuid,uuid)", // the codes that run at a branch today
     "promo_bill_terms(uuid)", // the codes of a bill that wait for their own payment
     "promo_take_off(uuid)", // Lepas Kode on an issued, unpaid bill
+    "visit_join_appointment(uuid,uuid)", // 0368: several appointments on one arrival
+    "visit_same_day(uuid,uuid)",
+    "package_unscheduled()", // 0376: Paket Belum Dijadwalkan
     "visit_check_in(uuid)", // T-047: visits and Hari Ini (PR-7, DEC-057)
     "visit_close(uuid)",
     "visits_today(uuid)",
     "booking_confirm(uuid)", // T-044: booking engine (PR-6, DEC-054)
     "booking_create(uuid,uuid,uuid,timestamp with time zone,uuid,text,text,text,text,boolean)",
+    "appointment_move_slots(uuid,uuid,date,uuid)",
+    "appointment_call_note(uuid,integer)", // 0385: Besok, a call nobody answered
+    "appointment_call_list(uuid,date)",
     "booking_slots(uuid,uuid,date,uuid)",
+    "leave_request_send(uuid,text,date,date,text)", // 0384: a leave asked for oneself, at a branch where the person works
+    "leave_request_withdraw(uuid)", // 0384: the asker, while it is open
+    "leave_request_decide(uuid,boolean,text)", // 0384: Owner, Admin Pusat, the manager of the branch; never the asker
+    "leave_request_list(uuid)", // 0384: the same readers, one branch
+    "leave_return(uuid)", // 0341: Kembali Bekerja, manager of the branch
     "leave_add(uuid,uuid,text,date,date,text)", // T-043: staff schedules (PR-48, DEC-053)
     "leave_cancel(uuid,text)",
     "roster_set_week(uuid,date,uuid[],jsonb)",
@@ -1180,6 +1213,8 @@ describe("functions (TEN-16)", () => {
     "catalog_publish(uuid,text,text,jsonb,text)",
     "catalog_review_target(uuid)",
     "catalog_service_requirements(uuid)", // T-034: active resources and eligibility for booking roles (DEC-047 (4))
+    "before_care(uuid)", // Petunjuk sebelum tindakan of the service in force; no patient
+    "catalog_review_before(uuid)", // the same two fields beside catalog_review_target, for its clinical reviewers
     "catalog_unpublished()",
     "catalog_version_reference(uuid)",
     "audit_verify(uuid)",
@@ -1269,6 +1304,7 @@ describe("functions (TEN-16)", () => {
     "credential_proof_list(uuid[])", // N07 (0213): note and file name of those checks — readers of the credential only, no bytes
     "credential_proof_content(uuid)", // N07 (0213): that file — readers of the credential only, audited export
     "branch_paper_record(uuid,jsonb,bytea)", // N07 (0213): Dokumen Cabang — Owner and Admin Pusat, own tenant's branch, type by content
+    "branch_practice_open()", // 0387: changes not reported yet — the readers of the papers
     "branch_paper_list()", // N07 (0213): Dokumen Cabang — Owner, Admin Pusat, Auditor; the facility head their branches; no bytes
     "branch_paper_content(uuid)", // N07 (0213): one paper file — the same readers, audited export
     // GAPS N15 / P22 (0227): incidents, logbook. Each takes the actor lock and names its roles and branch; the scan refuses a bound connection.
@@ -1297,6 +1333,11 @@ describe("functions (TEN-16)", () => {
     "staff_paper_scan_tenant(uuid,date)",
     // N04 (0238): the treatment record. The room actor (doctor, nurse, therapist at the active branch), the record readers, or front office and Central CS.
     "treatment_record(uuid)",
+    // Points and doses really given: the same room actor and active branch; the sessions for the readers of the examination sheet; the draft's own doctor.
+    "treatment_points(uuid)",
+    "treatment_points_save(uuid,jsonb)",
+    "patient_point_sessions(uuid)",
+    "marks_from_session(uuid,uuid)",
     "treatment_note_write(uuid,jsonb)",
     "treatment_notes_due()",
     // 0257: complaints. A nurse or doctor sets the level (three arguments: the note a doctor writes when lowering it); the visits of the last 30 days for the form.
@@ -1366,6 +1407,7 @@ describe("functions (TEN-16)", () => {
     "stock_release_list(uuid,uuid)",
     "transfer_file(text,uuid)",
     "transfer_difference_scan_tenant(uuid,timestamp with time zone)",
+    "branch_practice_scan_tenant(uuid)", // 0387: who practises where changed — unbound worker connection only
     "branch_paper_scan_tenant(uuid,date)", // N07 (0213): daily reminder — unbound worker connection only
     // 0226 (N03): a caller registered with four facts, whether registration is open, and what a patient paid for and has not had.
     "patient_register_caller(jsonb,text)",
@@ -1377,7 +1419,7 @@ describe("functions (TEN-16)", () => {
     "contact_clearing_due()", // 0264: clearing by time, privacy officers only; refused to clear while data_clearing_rules has no rule in force
     "contact_clearing_expire(uuid,uuid,jsonb)",
     // q-privacy (0332..0345): the clinic's own clearing rule and the notice before it, the facts in the ready messages, the DP text, the day a copy is ready, the promo wish.
-    "contact_clearing_rule()", "contact_clearing_rule_set(jsonb)", "contact_clearing_notice(uuid,uuid,jsonb)", "clinic_message_facts(uuid)", "record_copy_ready_set(uuid,uuid,date)",
+    "contact_clearing_rule()", "contact_clearing_rule_set(jsonb)", "contact_clearing_notice(uuid,uuid,jsonb)", "clinic_message_facts(uuid)", "record_copy_ready_set(uuid,uuid,date)", "record_copy_file_note(uuid,text)",
     "public_booking_promo_wish(text,text)", "patient_promo_wish(uuid)",
     "contact_clearing_due_phone(uuid,uuid)", // the number of one person who is due, for the officer who tells them first
     "demo_application_clear_due()", // 0264: the daily job, unbound only, platform rows only
@@ -1474,6 +1516,7 @@ describe("functions (TEN-16)", () => {
     "evidence_adopt(text,integer,text,text,boolean)",
     "balance_vat_decide(uuid,text,text)",
     "balance_vat_summary()",
+    "compliance_proposal_latest()",
     // 0349: PPh 21 of commission: the proposal, the payment with its bases, a correction, the two due days (finance; owner and auditor read).
     "commission_tax_sheet(uuid)",
     "commission_batch_pay(uuid,text,jsonb,jsonb)",
@@ -1484,6 +1527,11 @@ describe("functions (TEN-16)", () => {
     "bad_debt_list(integer)",
     "balance_age()",
     "staff_deduction_agreement_set(text,uuid,text,date)",
+    // 0397: the national quality indicators (facility head and manager write) and the recap for the offices: counts of one branch, small numbers hidden (tests/safety/quality).
+    "quality_record(text,uuid,jsonb)",
+    "quality_year(uuid,integer)",
+    "recap_activity(uuid,date)",
+    "recap_waste(uuid,date)",
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

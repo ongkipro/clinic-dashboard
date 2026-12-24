@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { PRODUCT } from "../../lib/product";
 import { PageNotFound } from "../../components/templates/page-error";
 
-export const metadata: Metadata = { title: { absolute: `Halaman tidak ditemukan — ${PRODUCT}` } };
+export const metadata: Metadata = { title: { absolute: `Halaman tidak ditemukan · ${PRODUCT}` } };
 
 export default function NotFound() {
   return <PageNotFound />;

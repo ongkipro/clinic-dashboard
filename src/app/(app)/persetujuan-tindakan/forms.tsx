@@ -15,14 +15,10 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // The pad: pointer drawing on a canvas that keeps at least 320 × 160 CSS px (wider when room allows). A stroke is exported when it
 // ends however it ends (up, cancel, lost capture), and a new stroke withdraws the posted image until it ends (a press mid-stroke
@@ -98,6 +94,7 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
   const [who, setWho] = useState({ name: "", relation: "" });
   const [signer, setSigner] = useState(guardianRequired ? "guardian" : "patient");
   const id = useId();
+  const paragraph = signer === "guardian" && minor && who.name.trim().length > 1 && who.relation ? guardianText(who.name, who.relation, minor.patient, minor.papers) : "";
   return (
     <form action={act} key={`c${s.n ?? 0}-${hash}`} aria-label="Tanda tangan persetujuan" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key />
@@ -117,18 +114,19 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       {signer === "guardian" && (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`} className={FIELD_LABEL}>Nama wali</label>
-            <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" onChange={(e) => setWho((w) => ({ ...w, name: e.target.value }))} /></div>
+            <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} defaultValue={who.name} placeholder="Masukkan nama lengkap wali" onChange={(e) => setWho((w) => ({ ...w, name: e.target.value }))} /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`} className={FIELD_LABEL}>Hubungan</label>
-            <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="" onValueChange={(v) => setWho((w) => ({ ...w, relation: v }))}>
+            <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue={who.relation} onValueChange={(v) => setWho((w) => ({ ...w, relation: v }))}>
               <option value="" disabled>Pilih hubungan</option>
               {Object.entries(RELATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect></div>
         </div>
       )}
       {signer === "guardian" && minor && (
-        <p aria-live="polite" className="m-0 max-w-[72ch] rounded-md border border-border bg-background p-[16px] text-sm [overflow-wrap:anywhere]">{who.name.trim().length > 1 && who.relation ? guardianText(who.name, who.relation, minor.patient, minor.papers) : "Pernyataan orang tua atau wali tampil di sini setelah nama dan hubungannya diisi. Bacakan sebelum tanda tangan."}</p>
+        <p aria-live="polite" className="m-0 max-w-[72ch] rounded-md border border-border bg-background p-[16px] text-sm [overflow-wrap:anywhere]">{paragraph || "Pernyataan orang tua atau wali tampil di sini setelah nama dan hubungannya diisi. Bacakan sebelum tanda tangan."}</p>
       )}
-      <SignAndSubmit key={signer} s={s} pending={pending} />
+      <input type="hidden" name="guardian_text" value={paragraph} />
+      <SignAndSubmit key={`${signer}-${paragraph}`} s={s} pending={pending} />
     </form>
   );
 }
@@ -136,7 +134,7 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
 // The signature is state of a child of the keyed form, so it clears with the pad after every answer: a refusal never leaves a
 // signature posted that the pad no longer shows, and Tanda Tangani waits for a new one (HYG-AUDIT-91, BTN-01). The form's key also
 // carries the text hash (a re-render that changes the consent text clears the pad drawn over the old text), and this child is keyed
-// by the signer (switching Pasien/Wali clears the pad: a signature belongs to the signer chosen when it was drawn).
+// by the signer and the guardian's paragraph (switching Pasien/Wali, or another name or relation, clears the pad: a signature belongs to what was shown when it was drawn).
 function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }) {
   const [sig, setSig] = useState("");
   return (

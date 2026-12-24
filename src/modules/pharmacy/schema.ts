@@ -354,6 +354,7 @@ export const dispensings = pgTable(
     unique("dispensings_prepare_key").on(t.tenantId, t.prepareKey),
     unique("dispensings_hand_key").on(t.tenantId, t.handKey),
     index("dispensings_queue_idx").on(t.tenantId, t.branchId, t.state, t.queuedAt),
+    index("dispensings_visit_idx").on(t.tenantId, t.visitId), // 0364
     index("dispensings_handed_idx").on(t.tenantId, t.handedAt), // 0187 (HYG-AUDIT-109)
     check("dispensings_check", sql`${t.state} in (${inList(DISPENSING_STATES)}) and ${qty(t.quantity)}
       and num_nonnulls(${t.selectionItemId}, case when ${t.visitId} is not null then ${t.prescriptionItemId} end, ${t.invoiceLineId}) = 1

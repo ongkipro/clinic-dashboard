@@ -94,8 +94,8 @@ export default defineCases(
   // One expense reads by its id alone (the page's own reader): B's id is not found for A.
   route("/keuangan/biaya/[id]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => readExpense(db as never, v.expense)
     .then((r) => ok(r.e), notFound))),
-  route("/keuangan/biaya/bukti/[id]#route", "not-found", idMarker, (env, v) => asMine(env, "owner", (db) => expenseReceipt(db as never, v.expense)
-    .then((f) => (f ? { status: 200, body: { expense: v.expense, size: f.content.length } } : { status: 404, body: null }), notFound))),
+  route("/keuangan/biaya/bukti/[id]#route", "not-found", idMarker, (env, v) => asMine(env, "owner", (db) => expenseReceipt(db as never, v.expense))
+    .then((f) => (f ? { status: 200, body: { expense: v.expense, size: f.content.length } } : { status: 404, body: null }), notFound)),
   {
     kind: "action",
     id: "app/(app)/keuangan/biaya/actions",
@@ -116,7 +116,7 @@ export default defineCases(
         reverseUnpaid: await outcome(asMine(env, "owner", (db) => reverseExpense(db as never, k(), v.unpaid, "Coba lintas utang"))),
         category: await outcome(asMine(env, "owner", (db) => saveExpenseCategory(db as never, k(), v.category, { name: "Coba Lintas" }))),
       };
-      const read = await asMine(env, "owner", (db) => listExpenses(db as never, period()).then((d) => d.rows.find((x) => x.id === v.expense)?.description ?? null, () => null));
+      const read = await asMine(env, "owner", (db) => listExpenses(db as never, period()).then((d) => d.rows.find((x) => x.id === v.expense)?.description ?? null)).catch(() => null);
       return { attempts, body: { ...attempts, read } };
     },
   },

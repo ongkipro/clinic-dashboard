@@ -135,13 +135,24 @@ function sideCards(d: PasienkuData): React.ReactElement[] {
 function Cells({ d, open }: { d: PasienkuData; open: Step[] }) {
   const side = sideCards(d);
   const each = (span: CellLayout["span"], wider = span) => side.map((body, i) => ({ key: `sisi-${i}`, span: i === 0 ? wider : span, body }));
-  let cells: (CellLayout & { key: string; body: React.ReactNode })[];
+  let cells: Cell[];
   if (open.length === 0) cells = side.length === 2 ? each({ t2: 6, t3: 5 }, { t2: 6, t3: 7 }) : each({ t2: 6, t3: 6 });
   else if (open.length === 1 && open[0].rows.length <= SHORT) cells = [{ key: open[0].id, span: { t3: 4 }, body: <List s={open[0]} /> }, ...each({ t2: 6, t3: 4 })];
   else {
-    const at = listCells(wideLists(open.map((s) => s.rows.length)));
+    const wide = wideLists(open.map((s) => s.rows.length));
+    const last = open.length - 1;
+    // a short list alone in the last row has the target and the commission as two cards of its row: beside the two stacked it would be half empty
+    if (wide[last] && open[last].rows.length <= SHORT) {
+      const before = open.slice(0, last).map((s, i) => ({ key: s.id, span: (wide[i] ? { t3: 12 } : { t2: 6, t3: 6 }) as CellLayout["span"], body: <List s={s} /> }));
+      return grid([...before, { key: open[last].id, span: { t3: 4 }, body: <List s={open[last]} /> }, ...each({ t2: 6, t3: 4 })]);
+    }
+    const at = listCells(wide);
     cells = [...open.map((s, i) => ({ key: s.id, span: at.lists[i], body: <List s={s} /> })), { key: "sisi", ...at.side, body: <>{side}</> }];
   }
+  return grid(cells);
+}
+type Cell = CellLayout & { key: string; body: React.ReactNode };
+function grid(cells: Cell[]) {
   return <DashboardGrid>{fillRows(cells).map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>;
 }
 

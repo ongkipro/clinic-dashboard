@@ -1,6 +1,6 @@
 // Jadwal Staf (UX-33, PR-48, T-043): the week of one branch for Owner, Admin Pusat and the manager.
 // Sections: branch and week navigation with a role filter; the week grid (Simpan Jadwal); the branch's hours and closures for the week;
-// Cuti & Izin (add, cancel). Other roles see the permission state.
+// Pengajuan Cuti (asked by the staff on Jadwal Saya, 0384); Cuti & Izin (add, cancel). Other roles see the permission state.
 import { cn } from "cn";
 import { CalendarSearch, Clock, Plus, Printer } from "lucide-react";
 import type { Metadata } from "next";
@@ -18,8 +18,9 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import { DateSteps } from "../jadwal/daftar/view";
 import { FilterSelect } from "../jadwal/filter-select";
 import { mondayOf, loadJadwal, ROSTER_ROLES } from "./data";
-import { isDate } from "../jadwal/janji-text";
-import { AddLeaveForm, CancelLeave, ReturnFromLeave, WeekForm } from "./forms";
+import { affectedHref, isDate } from "../jadwal/janji-text";
+import { roleName } from "../saya/permintaan/labels";
+import { AddLeaveForm, AnswerLeaveRequest, CancelLeave, ReturnFromLeave, WeekForm } from "./forms";
 import { DAY_SHORT, dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal Praktik" };
@@ -52,7 +53,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const hours = [1, 2, 3, 4, 5, 6, 0].map((i) => [DAY_SHORT[i], p.hours.filter((h) => h.weekday === i).map((h) => `${dot(h.opens)}–${dot(h.closes)}`).join(", ") || "Tutup"]);
   const sameEveryDay = hours.every(([, h]) => h === hours[0][1]);
   const active = p.leave.filter((l) => !l.cancelledAt);
-  const name = (id: string) => p.staff.find((s) => s.id === id)?.name ?? "Staf";
+  const name = (id: string) => p.names[id] ?? "Staf";
   // One row above the grid: its title, "Salin Minggu Lalu" (part of the form, so the form places the row) and the print link.
   const gridTitle = <h2 id="kisi" className="m-0 text-base font-semibold text-foreground">Jadwal kerja</h2>;
   const print = <Link className={small} href={`/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}`}><Printer aria-hidden="true" />Cetak Jadwal Dokter</Link>;
@@ -103,6 +104,28 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               </ul>
             )}
           </FormSection>
+          {p.requests.length > 0 && (
+            <FormSection id="pengajuan" stacked title="Pengajuan cuti dan izin" description="Diajukan staf dari Jadwal Saya. Belum mengubah jadwal sampai disetujui.">
+              <RowList label="Pengajuan cuti dan izin">
+                {p.requests.map((r) => {
+                  const days = `${dayLabel(r.from)}${r.to !== r.from ? ` – ${dayLabel(r.to)}` : ""}`;
+                  return (
+                    <WorkRow key={r.id} person name={r.name} badge={<StatusBadge tone="warning">{LEAVE_LABEL[r.kind]}</StatusBadge>} detail={[roleName(r.role), days, r.note].filter(Boolean).join(" · ")}>
+                      <div className="grid min-w-0 gap-2">
+                        {r.appointments > 0 && (
+                          <p className="m-0 text-sm [overflow-wrap:anywhere]">{`${r.appointments} janji pasien pada hari itu perlu dipindahkan dulu. `}
+                            <Link href={affectedHref(p.branch.id, { kind: "staff", id: r.staffId }, r.from, r.to)} className="font-medium text-primary underline-offset-2 hover:underline">Lihat janjinya</Link></p>
+                        )}
+                        {r.past && <p className="m-0 text-sm">Tanggal mulainya sudah lewat, jadi tidak bisa disetujui. Tolak dengan alasan, lalu catat sendiri hari yang masih berjalan.</p>}
+                        {r.own ? <p className="m-0 text-sm text-muted-foreground">Pengajuan Anda sendiri dijawab orang lain: manajer lain, Owner, atau Admin Pusat.</p>
+                          : <AnswerLeaveRequest ctx={p.ctx} branch={p.branch.id} r={r} label={`${LEAVE_LABEL[r.kind]} ${r.name} ${days}`} />}
+                      </div>
+                    </WorkRow>
+                  );
+                })}
+              </RowList>
+            </FormSection>
+          )}
           <FormSection id="cuti" stacked title="Cuti & izin" description={active.length === 0 ? "Tidak ada staf yang cuti atau izin minggu ini." : "Staf yang tidak hadir minggu ini."}
             action={<Link className={small} href={`/jadwal/terdampak?cabang=${p.branch.id}`}><CalendarSearch aria-hidden="true" />Lihat janji yang terdampak</Link>}>
             {active.length > 0 && (

@@ -17,7 +17,7 @@ export function approvalFor(value: number, monthBefore: number, t: Thresholds): 
   return "satu";
 }
 export const APPROVAL_LABEL: Record<Approval, string> = {
-  satu: "Satu penyetuju (Manajer atau Owner), selain pengaju",
+  satu: "Manajer atau Owner, bukan yang mengajukan",
   kedua: "Dua penyetuju berbeda",
   owner: "Owner",
 };

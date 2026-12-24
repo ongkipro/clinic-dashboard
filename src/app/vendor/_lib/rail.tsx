@@ -16,7 +16,7 @@ export function RailFrame({ rail: initial, children }: { rail: boolean; children
   };
   return (
     <Rail value={{ rail, toggle }}>
-      <div className={s.frame} data-rail={rail || undefined}>{children}</div>
+      <div className={s.frame} data-console="" data-rail={rail || undefined}>{children}</div>
     </Rail>
   );
 }

@@ -24,9 +24,10 @@ import { READERS, EXTENDERS, loadPatient } from "../data";
 import { CorrectionLink } from "../koreksi-sesi/link";
 import { AddBeneficiaryForm, CancelForm, InterruptedForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, SubstitutionBillForm, SubstitutionForm, TopUpForm } from "../forms";
 import { ToBalance } from "../../dp/forms";
+import { WRITERS as BOOKERS } from "../../../jadwal/data";
 import { OpeningDepositForm } from "../opening-deposit";
 
-export const metadata: Metadata = { title: "Paket & Saldo — Kasir" };
+export const metadata: Metadata = { title: "Paket & Saldo · Kasir" };
 
 const PKG: Record<string, { label: string; tone: StatusTone }> = {
   active: { label: "Aktif", tone: "success" }, expired: { label: "Kedaluwarsa", tone: "locked" }, cancelled: { label: "Dibatalkan", tone: "neutral" },
@@ -64,6 +65,9 @@ function readiness(x: PackageRow): Map<string, "ready" | "locked"> | null {
   return out;
 }
 
+// Sold and nothing received yet: its sessions are all locked, so they are not counted as sessions the patient has.
+const owes = (x: PackageRow) => x.invoice_id !== null && x.paid === 0;
+
 type Props = { params: Promise<{ patientId: string }>; searchParams: Promise<{ paket?: string | string[]; bc?: string | string[] }> };
 async function Body({ params, searchParams }: Props) {
   const { patientId } = await params;
@@ -72,6 +76,7 @@ async function Body({ params, searchParams }: Props) {
   if (d.kind !== "ok") return <NotOkState d={d} title="Paket & Saldo" page="/kasir/paket-saldo" roles={[...READERS] as Role[]} missing="Pasien tidak ditemukan di cabang ini." />;
   const { p, b } = d;
   const active = p.packages.filter((x) => x.state === "active");
+  const unpaid = active.filter(owes).length;
   const closed = p.packages.filter((x) => x.state !== "active");
   const owner = p.patient?.id ?? patientId;
   const subs = new Map(d.subs.map((u) => [u.session_id, u]));
@@ -99,13 +104,13 @@ async function Body({ params, searchParams }: Props) {
                 <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{x.name}</h3>
                 <p className={muted}>{`Dijual di ${x.sold_branch.name}. Sesi terbuka sesuai nilai yang sudah dibayar.`}</p>
               </div>
-              <StatusBadge tone={PKG[x.state].tone}>{PKG[x.state].label}</StatusBadge>
+              {owes(x) ? <StatusBadge tone="warning">Belum dibayar</StatusBadge> : <StatusBadge tone={PKG[x.state].tone}>{PKG[x.state].label}</StatusBadge>}
             </div>
             <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-x-4 gap-y-3 text-sm">
               <div><dt className={muted}>Sisa sesi</dt><dd className="m-0 font-medium tabular-nums">{`${available.length} dari ${x.sessions.filter((s) => s.state !== "reversed").length} sesi`}</dd></div>
               <div><dt className={muted}>Terpakai · Dipesan</dt><dd className="m-0 font-medium tabular-nums">{`${x.redeemed} · ${x.reserved} sesi`}</dd></div>
               <div><dt className={muted}>Dibayar</dt><dd className="m-0 font-medium tabular-nums">{x.paid >= x.price ? `Lunas · ${rp(x.price)}` : `${rp(x.paid)} dari ${rp(x.price)}`}</dd></div>
-              <div><dt className={muted}>Berlaku s.d.</dt><dd className="m-0 font-medium">{day(x.last_day)}</dd></div>
+              <div><dt className={muted}>Berlaku sampai</dt><dd className="m-0 font-medium">{day(x.last_day)}</dd></div>
             </dl>
             {!ready && x.unlocked_value > 0 && <p className={`m-0 text-sm tabular-nums`}>{`Siap dipakai senilai ${rp(x.unlocked_value)} (pasien memilih layanan dalam nilai ini).`}</p>}
             <ol aria-label={`Sesi ${x.name}`} className="m-0 grid min-w-0 list-none divide-y divide-border border-y border-border p-0 text-sm">
@@ -138,7 +143,7 @@ async function Body({ params, searchParams }: Props) {
                 );
               })}
             </ol>
-            {p.can_reserve && <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} services={services} blocked={blocked} prominent={primary === x.id} />}
+            {p.can_reserve && <ReserveForm ctx={d.ctx} pkg={x.id} reserved={x.reserved} visits={p.visits} services={services} blocked={blocked} prominent={primary === x.id} />}
             {x.sharing_allowed && (
               <section aria-label={`Penerima manfaat ${x.name}`} className="grid min-w-0 gap-2">
                 <h4 className="m-0 text-sm font-medium">Penerima Manfaat</h4>
@@ -165,8 +170,12 @@ async function Body({ params, searchParams }: Props) {
               <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-4">
                 {x.outstanding > 0 && x.invoice_id && (
                   <Link href={`/kasir/${x.invoice_id}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>
-                    {`Bayar Cicilan · sisa ${rp(x.outstanding)}`}
+                    {owes(x) ? `Bayar Paket · ${rp(x.outstanding)}` : `Bayar Cicilan · sisa ${rp(x.outstanding)}`}
                   </Link>
+                )}
+                {/* a session is left and the patient is not here: the next step is an appointment */}
+                {available.length > 0 && !owes(x) && p.visits.length === 0 && BOOKERS.includes(d.role) && (
+                  <Link href={`/jadwal/baru?pasien=${owner}`} prefetch={false} className={`${buttonVariants({ variant: "secondary" })} no-underline`}>Buat Janji</Link>
                 )}
                 <Link href={`/kasir/paket-saldo/${owner}/perpanjang/${x.id}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>{EXTENDERS.has(d.role) ? "Perpanjang" : "Riwayat Masa Berlaku"}</Link>
                 {p.can_cancel && <CancelForm ctx={d.ctx} pkg={x.id} vatDrops={d.taxed.includes(x.id)} />}
@@ -182,11 +191,11 @@ async function Body({ params, searchParams }: Props) {
             <article key={x.id} aria-label={x.name} className="grid min-w-0 gap-3 border-t border-border pt-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium [overflow-wrap:anywhere]">{x.name}</span>
-                <span className={muted}>{`Milik ${x.shared_from.name ?? "Pasien"} · ${x.shared_from.mrn} · berlaku s.d. ${day(x.last_day)}`}</span>
+                <span className={muted}>{`Milik ${x.shared_from.name ?? "Pasien"} · ${x.shared_from.mrn} · berlaku sampai ${day(x.last_day)}`}</span>
               </div>
               <p className={`${muted} tabular-nums`}>{`${x.sessions.filter((s) => s.state === "available").length} sesi tersisa · siap dipakai senilai ${rp(x.unlocked_value)}`}</p>
               {x.can_reserve && (
-                <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} prominent={primary === x.id}
+                <ReserveForm ctx={d.ctx} pkg={x.id} reserved={x.reserved} visits={p.visits} prominent={primary === x.id}
                   services={[...new Map(x.sessions.filter((s) => s.state === "available").map((s) => [s.service_item_id, { id: s.service_item_id, name: s.service ?? "Layanan" }])).values()]}
                   blocked={x.next_need === null ? "Semua sesi sudah dipesan atau terpakai." : x.next_need > 0 ? `Perlu bayar ${rp(x.next_need)} lagi untuk sesi berikutnya (oleh pemilik paket).` : null} />
               )}
@@ -214,14 +223,16 @@ async function Body({ params, searchParams }: Props) {
       <p className="m-0 text-2xl font-bold leading-8 tabular-nums">{rp(b.balance)}</p>
       <p className={muted}>Saldo tidak kedaluwarsa dan bisa dipakai bayar apa pun di Kasir.</p>
       {d.vatPaid > 0 && <p className={muted}>{`PPN sudah dibayar untuk ${rp(d.vatPaid)}. Bagian ini dipakai lebih dulu untuk layanan dan produk yang kena PPN.`}</p>}
+      {d.paylater > 0 && <p className={muted}>{`${rp(d.paylater)} berasal dari paylater. Kalau dicairkan, bagian ini kembali lewat penyedia paylater.`}</p>}
       {b.balance > 0 && PAYERS.has(d.role) && <Link href={`/kasir/paket-saldo/${owner}/cairkan`} className={`${buttonVariants({ variant: "outline" })} justify-self-start no-underline`}>Cairkan Saldo</Link>}
-      {b.entries.length === 0 ? <p className={muted}>Belum ada mutasi saldo.</p> : (
+      {b.entries.length === 0 ? <p className={muted}>Belum ada saldo yang masuk atau dipakai.</p> : (
         <ul aria-label="Mutasi saldo" className="m-0 grid min-w-0 list-none divide-y divide-border border-t border-border p-0 text-sm">
           {b.entries.slice(0, SHOWN).map((e) => (
             <li key={e.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 py-2.5">
               <span className="min-w-0 [overflow-wrap:anywhere]">{kindOf(e, b.entries)}</span>
               <span className={`text-right font-medium tabular-nums ${e.amount < 0 ? "text-foreground" : "text-success"}`}>{`${e.amount < 0 ? "" : "+"}${rp(e.amount)}`}</span>
               <span className={`${muted} col-span-2`}>{`${when(e.created_at)}${e.branch ? ` · ${e.branch.name}` : ""}`}</span>
+              {e.source_id && d.receipts[e.source_id] && <Link href={`/kasir/struk/${d.receipts[e.source_id]}`} prefetch={false} aria-label={`Lihat Struk isi saldo ${rp(e.amount)}, ${when(e.created_at)}`} className={`${link} col-span-2 justify-self-start text-sm`}>Lihat Struk</Link>}
             </li>
           ))}
         </ul>
@@ -245,7 +256,7 @@ async function Body({ params, searchParams }: Props) {
       )}
     </div>
   );
-  const sale = !d.ctx.b ? <p className={muted}>Pilih cabang aktif dulu untuk menjual paket. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p>
+  const sale = !d.ctx.b ? <p className={muted}>Pilih cabang dulu untuk menjual paket. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p>
     : d.packages.length === 0 ? <p className={muted}>Belum ada paket aktif di katalog.</p>
     : <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} offers={d.offers} bcs={d.bcs} preset={{ ...(typeof paket === "string" ? { item: paket } : {}), ...(typeof bc === "string" ? { bc } : {}) }} />;
   const deposits = (
@@ -306,13 +317,14 @@ async function Body({ params, searchParams }: Props) {
   return (
     <DetailPage as="section" title={p.patient?.name ?? "Pasien"} avatar back={{ label: "Paket & Saldo", href: "/kasir/paket-saldo" }}
       subtitle={["Paket & Saldo", p.patient?.mrn].filter(Boolean).join(" · ")}
-      facts={[["Saldo", rp(b.balance)], ["Paket aktif", String(active.length)], ["Sesi tersisa", String(active.reduce((t, x) => t + x.sessions.filter((v) => v.state === "available").length, 0))]]}
+      facts={[["Saldo", rp(b.balance)], ["Paket aktif", unpaid === 0 ? String(active.length) : `${active.length} (${unpaid} belum dibayar)`],
+        ["Sesi tersisa", String(active.filter((x) => !owes(x)).reduce((t, x) => t + x.sessions.filter((v) => v.state === "available").length, 0))]]}
       jump={p.packages.length + p.shared_packages.length > 0}
       sections={[
         { id: "paket", label: "Paket", bare: true, content: packages },
         ...(sell ? [{ id: "jual", label: "Jual Paket", content: sale }] : []),
         { id: "saldo", label: "Saldo", side: true, content: balance },
-        ...(p.can_top_up ? [{ id: "isi-saldo", label: "Isi Saldo", side: true, content: <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} prominent={primary === "topup"} /> }] : []),
+        ...(p.can_top_up ? [{ id: "isi-saldo", label: "Isi Saldo", side: true, content: !d.ctx.b ? <p className={muted}>Pilih cabang dulu: uangnya masuk laci cabang itu. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p> : <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} prominent={primary === "topup"} /> }] : []),
         { id: "dp", label: "DP Booking", side: true, content: deposits },
       ]} />
   );

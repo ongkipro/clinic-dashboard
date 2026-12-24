@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { deviceLabel } from "../../../auth/policy";
 import { sessionSince } from "../../(auth)/session-since";
 import { consoleGate, vendorAuth } from "../_lib/server";
-import { ConsoleShell, RefusedScreen } from "../_lib/shell";
+import { ConsoleShell, PageHead, RefusedScreen } from "../_lib/shell";
 import { VendorSecurity } from "./vendor-security";
 import s from "../_lib/console.module.css";
 
@@ -23,10 +23,7 @@ export default async function VendorKeamananPage() {
   return (
     <ConsoleShell user={gate.user} current="/vendor/keamanan">
       <div className={s.page}>
-        <div className={s.head}>
-          <h1 className={s.title}>Keamanan Akun</h1>
-          <p className={s.lead}>{me.email}</p>
-        </div>
+        <PageHead href="/vendor/keamanan" title="Keamanan Akun" lead={me.email} />
         <VendorSecurity
           email={me.email}
           totpEnabled={me.totpEnabled}

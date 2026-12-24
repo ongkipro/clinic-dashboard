@@ -10,7 +10,7 @@ import { FormColumns, FormFoot, FormSection } from "../../../components/template
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import type { ContributionType, RuleCautions } from "../../../modules/commission/commission";
-import { FIRST_KIND, FIXED_ONLY, type Kind, kindHelp } from "../../../modules/commission/kinds";
+import { FIRST_KIND, FIXED_ONLY, type Kind, kindHelp, rolePays } from "../../../modules/commission/kinds";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   createRuleAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
@@ -22,21 +22,19 @@ import { CATEGORIES } from "../../../modules/catalog/service/floor";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_LABEL } from "../../../components/ui/form-styles";
-import { FormDatePicker, FormMonthPicker } from "../../../components/ui/form-date";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../components/ui/form-month";
 import { FormInput } from "../../../components/ui/form-input";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import { FormSheet, SheetButtons } from "./form-sheet";
 
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 type Opt = { id: string; name: string };
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const PAGE_FORM = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
 
 // ── Rekap Komisi & Batch ──
@@ -137,16 +135,16 @@ export function CreateRuleForm({ ctx, staff, items, lists, side }: { ctx: Render
       <FormSection title="Aturan" description="Nama untuk daftar aturan dan untuk apa komisinya.">
         <Field label="Nama aturan">{(c) => <FormInput {...c} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required />}</Field>
         <Field label="Jenis kontribusi">{(c) => (
-          <FormSelect {...c} name="contribution_type" value={type} onChange={(e) => setType(e.target.value)}>
+          <FormSelect {...c} name="contribution_type" value={type} onChange={(e) => { setType(e.target.value); if (!rolePays(e.target.value, role)) setRole(""); }}>
             {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </FormSelect>
         )}</Field>
       </FormSection>
-      <FormSection title="Berlaku untuk" description="Kosongkan semuanya bila aturan ini berlaku untuk semua staf dan semua item.">
+      <FormSection title="Berlaku untuk" description="Biarkan seperti ini bila aturan berlaku untuk semua staf dan semua item.">
         <Field label="Untuk peran (opsional)">{(c) => (
           <FormSelect {...c} name="role" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="">Semua peran</option>
-            {Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {Object.entries(ROLE).filter(([k]) => rolePays(type, k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </FormSelect>
         )}</Field>
         <Field label="Khusus staf (opsional)" help="Aturan khusus staf menggantikan aturan peran.">{(c) => (

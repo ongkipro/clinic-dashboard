@@ -6,10 +6,10 @@ export const CLASS: Record<AccountClass, string> = { asset: "Aset", liability: "
 export const KIND: Record<Entry["kind"], string> = { auto: "Otomatis", manual: "Manual", reversal: "Pembalik" };
 export const EVENT: Record<string, string> = {
   PaymentAllocated: "Pembayaran dialokasikan", TreatmentFinished: "Tindakan selesai", SessionRedeemed: "Sesi paket digunakan", ConsultationFeeCharged: "Biaya konsultasi",
-  ProductHandedOver: "Produk diserahkan", MedicationDispensed: "Obat resep diserahkan", StockSampled: "Sampel dipakai", MedicineCompounded: "Obat racikan dibuat", BalanceToppedUp: "Isi saldo", BalanceMoved: "Pindah ke saldo", ReceivableCreated: "Piutang dibuat",
+  ProductHandedOver: "Produk diserahkan", MedicationDispensed: "Obat resep diserahkan", StockSampled: "Sampel dipakai", StockTakenOut: "Barang rusak atau dipakai klinik", MedicineCompounded: "Obat racikan dibuat", BalanceToppedUp: "Isi saldo", BalanceMoved: "Pindah ke saldo", ReceivableCreated: "Piutang dibuat",
   ReceivableCollected: "Piutang dilunasi", ReceivableWrittenOff: "Piutang dihapusbukukan", BookingDepositReceived: "DP diterima", BookingDepositApplied: "DP diterapkan",
   BookingDepositForfeited: "DP hangus", BookingDepositRefunded: "DP dikembalikan", RefundPaid: "Refund dibayar", ProductReturned: "Produk dikembalikan",
-  StockConsumed: "Bahan dipakai", StockWasted: "Bahan terbuang", CommissionAccrued: "Komisi diakui", CommissionAdjusted: "Komisi dikoreksi", CommissionPaid: "Komisi dibayar",
+  StockConsumed: "Bahan dipakai", StockWasted: "Bahan terbuang", CommissionAccrued: "Komisi didapat", CommissionAdjusted: "Komisi dikoreksi", CommissionPaid: "Komisi dibayar",
   StockTransferred: "Transfer stok antarcabang", GoodsReceived: "Barang diterima", GoodsReceiptReversed: "Penerimaan dikoreksi", SupplierInvoiceRecorded: "Tagihan pemasok", ExpenseRecorded: "Biaya dicatat",
   ExpenseReversed: "Biaya dibatalkan", SupplierPaymentAllocated: "Pembayaran pemasok", SupplierPaymentReversed: "Pembayaran pemasok dibatalkan",
   SupplierReturned: "Retur ke pemasok", SupplierCreditApplied: "Nota kredit pemasok", InvoiceVoided: "Tagihan dibatalkan", SupplierInvoiceReversed: "Tagihan pemasok dibatalkan",
@@ -20,14 +20,14 @@ export const EVENT: Record<string, string> = {
   SupplierCreditRefundReversed: "Uang kembali dari pemasok dibatalkan", HandoverSettled: "Produk tanpa tagihan diselesaikan", VatInputCredited: "PPN masukan dikreditkan",
   BalanceUsedElsewhere: "Saldo dipakai di cabang lain", LedgerOpened: "Saldo awal buku resmi", LedgerOpeningCorrected: "Koreksi saldo awal",
   BalanceVatMoved: "PPN atas saldo pasien",
-  CommissionTaxCorrected: "Pajak komisi dikoreksi",
+  CommissionTaxCorrected: "Pajak komisi dikoreksi", PaymentMethodCorrected: "Metode pembayaran dikoreksi",
   StaffDebtDecided: "Keputusan utang staf", CashMoved: "Uang kas dipindahkan", CashDifferenceApproved: "Selisih kas disetujui",
   OpeningImportApplied: "Saldo awal diimpor", OpeningImportReversed: "Impor saldo awal dibatalkan",
 };
 // Why Ekspor Jurnal was refused, on the page the export route returns to (?ekspor=).
 export const EXPORT_REFUSAL: Record<string, string> = {
   isian: "Ekspor tidak dibuat: periodenya tidak benar. Pilih periode paling lama 366 hari, lalu coba lagi.",
-  akses: "Ekspor tidak dibuat: hanya Finance yang dapat mengekspor jurnal.",
+  akses: "Ekspor tidak dibuat: hanya Keuangan yang dapat mengekspor jurnal.",
   data: "Ekspor tidak dibuat: data tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
   pemetaan: "Ekspor tidak dibuat: pemetaan akun belum disetujui penanggung jawab keuangan klinik.",
   aktivasi: "Ekspor tidak dibuat: buku resmi belum dimulai, atau periodenya sebelum buku resmi dimulai.",
@@ -48,5 +48,5 @@ export function statusText(s: LedgerStatus): { title: string; detail: string; ve
 }
 // "2026-12" → "Des 2026" (a period code next to a formatted date reads as a code)
 export const month = (ym: string) => new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${ym.slice(0, 7)}-01T00:00:00Z`));
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "").replace("-", "−");
 export const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));

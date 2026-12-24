@@ -10,10 +10,10 @@ import { Suspense } from "react";
 import type { Role } from "../../../../auth/policy";
 import { CardNote, SectionCard } from "../../../../components/dashboard/section-card";
 import { FormColumns } from "../../../../components/templates/form-page";
-import { FILTER_FORM, FilterFields } from "../../../../components/templates/list-toolbar";
+import { FILTER_FORM } from "../../../../components/templates/list-toolbar";
 import { ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
-import { FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CloseCheck } from "../../../../modules/accounting/close/close";
 import { journalGate, journalHref } from "../ekspor/model";
@@ -69,7 +69,7 @@ const Item = ({ i }: { i: CheckItem }) => (
 function JournalFile({ c }: { c: CloseCheck }) {
   const gate = journalGate(c.status);
   if (c.before_start) return <CardNote>Bulan ini masih pratinjau. Jurnalnya tidak ikut diekspor.</CardNote>;
-  if (!c.locked) return <CardNote>Kunci bulannya dulu, supaya angka di file tidak berubah lagi.</CardNote>;
+  if (!c.locked) return <CardNote>Kunci bulannya dulu, supaya angka di berkas tidak berubah lagi.</CardNote>;
   if (gate.kind === "open") return <a href={journalHref(monthDays(c.period))} className={button}><Download aria-hidden="true" className="size-4" />Unduh Jurnal (CSV)</a>;
   return (
     <>
@@ -94,14 +94,13 @@ async function Body({ searchParams }: Props) {
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "rows" }}
       toolbar={(
         <form method="get" action={PATH} aria-label="Pilih bulan" className={FILTER_FORM}>
-          <FilterFields applied={c.period === last ? [] : [{ label: `Bulan: ${name}`, clearHref: PATH }]} resetHref={PATH}>
-            <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Bulan<FormMonthPicker name="bulan" defaultValue={c.period} max={last} /></label>
-          </FilterFields>
+          <label className="w-48 max-w-full"><span className="sr-only">Bulan</span><FormMonthPicker key={c.period} name="bulan" defaultValue={c.period} max={last} /></label>
+          <button type="submit" className={buttonVariants({ variant: "outline", size: "sm" })}>Tampilkan</button>
         </form>
       )}>
       <FormColumns side={(
         <>
-          <SectionCard id="kunci" title={`Kunci ${name}`} description="Bulan yang dikunci tidak menerima jurnal lagi. Transaksi yang terlambat masuk ke bulan terbuka berikutnya, dengan rujukan ke bulan aslinya.">
+          <SectionCard id="kunci" title={lock.kind === "locked" ? `${name} sudah dikunci` : `Kunci ${name}`} description="Bulan yang dikunci tidak menerima jurnal lagi. Transaksi yang terlambat masuk ke bulan terbuka berikutnya, dengan rujukan ke bulan aslinya.">
             {lock.kind !== "ready" && (
               <div role="status" className="grid min-w-0 gap-2">
                 {lock.kind === "locked" && <span><StatusBadge tone="locked">Sudah dikunci</StatusBadge></span>}
@@ -112,7 +111,7 @@ async function Body({ searchParams }: Props) {
             {c.role === "finance" && <LockForm key={c.period} ctx={ctx} period={c.period} ask={lock.kind === "ready" ? lock.ask : null} />}
           </SectionCard>
           {c.role === "finance" && (
-            <SectionCard id="file" title="Jurnal untuk akuntan" description="File CSV berisi tanggal, cabang, akun, debit, kredit, dan referensi. Tidak ada data pasien di dalamnya.">
+            <SectionCard id="file" title="Jurnal untuk akuntan" description="Berkas CSV berisi tanggal, cabang, akun, debit, kredit, dan referensi. Tidak ada data pasien di dalamnya.">
               <JournalFile c={c} />
             </SectionCard>
           )}

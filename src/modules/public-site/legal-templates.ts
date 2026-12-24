@@ -64,11 +64,11 @@ export function renderLegalTemplate(body: string, vars: TemplateVars): string {
 }
 
 // A privacy text without an electronic contact is not published (ACCESS-30). The database repeats this check and holds the same three texts
-// (_site_canonical_legal_pages, 0333); klinik.kontak is the WhatsApp number of the first branch on the site.
+// (_site_canonical_legal_pages, 0386); klinik.kontak is the WhatsApp number of the first branch on the site.
 export const hasContact = (vars: TemplateVars) => /[0-9]{6}/.test(vars["klinik.kontak"] ?? "");
 
-// The version printed on the page with the date the site was published. A new text is a new number here and in the database (0333).
-export const DEFAULT_LEGAL_VERSION = 2;
+// The version printed on the page with the date the site was published. A new text is a new number here and in the database (0386).
+export const DEFAULT_LEGAL_VERSION = 3;
 
 export const DEFAULT_LEGAL_TEMPLATES: Record<LegalTemplateKind, string> = {
   "kebijakan-privasi": `Kebijakan Privasi {{klinik.nama}}
@@ -82,6 +82,7 @@ Kebijakan ini menjelaskan data pribadi apa yang dikumpulkan {{klinik.nama}}, unt
 - Data diri: nama, tanggal lahir, jenis kelamin, alamat, nomor WhatsApp, dan nomor identitas bila diperlukan.
 - Data kesehatan: keluhan, riwayat kesehatan, alergi, hasil pemeriksaan, tindakan, obat, dan foto area yang dirawat. Data ini hanya kami minta untuk melayani Anda.
 - Data kunjungan dan pembayaran: jadwal, layanan yang dipilih, tagihan, cara bayar, paket, dan saldo.
+- Dari mana Anda mengenal klinik ini dan siapa yang mengajak Anda, bila Anda mau menyebutkannya.
 - Pesan yang Anda kirim kepada kami, termasuk lewat WhatsApp atau formulir iklan.
 - Data orang tua atau wali, bila pasien belum berusia 18 tahun.
 
@@ -92,6 +93,7 @@ Data diri dan kesehatan yang ditandai wajib diperlukan agar kami dapat melayani 
 - Rekam medis dan laporan yang diwajibkan pemerintah: karena diwajibkan peraturan.
 - Pembayaran dan pembukuan: untuk memenuhi transaksi dengan Anda dan kewajiban pajak.
 - Pengingat jadwal dan pesan perawatan: untuk layanan yang Anda pesan.
+- Dari mana Anda mengenal klinik ini: untuk menghitung cara klinik dikenal. Boleh tidak Anda jawab.
 - Pesan promo dan foto untuk publikasi: hanya bila Anda memberi izin. Setiap izin terpisah. Menolaknya tidak mengurangi layanan yang Anda terima.
 
 4. Siapa yang menerima data

@@ -17,7 +17,7 @@ import { PersonCell } from "../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { LinkTabs } from "../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../components/templates/own-tabs";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../modules/scheduling/appointments/appointments";
 import { WAITLIST_READERS } from "./daftar/data";
@@ -25,11 +25,12 @@ import { DateSteps, hours, outline, segments, State, TwoLines, When, withWhom } 
 import { loadJadwal } from "./data";
 import { FilterSelect } from "./filter-select";
 import { RowChanges } from "./janji-forms";
-import { dayLabel, dayTitle, localDate, noShowQuestion, STATE, time, ZONE } from "./labels";
+import { dayLabel, dayTitle, localDate, noShowQuestion, overdue, STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal" };
 type Q = { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string; dokter?: string; ruang?: string; alat?: string };
-const HEAD = { title: "Jadwal", subtitle: "Janji pasien per hari atau per minggu di satu cabang." };
+const HEAD = { title: "Jadwal", subtitle: "Lihat dan atur janji pasien per hari atau per minggu." };
+const GONE = ["cancelled", "rescheduled", "no_show"];
 const clear = cn(buttonVariants({ variant: "ghost", size: "sm" }), "no-underline");
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
@@ -45,7 +46,7 @@ function Changes({ p, a }: { p: Ready; a: CalendarRow }) {
   const open = <Link className={outline} href={`/jadwal/${a.id}`}>Buka<span className="sr-only">{` janji ${label}`}</span></Link>;
   if (!p.write) return open;
   return (
-    <RowChanges ctx={p.ctx} id={a.id} state={a.state} label={label} noShowReady={p.nowMs >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${ZONE[tz] ?? ""}`.trim()}
+    <RowChanges ctx={p.ctx} id={a.id} state={overdue(a, p.nowMs) ? "confirmed" : a.state /* nothing to confirm once its time is over */} label={label} noShowReady={p.nowMs >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${ZONE[tz] ?? ""}`.trim()}
       ask={noShowQuestion(label, p.held[a.id] ?? null, p.noShow[a.id] !== undefined, p.noShow[a.id])}>{open}</RowChanges>
   );
 }
@@ -56,13 +57,13 @@ function Day({ p, rows }: { p: Ready; rows: CalendarRow[] }) {
     { id: "waktu", label: "Waktu", cell: (a) => <span className="tabular whitespace-nowrap">{hours(a, tz)}</span> },
     { id: "pasien", label: "Pasien", cell: (a) => <PersonCell name={a.patientName} detail={a.patientMrn} href={`/jadwal/${a.id}`} /> },
     { id: "layanan", label: "Layanan", cell: (a) => <TwoLines main={a.serviceName} sub={withWhom(a)} />, fill: true },
-    { id: "status", label: "Status", cell: (a) => <State a={a} /> },
+    { id: "status", label: "Status", cell: (a) => <State a={a} now={p.nowMs} /> },
     { id: "aksi", label: "Aksi", numeric: true, cell: (a) => <Changes p={p} a={a} /> },
   ];
   return (
     <section aria-label={dayTitle(p.day)} className="min-w-0">
       <TableOrRows label={`Janji ${dayTitle(p.day)}`} columns={columns} rows={rows} rowKey={(a) => a.id} from="48em" row={(a) => (
-        <WorkRow key={a.id} person name={a.patientName} href={`/jadwal/${a.id}`} lead={<When day={dayLabel(p.day)} hours={hours(a, tz)} />} badge={<State a={a} />}
+        <WorkRow key={a.id} person name={a.patientName} href={`/jadwal/${a.id}`} lead={<When day={dayLabel(p.day)} hours={hours(a, tz)} />} badge={<State a={a} now={p.nowMs} />}
           detail={[a.patientMrn, a.serviceName, withWhom(a)].join(" · ")} next={<Changes p={p} a={a} />} />
       )} />
     </section>
@@ -76,7 +77,7 @@ const TINT: Partial<Record<StatusTone, string>> = {
   danger: "border-destructive/25 bg-danger-soft",
 };
 function Event({ p, a }: { p: Ready; a: CalendarRow }) {
-  const st = STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
+  const st = overdue(a, p.nowMs) ? { label: "Lewat jamnya", tone: "warning" as const } : STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
   return (
     <li className="min-w-0">
       <Link href={`/jadwal/${a.id}`} prefetch={false} className={cn("group/event flex min-h-[var(--target)] min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border px-2.5 py-1.5 text-foreground no-underline @t3/page:grid @t3/page:px-2", TINT[st.tone] ?? "border-border bg-neutral-soft")}>
@@ -143,6 +144,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const filtered = p.cal.appointments.filter((a) =>
     (!q.dokter || a.performerId === q.dokter) && (!q.ruang || a.rooms.some((r) => r.id === q.ruang)) && (!q.alat || a.devices.some((d) => d.id === q.alat)));
   const anyFilter = Boolean(q.dokter || q.ruang || q.alat);
+  const off = filtered.filter((a) => GONE.includes(a.state)).length; // in the list, and not somebody to expect
   const byDay = (d: string) => filtered.filter((a) => localDate(a.startsAt, tz) === d);
   const step = p.view === "minggu" ? 7 : 1;
   const none = href({ dokter: "", ruang: "", alat: "" });
@@ -157,10 +159,10 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           <DateSteps prev={href({ tanggal: shift(p.day, -step) })} next={href({ tanggal: shift(p.day, step) })} today={p.day === p.today ? undefined : href({ tanggal: p.today })}>
             {p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : dayTitle(p.day)}
           </DateSteps>
-          {filtered.length > 0 && <span className="text-sm tabular-nums text-muted-foreground">{`${filtered.length} janji`}</span>}
+          {filtered.length > 0 && <span className="text-sm tabular-nums text-muted-foreground">{`${filtered.length - off} janji${off > 0 ? `, ${off} batal, dipindah, atau tidak datang` : ""}`}</span>}
           {/* another branch has other people and rooms: the filters do not travel */}
           <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal" keep={{ tampilan: p.view, tanggal: p.day }} />
-          <FilterSelect label="Tenaga" items={[
+          <FilterSelect label="Petugas" items={[
             { label: "Semua", href: href({ dokter: "" }), active: !q.dokter },
             ...p.cal.performers.map((x) => ({ label: x.name, href: href({ dokter: x.id }), active: q.dokter === x.id })),
           ]} />
@@ -172,10 +174,10 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             ]} />
           )}
           {anyFilter && filtered.length > 0 && <Link className={clear} href={none}>Hapus Filter</Link>}
-          <LinkTabs label="Tampilan" ariaCurrent="true" className="min-[1180px]:ml-auto" items={[
+          <div className="min-w-0 min-[1180px]:ml-auto"><SecondTrack label="Tampilan" items={[
             { label: "Hari", href: href({ tampilan: "hari" }), active: p.view === "hari" },
             { label: "Minggu", href: href({ tampilan: "minggu" }), active: p.view === "minggu" },
-          ]} />
+          ]} /></div>
         </>
       }
       state={p.cal.appointments.length === 0

@@ -2,7 +2,7 @@
 // branch, the branch. The period is a GET form that carries the branch; the branch menu keeps the period.
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { Button } from "../../../../components/ui/button";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 
 export type ReportFilterProps = {
   path: string;

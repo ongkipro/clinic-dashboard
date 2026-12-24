@@ -6,11 +6,12 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../../../auth/policy";
 import type { DataColumn } from "../../../../../components/templates/data-table";
-import { FILTER_FORM, FilterFields } from "../../../../../components/templates/list-toolbar";
+import { FILTER_FORM } from "../../../../../components/templates/list-toolbar";
 import { ItemCell } from "../../../../../components/templates/person";
 import { TableOrRows } from "../../../../../components/templates/rows";
 import { ListPage } from "../../../../../components/templates/templates";
-import { FormMonthPicker } from "../../../../../components/ui/form-date";
+import { buttonVariants } from "../../../../../components/ui/button";
+import { FormMonthPicker } from "../../../../../components/ui/form-month";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import type { BankCompare } from "../../../../../modules/accounting/cash/bank";
 import { Figures } from "../../figures";
@@ -57,9 +58,8 @@ async function Body({ searchParams }: Props) {
     <ListPage as="section" title={TITLE} subtitle={`${name}. ${SUBTITLE}`} state={{ kind: "rows" }} actionSlot={writes && <AccountSheet ctx={ctx} first={d.accounts.length === 0} />}
       toolbar={(
         <form method="get" action="/keuangan/rekon/bank" aria-label="Pilih bulan" className={FILTER_FORM}>
-          <FilterFields applied={d.month === r.last ? [] : [{ label: `Bulan: ${name}`, clearHref: "/keuangan/rekon/bank" }]} resetHref="/keuangan/rekon/bank">
-            <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Bulan<FormMonthPicker name="bulan" defaultValue={d.month} max={r.last} /></label>
-          </FilterFields>
+          <label className="w-48 max-w-full"><span className="sr-only">Bulan</span><FormMonthPicker key={d.month} name="bulan" defaultValue={d.month} max={r.last} /></label>
+          <button type="submit" className={buttonVariants({ variant: "outline", size: "sm" })}>Tampilkan</button>
         </form>
       )}>
       <Figures items={[

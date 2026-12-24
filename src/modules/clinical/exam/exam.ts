@@ -5,34 +5,14 @@
 // return the database JSON as is (snake_case, ISO dates); money is integer rupiah, doses integer micro-units.
 import type pg from "pg";
 import { type StepUp, verifyStepUp } from "../../../auth/server";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
 import type { ALLERGY_ROLES, DOSE_UNITS, DRAFT_EVENTS, FACT_KINDS, MAP_LAYERS, MAP_TEMPLATES, PLAN_STATES, VERIFY_DECISIONS } from "../schema";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class ExamError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ExamError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class ExamError extends CommandError {}
+const { call, command } = refusals(ExamError, KNOWN);
 async function read<T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> {
   return (await call(() => db.query(sql, args))).rows[0].r as T;
 }
@@ -91,8 +71,11 @@ export async function decideAllergy(db: pg.ClientBase, key: string, visitId: str
 export const SAFETY_QUESTIONS = ["allergy", "medication", "pregnancy", "isotretinoin", "blood_thinner", "thick_scar", "cold_sore", "infection", "other_clinic", "sunburn", "nerve_muscle", "implant"] as const;
 export type SafetyQuestion = (typeof SAFETY_QUESTIONS)[number];
 export type SafetyAnswers = Partial<Record<SafetyQuestion, { a: "yes" | "no" | "unknown"; note?: string; last?: string }>>; // `last`: the day the last isotretinoin was taken (0338)
-export async function saveAnswers(db: pg.ClientBase, key: string, examId: string, answers: SafetyAnswers) {
-  const out = await command(db, "exam_answers_save", key, { examination_id: examId, answers: answers as Json }, `select exam_answers_save($1, $2::jsonb) as r`, [examId, JSON.stringify(answers)]);
+/** `shown`: the stored answers the page showed (0391). One changed since is refused with answers_changed, never overwritten; without it (tests) nothing is compared. */
+export async function saveAnswers(db: pg.ClientBase, key: string, examId: string, answers: SafetyAnswers, shown?: SafetyAnswers) {
+  const out = shown === undefined
+    ? await command(db, "exam_answers_save", key, { examination_id: examId, answers: answers as Json }, `select exam_answers_save($1, $2::jsonb) as r`, [examId, JSON.stringify(answers)])
+    : await command(db, "exam_answers_save", key, { examination_id: examId, answers: answers as Json, shown: shown as Json }, `select exam_answers_save($1, $2::jsonb, $3::jsonb) as r`, [examId, JSON.stringify(answers), JSON.stringify(shown)]);
   return { replayed: out.replayed };
 }
 

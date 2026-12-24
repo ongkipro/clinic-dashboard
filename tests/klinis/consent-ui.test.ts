@@ -117,6 +117,12 @@ describe("what an examination still waits for", () => {
     expect(openPoints(d({ selection: "done", payment: "done" }, [], ["consent_refused", "payment_unpaid"]), withChoice)).toMatchObject({ ready: true, consent: false, payment: false, refused: ["Peeling"] });
     expect(openPoints(d({ selection: "done", payment: "done" }, ["consent_refused"]), withChoice)).toMatchObject({ ready: false, items: [], refused: ["Peeling"] });
   });
+  it("a treatment the doctor holds back is not something still missing, and does not hold the others back (0310)", () => {
+    const both = d({ selection: "done", payment: "done" }, [], ["contraindication_unresolved", "consent_missing"]) as unknown as { items: { plan_item_id: string }[] };
+    expect(openPoints(both as never, withChoice, [both.items[1].plan_item_id])).toMatchObject({ ready: true, consent: false, held: ["Peeling"], items: [{ codes: [] }] });
+    const alone = d({ selection: "not_started", payment: "not_started" }, ["payment_unpaid"]) as unknown as { items: { plan_item_id: string }[] };
+    expect(openPoints(alone as never, withChoice, [alone.items[0].plan_item_id])).toMatchObject({ ready: false, choice: false, items: [], held: ["Peeling"] });
+  });
 });
 
 describe("Ruang: a patient who refuses", () => {
@@ -142,7 +148,7 @@ describe("Obat yang sedang dipakai", () => {
   const at = "2026-12-20T03:00:00Z";
   const lines = (x: object) => medicineLines({ told: null, told_doctor: null, prescribed: [], ...x } as never);
   it("not asked, not known, nothing and a medicine are four different answers", () => {
-    expect(lines({})).toEqual([{ text: "Obat lain yang dipakai pasien belum ditanyakan.", tone: "ask" }]);
+    expect(lines({})).toEqual([{ text: "Obat dari luar klinik belum tercatat. Tanyakan ke pasien.", tone: "ask" }]);
     expect(lines({ told_doctor: { answer: "unknown", note: null, at } })[0].tone).toBe("ask");
     expect(lines({ told_doctor: { answer: "no", note: null, at } })[0]).toMatchObject({ tone: "plain" });
     expect(lines({ told: { value: "Isotretinoin 20 mg", at } })[0]).toMatchObject({ tone: "note", text: expect.stringContaining("Isotretinoin 20 mg") });

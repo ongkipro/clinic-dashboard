@@ -69,16 +69,17 @@
   --page-max: 144em;
 
   /* Motion. A name says what it is for; curves and durations are written here only (DESIGN.md Motion). */
-  --spring: cubic-bezier(0.22, 1, 0.36, 1); /* bounce 0 */
+  --spring: cubic-bezier(0.22, 0.8, 0.36, 1); /* bounce 0; soft enough for .2 s */
   --spring-snap: cubic-bezier(0.3, 1.2, 0.5, 1); /* bounce .15 */
+  /* Nothing on the way to work moves longer than .2 s; only the green receipt and the mark of a running save last longer. */
   --t-hover: 0.15s; /* colour in and out; a press is 0s in */
-  --t-release: 0.32s; /* a pressed button comes back */
-  --t-glide: 0.38s; /* the chip, the visit step */
-  --t-react: 0.42s; /* one part of an icon, once */
-  --t-menu: 0.26s;
+  --t-release: 0.18s; /* a pressed button comes back */
+  --t-glide: 0.2s; /* the chip, the visit step */
+  --t-react: 0.2s; /* one part of an icon, once */
+  --t-menu: 0.16s;
   --t-menu-out: 0.12s;
-  --t-sheet: 0.42s;
-  --t-sheet-out: 0.2s;
+  --t-sheet: 0.2s;
+  --t-sheet-out: 0.15s;
   --t-arrive: 0.2s; /* a page or a changed part fades in */
   --t-wash: 1.4s; /* the green receipt behind a row */
   --t-hold: 1600ms; /* a result cannot be pressed for this long: time, not motion */
@@ -114,7 +115,6 @@
 /* The spring model (mass 1, stiffness (2pi/d)^2, damping 4pi(1-bounce)/d), sampled. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
-    --spring: linear(0, 0.004 1%, 0.02 2.3%, 0.082 5%, 0.158 7.5%, 0.46 16.5%, 0.555 19.8%, 0.637 23%, 0.707 26.3%, 0.77 29.8%, 0.82 33.3%, 0.863 37%, 0.902 41.5%, 0.931 46.3%, 0.955 51.7%, 0.973 58%, 0.992 73.3%, 1);
     --spring-snap: linear(0, 0.006 1.3%, 0.026 2.8%, 0.057 4.3%, 0.096 5.8%, 0.191 8.8%, 0.514 18%, 0.613 21.3%, 0.698 24.5%, 0.765 27.5%, 0.825 30.8%, 0.873 34%, 0.914 37.5%, 0.946 41.3%, 0.971 45.5%, 0.989 50.2%, 1 55.8%, 1.006 67.8%, 1);
   }
 }
@@ -253,6 +253,12 @@
     --control-border: #484D55;
     --separator: #7F848C;
   }
+}
+
+/* The vendor console wears its own accent, so nobody takes it for a clinic's app (white on it 6.75:1). On :root, because everything above is
+   derived there; the marked element is the console's frame (src/app/vendor/_lib/rail.tsx). */
+:root:has([data-console]) {
+  --tint: #4A55A2;
 }
 
 /* Paper is neutral: receipts, shift summaries and labels print black on white, without fills. */
@@ -444,7 +450,7 @@ html.reduce-transparency .bar-glass { background: #FFFFFF; backdrop-filter: none
 @keyframes sheet-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  html { transition: --tint 0.4s ease-out; } /* choosing another clinic colour */
+  html { transition: --tint 0.2s ease-out; } /* choosing another clinic colour */
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-press: 1ms; }

@@ -5,8 +5,10 @@
 // authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { giveVialReason } from "../../../modules/inventory/vials/vials";
 import { cancelRequest, requestMaterials } from "../../../modules/inventory/materials/materials";
 import { startWithReason } from "../../../modules/treatment/intervals";
@@ -26,14 +28,13 @@ import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 // n counts the known answers (a new idempotency key), saved the ones that were stored (a cleared Bahan Tambahan): a refusal keeps what was filled in.
 export type RoomFormState = { error?: string; ok?: string; n?: number; saved?: number; blockers?: string[] };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini di ruang tindakan.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini di Ruang Tindakan.",
   ERR_NOT_FOUND: "Kunjungan atau tindakan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Tindakan sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Aksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_START_BLOCKED: "Tindakan belum dapat dimulai.",
   ERR_STOCK_INSUFFICIENT: "Jumlah bahan melebihi yang dikeluarkan untuk tindakan ini.",
@@ -49,20 +50,17 @@ const REASON: Record<string, string> = {
   material_request_open: "Masih ada permintaan bahan yang belum dikeluarkan apoteker. Minta apoteker mengeluarkannya atau batalkan permintaannya.",
   "request issued": "Apoteker sudah mengeluarkan bahan ini; permintaan tidak dapat dibatalkan lagi.",
   "request cancelled": "Permintaan bahan ini sudah dibatalkan.",
-  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan; apoteker mengeluarkannya, tidak dibatalkan.",
+  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan, jadi tidak bisa dibatalkan. Apoteker mengeluarkan bahannya.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ saved: p.saved, ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ saved: p.saved, ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? NOTE_REASONS[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("ruang: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("ruang", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run(p: RoomFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<unknown>): Promise<RoomFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
@@ -98,7 +96,7 @@ export async function startAction(p: RoomFormState, f: FormData): Promise<RoomFo
   return run(p, f, "Tindakan dimulai.", (db, key) => startWithReason(db, key, visit, {
     planItemId: item, performerId: performer, assistantId: opt(f, "assistant"), supervisorId: opt(f, "supervisor"), roomId: opt(f, "room"),
     materialRequestId: opt(f, "request"), identityConfirmed: true,
-  }, str(f, "early") ? reason : null));
+  }, str(f, "early") ? reason : null)).then((s) => moved(s, [COPY.ERR_VERSION_CONFLICT], "Tindakan ini baru saja berubah, mungkin sudah dimulai petugas lain. Yang tampil sekarang keadaan terbarunya."));
 }
 
 // Stage forward, Jeda, Lanjut (times only; the timer end never changes anything).
@@ -113,10 +111,10 @@ export async function timerAction(p: RoomFormState, f: FormData): Promise<RoomFo
   return run(p, f, "Tahap berpindah.", (db, key) => advanceStage(db, key, execution, stage)).then(moved);
 }
 // The buttons only offer what the page shows, so a refused stage or pause means a colleague pressed first: the page is drawn again and says so.
-function moved(s: RoomFormState): RoomFormState {
-  if (s.error !== COPY.ERR_INVALID_INPUT && s.error !== COPY.ERR_VERSION_CONFLICT) return s;
+function moved(s: RoomFormState, on = [COPY.ERR_INVALID_INPUT, COPY.ERR_VERSION_CONFLICT], said = "Petugas lain sudah mengubah tahap ini. Yang tampil sekarang keadaan terbarunya."): RoomFormState {
+  if (!s.error || !on.includes(s.error)) return s;
   revalidatePath("/ruang", "layout");
-  return { ...s, error: "Petugas lain sudah mengubah tahap ini. Yang tampil sekarang keadaan terbarunya." };
+  return { ...s, error: said };
 }
 
 // Selesai Tindakan: one of four outcomes, a reason for a stop, material deviations only (fields m:<request>:<item>). A note goes with it in the same
@@ -136,14 +134,14 @@ export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomF
     const m = /^m:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(k);
     if (!m || typeof v !== "string" || v.trim() === "") continue;
     const q = qtyField(v); // round 4: one quantity rule ("." thousands, "," decimal)
-    if (!QTY.test(q)) return stay(p, { error: `Jumlah bahan tidak valid. ${QTY_HINT}` });
+    if (!QTY.test(q)) return stay(p, { error: `Jumlah bahan belum benar. ${QTY_HINT}` });
     (materials[m[1]] ??= []).push({ itemId: m[2], quantity: q });
   }
   const proof = code ? await roomProof(code, false) : null;
   if (code && !proof) return stay(p, { error: "Kode autentikator salah. Tulis kode yang baru, atau kosongkan dan tandatangani catatan nanti." });
   return run(p, f, `Tindakan dicatat: ${OUTCOME_LABEL[outcome].toLowerCase()}.${proof ? " Catatan ditandatangani." : " Catatan masih menunggu tanda tangan pelaksana."}`, async (db, key) => {
     await finishTreatment(db, key, execution, { outcome, reason: outcome === "completed" ? null : reason, ...(Object.keys(materials).length ? { materials } : {}) });
-    if (note) await (proof ? signNote(db, key, execution, note, proof) : keepNote(db, key, execution, note));
+    if (note) await (proof ? signNote(db, key, execution, note, proof, undefined, undefined, Number(str(f, "points")) || undefined) : keepNote(db, key, execution, note));
   });
 }
 
@@ -175,6 +173,6 @@ export async function vialReasonAction(p: RoomFormState, f: FormData): Promise<R
   const vial = str(f, "vial");
   const reason = str(f, "reason");
   if (!UUID.test(request) || !UUID.test(vial)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis alasan medisnya (3–500 huruf)." });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis alasan medisnya, 3 sampai 500 huruf." });
   return run(p, f, "Alasan disimpan. Vial ini boleh dipakai.", (db, key) => giveVialReason(db, key, request, vial, reason));
 }

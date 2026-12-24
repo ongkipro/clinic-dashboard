@@ -4,26 +4,28 @@
 // another context first (HYG-009 B2-1); the database decides authority per section and validation.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
-import { CommandError } from "../../../../lib/command";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
+import { CommandError, lockClinic } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
 import {
-  addClosure, createBranch, type Interval, removeClosure, setDeviceActive, setHours, setRoomActive, setServices, updateProfile, upsertDevice, upsertRoom,
+  addClosure, createBranch, getBranch, type Interval, offeredServices, removeClosure, setDeviceActive, setHours, setRoomActive, setServices, updateProfile, upsertDevice, upsertRoom, weeklyHours,
 } from "../../../../modules/org/branches/branches";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type Conflict, conflictsOf, type Scope } from "../../../../modules/scheduling/appointments/conflicts";
+import { drawnProfile } from "./labels";
 import { outsideHours } from "./outside-hours";
 
 // `conflicts`: on appointment_conflict (Tambah Libur), the live appointments inside the closed hours (HYG-AUDIT-117); after a saved Jam
 // Buka, those outside the new hours.
 export type CabangState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; conflicts?: Conflict[] };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah bagian ini.",
   ERR_NOT_FOUND: "Cabang atau data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data bentrok atau sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
+  changed_since: "Bagian ini baru saja diubah orang lain, jadi isian Anda belum disimpan. Muat ulang halaman untuk melihat isinya, lalu ubah lagi bila perlu.",
   hours_overlap: "Jam buka pada hari yang sama saling bertumpuk.",
   hours_range: "Jam tutup harus setelah jam buka.",
   hours_format: "Tulis jam seperti 09.00.",
@@ -33,7 +35,7 @@ const COPY: Record<string, string> = {
   closure_past: "Libur yang sudah lewat tidak dapat dihapus.",
   branch_closures_range_check: "Isi jam mulai dan selesai, atau kosongkan keduanya untuk libur sehari penuh.",
   branch_closures_reason_check: "Tulis alasan libur (minimal 3 huruf).",
-  branches_whatsapp_check: "Nomor WhatsApp harus berformat +62…",
+  branches_whatsapp_check: "Tulis nomor WhatsApp dengan awalan +62. Contoh: +6281234567890.",
   branches_map_url_check: "Tautan peta harus diawali https://",
   branches_nib_check: "NIB harus 13 digit.",
   branches_publish_check: "Akhir tayang harus setelah awal tayang.",
@@ -45,9 +47,18 @@ const COPY: Record<string, string> = {
   device_label_used: "Nama alat sudah dipakai di cabang ini.",
   name: "Nama cabang 2–120 huruf.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$"))) as Record<string, string>;
 const done = (prev: CabangState, s: CabangState): CabangState => ({ ...s, n: (prev.n ?? 0) + 1 });
+
+// Two people at once: a section is saved whole, so the second save would take the first one's change away without a word. `seen` is the section
+// as this form was drawn; when it reads otherwise now, the save is refused, unless it changes nothing (the same sending a second time).
+async function unchanged(db: Db, f: FormData, read: () => Promise<string>, work: () => Promise<unknown>) {
+  const seen = str(f, "seen");
+  if (seen) await lockClinic(db);
+  const before = seen && await read();
+  await work();
+  if (before !== seen && before !== await read()) throw Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "changed_since" });
+}
 
 async function run(prev: CabangState, f: FormData, branchId: string, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<unknown>, ok: string, scope?: Scope): Promise<CabangState> {
   const rc = await requestContext();
@@ -115,7 +126,7 @@ export async function profileAction(prev: CabangState, f: FormData): Promise<Cab
         }
       }
     }
-    await updateProfile(db, branchId, fields);
+    await unchanged(db, f, async () => drawnProfile(await getBranch(db, branchId) ?? {}, section), () => updateProfile(db, branchId, fields));
   }, "Tersimpan.");
 }
 
@@ -132,7 +143,7 @@ export async function hoursAction(prev: CabangState, f: FormData): Promise<Caban
       weekly.push({ weekday: d, opens: o, closes: c });
     }
   }
-  const s = await run(prev, f, branchId, (db) => setHours(db, branchId, weekly), "Jam buka tersimpan.");
+  const s = await run(prev, f, branchId, (db) => unchanged(db, f, async () => JSON.stringify(await weeklyHours(db, branchId)), () => setHours(db, branchId, weekly)), "Jam buka tersimpan.");
   if (!s.ok) return s;
   // Shorter hours are saved over live appointments; the answer names the ones they leave outside, as a closure does.
   const rc = await requestContext();
@@ -194,6 +205,6 @@ export async function servicesAction(prev: CabangState, f: FormData): Promise<Ca
   const branchId = str(f, "branch");
   if (!UUID.test(branchId)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   const items = f.getAll("item").filter((x): x is string => typeof x === "string" && UUID.test(x));
-  const s = await run(prev, f, branchId, (db) => setServices(db, branchId, items), "Layanan tersedia tersimpan.");
+  const s = await run(prev, f, branchId, (db) => unchanged(db, f, async () => JSON.stringify(await offeredServices(db, branchId)), () => setServices(db, branchId, items)), "Layanan tersedia tersimpan.");
   return s.error ? { ...s, values: { item: items.join(",") } } : s; // every ticked box, not only the last one
 }

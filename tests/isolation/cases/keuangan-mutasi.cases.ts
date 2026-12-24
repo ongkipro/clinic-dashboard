@@ -77,17 +77,11 @@ export default defineCases({
     await victim(env);
     const t = todayJakarta();
     const from = `${t.slice(0, 8)}01`;
-    return as(env, env.actor.tenantId, env.actor.branchId, "finance", async (db) => {
-      const all = { ...await loadMutasiIn(db, { from, to: t, branchId: null }), desk: await settlementDesk(db as never, { from, to: t, branchId: null }) };
-      try {
-        const byBranch = await loadMutasiIn(db, { from, to: t, branchId: env.victim.branchId });
-        return { status: 200, body: JSON.parse(JSON.stringify({ byBranch, all })) };
-      } catch (e) {
-        if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") {
-          return { status: 404, body: JSON.parse(JSON.stringify({ all })) };
-        }
-        throw e;
-      }
-    });
+    const mine = <T>(fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "finance", (db) => fn(db as never));
+    const all = { ...await mine((db) => loadMutasiIn(db, { from, to: t, branchId: null })), desk: await mine((db) => settlementDesk(db, { from, to: t, branchId: null })) };
+    // the refusal is caught after its transaction has ended
+    return mine((db) => loadMutasiIn(db, { from, to: t, branchId: env.victim.branchId })).then(
+      (byBranch) => ({ status: 200, body: JSON.parse(JSON.stringify({ byBranch, all })) }),
+      (e) => { if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { status: 404, body: JSON.parse(JSON.stringify({ all })) }; throw e; });
   },
 });

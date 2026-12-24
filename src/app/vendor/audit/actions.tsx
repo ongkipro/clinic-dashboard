@@ -7,8 +7,8 @@ import s from "../_lib/console.module.css";
 
 const COPY: Record<string, string> = {
   totp_not_verified: "Verifikasi dua langkah Anda sudah lebih dari 10 menit. Keluar lalu masuk kembali untuk melanjutkan.",
-  role_not_held: "Peran Anda tidak mengizinkan ekspor log audit.",
-  ip_not_allowed: "Ekspor audit hanya dari jaringan kantor vendor.",
+  role_not_held: "Peran Anda tidak mengizinkan mengunduh catatan aktivitas.",
+  ip_not_allowed: "Unduhan hanya bisa dari jaringan kantor KlinikMu.",
   rate_limited: "Batas ekspor 5 kali per 5 menit tercapai. Tunggu beberapa menit lalu coba lagi.",
   row_limit_exceeded: "Jumlah baris melebihi batas 10.000 baris. Persempit rentang tanggal atau pilih satu klinik.",
   invalid_range: "Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.",
@@ -47,7 +47,7 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        setError(COPY[String(data.reason)] ?? COPY[String(data.code)] ?? "Ekspor audit tidak dapat diproses. Coba Lagi.");
+        setError(COPY[String(data.reason)] ?? COPY[String(data.code)] ?? "Unduhan tidak dapat diproses. Coba Lagi.");
         return;
       }
       const csv = await res.text();
@@ -56,12 +56,12 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
       try {
         const a = document.createElement("a");
         a.href = url;
-        a.download = "audit-vendor.csv";
+        a.download = "catatan-aktivitas.csv";
         a.click();
       } finally {
         URL.revokeObjectURL(url);
       }
-      setNotice("File audit-vendor.csv berhasil diunduh.");
+      setNotice("Berkas catatan-aktivitas.csv diunduh.");
     } catch {
       setError("Koneksi terputus. Coba Lagi.");
     } finally {
@@ -71,7 +71,7 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
 
   return (
     // `contents`: the button and the message are items of the page's title row; a message takes its own line, so the button never moves.
-    <form method="post" className="contents" onSubmit={onSubmit} aria-label="Unduh CSV audit vendor">
+    <form method="post" className="contents" onSubmit={onSubmit} aria-label="Unduh CSV catatan aktivitas">
       <button type="submit" className={s.plain} aria-disabled={busy} aria-busy={busy}>
         <Download aria-hidden="true" className="size-4 shrink-0" />
         {busy ? "Menyiapkan CSV…" : "Unduh CSV"}

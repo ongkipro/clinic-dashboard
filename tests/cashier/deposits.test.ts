@@ -15,6 +15,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { correctMethod } from "../../src/modules/cashier/corrections/corrections";
 import { applyDeposit, attachOpeningDeposit, cancelAppointmentByClinic, openingDeposits, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
 import { chooseDeposit, correctForfeit, undoCorrection } from "../../src/modules/cashier/deposits/outcomes";
 import { publish } from "../../src/modules/catalog/catalog";
@@ -168,6 +169,34 @@ afterAll(async () => {
   await app?.end();
   await owner?.end();
   await h?.close();
+});
+
+describe("Koreksi Metode of a DP (0356)", () => {
+  it("the DP goes back the way it was really paid: a DP taken by QRIS and corrected to cash is given back in cash, and the other way round", async () => {
+    const taken = async (t: Parameters<typeof receiveDeposit>[3], to: "cash" | "transfer", details?: Record<string, string>) => {
+      const apt = await appointment(A, await patient(A), quarter(48 * H), DOC);
+      const r = await as(FO, (db) => receiveDeposit(db, key(), apt, t));
+      const pay = (await h.admin.query(`select id, shift_id from payments where receipt_id = $1`, [r.receipt_id])).rows[0] as { id: string; shift_id: string };
+      const drawer = async () => Number((await h.admin.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [A.tenantId, pay.shift_id])).rows[0]?.expected ?? 0);
+      const before = await drawer();
+      const k = key();
+      const ask = () => as(FO, (db) => correctMethod(db, k, pay.id, { method: to, details, reason: "Salah tekan metode" }));
+      const c = await ask();
+      expect((await ask()).correctionId).toBe(c.correctionId);
+      const approval = (await h.admin.query(`select approval_id from payment_method_corrections where id = $1`, [c.correctionId])).rows[0].approval_id as string;
+      await as(MGR, (db) => decideApproval(db, approval, true));
+      return { id: r.deposit_id, moved: (await drawer()) - before, receipt: r.receipt_id };
+    };
+    const back = (id: string, method: "cash" | "transfer") => as(MGR, (db) => refundDepositForClinic(db, key(), id, { method, reason: "Dokter sakit", ...(method === "transfer" ? { details: { bank: "BCA", reference: "TRF-DP-1" } } : {}) }));
+    const a = await taken({ method: "qris_manual", details: { reference: "RRN-DP-0001" } }, "cash");
+    expect(a.moved).toBe(200_000);
+    expect((await as(FO, (db) => getReceipt(db, a.receipt))).payments[0]).toMatchObject({ method: "cash", first_method: "qris_manual" });
+    expect((await back(a.id, "cash")).state).toBe("refunded");
+    const b = await taken({ method: "cash", cashTendered: 200_000 }, "transfer", { reference: "TRF-1" });
+    expect(b.moved).toBe(-200_000);
+    expect(await why(back(b.id, "cash"))).toBe("ERR_VERSION_CONFLICT:not_paid_in_cash");
+    expect((await back(b.id, "transfer")).state).toBe("refunded");
+  });
 });
 
 describe("Terima DP", () => {

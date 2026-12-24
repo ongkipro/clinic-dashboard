@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import type { PoolClient } from "pg";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -18,11 +19,11 @@ export const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (
 export const stay = (p: PaperState, error: string): PaperState => ({ error, n: p.n ?? 0 });
 
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat menyimpan perubahan ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat menyimpan perubahan ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat menyimpan perubahan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 
@@ -37,10 +38,10 @@ export async function runPaper(p: PaperState, f: FormData, ok: string, o: { path
     const c = rc.active.context;
     await withTenantContext(await appPool(), c, (db) => fn(db, key, c.activeBranchId ?? ""));
   } catch (e) {
-    let error = "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
-    if (e instanceof GoLiveBlockedError) error = "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+    let error: string;
+    if (e instanceof GoLiveBlockedError) error = "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
     else if (e instanceof CommandError) error = o.reasons?.[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-    else console.error("papers: action failed", { path: o.path, error: e instanceof Error ? e.name : "unknown" });
+    else error = unsure(`papers ${o.path}`, e);
     return { error, n: nAfter(p, e) };
   }
   revalidatePath(o.path, o.path.includes("[") ? "page" : undefined);

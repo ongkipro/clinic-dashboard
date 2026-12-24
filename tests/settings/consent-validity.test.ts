@@ -15,6 +15,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -26,16 +27,6 @@ type T = { tenantId: string; b1: string };
 type P = { acc: string; staffId: string; tenantId: string; role: Role; branch?: string };
 const STEP = stepUpForTests();
 const key = () => crypto.randomUUID();
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 
 async function tenant(): Promise<T> {
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;

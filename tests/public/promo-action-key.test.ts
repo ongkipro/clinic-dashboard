@@ -95,7 +95,7 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
     f.set("promoId", PROMO);
     f.set("validTo", "2026-11-01");
     const s = await versionPromoAction({ n: 1 }, f);
-    expect(s).toMatchObject({ n: 2, error: "Rentang tanggal berlaku tidak valid." });
+    expect(s).toMatchObject({ n: 2, error: "Rentang tanggal berlaku belum benar." });
     expect(version).not.toHaveBeenCalled();
   });
 
@@ -110,7 +110,7 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
     set.mockRejectedValueOnce(Object.assign(new CommandError("ERR_INVALID_INPUT"), { reason: "quota_below_used" }));
     expect(await quotaPromoAction({ n: 1 }, f)).toMatchObject({ n: 2, error: "Kuota tidak boleh di bawah jumlah yang sudah terpakai." });
     f.set("quota", "0");
-    expect(await quotaPromoAction({ n: 2 }, f)).toMatchObject({ n: 3, error: "Kuota harus 1–1.000.000." });
+    expect(await quotaPromoAction({ n: 2 }, f)).toMatchObject({ n: 3, error: "Kuota harus 1 sampai 1.000.000." });
     expect(set).toHaveBeenCalledTimes(2);
   });
 

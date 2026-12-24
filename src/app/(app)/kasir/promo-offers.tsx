@@ -10,7 +10,7 @@ const REFUSED: Record<string, string> = {
 // `bill`: the total before discount as the form knows it (medicines included; the server leaves them out and has the last word).
 function why(o: PromoOffer, bill: number): string {
   if (o.refusal) return REFUSED[o.refusal] ?? "tidak bisa dipakai pasien ini";
-  if (o.min_spend && bill < o.min_spend) return `kurang ${rp(o.min_spend - bill)} dari belanja minimum`;
+  if (o.min_spend && bill < o.min_spend) return `kurang ${rp(o.min_spend - bill)} dari tagihan minimum`;
   return "";
 }
 export const offersFor = (offers: PromoOffer[], item: string) => offers.filter((o) => o.item_ids.includes(item));

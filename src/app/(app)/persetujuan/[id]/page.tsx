@@ -14,6 +14,7 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import type { StatusTone } from "../../../../components/ui/status-badge";
 import { rupiah } from "../../../../modules/approvals/inbox";
 import type { Clinical, ReviewTarget } from "../../../../modules/catalog/catalog";
+import type { ReviewBefore } from "../../../../modules/catalog/service/before-care";
 import { CATEGORY_LABEL, MODE_LABEL, PROFESSION_LABEL } from "../../../../modules/catalog/service/labels";
 import { type CorrectionView, loadDetail } from "../data";
 import { DecideForm } from "../decide-form";
@@ -96,7 +97,7 @@ async function Body({ params, searchParams }: Props) {
         // decides next to the active version: clinical text, aftercare and eligibility for the clinical
         // review; only the recipe for the materials review.
         ...(p.correction ? [{ id: "koreksi", label: "Isi koreksi", content: <CorrectionChange c={p.correction} /> }] : []),
-        ...(p.catalog ? [{ id: "katalog", label: p.catalog.reviewType === "catalog_materials_review" ? "Perubahan resep BHP" : "Perubahan klinis katalog", content: <CatalogChange t={p.catalog} /> }] : []),
+        ...(p.catalog ? [{ id: "katalog", label: p.catalog.reviewType === "catalog_materials_review" ? "Perubahan resep BHP" : "Perubahan klinis katalog", content: <CatalogChange t={p.catalog} before={p.before} /> }] : []),
         {
           id: "permintaan",
           label: "Alasan dan akibat",
@@ -156,7 +157,8 @@ function Change({ label, next, now, hasActive }: { label: string; next: string |
   );
 }
 
-function CatalogChange({ t }: { t: ReviewTarget }) {
+const beforeText = (text: string | null, days: number | null) => (text ? `${days ? `Mulai ${days} hari sebelumnya. ` : ""}${text}` : null);
+function CatalogChange({ t, before }: { t: ReviewTarget; before: ReviewBefore | null }) {
   return (
     <div className="grid min-w-0 gap-3">
       <dl className="m-0 grid gap-3">
@@ -166,6 +168,7 @@ function CatalogChange({ t }: { t: ReviewTarget }) {
               {([["Indikasi", "indications"], ["Kontraindikasi", "contraindications"], ["Persetujuan tindakan", "consentTemplate"], ["Delegasi", "delegation"], ["Aftercare", "aftercareText"]] as const).map(([l, k]) => (
                 <Change key={k} label={l} next={t.proposed![k]} now={t.active ? t.active[k] : null} hasActive={t.hasActive} />
               ))}
+              {before && <Change label="Petunjuk sebelum tindakan" next={beforeText(before.text, before.days)} now={beforeText(before.active_text, before.active_days)} hasActive={t.hasActive} />}
               <Change label="Staf yang boleh" next={eligText(t.proposed)} now={eligText(t.active)} hasActive={t.hasActive} />
             </>
           : <Change label="Resep BHP" next={formulaText(t.formula)} now={formulaText(t.activeFormula)} hasActive={t.hasActive} />}

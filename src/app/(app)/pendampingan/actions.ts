@@ -8,6 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { type FactInput, openIntake, saveIntake, sendIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { confirmSelection, type SelectionItem } from "../../../modules/pharmacy/pharmacy";
 import { assignGuidingBc } from "../../../modules/commission/commission";
@@ -21,28 +23,25 @@ import { qtyField } from "../../../modules/import/sheet";
 
 export type IntakeState = { error?: string; ok?: string; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Hanya BC cabang ini yang membuka pendampingan, dan hanya BC yang mengisi intake yang mengubahnya.",
+  ERR_FORBIDDEN: "Hanya BC cabang ini yang membuka pendampingan. Intake hanya diubah oleh BC yang mengisinya.",
   ERR_NOT_FOUND: "Kunjungan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Intake sudah terkirim atau kunjungan sudah selesai. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian. Keluhan wajib diisi (3–1000 huruf) sebelum dikirim.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_INVALID_INPUT: "Periksa kembali isian. Keluhan wajib diisi sebelum dikirim, 3 sampai 1.000 huruf.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-96 (the HYG-AUDIT-95 rule, BC Pembimbing only): a refusal before the database call keeps n, so the form keeps its key (unused,
 // or the one to keep after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("pendampingan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("pendampingan", e);
 };
 
-async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<T>, fail = message): Promise<{ value?: T; error?: string }> {
+async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<T>, fail = message): Promise<{ value?: T; error?: string; unsure?: boolean }> {
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT };
   const rc = await requestContext();
@@ -52,7 +51,7 @@ async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof w
   try {
     return { value: await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key)) };
   } catch (e) {
-    return { error: fail(e) };
+    return { error: fail(e), unsure: !known(e) }; // unsure: it may be stored, so the form keeps its key
   }
 }
 
@@ -60,7 +59,7 @@ export async function openAction(p: IntakeState, f: FormData): Promise<IntakeSta
   const visit = str(f, "visit");
   if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
   const r = await inContext(f, (db, key) => openIntake(db, key, visit));
-  if (r.error) return next(p, { error: r.error });
+  if (r.error) return (r.unsure ? stay : next)(p, { error: r.error });
   redirect(`/pendampingan/${visit}`);
 }
 
@@ -111,7 +110,7 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
     if (missing.length === 0) await sendIntake(db, sendKey, intake);
     return { saved, missing };
   });
-  if (r.error) return next(p, { error: r.error });
+  if (r.error) return (r.unsure ? stay : next)(p, { error: r.error });
   if (r.value && !r.value.saved.ok) return next(p, { error: REFUSAL[r.value.saved.code] ?? COPY.ERR_INVALID_INPUT });
   revalidatePath(`/pendampingan/${visit}`);
   revalidatePath("/pendampingan");
@@ -124,7 +123,7 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
 // the BC who confirms is the guiding and closing BC. The visit then waits in Kasir ▸ Siap ditagih.
 const SELECTION_REASON: Record<string, string> = {
   special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
-  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta admin melengkapi katalog.",
+  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta Admin Pusat melengkapinya di katalog.",
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi.",
   "the visit is closed": "Kunjungan sudah selesai.",
@@ -147,11 +146,11 @@ export async function confirmAction(p: IntakeState, f: FormData): Promise<Intake
   }
   const r = await inContext(f, (db, key) => confirmSelection(db, key, visit, { items }), (e) =>
     (e instanceof CommandError ? SELECTION_REASON[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e));
-  if (r.error) return next(p, { error: r.error });
+  if (r.error) return (r.unsure ? stay : next)(p, { error: r.error });
   revalidatePath(`/pendampingan/${visit}`);
   revalidatePath("/pendampingan");
   revalidatePath("/kasir");
-  return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
+  return next(p, { ok: "Pilihan pasien dikirim ke Kasir." });
 }
 
 // BC Pembimbing (HYG-AUDIT-42; K17/K19 commission, guiding_bc_assign): the acting BC becomes the guiding BC of an active care plan that has

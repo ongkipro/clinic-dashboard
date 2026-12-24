@@ -1,24 +1,24 @@
-// Konsol Vendor › Templat Global (UX-54 vendor scope, 19 §3; T-129 + HYG-024).
+// Konsol Vendor › Dokumen Situs Klinik (UX-54 vendor scope, 19 §3; T-129 + HYG-024).
 // Platform owner only; reads versioned plain-text vendor_legal_templates. Each version's text is shown on request (React text, escaped);
 // the editor starts from the active version of the chosen kind, or from the built-in text the public site uses until one is saved.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { listLegalTemplates } from "../../../modules/vendor/console/console";
 import { DEFAULT_LEGAL_TEMPLATES } from "../../../modules/public-site/legal-templates";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam, whenWib } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { TemplateSaveForm } from "./actions";
 
-export const metadata: Metadata = { title: "Templat Global" };
+export const metadata: Metadata = { title: "Dokumen Situs Klinik" };
 
 const HREF = "/vendor/templat";
-const TITLE = "Templat Global";
-const LEAD = "Teks kebijakan dan ketentuan di situs publik klinik.";
+const TITLE = "Dokumen Situs Klinik";
+const LEAD = "Kebijakan privasi, syarat, dan aturan pembatalan yang tampil di situs semua klinik.";
 
 const KIND_LABEL: Record<string, string> = {
   "kebijakan-privasi": "Kebijakan Privasi",
@@ -44,10 +44,7 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
     res = { ok: false as const, code: "ERR_INTERNAL", reason: "read_error" };
   }
   const head = (
-    <div className={s.head}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>{LEAD}</p>
-    </div>
+    <PageHead href={HREF} title={TITLE} lead={LEAD} />
   );
   if (!res.ok) {
     if (res.reason === "role_not_held") return denied();
@@ -55,7 +52,7 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Daftar templat global belum dapat dimuat.</p>
+          <p className={s.boxText}>Dokumen situs belum dapat dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Coba Lagi
           </Link>
@@ -82,9 +79,9 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
       <section className={s.section} aria-labelledby="versi">
         <h2 id="versi" className={s.sectionTitle}>Riwayat Versi</h2>
         {rows.length === 0 ? (
-          <ListEmpty title="Belum ada versi tersimpan." />
+          <ListEmpty title="Belum ada versi tersimpan.">Situs klinik memakai teks bawaan sampai ada versi yang diaktifkan.</ListEmpty>
         ) : (
-          <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Riwayat versi templat">
+          <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Riwayat versi dokumen">
             {rows.map((r) => (
               <li key={r.id} className={s.card} data-kind={r.kind} data-version={r.version}>
                 <div className={s.header}>

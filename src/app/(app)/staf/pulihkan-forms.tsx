@@ -9,15 +9,10 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { cancelRecoveryAction, issueRecoveryAction, type RecoveryState } from "./pulihkan-actions";
-
-// Minted per mount, remounted when n moves (every known answer); an unknown outcome keeps n, so a retry replays (kasir retry.ts).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 const field = "grid min-w-0 gap-1.5";
 

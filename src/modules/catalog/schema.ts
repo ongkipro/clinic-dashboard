@@ -83,6 +83,9 @@ export const catalogVersions = pgTable(
     bufferMin: integer("buffer_min"),
     onlineBookable: boolean("online_bookable").notNull().default(false),
     aftercareText: text("aftercare_text"),
+    // Petunjuk sebelum tindakan: what the patient avoids, and from how many days before (clinical, reviewed with the aftercare text).
+    beforeText: text("before_text"),
+    beforeDays: integer("before_days"),
     // GAP-10 (migration 0178): days after a completed treatment to the PR-30 recall follow-up; null = off. Operational (no review).
     recallAfterDays: integer("recall_after_days"),
     reason: text("reason").notNull(),

@@ -17,7 +17,7 @@ export const UNBRANCHED = "-";
 const unavailable = (reason: string): Amount => ({ state: "unavailable", reason });
 const isRp = (n: unknown): n is number => Number.isSafeInteger(n); // integer rupiah, no float
 // The reader's total. No rows = nothing owed / receivable: a real Rp0 (the reader answered), not a missing figure.
-const fromTotal = (t: number | null): Amount => (t === null ? { state: "value", rp: 0 } : isRp(t) ? { state: "value", rp: t } : unavailable("Nilai tidak valid"));
+const fromTotal = (t: number | null): Amount => (t === null ? { state: "value", rp: 0 } : isRp(t) ? { state: "value", rp: t } : unavailable("Data belum bisa dibaca"));
 
 // ── K17 Komisi terutang (owed) = accrued + adjusted + paid_net ─────────────────────────────────────────────────────────────────────────
 // paid_net is what the paid batches cleared of commission owed, signed NEGATIVE. Since 0269 a staff member's debt is no part of it: it stands beside it
@@ -37,7 +37,7 @@ export function sumK17(d: Dims): number | null {
 export function k17Owed(p: KpiPayload): Amount {
   if (p.total !== null) return fromTotal(p.total);
   const s = sumK17(p.by_dim);
-  return s === null ? unavailable("Rincian komisi belum dikenali") : { state: "value", rp: s };
+  return s === null ? unavailable("Rincian komisi belum bisa dibaca") : { state: "value", rp: s };
 }
 
 // One branch's owed, from the CONSOLIDATED answer. A batch paid since 0269 has its branches; one from before it sits under UNBRANCHED, and the reader drops
@@ -51,7 +51,7 @@ export function k17ForBranch(p: KpiPayload, branchId: string): Amount {
     return unavailable(K17_NO_BRANCH);
   }
   const s = sumK17(p.by_branch[branchId] ?? {}); // no entry = no rows at that branch
-  return s === null ? unavailable("Rincian komisi belum dikenali") : { state: "value", rp: s };
+  return s === null ? unavailable("Rincian komisi belum bisa dibaca") : { state: "value", rp: s };
 }
 
 // What staff still have to give back of paid commission (clinic-wide), beside K17 and never subtracted from it; 0 when the reader does not name it.
@@ -74,7 +74,7 @@ export function k4Card(p: KpiPayload): K4Card {
   if (typeof u !== "number" || !Number.isInteger(u) || u < 0) return allUnavailable("Kelengkapan piutang belum dapat dipastikan");
   if (u > 0 || p.extra?.complete === false) return allUnavailable("Piutang belum lengkap: ada pembatalan tagihan yang tanggalnya belum dapat ditentukan");
   const known: string[] = Object.values(BUCKET);
-  if (Object.keys(p.by_dim).some((k) => !known.includes(k) || !isRp(p.by_dim[k]))) return allUnavailable("Rincian piutang belum dikenali");
+  if (Object.keys(p.by_dim).some((k) => !known.includes(k) || !isRp(p.by_dim[k]))) return allUnavailable("Rincian piutang belum bisa dibaca");
   const at = (k: keyof typeof BUCKET): Amount => ({ state: "value", rp: p.by_dim[BUCKET[k]] ?? 0 }); // a bucket without rows is a real Rp0
   return { amount: fromTotal(p.total), aging: { d0_30: at("d0_30"), d31_60: at("d31_60"), d61_90: at("d61_90"), d90: at("d90") } };
 }

@@ -5,11 +5,12 @@ import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { loadReturns } from "../../data";
-import { Fresh, ReturnForm } from "../../forms";
+import { ReturnForm } from "../../forms";
+import { Fresh } from "../../form-parts";
 import { branchQ, Main, NotOkState, wideRole } from "../../frame";
 import { NO_RETURN } from "../../labels";
 
-export const metadata: Metadata = { title: "Retur ke Pemasok — Pembelian" };
+export const metadata: Metadata = { title: "Retur ke Pemasok · Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang } = await searchParams;

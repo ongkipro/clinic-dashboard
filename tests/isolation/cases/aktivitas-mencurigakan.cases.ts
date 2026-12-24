@@ -38,15 +38,10 @@ export default defineCases({
       await submitShiftCount(db, crypto.randomUUID(), shiftId, { countedCash: amount, reason: "Uji isolasi" });
     });
     const t = day();
-    return as(env, env.actor, "auditor", async (db) => {
-      const at = (branchId: string | null) => loadActivityIn(db, { filters: { from: `${t.slice(0, 8)}01`, to: t, branchId }, kind: null, people: false });
-      const all = JSON.parse(JSON.stringify(await at(null)));
-      try {
-        return { status: 200, body: { all, byBranch: JSON.parse(JSON.stringify(await at(env.victim.branchId))) } };
-      } catch (e) {
-        if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { status: 404, body: { all, byBranch: null } };
-        throw e;
-      }
-    });
+    const at = (branchId: string | null) => as(env, env.actor, "auditor", (db) => loadActivityIn(db, { filters: { from: `${t.slice(0, 8)}01`, to: t, branchId }, kind: null, people: false }));
+    const all = JSON.parse(JSON.stringify(await at(null)));
+    // the refusal is caught after its transaction has ended
+    return at(env.victim.branchId).then((x) => ({ status: 200, body: { all, byBranch: JSON.parse(JSON.stringify(x)) } }),
+      (e) => { if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { status: 404, body: { all, byBranch: null } }; throw e; });
   },
 });

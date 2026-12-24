@@ -4,8 +4,9 @@
 // carry the form's key: new after an answer of the database, kept before it and after an unknown outcome (HYG-AUDIT-95/96).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { keep, str, UUID } from "../../../../lib/form";
 import { EncryptionUnavailableError } from "../../../../lib/keys/runtime";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -14,13 +15,12 @@ import { nAfter } from "../../kasir/retry";
 import { CONTACTS, DECLINED, HELD, METHOD, TOLD } from "./labels";
 
 export type ContactFormState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat meneruskan atau menjawab permintaan data.",
   ERR_NOT_FOUND: "Data ini tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Permintaan ini sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah data.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   contact_is_patient: "Nomor ini milik pasien atau wali pasien. Catat permintaannya di Permintaan Data Pasien.",
   contact_cleared: "Data orang ini sudah dihapus.",
@@ -30,10 +30,7 @@ const COPY: Record<string, string> = {
   answered_meanwhile: "Petugas lain baru saja menjawab permintaan ini. Muat ulang halaman untuk melihat jawabannya.",
   already_decided: "Permintaan ini sudah dijawab. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const wib = (v: string) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? new Date(`${v}:00+07:00`) : null);
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 
 async function run<T>(p: ContactFormState, f: FormData, work: (db: Db, key: string) => Promise<T>): Promise<{ r: T } | { s: ContactFormState }> {
   const stay = (error: string, n = p.n ?? 0) => ({ s: { error, values: keep(f), n } });
@@ -47,7 +44,7 @@ async function run<T>(p: ContactFormState, f: FormData, work: (db: Db, key: stri
     return { r: await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key)) };
   } catch (e) {
     if (e instanceof CommandError) return stay(COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, nAfter(p, e));
-    if (e instanceof EncryptionUnavailableError) return stay("Kunci data klinik belum tersedia, jadi data belum dihapus. Hubungi tim dukungan.");
+    if (e instanceof EncryptionUnavailableError) return stay("Kunci data klinik belum tersedia, jadi data belum dihapus. Hubungi KlinikMu.");
     console.error("privasi: contact request failed", { error: e instanceof Error ? e.name : "unknown" });
     return stay("Belum pasti tersimpan. Tekan lagi untuk memastikan.");
   }

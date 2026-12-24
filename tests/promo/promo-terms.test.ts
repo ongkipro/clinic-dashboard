@@ -11,7 +11,7 @@ import { dayAt, key, type P, packageWorld, why } from "../packages/package-world
 
 let w: Awaited<ReturnType<typeof packageWorld>>;
 let MK: P;
-let serum: string, drug: string, pack: string;
+let serum: string, toner: string, drug: string, pack: string;
 const month = () => Number(dayAt().slice(5, 7));
 
 async function product(c: string, name: string, price: number) {
@@ -43,13 +43,14 @@ beforeAll(async () => {
   w = await packageWorld();
   MK = await w.person(w.A, "marketing");
   serum = await product("TRM-SRM", "Serum Syarat", 1_000_000);
+  toner = await product("TRM-TNR", "Toner Syarat", 1_000_000);
   drug = await product("TRM-OBT", "Krim Resep Syarat", 700_000);
   await w.h.admin.query(`update stock_items set registration_no = 'DBL1234567890A1' where catalog_item_id = $1`, [drug]);
   pack = await w.packageItem("TRM-PKT", 3_000_000, [{ serviceItemId: w.facial, count: 2 }, { serviceItemId: w.laser, count: 1 }]);
 }, 300_000);
 afterAll(() => w?.close());
 
-describe("belanja minimum", () => {
+describe("tagihan minimum", () => {
   it("counts the whole bill before the discount and without medicines", async () => {
     const c = await make({ minSpend: 1_500_000 });
     expect(await why(bill([{ item: serum, promo: c.code }]))).toBe("ERR_VERSION_CONFLICT:promo_min_spend");
@@ -114,6 +115,30 @@ describe("bayar dengan", () => {
     } finally {
       await w.h.admin.query(`alter table invoice_lines enable always trigger invoice_lines_guard`);
     }
+  });
+  it("a large bill: the one payment reaches the minimum after the discount, not Rp1", async () => {
+    const c = await make({ payMethod: "edc", payBank: "BCA", minSpend: 1_000_000 });
+    const inv = await bill([{ item: serum, qty: 5, promo: c.code }]); // Rp5 jt, Rp1 jt off
+    expect((await w.as(w.FO, (db) => promoBillTerms(db, inv)))[0]).toMatchObject({ amount: 800_000 });
+    expect(await why(pay(inv, [edc(1), cash(3_999_999)]))).toBe("ERR_VERSION_CONFLICT:promo_payment");
+    expect(await why(pay(inv, [edc(800_000), cash(3_200_000)]))).toBe("ok");
+  });
+  it("another discount on the bill does not make it unpayable", async () => {
+    const a = await make({ payMethod: "edc", payBank: "BCA", minSpend: 2_000_000, discountKind: "rupiah", discountValue: 100_000 });
+    const b = await make({ discountKind: "rupiah", discountValue: 400_000, itemIds: [toner] });
+    const inv = await bill([{ item: serum, promo: a.code }, { item: toner, promo: b.code }]);
+    expect(await why(pay(inv, [cash(1_500_000)]))).toBe("ERR_VERSION_CONFLICT:promo_payment");
+    expect(await why(pay(inv, [edc(1_500_000)]))).toBe("ok");
+  });
+  it("two codes for one way of paying: one payment does not answer for both unless it covers both", async () => {
+    const a = await make({ payMethod: "edc", payBank: "BCA" }), b = await make({ payMethod: "edc", payBank: "PT Bank BCA", itemIds: [toner] });
+    const inv = await bill([{ item: serum, promo: a.code }, { item: toner, promo: b.code }]);
+    expect(await why(pay(inv, [edc(800_000), cash(800_000)]))).toBe("ERR_VERSION_CONFLICT:promo_payment");
+    expect(await why(pay(inv, [edc(1_600_000, "Bank BCA")]))).toBe("ok");
+  });
+  it("an item given for its full price in discount still counts for the minimum before the discount", async () => {
+    const c = await make({ minSpend: 1_000_000, discountValue: 100 });
+    expect(await why(bill([{ item: serum, promo: c.code }]))).toBe("ok");
   });
   it("a code without the new terms is paid in any way, as before", async () => {
     const c = await make();
@@ -201,7 +226,7 @@ describe("what a new code may name, and who reads what runs", () => {
       expect(o.map((x) => x.code)).not.toContain(there.code);
     }
     const o = (await read(w.FO)).find((x) => x.code === c.code)!;
-    expect([promoValue(o), promoConditions(o), o.items, o.left]).toEqual(["20%, paling banyak Rp150.000", ["belanja minimum Rp900.000", "bayar dengan EDC Mandiri"], ["Serum Syarat"], 10]);
+    expect([promoValue(o), promoConditions(o), o.items, o.left]).toEqual(["20%, paling banyak Rp150.000", ["tagihan minimum Rp900.000", "bayar dengan EDC Mandiri"], ["Serum Syarat"], 10]);
     expect((await read(w.BC, w.A.b2)).map((x) => x.code)).toContain(there.code);
     await w.as(MK, (db) => versionPromoCode(db, key(), c.id, terms()));
     const v = (await w.as(MK, (db) => listPromoCodes(db))).find((x) => x.id === c.id)!.versions;

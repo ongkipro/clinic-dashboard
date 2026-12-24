@@ -5,7 +5,7 @@
 // locked with its validity and each line's dispensing state. Every form posts its rendered context and an idempotency
 // key; the key survives an unknown outcome (the action keeps n) and is rotated after a known answer.
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { useActionState, useId } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { SubmitButton } from "../../../components/ui/submit-button";
@@ -16,11 +16,13 @@ import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { addRxItemAction, createRxAction, removeRxItemAction, type RxState, rxWeightAction, signRxAction } from "./actions";
+import type { SentBack } from "../../../modules/pharmacy/pickups";
 import type { CatalogOption, SheetRx } from "./data";
 import { StepUpSign } from "./forms";
 import { allergiesInName } from "./labels";
 import { ReleaseForm } from "../apotek/release-forms";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const hintCls = "m-0 text-xs text-muted-foreground";
 const muted = "m-0 text-sm text-muted-foreground";
@@ -29,13 +31,11 @@ const badge = "max-w-full items-start justify-self-start whitespace-normal text-
 const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const dateTime = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 const qty = (n: number) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 }).format(Number(n));
+const SAID = { allergy: "alergi baru atau reaksi kulit", pregnancy: "hamil, menyusui, atau merencanakan hamil", side_effects: "keluhan atau efek samping dari obat ini" } as const;
+const sentBackText = (x: SentBack) => `Dikembalikan apoteker ${date(x.at)}, obat berikutnya belum diberikan. Pasien menyebut: ${(Object.keys(SAID) as (keyof typeof SAID)[]).filter((k) => x.changed[k]).map((k) => SAID[k]).join("; ")}.`;
 const DISPENSING: Record<string, string> = { queued: "menunggu disiapkan", prepared: "disiapkan", handed: "diserahkan", cancelled: "dibatalkan" };
 
 type Base = { ctx: RenderedContext; visit: string };
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function Hidden({ ctx, visit, rx }: Base & { rx?: string }) {
   return (<><ContextFields ctx={ctx} /><input type="hidden" name="visit" value={visit} />{rx && <input type="hidden" name="rx" value={rx} />}</>);
 }
@@ -99,6 +99,7 @@ function RxCard({ base, rx, products, allergies, editable }: {
               </span>
               {signed && i.dispensing && <StatusBadge tone="neutral">{`Apotek: ${DISPENSING[i.dispensing.state] ?? i.dispensing.state}`}</StatusBadge>}
               {signed && i.dispensing && rx.stopped[i.dispensing.id] && <span className={hintCls}>{`Alasan apoteker: ${rx.stopped[i.dispensing.id]}`}</span>}
+              {signed && rx.sentBack[i.id] && <span className={hintCls}>{sentBackText(rx.sentBack[i.id])}</span>}
               {/* P03 (rulebook 26): the patient needs it now; the cashier bills it after. */}
               {signed && i.dispensing && rx.released.includes(i.dispensing.id) && i.dispensing.state !== "handed" && i.dispensing.state !== "cancelled" && <StatusBadge tone="neutral">Boleh diserahkan sebelum dibayar</StatusBadge>}
               {signed && base.ctx.r === "doctor" && !rx.released.includes(i.dispensing?.id ?? "") && (i.dispensing?.state === "queued" || i.dispensing?.state === "prepared") && <ReleaseForm ctx={base.ctx} dispensing={i.dispensing.id} name={i.item.name} cases={[]} />}
@@ -116,7 +117,7 @@ function RxCard({ base, rx, products, allergies, editable }: {
       {editable && rx.items.length > 0 && rx.valid_days && <p className={muted}>{`Setelah ditandatangani, resep berlaku ${rx.valid_days} hari.`}</p>}
       {editable && rx.items.length > 0 && (
         <StepUpSign action={signRxAction} label="Tanda tangani resep"
-          hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, resep terkunci dan dikirim ke apotek.">
+          hint="6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir. Setelah ditandatangani, resep terkunci dan dikirim ke apotek.">
           <Hidden {...base} rx={rx.id} />
         </StepUpSign>
       )}

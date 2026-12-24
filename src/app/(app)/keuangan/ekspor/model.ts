@@ -20,7 +20,7 @@ export type JournalGate = { kind: "open" } | { kind: "blocked"; reason: string; 
 export function journalGate(s: { map_signed: boolean; activated: boolean } | null): JournalGate {
   if (!s) return { kind: "unknown" };
   if (!s.map_signed) {
-    return { kind: "blocked", reason: "Ekspor jurnal terkunci sampai pemetaan akun disetujui penanggung jawab keuangan klinik", unblock: "Finance atau Owner membaca dan menandatangani usulan pemetaan akun di Kepatuhan",
+    return { kind: "blocked", reason: "Ekspor jurnal terkunci sampai pemetaan akun disetujui penanggung jawab keuangan klinik", unblock: "Keuangan atau Owner membaca dan menandatangani usulan pemetaan akun di Kepatuhan",
       href: "/kepatuhan/posting_map_signoff" };
   }
   if (!s.activated) {

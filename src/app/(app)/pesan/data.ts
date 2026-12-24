@@ -1,7 +1,7 @@
 // Pesan data (UX-17; T-090). The database decides who reads (DEC-102): threads for the inbox roles (owner read-only), templates for the
 // configuration roles and the inbox, the WABA status from T-089. Message bodies are opened on the server for the inbox roles only (W-10).
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type InboxList, inboxList, inboxThread, type TemplateList, templateList, type Thread } from "../../../modules/messaging/inbox/inbox";
 import { outboundBacklog } from "../../../modules/messaging/outbound/outbound";
@@ -15,7 +15,6 @@ export const INBOX_READERS = new Set(["owner", "central_cs", "manager", "fo_cash
 export const TEMPLATE_READERS = new Set(["owner", "admin_pusat", "marketing", "central_cs", "manager", "fo_cashier", "bc", "auditor"]);
 export const NUMBER_READERS = TEMPLATE_READERS;
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not-found"; role?: string };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 
 async function frame<T>(readers: Set<string>, fn: (db: Db) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string; staffId: string | null;
     allowed: readonly string[] | "*" } & T)> {

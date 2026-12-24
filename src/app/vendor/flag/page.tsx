@@ -3,17 +3,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { listFeatureFlags } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Fitur Khusus Klinik" };
 
 const HREF = "/vendor/flag";
 const TITLE = "Fitur Khusus Klinik";
-const LEAD = "Fitur khusus tender per klinik.";
+const LEAD = "Fitur di luar paket biasa yang dijanjikan ke satu klinik lewat kontraknya.";
 
 export default async function FlagPage({ searchParams }: { searchParams: Promise<{ tenant?: string | string[] }> }) {
   const gate = await consoleGate();
@@ -36,12 +36,9 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
     if (res.reason === "role_not_held") return denied();
     return shell(
       <div className={s.page}>
-        <div className={s.head}>
-          <h1 className={s.title}>{TITLE}</h1>
-          <p className={s.lead}>{LEAD}</p>
-        </div>
+        <PageHead href={HREF} title={TITLE} lead={LEAD} />
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Katalog fitur tender belum dapat dimuat.</p>
+          <p className={s.boxText}>Daftar fitur khusus belum dapat dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Coba Lagi
           </Link>
@@ -53,23 +50,22 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
   const { catalogue } = res.data;
   return shell(
     <div className={s.page}>
-      <div className={s.head}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>{LEAD}</p>
-      </div>
+      <PageHead href={HREF} title={TITLE} lead={LEAD} />
       {catalogue.length === 0 ? (
-        <ListEmpty title="Belum ada fitur khusus yang bisa diaktifkan." />
+        <ListEmpty title="Belum ada fitur khusus.">
+          Semua klinik memakai fitur yang sama. Fitur khusus baru muncul di sini setelah dibuat untuk kontrak satu klinik, lengkap dengan nomor kontraknya.
+        </ListEmpty>
       ) : (
         <section className={s.section} aria-labelledby="daftar">
-          <h2 id="daftar" className={s.sectionTitle}>Katalog fitur tender</h2>
-          <div className={`${s.tableWrap} ${s.tableAlways}`} role="region" aria-label="Katalog fitur tender" tabIndex={0}>
+          <h2 id="daftar" className={s.sectionTitle}>Daftar fitur khusus</h2>
+          <div className={`${s.tableWrap} ${s.tableAlways}`} role="region" aria-label="Daftar fitur khusus" tabIndex={0}>
             <table className={s.table}>
-              <caption className="sr-only">Katalog fitur tender</caption>
+              <caption className="sr-only">Daftar fitur khusus</caption>
               <thead>
                 <tr>
-                  <th scope="col">Kunci</th>
-                  <th scope="col">Label</th>
-                  <th scope="col">Referensi Tender</th>
+                  <th scope="col">Kode</th>
+                  <th scope="col">Fitur</th>
+                  <th scope="col">Nomor kontrak</th>
                 </tr>
               </thead>
               <tbody>

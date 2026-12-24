@@ -106,7 +106,7 @@ export async function loadMutasiIn(db: pg.ClientBase, filters: MutasiFilters): P
 
   const byMethod: MutasiMethodRow[] = Object.entries(res.by_dim ?? {})
     .filter(([, amount]) => amount !== 0)
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => b[1] - a[1])
     .map(([dim, amount]) => ({ dim, amount }));
 
   const byBranch: MutasiBranchRow[] = Object.entries(res.by_branch ?? {})

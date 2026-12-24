@@ -108,7 +108,7 @@ try {
     await section(p).getByRole("button", { name: "Ganti BC Pembimbing" }).click();
     await form(p).waitFor();
   };
-  const REASON_ERR = "Tulis alasan penggantian (3–500 karakter).";
+  const REASON_ERR = "Tulis alasan penggantian (3 sampai 500 huruf).";
   // Profile at a width (and 200 % text), optionally with a prepared state, measured and shot.
   const at = async (p: Page, w: number, zoom: 1 | 2, name: string, prep?: () => Promise<void>) => {
     await p.setViewportSize({ width: w, height: 900 });

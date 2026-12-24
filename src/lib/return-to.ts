@@ -22,3 +22,10 @@ export function lockedPage(from: unknown, areas: ReadonlySet<string>): string {
   const at = new URL(from, "http://app.invalid");
   return at.origin === "http://app.invalid" && areas.has(at.pathname.split("/")[1]) ? at.pathname + at.search : "/";
 }
+
+/** Request header with the address of the page being opened; set by src/proxy.ts on the app host for every request. */
+export const PAGE_HEADER = "x-page";
+/** The sign-in screen for a page opened without a session: it carries the wanted address, which is checked again after the sign-in. */
+export function signInFor(page: string | null): string {
+  return page && /^\/[a-z]/.test(page) && page.length <= 500 ? `/masuk?ke=${encodeURIComponent(page)}` : "/masuk";
+}

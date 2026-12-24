@@ -6,11 +6,7 @@ import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 
-export class WaitlistError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class WaitlistError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {

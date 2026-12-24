@@ -187,10 +187,57 @@ describe("VAT of value moved to the balance", () => {
     await w.as(RO, (db) => unmergeWithMoney(db, key(), mergeId, "Dua orang yang berbeda, salah digabung", [], v.outcome!.stamp));
     expect(await left(kept)).toBe(333_000);
     expect(await left(dup)).toBe(G);
+    // the part still knows its package and its owner, for a refund of that package or another merge
+    expect((await w.h.admin.query(`select l.source_id, l.patient_id from balance_accounts a cross join lateral balance_vat_lots(a.tenant_id, a.id) l where a.patient_id = $1`, [dup])).rows)
+      .toEqual([{ source_id: theirs.pkg, patient_id: dup }]);
     expect(await owed()).toBe(before + 33_000 + V);
     await buy(dup, taxed, [saldo(G)]);
     expect(await owed()).toBe(before + 33_000 + V);
     await agree();
+  });
+
+  it("a round amount leaves no rupiah to decide; a DP without VAT taken back never lowers the VAT of a package", async () => {
+    const round = await item("taxable_service", "T8-RD", 1_000_000); // VAT 99,099: 999,999.45 back again
+    const pid = await w.patient(w.A, w.A.b1);
+    await cancel((await buy(pid, round, [cash(1_000_000)])).pkg);
+    await buy(pid, round, [saldo(1_000_000)]);
+    expect(await moves(pid)).toEqual([["held", 1_000_000, 99_099], ["used", -1_000_000, -99_099]]);
+    await agree();
+
+    const other = await w.patient(w.A, w.A.b1);
+    await cancel((await buy(other, taxed, [cash(G)])).pkg);
+    const c = w.h.admin;
+    try {
+      await c.query("begin");
+      await c.query(`select balance_post($1, $2, $3, 'dp_correction_undo', -300000, jsonb_build_object('source_kind', 'booking_deposit', 'source_id', uuid_generate_v7()), 'dp_undo_test', $4, 'owner')`, [w.A.tenantId, other, w.A.b1, w.OWN.staffId]);
+      await c.query("set constraints all immediate");
+      expect((await c.query(`select m.kind, m.value::int v from balance_vat_moves m join balance_accounts a on a.id = m.account_id where a.patient_id = $1 order by m.seq`, [other])).rows)
+        .toEqual([{ kind: "held", v: G }, { kind: "exempt", v: -300_000 }]);
+    } finally {
+      await c.query("rollback");
+    }
+  });
+
+  it("a bill of taxed and exempt lines paid from the balance in three parts leaves no rupiah of rounding to decide", async () => {
+    const pid = await w.patient(w.A, w.A.b1);
+    await cancel((await buy(pid, await item("taxable_service", "T8-RC", 100_000), [cash(100_000)])).pkg);
+    await topUp(pid, 200_000);
+    const c = w.h.admin;
+    const pay = (await c.query(`select id from payments where patient_id = $1 order by received_at desc limit 1`, [pid])).rows[0].id;
+    try {
+      await c.query("begin");
+      await c.query("alter table balance_entries disable trigger balance_entries_guard; drop index balance_entries_payment_key"); // three uses beside one payment, rolled back
+      // the share balance_vat_taxed_part reads for a third of a receivable of 300.000 with 100.000 taxed
+      await c.query(`create or replace function balance_vat_taxed_part(p_tenant uuid, p_payment uuid) returns bigint language sql stable set search_path = pg_catalog, pg_temp as 'select (100000::bigint * 100000 / 300000)'`);
+      for (const n of [1, 2, 3])
+        await c.query(`select balance_post($1, $2, $3, 'use', -100000, jsonb_build_object('payment_id', $4::uuid), $5, $6, 'fo_cashier')`, [w.A.tenantId, pid, w.A.b1, pay, `vat_parts_${n}`, w.FO.staffId]);
+      await c.query("set constraints all immediate");
+      const rows = (await c.query(`select m.kind, m.value::int v from balance_vat_moves m join balance_accounts a on a.id = m.account_id where a.patient_id = $1 order by m.seq`, [pid])).rows;
+      expect(rows.filter((r) => r.kind === "exempt")).toEqual([]);
+      expect(rows.reduce((x, r) => x + r.v, 0)).toBe(0);
+    } finally {
+      await c.query("rollback");
+    }
   });
 
   it("withdrawn: nothing new is kept, what was kept is still released; rows are never changed; a non-member reads nothing", async () => {

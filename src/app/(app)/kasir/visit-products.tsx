@@ -30,7 +30,7 @@ const note = (p: VisitProduct) => [
 export function VisitProducts({ ctx, products, marks }: { ctx: RenderedContext; products: VisitProduct[]; marks: boolean }) {
   if (products.length === 0) return null;
   return (
-    <FormSection title="Produk dan obat" description="Diserahkan apotek setelah dibayar. Tandai yang tidak jadi diambil pasien." stacked>
+    <FormSection title="Produk dan obat" description="Apotek menyerahkannya setelah dibayar. Tandai yang tidak jadi diambil pasien." stacked>
       <ul aria-label="Produk dan obat" className={list}>
         {products.map((p) => {
           const st = productState(p);

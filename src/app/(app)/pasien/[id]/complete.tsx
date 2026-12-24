@@ -53,7 +53,7 @@ export function CompleteData({ ctx, patient, before, missing, nik }: { ctx: Rend
         <p className={FIELD_HINT}>Tanyakan saat pasien datang. Yang belum dijawab boleh dikosongkan dan diisi nanti.</p>
       </div>
       <div className="grid min-w-0 items-start gap-4 @min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
-        {nik && <Field label="NIK (16 digit, dari KTP atau KK)">{(c) => <FormInput {...c} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}</Field>}
+        {nik && <Field label="NIK (16 angka, dari KTP atau KK)">{(c) => <FormInput {...c} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}</Field>}
         {choice("Agama", "religion", RELIGION)}
         {NO_OCCUPATION.includes(before.occupation) && <Field label="Pekerjaan">{(c) => <FormInput {...c} lock="letters" name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: karyawan swasta" autoComplete="off" />}</Field>}
         {choice("Pendidikan", "education", EDUCATION)}

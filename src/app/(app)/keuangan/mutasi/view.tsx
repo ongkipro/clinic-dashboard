@@ -22,7 +22,7 @@ import {
   rp,
   sourceLabel,
 } from "./labels";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 

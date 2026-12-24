@@ -21,6 +21,7 @@ import type { CatalogOption } from "./data";
 import {
   formatDose, formatVital, ICD10, ICD10_LIST_PATTERN, ICD10_MAX, isNegated, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
 } from "./labels";
+import { Outline } from "./point-map";
 import { isNotKnown } from "./safety";
 import { PART } from "./section";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
@@ -31,15 +32,12 @@ import { StatusBadge, type StatusTone } from "../../../components/ui/status-badg
 import { useTrackUnsaved, useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
 import { formatQtyId } from "../../../modules/import/sheet";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 type Ids = { ctx: RenderedContext; visit: string; exam: string };
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function Hidden({ ctx, visit, exam }: Ids) {
   return (<><ContextFields ctx={ctx} /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="exam" value={exam} /></>);
 }
@@ -211,7 +209,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
             {/* Temperature is typed in °C with one decimal ("36,5"); stored as tenths (suhu_c10). */}
             {v.key === "suhu_c10"
               ? <FormInput id={`${id}-${v.key}`} lock="decimal" maxLength={4} name={`vital_${v.key}`} inputMode="decimal" defaultValue={val(`vital_${v.key}`, exam.vitals[v.key] != null ? formatVital(v.key, exam.vitals[v.key]) : "")} placeholder="Contoh: 36,5" />
-              : <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={val(`vital_${v.key}`, exam.vitals[v.key] != null ? String(exam.vitals[v.key]) : "")} placeholder={`Isi ${v.label.toLowerCase()}`} />}
+              : <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={val(`vital_${v.key}`, exam.vitals[v.key] != null ? String(exam.vitals[v.key]) : "")} placeholder={`Contoh: ${({ td_sistolik: 120, td_diastolik: 80, nadi: 80, berat_kg: 55 } as Record<string, number>)[v.key]}`} />}
           </div>
         ))}
       </fieldset>
@@ -275,7 +273,7 @@ export function NoAuthenticator({ later = false }: { later?: boolean }) {
     </p>
   );
 }
-export const CORRECT_TOTP_HINT = "Koreksi memakai kode autentikator seperti tanda tangan; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.";
+export const CORRECT_TOTP_HINT = "6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir.";
 // `editor`: the form whose stored text is signed (HYG-AUDIT-86). While it shows unsaved edits the sign waits (aria-disabled, the
 // submit cancelled) and names why, with that form's own Simpan button beside it (`form=` submits the editor, not this form).
 // `ask`: asked once before signing (ConfirmSubmit), e.g. a visit without plan items, since signing locks the plan.
@@ -313,7 +311,7 @@ export function StepUpSign({ action, label, hint, children, editor, also, ask }:
       {typing && editor && (
         <div className="grid min-w-0 gap-2 rounded-lg border border-warning/30 bg-warning-soft/60 p-3"
           onFocus={() => { focusInHold.current = true; }} onBlur={() => { focusInHold.current = false; }}>
-          <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Yang ditandatangani adalah isi yang tersimpan, jadi simpan dulu.</p>
+          <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Simpan dulu supaya ikut ditandatangani.</p>
           {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
           {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
           <Button type="submit" form={editor.form} variant="outline" className="justify-self-start">{editor.save}</Button>
@@ -336,7 +334,7 @@ export function SignExam({ ids, parts, items, late = false, closed = false }: { 
     <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan" }}
       also={{ form: safetyFormId(ids.exam), save: "Simpan Jawaban", text: "Jawaban pertanyaan keselamatan belum disimpan. Simpan dulu supaya ikut ditandatangani." }}
       ask={late ? "Hari kunjungan sudah lewat. Setelah ditandatangani, isi pemeriksaan tidak bisa dikoreksi lagi, hanya ditambah adendum. Tetap tanda tangani?" : items === 0 && !closed ? "Belum ada item rencana perawatan. Setelah ditandatangani, rencana tidak dapat ditambah lagi di lembar ini. Tetap tanda tangani?" : undefined}
-      hint={"Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: " + (late ? "tidak ada masa koreksi, hanya adendum." : "koreksi dalam 2×24 jam, setelah itu hanya adendum.")}>
+      hint={"6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: " + (late ? "tidak ada masa koreksi, hanya adendum." : "koreksi dalam 2×24 jam, setelah itu hanya adendum.")}>
       <Hidden {...ids} /><input type="hidden" name="parts" value={parts} />
     </StepUpSign>
   );
@@ -369,7 +367,7 @@ export function AddendumForm({ ids }: { ids: Ids }) {
         <input id={`${id}-reason`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
           placeholder="Contoh: kode diagnosis perlu diperjelas" className={input} />
       </div>
-      <TotpField id={id} hint="Adendum ditandatangani dengan kode autentikator seperti rekam medis; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir." />
+      <TotpField id={id} hint="6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir." />
       <FormNotice answer={s} />
       <ConfirmSubmit label="Tambah Adendum" variant="default" pending={pending}
         ask="Adendum tersimpan permanen dan tidak dapat diubah atau dihapus. Tambahkan sekarang?" />
@@ -378,13 +376,6 @@ export function AddendumForm({ ids }: { ids: Ids }) {
 }
 
 // ── Face & body map ────────────────────────────────────────────────────────────────────────────────
-// In-house outline drawings on a 1000 × 1000 viewBox (no third-party art).
-const OUTLINE: Record<string, string> = {
-  face_front: "M500 80 C300 80 220 240 230 420 C240 600 330 800 500 900 C670 800 760 600 770 420 C780 240 700 80 500 80 Z M380 420 h70 M550 420 h70 M500 470 v110 M430 690 Q500 730 570 690",
-  face_left: "M560 80 C380 80 280 240 290 420 C300 520 250 560 220 600 L300 640 C320 760 420 860 560 900 C700 820 760 600 740 400 C730 220 680 80 560 80 Z M330 430 h60 M260 600 L300 600 M360 710 Q400 730 440 700",
-  face_right: "M440 80 C620 80 720 240 710 420 C700 520 750 560 780 600 L700 640 C680 760 580 860 440 900 C300 820 240 600 260 400 C270 220 320 80 440 80 Z M610 430 h60 M740 600 L700 600 M640 710 Q600 730 560 700",
-  body: "M500 40 a70 70 0 1 0 0.1 0 Z M420 190 h160 l60 300 h-50 l-30 -180 v280 l30 360 h-70 l-40 -330 l-40 330 h-70 l30 -360 v-280 l-30 180 h-50 Z",
-};
 
 // Layer marks per DESIGN.md "Face map" (complaint #B04F00 dashed · finding #0B4A5C · action = --tint numbered; no
 // token exists for the first two): complaint a dashed ring, finding a solid ring, action a filled disc, all numbered,
@@ -426,14 +417,14 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
         <FormSegmented value={tpl} onValueChange={(v) => { setTpl(v); setPt(null); }} aria-labelledby={`${id}-tp`} className={PAIRS}
           options={Object.entries(MAP_LABEL).map(([k, v]) => ({ value: k, label: v }))} /></div>
       {/* Option values are prefixed so they never collide with the add-point form's layer values on the page. */}
-      <div className="grid min-w-0 content-start gap-1"><span id={`${id}-vw`} className="text-sm font-medium text-foreground">Tampilkan lapisan</span>
+      <div className="grid min-w-0 content-start gap-1"><span id={`${id}-vw`} className="text-sm font-medium text-foreground">Tampilkan jenis titik</span>
         <FormSegmented value={view === "semua" ? "semua" : `lihat-${view}`} aria-labelledby={`${id}-vw`} className={PAIRS}
           onValueChange={(v) => { const next = v.replace(/^lihat-/, ""); setView(next); if (next !== "semua") setLayer(next); }}
           options={[{ value: "semua", label: "Semua" }, ...Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: `lihat-${k}`, label: v }))]} /></div>
       <div className="grid min-w-0 gap-4 @min-[44rem]:grid-cols-[320px_minmax(0,1fr)]">
-        <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${numbered.length} titik${view === "semua" ? "" : `, ${shown.length} pada lapisan ${LAYER_LABEL[view].toLowerCase()}`}`} onClick={place}
+        <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${numbered.length} titik${view === "semua" ? "" : `, ${shown.length} dengan jenis ${LAYER_LABEL[view].toLowerCase()}`}`} onClick={place}
           className={`aspect-square w-full max-w-[320px] rounded-[var(--radius-group)] border border-border bg-muted/40 ${editable ? "cursor-crosshair" : ""}`}>
-          <path d={OUTLINE[tpl]} fill="none" stroke="var(--label-3)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+          <Outline template={tpl} />
           {shown.map((m) => {
             const k = LAYER_MARK[m.layer] ?? LAYER_MARK.tindakan;
             return (
@@ -451,7 +442,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
             <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
               <table className="w-full min-w-0 border-collapse text-left text-sm">
                 <caption className="sr-only">Titik pada {MAP_LABEL[tpl]}</caption>
-                <thead><tr className="h-10 border-b border-border text-sm text-foreground"><th className="px-3 py-2 font-medium">No</th><th className="px-3 py-2 font-medium">Lapisan</th><th className="px-3 py-2 font-medium">Keterangan</th><th className="px-3 py-2 font-medium">Dosis</th>{editable && <th className="px-3 py-2"><span className="sr-only">Aksi</span></th>}</tr></thead>
+                <thead><tr className="h-10 border-b border-border text-sm text-foreground"><th className="px-3 py-2 font-medium">No</th><th className="px-3 py-2 font-medium">Jenis</th><th className="px-3 py-2 font-medium">Keterangan</th><th className="px-3 py-2 font-medium">Dosis</th>{editable && <th className="px-3 py-2"><span className="sr-only">Aksi</span></th>}</tr></thead>
                 <tbody>
                   {shown.map((m) => (
                     <tr key={m.id} className="border-b border-border align-middle transition-colors hover:bg-accent last:border-b-0">
@@ -465,18 +456,18 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                 </tbody>
               </table>
             </div>
-          ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik lapisan ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
+          ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
           {editable && (
             <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 border-t border-border pt-4">
               <Hidden {...ids} /><Key /><input type="hidden" name="template" value={tpl} />
-              <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisi X/Y (0–1000).</p>
+              <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisinya dengan angka 0 sampai 1000.</p>
               <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
-                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`} className={FIELD_LABEL}>Posisi X</label>
+                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`} className={FIELD_LABEL}>Posisi dari kiri</label>
                   <FormInput id={`${id}-x`} lock="digits" maxLength={4} name="x" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" /></div>
-                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`} className={FIELD_LABEL}>Posisi Y</label>
+                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`} className={FIELD_LABEL}>Posisi dari atas</label>
                   <FormInput id={`${id}-y`} lock="digits" maxLength={4} name="y" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" /></div>
               </div>
-              <div className="grid min-w-0 content-start gap-1"><span id={`${id}-l`} className="text-sm font-medium text-foreground">Lapisan</span>
+              <div className="grid min-w-0 content-start gap-1"><span id={`${id}-l`} className="text-sm font-medium text-foreground">Jenis titik</span>
                 <FormSegmented
                   name="layer"
                   value={layer}
@@ -496,7 +487,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                     </FormCombobox></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`} className={FIELD_LABEL}>Dosis titik</label>
-                      <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" required defaultValue={s.values?.dose} placeholder="mis. 4 atau 0,5" /></div>
+                      <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" required defaultValue={s.values?.dose} placeholder="Contoh: 4 atau 0,5" /></div>
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`} className={FIELD_LABEL}>Satuan</label>
                       <FormSelect id={`${id}-u`} name="dose_unit" defaultValue={s.values?.dose_unit || "unit"}>
                         {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -533,7 +524,7 @@ export function NewPlan({ ids }: { ids: Ids }) {
       <h3 className="m-0 text-sm font-semibold text-foreground">Rencana baru</h3>
       <Hidden {...ids} /><Key />
       <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-t`} className={FIELD_LABEL}>Nama rencana</label>
-        <input id={`${id}-t`} name="title" required minLength={3} maxLength={160} defaultValue={s.values?.title} className={input} placeholder="mis. Program Jerawat" /></div>
+        <input id={`${id}-t`} name="title" required minLength={3} maxLength={160} defaultValue={s.values?.title} className={input} placeholder="Contoh: Program Jerawat" /></div>
       <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-c`} className={FIELD_LABEL}>Kondisi</label>
         <input id={`${id}-c`} name="condition" required minLength={3} maxLength={200} defaultValue={s.values?.condition} placeholder="Contoh: Jerawat inflamasi sedang" className={input} /></div>
       <FormNotice answer={s} />
@@ -572,7 +563,7 @@ export function PlanCard({ ids, plan, catalog, editable, consent }: {
         </div>
       ))}
       <p className="m-0 flex max-w-[35em] justify-between font-semibold"><span>Perkiraan total</span><span className="tabular-nums">{rupiah(total)}</span></p>
-      <p className={hintCls}>Harga mengikuti harga cabang saat ini; harga dikunci saat tagihan dibuat.</p>
+      <p className={hintCls}>Harga cabang hari ini. Harga dikunci saat tagihan dibuat.</p>
       {editable && <AddItem ids={ids} plan={plan.id} catalog={catalog} next={(stages.at(-1) ?? 1)} />}
       {editable && <ClosePlan ids={ids} plan={plan.id} title={plan.title} />}
     </section>
@@ -637,7 +628,7 @@ function ClosePlan({ ids, plan, title }: { ids: Ids; plan: string; title: string
         </>
       ) : (
         <div className="-ml-4 flex min-w-0 flex-wrap">
-          <Button type="submit" name="state" value="completed" variant="ghost" aria-disabled={pending}>Tandai Selesai</Button>
+          <Button type="submit" name="state" value="completed" variant="ghost" aria-disabled={pending}>Selesaikan Rencana</Button>
           <Button type="button" variant="ghost" className="text-destructive" onClick={() => setStopping(true)}>Hentikan Rencana</Button>
         </div>
       )}

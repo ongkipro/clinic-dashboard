@@ -1,7 +1,7 @@
 // Tutup Kasir data (UX-15; T-085). The database decides what each role reads: an FO/cashier its own shifts at the active branch, a
 // manager its branch, owner/finance/auditor any branch (the auditor masked); the count reasons only through cash_shift_get.
 import "server-only";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { floatWaiting, shiftCash, undivided } from "../../../../modules/accounting/cash/cash";
 import { getShift, listShifts, myShift, unbilledVisits, type ShiftDetail, type ShiftList, type ShiftState } from "../../../../modules/cashier/shifts/shifts";
@@ -10,7 +10,6 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 
 async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {

@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { callTicket, type Found, pairDisplay, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../../modules/visits/queue/queue";
@@ -14,6 +16,7 @@ import { arrivalFactsOrNull, today, type VisitFacts } from "../../../modules/vis
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
 import { PURPOSE } from "./labels";
+import { nAfter } from "../kasir/retry";
 
 // `booking`: on has_appointment, the patient's booking of today, so the form can offer Pasien Datang for it, or (separate=1) another visit.
 export type Booking = { patient: string; appointment: string; time: string; service: string; from: string; open: boolean };
@@ -23,30 +26,27 @@ export type Arrived = { patient: string; missing: string[]; pack: VisitFacts["pa
 export type QueueState = { arrived?: Arrived; given?: number; error?: string; ok?: string; n?: number; number?: string; link?: string; booking?: Booking };
 export type FindState = { error?: string; matches?: Found[]; q?: string; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini di Antrean.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta front office atau manajer cabang.",
   ERR_NOT_FOUND: "Pasien, nomor, ruang atau layar tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  already_open: "Pasien ini masih punya kunjungan terbuka di cabang ini.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
+  already_open: "Pasien ini sudah tercatat datang dan kunjungannya belum ditutup. Lihat di Hari Ini.",
   has_appointment: "Pasien ini punya janji hari ini. Buka Hari Ini lalu tekan Pasien Datang pada janjinya.",
   already_skipped: "Nomor ini sudah dilewati.",
   ticket_done: "Kunjungan nomor ini sudah selesai.",
   already_revoked: "Layar ini sudah dicabut.",
   query: "Ketik minimal 2 huruf nama, No. RM atau nomor HP.",
-  label: "Beri nama layar (2–60 huruf).",
+  label: "Beri nama layar, 2 sampai 60 huruf.",
   purpose: "Pilih keperluan dari daftar, atau kosongkan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = <S extends { n?: number }>(prev: S, s: S): S => ({ ...s, n: (prev.n ?? 0) + 1 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("antrean: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("antrean", e);
 };
 async function ctxOr<S extends { n?: number; error?: string }>(prev: S, f: FormData) {
   const rc = await requestContext();
@@ -67,7 +67,7 @@ async function write(prev: QueueState, f: FormData, work: (db: Parameters<Parame
   try {
     extra = await withTenantContext(await appPool(), c.ctx, (db) => work(db, key, c.ctx!.actingRole));
   } catch (e) {
-    return done(prev, { error: message(e) });
+    return { error: message(e), n: nAfter(prev, e) }; // an unknown outcome keeps the key: a second press replays, it opens no second visit
   }
   revalidatePath("/antrean");
   return done(prev, { ok, ...(extra ?? {}) });
@@ -140,8 +140,9 @@ export async function pairAction(prev: QueueState, f: FormData): Promise<QueueSt
   // The token is returned once to this answer only (never stored, never in the idempotency record).
   return write(prev, f, async (db, key) => {
     const r = await pairDisplay(db, key, branchOf(f), label);
-    return r.token ? { link: `${process.env.APP_URL ?? ""}/layar-antrean/${r.token}` } : {};
-  }, "Layar dipasangkan. Buka tautan ini di layar TV sekarang; tautan tidak ditampilkan lagi.");
+    // a second sending of the same press: the screen is paired, its link went out with the first answer
+    return r.token ? { link: `${process.env.APP_URL ?? ""}/layar-antrean/${r.token}` } : { ok: "Layar sudah dipasangkan, tetapi tautannya hanya tampil sekali. Cabut layar ini di daftar, lalu pasangkan lagi." };
+  }, "Layar dipasangkan. Buka tautan ini di TV sekarang, karena hanya tampil sekali.");
 }
 export async function revokeAction(prev: QueueState, f: FormData): Promise<QueueState> {
   const display = str(f, "display");

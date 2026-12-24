@@ -3,28 +3,15 @@
 // first); database errors are mapped outside it. The board reads names and MRNs only: no clinical content.
 import type pg from "pg";
 import type { StepState, VisitStep } from "../../components/visit-track/visit-track";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, runCommand, type Json } from "../../lib/command";
 import { missingData } from "../patients/empty";
 import { assertProductionGoLive } from "../vendor/profile/profile";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class VisitError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new VisitError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class VisitError extends CommandError {}
+const { call } = refusals(VisitError, KNOWN);
 
 export const STEP_COLUMNS = ["intake", "doctor", "selection", "consent", "payment", "preparation", "treatment", "dispensing"] as const;
 type Column = (typeof STEP_COLUMNS)[number];
@@ -71,6 +58,21 @@ export async function checkIn(db: pg.ClientBase, key: string, appointmentId: str
 }
 export const closeVisit = (db: pg.ClientBase, key: string, visitId: string) =>
   command<null>(db, "visit.close", key, { visit: visitId }, `select visit_close($1) as r`, [visitId]);
+
+// Several appointments on one arrival (0368). `joinable`: an appointment of today whose patient is here (or was treated here today) and the visit it
+// belongs with; `joined`: what was joined. Of the whole branch, or of one appointment.
+export type SameDay = { appointmentId: string; visitId: string; checkedInAt: Date; open: boolean; service: string; startsAt: Date };
+export type SameDayFacts = { joinable: (SameDay & { deposit: boolean })[]; joined: SameDay[] };
+export async function sameDay(db: pg.ClientBase, branchId: string, appointmentId: string | null = null): Promise<SameDayFacts> {
+  const r = (await call(() => db.query(`select visit_same_day($1, $2) as r`, [branchId, appointmentId]))).rows[0].r as Record<"joinable" | "joined", Record<string, unknown>[]>;
+  const one = (x: Record<string, unknown>): SameDay => ({
+    appointmentId: x.appointment_id as string, visitId: x.visit_id as string, checkedInAt: new Date(x.checked_in_at as string), open: x.open === true, service: x.service as string, startsAt: new Date(x.starts_at as string),
+  });
+  return { joinable: r.joinable.map((x) => ({ ...one(x), deposit: x.deposit === true })), joined: r.joined.map(one) };
+}
+// Gabungkan ke kunjungan ini: the appointment becomes arrived without a second queue number; a held DP goes to the patient's balance.
+export const joinVisit = (db: pg.ClientBase, key: string, visitId: string, appointmentId: string) =>
+  command<{ visit_id: string; appointment_id: string; deposit: boolean }>(db, "visit.join_appointment", key, { visit: visitId, appointment: appointmentId }, `select visit_join_appointment($1, $2) as r`, [visitId, appointmentId]);
 
 // What stays open when this visit closes, for the question before closing (0229; rule 111, CLINICAL-04): the doctor whose examination is not
 // signed yet, and what was paid here and not started. `package`: a package session held for the visit. A warning, never a block.

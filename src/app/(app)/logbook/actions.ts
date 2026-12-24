@@ -4,8 +4,10 @@
 // carries the form's idempotency key (rotated after every answer: n), and lets the database decide authority.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { parseWholeId } from "../../../modules/import/sheet";
@@ -17,22 +19,21 @@ import { METHOD, parseTenths, PLACE_KIND, RESULT, SLOT, STORAGE, WASTE } from ".
 
 export type LogFormState = { error?: string; ok?: string; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat mencatat di logbook cabang ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mencatat di logbook cabang ini.",
   ERR_NOT_FOUND: "Alat atau ruang tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat logbook.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
   performed_on: "Tanggal tidak boleh di masa depan atau lebih dari setahun lalu.",
-  interval_days: "Interval 1–1825 hari.",
+  interval_days: "Isi interval 1 sampai 1.825 hari.",
   quantity_grams: "Jumlah dalam gram, 1 sampai 100.000.000.",
   items: "Tulis alat atau set yang disterilkan.",
-  performer_name: "Tulis nama teknisi atau vendor.",
+  performer_name: "Tulis nama teknisi atau perusahaan servisnya.",
   handler_name: "Tulis nama pengangkut berizin.",
   handover_ref: "Tulis nomor bukti serah (manifes).",
   // 0227
@@ -47,17 +48,14 @@ const REASON: Record<string, string> = {
   contents: "Tulis isi kit darurat.",
   name: "Tulis nama tempatnya.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: LogFormState, s: LogFormState): LogFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // The key rule of HYG-AUDIT-95: a refusal before the database and an unknown outcome keep n, so the same key is sent again; an answer moves it.
 const stay = (p: LogFormState, error: string): LogFormState => ({ error, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("logbook: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("logbook", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run(p: LogFormState, f: FormData, ok: string, fn: (db: Db, key: string, branch: string) => Promise<unknown>): Promise<LogFormState> {
   const key = str(f, "key");
   const branch = str(f, "branch");
@@ -71,7 +69,7 @@ async function run(p: LogFormState, f: FormData, ok: string, fn: (db: Db, key: s
   } catch (e) {
     return { error: message(e), n: nAfter(p, e) };
   }
-  revalidatePath("/logbook");
+  revalidatePath("/logbook", "layout"); // the cards of the devices too
   return next(p, { ok });
 }
 const opt = (f: FormData, k: string) => str(f, k) || undefined;

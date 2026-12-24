@@ -14,7 +14,8 @@ import { Field } from "../../../../components/ui/field";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { day, DIM, rp } from "./labels";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
-import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { FormInput } from "../../../../components/ui/form-input";
 import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
@@ -62,7 +63,7 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
           <Field label={kind === "input" ? "Referensi faktur masukan / SPT" : "NTPN"}>{(c) => <input {...c} name="reference" maxLength={kind === "input" ? 80 : 40} defaultValue={v.reference ?? ""} placeholder={kind === "input" ? "Contoh: 010.000-26.00000001" : "Contoh: 16 karakter NTPN"} required className={input} />}</Field>
         </div>
         {negative && (
-          <Field label="Alasan koreksi">{(c) => <textarea {...c} name="reason" rows={2} minLength={10} maxLength={500} defaultValue={v.reason ?? ""} placeholder="Tulis alasan koreksi (minimal 10 karakter)" required className={`${input} py-2`} />}</Field>
+          <Field label="Alasan koreksi">{(c) => <textarea {...c} name="reason" rows={2} minLength={10} maxLength={500} defaultValue={v.reason ?? ""} placeholder="Tulis alasan koreksi (minimal 10 huruf)" required className={`${input} py-2`} />}</Field>
         )}
         <RefusalAlert state={s} />
         <SheetButtons save="Simpan" />

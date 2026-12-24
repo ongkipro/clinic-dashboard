@@ -5,35 +5,16 @@
 // from the refund that takes the last qualifying purchase (paid from the balance before any cash leaves). The rule is inactive
 // while SET-6 is unset. The visit's close decides the fee (visit_close); this module charges, exempts and schedules controls.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
+import { refusals } from "../../refusals";
 
-export class ConsultationError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class ConsultationError extends CommandError {}
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE",
   "ERR_GATE_CLOSED",
 ]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ConsultationError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+const { call, command } = refusals(ConsultationError, KNOWN);
+export { call };
 
 export type FeeCharged = { invoice_id: string; number: string; invoice_line_id: string; amount: number };
 // Tagih Konsultasi (4a): the visit's consultation invoice at SET-6; paid by an ordinary Terima.

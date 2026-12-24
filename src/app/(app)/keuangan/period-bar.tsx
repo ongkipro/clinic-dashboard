@@ -3,7 +3,7 @@
 import { TabMenu } from "../../../components/dashboard/tab-menu";
 import { BranchSelect } from "../../../components/shell/branch-select";
 import { buttonVariants } from "../../../components/ui/button";
-import { FormDateRangePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { jakartaToday, lastMonth, monthToDate, type Period, periodHref } from "./period";
 
 export function PeriodBar({ action, from, to, branches = [], branch = null, today = jakartaToday() }: Period & {

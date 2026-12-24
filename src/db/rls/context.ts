@@ -160,7 +160,16 @@ export function boundSession(): SessionBinding | undefined {
   return active.getStore()?.session;
 }
 
+// PostgreSQL stopped this transaction because of another one (deadlock victim, serialization failure). Nothing of it is stored, so the same
+// work may run again; the person who pressed the button does not have to.
+export const collided = (error: unknown) => ["40P01", "40001"].includes(String((error as { code?: unknown } | null)?.code));
+const TRIES = 3;
+
+/** The client inside withTenantContext. */
+export type Db = pg.PoolClient;
+
 // Runs fn in one transaction on a client checked out from the pool for this call only,
+// (after a collision fn runs again in a new transaction, at most TRIES times: what it does outside the database must bear that)
 // (fn must not schedule work that outlives it: timers started inside fn inherit the
 // nesting guard and their own withTenantContext calls are refused),
 // with the TEN-2 settings bound transaction-locally (set_config(..., true)). Nesting is
@@ -171,6 +180,18 @@ export async function withTenantContext<T>(
   ctx: TenantContext,
   fn: (client: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await once(pool, ctx, fn);
+    } catch (error) {
+      if (attempt >= TRIES || !collided(error)) throw error;
+      console.warn("database: transaction collided, running it again", { code: (error as { code?: string }).code, attempt });
+      await new Promise((again) => setTimeout(again, attempt * 40 + Math.random() * 80)); // not in step with the other one
+    }
+  }
+}
+
+async function once<T>(pool: pg.Pool, ctx: TenantContext, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   if (active.getStore()) throw new Error("withTenantContext cannot be nested");
   assertUuid("tenantId", ctx.tenantId);
   assertUuid("activeBranchId", ctx.activeBranchId);
@@ -208,16 +229,24 @@ export async function withTenantContext<T>(
         ],
       );
       const result = await active.run({ session: ctx.session }, () => fn(client));
-      await client.query("commit");
+      // A statement that failed inside fn and was caught there leaves the transaction aborted: PostgreSQL answers this commit with ROLLBACK, not
+      // with an error, and nothing is stored. The person must not hear "tersimpan" (a context without a
+      // session is a job or a test that reads the refusal inside fn and returns its code).
+      const end = await client.query("commit");
+      if (end?.command === "ROLLBACK" && ctx.session) throw new Error("the transaction was already aborted; nothing is stored");
       // A session-level SET inside fn would outlive the transaction; clear it so the
       // pooled connection fails closed again. If the backend dies between commit and
-      // this reset, the caller sees an error although the data is committed; the
-      // client is destroyed either way (error listener / failed rollback).
-      await client.query(
-        `select set_config(n, '', false) from unnest($1::text[]) n
-         where coalesce(current_setting(n, true), '') <> ''`,
-        [CONTEXT_SETTINGS],
-      );
+      // this reset, the data is committed: the caller gets its answer and only the
+      // client is destroyed.
+      await client
+        .query(
+          `select set_config(n, '', false) from unnest($1::text[]) n
+           where coalesce(current_setting(n, true), '') <> ''`,
+          [CONTEXT_SETTINGS],
+        )
+        .catch((resetError: Error) => {
+          broken = resetError;
+        });
       return result;
     } catch (error) {
       await client.query("rollback").catch((rollbackError: Error) => {

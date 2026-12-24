@@ -9,8 +9,8 @@ import { stockDisposalNotices, stockRecallLetters } from "../../src/modules/inve
 import { cosmeticHandoverChoices, medicineCompoundings, prescriptionCopies } from "../../src/modules/pharmacy/schema";
 import { createHarness, type Harness } from "../rls/harness";
 import { migrationsUpTo } from "./migrations-up-to";
+import { type Fn } from "./catalog";
 
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 let h: Harness;
 let before: Map<string, Fn>; let after: Map<string, Fn>;
 let polBefore: Map<string, string>; let polAfter: Map<string, string>;

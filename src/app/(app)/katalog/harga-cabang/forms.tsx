@@ -22,14 +22,20 @@ type Props = { ctx: RenderedContext; itemId: string; branches: { id: string; nam
 // T-035 browser run 2). The fields therefore live in a child remounted after every submission, from the
 // values the action returned, so what is shown is what is posted.
 export function PriceForm(props: Props) {
+  // The key of the sending. It changes with every known answer; after an unclear one it stays, so pressing again cannot store the price twice.
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState<HargaState & { n: number }, FormData>(
-    async (prev, f) => ({ ...(await setPriceAction(prev, f)), n: prev.n + 1 }),
+    async (prev, f) => {
+      const r = await setPriceAction(prev, f);
+      if (!r.unknown) setKey(crypto.randomUUID());
+      return { ...r, n: prev.n + 1 };
+    },
     { n: 0 },
   );
-  return <PriceFields key={state.n} {...props} state={state} action={action} pending={pending} />;
+  return <PriceFields key={state.n} {...props} sending={key} state={state} action={action} pending={pending} />;
 }
 
-function PriceFields({ ctx, itemId, branches, today, state, action, pending }: Props & { state: HargaState & { n: number }; action: (f: FormData) => void; pending: boolean }) {
+function PriceFields({ ctx, itemId, branches, today, sending, state, action, pending }: Props & { sending: string; state: HargaState & { n: number }; action: (f: FormData) => void; pending: boolean }) {
   const v = state.values ?? {};
   const [branch, setBranch] = useState(v.branch ?? (branches.length === 1 ? branches[0].id : ""));
   const [mode, setMode] = useState(v.mode ?? "price");
@@ -37,6 +43,7 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
     <form action={action} className="grid min-w-0 gap-4" aria-label="Atur harga cabang">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="item" value={itemId} />
+      <input type="hidden" name="key" value={sending} />
       <div className="grid min-w-0 items-start gap-4 @t2/page:grid-cols-2 @t2/page:gap-x-6 @t5/page:grid-cols-4">
         <Field label="Cabang">
           {(c) => (
@@ -46,7 +53,7 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
             </FormSelect>
           )}
         </Field>
-        <Field label="Berlaku mulai" help={branch ? `Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.` : "Pilih cabang dulu."} error={state.fields?.from}>
+        <Field label="Berlaku mulai" help={branch ? `Tanggal menurut jam cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.` : "Pilih cabang dulu."} error={state.fields?.from}>
           {(c) => <FormDatePicker {...c} name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch}  />}
         </Field>
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">

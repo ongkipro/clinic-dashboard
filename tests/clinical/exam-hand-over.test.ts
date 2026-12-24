@@ -285,6 +285,25 @@ describe("rule 126: the doctor's safety questions", () => {
   });
 });
 
+describe("0391: answers saved from two tabs", () => {
+  it("an old answer never replaces a newer one unseen; other questions, the same answer and a reloaded page pass; roles, branch and clinic", async () => {
+    const { v, examId } = await draft(await patient(A, "Pasien Dua Tab"));
+    const old = { isotretinoin: { a: "no" }, pregnancy: { a: "no" } } as const;
+    await as(DOC, (db) => saveAnswers(db, key(), examId, old, {}));
+    const yes = { a: "yes", last: "2026-12-01" } as const;
+    await as(DOC, (db) => saveAnswers(db, key(), examId, { ...old, isotretinoin: yes }, old)); // tab 2
+    expect(await code(as(DOC, (db) => saveAnswers(db, key(), examId, { ...old, pregnancy: { a: "yes" } }, old)))).toBe("ERR_VERSION_CONFLICT answers_changed"); // tab 1 posts its old "no"
+    const now = (await sheet(v)).examination!.safety_answers;
+    expect(now).toEqual({ ...old, isotretinoin: yes });
+    await as(DOC, (db) => saveAnswers(db, key(), examId, { sunburn: { a: "no" }, isotretinoin: yes }, old));
+    await as(DOC, (db) => saveAnswers(db, key(), examId, { isotretinoin: { a: "no" } }, now));
+    expect((await sheet(v)).examination!.safety_answers).toEqual({ ...old, sunburn: { a: "no" } });
+    for (const bad of [null, [], "x"]) expect(await code(as(DOC, (db) => saveAnswers(db, key(), examId, old, bad as never)))).toBe("ERR_INVALID_INPUT answers");
+    for (const who of [DOC2, NUR, FH]) expect(await code(as(who, (db) => saveAnswers(db, key(), examId, old, old)))).toMatch(/^ERR_FORBIDDEN/);
+    for (const who of [DOCB2, BDOC]) expect(await code(as(who, (db) => saveAnswers(db, key(), examId, old, old)))).toMatch(/^ERR_NOT_FOUND/);
+  });
+});
+
 describe("rule 110: an unsigned examination moves to another doctor", () => {
   it("the first doctor hands it over: the copy stays, the receiver starts empty, decides again and signs under their own name", async () => {
     const p = await patient(A, "Pasien Serah");

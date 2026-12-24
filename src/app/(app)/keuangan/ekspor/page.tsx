@@ -41,12 +41,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const batches = p.batches.filter((b) => exportableBatch(b.state));
   return (
     <Main>
-      <PageTitle title={TITLE} subtitle="File CSV untuk akuntan, tanpa data pasien."
+      <PageTitle title={TITLE} subtitle="Berkas CSV untuk akuntan, tanpa data pasien."
         actionSlot={<PeriodBar action="/keuangan/ekspor" from={period.from} to={period.to} today={p.today} />} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[60em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <SectionCard id="sub" title="Rincian saldo dan transaksi (CSV)" description={`Periode ${period.from === period.to ? day(period.from) : `${day(period.from)} – ${day(period.to)}`}, semua cabang.`}>
           <ExportLinks href={(k) => subledgerHref(k, period)} />
-          <p className={muted}>Perlu satu cabang saja? Buka halamannya, pilih cabang, lalu tekan Ekspor. Paling banyak 5 file tiap 5 menit.</p>
+          <p className={muted}>Perlu satu cabang saja? Buka halamannya, pilih cabang, lalu tekan Ekspor. Paling banyak 5 berkas tiap 5 menit.</p>
           <div className="flex min-w-0 flex-wrap gap-2">
             <Link href={periodHref("/keuangan/kewajiban", period)} className={button}>Piutang & Kewajiban<ChevronRight aria-hidden="true" className="size-4" /></Link>
             <Link href={periodHref("/keuangan/buku-besar", period)} className={button}>Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>

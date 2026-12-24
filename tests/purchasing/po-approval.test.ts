@@ -4,7 +4,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { poApprovalBadge } from "../../src/app/(app)/pembelian/labels";
-import { editable } from "../../src/app/(app)/pembelian/po/[id]/ubah/model";
+import { editable, linesTotal } from "../../src/app/(app)/pembelian/po/[id]/ubah/model";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -401,6 +401,9 @@ describe("Ubah PO: a form that cannot show every line and price is not offered (
     expect(editable({ state: "draft", lines: [l(1), l(2, 1, false)] })).toEqual({ ok: true, lines: [{ item: "i1", quantity: "2,5", price: "1000" }] });
     expect(editable({ state: "draft", lines: Array.from({ length: 21 }, (_, i) => l(i)) }).ok).toBe(false);
     expect(editable({ state: "draft", lines: [l(1, null)] }).ok).toBe(false);
+    // what the form adds up while it is filled in: like the order, each line rounded; a half-filled line does not count
+    expect(linesTotal([{ quantity: "2,5", price: "1001" }, { quantity: "1.000", price: "75000" }, { quantity: "3", price: "" }])).toBe(75_002_503);
+    expect(linesTotal([{ quantity: "dua", price: "10" }])).toBeNull();
     expect(editable({ state: "sent", lines: [l(1)] }).ok).toBe(false);
   });
 });

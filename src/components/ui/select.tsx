@@ -66,6 +66,7 @@ function SelectContent({
   position = "popper",
   align = "start",
   sideOffset = 4,
+  collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
@@ -74,7 +75,7 @@ function SelectContent({
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
-          "overlay-menu relative z-50 max-h-72 min-w-40 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md",
+          "overlay-menu relative z-50 max-h-[min(18rem,var(--radix-select-content-available-height))] min-w-40 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md",
           position === "popper" &&
             "w-(--radix-select-trigger-width) max-w-[calc(100vw-2rem)]",
           className
@@ -82,6 +83,7 @@ function SelectContent({
         position={position}
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         {...props}
       >
         <SelectScrollUpButton />

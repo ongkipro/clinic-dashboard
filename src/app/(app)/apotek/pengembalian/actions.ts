@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { decideReturn } from "../../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -15,13 +17,12 @@ import { known } from "../../kasir/retry";
 // One state for the whole list: `id` is the return the answer is about, `n` counts the known answers per return.
 export type DecideState = { id?: string; error?: string; ok?: string; n?: Record<string, number> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya apoteker cabang ini yang memutuskan pengembalian.",
   ERR_NOT_FOUND: "Pengembalian atau depot tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Pengembalian ini sudah diputuskan. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Bahan ini tidak dapat kembali ke stok. Pilih Buang.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Keputusan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_STOCK_INSUFFICIENT: "Kemasan utuh batch ini di ruang tidak cukup, artinya vial sudah dibuka. Pilih Buang.",
   ERR_STOCK_UNFIT: "Batch ini kedaluwarsa, ditahan, atau ditarik. Tidak dapat kembali ke stok.",
@@ -31,12 +32,10 @@ const REASON: Record<string, string> = {
   "destination depot": "Pilih depot yang aktif, selain depot ruang asalnya.",
   cold_unconfirmed: "Bahan ini disimpan dingin. Centang bahwa suhunya terjaga selama di ruang, atau pilih Buang.", // 0217 (STOCK-10)
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("apotek/pengembalian: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Keputusan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("apotek/pengembalian", e, "Keputusan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.");
 };
 
 export async function decideAction(p: DecideState, f: FormData): Promise<DecideState> {

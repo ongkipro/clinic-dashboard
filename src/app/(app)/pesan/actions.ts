@@ -8,6 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { keep, str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { type InTx, type MatchReason, saveTemplate, sendInboxMessage, type SendResult, syncTemplates, updateConversation } from "../../../modules/messaging/inbox/inbox";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -19,18 +21,17 @@ import { withStopLine } from "../../../modules/public-site/rules/promotion";
 // needsReason (P27): the chat's number is not on the picked patient, so the form asks why
 // unanswered: the error is WhatsApp's missing answer; the message is stored, so the form offers a reload instead of another press
 export type PesanState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; unanswered?: true; needsReason?: true };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan aksi ini.",
   ERR_NOT_FOUND: "Percakapan tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengirim pesan ini.",
+  ERR_TENANT_SUSPENDED: "Akses klinik sedang dibatasi, jadi pesan belum bisa dikirim. Tanyakan ke Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Pesan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  ERR_NOT_AVAILABLE: "Koneksi WhatsApp belum tersedia di lingkungan ini.",
+  ERR_NOT_AVAILABLE: "WhatsApp belum terhubung, jadi ini belum bisa dilakukan. Hubungi KlinikMu.",
 };
 const REASON: Record<string, string> = {
-  window_closed: "Jendela 24 jam habis. Pilih templat.",
+  window_closed: "Pesan terakhir pasien sudah lewat 24 jam, jadi WhatsApp hanya menerima templat. Pilih templat.",
   template_not_approved: "Templat ini belum disetujui Meta.",
   promo_not_allowed: "Promo tidak dapat dikirim ke nomor ini.",
   review_template: "Ajakan ulasan dikirim otomatis, sama untuk semua pasien. Tidak dapat dikirim satu per satu.",
@@ -49,18 +50,15 @@ const REASON: Record<string, string> = {
   contact_cleared: "Data orang ini sudah dihapus, jadi chat ini tidak dapat dipakai lagi.",
   "message not found": "Pesan tidak ditemukan. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PesanState, s: PesanState): PesanState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-118 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after
 // an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: PesanState, s: PesanState): PesanState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   // never the body or the error text: they may carry message content (W-10)
-  console.error("pesan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("pesan", e);
 };
 const UNANSWERED = "WhatsApp belum menjawab. Pesan mungkin sudah terkirim. Muat ulang halaman sebelum menulis pesan baru.";
 // The message is stored as failed and surely did not go out: the next press is a new message under a fresh key.
@@ -137,7 +135,7 @@ export async function findPatientAction(p: FindState, f: FormData): Promise<Find
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
   const q = str(f, "q");
-  if (q.length < 2 || q.length > 80) return { error: "Ketik 2–80 huruf nama, No. RM atau nomor HP.", q, n };
+  if (q.length < 2 || q.length > 80) return { error: "Ketik nama, No. RM, atau nomor HP, 2 sampai 80 huruf.", q, n };
   try {
     const page = await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q));
     if (!page.ok) return { error: "Terlalu banyak pencarian. Coba lagi sebentar lagi.", q, n };

@@ -12,11 +12,13 @@ import { FormColumns, FormFoot, FormSection } from "../../../../components/templ
 import { Button, buttonVariants } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
 import { FileInput } from "../../../../components/ui/file-input";
-import { FormDatePicker, FormDateTimePicker } from "../../../../components/ui/form-date";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateTimePicker } from "../../../../components/ui/form-time";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, SURFACE_CARD } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { DsrDetail, DsrLinkOptions } from "../../../../modules/privacy/requests/db";
 import {
@@ -79,13 +81,6 @@ const Hidden = ({ ctx, id }: { ctx: RenderedContext; id: string }) => <><Context
 const Send = ({ main, busy, children, ...p }: { main: boolean; busy?: string; children: React.ReactNode } & Pick<React.ComponentProps<typeof SubmitButton>, "onClick">) => (
   <FormFoot><SubmitButton variant={main ? "default" : "outline"} pendingLabel={busy} {...p}>{children}</SubmitButton></FormFoot>
 );
-
-// The idempotency key is minted per mount of Key and remounted when the answer moves n (every known answer, success or refusal);
-// an unknown outcome keeps n, so the retry re-sends the same key and dsr_log replays instead of logging twice (HYG-AUDIT-22).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action] = useActionState<DsrActionState, FormData>(logDsrAction, {});
@@ -223,8 +218,9 @@ export function AssignDsrForm({ ctx, id, assignedTo, officers }: Omit<Step, "mai
   );
 }
 
-// The fingerprint of the file handed over is read here, in the browser; the file itself is never sent (its input belongs to no form).
-export function ConfirmCopyHandoffForm({ ctx, id, main, verifiedAt, copies }: Step & { verifiedAt: Date; copies: DsrLinkOptions["unconfirmedRecordCopies"] }) {
+// fileKnown (0355): the app noted the fingerprint of the checked file, so nobody picks one. An older copy has none: there the fingerprint of the
+// file handed over is read here, in the browser; the file itself is never sent (its input belongs to no form).
+export function ConfirmCopyHandoffForm({ ctx, id, main, verifiedAt, copies, fileKnown }: Step & { fileKnown?: boolean; verifiedAt: Date; copies: DsrLinkOptions["unconfirmedRecordCopies"] }) {
   const { act, v, refusal } = useStep(confirmCopyHandoffAction);
   const [pdf, setPdf] = useState<{ sha256: string; note?: string; error?: string }>({ sha256: "" });
   const turn = useRef(0);
@@ -247,11 +243,11 @@ export function ConfirmCopyHandoffForm({ ctx, id, main, verifiedAt, copies }: St
           {copies.map((x) => <option key={x.id} value={x.id}>{`Salinan RME ${at(x.requestedAt)} (${x.recordCount} rekam medis)`}</option>)}
         </FormCombobox>
       )}</Field>
-      <Field label="Berkas PDF yang diserahkan" error={pdf.error} help="Pilih berkas yang sama dengan yang diterima pemohon. Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.">
+      {!fileKnown && <><Field label="Berkas PDF yang diserahkan" error={pdf.error} help="Pilih berkas yang sama dengan yang diterima pemohon. Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.">
         {(c) => <FileInput {...c} form="" accept="application/pdf" onChange={(e) => void read(e.currentTarget.files?.[0])} />}
       </Field>
       <input type="hidden" name="artifact_sha256" value={pdf.sha256} />
-      <p role="status" className={pdf.note ? FIELD_HINT : "sr-only"}>{pdf.note}</p>
+      <p role="status" className={pdf.note ? FIELD_HINT : "sr-only"}>{pdf.note}</p></>}
       <div className={two}>
         <Field label="Diserahkan lewat">{(c) => <FormSelect {...c} name="handoff_channel" defaultValue={v.handoff_channel ?? "in_person"}>{channels}</FormSelect>}</Field>
         <Field label="Waktu diserahkan (WIB)" help={`Setelah identitas diverifikasi, ${at(verifiedAt)} WIB.`}>
@@ -261,7 +257,7 @@ export function ConfirmCopyHandoffForm({ ctx, id, main, verifiedAt, copies }: St
       <Field label="Nomor tanda terima salinan">{(c) => <input {...c} name="handoff_ref" type="text" required minLength={3} maxLength={200} defaultValue={v.handoff_ref ?? ""} placeholder="Contoh: SR-2026-01" className={FIELD_INPUT} />}</Field>
       <FormNotice answer={refusal} />
       <Send main={main} busy="Mengonfirmasi…" onClick={(e) => {
-        if (pdf.sha256) return;
+        if (fileKnown || pdf.sha256) return;
         e.preventDefault();
         if (!pdf.note) setPdf({ sha256: "", error: pdf.error ?? "Pilih berkas PDF yang diserahkan dulu." });
       }}>Konfirmasi Serah Terima Salinan</Send>

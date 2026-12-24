@@ -31,6 +31,7 @@ import { finishTreatment, startTreatment } from "../../src/modules/treatment/tre
 import { closeVisit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -61,15 +62,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? ""}:${e.message}`));
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Paket"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -218,9 +210,9 @@ describe("a reserved package session is not billed again (N01.1, PR-20, B-15)", 
   });
   it("a package whose next session is not paid yet names what is missing; a visit of another day reserves nothing", () => {
     const mine = { can_reserve: true, shared_packages: [], visits: [{ id: "v", checked_in_at: "" }],
-      packages: [{ id: "p", name: "Paket", state: "active", next_need: 250_000, invoice_id: "i", sessions: [{ state: "available", service_item_id: "s" }] }] } as unknown as Parameters<typeof packageUses>[2];
+      packages: [{ id: "p", name: "Paket", state: "active", reserved: 1, next_need: 250_000, invoice_id: "i", sessions: [{ state: "available", service_item_id: "s" }] }] } as unknown as Parameters<typeof packageUses>[2];
     const line = [{ item_id: "s", name: "Facial" }, { item_id: "s", name: "Facial" }];
-    expect(packageUses("v", line, mine, [])).toEqual([{ kind: "reserve", service: "s", name: "Facial", package: "Paket", pkg: "p", visit: { id: "v", checked_in_at: "" }, need: 250_000, invoice: "i" }]);
+    expect(packageUses("v", line, mine, [])).toEqual([{ kind: "reserve", service: "s", name: "Facial", package: "Paket", pkg: "p", reserved: 1, visit: { id: "v", checked_in_at: "" }, need: 250_000, invoice: "i" }]);
     expect(packageUses("w", line, mine, [])).toEqual([]);
     expect(packageUses("v", line, { ...mine!, can_reserve: false }, [])).toEqual([]);
   });

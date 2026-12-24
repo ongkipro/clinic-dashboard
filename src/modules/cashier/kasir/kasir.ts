@@ -4,39 +4,21 @@
 // runCommand (idempotency by key). Nothing here reaches a payment provider: QRIS, VA and payment link wait for the
 // payment port (T-073), the patient balance for T-075 (ERR_NOT_AVAILABLE).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import type { TaxCategory } from "../../tax/policy";
 import { cancelCharge, pollCharge, type Settle } from "../../payments/payments";
 import { type DiscountWhy, whyFields } from "../discounts/reasons";
 import { type ListedPrice, listedFields } from "./listed-price";
-import { assertProductionGoLive, deployEnv } from "../../vendor/profile/profile";
+import { deployEnv } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-export class KasirError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class KasirError extends CommandError {}
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_GATE_CLOSED",
   "ERR_NOT_AVAILABLE", "ERR_BALANCE_INSUFFICIENT", "ERR_MIN_DP_NOT_MET",
 ]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new KasirError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+const { call, command } = refusals(KasirError, KNOWN);
+export { call };
 
 // ── Writers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -79,7 +61,9 @@ export type Tender = {
   details?: { card_type?: string; bank?: string; trace?: string; approval_code?: string; reference?: string; instalment_months?: string; provider?: string };
 };
 export type Received = { receipt_id: string; number: string; paid: number; change: number; outstanding: number };
-export async function receivePayment(db: pg.ClientBase, key: string, invoiceId: string, tenders: Tender[]) {
+// `seen`: what the cashier's page said was left. Two people who each took a part of the same money from an open page recorded it twice (walk of
+// 24 December): when the bill had another amount left under the lock, nothing is kept and the page has to be read again. The caller's transaction rolls back.
+export async function receivePayment(db: pg.ClientBase, key: string, invoiceId: string, tenders: Tender[], seen?: number) {
   const p = {
     tenders: tenders.map((t) => ({
       method: t.method, amount: t.amount,
@@ -89,6 +73,8 @@ export async function receivePayment(db: pg.ClientBase, key: string, invoiceId: 
   };
   const out = await command<Received>(db, "payment_receive", key, { invoice_id: invoiceId, receive: p }, `select payment_receive($1, $2, $3::jsonb) as r`,
     [key, invoiceId, JSON.stringify(p)]);
+  // a resend answers as before, also when the page was read again meanwhile: "not recorded" would have it charged twice
+  if (seen !== undefined && !out.replayed && out.result.outstanding + out.result.paid !== seen) throw new KasirError("ERR_VERSION_CONFLICT", "bill_moved");
   return { ...out.result, replayed: out.replayed };
 }
 
@@ -196,14 +182,15 @@ export type VisitLines = {
 export const kasirVisitLines = (db: pg.ClientBase, visitId: string) =>
   call(async () => (await db.query(`select kasir_visit_lines($1) as r`, [visitId])).rows[0].r as VisitLines);
 
-export type CounterItem = { item_id: string; code: string; name: string; tax_category: TaxCategory; price: number | null };
+/** barcode: of its stock item; ended: the day its registration number ended (0388). */
+export type CounterItem = { item_id: string; code: string; barcode?: string | null; ended?: string | null; name: string; tax_category: TaxCategory; price: number | null };
 export const kasirCounterItems = (db: pg.ClientBase, branchId: string | null, query: string | null = null) =>
   call(async () => (await db.query(`select kasir_counter_items($1, $2) as r`, [branchId, query])).rows[0].r as CounterItem[]);
 
 export type Receipt = {
   // invoice_id: null for an Isi Saldo receipt (T-076).
   id: string; number: string; invoice_id: string | null; total: number; paper: "a4" | "80mm" | "58mm"; body: string; issued_at: string; is_simulated: boolean;
-  payments: { seq: number; method: TenderMethod; amount: number; change: number | null }[];
+  payments: { seq: number; method: TenderMethod; amount: number; change: number | null; first_method?: TenderMethod | null; corrected_at?: string | null }[]; // first_method: recorded, then corrected (0356)
 };
 export const getReceipt = (db: pg.ClientBase, receiptId: string) =>
   call(async () => (await db.query(`select receipt_get($1) as r`, [receiptId])).rows[0].r as Receipt);

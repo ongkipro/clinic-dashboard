@@ -8,6 +8,7 @@ import { Disclosure } from "../../../../components/ui/disclosure";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { Answer } from "../action-context";
 import { ConfirmSubmit } from "../../kasir/confirm";
@@ -17,10 +18,6 @@ type Where = { ctx: RenderedContext; visit: string; back: string };
 const hint = "m-0 text-sm text-muted-foreground";
 function Hidden({ ctx, visit, back }: Where) {
   return (<><ContextFields ctx={ctx} /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="back" value={back} /></>);
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 // `doctor`: recorded and verified at once. Everybody else: "belum diverifikasi" until a doctor decides.

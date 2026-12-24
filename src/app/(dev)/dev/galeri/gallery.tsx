@@ -27,7 +27,7 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   BlockedState,
   EmptyState,
@@ -41,7 +41,9 @@ import { LinkTabs } from "@/components/ui/link-tabs";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Field } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
-import { FormDatePicker, FormDateTimePicker, FormMonthPicker, FormTimePicker } from "@/components/ui/form-date";
+import { FormDatePicker } from "@/components/ui/form-date";
+import { FormDateTimePicker, FormTimePicker } from "@/components/ui/form-time";
+import { FormMonthPicker } from "@/components/ui/form-month";
 import { FormInput } from "@/components/ui/form-input";
 import { FIELD_INPUT } from "@/components/ui/form-styles";
 import { type FormAnswer, FormNotice } from "@/components/ui/form-notice";
@@ -165,7 +167,7 @@ function WorkedBoard() {
   const act = async (n: string) => { startTransition(() => setCame((c) => ({ ...c, [n]: (c[n] ?? 0) + 1 }))); };
   return (
     <div data-gallery="papan" className="grid min-w-0 gap-3">
-      <DayCard done={PATIENTS.filter((n) => (came[n] ?? 0) > 1).length} all={PATIENTS.length} line={`${groups.sudah.length} sedang berjalan · ${groups.belum.length} belum datang`} next={groups.belum[0] ? `09.00 ${groups.belum[0]}` : "Tidak ada lagi hari ini"} />
+      <DayCard done={PATIENTS.filter((n) => (came[n] ?? 0) > 1).length} all={PATIENTS.length} line={`${groups.sudah.length} sedang berjalan · ${groups.belum.length} belum datang`} next={groups.belum[0] ? `09.00 ${groups.belum[0]}` : "Tidak ada janji berikutnya"} />
       <WorkedRows groups={groups} exists={() => true}>
         {(placed) => (["belum", "sudah"] as const).filter((g) => placed[g].length > 0).map((g) => (
           <div key={g} data-worklist={g} className="grid min-w-0 gap-2">
@@ -319,12 +321,14 @@ export function Gallery() {
               <DropdownMenuItem variant="destructive"><Trash2 aria-hidden="true" />Batalkan Janji</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {["Cetak Daftar", "Unduh Daftar"].map((l) => (
-            <Tooltip key={l}>
-              <TooltipTrigger asChild><Button variant="outline">{l}</Button></TooltipTrigger>
-              <TooltipContent>{l} hari ini</TooltipContent>
-            </Tooltip>
-          ))}
+          <TooltipProvider>
+            {["Cetak Daftar", "Unduh Daftar"].map((l) => (
+              <Tooltip key={l}>
+                <TooltipTrigger asChild><Button variant="outline">{l}</Button></TooltipTrigger>
+                <TooltipContent>{l} hari ini</TooltipContent>
+              </Tooltip>
+            ))}
+          </TooltipProvider>
           <AlertDialog>
             <AlertDialogTrigger asChild><Button variant="destructive">Batalkan Transaksi</Button></AlertDialogTrigger>
             <AlertDialogContent>

@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 import { Compounded } from "../../src/app/(app)/apotek/compounded";
 import { HandOverForm, mapStart } from "../../src/app/(app)/apotek/forms";
-import { CompoundForm, CopyForm, DaysForm, PickupForm, SplitForm } from "../../src/app/(app)/apotek/rx-forms";
+import { CompoundForm, CopyForm, DaysForm, IngredientAllergy, PickupForm, SplitForm } from "../../src/app/(app)/apotek/rx-forms";
 import { PICKUP_BLOCKER } from "../../src/app/(app)/apotek/rx-model";
 import { RX_REASON } from "../../src/app/(app)/apotek/rx-reasons";
 import { WaitingPickups } from "../../src/app/(app)/kasir/pickups";
@@ -18,7 +18,7 @@ const ctx = { t: "t", r: "pharmacist", b: "b" } as never;
 const html = (e: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(e);
 const text = (s: string) => s.replace(/<(style|script)>[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const profile: Profile = { item_id: "i", code: "P-1", name: "Krim Uji", kind: "product", unit: "tube", registration_no: null, class: null, suggested: null, incomplete: "group", group: null, injectable: false, counts_injectable: false,
-  no_pack_number: false, maker: null, form: null, strength: null, pack_content: null, at: null, by: null };
+  no_pack_number: false, maker: null, form: null, strength: null, pack_content: null, registration_until: null, registration_checked_on: null, registration_days: null, at: null, by: null };
 const row = (id: string, price: number | null, patient = "p1") => ({ id, patient_id: patient, patient: `Pasien ${patient}`, mrn: "RM-1", name: `Obat ${id}`, quantity: 2, kind: "repeat" as const, price, requested_at: "2026-12-01T01:00:00Z" });
 
 it("four checks for a cosmetic without a prescription, seven otherwise; the form names the ones it showed", () => {
@@ -35,6 +35,11 @@ it("the pick-up asks three questions, and a reason only when it is early", () =>
   const normal = html(h(PickupForm, { ctx, item: "i", left: 30, unit: "tablet", early: null }));
   expect(text(normal)).not.toContain("Alasan diambil lebih awal");
   for (const k of ["allergy", "pregnancy", "side_effects"]) expect(normal).toContain(`name="${k}"`);
+});
+it("an ingredient the patient is allergic to is named while the medicine is being made; a \"no\" is no allergy", () => {
+  const said = (name: string) => html(h(IngredientAllergy, { allergies: ["Tretinoin", "Tidak ada alergi serum"], name }));
+  expect(said("Krim Tretinoin 0,05%")).toMatch(/role="alert".*Pasien alergi Tretinoin/);
+  for (const name of ["Vaselin album", "Serum", ""]) expect(said(name)).toBe("");
 });
 it("the desk bills one patient at a time, and says it when a price is missing", () => {
   const s = html(h(WaitingPickups, { ctx, rows: [row("a", 10_000), row("b", 5_000), row("c", null, "p2")] }));

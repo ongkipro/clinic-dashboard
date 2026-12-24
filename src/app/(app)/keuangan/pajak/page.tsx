@@ -21,13 +21,13 @@ import { DOC_KINDS, type CoretaxStatus } from "../../../../modules/accounting/co
 import { Figures } from "../figures";
 import { READERS, loadPajak, period, thisMonth } from "./data";
 import { dayLabel, DOC, EXPORT_REFUSAL, masa, REFUSED, rp, when } from "./labels";
-import { FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { BadDebts, CompanyTax, FreeGiven } from "./lists";
 import { BalanceVatPanel, BookYear, MonthsPanel, OwnDocuments } from "./parts";
 
 export const metadata: Metadata = { title: "Pajak" };
 const TITLE = "Pajak";
-const SUBTITLE = "Status PKP, PPN keluaran, dan file untuk Coretax per masa pajak.";
+const SUBTITLE = "Status PKP, PPN keluaran, dan berkas untuk Coretax per masa pajak.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm min-[700px]:p-6";
 const note = "block max-w-[65ch] font-normal [overflow-wrap:anywhere]";
@@ -65,7 +65,7 @@ function Docs({ s, canExport }: { s: CoretaxStatus; canExport: boolean }) {
       <span className="grid min-w-0 gap-1">
         {DOC[k].title}
         <span className={`${note} text-xs text-muted-foreground`}>{DOC[k].detail}</span>
-        {s.docs[k].bounds_exceeded && <span className={warn} role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi tim platform.`}</span>}
+        {s.docs[k].bounds_exceeded && <span className={warn} role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi KlinikMu.`}</span>}
         {pending(k) && <span className={warn} role="status">{`${REFUSED.discount_pending} (${r.pending} item). Ekspor menunggu keputusannya.`}</span>}
         {k === "retail" && r.mismatch > 0 && (
           <span className={`${note} text-muted-foreground`} role="status">{`${r.mismatch} baris punya PPN yang berbeda Rp1 dari rumus DJP (12% × DPP Nilai Lain). Nilai di dokumen tetap PPN yang tercatat di tagihan; periksa sebelum unggah.`}</span>
@@ -92,7 +92,7 @@ const HISTORY: [DataColumn<CoretaxStatus["history"][number]>, ...DataColumn<Core
   { id: "baris", label: "Baris", numeric: true, cell: (h) => h.rows },
   { id: "dpp", label: "DPP", numeric: true, cell: (h) => rp(h.base) },
   { id: "ppn", label: "PPN", numeric: true, cell: (h) => rp(h.vat) },
-  { id: "teknis", label: "Detail teknis", cell: (h) => <Disclosure summary="Sidik file"><p className={`${muted} max-w-56 text-left font-mono text-xs`}>{`SHA-256 ${h.sha256}`}</p></Disclosure> },
+  { id: "teknis", label: "Detail teknis", cell: (h) => <Disclosure summary="Sidik berkas"><p className={`${muted} max-w-56 text-left font-mono text-xs`}>{`SHA-256 ${h.sha256}`}</p></Disclosure> },
 ];
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -107,6 +107,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const { s, profile, ctx } = x;
   const canExport = x.role === "owner" || x.role === "finance";
   const owner = x.role === "owner";
+  // a clinic that is no PKP and has nothing filed or billed with VAT needs none of the Coretax parts
+  const noVat = !s.is_pkp && s.history.length === 0 && !s.own_documents?.length && s.docs.retail.pending === 0 && DOC_KINDS.every((k) => s.docs[k].n === 0 && !s.docs[k].bounds_exceeded);
   return (
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "rows" }} toolbar={(
       <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" data-slot="toolbar" className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
@@ -118,7 +120,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <Figures items={[
         { id: "pkp", label: "Status PKP", value: s.is_pkp ? "PKP" : "Bukan PKP", note: s.is_pkp && s.pkp_effective_from ? `Sejak ${dayLabel(s.pkp_effective_from)}` : "Profil pajak klinik" },
         // F1-16 (PR-24): the 12-month turnover a non-PKP clinic watches against the Rp4,8 miliar PKP threshold
-        ...(profile ? [{ id: "omzet", label: "Omzet 12 bulan", value: rp(profile.turnover_12m), note: `Per ${dayLabel(profile.as_of)}${profile.data_since ? `. Tagihan di aplikasi sejak ${dayLabel(profile.data_since)}` : ""}${profile.turnover_opening ? ", ditambah angka dari Finance" : ""}` }] : []),
+        ...(profile ? [{ id: "omzet", label: "Omzet 12 bulan", value: rp(profile.turnover_12m), note: `Per ${dayLabel(profile.as_of)}${profile.data_since ? `. Tagihan di aplikasi sejak ${dayLabel(profile.data_since)}` : ""}${profile.turnover_opening ? ", ditambah omzet yang diisi Keuangan" : ""}` }] : []),
         // r3 (review b26b1ff0): beyond the supported ceiling the status carries no totals — never show them as Rp0
         ...(!s.is_pkp && s.docs.retail.n === 0 ? [] : [s.docs.retail.bounds_exceeded
           ? { id: "ppn", label: "PPN keluaran masa ini", value: "Melebihi batas", note: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
@@ -138,10 +140,17 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {s.is_pkp && profile && !profile.tax_address && (
         <p role="status" className={warn}>Struk dan tagihan klinik PKP harus memuat alamat terdaftar PT. {owner ? <>Isi di <Link href="/pengaturan/pajak" className="font-medium underline underline-offset-2">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisinya di Pengaturan › Pajak."}</p>
       )}
-      <Blocked s={s} owner={owner} />
+      {!noVat && <Blocked s={s} owner={owner} />}
 
       {/* from t4 the exports so far stand beside the documents */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      {noVat ? (
+        <section aria-label="PPN dan Coretax" className={panel}>
+          <h2 className="m-0 text-base font-semibold text-foreground">PPN dan Coretax</h2>
+          <p className={muted}>Klinik bukan PKP, jadi tidak memungut PPN dan tidak perlu berkas Coretax. Klinik wajib menjadi PKP bila omzet satu tahun buku, semua cabang, melewati Rp4,8 miliar. Boleh juga lebih awal.</p>
+          {owner && <Link href="/pengaturan/pajak" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>Buka Pengaturan Pajak</Link>}
+        </section>
+      ) : (
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="grid min-w-0 gap-1">
         <h2 className="m-0 text-base font-semibold text-foreground">{`Dokumen Coretax ${masa(s.period)}`}</h2>
@@ -156,17 +165,20 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {x.free && <FreeGiven rows={x.free} period={s.period} />}
       <OwnDocuments s={s} ctx={ctx} today={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })} />
       </div>
+      )}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <MonthsPanel s={s} />
       <BalanceVatPanel b={x.saldo} pkp={s.is_pkp} ctx={ctx} />
       {profile && <CompanyTax p={profile} />}
       <BadDebts rows={x.lost} year={Number(s.period.slice(0, 4))} masked={x.role === "auditor"} />
+      {!noVat && <>
       <h2 className="m-0 text-base font-semibold text-foreground">Riwayat ekspor</h2>
       {s.history.length === 0 ? (
         <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Belum ada ekspor Coretax.</p>
       ) : (
         <DataTable caption="Riwayat ekspor Coretax" columns={HISTORY} rows={s.history} rowKey={(h) => `${h.at}-${h.sha256}`} />
       )}
+      </>}
       </div>
       </div>
     </ListPage>

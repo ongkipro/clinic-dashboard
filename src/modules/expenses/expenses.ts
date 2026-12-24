@@ -4,33 +4,13 @@
 // supplier invoice of kind expense, paid through the supplier payment flow (pembelian); corrections are reversals. Posting is M8.
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, type Json } from "../../lib/command";
 import { MAX_BYTES, sniffType } from "../compliance/compliance";
-import { assertProductionGoLive } from "../vendor/profile/profile";
+import { refusals } from "../refusals";
 
-export class ExpenseError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class ExpenseError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ExpenseError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export const { call, command } = refusals(ExpenseError, KNOWN);
 
 export const EXPENSE_FUNDINGS = ["petty_cash", "cash", "bank", "unpaid"] as const;
 export type ExpenseFunding = (typeof EXPENSE_FUNDINGS)[number];
@@ -39,8 +19,9 @@ export type ExpenseInput = {
   categoryId: string; businessDate: string; amount: number; funding: ExpenseFunding; description: string;
   supplierId?: string | null; supplierInvoiceNumber?: string | null; receipt?: ReceiptFile | null;
 };
-export async function recordExpense(db: pg.ClientBase, key: string, branchId: string | null, e: ExpenseInput) {
-  const p: Record<string, Json> = { category_id: e.categoryId, business_date: e.businessDate, amount: e.amount, funding: e.funding, description: e.description };
+// What expense_record takes, without the category: routine.ts sends the same for one month of a routine cost.
+export function expenseArgs(e: Omit<ExpenseInput, "categoryId">) {
+  const p: Record<string, Json> = { business_date: e.businessDate, amount: e.amount, funding: e.funding, description: e.description };
   if (e.supplierId) p.supplier_id = e.supplierId;
   if (e.supplierInvoiceNumber) p.supplier_invoice_number = e.supplierInvoiceNumber;
   let bytes: Buffer | null = null;
@@ -54,8 +35,13 @@ export async function recordExpense(db: pg.ClientBase, key: string, branchId: st
     p.receipt_size = bytes.length;
     p.receipt_sha256 = createHash("sha256").update(bytes).digest("hex");
   }
+  return { p, bytes };
+}
+export async function recordExpense(db: pg.ClientBase, key: string, branchId: string | null, e: ExpenseInput) {
+  const args = expenseArgs(e);
+  const p: Record<string, Json> = { category_id: e.categoryId, ...args.p };
   const out = await command<string>(db, "expense_record", key, { branch_id: branchId, expense: p },
-    `select expense_record($1, $2, $3::jsonb, $4) as r`, [key, branchId, JSON.stringify(p), bytes]);
+    `select expense_record($1, $2, $3::jsonb, $4) as r`, [key, branchId, JSON.stringify(p), args.bytes]);
   return { expenseId: out.result, replayed: out.replayed };
 }
 export async function reverseExpense(db: pg.ClientBase, key: string, expenseId: string, reason: string) {

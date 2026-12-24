@@ -96,13 +96,13 @@
   }
   [data-art="scene"] [data-move] {
     animation-name: art-settle;
-    animation-duration: 500ms;
+    animation-duration: 200ms;
     animation-timing-function: var(--spring);
     animation-fill-mode: backwards;
   }
   [data-art="portrait"] [data-move] {
     animation-name: art-react;
-    animation-duration: 400ms;
+    animation-duration: 200ms;
     animation-timing-function: var(--spring);
   }
 }

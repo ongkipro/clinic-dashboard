@@ -168,6 +168,14 @@ describe("N8: the first payment takes over the drawer a colleague left", () => {
     expect((await one(`select cashier_id c from cash_shifts where id = $1`, [first.taken!.shift])).c).toBe(FOX.staffId);
     expect((await sell(FOX)).taken).toBeNull();
   });
+  it("two cashiers whose first payments come at the same moment: one of them is told that the drawer is hers", async () => {
+    const [left, one1, two] = [await w.person(w.A, "fo_cashier", w.A.b1), await w.person(w.A, "fo_cashier", w.A.b1), await w.person(w.A, "fo_cashier", w.A.b1)];
+    const { shiftId } = await w.as(left, (db) => openShift(db, key(), { openingFloat: 150_000 }));
+    await w.as(left, (db) => submitShiftCount(db, key(), shiftId, { countedCash: 150_000, reason: null } as never));
+    await w.as(left, (db) => handOver(db, key(), shiftId, { toBank: 0, toPetty: 0, receivedBy: null, note: null }));
+    const taken = (await Promise.all([sell(one1), sell(two)])).map((x) => x.taken);
+    expect(taken.filter((x) => x)).toMatchObject([{ amount: 150_000 }]);
+  });
 });
 
 describe("P28-3: work a leaver left, on the manager's home", () => {

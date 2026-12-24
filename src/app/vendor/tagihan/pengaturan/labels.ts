@@ -25,6 +25,7 @@ export function said(kind: DecisionKind, p: Record<string, unknown>): string {
   if (kind === "tax_treatment") return "PPN 12% dari 11/12 biaya, dibulatkan ke rupiah terdekat";
   if (kind === "income_tax") return `${RATE[String(p.rate_bp)] ?? "Tarif lain"}${p.valid_until ? `, berlaku sampai ${day(String(p.valid_until))}` : " dari biaya tanpa PPN"}`;
   if (kind === "bank_account") return `${String(p.bank)} ${accountNumber(String(p.number))} atas nama ${String(p.holder)}`;
+  if (kind === "settlement_rule" && p.meaning === "none") return `Status ${String(p.status)} tidak dipakai lagi`;
   if (kind === "settlement_rule") return `Status ${String(p.status)} berarti ${(MEANING[String(p.meaning)] ?? "lain").toLowerCase()}`;
   return p.bearer === "vendor" ? "Dibuka: biaya QRIS dan VA ditanggung KlinikMu" : "Ditutup";
 }

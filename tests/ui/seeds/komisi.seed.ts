@@ -17,6 +17,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
+import { png } from "../../support/png";
 import { stepUpForTests } from "../../support/step-up";
 import { createRule, decideRuleVersion, getBatch, markBatchPaid, newRuleVersion, openBatch, sendBatch } from "../../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
@@ -80,7 +81,6 @@ it("seeds the T-087 browser check", { timeout: 300_000 }, async () => {
   const nextMonth = (await h.admin.query(`select to_char(date_trunc('month', now() at time zone 'Asia/Jakarta') + interval '1 month', 'YYYY-MM-DD') d`)).rows[0].d as string;
   await as("fin", (db) => newRuleVersion(db, k(), rules.closing_bc, { kind: "percent", basisPoints: 600, effectiveFrom: `${nextMonth}T00:00:00+07:00` }));
   // two visits (new patients registered by Rina), paid by transfer and treated
-  const png = () => { const b = Buffer.alloc(80); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0); b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20); return b; };
   const lines: string[] = [];
   for (const name of ["Pasien Sintetis Satu", "Pasien Sintetis Dua"]) {
     const id = crypto.randomUUID().replace(/-/g, "");

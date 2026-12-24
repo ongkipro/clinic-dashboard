@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../../db/rls/context";
 import { CommandError } from "../../../../../lib/command";
+import { str, UUID } from "../../../../../lib/form";
+import { unsure } from "../../../../../lib/unsure";
 import { bookLead } from "../../../../../modules/crm/leads/book";
 import { STALE_CONTEXT, staleContext } from "../../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
@@ -14,11 +16,10 @@ import { CHANNEL } from "../../../jadwal/labels";
 import { nAfter } from "../../../kasir/retry";
 
 export type LeadBookState = { error?: string; n?: number; values?: { channel: string; note: string } };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASON: Record<string, string> = {
   slot_taken: "Slot itu baru saja terisi. Pilih slot lain.",
   patient_overlap: "Pasien sudah punya janji di jam yang sama.",
-  start: "Pilih slot yang valid.",
+  start: "Pilih slot dari daftar.",
   open_lead_exists: "Pasien ini sudah punya lead lain yang masih terbuka. Lanjutkan dari lead itu.",
   lead_booked: "Lead ini sudah booking atau sudah selesai. Muat ulang halaman.",
   lead_closed: "Lead ini sudah selesai.",
@@ -28,12 +29,11 @@ const REASON: Record<string, string> = {
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran Anda tidak dapat membuat janji untuk lead ini.",
   ERR_NOT_FOUND: "Lead, pasien atau layanan tidak ditemukan. Muat ulang halaman.",
-  ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Data ini baru saja berubah. Muat ulang halaman, lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima janji baru.",
-  ERR_IDEMPOTENCY_CONFLICT: "Janji ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Akses klinik sedang dibatasi, jadi janji belum bisa dibuat. Tanyakan ke Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 export async function leadBookAction(p: LeadBookState, f: FormData): Promise<LeadBookState> {
   const n = p.n ?? 0;
@@ -57,10 +57,9 @@ export async function leadBookAction(p: LeadBookState, f: FormData): Promise<Lea
       leadId, patientId, branchId, versionId, startsAt, staffId: UUID.test(staff ?? "") ? staff : null, channel: values.channel as BookingChannel, note: values.note || null,
     }));
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", n: nAfter(p, e), values };
+    if (e instanceof GoLiveBlockedError) return { error: "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n: nAfter(p, e), values };
     if (e instanceof CommandError) return { error: REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, n: nAfter(p, e), values };
-    console.error("lead-janji: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Janji belum pasti tersimpan. Tekan Simpan Janji lagi untuk memastikan.", n, values };
+    return { error: unsure("lead-janji", e, "Janji belum pasti tersimpan. Tekan Simpan Janji lagi untuk memastikan."), n, values };
   }
   revalidatePath("/lead", "layout");
   revalidatePath("/jadwal");

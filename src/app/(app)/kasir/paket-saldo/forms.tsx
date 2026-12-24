@@ -20,7 +20,7 @@ import { PersonCell } from "../../../../components/templates/person";
 import { CardFields } from "../card-fields";
 import { ConfirmSubmit } from "../confirm";
 import { enterMoves } from "../enter";
-import { useKept, useOpener } from "../kept";
+import { useKept, useKeptCard, useOpener } from "../kept";
 import { PrintSlip } from "../print-slip";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
@@ -31,29 +31,26 @@ import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 import { Field } from "../../../../components/ui/field";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const field = "grid min-w-0 content-start gap-2";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
 // Pesan Sesi: a visit of today at this branch (the newest by default) and, for a mixed package, the service.
-export function ReserveForm({ ctx, pkg, visits, services, blocked, prominent }: {
-  ctx: RenderedContext; pkg: string; visits: { id: string; checked_in_at: string }[]; services: { id: string; name: string }[]; blocked: string | null; prominent: boolean;
+export function ReserveForm({ ctx, pkg, reserved, visits, services, blocked, prominent }: {
+  ctx: RenderedContext; pkg: string; /** the package's sessions that are reserved now */ reserved: number; visits: { id: string; checked_in_at: string }[]; services: { id: string; name: string }[]; blocked: string | null; prominent: boolean;
 }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(reserveAction, {});
   const kept = useKept(s);
   const id = useId();
   if (blocked) return <p className={hint}>{blocked}</p>;
-  if (visits.length === 0) return <p className={hint}>Pesan Sesi tersedia setelah pasien datang hari ini (Hari Ini › Pasien Datang).</p>;
+  if (visits.length === 0) return <p className={hint}>Pesan Sesi bisa dipakai setelah pasien dicatat datang hari ini, di Hari Ini atau Antrean.</p>;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Pesan sesi" className="grid min-w-0 gap-3">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} /><input type="hidden" name="reserved" value={reserved} />
       {visits.length > 1 ? (
         <label htmlFor={`${id}-v`} className={field}><span className={FIELD_LABEL}>Kunjungan</span>
           <FormCombobox id={`${id}-v`} name="visit" {...kept("visit", visits[0].id, visits)} searchPlaceholder="Cari kunjungan…">{visits.map((v) => <option key={v.id} value={v.id}>{`Datang ${time(v.checked_in_at)}`}</option>)}</FormCombobox>
@@ -92,7 +89,7 @@ export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContex
     <form ref={form} action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 basis-full gap-3 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       <p className={hint}>Nilai yang sudah dibayar dan belum terpakai masuk saldo pasien. Sisa yang belum dibayar dibatalkan, bukan utang.</p>
-      {vatDrops && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">PPN paket ini ikut turun saat nilainya masuk saldo, padahal uangnya belum dikembalikan. Minta Finance mengaktifkan aturan PPN atas nilai yang pindah ke saldo di Kepatuhan lebih dulu.</p>}
+      {vatDrops && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">PPN paket ini ikut turun saat nilainya masuk saldo, padahal uangnya belum dikembalikan. Minta Keuangan mengaktifkan aturan PPN atas nilai yang pindah ke saldo di Kepatuhan lebih dulu.</p>}
       <label htmlFor={`${id}-r`} className={field}><span className={FIELD_LABEL}>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required {...kept("reason")} placeholder="Tulis alasan pembatalan paket" className={`${input} py-2`} /></label>
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -105,10 +102,10 @@ export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContex
 
 // Isi Saldo: tunai (with change), EDC or transfer (SET-14); a KW receipt.
 export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedContext; patient: string; branch: string | null; prominent: boolean }) {
-  const [s, act, pending] = useActionState<PaketState, FormData>(topUpAction, {});
+  const [s, act] = useActionState<PaketState, FormData>(topUpAction, {});
   const kept = useKept(s);
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
-  const [card, setCard] = useState<Record<string, string>>({});
+  const [card, setCard] = useKeptCard(s);
   const id = useId();
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Isi saldo" onKeyDown={enterMoves} className="grid min-w-0 gap-4">
@@ -133,7 +130,7 @@ export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedCo
           <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
         </div>
       )}
-      <Button type="submit" variant={prominent ? "default" : "outline"} aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
+      <SubmitButton variant={prominent ? "default" : "outline"} pendingLabel="Memproses…" className="justify-self-start">Isi Saldo</SubmitButton>
     </form>
   );
 }
@@ -256,7 +253,7 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
   const active = data.schedules.find((x) => x.state === "active") ?? null;
   return (
     <div className="grid min-w-0 gap-2">
-      <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Pengingat saja: tidak membuka sesi dan tidak menjadi utang.</p>
+      <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Hanya pengingat, bukan utang. Sesi terbuka setelah pasien membayar.</p>
       {active ? (
         <ol aria-label="Jadwal pengingat" className="m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm">
           {active.rows.map((r) => (
@@ -374,7 +371,7 @@ function CancelScheduleForm({ ctx, schedule }: { ctx: RenderedContext; schedule:
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="schedule" value={schedule} />
       <FormNotice answer={s} />
       <ConfirmSubmit label="Batalkan Jadwal" variant="ghost" pending={pending}
-        ask="Batalkan jadwal pengingat ini? Pengingat berhenti; pembayaran dan sisa tagihan tidak berubah." />
+        ask="Batalkan jadwal pengingat ini? Pengingat berhenti. Pembayaran dan sisa tagihan tidak berubah." />
     </form>
   );
 }

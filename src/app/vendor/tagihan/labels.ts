@@ -77,6 +77,6 @@ export function applied(q: BillingRequest, d: Billing, now: Date): string | unde
   if (q.state !== "approved") return undefined;
   if (why) return `Tidak diterapkan: ${why}.`;
   return q.decided_at && now.getTime() - Date.parse(q.decided_at) > HOUR
-    ? "Belum diterapkan setelah lebih dari satu jam. Pemilik Platform perlu memastikan penyetujunya masih aktif dan memeriksa Kesehatan Platform."
+    ? "Belum diterapkan setelah lebih dari satu jam. Pemilik Platform perlu memastikan penyetujunya masih aktif dan memeriksa Kesehatan Sistem."
     : "Akan diterapkan otomatis dalam beberapa menit.";
 }

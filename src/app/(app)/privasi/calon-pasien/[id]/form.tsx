@@ -8,15 +8,12 @@ import { Field } from "../../../../../components/ui/field";
 import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../../components/ui/form-select";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../../kasir/confirm";
 import { type ContactFormState, decideContactAction } from "../actions";
 import { DECLINED, HELD, METHOD, TOLD } from "../labels";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const options = (o: Record<string, string>) => [<option key="" value="" disabled>Pilih</option>, ...Object.entries(o).map(([k, l]) => <option key={k} value={k}>{l}</option>)];
 type Answer = "cleared" | "held" | "declined" | "answered";
 

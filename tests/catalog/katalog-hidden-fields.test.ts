@@ -6,10 +6,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ context: null as unknown, app: null as unknown }));
+const io = vi.hoisted(() => ({ context: null as unknown, app: null as unknown, pastMidnight: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn((to: string) => { throw new Error(`to ${to}`); }), usePathname: () => "/", useRouter: () => ({}) }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn((to: string) => { throw new Error(`to ${to}`); }), usePathname: () => "/", useRouter: () => ({}) }));
+vi.mock("../../src/modules/catalog/prices/prices", async (load) => {
+  const real = await load<typeof import("../../src/modules/catalog/prices/prices")>();
+  return { ...real, effectiveFromDate: async (...a: Parameters<typeof real.effectiveFromDate>) => (io.pastMidnight ? "backdated" as const : real.effectiveFromDate(...a)) };
+});
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({ kind: "ok", active: { context: io.context } })),
   appPool: vi.fn(async () => io.app),
@@ -108,7 +112,7 @@ const common = (a: VersionRow) => ({
 });
 const itemForm = (itemId: string, kind: string, a: VersionRow, canSeeClinical = true) => {
   const initial = common(a);
-  return renderToStaticMarkup(createElement(VersionForm, { ctx: renderedContext(OWN), itemId, kind, initial, canSeeClinical, cancelHref: "/katalog",
+  return renderToStaticMarkup(createElement(VersionForm, { ctx: renderedContext(OWN), itemId, seen: a.version, kind, initial, canSeeClinical, cancelHref: "/katalog",
     clinicalActive: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation } }));
 };
 
@@ -170,16 +174,16 @@ describe("saving an item keeps every value its form does not show", () => {
   });
 
   it("layanan: the closed groups and the package fields are posted as stored", async () => {
-    const itemId = await create("service", "HID-LAYANAN", { ...FULL, category: "facial", prep_min: 5, treatment_min: 40, buffer_min: 10, online_bookable: true, aftercare_text: "Hindari matahari", recall_after_days: 60,
+    const itemId = await create("service", "HID-LAYANAN", { ...FULL, category: "facial", prep_min: 5, treatment_min: 40, buffer_min: 10, online_bookable: true, aftercare_text: "Hindari matahari", before_text: "Jangan lulur", before_days: 7, recall_after_days: 60,
       resources: [{ kind: "room", code: "treatment" }], eligibility: [{ role: "doctor", mode: "performs" }], material_formula: [{ material: "Gel", qty: 2.5, unit: "ml" }] } as CatalogFields);
     const before = await stored(itemId);
     const rows = await as(OWN, (db) => serviceRows(db, before.id));
     const recipe = before.materialFormula as { material: string; qty: number; unit: string }[];
     expect(recipe).toHaveLength(1);
-    const initial = { ...common(before), aftercare_text: before.aftercareText ?? "", category: before.category ?? "", prep_min: s(before.prepMin), treatment_min: s(before.treatmentMin), buffer_min: s(before.bufferMin),
+    const initial = { ...common(before), aftercare_text: before.aftercareText ?? "", before_text: before.beforeText ?? "", before_days: s(before.beforeDays), category: before.category ?? "", prep_min: s(before.prepMin), treatment_min: s(before.treatmentMin), buffer_min: s(before.bufferMin),
       recall_after_days: s(before.recallAfterDays), online_bookable: before.onlineBookable, resources: rows.resources.map((r) => `${r.kind}:${r.code}`), eligibility: rows.eligibility, recipe };
-    const html = renderToStaticMarkup(createElement(ServiceForm, { ctx: renderedContext(OWN), itemId, initial, staff: [], cancelHref: "/layanan",
-      baseline: { clinical: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation, aftercare_text: initial.aftercare_text }, eligibility: rows.eligibility, recipe } }));
+    const html = renderToStaticMarkup(createElement(ServiceForm, { ctx: renderedContext(OWN), itemId, seen: before.version, initial, staff: [], cancelHref: "/layanan",
+      baseline: { clinical: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation, aftercare_text: initial.aftercare_text, before_text: initial.before_text, before_days: initial.before_days }, eligibility: rows.eligibility, recipe } }));
     expect(html.match(/<details/g)?.length).toBeGreaterThanOrEqual(4);
     expect(html).not.toContain("<details open");
     expect(html).not.toContain("bhp_material_1"); // the stored rows only, no empty ones
@@ -210,13 +214,23 @@ describe("one number rule for catalog and branch prices (DEC-192)", () => {
 
     const { setPriceAction } = await import("../../src/app/(app)/katalog/harga-cabang/actions");
     const branch = (await as(OWN, (db) => db.query(`select id from branches limit 1`))).rows[0].id as string;
-    const price = (v: string) => { const p = posted(itemForm(itemId, "product", before)); for (const [k, x] of Object.entries({ branch, mode: "price", price: v, reason: "Harga cabang", from: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()) })) p.set(k, x); return p; };
+    const price = (v: string, key: string = crypto.randomUUID()) => { const p = posted(itemForm(itemId, "product", before)); for (const [k, x] of Object.entries({ key, branch, mode: "price", price: v, reason: "Harga cabang", from: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()) })) p.set(k, x); return p; };
     expect((await setPriceAction({}, price("4.5"))).fields).toHaveProperty("price");
     expect((await setPriceAction({}, price("0"))).error).toMatch(/minimal Rp1/);
     expect((await setPriceAction({}, price("99999999999999999"))).error).toBe("Harga paling besar Rp1.000.000.000.000."); // names the limit, not "minimal Rp1"
     expect(await setPriceAction({}, price("450.000"))).toMatchObject({ ok: "Harga cabang tersimpan." });
     const rows = (await as(OWN, (db) => db.query(`select price::int as price from branch_prices where item_id = $1`, [itemId]))).rows;
     expect(rows).toEqual([{ price: 450_000 }]);
+    // The answer got lost and the same sending comes again after somebody else changed the price: it does not put the old price back.
+    const first = crypto.randomUUID();
+    expect((await setPriceAction({}, price("500.000", first))).ok).toBeTruthy();
+    expect((await setPriceAction({}, price("520.000"))).ok).toBeTruthy();
+    io.pastMidnight = true; // the second sending arrives a day later: the stored answer, not "tanggal sudah lewat"
+    expect((await setPriceAction({}, price("500.000", first))).ok).toBeTruthy();
+    expect(await setPriceAction({}, price("510.000"))).toMatchObject({ fields: { from: expect.any(String) } });
+    io.pastMidnight = false;
+    expect((await as(OWN, (db) => db.query(`select price::int as price from branch_prices where item_id = $1 order by effective_from`, [itemId]))).rows.map((x) => x.price)).toEqual([450_000, 500_000, 520_000]);
+    expect(await setPriceAction({}, price("530.000", first))).toMatchObject({ error: expect.stringMatching(/isi lain/), unknown: true });
   });
 });
 

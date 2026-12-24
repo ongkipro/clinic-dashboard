@@ -25,6 +25,7 @@ import { endMembershipAction, endMembershipOnAction, releaseLeftAction, removeRo
 import { loadAppointments } from "../../src/app/(app)/jadwal/daftar/data";
 import { State } from "../../src/app/(app)/jadwal/daftar/view";
 import { loadJadwal } from "../../src/app/(app)/jadwal/data";
+import LatePage from "../../src/app/(app)/jadwal/[id]/terlambat/page";
 import JanjiPage from "../../src/app/(app)/jadwal/[id]/page";
 import { loadJanji, loadTerdampak } from "../../src/app/(app)/jadwal/janji";
 import { ReplacePanel } from "../../src/app/(app)/jadwal/replace-panel";
@@ -187,7 +188,7 @@ describe("ending a membership", () => {
   it("another clinic's Owner and a manager change nothing", async () => {
     const x = await person(A, "doctor", A.b1);
     expect((await press(BOWN, endMembershipOnAction, { staff: x.staffId, last_day: localDay(3) })).error).toBe("Data tidak ditemukan.");
-    expect((await press(MGR, endMembershipOnAction, { staff: x.staffId, last_day: localDay(3) })).error).toBe("Anda tidak punya akses untuk tindakan ini.");
+    expect((await press(MGR, endMembershipOnAction, { staff: x.staffId, last_day: localDay(3) })).error).toBe("Anda tidak memiliki akses untuk mengubah data staf ini.");
     expect((await press(BOWN, withdrawEndAction, { staff: x.staffId })).error).toBe("Data tidak ditemukan.");
     expect((await h.admin.query(`select m.effective_to t from memberships m join staff s on s.membership_id = m.id where s.id = $1`, [x.staffId])).rows[0].t).toBeNull();
   });
@@ -397,6 +398,24 @@ describe("repairs of the check (0321)", () => {
     const html = await body(JanjiPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ aksi: "ubah" }) }));
     expect(html).toContain("tidak lagi bertugas pada jadwal ini\"");
     expect(html).toContain("Alasan perubahan"); // only with Kendala klinik
+  });
+
+  it("late today with a held DP and a performer who left: the page offers another time or a cancellation, not a closing as her lateness (0390)", async () => {
+    const x = await person(A, "doctor", A.b1);
+    const pt = await patient(A);
+    const id = await appointment(A, pt, new Date(Date.now() - 60_000), x);
+    // a held DP without its receipt: the page only reads that one is held
+    await h.admin.query(`do $$ begin alter table booking_deposits disable trigger booking_deposits_guard; set local session_replication_role = replica;
+      insert into booking_deposits (tenant_id, branch_id, patient_id, appointment_id, catalog_version_id, receipt_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as)
+      values ('${A.tenantId}', '${A.b1}', '${pt}', '${id}', '${svc.versionId}', gen_random_uuid(), 'cash', 100000, 'exempt_medical', false, 100000, 0, 24, '${crypto.randomUUID()}', '${FO.staffId}', 'fo_cashier');
+      alter table booking_deposits enable always trigger booking_deposits_guard; end $$`);
+    const page = async () => { await signIn(FO); return body(LatePage({ params: Promise.resolve({ id }) })); };
+    expect(await page()).not.toContain("jadi DP tidak hangus");
+    await press(OWN, endMembershipAction, { staff: x.staffId });
+    const html = await page();
+    expect(html).toContain("jadi DP tidak hangus");
+    expect(html).toContain(`/jadwal/${id}?aksi=batal`);
+    expect(html).not.toContain("DP ke Saldo");
   });
 
   it("Janji Terdampak names somebody with an announced last day for the bookings after it, once, and nobody of another branch", async () => {

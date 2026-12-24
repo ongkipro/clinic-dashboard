@@ -9,7 +9,7 @@ import { CancelRecovery, IssueRecovery } from "./pulihkan-forms";
 const time = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 export async function RecoverySection({ staffId, name, ctx }: { staffId: string; name: string; ctx: RenderedContext }) {
-  const rc = await requestContext({ activity: false });
+  const rc = await requestContext();
   if (rc.kind !== "ok" || rc.active.context.actingRole !== "owner") return null;
   const open = await withTenantContext(await appPool(), rc.active.context, (db) => openRecovery(db, staffId));
   return (

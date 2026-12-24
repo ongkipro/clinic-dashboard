@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { ItemCell } from "../../../../../components/templates/person";
 import { ListPage } from "../../../../../components/templates/templates";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
+import { PeriodBar } from "../../period-bar";
 import { day, rp } from "../labels";
 import { loadHandovers, period } from "./data";
 import { SettleForm } from "./form";
@@ -42,8 +43,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const { open, settled, can_settle } = x.list;
   const facts = (h: { branch_id: string; handed_at: string; quantity: number }) => [x.branches[h.branch_id] ?? "Cabang", `diserahkan ${day(local(h.handed_at))}`, `${qf.format(h.quantity)} unit`];
   return (
-    <ListPage as="section" title={TITLE} back={BACK} subtitle={`${SUBTITLE} ${day(f.from)} – ${day(f.to)}`}
-      state={open.length + settled.length === 0 ? { kind: "empty", message: "Semua produk yang diserahkan sudah ada di tagihan." } : { kind: "rows" }}>
+    <ListPage as="section" title={TITLE} back={BACK} subtitle={SUBTITLE}
+      toolbar={<PeriodBar action="/keuangan/buku-besar/penyerahan" from={f.from} to={f.to} branches={Object.entries(x.branches).map(([id, name]) => ({ id, name }))} branch={f.branch} />}
+      state={open.length + settled.length === 0 ? { kind: "empty", message: `Semua produk yang diserahkan ${day(f.from)} – ${day(f.to)} sudah ada di tagihan.`, action: "Kembali ke Buku Besar", actionHref: BACK.href } : { kind: "rows" }}>
       {open.length > 0 && (
         <section aria-labelledby="belum" className="grid min-w-0 gap-3">
           <h2 id="belum" className="m-0 text-base font-semibold text-foreground">{`Belum diselesaikan (${open.length})`}</h2>

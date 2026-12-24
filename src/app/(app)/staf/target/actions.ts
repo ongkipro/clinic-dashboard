@@ -8,6 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { setBranchTarget, setStaffTarget } from "../../../../modules/commission/targets/targets";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -17,18 +19,16 @@ import { rupiah } from "../../jadwal/labels";
 import { parseRupiah } from "./parse";
 
 export type TargetState = { error?: string; ok?: string; n?: number; values?: { closing: string; plans: string } };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2]|Q[1-4])$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner yang dapat menetapkan target.",
   ERR_NOT_FOUND: "Staf tidak ditemukan. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah konfigurasi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const TOO_MUCH = "Target paling besar Rp1.000.000.000.000."; // the check of both target tables
 const tooMuch = (typed: string) => Number(typed.replace(/\D/g, "")) > 1_000_000_000_000;
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: TargetState, s: TargetState): TargetState => ({ ...s, n: (p.n ?? 0) + 1 });
 const stay = (p: TargetState, s: TargetState): TargetState => ({ ...s, n: p.n ?? 0 });
 
@@ -68,10 +68,9 @@ export async function setTargetAction(p: TargetState, f: FormData): Promise<Targ
     await withTenantContext(await appPool(), rc.active.context, async (db) => { await unmoved(db, f, "staff", staff, period, key); return setStaffTarget(db, key, staff, period, { closingValueTarget: closing, plansTarget: plans }); });
   } catch (e) {
     if (e instanceof Moved) { revalidatePath("/staf/target"); return stay(p, { error: e.message, values }); }
-    if (e instanceof GoLiveBlockedError) return next(p, { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", values });
+    if (e instanceof GoLiveBlockedError) return next(p, { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", values });
     if (e instanceof CommandError) return (known(e) ? next : stay)(p, { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, values });
-    console.error("staf/target: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return stay(p, { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values });
+    return stay(p, { error: unsure("staf/target", e), values });
   }
   revalidatePath("/staf/target");
   return next(p, { ok: "Target disimpan." });
@@ -96,13 +95,12 @@ export async function setBranchTargetAction(p: TargetState, f: FormData): Promis
     await withTenantContext(await appPool(), rc.active.context, async (db) => { await unmoved(db, f, "branch", branch, month, key); return setBranchTarget(db, key, branch, month, amount); });
   } catch (e) {
     if (e instanceof Moved) { revalidatePath("/staf/target"); return stay(p, { error: e.message, values }); }
-    if (e instanceof GoLiveBlockedError) return next(p, { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", values });
+    if (e instanceof GoLiveBlockedError) return next(p, { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", values });
     if (e instanceof CommandError) {
       const over = (e as { reason?: string }).reason === "month_over";
       return (known(e) ? next : stay)(p, { error: over ? "Bulan ini sudah lewat, jadi targetnya tidak diubah lagi." : e.code === "ERR_NOT_FOUND" ? "Cabang tidak ditemukan. Muat ulang halaman." : COPY[e.code] ?? COPY.ERR_FORBIDDEN, values });
     }
-    console.error("staf/target: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return stay(p, { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values });
+    return stay(p, { error: unsure("staf/target", e), values });
   }
   revalidatePath("/staf/target");
   revalidatePath("/ringkasan", "layout");

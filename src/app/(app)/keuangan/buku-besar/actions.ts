@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { keep, str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { isCalendarDate, lockPeriod, postManual } from "../../../../modules/accounting/ledger/ledger";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -15,7 +17,6 @@ import { nAfter } from "../../kasir/retry";
 import { month } from "./labels";
 
 export type FormState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Keuangan yang dapat mengubah buku besar.",
@@ -26,25 +27,22 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   unbalanced: "Total debit dan kredit harus sama.",
   line: "Setiap baris perlu akun yang ada dan tepat satu sisi (debit atau kredit).",
-  "manual journal": "Isi tanggal, keterangan 10–500 karakter dan 2–20 baris.",
+  "manual journal": "Isi tanggal, keterangan 10 sampai 500 huruf dan 2–20 baris.",
   period_open: "Hanya bulan yang sudah lewat yang dapat dikunci.",
   period_locked: "Periode itu sudah dikunci.",
   shifts_open: "Masih ada shift kasir dari bulan itu yang belum ditutup. Muat ulang halaman untuk melihat shiftnya.", // 0286
   postings_waiting: "Masih ada jurnal otomatis untuk bulan itu yang menunggu. Tunggu sebentar, lalu kunci lagi.",
   "pending opening import postings": "Saldo awal yang diimpor belum selesai dijurnal. Tunggu sebentar, lalu kunci lagi.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => { const v = parseWhole((s || "0").replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const next = (p: FormState, s: FormState): FormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: FormState, s: FormState): FormState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("buku-besar: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("buku-besar", e);
 };
 async function context(f: FormData, p: FormState) {
   const rc = await requestContext();
@@ -61,7 +59,7 @@ export async function manualAction(p: FormState, f: FormData): Promise<FormState
   const lines = [0, 1, 2, 3].map((i) => ({ account: str(f, `account${i}`), branchId: str(f, `branch${i}`) || null, debit: money(str(f, `debit${i}`)), credit: money(str(f, `credit${i}`)) }))
     .filter((l) => l.account !== "" || l.debit !== 0 || l.credit !== 0);
   if (!isCalendarDate(date)) return bad("Isi tanggal yang benar.");
-  if (memo.length < 10 || memo.length > 500) return bad("Keterangan 10–500 karakter.");
+  if (memo.length < 10 || memo.length > 500) return bad("Keterangan 10 sampai 500 huruf.");
   if (lines.length < 2) return bad("Isi sedikitnya dua baris.");
   if (lines.some((l) => !Number.isInteger(l.debit) || !Number.isInteger(l.credit) || l.debit < 0 || l.credit < 0 || (l.debit === 0) === (l.credit === 0) || !l.account)) return bad(REASON.line);
   if (lines.some((l) => l.branchId && !UUID.test(l.branchId))) return bad(COPY.ERR_INVALID_INPUT);

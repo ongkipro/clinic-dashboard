@@ -211,6 +211,17 @@ describe("cancel, confirm, reschedule", () => {
     const [p1, p2] = [await patient(A), await patient(A)];
     const D = localDay(11);
     const b = await as(FO, (db) => book(db, key(), { branchId: A.b1, patientId: p1, versionId: consult.versionId, startsAt: at(D, "10:00"), staffId: DOC2.staffId, channel: "whatsapp", source: "ig-ad" }));
+    // Ubah Jadwal offers what the move accepts: starts over its own time, never the time it has now, and reading them frees nothing (0369).
+    const ask = (p: P, moving?: string) => as(p, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: D, staffId: DOC2.staffId, moving }));
+    const offered = async (moving?: string) => (await ask(FO, moving)).map((x) => hhmm(x.startsAt));
+    expect(await offered()).not.toContain("10:30");
+    expect(await offered(b.appointmentId)).toContain("10:30");
+    expect(await offered(b.appointmentId)).not.toContain("10:00");
+    expect(await activeRes(b.appointmentId)).toBeGreaterThan(0);
+    expect(await code(ask(BC, b.appointmentId))).toBe("ERR_FORBIDDEN");
+    const bT = await tenant();
+    const bFo = await person(bT, "fo_cashier");
+    expect(await code(ask(bFo, b.appointmentId))).toBe("ERR_NOT_FOUND");
     // Overlapping its own old slot is fine (the old reservations are released first).
     const r = await as(FO, (db) => reschedule(db, key(), b.appointmentId, at(D, "10:30"), DOC2.staffId));
     expect(await stateOf(b.appointmentId)).toMatchObject({ state: "rescheduled", rescheduled_to: r.appointmentId });

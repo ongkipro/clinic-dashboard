@@ -6,11 +6,12 @@ import { AlertCircle, ChevronLeft, ChevronRight, Download, History } from "lucid
 import Link from "next/link";
 import { Children, isValidElement, useId } from "react";
 import { ShowMore } from "../dashboard/section-card";
-import { FILLED_LATER, WhenOpen } from "../shell/not-open";
+import { FILLED_LATER } from "../shell/filled-later";
+import { WhenOpen } from "../shell/not-open";
 import { buttonVariants } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { HeaderAnchor, HeaderMenu, type HeaderLink } from "./header-menu";
-import { type LinkTabItem, LinkTabs } from "../ui/link-tabs";
+import type { LinkTabItem } from "../ui/link-tabs";
 import { StateTile } from "../ui/state-tile";
 import { BlockedState, LoadingList, PermissionState, type Refusal } from "../ui/states";
 import { StatusBadge, type StatusTone } from "../ui/status-badge";
@@ -578,6 +579,7 @@ export type Kpi = {
   value: string;
   delta?: { direction: "naik" | "turun" | "tetap"; text: string };
   basis: string;
+  link?: { label: string; href: string }; // the page that lists what the figure counts
 };
 export type ReportColumn = { id: string; label: string; numeric?: boolean };
 
@@ -595,11 +597,11 @@ export function KpiRow({ items }: { items: Kpi[] }) {
       {items.map((k) => (
         <div
           key={k.label}
-          className="grid min-w-0 content-start gap-1.5 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[1180px]:p-6"
+          className="grid min-w-0 content-start gap-1.5 rounded-[var(--radius-group)] border border-border bg-card p-4 @t4/page:p-6"
         >
           <dt className="text-sm font-medium text-foreground">{k.label}</dt>
           <dd className="@container m-0 min-w-0">
-            <span className={cn("tabular block font-bold leading-8 tracking-tight text-foreground [overflow-wrap:anywhere]", k.value.length <= 9 ? "text-2xl" : k.value.length <= 12 ? "text-[clamp(1.125rem,15cqi,1.5rem)]" : "text-[clamp(1.125rem,12cqi,1.5rem)]")}>
+            <span className={cn("tabular block font-bold leading-8 tracking-tight text-foreground [overflow-wrap:anywhere]", k.value.length <= 9 ? "text-2xl" : k.value.length <= 12 ? "text-[clamp(1.125rem,15cqi,1.5rem)]" : k.value.length <= 14 ? "text-[clamp(1rem,11cqi,1.5rem)]" : "text-[clamp(0.8125rem,9.5cqi,1.5rem)]")}>
               {k.value}
             </span>
           </dd>
@@ -624,6 +626,7 @@ export function KpiRow({ items }: { items: Kpi[] }) {
             </dd>
           )}
           <dd className="m-0 text-xs text-muted-foreground">{k.basis}</dd>
+          {k.link && <dd className="m-0 text-sm"><Link href={k.link.href} className={ROW_LINK}>{k.link.label}</Link></dd>}
         </div>
       ))}
     </dl>

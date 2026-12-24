@@ -53,7 +53,7 @@ describe("site frame", () => {
   });
   it("the not-found page names no clinic and no address (Finding #8)", () => {
     const html = renderToStaticMarkup(el(PublicSiteNotFound));
-    expect(html).toContain("Halaman Tidak Ditemukan");
+    expect(html).toContain("Halaman tidak ditemukan");
     expect(html).not.toMatch(/href=/);
   });
 });

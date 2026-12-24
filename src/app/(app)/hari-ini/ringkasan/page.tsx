@@ -12,7 +12,7 @@ import { loadShiftSummary } from "./data";
 import { PATH, READERS } from "./load";
 import { ShiftSummary } from "./view";
 
-export const metadata: Metadata = { title: "Ringkasan Shift — Hari Ini" };
+export const metadata: Metadata = { title: "Ringkasan Shift · Hari Ini" };
 type Q = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 const TITLE = "Ringkasan Shift";

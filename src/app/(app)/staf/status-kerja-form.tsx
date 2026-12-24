@@ -1,16 +1,15 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import { EMPLOYMENT } from "../../../modules/commission/kinds";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type EmploymentState, setDeductionAction, setEmploymentAction } from "./status-kerja-actions";
-
-const Key = () => { const [k] = useState(() => crypto.randomUUID()); return <input type="hidden" name="key" value={k} />; };
 
 export function EmploymentForm({ staffId, today, ctx }: { staffId: string; today: string; ctx: RenderedContext }) {
   const [s, act, pending] = useActionState<EmploymentState, FormData>(setEmploymentAction, {});

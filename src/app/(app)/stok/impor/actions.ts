@@ -16,6 +16,7 @@ import { envOf } from "../../../../modules/platform/residency";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { known } from "../../kasir/retry";
 import { applyRefusal, type SheetApplyState, type SheetDryState } from "../../_impor/sheet-types";
+import { NOT_READ, unsure } from "../../../../lib/unsure";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMPORTERS = ["pharmacist", "purchasing"];
@@ -56,7 +57,7 @@ export async function dryRunStockAction(prev: SheetDryState, f: FormData): Promi
     return { stock: planned.plan, n };
   } catch (e) {
     if (e instanceof CommandError) return { error: applyRefusal(e.code, 0, (e as ImportRowError).reason).replace(" Tidak ada yang diimpor.", ""), n };
-    throw e;
+    return { error: unsure("stok/impor", e, NOT_READ), n };
   }
 }
 
@@ -71,7 +72,7 @@ export async function applyStockAction(prev: SheetApplyState, f: FormData): Prom
   if ("error" in x) return { error: x.error, n: kept };
   // MIG-2: outside production only a file declared synthetic is imported.
   if (envOf(process.env.DEPLOY_ENV) !== "production" && f.get("synthetic") !== "on") {
-    return { error: "Di lingkungan ini hanya data contoh (sintetis) yang boleh diimpor. Centang pernyataan data sintetis.", n: kept };
+    return { error: "Di sini hanya data contoh yang boleh diimpor. Centang pernyataan data contoh.", n: kept };
   }
   const read = readStockSheet(str(f, "sheet"));
   if (!read.ok) return { issues: read.issues, error: "Berkas berubah dan tidak lolos pemeriksaan. Jalankan uji coba lagi.", n: kept };
@@ -85,12 +86,12 @@ export async function applyStockAction(prev: SheetApplyState, f: FormData): Prom
     return { ok: r.replayed ? `Impor ini sudah diterapkan sebelumnya; tidak ada stok yang diterima dua kali. ${done}` : `Impor diterapkan: ${done}`, n };
   } catch (e) {
     if (e instanceof ImportRowError) return { error: applyRefusal(e.code, e.rowNo, e.reason), n };
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", n };
+    if (e instanceof GoLiveBlockedError) return { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n };
     if (e instanceof CommandError && e.code === "ERR_IDEMPOTENCY_CONFLICT") {
-      return { error: "Berkas ini berbeda dari impor yang sudah dikirim dengan kunci yang sama. Muat ulang halaman, lalu jalankan uji coba lagi.", n: prev.n ?? 0, keep: true };
+      return { error: "Berkas ini berbeda dari yang tadi dikirim di halaman ini, jadi belum diimpor. Muat ulang halaman, lalu jalankan uji coba lagi.", n: prev.n ?? 0, keep: true };
     }
     if (known(e)) return { error: applyRefusal((e as CommandError).code, 0), n };
     console.error("stok/impor: apply failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Impor belum pasti tersimpan. Tekan Terapkan lagi (impor yang sama tidak diterima dua kali), atau muat ulang Kartu Stok untuk memeriksa.", n: prev.n ?? 0, keep: true };
+    return { error: "Impor belum pasti tersimpan. Tekan Terapkan lagi: impor yang sama tidak masuk dua kali.", n: prev.n ?? 0, keep: true };
   }
 }

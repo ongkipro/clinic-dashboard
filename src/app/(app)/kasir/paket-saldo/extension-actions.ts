@@ -7,10 +7,10 @@ import { UUID } from "./data";
 import { runPaket, stay, str } from "./run";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const WHY = "Tulis alasan (3–500 karakter).";
+const WHY = "Tulis alasan (3 sampai 500 huruf).";
 const REASON: Record<string, string> = {
   reason: WHY,
-  days: "Isi jumlah hari (angka bulat, paling sedikit 1).",
+  days: "Isi jumlah hari, paling sedikit 1.",
   days_over_limit: "Jumlah hari melebihi batas di Pengaturan › Uang & Kasir.",
   extension_off: "Perpanjangan atas permintaan pasien dimatikan di Pengaturan › Uang & Kasir.",
   already_extended: "Paket ini sudah pernah diperpanjang atas permintaan pasien. Hanya satu kali per paket.",

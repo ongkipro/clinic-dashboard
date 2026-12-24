@@ -19,7 +19,8 @@ import { WeekFields } from "./week-fields";
 import { DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
-import { FormDatePicker, FormTimePicker } from "../../../../components/ui/form-date";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormTimePicker } from "../../../../components/ui/form-time";
 import { FormInput } from "../../../../components/ui/form-input";
 import { Conflicts } from "../../jadwal-staf/conflicts";
 import { ConfirmSubmit } from "../../kasir/confirm";
@@ -146,13 +147,13 @@ export function NewBranchForm({ ctx }: { ctx: RenderedContext }) {
   );
 }
 
-export function ProfileForm({ title, description, ctx, branch, section, initial, staff, read, startOpen }: {
-  title: string; description?: string; ctx: RenderedContext; branch: string; section: "identitas" | "kontak" | "lokasi" | "situs" | "izin"; initial: Values; staff?: { id: string; name: string; unfit?: boolean }[];
+export function ProfileForm({ title, description, ctx, branch, section, seen, initial, staff, read, startOpen }: {
+  title: string; description?: string; ctx: RenderedContext; branch: string; section: "identitas" | "kontak" | "lokasi" | "situs" | "izin"; seen: string; initial: Values; staff?: { id: string; name: string; unfit?: boolean }[];
   read: React.ReactNode; startOpen?: boolean;
 }) {
   const label = { identitas: "Identitas cabang", kontak: "Nomor WhatsApp", lokasi: "Lokasi dan peta", situs: "Tayang di situs", izin: "Data izin" }[section];
   return (
-    <EditSection title={title} description={description} action={profileAction} label={label} ctx={ctx} hidden={{ branch, section }} read={read} startOpen={startOpen}>
+    <EditSection title={title} description={description} action={profileAction} label={label} ctx={ctx} hidden={{ branch, section, seen }} read={read} startOpen={startOpen}>
       {(v0) => {
         const v = (k: string) => (v0[k] ?? initial[k] ?? "");
         if (section === "identitas") {
@@ -203,7 +204,7 @@ export function ProfileForm({ title, description, ctx, branch, section, initial,
 
 export function HoursForm({ ctx, branch, initial, read }: { ctx: RenderedContext; branch: string; initial: { weekday: number; opens: string; closes: string }[]; read: React.ReactNode }) {
   return (
-    <EditSection title="Jam Buka" description="Dipakai untuk jadwal dan booking online." action={hoursAction} label="Jam buka" ctx={ctx} hidden={{ branch }} read={read}
+    <EditSection title="Jam Buka" description="Dipakai untuk jadwal dan booking online." action={hoursAction} label="Jam buka" ctx={ctx} hidden={{ branch, seen: JSON.stringify(initial) }} read={read}
       extra={(s) => <Conflicts s={{ error: s.ok, conflicts: s.conflicts }} />}>
       {(v) => (
         <>
@@ -347,7 +348,7 @@ export function ServicesForm({ ctx, branch, catalog, chosen }: { ctx: RenderedCo
   const ticked = state.values?.item?.split(",") ?? chosen; // after a refusal, the boxes as they were sent
   return (
     <form ref={form} action={act} aria-label="Layanan tersedia" className="min-w-0" key={state.n ?? 0}>
-      <Hidden ctx={ctx} hidden={{ branch }} />
+      <Hidden ctx={ctx} hidden={{ branch, seen: JSON.stringify(chosen) }} />
       <FormSection title="Layanan Tersedia" description={`Centang layanan yang bisa dipesan di cabang ini. Saat ini ${catalog.filter((c) => chosen.includes(c.itemId)).length} dari ${catalog.length} layanan.`}
         foot={<div className="grid min-w-0 gap-3"><FormNotice answer={state} /><FormFoot><SubmitButton>Simpan</SubmitButton></FormFoot></div>}>
         <fieldset aria-label="Layanan yang bisa dipesan" className="m-0 grid min-w-0 gap-x-6 border-0 @[36rem]:grid-cols-2 @[60rem]:grid-cols-3">

@@ -10,7 +10,7 @@ import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
-import { stay } from "../../pembelian/forms";
+import { stay } from "../../pembelian/form-parts";
 import { BatchRows } from "../batch-rows";
 import { createDepotAction, type DepotState, moveAction, updateDepotAction } from "./actions";
 import { KIND_LABEL } from "./model";

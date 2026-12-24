@@ -62,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   // HYG-AUDIT-49 (3): staff_session_revoke refuses Admin Pusat on some holders (IAM-11), so no control that can only be refused.
   const whyNot = (s: Person) => (s.staffId === p.selfId ? "Akun Anda. Sesi sendiri diakhiri di Profil & Keamanan."
     : !adminMayTouch(p.isOwner ? "owner" : "admin_pusat", s) ? "Sesi pemegang peran ini hanya dapat dicabut oleh Owner." : undefined);
-  const revoke = (s: Person) => <RevokeSession quiet staffId={s.staffId} label="Cabut Semua Sesi" ask={`Cabut semua sesi ${s.name}? Semua perangkatnya keluar pada permintaan berikutnya. Sesi per perangkat ada di halaman staf.`} ctx={p.ctx} />;
+  const revoke = (s: Person) => <RevokeSession quiet staffId={s.staffId} label="Cabut Semua Sesi" ask={`Cabut semua sesi ${s.name}? Semua perangkatnya keluar begitu halaman berikutnya dibuka. Sesi per perangkat ada di halaman staf.`} ctx={p.ctx} />;
   const rolesOf = (s: Person) => s.roles.map((r) => ROLE_LABEL[r.role]).join(", ");
   const staffColumns: [DataColumn<Person>, ...DataColumn<Person>[]] = [
     { id: "nama", label: "Nama", cell: (s) => <PersonCell name={s.name} role={bracketRole(s.roles)} href={`/staf/${s.staffId}`} /> },
@@ -74,7 +74,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
     return (
       <WorkRow key={s.staffId} person name={s.name} role={bracketRole(s.roles)} href={`/staf/${s.staffId}`}
         detail={[rolesOf(s), why].filter(Boolean).join(" · ")}
-        more={!why && <RevokeSession quiet staffId={s.staffId} label="Cabut Semua Sesi" ask={`Cabut semua sesi ${s.name}? Semua perangkatnya keluar pada permintaan berikutnya. Sesi per perangkat ada di halaman staf.`} ctx={p.ctx} />} />
+        more={!why && <RevokeSession quiet staffId={s.staffId} label="Cabut Semua Sesi" ask={`Cabut semua sesi ${s.name}? Semua perangkatnya keluar begitu halaman berikutnya dibuka. Sesi per perangkat ada di halaman staf.`} ctx={p.ctx} />} />
     );
   };
   const picked = [...new Set((typeof sp.peran === "string" ? sp.peran.split(",") : FIRST_ROLES).filter((r): r is Role => (m.roles as readonly string[]).includes(r)))].slice(0, MAX_ROLES);

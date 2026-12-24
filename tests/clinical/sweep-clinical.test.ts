@@ -133,7 +133,7 @@ describe("Kirim ke Kasir on the exam sheet (visit without a BC)", () => {
     expect(before.kind === "ok" && before.selection).toBe("not_started");
     const k = key();
     const r = await exam.sendToKasirAction({ n: 3 }, await kasirForm(DOC, s.v, s.itemId, k, "2"));
-    expect(r).toMatchObject({ ok: expect.stringContaining("Siap ditagih"), n: 4 });
+    expect(r).toMatchObject({ ok: expect.stringContaining("dikirim ke Kasir"), n: 4 });
     expect(await selections(s.v)).toEqual([{ confirmed_as: "doctor", guiding_bc_staff_id: null, closing_bc_staff_id: null }]);
     expect((await h.admin.query(`select quantity::text q from selection_items where visit_id = $1`, [s.v])).rows).toEqual([{ q: "2" }]);
     // The same key again (a retry after an unknown outcome): the stored answer, not a second selection.

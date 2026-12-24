@@ -5,30 +5,17 @@
 // Idempotency records hold ids and metadata only — never bytes or a raw token.
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES, type PHOTO_AREAS, THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "../schema";
 import { hasExif, sniff } from "./image";
 import { configuredMediaStore, type MediaStore } from "./store";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_RATE_LIMITED"]);
 
-export class MediaError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new MediaError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class MediaError extends CommandError {}
+const { call } = refusals(MediaError, KNOWN);
 async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, fn: (c: pg.ClientBase) => Promise<T>) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, fn));

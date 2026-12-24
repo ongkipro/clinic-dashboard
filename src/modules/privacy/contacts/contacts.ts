@@ -2,28 +2,15 @@
 // clears, holds, declines or answers it. The database decides authority, what may be cleared and the report; this file adds the keyed mark of
 // the number, which the database cannot compute. Commands go through runCommand; ids and codes only in its body.
 import type pg from "pg";
-import { CommandError, type ErrorCode, type Json, runCommand } from "../../../lib/command";
+import { CommandError, type Json, runCommand } from "../../../lib/command";
 import { blindIndex } from "../../../lib/keys/envelope";
 import { ensureTenantKeys, EncryptionUnavailableError, kekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { formatPhone } from "../../../lib/phone";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_GATE_CLOSED"]);
-export class ContactError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ContactError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class ContactError extends CommandError {}
+const { call } = refusals(ContactError, KNOWN);
 async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]): Promise<T> {
   const out = await call(() => runCommand<T>(db, { command, key, body }, async (c) => (await c.query(sql, args)).rows[0].r as T));
   if (!out.ok) throw out.error;

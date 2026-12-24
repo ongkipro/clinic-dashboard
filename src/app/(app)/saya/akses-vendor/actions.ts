@@ -15,6 +15,7 @@ import { vendorDualIdentityClinicDecide, vendorDualIdentityClinicRevoke } from "
 import { decideScope } from "../../../../modules/vendor/support/scope";
 import { endSessionAsOwner } from "../../../../modules/vendor/support/support";
 import { RESULT_COOKIE } from "./result-cookie";
+import { unsure } from "../../../../lib/unsure";
 
 export type AksesState = { error?: string; ok?: string };
 
@@ -24,7 +25,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data ini sudah berubah. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Permintaan ini sudah diputuskan. Muat ulang halaman.",
   ERR_APPROVER_IS_REQUESTER: "Akun Anda sendiri yang mengajukan; minta Owner lain atau tolak.",
-  ERR_INVALID_INPUT: "Pilihan tidak valid.",
+  ERR_INVALID_INPUT: "Pilihan ini tidak dikenali. Muat ulang halaman, lalu pilih lagi.",
   not_pending: "Sesi ini sudah tidak menunggu persetujuan. Muat ulang halaman.",
   tenant_closed: "Klinik sudah ditutup; sesi tidak dapat disetujui.",
   operator_inactive: "Petugas KlinikMu itu sudah tidak aktif; sesi tidak dapat disetujui.",
@@ -60,7 +61,7 @@ async function run(f: FormData, fn: Parameters<typeof withTenantContext>[2]): Pr
     const code = (e as { code?: string }).code;
     if (code === "P0002") return { error: COPY.ERR_NOT_FOUND };
     if (code === "42501") return { error: COPY.ERR_FORBIDDEN };
-    throw e;
+    return { error: unsure("akses-vendor", e) };
   }
 }
 

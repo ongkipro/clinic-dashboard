@@ -21,6 +21,7 @@ import { EmptyState, FilteredEmptyState } from "../../../../components/ui/states
 import { StateTile } from "../../../../components/ui/state-tile";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { Filters, Row, Segment } from "../../../../modules/patients/search/search";
 import { deleteSegmentAction, saveSegmentAction, searchAction, type SearchState, type SegmentState } from "./actions";
@@ -44,10 +45,6 @@ const COLUMNS: [DataColumn<Row>, ...DataColumn<Row>[]] = [
     cell: (r) => (r.openVisitBranch ? <span className="grid justify-items-start gap-0.5">{visiting}<span className={muted}>{r.openVisitBranch}</span></span> : r.lastVisitAt ? date(r.lastVisitAt) : "Belum pernah") },
 ];
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const FilterInputs = ({ f }: { f: Filters }) => (
   <>
     {f.branch_id && <input type="hidden" name="branch_id" value={f.branch_id} />}
@@ -100,7 +97,7 @@ export function PatientList({ ctx, branches, segments, head }: { ctx: RenderedCo
       <div className="grid min-w-0 gap-1">
         <h2 data-focus tabIndex={-1} className={`${SECTION_H2} outline-none!`}>{searched ? `Hasil (${shown.length}${s.more ? "+" : ""})` : "Cari pasien"}</h2>
         <p className={muted}>
-          {shown.length > 0 ? "Buka nama pasien untuk melihat datanya." : "Untuk menjaga privasi, daftar pasien baru tampil setelah Anda mencari atau memilih filter."}
+          {shown.length > 0 ? "Buka nama pasien untuk melihat datanya." : "Demi privasi, data pasien tampil setelah Anda mencari atau memilih filter."}
         </p>
       </div>
       <form ref={form} action={act} aria-label="Cari pasien" className={FILTER_FORM} key={`f-${n}-${cleared}`}>
@@ -194,7 +191,7 @@ function SaveSegment({ ctx, filters }: { ctx: RenderedContext; filters: Filters 
           <input id={id} name="name" aria-describedby={`${id}-h`} className={`${FIELD_INPUT} flex-1 basis-56`} defaultValue={s.name ?? ""} placeholder="Contoh: Pasien lama cabang pusat" />
           <SubmitButton variant="outline" aria-disabled={pending}>Simpan Segmen</SubmitButton>
         </div>
-        <p id={`${id}-h`} className={muted}>Segmen tampil di atas daftar, jadi filter yang sama cukup sekali tekan. Hanya Anda yang melihatnya.</p>
+        <p id={`${id}-h`} className={muted}>Segmen tampil di atas daftar dan hanya Anda yang melihatnya. Tekan untuk memakai filter yang sama lagi.</p>
       </div>
       <FormNotice answer={s} />
     </form>

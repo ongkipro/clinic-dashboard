@@ -16,7 +16,7 @@ const previousMonthStart = (d: string) => monthStart(addDays(monthStart(d), -1))
 export type PeriodKind = "hari" | "minggu" | "bulan";
 export type Periods = { kind: PeriodKind; cur: Win; prev: Win; label: string; previousLabel: string; comparison: string; basis: string; weeks: Win[]; /** the day beside today is over, today is not: its amount is shown, never a rise or a fall */ whole?: string }; // comparison: which days the deltas set side by side (scope line)
 export const WEEKS = 8; // the K1 / K2 trend: this calendar week and the seven before it (bounded: 2 reader calls per week)
-export const BASIS = "Tanggal bayar dan tanggal layanan, hari setempat cabang";
+export const BASIS = "Tanggal bayar dan tanggal layanan, menurut jam cabang";
 
 export const parseKind = (v: unknown): PeriodKind => (v === "minggu" || v === "bulan" ? v : "hari"); // the page opens on today (DECIDED-q-ux UX-5): the one default
 // The period buttons of the owner's pages. `to`: the page's own address with that period.

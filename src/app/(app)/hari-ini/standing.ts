@@ -9,18 +9,22 @@ const STEP_WORD: Record<(typeof STEP_COLUMNS)[number], VisitStep> = {
   intake: "Pendampingan", doctor: "Dokter", selection: "Pilihan", consent: "Persetujuan", payment: "Bayar",
   preparation: "Persiapan", treatment: "Tindakan", dispensing: "Serahkan",
 };
+// Whom or what a step waits for, so the desk knows who moves next.
+const WAITS_FOR: Partial<Record<(typeof STEP_COLUMNS)[number], string>> = {
+  intake: "Menunggu pendampingan", doctor: "Menunggu dokter", selection: "Menunggu pilihan pasien", consent: "Menunggu persetujuan pasien", payment: "Menunggu tagihan",
+};
 export type At = { at: VisitStep; note: string | null; tone?: "warning" | "danger" };
 function nextStep(v: Visit): At | null {
   const now = STEP_COLUMNS.find((c) => v[c] === "in_progress");
-  if (now) return { at: STEP_WORD[now], note: "Sedang berjalan" };
+  if (now) return { at: STEP_WORD[now], note: now === "doctor" ? "Sedang diperiksa dokter" : now === "intake" ? "Sedang didampingi" : "Sedang berjalan" };
   const last = STEP_COLUMNS.reduce((i, c, j) => (v[c] === "done" ? j : i), -1);
   const after = STEP_COLUMNS.slice(last + 1, STEP_COLUMNS.indexOf("payment") + 1).find((c) => v[c] === "not_started");
-  return after ? { at: STEP_WORD[after], note: "Menunggu" } : null;
+  return after ? { at: STEP_WORD[after], note: WAITS_FOR[after] ?? "Menunggu" } : null;
 }
 // The step the row names, with what it waits for. `held`: a treatment that was paid or belongs to a package is still to come. `closes`: the
-// visit's main step is Tutup Kunjungan.
+// visit's main step is Tutup Kunjungan. `decided`: the examination left nothing to choose (known to the front desk's board only), so no step is waited for.
 const HELD_AT: Record<CloseBlocker, VisitStep> = { unbilled_addition: "Bayar", unpaid_bill: "Bayar", pending_dispensing: "Serahkan", pending_treatment: "Tindakan" };
-export function standing(v: Visit, t: ReturnType<typeof trackStates>, held: boolean, closes: boolean): At {
+export function standing(v: Visit, t: ReturnType<typeof trackStates>, held: boolean, closes: boolean, decided = false): At {
   if (v.closedAt) return { at: "Selesai", note: null };
   if (t.blocker === TREATMENT_FIRST) return { at: "Tindakan", note: t.blocker, tone: "warning" };
   if (t.blocker) {
@@ -28,6 +32,7 @@ export function standing(v: Visit, t: ReturnType<typeof trackStates>, held: bool
     const at = !t.waits || !cb ? currentStep(t.states)?.step ?? "Selesai" : t.blocker === BLOCKER_COPY[cb] ? HELD_AT[cb] : "Bayar"; // other words: boardBlocker, no bill yet
     return { at, note: t.blocker, tone: t.waits ? "warning" : "danger" };
   }
-  if (held && v.doctor === "done" && v.treatment === "not_started") return { at: "Tindakan", note: "Menunggu" };
+  if (held && v.doctor === "done" && v.treatment === "not_started") return { at: "Tindakan", note: "Menunggu tindakan" };
+  if (closes && decided) return { at: "Selesai", note: "Tinggal ditutup" };
   return nextStep(v) ?? (closes ? { at: "Selesai", note: "Tinggal ditutup" } : { at: currentStep(t.states)?.step ?? "Selesai", note: null });
 }

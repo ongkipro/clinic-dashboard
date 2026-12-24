@@ -135,7 +135,7 @@ try {
   const dv = mgr.p.getByRole("form", { name: "Catat kalibrasi atau perawatan" });
   await pickOption(dv.getByLabel("Alat"), { label: "Laser Pico Kemang" });
   await pickOption(dv.getByLabel("Hasil"), { label: "Baik" });
-  await dv.getByLabel("Teknisi atau vendor").fill("PT Kalibrasi Medika");
+  await dv.getByLabel("Teknisi atau perusahaan servis").fill("PT Kalibrasi Medika");
   await dv.getByLabel("Nomor sertifikat (opsional)").fill("CAL-2026-11");
   await dv.getByRole("button", { name: "Simpan" }).click();
   await ok(mgr.p, "Catatan disimpan.");

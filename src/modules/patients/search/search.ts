@@ -5,27 +5,13 @@
 // withTenantContext would roll back the count and the alert (found by the test). Callers throw, if they
 // want to, after the transaction. Segment writers go through runCommand (the go-live gate first).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_TENANT_SUSPENDED"]);
 
-export class SearchError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new SearchError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class SearchError extends CommandError {}
+const { call, command } = refusals(SearchError, KNOWN);
 
 export type Filters = { branch_id?: string; last_visit?: "30d" | "90d" | "never"; visiting_now?: boolean };
 export type Row = {
@@ -55,13 +41,6 @@ export type Segment = { id: string; name: string; filters: Filters; updatedAt: D
 export async function mySegments(db: pg.ClientBase): Promise<Segment[]> {
   const r = await db.query(`select id, name, filters, updated_at from patient_segments order by name, id`);
   return r.rows.map((x) => ({ id: x.id, name: x.name, filters: x.filters as Filters, updatedAt: x.updated_at }));
-}
-
-async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
 }
 export async function saveSegment(db: pg.ClientBase, key: string, name: string, filters: Filters) {
   const out = await command<string>(db, "patients.segment_save", key, { name, filters: filters as Json }, `select segment_save($1, $2::jsonb) as r`, [name, JSON.stringify(filters)]);

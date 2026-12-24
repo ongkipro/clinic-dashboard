@@ -11,12 +11,13 @@ import type { HeaderLink } from "../../../components/templates/header-menu";
 import { ListPage, type ListPageProps } from "../../../components/templates/templates";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { PermissionState } from "../../../components/ui/states";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RecallTrace } from "../../../modules/pharmacy/pharmacy";
 import { BATCH_STATE, qty, READERS, SEGMENTS, when } from "./labels";
 
 type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 // Every stock reader (labels READERS) may open the other pages, also those outside its menu, so a refusal there names the readers.
-const MENU_IS_GATE = new Set(["/stok/nilai", "/stok/pemusnahan", "/stok/penarikan", "/stok/sampel"]);
+const MENU_IS_GATE = new Set(["/stok/golongan", "/stok/nilai", "/stok/pemusnahan", "/stok/penarikan", "/stok/sampel"]);
 // page: the list the page belongs to. art: the four list pages of ART-PLACEMENT show the scene for "no branch chosen".
 export function NotOkState({ d, title, page, art = false }: { d: NotOk; title: string; page: string; art?: boolean }) {
   if (d.kind === "redirect") redirect(d.to);
@@ -43,6 +44,12 @@ export const Two = ({ a, b }: { a: string; b?: string | null }) => (
 export const Badged = ({ badge, children }: { badge: React.ReactNode; children?: React.ReactNode }) => (
   <><span className="block">{badge}</span>{children && <span className="mt-1 block">{children}</span>}</>
 );
+
+/** How long a registration number still holds (0388): nothing above 90 days. */
+export function UntilBadge({ days }: { days: number | null }) {
+  if (days === null || days > 90) return null;
+  return days < 0 ? <StatusBadge tone="danger">Izin edar berakhir</StatusBadge> : <StatusBadge tone={days <= 30 ? "danger" : "warning"}>{days === 0 ? "Berakhir hari ini" : `${days} hari lagi`}</StatusBadge>;
+}
 
 /** Where a waiting request is followed: its proposer in Permintaan Saya, whoever may decide it in Persetujuan, nobody else. */
 type Asked = { id: string | null; own: string[]; decides: boolean };

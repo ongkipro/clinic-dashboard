@@ -4,50 +4,26 @@
 // SQL, a log, an event or a reply.
 import { randomInt } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
+import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKeys } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { bindDeployEnv } from "../../payments/payments";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { mockWabaGraphPort } from "./mock";
 import type { OnboardingChannel, WabaGraphPort } from "./port";
+import { refusals } from "../../refusals";
 
-export class WabaError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class WabaError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new WabaError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export const { call } = refusals(WabaError, KNOWN);
 const TOKEN = "waba.token";
 const PIN = "waba.pin";
 let defaultPort: WabaGraphPort | null = null;
 const portOr = (p?: WabaGraphPort) => p ?? (defaultPort ??= mockWabaGraphPort());
 
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
 // The tenant keys for the WABA secrets (r1 P1-1): the existing ones, else version 1 through waba_data_key_ensure (owner/admin_pusat).
 export async function ensureWabaTenantKeys(db: pg.ClientBase, r: KekRing, tenantId: string): Promise<TenantKeys> {
-  const existing = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows);
+  const existing = await tenantKeys(db, tenantId);
   if (existing) return existing;
   const candidate = newWrappedDek(r, tenantId, 1);
   const keys = keysOf(tenantId, (await call(() => db.query(`select version, wrapped from waba_data_key_ensure($1)`, [candidate.wrapped]))).rows);
@@ -60,9 +36,9 @@ async function tenantOf(db: pg.ClientBase) {
 }
 // The live token in memory for a port call (never returned to a client).
 async function openSealed(db: pg.ClientBase, purpose: string, sealed: string): Promise<string> {
-  const keys = keysOf(await tenantOf(db), (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows);
+  const keys = await tenantKeys(db, await tenantOf(db));
   if (!keys) throw new WabaError("ERR_NOT_AVAILABLE", "no tenant keys");
-  return decryptField(ring(), keys, purpose, sealed);
+  return decryptField(requireKekRing(), keys, purpose, sealed);
 }
 async function openToken(db: pg.ClientBase, wabaId: string): Promise<string> {
   const row = (await call(() => db.query(`select encrypted_token from waba_sealed_token($1)`, [wabaId]))).rows[0];
@@ -88,7 +64,7 @@ export async function completeWabaSignup(db: pg.ClientBase, wabaId: string, code
   const port = portOr(o.port);
   const ex = await port.exchangeCode({ code, onboardingChannel: o.onboardingChannel ?? "cloud_api" });
   const sub = await port.subscribeApp({ metaWabaId: ex.metaWabaId, accessToken: ex.accessToken });
-  const r = ring();
+  const r = requireKekRing();
   const keys = await ensureWabaTenantKeys(db, r, await tenantOf(db));
   const sealed = encryptField(r, keys, TOKEN, ex.accessToken);
   const p = { encrypted_token: sealed, dek_ref: dekRef(sealed), token_kind: ex.tokenKind, granted_scopes: ex.grantedScopes, meta_waba_id: ex.metaWabaId,
@@ -106,7 +82,7 @@ export async function addWaNumber(db: pg.ClientBase, key: string, wabaId: string
   n: { branchId?: string | null; phoneNumber: string; phoneNumberId: string; isCoexistence?: boolean; historySyncEnabled?: boolean }, o: { port?: WabaGraphPort } = {}): Promise<AddNumberResult> {
   await assertProductionGoLive(db);
   await bindDeployEnv(db);
-  const r = ring();
+  const r = requireKekRing();
   const keys = await ensureWabaTenantKeys(db, r, await tenantOf(db));
   const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const sealedPin = encryptField(r, keys, PIN, pin);
@@ -163,7 +139,7 @@ export async function migrateWabaToCloudApi(db: pg.ClientBase, wabaId: string, c
   const port = portOr(o.port);
   const ex = await port.exchangeCode({ code, onboardingChannel: "cloud_api" });
   await port.subscribeApp({ metaWabaId: ex.metaWabaId, accessToken: ex.accessToken });
-  const r = ring();
+  const r = requireKekRing();
   const keys = await ensureWabaTenantKeys(db, r, await tenantOf(db));
   const sealed = encryptField(r, keys, TOKEN, ex.accessToken);
   const p = { encrypted_token: sealed, dek_ref: dekRef(sealed), token_kind: ex.tokenKind, granted_scopes: ex.grantedScopes, meta_waba_id: ex.metaWabaId };

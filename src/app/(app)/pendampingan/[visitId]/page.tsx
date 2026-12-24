@@ -124,7 +124,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           <Disclosure summary={`Riwayat Singkat (${visitsBefore.length} kunjungan)`} tone="heading" className="rounded-[var(--radius-group)] border border-border bg-card px-[16px] py-1 @t4/page:px-[24px] @min-[59em]:hidden">
             <div className="pb-2 pt-1">{history_}</div>
           </Disclosure>
-          <Section id="intake-h" title="Intake" description="Intake awal oleh BC, belum diverifikasi dokter. Bukan diagnosis."
+          <Section id="intake-h" title="Intake" description="Intake adalah catatan awal dari BC. Belum diverifikasi dokter dan bukan diagnosis."
             action={intake?.state === "sent" && <StatusBadge tone="success">Terkirim ke dokter · terkunci</StatusBadge>}>
             {visit.closed && !intake && <p className={muted}>Tidak ada intake di kunjungan ini.</p>}
             {!visit.closed && !intake && <p className={muted}>Belum dimulai. Tekan Mulai Pendampingan di bagian atas halaman.</p>}

@@ -23,19 +23,19 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const REASON: Record<string, string> = {
   promo_code_reserved: "Awalan VCR- dipakai untuk voucher pasien. Pilih kode lain.",
   promo_code_taken: "Kode promo ini sudah dipakai. Pilih kode lain.",
-  promo_terms: "Syarat kode promo belum valid. Periksa tanggal, potongan, item, cabang, dan syarat pemakaian.",
+  promo_terms: "Syarat kode promo belum benar. Periksa tanggal, potongan, item, cabang, dan syarat pemakaian.",
   promo_medicine: "Obat tidak boleh dipromosikan. Hapus obat dari item kode ini.",
-  promo: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
+  promo: "Kode promo harus 3 sampai 32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
   quota_below_used: "Kuota tidak boleh di bawah jumlah yang sudah terpakai.",
-  quota: "Kuota harus 1–1.000.000.",
+  quota: "Kuota harus 1 sampai 1.000.000.",
 };
 const CODE_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola kode promo.",
   ERR_NOT_FOUND: "Item atau cabang yang dipilih tidak ditemukan.",
-  ERR_TENANT_SUSPENDED: "Pengelolaan kode promo sedang tidak tersedia untuk klinik ini.",
+  ERR_TENANT_SUSPENDED: "Akses klinik sedang dibatasi, jadi kode promo belum bisa diubah. Tanyakan ke Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan yang sama sedang diproses. Muat ulang halaman lalu periksa daftar kode.",
-  ERR_INVALID_INPUT: "Isian kode promo belum valid.",
-  ERR_VERSION_CONFLICT: "Kode promo berubah sejak halaman dimuat. Muat ulang lalu coba lagi.",
+  ERR_INVALID_INPUT: "Isian kode promo belum benar. Periksa lagi.",
+  ERR_VERSION_CONFLICT: "Kode promo ini berubah setelah Anda membukanya. Muat ulang halaman, lalu coba lagi.",
 };
 
 async function runPromoAction(
@@ -88,18 +88,18 @@ function parseTerms(f: FormData): { terms: PromoTerms } | { error: string } {
   const pay = asked === "bebas" ? "" : asked;
   const payBank = pay === "edc" ? String(f.get("payBank") ?? "").trim() || null : null;
   const birthdayMonth = f.get("birthdayMonth") === "1";
-  if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku tidak valid." };
-  if (discountKind !== "percent" && discountKind !== "rupiah") return { error: "Jenis potongan tidak valid." };
+  if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku belum benar." };
+  if (discountKind !== "percent" && discountKind !== "rupiah") return { error: "Jenis potongan tidak dikenal. Pilih lagi." };
   if (!Number.isSafeInteger(discountValue) || discountValue < 1) return { error: "Nilai potongan harus lebih dari 0." };
   if (discountKind === "percent" && discountValue > 100) return { error: "Potongan persen paling besar 100%." };
   if (itemIds.length < 1 || itemIds.length > 200 || !itemIds.every((x) => UUID.test(x))) return { error: "Pilih minimal satu item, paling banyak 200." };
-  if (branchIds.length > 50 || !branchIds.every((x) => UUID.test(x))) return { error: "Pilihan cabang tidak valid." };
+  if (branchIds.length > 50 || !branchIds.every((x) => UUID.test(x))) return { error: "Pilihan cabang tidak dikenal. Pilih lagi." };
   if (perPatientLimit !== null && (!Number.isSafeInteger(perPatientLimit) || perPatientLimit < 1 || perPatientLimit > 1000)) {
-    return { error: "Batas pemakaian per pasien harus 1–1.000, atau kosongkan bila tanpa batas." };
+    return { error: "Batas pemakaian per pasien harus 1 sampai 1.000, atau kosongkan bila tanpa batas." };
   }
   if (Number.isNaN(maxDiscount)) return { error: "Isi potongan paling banyak dalam rupiah, atau kosongkan." };
-  if (Number.isNaN(minSpend)) return { error: "Isi belanja minimum dalam rupiah, atau kosongkan." };
-  if (pay && pay !== "edc" && pay !== "qris") return { error: "Pilihan cara bayar tidak valid." };
+  if (Number.isNaN(minSpend)) return { error: "Isi tagihan minimum dalam rupiah, atau kosongkan." };
+  if (pay && pay !== "edc" && pay !== "qris") return { error: "Pilihan cara bayar tidak dikenal. Pilih lagi." };
   if (payBank && (payBank.length < 2 || payBank.length > 40)) return { error: "Nama bank 2 sampai 40 huruf, atau kosongkan." };
   return { terms: { validFrom, validTo, discountKind, discountValue, maxDiscount, itemIds, branchIds, perPatientLimit, minSpend, payMethod: pay ? (pay as "edc" | "qris") : null, payBank, birthdayMonth } };
 }
@@ -114,7 +114,7 @@ async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: 
   const key = String(f.get("idempotencyKey") ?? "").trim();
 
   if (!UUID.test(key)) return { error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi." };
-  if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung." };
+  if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3 sampai 32 huruf kapital, angka atau tanda hubung." };
   if (!Number.isSafeInteger(quota) || quota < 1) return { error: "Kuota minimal 1." };
   const t = parseTerms(f);
   if ("error" in t) return t;
@@ -159,7 +159,7 @@ export async function quotaPromoAction(prev: PromoActionState, f: FormData): Pro
   const quota = quotaOf(f);
   if (!UUID.test(promoId)) return { ...prev, error: "Kode promo tidak ditemukan.", ok: undefined };
   if (!UUID.test(key)) return { ...prev, error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.", ok: undefined };
-  if (!Number.isSafeInteger(quota) || quota < 1 || quota > 1000000) return { error: "Kuota harus 1–1.000.000.", n: (prev.n ?? 0) + 1, values: keep(f) };
+  if (!Number.isSafeInteger(quota) || quota < 1 || quota > 1000000) return { error: "Kuota harus 1 sampai 1.000.000.", n: (prev.n ?? 0) + 1, values: keep(f) };
   const res = await runPromoAction(f, async (db) => {
     await setPromoCode(db, key, promoId, { quota });
     return { ok: `Kuota diubah menjadi ${quota}.` };

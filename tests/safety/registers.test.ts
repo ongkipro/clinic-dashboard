@@ -351,6 +351,9 @@ describe("logbook: emergency kit", () => {
   it("no first check claims nothing; a check, an opening, a late or expired kit; the decision of the facility head; never a block", async () => {
     const t = today();
     expect(await as(TH, (db) => kitNotice(db))).toEqual({ checked: false, problems: [] });
+    // 0398: a decision taken while the kit was never checked is shown too
+    await entry(FH, { kind: "emergency_kit", event: "decision", performedOn: t, continue: true, note: "Kit diperiksa sore ini" });
+    expect(await as(DOC, (db) => kitNotice(db))).toMatchObject({ checked: false, decision: { continue: true, note: "Kit diperiksa sore ini" } });
     const old = await entry(NUR, { kind: "emergency_kit", event: "check", performedOn: plus(t, -40), complete: true, sealed: true, nearestExpiry: plus(t, -1) });
     const late = await as(DOC, (db) => kitNotice(db));
     expect(late.problems).toEqual(["late", "expired"]);

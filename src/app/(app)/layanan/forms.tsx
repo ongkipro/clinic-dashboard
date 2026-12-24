@@ -15,6 +15,8 @@ import { CATEGORY_LABEL, CATEGORY_NOTE, DEVICE_LABEL, MODE_LABEL, PROFESSION_LAB
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { FormEnd, OptionalGroup, RupiahField, ScopeTicks, TextField, Tick } from "../katalog/form-parts";
 import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD } from "../katalog/labels";
+import { aftercareStarter } from "../../../modules/catalog/service/aftercare-starters";
+import { beforeStarter } from "../../../modules/catalog/service/before-starters";
 import { AftercareStarter } from "./aftercare-starter";
 import { ConsentStarter } from "./consent-starter";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
@@ -35,7 +37,7 @@ export type Elig = { role: string | null; staffId: string | null; mode: string }
 export type ServiceInitial = {
   name: string; tax_category: string; tax_basis: string; normal_price: string; control_count: string; control_validity_days: string;
   booking_dp_enabled: boolean; booking_dp_amount: string; booking_dp_new_only?: boolean; min_dp_pct: string; installments_allowed: boolean; validity_days: string; commission_scope: string[];
-  indications: string; contraindications: string; consent_template: string; delegation: string; aftercare_text: string;
+  indications: string; contraindications: string; consent_template: string; delegation: string; aftercare_text: string; before_text: string; before_days: string;
   category: string; prep_min: string; treatment_min: string; buffer_min: string; online_bookable: boolean; recall_after_days: string;
   resources: string[]; eligibility: Elig; recipe: Recipe;
 };
@@ -43,15 +45,15 @@ export type ServiceInitial = {
 export type Baseline = { clinical: Record<(typeof CLINICAL)[number], string>; eligibility: Elig; recipe: Recipe };
 export type StaffOption = { id: string; name: string; roles: string[] };
 
-const CLINICAL = ["indications", "contraindications", "consent_template", "delegation", "aftercare_text"] as const;
+const CLINICAL = ["indications", "contraindications", "consent_template", "delegation", "aftercare_text", "before_text", "before_days"] as const;
 const eligKey = (e: Elig) => e.map((x) => `${x.role ?? ""}|${x.staffId ?? ""}|${x.mode}`).sort().join(";");
 const recipeKey = (r: Recipe) => JSON.stringify(r.map((x) => [x.material.trim(), Number(x.qty), x.unit.trim()]));
 
 // `hidden`: named rows of the version for staff the viewer cannot read (a manager and other-branch staff, 0151) that a save
 // keeps; `dropped`: how many such rows a save drops (member no longer active). The form never posts them; catalog_publish keeps
 // or drops them by the same rule (0154 catalog_eligibility_kept), so the review decision below matches the server's.
-export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = [], dropped = 0, pkp = false, cancelHref }: {
-  ctx: RenderedContext; itemId: string | null; cancelHref: string; initial: ServiceInitial; baseline: Baseline; staff: StaffOption[]; hidden?: Elig; dropped?: number; pkp?: boolean;
+export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = [], dropped = 0, pkp = false, cancelHref, seen }: {
+  seen?: number; ctx: RenderedContext; itemId: string | null; cancelHref: string; initial: ServiceInitial; baseline: Baseline; staff: StaffOption[]; hidden?: Elig; dropped?: number; pkp?: boolean;
 }) {
   const [state, action, pending] = useActionState<LayananState, FormData>(publishServiceAction, {});
   const sv = state.values;
@@ -118,7 +120,8 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
       {(c) => <textarea {...c} className={FIELD_TEXTAREA} name={k} value={clinical[k]} placeholder={k === "consent_template" ? CONSENT_STANDARD : `Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((cur) => ({ ...cur, [k]: e.target.value }))} />}
     </Field>
     {k === "consent_template" && <ConsentStarter category={category} reason={clinical.indications ?? ""} value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
-    {k === "aftercare_text" && <AftercareStarter category={category} value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
+    {k === "before_text" && <AftercareStarter starter={beforeStarter(category)} given="Pasien menerima tulisan ini sebelum datang" value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
+    {k === "aftercare_text" && <AftercareStarter starter={aftercareStarter(category)} given="Pasien membawa pulang tulisan ini" value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
     </div>
   ));
   const filled = (keys: (typeof CLINICAL)[number][]) => (keys.some((k) => clinical[k].trim()) ? "terisi" : "belum diisi");
@@ -135,7 +138,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
     // The answer keeps what was typed and ticked: React's reset after an action would put ticks back to the stored ones.
     <form action={action} onReset={(e) => e.preventDefault()} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" aria-label={itemId ? "Ubah layanan" : "Layanan baru"}>
       <ContextFields ctx={ctx} />
-      {itemId ? <input type="hidden" name="item" value={itemId} /> : null}
+      {itemId ? <><input type="hidden" name="item" value={itemId} /><input type="hidden" name="seen" value={seen ?? ""} /></> : null}
       <FormColumns side={(
         <>
           <FormSection id="pajak" title="Pajak" description="Menentukan apakah layanan ini kena PPN." stacked>
@@ -143,9 +146,9 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
           </FormSection>
           <FormSection id="kontrol" title="Kontrol & pengingat" description="Yang dilakukan setelah tindakan selesai." stacked>
             <TextField name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" lock="digits" error={bad("control_count")} />
-            <TextField name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="Contoh: 14" lock="digits" error={bad("control_validity_days")} />
+            <TextField name="control_validity_days" label="Masa berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="Contoh: 14" lock="digits" error={bad("control_validity_days")} />
             <TextField name="recall_after_days" label="Pengingat perawatan ulang (hari)" value={v("recall_after_days")} placeholder="Contoh: 90" lock="digits" error={bad("recall_after_days")}
-              help="Hari setelah tindakan selesai sampai BC mendapat tugas menghubungi pasien (1 sampai 730). Kosongkan bila tidak dipakai." />
+              help="BC mendapat tugas menghubungi pasien sekian hari setelah tindakan, 1 sampai 730. Kosongkan bila tidak dipakai." />
           </FormSection>
           <OptionalGroup id="booking" title="Booking Online & DP" filled holds={[online && "bisa dibooking online", dp && "pakai DP"].filter(Boolean).join(", ") || "belum aktif"} open={!!bad("booking_dp_amount")}>
             <Tick name="online_bookable" value="1" defaultChecked={on("online_bookable", initial.online_bookable)} onChange={(e) => setOnline(e.target.checked)}>Bisa dibooking online</Tick>
@@ -167,7 +170,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
           {!itemId && <TextField name="code" label="Kode" lock="uppercaseCode" value={sv?.code ?? ""} placeholder="Contoh: LASER-TONING" help="Huruf besar, angka, tanda hubung; tidak bisa diubah." error={bad("code")} />}
           <TextField name="name" label="Nama layanan" value={v("name")} placeholder="Tulis nama layanan" error={bad("name")} />
           <div className={TWO}>
-            <Field label="Kategori" help={["Kategori menentukan siapa yang boleh melakukan tindakan ini (batas delegasi menurut hukum), di bagian Staf & Delegasi.", CATEGORY_NOTE[category]].filter(Boolean).join(" ")} error={bad("category")}>
+            <Field label="Kategori" help={["Menentukan siapa yang boleh mengerjakan layanan ini menurut hukum.", CATEGORY_NOTE[category]].filter(Boolean).join(" ")} error={bad("category")}>
               {(fc) => (
                 <FormSelect {...fc} name="category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Pilih kategori">
                   {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
@@ -178,7 +181,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
           </div>
           <ScopeTicks value={scopes} />
         </FormSection>
-        <FormSection id="durasi" title="Durasi & Sumber Daya" description="Dipakai saat mencari jadwal: layanan hanya ditawarkan di cabang yang punya ruang dan alatnya." stacked>
+        <FormSection id="durasi" title="Durasi & Sumber Daya" description="Layanan hanya bisa dijadwalkan di cabang yang punya ruang dan alatnya." stacked>
           <div className="grid min-w-0 items-start gap-4 min-[700px]:grid-cols-3">
             <TextField name="prep_min" label="Persiapan (menit)" value={v("prep_min")} placeholder="Contoh: 10" lock="digits" help="0 sampai 120" error={bad("prep_min")} />
             <TextField name="treatment_min" label="Tindakan (menit)" value={v("treatment_min")} placeholder="Contoh: 30" lock="digits" help="5 sampai 480" error={bad("treatment_min")} />
@@ -187,7 +190,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
           {resourceTicks("Ruang yang dibutuhkan", "room", ROOM_LABEL)}
           {resourceTicks("Alat yang dibutuhkan", "device", DEVICE_LABEL)}
         </FormSection>
-        <FormSection id="staf" title="Staf & Delegasi" description="Perubahan di sini berlaku setelah direview Penanggung Jawab Klinik. Pilihan dibatasi oleh batas hukum untuk kategori layanan." stacked>
+        <FormSection id="staf" title="Staf & Delegasi" description="Perubahan di sini berlaku setelah direview Penanggung Jawab Klinik. Pilihannya mengikuti batas hukum kategori layanan." stacked>
           {!cat ? (
             <p className="m-0 text-sm text-muted-foreground">Pilih kategori di bagian Umum dulu.</p>
           ) : (
@@ -273,6 +276,14 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
           note={itemId ? "Data klinis berlaku setelah direview Penanggung Jawab Klinik. Sampai disetujui, data yang sekarang tetap dipakai."
             : "Boleh dikosongkan. Bila diisi, layanan baru bisa dijual setelah direview Penanggung Jawab Klinik."}>
           {clinicalFields([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", CONSENT_LABEL], ["delegation", "Catatan delegasi"]])}
+        </OptionalGroup>
+
+        <OptionalGroup id="sebelum" title="Sebelum Tindakan" filled holds={filled(["before_text"])} open={!!bad("before_text") || !!bad("before_days")}
+          note="Disalin atau dicetak dari halaman janji. Pesan agar tidak menghentikan obat dari dokter selalu ikut di bawahnya.">
+          {clinicalFields([["before_text", "Petunjuk sebelum tindakan"]])}
+          <Field label="Mulai berapa hari sebelumnya" optional error={bad("before_days")} help="Ditetapkan dokter penanggung jawab. Resepsionis diberi tahu bila tanggal janji lebih dekat dari ini.">
+            {(c) => <FormInput {...c} lock="digits" maxLength={2} name="before_days" value={clinical.before_days} onChange={(e) => setClinical((cur) => ({ ...cur, before_days: e.target.value }))} />}
+          </Field>
         </OptionalGroup>
 
         <OptionalGroup id="aftercare" title="Aftercare" filled holds={filled(["aftercare_text"])} open={!!bad("aftercare_text")}>

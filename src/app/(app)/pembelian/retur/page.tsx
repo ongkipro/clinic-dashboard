@@ -15,7 +15,7 @@ import { loadReturns } from "../data";
 import { factLink, listQ, Main, muted, NotOkState, Saved } from "../frame";
 import { canSee, CREDIT_STATE, date, NO_RETURN, qty, RETURN_REASON, rp, SEGMENTS } from "../labels";
 
-export const metadata: Metadata = { title: "Retur — Pembelian" };
+export const metadata: Metadata = { title: "Retur · Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

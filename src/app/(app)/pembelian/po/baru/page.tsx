@@ -4,14 +4,14 @@ import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { loadPoForm } from "../../data";
-import { Fresh } from "../../forms";
+import { Fresh } from "../../form-parts";
 import { AskBranch, branchQ, Main, NotOkState, nothingToOrder, wideRole } from "../../frame";
 import { PoForm } from "../po-form";
 import { formatQtyId } from "../../../../../modules/import/sheet";
 import { orderedText } from "../../../stok/labels";
 import { MAX_LINES } from "../[id]/ubah/model";
 
-export const metadata: Metadata = { title: "Buat PO — Pembelian" };
+export const metadata: Metadata = { title: "Buat PO · Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang, dari, barang } = await searchParams;
@@ -31,7 +31,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {d.low.known.map((i) => <span key={i.item} className="block [overflow-wrap:anywhere]">{`${i.name}: ${orderedText(i.ordered, i.unit)}.`}</span>)}
       </p>}
       {nothingToOrder(d.p) ?? (
-        <Fresh key={`${d.branch.id}${low}`}><PoForm lines={prefill} ctx={d.ctx} back={list} branch={wideRole(d.p.role) ? d.branch.id : null} suppliers={d.p.suppliers.filter((s) => s.active)} items={d.p.items} packs={d.packs} /></Fresh>
+        <Fresh key={`${d.branch.id}${low}`}><PoForm lines={prefill} ctx={d.ctx} back={list} branch={wideRole(d.p.role) ? d.branch.id : null} suppliers={d.p.suppliers.filter((s) => s.active)} items={d.p.items} packs={d.packs} last={d.last} /></Fresh>
       )}
     </>
   );

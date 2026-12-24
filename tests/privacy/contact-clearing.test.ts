@@ -438,6 +438,25 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect((await h.admin.query(`select contact_phone from leads where id = $1`, [onChat])).rows[0].contact_phone).toBe("+6281300000084");
   });
 
+  it("a lead that belongs to the chat of a patient, or of an open complaint, holds the clearing of another lead with the same number", async () => {
+    const chat = await inbound("6281300000095", "Halo");
+    const onChat = await lead("+6281300000096", chat);
+    await as(CS, (db) => setLeadStage(db, key(), onChat, { to: "lost", reason: "tidak_merespons" } as never));
+    const other = await lead("+6281300000096");
+    await age(26, { chat, lead: onChat }); await age(26, { lead: other });
+    expect(await why(tell(OWN, { leadId: other }))).toBe("ok");
+    const pid = await mkPatient(A, "+6281300000955", FO);
+    await h.admin.query(`alter table conversations disable trigger user`);
+    await h.admin.query(`update conversations set patient_id = $2 where id = $1`, [chat, pid]);
+    expect(await why(expire(OWN, { leadId: other }))).toBe("ERR_VERSION_CONFLICT:contact_is_patient");
+    await h.admin.query(`update conversations set patient_id = null where id = $1`, [chat]);
+    for (const g of (await h.admin.query(`select tgname from pg_trigger where tgrelid = 'conversations'::regclass and not tgisinternal`)).rows) await h.admin.query(`alter table conversations enable always trigger ${g.tgname}`);
+    const m = (await h.admin.query(`select id from messages where conversation_id = $1`, [chat])).rows[0].id;
+    await h.admin.query(`insert into complaint_tasks (tenant_id, branch_id, patient_id, kind, source, category, summary, due_at, flagged_by, flagged_as, message_id)
+      values ($1, $2, $3, 'layanan', 'message', 'tagihan', 'Keluhan sintetis', now() + interval '1 day', $4, 'central_cs', $5)`, [A.tenantId, A.b1, pid, CS.staffId, m]);
+    expect(await why(expire(OWN, { leadId: other }))).toBe("ERR_VERSION_CONFLICT:contact_complaint");
+  });
+
   it("somebody who wants the data kept starts the period again, and the clinic's own message about it does not", async () => {
     const chat = await inbound("6281300000085", "Halo");
     await age(26, { chat });
@@ -447,6 +466,67 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     await tell(OWN, { conversationId: chat }, { outcome: "keep", channel: "whatsapp", hours: 0 });
     expect((await due(OWN)).rows.map((r) => r.conversation_id)).not.toContain(chat);
     expect(await why(expire(OWN, { conversationId: chat }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+  });
+
+  it("the 3x24 hours after a notice stay when the person is noted as unreachable afterwards (second look, 24 Dec 2026)", async () => {
+    const l = await lead("+6281300000086");
+    await age(26, { lead: l });
+    await tell(OWN, { leadId: l }, { hours: 2 });
+    await tell(DPO, { leadId: l }, { outcome: "unreachable", hours: 0 });
+    expect(await why(expire(DPO, { leadId: l }))).toBe("ERR_VERSION_CONFLICT:contact_told_recently");
+    expect(new Date((await due(OWN)).rows.find((r) => r.lead_id === l)!.opens_at!).getTime()).toBeGreaterThan(Date.now() + 69 * HOUR);
+  });
+
+  it("the message that tells the person does not hide an earlier message of the clinic, and an earlier notice is no contact either", async () => {
+    const out = async (chat: string, ago: string) => {
+      await h.admin.query(`insert into messages (tenant_id, conversation_id, direction, sent_via, kind, body_enc, body_dek_ref, status, provider_message_id, created_at)
+        select tenant_id, conversation_id, 'out', 'business_app', 'text', body_enc, body_dek_ref, 'sent', 'wamid.OUT' || gen_random_uuid(), now() - $2::interval from messages where conversation_id = $1 and direction = 'in' limit 1`, [chat, ago]);
+      await h.admin.query(`update conversations set last_outbound_at = now() - $2::interval where id = $1`, [chat, ago]);
+    };
+    const chat = await inbound("6281300000087", "Halo");
+    await age(26, { chat });
+    await out(chat, "60 days"); // the clinic wrote two months ago: not due
+    expect((await due(OWN)).rows.map((r) => r.conversation_id)).not.toContain(chat);
+    await out(chat, "1 minute");
+    expect((await due(OWN)).rows.map((r) => r.conversation_id)).not.toContain(chat);
+    expect(await why(tell(OWN, { conversationId: chat }, { hours: 0 }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+
+    const twice = await inbound("6281300000088", "Halo");
+    await age(26, { chat: twice });
+    await out(twice, "120 hours");
+    await tell(OWN, { conversationId: twice }, { channel: "whatsapp", hours: 120 });
+    await tell(OWN, { conversationId: twice }, { outcome: "unreachable", hours: 0 }); // five days later: it never arrived
+    expect((await due(OWN)).rows.find((r) => r.conversation_id === twice)).toMatchObject({ outcome: "unreachable" });
+    await expire(OWN, { conversationId: twice });
+    expect((await h.admin.query(`select contact_wa_id from conversations where id = $1`, [twice])).rows[0].contact_wa_id).toBeNull();
+  });
+
+  it("somebody who wants the data kept is told again before a later clearing: a notice recorded before that no longer counts", async () => {
+    const l = await lead("+6281300000089");
+    await age(26, { lead: l });
+    await tell(OWN, { leadId: l }, { hours: 80 });
+    await tell(OWN, { leadId: l }, { outcome: "keep", channel: "whatsapp", hours: 80 }); // the same minute
+    expect(await why(expire(OWN, { leadId: l }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+    await h.admin.query(`alter table contact_clearing_notices disable trigger user`); // the whole period passes again
+    await h.admin.query(`update contact_clearing_notices set told_at = told_at - interval '26 months', created_at = created_at - interval '26 months' where lead_id = $1`, [l]);
+    for (const g of ["contact_clearing_notices_guard", "contact_clearing_notices_no_truncate"]) await h.admin.query(`alter table contact_clearing_notices enable always trigger ${g}`);
+    expect((await due(OWN)).rows.find((r) => r.lead_id === l)).toMatchObject({ outcome: null });
+    expect(await why(expire(OWN, { leadId: l }))).toBe("ERR_VERSION_CONFLICT:contact_not_told");
+  });
+
+  it("the newest decision about the period wins, also over one planned earlier for a later day; a rule of the platform switches nothing on", async () => {
+    const C = await tenant("PT Klinik Aturan Sintetis");
+    const boss = await person(C, "owner");
+    const at = async (days: number) => (await h.admin.query(`select contact_clearing_months($1, $2::date) as m`, [C.tenantId, wib(days)])).rows[0].m;
+    await h.admin.query("begin");
+    try {
+      await h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('contact', 24, current_date - 1, 'Uji sintetis aturan platform')`);
+      expect(await at(0)).toBeNull();
+    } finally { await h.admin.query("rollback"); }
+    await own(boss, 12, wib(5));
+    expect([await at(0), await at(5)]).toEqual([null, 12]);
+    await own(boss, null, wib(0));
+    expect([await at(0), await at(5)]).toEqual([null, null]);
   });
 
   it("the ready messages take the clinic's own public facts; what is missing stays a visible blank, and nobody without a clinic gets them", async () => {

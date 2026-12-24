@@ -11,7 +11,7 @@ import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { COSMETIC_INJECTED, COSMETIC_NUMBER } from "../../../../modules/inventory/cosmetic-number";
 import type { Profile } from "../../../../modules/inventory/groups";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { cosmeticsAction, type GroupFormState, profileAction, rulesAction } from "./actions";
+import { cosmeticsAction, endedStopAction, type GroupFormState, profileAction, rulesAction } from "./actions";
 import { GROUP_LABEL, GROUPS } from "./labels";
 
 const Tick = ({ name, on, children }: { name: string; on: boolean; children: string }) => (
@@ -63,6 +63,22 @@ export function RulesForm({ ctx, today, suggested, current, canEnd }: { ctx: Ren
         {canEnd && current && <label className="flex min-h-[var(--target)] min-w-0 items-center gap-3 text-sm"><input type="checkbox" name="end" value="1" className="size-5 shrink-0 accent-primary" /><span>Hentikan aturan ini mulai tanggal di atas</span></label>}
         {fresh && <FormNotice answer={s} />}
         <SheetButtons save="Simpan Tanggal" />
+      </form>
+    )}</FormSheet>
+  );
+}
+
+/** 0388: whether a product whose number has ended may still be sold. Off by default. */
+export function EndedStopForm({ ctx, on }: { ctx: RenderedContext; on: boolean }) {
+  const [s, act] = useActionState<GroupFormState, FormData>(endedStopAction, {});
+  return (
+    <FormSheet label="Produk dengan izin edar berakhir" button={on ? "Izinkan Lagi" : "Hentikan Penjualan"} buttonLabel={`${on ? "Izinkan lagi" : "Hentikan"} penjualan produk yang izin edarnya berakhir`} answer={s}
+      note={on ? "Produk yang izin edarnya berakhir boleh dijual lagi. Peringatannya tetap tampil." : "Produk yang izin edarnya berakhir tidak dapat dijual atau diserahkan, termasuk stok yang dibeli sebelum tanggal itu. Berlaku bersama tanggal mulai aturan golongan."}>{(key, fresh) => (
+      <form action={act} key={`e${s.n ?? 0}`} aria-label="Produk dengan izin edar berakhir" className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} />{key}<input type="hidden" name="on" value={on ? "0" : "1"} />
+        {!on && <Tick name="agree" on={false}>Saya yang bertanggung jawab atas pilihan ini, termasuk perlakuan stok lama. Nama dan tanggalnya dicatat.</Tick>}
+        {fresh && <FormNotice answer={s} />}
+        <SheetButtons save={on ? "Izinkan Lagi" : "Hentikan Penjualan"} />
       </form>
     )}</FormSheet>
   );

@@ -31,7 +31,7 @@ export function LetterFields({ value, typed, today }: { value?: RecallLetter | n
 export function LetterForm({ ctx, batch, label, value, today }: { ctx: RenderedContext; batch: string; label: string; value: RecallLetter | null; today: string }) {
   const [s, act] = useActionState<StockFormState, FormData>(recallLetterAction, {});
   return (
-    <FormSheet label={value ? "Ubah Surat" : "Catat Surat"} buttonLabel={`${value ? "Ubah" : "Catat"} surat penarikan ${label}`} note={`${label}. Isi yang sudah diketahui. Catatan lama tetap tersimpan.`} answer={s}>{(key, fresh) => (
+    <FormSheet label={value ? "Ubah Surat" : "Catat Surat"} buttonLabel={`${value ? "Ubah" : "Catat"} surat penarikan ${label}`} note={`${label}. Isi yang sudah diketahui, sisanya bisa menyusul.`} answer={s}>{(key, fresh) => (
       <form action={act} key={`w${s.n ?? 0}`} aria-label={`Surat penarikan ${label}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} />{key}<input type="hidden" name="batch" value={batch} />
         <LetterFields value={value} typed={s.values} today={today} />

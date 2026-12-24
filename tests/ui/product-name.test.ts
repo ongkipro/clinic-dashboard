@@ -14,9 +14,9 @@ it("no page, message or label carries the old name", () => {
 it("the layouts of the clinic app and of the sign-in add the name; no clinic page or inner layout does it again", () => {
   expect(PRODUCT).toBe("KlinikMu");
   expect(readFileSync(join("src", "app", "layout.tsx"), "utf8")).toContain("title: PRODUCT");
-  for (const f of [join("src", "app", "(app)", "layout.tsx"), join("src", "app", "(auth)", "layout.tsx")]) expect(readFileSync(f, "utf8"), f).toContain("template: `%s — ${PRODUCT}`");
+  for (const f of [join("src", "app", "(app)", "layout.tsx"), join("src", "app", "(auth)", "layout.tsx")]) expect(readFileSync(f, "utf8"), f).toContain("template: `%s · ${PRODUCT}`");
   const inner = code.filter((f) => f.startsWith(join("src", "app", "(app)")));
-  expect(inner.filter((f) => new RegExp(`title: ["\`].* — ${PRODUCT}["\`]`).test(readFileSync(f, "utf8")))).toEqual([]);
+  expect(inner.filter((f) => new RegExp(`title: ["\`].* [—·] ${PRODUCT}["\`]`).test(readFileSync(f, "utf8")))).toEqual([]);
   // a title in an inner layout would drop the template for the pages below it
   expect(inner.filter((f) => f.endsWith("layout.tsx") && f !== join("src", "app", "(app)", "layout.tsx") && /metadata[^;]*title/.test(readFileSync(f, "utf8")))).toEqual([]);
 });

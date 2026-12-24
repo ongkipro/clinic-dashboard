@@ -39,9 +39,9 @@ export const DEADLINE: Record<Deadline["state"], { label: string; tone: StatusTo
 export const plainDay = (d: string) => day.format(new Date(`${d}T00:00:00+07:00`));
 
 /** The question of Refund ke Saldo. Null for what the server refuses for certain (no cause, no reason, more than the item cost): no question first. */
-export function refundQuestion({ cause, reason, asked, price, name, whole }: { cause: string; reason: string; asked: number; price: number; name: string; whole: boolean }): string | null {
+export function refundQuestion({ cause, reason, asked, price, name, whole, given = 0 }: { cause: string; reason: string; asked: number; price: number; name: string; whole: boolean; /** given away on this item before: measured again against what stays (0357) */ given?: number }): string | null {
   if (!cause || reason.trim().length < 3 || !(asked > 0) || asked > price) return null;
   return whole
-    ? `Refund ${rp(asked)} untuk ${name} langsung masuk saldo pasien dan tidak dapat dibatalkan. Lanjutkan?`
+    ? `Refund ${rp(asked)} untuk ${name} langsung masuk saldo pasien dan tidak dapat dibatalkan.${given > 0 ? " Bila potongan yang pernah diberikan terlalu besar untuk sisa item, menunggu persetujuan Owner dulu." : ""} Lanjutkan?`
     : `Refund ${rp(asked)} untuk ${name} dihitung sebagai potongan. Bila masih dalam batas Anda, langsung masuk saldo pasien. Bila tidak, menunggu persetujuan. Lanjutkan?`;
 }

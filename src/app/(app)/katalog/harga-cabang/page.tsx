@@ -31,8 +31,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const branch = p.branches.find((b) => b.id === q.cabang) ?? null;
   const shown = branch ? [branch] : p.branches;
   const cari = typeof q.cari === "string" ? q.cari.trim() : "";
-  const rows = p.rows.filter(({ item }) => !cari || `${item.name} ${item.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id")));
   const of = (r: ListRow, b: PriceBranch) => r.branches.find((s) => s.branchId === b.id)!;
+  // What differs from the normal price, now or soon, stands first: most items simply follow it.
+  const special = (r: ListRow) => shown.some((b) => of(r, b).overridden || of(r, b).next);
+  const rows = p.rows.filter(({ item }) => !cari || `${item.name} ${item.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id")))
+    .sort((a, b) => Number(special(b)) - Number(special(a)));
   // One column per branch: the price today (quiet where it follows the normal price) and the next scheduled change.
   const columns: [DataColumn<ListRow>, ...DataColumn<ListRow>[]] = [
     { id: "item", label: "Item", cell: (r) => <ItemCell href={itemHref(r)} name={r.item.name} code={`${KIND_LABEL[r.item.kind]} · ${r.item.code}`} /> },
@@ -59,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       branch={none ? undefined : <BranchSelect ctx={p.ctx} branches={p.branches} active={branch?.id ?? ""} path={PATH} keep={{ cari }} all />}
       search={none ? undefined : { name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: PATH, keep: branch ? { cabang: branch.id } : undefined }}
       state={
-        none ? { kind: "empty", message: "Belum ada item aktif di katalog. Harga cabang diatur setelah item aktif." }
+        none ? { kind: "empty", message: "Belum ada item aktif di Katalog. Aktifkan item dulu, lalu atur harga cabangnya di sini." }
           : rows.length === 0 ? { kind: "filtered-empty", message: `Tidak ada item yang cocok dengan "${cari}".`, clearHref: branchHref(PATH, branch?.id ?? "") }
             : { kind: "rows" }
       }

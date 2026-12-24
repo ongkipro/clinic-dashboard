@@ -24,6 +24,9 @@ export const CHANNEL: Record<string, string> = {
 };
 export const STAGE_FILTERS = [["open", "Terbuka"], ["new", "Baru"], ["contacted", "Dihubungi"], ["booked", "Booking"], ["arrived", "Datang"],
   ["converted", "Bayar"], ["lost", "Hilang"], ["all", "Semua"]] as const;
+// Hubungi Lagi (0366): two more views of the same list, by the day written in Catat Kontak.
+export const CALL_FILTERS = [["call_today", "Hubungi Hari Ini"], ["call_late", "Terlambat"]] as const;
+export const CONTACT_RESULT: Record<string, string> = { dijawab: "Dijawab", tidak_merespons: "Tidak merespons", minta_dihubungi_lagi: "Minta dihubungi lagi" };
 export const SCOPE_FILTERS = [["all", "Semua"], ["mine", "Milikku"], ["unassigned", "Belum Ditugaskan"]] as const;
 // Tindak Lanjut (PR-30; T-093): the view chips map to followup_list filters; the done outcomes are FOLLOWUP_DONE_OUTCOMES.
 export const FU_VIEWS = [["terbuka", "Semua terbuka", "open"], ["hari-ini", "Jatuh tempo hari ini", "due_today"], ["terlambat", "Terlambat", "overdue"]] as const;
@@ -48,3 +51,9 @@ export const addDays = (d: string, n: number) => {
   x.setUTCDate(x.getUTCDate() + n);
   return x.toISOString().slice(0, 10);
 };
+
+/** How fast the first answer came. A lead made from a chat that staff had already answered has an answer older than itself: no speed to name. */
+export const answered = (x: { created_at: string; first_response_at: string | null; response_minutes: number | null }): string | null =>
+  !x.first_response_at || x.response_minutes == null ? null
+  : Date.parse(x.first_response_at) < Date.parse(x.created_at) ? "Sudah dibalas di Pesan sebelum menjadi lead"
+  : `Dibalas dalam ${x.response_minutes < 1 ? "< 1" : x.response_minutes} menit`;

@@ -1,19 +1,19 @@
-// Permintaan Saya (PR-44, 19 §2.16): what the signed-in person asked for and how it ended, over the four places a request with a
-// proposer and a decider lives (0200 own_requests): approvals, clinical requests, role requests, package session swaps. Own rows only,
+// Permintaan Saya (PR-44, 19 §2.16): what the signed-in person asked for and how it ended, over the five places a request with a
+// proposer and a decider lives (0200 own_requests, 0384): approvals, clinical requests, role requests, package session swaps, leave asked for oneself. Own rows only,
 // in whatever role the person acts now. The proposer is told by the request_approved / request_declined notifications (same migration).
 import type pg from "pg";
 import { CommandError, type ErrorCode } from "../../lib/command";
 
-export type OwnSource = "approval" | "clinical_request" | "role_request" | "package_substitution";
+export type OwnSource = "approval" | "clinical_request" | "role_request" | "package_substitution" | "leave_request";
 export type OwnState = "pending" | "confirming" | "approved" | "declined" | "cancelled"; // confirming: an Owner grant waits for its recipient
 export type OwnRequest = {
   id: string; source: OwnSource; kind: string; state: OwnState;
   requestedAt: Date; requestedAs: string; branchId: string | null; branchName: string | null;
   decidedAt: Date | null; decidedAs: string | null; deciderName: string | null; // null while open, and where the row cannot say who (0200)
-  reason: string | null; decisionReason: string | null; // approvals only: the other sources may hold clinical text
+  reason: string | null; decisionReason: string | null; // approvals and leave only: the other sources may hold clinical text
   amount: number | null; // rupiah; a swap's difference (> 0 the patient pays, < 0 it goes to the patient's balance)
   about: { setting?: string; item?: string; role?: string; person?: string; patient_id?: string; from?: string | null; to?: string | null;
-    invoice?: string | null; invoice_id?: string; receivable_id?: string } | null; // the bill of a request about money
+    invoice?: string | null; invoice_id?: string; receivable_id?: string; leave_from?: string; leave_to?: string } | null; // the bill of a request about money
 };
 export const OWN_REQUEST_LIMIT = 100;
 

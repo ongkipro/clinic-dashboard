@@ -1,16 +1,13 @@
 "use client";
 // "Tidak diambil" at the cashier (P03, rulebook 27): one press marks the item, one press takes the mark back. The pharmacist takes the item off the queue.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { declineProductAction, type KasirFormState } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 export function DeclineForm({ ctx, dispensing, name, declined }: { ctx: RenderedContext; dispensing: string; name: string; declined: boolean }) {
   const [s, act] = useActionState<KasirFormState, FormData>(declineProductAction, {});
   const label = declined ? "Jadi Diambil" : "Tidak Diambil";

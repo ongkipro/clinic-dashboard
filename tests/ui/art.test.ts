@@ -45,7 +45,7 @@ describe("own art: technical rules", () => {
   it("has the whole set", () => {
     expect(ALL.filter((a) => a.kind === "icon")).toHaveLength(24);
     expect(ALL.filter((a) => a.kind === "portrait")).toHaveLength(5);
-    expect(ALL.filter((a) => a.kind === "scene")).toHaveLength(10);
+    expect(ALL.filter((a) => a.kind === "scene")).toHaveLength(12);
   });
 
   it.each(ALL)("$name is plain, sized by its viewBox and decorative", ({ svg, kind, viewBox, budget }) => {

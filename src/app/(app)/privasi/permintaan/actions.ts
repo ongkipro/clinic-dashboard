@@ -5,7 +5,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
+import { known } from "../../kasir/retry";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import {
@@ -40,23 +43,24 @@ import { REFUSED } from "./model";
 
 export type DsrActionState = { error?: string; ok?: string; createdId?: string; values?: Record<string, string>; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ...REFUSED,
   ERR_FORBIDDEN: "Hanya Owner atau Admin Pusat dengan tugas pelindungan data yang dapat memproses permintaan ini.",
   ERR_NOT_FOUND: "Permintaan atau data terkait tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Status permintaan sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali seluruh isian formulir.",
-  ERR_TENANT_SUSPENDED: "Klinik dalam status tertutup tidak dapat memproses permintaan data.",
+  ERR_INVALID_INPUT: "Ada isian yang belum lengkap atau belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa diproses: klinik belum dibuka atau sudah ditutup. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_IMMUTABLE: "Data permintaan yang sudah tercatat tidak dapat diubah.",
   patient_not_found: "Pasien tidak ditemukan pada klinik ini.",
   subject_locked_after_verify: "Pasien tidak dapat dipilih lagi setelah identitas diverifikasi.",
   subject_already_bound: "Permintaan ini sudah punya pasien.",
-  assignee_not_privacy_officer: "Petugas tujuan bukan petugas privasi aktif pada klinik ini.",
+  assignee_not_privacy_officer: "Orang itu bukan petugas pelindungan data yang aktif di klinik ini. Pilih petugas lain.",
   handoff_ref_required: "Isi nomor tanda terima salinan (3–200 huruf).",
   copy_handoff_unconfirmed: "Serah terima salinan ini belum dikonfirmasi, atau nomor tanda terimanya tidak cocok.",
-  handoff_already_confirmed: "Serah terima salinan ini sudah dikonfirmasi dengan isi lain.",
+  file_required: "Pilih berkas PDF yang diserahkan. Salinan ini dibuat sebelum aplikasi mengenali berkasnya.",
+  file_not_this_copy: "Berkas PDF ini bukan salinan yang sudah diperiksa. Pilih berkas yang benar-benar diserahkan.",
+  handoff_already_confirmed: "Serah terima salinan ini sudah dicatat dengan isi lain. Muat ulang halaman untuk melihatnya.",
   addresses_request_required: "Konfirmasi dulu bahwa perbaikan ini menjawab permintaan pasien.",
   link_invalid_for_request: "Bukti ini tidak sesuai dengan permintaannya, atau bukan milik pasien ini.",
   correction_scope_required: "Pilih data yang diperbaiki.",
@@ -68,7 +72,6 @@ const COPY: Record<string, string> = {
   subject_required: "Permintaan ini belum punya pasien, jadi buktinya tidak bisa ditautkan.",
 };
 
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = (prev: DsrActionState, s: DsrActionState): DsrActionState => ({ ...s, n: (prev.n ?? 0) + 1 });
 // The answer's copy of the form (no context, no key), so the form can be filled again; a repeated field (requested_purposes) is joined
 // with "," (its values are codes).
@@ -94,8 +97,7 @@ const errMsg = (e: unknown): string => {
     const r = (e as { reason?: string }).reason ?? "";
     return COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("privasi-permintaan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang halaman untuk memeriksa status terbaru.";
+  return unsure("privasi-permintaan", e, "Perubahan belum pasti tersimpan. Muat ulang halaman untuk memeriksa status terbaru.");
 };
 
 async function runWrite<T>(
@@ -117,7 +119,7 @@ async function runWrite<T>(
   } catch (e) {
     // An unknown outcome (not a domain refusal) may have committed: keep n so a keyed form keeps its key and the retry replays
     // (HYG-AUDIT-22, the kasir rule). Every known answer moves n, so the next request gets a fresh key.
-    if (!(e instanceof CommandError)) return { ...prev, error: errMsg(e), ok: undefined, createdId: undefined, values: keep(f), n: prev.n ?? 0 };
+    if (!known(e)) return { ...prev, error: errMsg(e), ok: undefined, createdId: undefined, values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: errMsg(e), values: keep(f) });
   }
 }
@@ -201,21 +203,21 @@ export async function confirmCopyHandoffAction(prev: DsrActionState, f: FormData
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   if (
     !UUID.test(copyRequestId) ||
-    !/^[0-9a-f]{64}$/.test(artifactSha256) ||
+    !/^([0-9a-f]{64})?$/.test(artifactSha256) ||
     !CHANNELS.includes(channel) ||
     !handedOffAt ||
     handoffRef.length < 3 ||
     handoffRef.length > 200
   ) {
     return done(prev, {
-      error: "Lengkapi salinan, berkas PDF, cara dan waktu penyerahan (WIB), dan nomor tanda terima (3–200 huruf).",
+      error: "Lengkapi salinan, cara dan waktu penyerahan (WIB), dan nomor tanda terima (3–200 huruf).",
       values: keep(f),
     });
   }
   return runWrite(
     prev,
     f,
-    (db) => confirmCopyHandoff(db, id, { copyRequestId, artifactSha256, channel, handedOffAt, handoffRef }),
+    (db) => confirmCopyHandoff(db, id, { copyRequestId, artifactSha256: artifactSha256 || null, channel, handedOffAt, handoffRef }),
     () => ({ ok: "Serah terima salinan tercatat. Sekarang tautkan salinannya sebagai bukti." }),
     id,
   );

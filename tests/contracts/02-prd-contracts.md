@@ -5,11 +5,11 @@
 Scenario: PR-87 vendor console tree
   Given one vendor staff member for each vendor role
   When the vendor console opens
-  Then a platform owner sees Klinik, Pengajuan Demo, Onboarding, Tagihan Server, Kesehatan Platform, Tim Vendor, Audit Vendor, Profil Vendor, Fitur Khusus Klinik and Templat Global
-  And an onboarding specialist sees Klinik, Pengajuan Demo, Onboarding and Sesi Dukungan
-  And a support operator sees Klinik, Integrasi, Sesi Dukungan and Kesehatan Platform
-  And vendor finance sees Klinik and Tagihan Server
-  And a vendor auditor sees Klinik, Tagihan Server and Audit Vendor
+  Then a platform owner sees Beranda, Klinik, Penyiapan Klinik, Pengajuan Demo, Tagihan Server, Gangguan & Pengumuman, Kesehatan Sistem, Sesi Dukungan, Pemulihan Akses, Tim, Catatan Aktivitas, Profil Perusahaan, Dokumen Situs Klinik and Fitur Khusus Klinik
+  And an onboarding specialist sees Beranda, Klinik, Penyiapan Klinik, Pengajuan Demo, Gangguan & Pengumuman, Sesi Dukungan and Pemulihan Akses
+  And a support operator sees Beranda, Klinik, Gangguan & Pengumuman, Kesehatan Sistem, Integrasi, Sesi Dukungan and Pemulihan Akses
+  And vendor finance sees Beranda, Klinik, Tagihan Server and Gangguan & Pengumuman
+  And a vendor auditor sees Beranda, Klinik, Tagihan Server, Gangguan & Pengumuman, Sesi Dukungan and Catatan Aktivitas
   And no role sees a page outside its list, and every sidebar page of the console tree is listed for at least one role
 
 ## Appendix A — KPI Dictionary (K1–K27)
@@ -45,5 +45,7 @@ Source: `BIG-BRAND-DASHBOARD-CRM-REQUIREMENTS.md` §4, with decided values (D-06
 | K25 | Performa kode promo | Uses, discount value, K3 of lines with the code, per code version | Selling branch | Promo usages |
 | K26 | Kepuasan | Average survey score and % ≤ 2 | Visit branch | Surveys |
 | K27 | Aktivitas dokter | Per doctor and period: signed examinations, unsigned records older than 24 h, clinical requests decided, median minutes check-in → signature | Visit branch | Medical records, clinical requests, visits |
+| K28 | Waktu tunggu pasien | Draft. Median minutes check-in → first care (examination opened or treatment started, whichever is first); visits without care yet excluded | Visit branch | Visits, medical records, treatment executions |
+| K29 | Pemakaian ruang dan alat | Draft. Booked minutes ÷ open minutes per active room and device; cancelled and no-show appointments excluded; open minutes = weekly hours in force − closures | Branch of the room or device | Appointments, rooms, devices, opening hours |
 
 ## End

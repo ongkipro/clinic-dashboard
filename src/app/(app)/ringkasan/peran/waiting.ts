@@ -18,6 +18,7 @@ import { rulesOpen } from "../../../../modules/pharmacy/cosmetics";
 import { clinicalValuesOpen } from "../../../../modules/treatment/adopt-values";
 import { openLines } from "../../../../modules/treatment/starting-values";
 import { disposalView } from "../../../../modules/inventory/stock";
+import { unsignedExams } from "../../../../modules/clinical/exam/unsigned";
 import { prepList } from "../../../../modules/pharmacy/pharmacy";
 import { coldState, logbookOverview } from "../../../../modules/safety/safety";
 import { prepPatients } from "../../apotek/labels";
@@ -27,6 +28,7 @@ import { type Listed, part } from "../part";
 export type RulesOpen = Awaited<ReturnType<typeof rulesOpen>>;
 export type KlinisWaiting = {
   devices?: Listed; permits?: Listed;
+  unsigned?: Listed; // drafts of earlier days or closed visits, the list Belum Ditandatangani on Antrean Dokter
   overdue?: { id: string; device: string; kind: "calibration" | "maintenance"; due: string }[]; without?: { id: string; name: string }[];
   check?: { id: string; name: string; n: number }[]; // staff with permits this person may verify now, also a renewal while the old one still holds
   rules?: RulesOpen;
@@ -55,6 +57,7 @@ export async function klinisWaiting(db: pg.ClientBase, c: ActingContext): Promis
   });
   const approvals = await part(db, async () => (await listInbox(db, c.actingRole)).rows.filter((r) => !r.own && r.type !== "record_late_correction"));
   return {
+    unsigned: await part(db, async () => ({ n: (await unsignedExams(db, branch)).total, href: "/pemeriksaan#belum-ditandatangani" })),
     devices: overdue && { n: overdue.length, href: "/logbook?tab=calibration" },
     permits: without && { n: without.length, href: "/staf?segmen=kredensial&status=tanpa" },
     overdue, without, check, approvals, rules: await part(db, () => rulesOpen(db)), numbers: await part(db, async () => (await clinicalValuesOpen(db)).flatMap(openLines)),

@@ -5,6 +5,7 @@ import { issueKasirInvoice, openKasirInvoice } from "../../src/modules/cashier/k
 import { contentsMark, emptyPackageVersions, packageVersionRows } from "../../src/modules/packages/contents";
 import { packageContents, PackageContentsChanged, setPackageContents } from "../../src/modules/packages/packages";
 import { key, packageWorld, type PackageWorld, type P, why } from "./package-world";
+import { meet } from "../support/held";
 
 let w: PackageWorld;
 beforeAll(async () => { w = await packageWorld(); }, 300_000);
@@ -113,7 +114,7 @@ describe("package contents on the catalogue pages", () => {
 
   it("two saves at the same moment: one is kept, the other is told", async () => {
     const v = await make(w.OWN, "ISI-7");
-    const out = await Promise.all([[w.laser, 3], [w.facial, 4]].map(([s, c]) => why(w.as(w.OWN, (db) => setPackageContents(db, key(), v.versionId, [{ serviceItemId: s as string, count: c as number }], "")))));
+    const out = await meet(w.h.admin, w.A.tenantId, () => [[w.laser, 3], [w.facial, 4]].map(([s, c]) => why(w.as(w.OWN, (db) => setPackageContents(db, key(), v.versionId, [{ serviceItemId: s as string, count: c as number }], "")))));
     expect(out.sort()).toEqual(["ERR_VERSION_CONFLICT:package_contents_changed", "ok"]);
     expect(await w.as(w.FO, (db) => packageVersionRows(db, v.versionId))).toHaveLength(1);
   });

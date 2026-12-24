@@ -35,6 +35,7 @@ import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
 import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -67,12 +68,6 @@ const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.message}`));
 const wib = (ms = 0) => new Date(Date.now() + ms).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const today = () => wib();
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, name = "Pasien PPN Rahasia"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(

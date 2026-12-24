@@ -4,35 +4,16 @@
 // facts (payment allocations, applied deposits, receivable collections, counted treatments, package redemptions, moves to balance,
 // package closes, cheaper substitutions, write-offs); this module never computes commission itself.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
-import { assertProductionGoLive } from "../vendor/profile/profile";
+import { CommandError, type Json } from "../../lib/command";
 import { EMPLOYMENT, type Employment } from "./kinds";
 import type { TaxRule } from "./tax";
 import { countEachTenant } from "../../lib/each-tenant";
+import { refusals } from "../refusals";
 
-export class CommissionError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class CommissionError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new CommissionError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+const { call, command } = refusals(CommissionError, KNOWN);
+export { call };
 
 export const CONTRIBUTION_TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer", "assistant"] as const;
 export type ContributionType = (typeof CONTRIBUTION_TYPES)[number];

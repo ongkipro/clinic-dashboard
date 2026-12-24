@@ -4,7 +4,7 @@ export const SEX: Record<string, string> = { female: "Perempuan", male: "Laki-la
 export const IDENTITY: Record<string, string> = { nik: "NIK (KTP/KK)", passport: "Paspor", kitas: "KITAS/KITAP", newborn_via_guardian: "Bayi baru lahir (lewat wali)" };
 // Identity row of the summary for a patient registered without a number (HYG-AUDIT-28: completed through Lengkapi NIK).
 export const NO_NUMBER: Record<string, string> = {
-  newborn_via_guardian: "Belum punya nomor identitas (lewat wali)", online_pending: "Belum lengkap (daftar sebelum datang)",
+  newborn_via_guardian: "Belum punya nomor identitas (lewat wali)", online_pending: "Belum lengkap",
   opening_import: "Belum lengkap (impor data awal klinik)",
 };
 export const RELIGION: Record<string, string> = { islam: "Islam", kristen: "Kristen", katolik: "Katolik", hindu: "Hindu", buddha: "Buddha", konghucu: "Konghucu", lainnya: "Lainnya", belum_diisi: "Belum diisi" };

@@ -48,7 +48,7 @@ export function CloseAccount({ ctx, account, name }: { ctx: RenderedContext; acc
   const [s, act, pending] = useActionState<BankState, FormData>(closeAction, {});
   const [key] = useState(() => crypto.randomUUID());
   return (
-    <FormSheet label="Tutup Rekening" button="Tutup" buttonLabel={`Tutup rekening ${name}`} icon={<X aria-hidden="true" />} note={`${name} tidak ditanyakan lagi untuk bulan setelah ini.`} answer={s}>{() => (
+    <FormSheet label="Tutup Rekening" button="Tutup Rekening" buttonLabel={`Tutup rekening ${name}`} icon={<X aria-hidden="true" />} note={`${name} tidak ditanyakan lagi untuk bulan setelah ini.`} answer={s}>{() => (
       <form action={act} aria-label={`Tutup rekening ${name}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key} /><input type="hidden" name="account" value={account} />
         <FormNotice answer={s} />

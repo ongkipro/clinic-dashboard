@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { setPharmacyRules, setProfile } from "../../../../modules/inventory/groups";
+import { setEndedStop } from "../../../../modules/inventory/registration";
 import { setCosmeticHandover } from "../../../../modules/pharmacy/cosmetics";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -14,12 +17,10 @@ import { known, nAfter } from "../../kasir/retry";
 import { GROUPS } from "./labels";
 
 export type GroupFormState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat mengubah golongan produk.", ERR_NOT_FOUND: "Produk tidak ditemukan. Muat ulang halaman.", ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.", ERR_IDEMPOTENCY_CONFLICT: "Aksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah golongan produk.", ERR_NOT_FOUND: "Produk tidak ditemukan. Muat ulang halaman.", ERR_INVALID_INPUT: "Periksa kembali isian.",
+  ERR_VERSION_CONFLICT: "Data ini baru saja berubah. Muat ulang halaman, lalu coba lagi.", ERR_IDEMPOTENCY_CONFLICT: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 async function run(p: GroupFormState, f: FormData, ok: string, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<unknown>): Promise<GroupFormState> {
   const key = str(f, "key");
   const values = Object.fromEntries([...f].filter(([k, v]) => typeof v === "string" && k !== "key" && !k.startsWith("$"))) as Record<string, string>;
@@ -31,8 +32,7 @@ async function run(p: GroupFormState, f: FormData, ok: string, fn: (db: Paramete
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    if (!(e instanceof CommandError)) console.error("stok: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    const error = e instanceof CommandError ? RX_REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_INVALID_INPUT : "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+    const error = e instanceof CommandError ? RX_REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_INVALID_INPUT : unsure("stok", e, "Belum pasti tersimpan. Muat ulang untuk melihat keadaannya.");
     return { error, values, n: known(e) ? nAfter(p, e) : p.n ?? 0 };
   }
   revalidatePath("/stok", "layout");
@@ -56,6 +56,12 @@ export async function cosmeticsAction(p: GroupFormState, f: FormData): Promise<G
   const on = str(f, "on") === "1";
   if (on && str(f, "agree") !== "on") return { error: "Centang dulu bahwa Anda yang bertanggung jawab atas pilihan ini.", n: p.n ?? 0 };
   return run(p, f, on ? "Aktif. Front office dan dokter melihatnya di Serahkan Produk." : "Dimatikan. Produk kembali diserahkan apoteker.", (db, key) => setCosmeticHandover(db, key, on));
+}
+/** 0388: off by default. The clinic's own pharmacist answers for it with name and date. */
+export async function endedStopAction(p: GroupFormState, f: FormData): Promise<GroupFormState> {
+  const on = str(f, "on") === "1";
+  if (on && str(f, "agree") !== "on") return { error: "Centang dulu bahwa Anda yang bertanggung jawab atas pilihan ini.", n: p.n ?? 0 };
+  return run(p, f, on ? "Aktif. Produk yang izin edarnya berakhir tidak dijual lagi selama aturan golongan berlaku." : "Dimatikan. Kasir dan penerima barang tetap diberi peringatan.", (db, key) => setEndedStop(db, key, on));
 }
 export async function rulesAction(p: GroupFormState, f: FormData): Promise<GroupFormState> {
   const end = str(f, "end") === "1";

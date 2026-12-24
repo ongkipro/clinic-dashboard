@@ -44,7 +44,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
     <ListPage pair as="section" title={TITLE} subtitle={ABOUT} state={{ kind: "rows" }} actionSlot={d.can_manage && <CampaignForm ctx={d.ctx} />}
       secondary={locked && canEvidence ? [{ label: "Baca Aturan Kampanye", href: "/kepatuhan/campaign_rules", icon: <ShieldCheck aria-hidden="true" /> }] : undefined}>
       {done && <SuccessNotice message={done} />}
-      {!whatsappSending() && <NotActive>WhatsApp belum mengirim pesan. Pesan kampanye hanya disimpan di antrean dan belum sampai ke pasien.</NotActive>}
+      {!whatsappSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Pesan kampanye hanya disimpan di antrean dan belum dikirim ke pasien.</NotActive>}
       {locked && (
         <div id="terkunci" className="min-w-0">
           <BlockedState reason={SEND_LOCKED} unblock={canEvidence ? `Baca aturannya, lalu Owner mengaktifkan dengan nama dan tanggal: ${d.gate.missing.join(", ") || "isi dan aturan pesan kampanye"}`
@@ -52,7 +52,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         </div>
       )}
 
-      <FormSection stacked title="Segmen" description="Jumlah pasien dihitung dari kriteria dan persetujuan promosi saat ini. Nama pasien tidak ditampilkan."
+      <FormSection stacked title="Segmen" description="Yang dihitung hanya pasien yang cocok dengan kriteria dan sekarang setuju menerima promosi. Nama pasien tidak ditampilkan."
         action={d.can_manage && <SegmentForm ctx={d.ctx} branches={d.branches} />}>
         {d.segments.length === 0 ? <EmptyState message={`Belum ada segmen.${d.can_manage ? " Mulai dengan Segmen Baru." : ""}`} /> : (
           <RowList label="Daftar segmen">
@@ -69,8 +69,8 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         {d.promoNotes.length > 0 && (
           <div role="note" aria-label="Periksa isi templat promosi" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 p-4 text-sm">
             <p className="m-0 font-medium text-foreground">Periksa isi templat sebelum dikirim</p>
-            <ul className="m-0 grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">{d.promoNotes.map((n) => <li key={n.name}>{`${n.name}: ${n.notes.join("; ")}.`}</li>)}</ul>
-            <p className="m-0 text-muted-foreground">Peringatan ini tidak menahan kampanye. Klinik yang memutuskan dan bertanggung jawab atas isinya.</p>
+            <ul className="m-0 grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">{d.promoNotes.map((n) => <li key={n.name}>{`Templat ${n.name}: ${n.notes.join("; ")}.`}</li>)}</ul>
+            <p className="m-0 text-muted-foreground">Kampanye tetap bisa dikirim. Klinik yang memutuskan dan bertanggung jawab atas isinya.</p>
           </div>
         )}
         {d.campaigns.length === 0 ? <EmptyState message={`Belum ada kampanye.${d.can_manage ? " Mulai dengan Tambah Kampanye." : ""}`} /> : (

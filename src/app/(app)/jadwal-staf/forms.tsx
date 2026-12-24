@@ -14,14 +14,15 @@ import {
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
-import { addLeaveAction, cancelLeaveAction, type JadwalState, returnLeaveAction, saveWeekAction } from "./actions";
+import type { Leave, LeaveRequest, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
+import { addLeaveAction, cancelLeaveAction, decideRequestAction, type JadwalState, returnLeaveAction, saveWeekAction } from "./actions";
 import { Conflicts } from "./conflicts";
 import { CopyWeek } from "./copy-button";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
-import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormTimePicker } from "../../../components/ui/form-time";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { ABOVE_SAVE_BAR, SaveBar } from "../../../components/ui/save-bar";
@@ -273,5 +274,43 @@ export function ReturnFromLeave({ ctx, id, label }: { ctx: RenderedContext; id: 
       <ConfirmSubmit key={state.n ?? 0} label="Kembali Bekerja" variant="outline" pending={pending} ariaLabel={`Kembali bekerja, ${label}`} ask="Staf ini masuk lagi mulai hari ini? Hari yang sudah lewat tetap tercatat tidak masuk." />
       <FormNotice answer={state} />
     </form>
+  );
+}
+
+// A leave asked by the staff member (0384): Setujui records it as Catat does, with the same refusals; Tolak opens a dialog that asks why.
+export function AnswerLeaveRequest({ ctx, branch, r, label }: { ctx: RenderedContext; branch: string; r: LeaveRequest; label: string }) {
+  const [yes, approve, approving] = useActionState<JadwalState, FormData>(decideRequestAction, {});
+  const [no, decline, declining] = useActionState<JadwalState, FormData>(decideRequestAction, {});
+  const [open, setOpen] = useState(false);
+  const fields = <><ContextFields ctx={ctx} /><input type="hidden" name="id" value={r.id} /><input type="hidden" name="branch" value={branch} /></>;
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <form action={approve} aria-label={`Setujui ${label}`}>
+          {fields}<input type="hidden" name="answer" value="setuju" />
+          <Button type="submit" size="sm" disabled={r.past} aria-disabled={approving || r.past}>{approving ? "Menyimpan…" : "Setujui"}<span className="sr-only">{` ${label}`}</span></Button>
+        </form>
+        <AlertDialog open={open} onOpenChange={setOpen}>
+          <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm">Tolak<span className="sr-only">{` ${label}`}</span></Button></AlertDialogTrigger>
+          <AlertDialogContent>
+            <form action={decline} aria-label={`Tolak ${label}`} className="grid min-w-0 gap-4" key={no.n ?? 0}>
+              {fields}<input type="hidden" name="answer" value="tolak" />
+              <AlertDialogHeader>
+                <AlertDialogTitle>{`Tolak ${label}?`}</AlertDialogTitle>
+                <AlertDialogDescription>Staf mendapat pemberitahuan dan membaca alasan ini.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <Field label="Alasan menolak">{(c) => <input {...c} className={input} name="reason" maxLength={500} defaultValue={no.error ? no.values?.reason ?? "" : ""} placeholder="Contoh: Hari itu hanya ada satu dokter" />}</Field>
+              <FormNotice answer={no} />
+              <AlertDialogFooter>
+                <AlertDialogCancel>Kembali</AlertDialogCancel>
+                <Button type="submit" variant="destructive" aria-disabled={declining}>{declining ? "Menolak…" : "Tolak"}</Button>
+              </AlertDialogFooter>
+            </form>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      <FormNotice answer={yes} />
+      <Conflicts s={yes} />
+    </div>
   );
 }

@@ -204,8 +204,8 @@
       min-height: 44px;
     }
   }
-  /* The list search sets its own 14 px from 768 px; same iPad zoom, same answer. */
-  label > input[type="search"] {
+  /* A search field sets its own 14 px from 768 px, wherever it stands; same iPad zoom, same answer. */
+  :is(input[type="search"], textarea) {
     font-size: var(--control-text);
   }
   /* A control that already asks for 44 px on compact (`max-md:min-h-[44px]` next to a 32 px desktop min-h utility,
@@ -271,6 +271,37 @@
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"]), textarea, select, [data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"]):focus-visible {
     outline: 2px solid Highlight !important;
   }
+}
+
+/* Any staff page printed with the browser: the menu, the top bar, the tabs and the filters stay on the screen, the page takes the whole
+   sheet, and a table is as wide as the paper instead of a box that scrolls. Documents (components/print), receipts and labels add their own. */
+@media print {
+  :is([data-slot="sidebar-container"], nav[aria-label="Tab"], [data-slot="page-tabs"], [data-slot="save-bar"], a[href="#konten"]),
+  [data-slot="shell-header"] > :not([data-slot="paper-head"]) {
+    display: none !important;
+  }
+  :is([data-collapsed], [data-collapsed] > div:has(#konten), #konten, [data-slot="shell-header"]) {
+    display: block !important;
+    position: static !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #fff !important;
+  }
+  [data-slot="paper-head"] {
+    display: block !important;
+    margin-bottom: 0.75rem !important;
+    font-size: 8pt;
+    color: #3a3a3c;
+  }
+  :is([data-slot="table-container"], [data-slot="table-box"]) { overflow: visible !important; }
+  #konten table { font-size: 8.5pt; }
+  #konten :is(th, td) { position: static !important; padding: 4px 6px !important; white-space: normal !important; overflow-wrap: break-word; }
+  #konten :is(th, td).tabular { white-space: nowrap !important; } /* an amount is never parted */
+  #konten thead { display: table-header-group; }
+  #konten :is(tr, li, [data-slot="card"] > header) { break-inside: avoid; }
 }
 
 /* Receipt print (HYG-AUDIT-36, BILL-19, NEEDS-REVIEW #7): browser print of /kasir/struk/[id] on a 58 mm or 80 mm

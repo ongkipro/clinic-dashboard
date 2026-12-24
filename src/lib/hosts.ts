@@ -9,15 +9,16 @@
 export type HostKind = "app" | "booking" | "vendor" | "site";
 export type HostConfig = { app: string; booking: string; vendor: string; site?: string };
 
-// Framework assets every host needs. Nothing tenant-specific is served here. No /favicon.ico: the build has no icon, so the
-// path would fall through to the /{slug} route (HYG-AUDIT-97); add it here when an icon ships.
+// Framework assets every host needs. Nothing tenant-specific is served here. No /favicon.ico: the icons (src/lib/icons) are assets
+// under /_next/static, and the bare path would fall through to the /{slug} route (HYG-AUDIT-97).
 const SHARED = ["/_next/static/"];
 
 // Clinic pages are served at the app host root with no URL prefix (15 §3), so the app
 // host refuses the other hosts' paths and allows the rest whose first segment has the slug shape (every route folder
 // has it). Any other first segment (/ads.txt, /.env, /wp_login, /Masuk) can only reach the public /{slug} routes, so it is
-// refused (HYG-AUDIT-97): a root-level file (a manifest, /.well-known/, an icon) needs its own entry in SHARED.
+// refused (HYG-AUDIT-97): a root-level file needs its own entry in APP_FILES (the app host's manifest) or SHARED.
 // "/media/public/": the public site's hero photo and logo (HYG-AUDIT-10, 0173), content-addressed images only.
+const APP_FILES: readonly string[] = ["/manifest.webmanifest"];
 const BOOKING_PREFIXES = ["/aftercare/", "/api/v1/public/", "/api/v1/webhooks/payment", "/media/public/"];
 const VENDOR_PREFIXES = ["/vendor", "/api/v1/vendor/"];
 
@@ -70,8 +71,21 @@ export const RESERVED_SEGMENTS = new Set([
   "templat", "vendor", "verifikasi", "terkunci", "aktifkan-2fa", "dev", "undangan", "layar-antrean",
   "media", // HYG-AUDIT-10: /media/public/ (booking prefix) never sits beside a tenant slug
   "klinikmu", // HYG-AUDIT-93: the site's internal route folder (SITE_ROUTE), never a tenant slug
+  "login", "signin", "sign-in", "lupa-password", "lupa-kata-sandi", "forgot-password", "reset-password", "daftar", "register", "signup", "sign-up", // ALIASES
   "ajukan-demo", // HYG-AUDIT-94: the site's application form, never a tenant /{slug} on the booking host
 ]);
+
+// Words people type when they look for the sign-in. The app host sends them on (src/proxy.ts); every one is a reserved segment above, so no clinic can
+// take it as its own address and catch people who mean the sign-in.
+const ALIASES: Record<string, string> = {
+  login: "/masuk", signin: "/masuk", "sign-in": "/masuk",
+  "lupa-password": "/masuk/bantuan", "lupa-kata-sandi": "/masuk/bantuan", "forgot-password": "/masuk/bantuan", "reset-password": "/masuk/bantuan",
+  daftar: "/masuk/bantuan", register: "/masuk/bantuan", signup: "/masuk/bantuan", "sign-up": "/masuk/bantuan",
+};
+export function appAlias(path: string): string | undefined {
+  const word = /^\/([a-z-]+)\/?$/i.exec(path)?.[1]?.toLowerCase();
+  return word !== undefined && Object.hasOwn(ALIASES, word) ? ALIASES[word] : undefined;
+}
 
 export function isPublicSitePath(path: string): boolean {
   const seg = path.split("/").slice(1);
@@ -194,7 +208,7 @@ function decide(kind: HostKind, path: string): Decision {
       return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || matches(path, SITE_ROUTE) || SITE_FILES.includes(path) || any(path, SITE_ONLY) ||
         isPublicSitePath(path)
         ? { allow: false, reason: "route belongs to another host" }
-        : path === "/" || SLUG.test(path.split("/")[1])
+        : path === "/" || APP_FILES.includes(path) || SLUG.test(path.split("/")[1])
           ? { allow: true, host: kind }
           : { allow: false, reason: "not an app-host route" };
   }

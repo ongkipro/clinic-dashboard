@@ -24,6 +24,17 @@ export function useKept(s: { ok?: string }) {
   };
 }
 
+/** The same for the choices of CardFields: the next payment starts without a kind of card. */
+export function useKeptCard(s: { ok?: string }) {
+  const card = useState<Record<string, string>>({});
+  const [seen, setSeen] = useState(s);
+  if (s !== seen) {
+    setSeen(s);
+    if (s.ok) card[1]({});
+  }
+  return card;
+}
+
 // A form that opens in the place of its button: the pressed button is gone, so focus goes to the form's first field, and back to the button
 // when the form is put away. `form` and `button` are ref callbacks; a remount after an answer moves nothing.
 export function useOpener() {

@@ -3,38 +3,19 @@
 // HYG-AUDIT-55 / 0169: the record_late_correction path is retired), the patient record copy (logged, rendered as a PDF here) and retention. Every call runs inside
 // withTenantContext; the database decides authority. Writers go through runCommand (idempotency key, go-live
 // gate); their stored results hold ids and codes only.
+import { createHash } from "node:crypto";
 import type pg from "pg";
 import { type StepUp, verifyStepUp } from "../../../auth/server";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
 import type { Mark, SafetyAnswers, SafetyQuestion } from "../exam/exam";
 import type { CORRECTION_STATES, RECORD_VERSION_KINDS } from "../schema";
 import { renderPdf, type PdfLine } from "./pdf";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class RecordError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new RecordError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class RecordError extends CommandError {}
+const { call, command } = refusals(RecordError, KNOWN);
 
 // ── Signing (PR-13, PR-3) ────────────────────────────────────────────────────────────────────────
 // The step-up proof (19:87 "PIN/OTP"; HYG-026): only the auth factory issues it (`stepUp(headers, code)` after a
@@ -209,5 +190,11 @@ export async function requestRecordCopy(db: pg.ClientBase, key: string, patientI
   const out = await command<{ request_id: string; record_count: number }>(db, "record_copy_request", key, { patient_id: patientId, reason, ...(consentedOn ? { consented_on: consentedOn } : {}) },
     `select record_copy_request($1, $2, $3::date) as r`, [patientId, reason, consentedOn]);
   const data = (await call(() => db.query(`select record_copy_data($1) as r`, [out.result.request_id]))).rows[0].r as CopyData;
-  return { requestId: out.result.request_id, recordCount: out.result.record_count, pdf: renderPdf(copyLines(data)), replayed: out.replayed };
+  const pdf = await noteCopyFile(db, out.result.request_id, renderPdf(copyLines(data)));
+  return { requestId: out.result.request_id, recordCount: out.result.record_count, pdf, replayed: out.replayed };
+}
+// The fingerprint of the file just made (0355), so the hand-over can name it; the bytes are never kept.
+export async function noteCopyFile<T extends Uint8Array>(db: pg.ClientBase, copy: string, pdf: T): Promise<T> {
+  await db.query(`select record_copy_file_note($1, $2)`, [copy, createHash("sha256").update(pdf).digest("hex")]);
+  return pdf;
 }

@@ -5,37 +5,27 @@
 // runCommand with the caller's idempotency key; database errors are mapped outside it (the T-038 lesson:
 // a raised error rolls the claim back), and conflicts are retryable.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
+import { CommandError, runCommand } from "../../../lib/command";
 import { bindResidencyContext } from "../../platform/residency";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class BookingError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new BookingError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class BookingError extends CommandError {}
+const { call } = refusals(BookingError, KNOWN);
 
 export const BOOKING_CHANNELS = ["walk_in", "phone", "whatsapp", "staff", "online"] as const;
 export type BookingChannel = (typeof BOOKING_CHANNELS)[number];
 export type Slot = { startsAt: Date; endsAt: Date; staffId: string; rooms: string[]; devices: string[] };
 export type Booked = { appointmentId: string; state: "held" | "booked"; startsAt: Date; endsAt: Date; staffId: string; rooms: string[]; devices: string[]; holdUntil: Date | null };
 
-// Every valid start of a branch-local date for a service version; optional named performer.
-export async function slots(db: pg.ClientBase, i: { branchId: string; versionId: string; date: string; staffId?: string | null }): Promise<Slot[]> {
-  const r = await call(() => db.query(`select booking_slots($1, $2, $3::date, $4) as s`, [i.branchId, i.versionId, i.date, i.staffId ?? null]));
+// Every valid start of a branch-local date for a service version; optional named performer. `moving`: the appointment that Ubah Jadwal moves; its own
+// time does not count as busy then (0369).
+export async function slots(db: pg.ClientBase, i: { branchId: string; versionId: string; date: string; staffId?: string | null; moving?: string }): Promise<Slot[]> {
+  const r = await call(() => (i.moving
+    ? db.query(`select appointment_move_slots($1, $2, $3::date, $4) as s`, [i.moving, i.versionId, i.date, i.staffId ?? null])
+    : db.query(`select booking_slots($1, $2, $3::date, $4) as s`, [i.branchId, i.versionId, i.date, i.staffId ?? null])));
   return (r.rows[0].s as Record<string, unknown>[]).map((x) => ({
     startsAt: new Date(x.starts_at as string), endsAt: new Date(x.ends_at as string), staffId: x.staff_id as string, rooms: x.rooms as string[], devices: x.devices as string[],
   }));

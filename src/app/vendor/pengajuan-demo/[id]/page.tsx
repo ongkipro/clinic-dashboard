@@ -1,19 +1,22 @@
 // Konsol Vendor › Pengajuan Demo › one application (HYG-AUDIT-94, RES2-20): the contact (WhatsApp as a wa.me link, email as
 // mailto), the clinic, the consent (time, privacy policy version, source), Ubah Status with a note, and the history of every change.
 // Platform owner and onboarding only (the menu rule); the database refuses and logs any other role and never returns the IP hash
-// (vendor_console_demo_application). Applicant text is React text (SEC-21). Buat Tenant from an application is a follow-up.
+// (vendor_console_demo_application). Applicant text is React text (SEC-21). "Tambah Klinik"
+// opens the clinic form with this application's answers and links both (0405).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../../components/art/scenes";
+import { PintuKhususScene } from "../../_lib/scene";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { demoApplication } from "../../../../modules/vendor/demo/demo";
-import { BRANCH_LABEL, CLEARED_WHATSAPP, pastKeep, ROLE_LABEL, SOURCE_LABEL, STATE_LABEL, STATE_TONE, TOLD_CHANNEL } from "../../../../modules/vendor/demo/labels";
+import { BRANCH_LABEL, CLEARED_WHATSAPP, CONSENT_CHANNEL, pastKeep, ROLE_LABEL, SOURCE_LABEL, STATE_LABEL, STATE_TONE, TOLD_CHANNEL } from "../../../../modules/vendor/demo/labels";
 import { formatPhone } from "../../../../lib/phone";
 import { demoAfter, demoBefore, KEEP_HOURS } from "../../../../lib/ready-messages";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, whenWib } from "../../_lib/shell";
+import { ConsoleShell, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../../_lib/shell";
 import { ClearForm } from "./clear-form";
+import { wibDay } from "../../tenant/tenant-list";
+import { FollowForm } from "./follow-form";
 import { StateForm } from "./state-form";
 import { TellForm } from "./tell-form";
 import s from "../../_lib/console.module.css";
@@ -22,6 +25,7 @@ export const metadata: Metadata = { title: "Pengajuan Demo" };
 
 const HREF = "/vendor/pengajuan-demo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const wib = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(d);
 const NONE = "Tidak diisi";
 const CARD_SECTION = `${s.section} @container`;
 // Label and value side by side (180 px label) where the card has 28rem, stacked below that; both grow with the text size.
@@ -61,7 +65,7 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
     );
   }
   if (!r.ok) throw new Error("vendor_console_demo_application refused");
-  const { application: a, events } = r.data;
+  const { application: a, events, staff } = r.data;
   const cleared = a.cleared_at !== null;
   const now = new Date();
   const late = pastKeep(a.state_changed_at, now);
@@ -69,10 +73,16 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={a.clinic_name}>
       <div className={s.page}>
-        <div className={s.titleRow}>
-          <h1 className={s.title}>{a.clinic_name}</h1>
-          <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
-        </div>
+        <PageHead
+          href={HREF}
+          title={a.clinic_name}
+          badge={<StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>}
+          lead={`Diajukan ${whenWib(a.created_at)}`}
+          actions={
+            a.tenant_id ? <Link prefetch={false} className={s.primary} href={`/vendor/tenant/${a.tenant_id}`}>Buka Kliniknya</Link>
+              : !cleared && a.state !== "ditolak" ? <Link prefetch={false} className={s.primary} href={`/vendor/tenant/baru?demo=${a.id}`}>Tambah Klinik dari Pengajuan Ini</Link> : undefined
+          }
+        />
         {/* Ubah Status right after the contact on a phone; beside the facts where the page has 54rem (a 1180 px window). */}
         <div className="grid grid-cols-1 items-start gap-5 @min-[54rem]:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <section className={CARD_SECTION} aria-labelledby="pengajuan-kontak">
@@ -122,7 +132,10 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
               </div>
             ) : (
               <div className="grid min-w-0 gap-5">
-                <StateForm id={a.id} state={a.state} />
+                {a.state !== "jadi_tenant" && (
+                  <FollowForm id={a.id} on={a.follow_up_on} assigned={a.assigned_id ? { id: a.assigned_id, name: a.assigned_to ?? "Tidak dikenal" } : null} staff={staff} today={wib(now)} latest={wib(new Date(now.getTime() + 365 * 86_400_000))} />
+                )}
+                {!a.tenant_id && <StateForm id={a.id} state={a.state} />}
                 {a.state !== "jadi_tenant" && late && (a.told_at ? (
                   <section className={s.section}>
                     <p className={s.boxText}>{a.told_channel === "unreachable" ? `Dicatat tidak bisa dihubungi pada ${whenWib(a.told_at)}.` : `Sudah dikabari lewat ${TOLD_CHANNEL[a.told_channel ?? ""] ?? "pesan"} pada ${whenWib(a.told_at)}.`} Datanya dihapus sendiri, paling cepat 3 x 24 jam setelah dikabari. Kalau orangnya ingin tetap disimpan, ubah statusnya: masa simpannya dihitung lagi.</p>
@@ -166,7 +179,7 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
               </div>
               <div>
                 <dt>Setuju dihubungi</dt>
-                <dd>{whenWib(a.consent_at)}</dd>
+                <dd>{a.consent_channel ? `${wibDay(a.consent_at)}, lewat ${CONSENT_CHANNEL[a.consent_channel] ?? "cara lain"}` : whenWib(a.consent_at)}</dd>
               </div>
               <div>
                 <dt>Versi Kebijakan Privasi</dt>

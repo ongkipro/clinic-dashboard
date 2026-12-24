@@ -203,6 +203,33 @@ describe("T1: the proposal", () => {
     await unguarded(["payout_batch_taxes"], async () => { await sql(`update payout_batch_taxes set tax_month = '2026-01' where batch_id = $1`, [one]); });
     expect(Number((await as(w.fin, (db) => taxSheet(db, two))).people[0].proposed)).toBe(2_500_000);
   });
+  it("somebody whose whole commission went to an old debt still has a gross and a tax: kept with the batch, counted in the month, and Koreksi Pajak takes it", async () => {
+    const w = await world();
+    await tax(w); await signGate(as, "commission_same_money_advice", w.own, w.own); await status(w, w.bc, "independent");
+    const first = await earn(w, 100_000_000, 4);
+    await payout(w, 4, "transfer", { [w.bc.staffId]: 2_500_000 });
+    await unguarded(["payout_batch_taxes"], async () => { await sql(`update payout_batch_taxes set tax_month = '2026-01' where tenant_id = $1`, [w.t]); });
+    expect(await takeBack(w, first, 100_000_000, 3)).toBe(true);
+    await earn(w, 100_000_000, 3);
+    // all of it is the same money coming back; how that is counted has its own tests (commission.test.ts)
+    const def = (await sql(`select pg_get_functiondef('commission_same_money(uuid, uuid, uuid)'::regprocedure) d`))[0].d as string;
+    await sql(`create or replace function public.commission_same_money(p_tenant uuid, p_staff uuid, p_batch uuid) returns bigint language sql stable set search_path = pg_catalog, pg_temp as 'select 100000000::bigint'`);
+    let id: string;
+    try { id = await approved(w, 3); } finally { await sql(def); }
+    const p = (await as(w.fin, (db) => taxSheet(db, id))).people[0];
+    expect([Number(p.net), Number(p.earned), Number(p.proposed)]).toEqual([0, 100_000_000, 2_500_000]);
+    await as(w.fin, (db) => markBatchPaid(db, key(), id, "transfer", {}));
+    await as(w.fin, (db) => markBatchPaid(db, key(), id, "transfer", {})); // the second press is the same answer, another gross is not
+    expect(await why(as(w.fin, (db) => markBatchPaid(db, key(), id, "transfer", {}, { [w.bc.staffId]: 120_000_000 })))).toBe("ERR_VERSION_CONFLICT:already_paid");
+    expect(await row(id, w.bc)).toMatchObject({ w: "0", b: "100000000", p: "2500000", m: await period(0) });
+    expect((await see(w, id)).can_correct_tax).toBe(true);
+    await as(w.fin, (db) => correctTax(db, key(), id, { staffId: w.bc.staffId, withheld: 2_500_000, seen: 0, method: "transfer", reason: "Pajak komisi yang habis untuk utang" }));
+    expect((await books(w)).income_tax_payable).toBe(-5_000_000);
+    await earn(w, 100_000_000, 2);
+    const later = await approved(w, 2);
+    const next = (await as(w.fin, (db) => taxSheet(db, later))).people[0];
+    expect([Number(next.gross_before), Number(next.proposed)]).toEqual([100_000_000, 6_500_000]);
+  });
   it("is read by owner, finance and auditor of the clinic only", async () => {
     const [w, o] = [await world(), await world()];
     await earn(w, 4_000_000, 2);

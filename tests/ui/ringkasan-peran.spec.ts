@@ -194,7 +194,7 @@ try {
     /Sumber lead/.test(m0) && /Sumber\s+Lead\s+Booking\s+Datang\s+Bayar/.test(src) && /Semua sumber\s+5\s+0\s+0\s+0/.test(src) && /Instagram\s+3\s+0\s+0\s+0/.test(src) && /Iklan\s+2\s+0\s+0\s+0/.test(src)
       && /lead dibuat pada periode ini/.test(m0)]);
   flow.push(["marketing: Respons lead (K14) — SLA count labelled by the SLA in effect at entry (SLA 15: 0 of 1 · SLA 30: 3 of 4), no '≤ 30 menit' label; ≤ 15 menit 2 of 5",
-    /Respons lead/.test(m0) && /Dijawab sesuai SLA saat lead masuk\s*3\s*SLA 15 menit: 0 dari 1 · SLA 30 menit: 3 dari 4/.test(m0)
+    /Respons lead/.test(m0) && /Dijawab dalam batas waktu saat lead masuk\s*3\s*Batas 15 menit: 0 dari 1 · Batas 30 menit: 3 dari 4/.test(m0)
       && !/≤ 30 menit/.test(m0) && /Dijawab ≤ 15 menit\s*2\s*dari 5 lead/.test(m0)]);
   await layouts(mk.p, "/ringkasan/peran", "marketing");
   const mkr = await report30(mk.p, "marketing");

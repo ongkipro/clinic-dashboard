@@ -25,6 +25,17 @@ export function checklist(db: pg.Pool, c: ConsoleCall, tenantId: string) {
   return call<Checklist>(db, `select vendor_console_checklist($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
 }
 
+// 0402: what the clinic has set up so far, as counts: configuration only, while it is being prepared and its permission runs.
+export type Paper = "missing" | "submitted" | "approved" | "rejected" | "revoked";
+export type OnboardingFacts = {
+  branches: { id: string; address: boolean; open_days: number; rooms: number }[];
+  services: number; services_no_price: number; services_no_staff: number; staff: number; credentials_waiting: number; credentials_ok: number;
+  tax_set: boolean; payment_methods_set: boolean; whatsapp: boolean; satusehat: boolean; papers: Record<string, Paper>;
+};
+export function onboardingFacts(db: pg.Pool, c: ConsoleCall, tenantId: string) {
+  return call<OnboardingFacts>(db, `select vendor_console_onboarding_facts($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
+}
+
 export function setChecklistItem(
   db: pg.Pool, c: ConsoleCall, tenantId: string | null,
   i: { branchId: string | null; item: string; status: string; note: string; ownerId: string | null },

@@ -3,12 +3,13 @@
 // TOTP; the database runs vendor_guard (role, IP allowlist, 10-minute step-up) and logs
 // every outcome. The body is validated here for shape only; the database validates values.
 import { NextResponse } from "next/server";
+import { SITE_PRIVACY_VERSION } from "../../../../klinikmu/_site";
 import { ipHeader, vendorAuth, vendorOrigin, vendorPool } from "../../../_lib/server";
 import { LINK_TOKEN } from "../../../../../auth/link-token";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
-import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
+import { acceptMemberWithNewAccount, cancelMemberInvite, confirmMemberAccess, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
-import { clearDemoApplication, setDemoApplication, tellDemoApplication } from "../../../../../modules/vendor/demo/demo";
+import { addDemoApplication, clearDemoApplication, followDemoApplication, joinDemoApplication, setDemoApplication, tellDemoApplication } from "../../../../../modules/vendor/demo/demo";
 import {
   cancelBilling, cancelDecision, decideBilling, decideDecision, decideSlip, decideTransfer, issueBilling, noteAttempt, recordTaxInvoice, recordTransfer, requestBilling, requestDecision,
 } from "../../../../../modules/vendor/billing/console";
@@ -16,10 +17,13 @@ import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/au
 import {
   decideVendorEvidence, saveLegalTemplate, setIpAllowlistRange, setIpEnforcement, saveVendorProfile, setVendorResidencyOpinion, submitVendorEvidence,
 } from "../../../../../modules/vendor/console/console";
-import { cancelLifecycle, decideLifecycle, requestLifecycle } from "../../../../../modules/vendor/lifecycle/lifecycle";
+import { recordIncident, saveNotice, updateNotice } from "../../../../../modules/vendor/notices/notices";
+import { askRecovery, closeRecovery, decideRecovery } from "../../../../../modules/vendor/recovery/recovery";
+import { lookupRecovery, RECOVERY_TOKEN, recoverWithLink, recoveryPath } from "../../../../../auth/recovery";
+import { cancelLifecycle, decideLifecycle, requestClosure, requestLifecycle } from "../../../../../modules/vendor/lifecycle/lifecycle";
 import { endSession as endSupportSession, extendSession, openSession } from "../../../../../modules/vendor/support/support";
 import {
-  advanceTenant, approveOwnerInvite, cancelOwnerInvite, type ConsoleCall, createTenant, requestOwnerInvite,
+  addClinicNote, advanceTenant, approveOwnerInvite, cancelOwnerInvite, type ConsoleCall, createTenant, requestOwnerInvite, setClinicContact, withdrawClinicNote,
 } from "../../../../../modules/vendor/tenants/tenants";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -52,6 +56,8 @@ const isoTimestamp = (v: unknown): ParsedTs | null => {
   return { iso, wholeSecMs, us };
 };
 const str = (v: unknown, max = 254) => (typeof v === "string" && v.length <= max ? v : "");
+// An optional text that is present but not a text, or too long: refused, never read as "nothing written".
+const bad = (v: unknown, max: number) => v !== undefined && v !== null && str(v, max) !== v;
 const uuid = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
 // HTTP OWS (RFC 9110): space (0x20) and horizontal tab (0x09) only; rejects NBSP, newlines, empty or duplicate params.
 const EXACT_JSON_CT = /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset=utf-8)?[ \t]*$/i;
@@ -97,6 +103,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       throw e;
     }
   }
+  // The recovery link of a person of the team (/vendor/pulihkan#<token>, 0415): the same token-only rule. Every unusable link has one answer.
+  if (action === "recovery-lookup" || action === "recovery-use") {
+    const raw = (await request.json().catch(() => null)) as unknown;
+    const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    const token = str(body?.token, 64);
+    if (!RECOVERY_TOKEN.test(token)) return json({ ok: false, code: "ERR_NOT_FOUND" }, 404);
+    if (action === "recovery-lookup") {
+      const info = await lookupRecovery(await vendorPool(), token, "vendor");
+      return info ? json({ ok: true, name: info.displayName, email: info.email }) : json({ ok: false, code: "ERR_NOT_FOUND" }, 404);
+    }
+    const password = str(body?.password, 128);
+    if (!password) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+    const out = await recoverWithLink(await vendorPool(), await vendorAuth(), token, password, "vendor");
+    if (out === "ok") return json({ ok: true });
+    return out === "gone" ? json({ ok: false, code: "ERR_NOT_FOUND" }, 404) : json({ ok: false, code: "PASSWORD_POLICY", message: out.policy }, 400);
+  }
   const s = await (await vendorAuth()).checkSession(request.headers);
   if (s.gate !== "ok") return json({ ok: false, code: "ERR_UNAUTHENTICATED" }, 401);
   const c: ConsoleCall = { token: s.token, ip: request.headers.get(ipHeader()) ?? "" };
@@ -111,6 +133,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         branchName: str(body.branchName, 120), timezone: str(body.timezone, 32) as "Asia/Jakarta",
         ownerName: str(body.ownerName, 120), ownerEmail: str(body.ownerEmail),
       });
+      // Tambah Klinik from an application (0405): tenant-create gives the same clinic back on a repeat, so a failed link is tried again.
+      if (r.ok && body.demoId) {
+        const joined = await joinDemoApplication(db, c, uuid(body.demoId), r.data.tenant_id);
+        return json({ ok: true, tenant_id: r.data.tenant_id, joined: joined.ok });
+      }
+      break;
+    case "clinic-contact-set":
+      if (bad(body.whatsapp, 20) || bad(body.email, 254)) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await setClinicContact(db, c, uuid(body.tenantId), { name: str(body.name, 120), position: str(body.position, 60), whatsapp: str(body.whatsapp, 20), email: str(body.email) });
+      break;
+    // A text that is not one, or too long, is refused, never cut (str() would make it empty, which the database refuses).
+    case "clinic-note-add":
+      r = await addClinicNote(db, c, uuid(body.tenantId), str(body.key, 128), str(body.body, 500));
+      break;
+    case "clinic-note-withdraw":
+      r = await withdrawClinicNote(db, c, uuid(body.noteId));
       break;
     // A malformed id goes to the database as NULL: the guard runs (and logs) as for any
     // other refusal, then the function refuses not-found.
@@ -234,6 +272,58 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       r = await setMemberRoles(db, c, uuid(body.staffId), roles, expected);
       break;
     }
+    // 0400: another platform owner confirms that a member still needs these roles.
+    case "staff-review": {
+      const expected = Array.isArray(body.expectedRoles) && body.expectedRoles.length <= 5 && body.expectedRoles.every((x) => typeof x === "string" && x.length <= 32) ? (body.expectedRoles as string[]) : null;
+      if (!expected) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await confirmMemberAccess(db, c, uuid(body.staffId), expected);
+      break;
+    }
+    // 0415 Pemulihan Akses: asked by one person, approved by another Pemilik Platform; the link is in that answer only.
+    case "recovery-ask":
+      if (bad(body.note, 300)) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await askRecovery(db, c, { requestId: uuid(body.requestId), tenantId: uuid(body.tenantId), staffId: uuid(body.staffId), vendorStaffId: uuid(body.vendorStaffId),
+        reached: str(body.reached, 16), met: str(body.met, 16), nameOk: body.nameOk === true, note: str(body.note, 300) });
+      break;
+    case "recovery-decide":
+      if (typeof body.approve !== "boolean" || bad(body.reason, 300)) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await decideRecovery(db, c, uuid(body.id), body.approve, str(body.reason, 300));
+      if (r.ok && r.data.token) return json({ ok: true, link: r.data.vendor ? `${vendorOrigin()}/vendor/pulihkan#${r.data.token}` : `${process.env.APP_URL ?? ""}${recoveryPath(r.data.token)}` });
+      break;
+    case "recovery-cancel":
+    case "recovery-review":
+      r = await closeRecovery(db, c, uuid(body.id), action === "recovery-review");
+      break;
+    // 0399 Gangguan & Pengumuman. A time or list that is present but malformed is refused here, never read as "not filled in".
+    case "notice-save":
+    case "notice-update":
+    case "notice-incident": {
+      const absent = (v: unknown) => v === undefined || v === null || v === "";
+      const time = (v: unknown) => (absent(v) ? null : (isoTimestamp(v)?.iso ?? undefined));
+      const list = (v: unknown, ok: (x: unknown) => boolean) => (Array.isArray(v) && v.length <= 200 && v.every(ok) ? (v as string[]) : undefined);
+      const bad = () => json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      const id = absent(body.id) ? null : uuid(body.id);
+      if (!absent(body.id) && !id) return bad();
+      const version = int(body.version), full = (v: unknown, max: number) => absent(v) || str(v, max) === v; // a longer text is refused, never dropped
+      if (action === "notice-save") {
+        const startsAt = time(body.startsAt), endsAt = time(body.endsAt);
+        const clinics = list(body.clinics, (x) => uuid(x) !== null), parts = list(body.parts, (x) => typeof x === "string" && x.length <= 20);
+        if (startsAt === undefined || endsAt === undefined || !clinics || !parts) return bad();
+        if (!full(body.title, 200)) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_notice_title" }, 400);
+        if (!full(body.body, 2000)) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_notice_body" }, 400);
+        r = await saveNotice(db, c, { id, key: str(body.key, 128), version, kind: str(body.kind, 16), title: str(body.title, 200), body: str(body.body, 2000), audience: str(body.audience, 8), clinics, parts, startsAt, endsAt });
+      } else if (action === "notice-update") {
+        const endsAt = time(body.endsAt);
+        if (endsAt === undefined) return bad();
+        if (!full(body.body, 2000)) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_notice_update" }, 400);
+        r = await updateNotice(db, c, id, version, str(body.state, 20), str(body.body, 2000), endsAt);
+      } else {
+        const knownAt = time(body.knownAt), toldAt = time(body.toldAt);
+        if (typeof body.personal !== "boolean" || knownAt === undefined || toldAt === undefined || !full(body.toldTo, 400)) return bad();
+        r = await recordIncident(db, c, id, version, { personal: body.personal, knownAt, toldAt, toldHow: str(body.toldHow, 16) || null, toldTo: str(body.toldTo, 400) || null });
+      }
+      break;
+    }
     case "template-save": {
       if (body.activate !== undefined && typeof body.activate !== "boolean") {
         return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
@@ -306,6 +396,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "lifecycle-request":
       r = await requestLifecycle(db, c, uuid(body.tenantId), str(body.kind, 16), str(body.reason, 500));
       break;
+    case "closure-request":
+      if (bad(body.noExport, 500)) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await requestClosure(db, c, uuid(body.tenantId), { reason: str(body.reason, 500), noExport: str(body.noExport, 500), toldBy: str(body.toldBy, 16) || null, toldOn: day(body.toldOn) });
+      break;
     case "lifecycle-decide":
       if (typeof body.approve !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
       r = await decideLifecycle(db, c, uuid(body.requestId), body.approve, str(body.reason, 500));
@@ -319,6 +413,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       if (body.note !== undefined && str(body.note, 1000) !== body.note) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_input" }, 400);
       r = await setDemoApplication(db, c, uuid(body.id), str(body.state, 16), str(body.expected, 16), str(body.note, 1000));
       break;
+    case "demo-application-add":
+      if (bad(body.email, 254) || bad(body.system, 120) || bad(body.notes, 1000) || (body.followUpOn && !day(body.followUpOn))) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await addDemoApplication(db, c, str(body.key, 128), {
+        clinic: str(body.clinic, 120), city: str(body.city, 80), branches: str(body.branches, 4), name: str(body.name, 120), role: str(body.role, 16), whatsapp: str(body.whatsapp, 20),
+        email: str(body.email), system: str(body.system, 120), notes: str(body.notes, 1000), channel: str(body.channel, 16), agreedOn: day(body.agreedOn), followUpOn: day(body.followUpOn),
+      }, SITE_PRIVACY_VERSION);
+      break;
+    // Empty takes the date or the person away; anything else must be a day or an id.
+    case "demo-application-follow": {
+      const [on, who] = [body.followUpOn || null, body.assignedTo || null];
+      if ((on && !day(on)) || (who && !uuid(who))) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await followDemoApplication(db, c, uuid(body.id), day(on), uuid(who));
+      break;
+    }
     case "demo-application-clear":
       r = await clearDemoApplication(db, c, uuid(body.id), str(body.expected, 16));
       break;
@@ -355,7 +463,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         status: 200,
         headers: {
           "content-type": "text/csv; charset=utf-8",
-          "content-disposition": 'attachment; filename="audit-vendor.csv"',
+          "content-disposition": 'attachment; filename="catatan-aktivitas.csv"',
           "cache-control": "private, no-store",
           "x-content-type-options": "nosniff",
         },

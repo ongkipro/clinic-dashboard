@@ -28,7 +28,7 @@ export type Raw = {
 export type IssueKey = "jam" | "ruang" | "layanan" | "harga" | "staf" | "kredensial" | "izin";
 export type Issue = { key: IssueKey; text: string; href: string };
 export type BranchSetup = { id: string; name: string; code: string; timezone: string; published: boolean; issues: Issue[]; href: string };
-export type Pending = { key: string; title: string; subtitle: string; href: string };
+export type Pending = { key: string; title: string; subtitle: string; href: string; n?: number }; // n: how many wait behind the row (1 when absent)
 export type AdminHomeData = { branches: BranchSetup[]; pendingConfig: Pending[]; waitingOwner: Pending[] };
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 export type AdminHomeProps = { state: ScreenState<AdminHomeData>; as?: "main" | "section" };
@@ -68,7 +68,7 @@ export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup 
   const clinical = here.filter((s) => s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id)));
   const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today, b.id));
   // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid STR and SIP, no treatment.
-  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP cabang ini yang sudah diperiksa: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Tanpa itu tindakan tidak bisa dimulai atas nama mereka`, href: "/staf?segmen=kredensial" });
+  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini`, href: "/staf?segmen=kredensial" });
   // Names what is missing. The responsible person can only be chosen among the staff, so a branch without one is told to invite first.
   const head = here.some((s) => s.roles.some((r) => r.role === "facility_head" && r.branchIds.includes(b.id)));
   const gaps = (b.licenceGaps ?? []).map((g) => (g === "penanggung jawab" && !head ? "penanggung jawab (undang dulu stafnya)" : g));
@@ -95,7 +95,7 @@ export function assemble(raw: Raw): AdminHomeData {
     })),
   ];
   const pendingConfig: Pending[] = [
-    ...(raw.invitationsPending > 0 ? [{ key: "undangan", title: `${n(raw.invitationsPending)} undangan staf belum diterima`, subtitle: "Undangan", href: "/staf?segmen=undangan" }] : []),
+    ...(raw.invitationsPending > 0 ? [{ key: "undangan", title: `${n(raw.invitationsPending)} undangan staf belum diterima`, subtitle: "Buka daftar undangan", href: "/staf?segmen=undangan", n: raw.invitationsPending }] : []),
     ...raw.approvalsPending.filter((a) => a.waitingFor !== "owner").map((a) => ({
       key: `ap-${a.id}`, title: a.typeLabel, subtitle: `Menunggu persetujuan ${ROLE_WORD[a.waitingFor] ?? a.waitingFor}`, href: approvalHref(a.type),
     })),

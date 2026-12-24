@@ -98,7 +98,7 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
     // A second run is refused, logged, and creates no account.
     const again = run(argv("lain@vendor-sintetis.test"), `${PASSPHRASE}\n${PASSPHRASE}\n`);
     expect(again.code).not.toBe(0);
-    expect(again.out).toMatch(/Tim Vendor sudah ada/);
+    expect(again.out).toMatch(/Tim KlinikMu sudah ada/);
     expect(await count("auth_user where email = 'lain@vendor-sintetis.test'")).toBe(0);
     expect((await h.admin.query(`select reason_code from vendor_actions order by seq desc limit 1`)).rows[0].reason_code).toBe("already_bootstrapped");
   });

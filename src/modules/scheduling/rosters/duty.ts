@@ -6,6 +6,14 @@ import { CommandError, type ErrorCode } from "../../../lib/command";
 
 export type OnDuty = { id: string; name: string; roles: Role[]; hours: { starts: string; ends: string }[]; away: boolean };
 
+/** Where a person's day stands at a clock time ("HH:MM", the branch's): two shifts of a day are not both on duty at once. `next`: the start still to come. */
+export function dutyState(s: Pick<OnDuty, "hours" | "away">, now: string): { state: "away" | "on" | "later" | "over"; next?: string } {
+  if (s.away) return { state: "away" };
+  if (s.hours.some((h) => h.starts <= now && (now < h.ends || h.ends <= h.starts))) return { state: "on" }; // ends at or after midnight
+  const next = s.hours.map((h) => h.starts).filter((x) => x > now).sort()[0];
+  return next ? { state: "later", next } : { state: "over" };
+}
+
 export async function dutyToday(db: pg.ClientBase, branchId: string): Promise<{ today: string; staff: OnDuty[] }> {
   try {
     return (await db.query(`select duty_today($1) as r`, [branchId])).rows[0].r;

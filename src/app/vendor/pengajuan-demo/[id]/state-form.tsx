@@ -18,7 +18,7 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
       </h2>
       <form
         method="post"
-        className={s.form}
+        className={s.fieldset}
         aria-labelledby="pengajuan-ubah"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -58,7 +58,7 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
           </label>
           <textarea className={s.input} id="pengajuan-catatan" name="note" rows={3} maxLength={1000} placeholder="Tulis catatan tindak lanjut" aria-describedby="pengajuan-catatan-bantuan" />
           <p className={s.help} id="pengajuan-catatan-bantuan">
-            Wajib bila status tidak berubah, paling banyak 1.000 karakter. Tercatat di riwayat pengajuan.
+            Wajib bila status tidak berubah, paling banyak 1.000 huruf. Tercatat di riwayat pengajuan.
           </p>
         </div>
         <div className={s.actions}>

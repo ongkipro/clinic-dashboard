@@ -6,8 +6,8 @@
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { SUBJECT_CLASS } from "../../styles/subject";
-import { Tile } from "../ui/tile";
+import { SUBJECT_CLASS, type Subject } from "../../styles/subject";
+import { Tile, type TileIcon } from "../ui/tile";
 import { FigureDetail } from "./figure-detail";
 import { FIGURE_SUBJECT, KPI_ICON } from "./kpi-icons";
 
@@ -34,7 +34,7 @@ export function KpiGrid({ label, cols, children }: { label: string; cols: keyof 
 // Every value is 24 px (DESIGN); only one too long for half a phone shrinks with its card, by its LENGTH, so a count never shrinks because its
 // card is narrow. A value without a space (money) stays on one line.
 function valueSize(v: string) {
-  const size = v.length <= (v.includes("Rp") ? 8 : 9) ? "text-2xl" : v.length <= 12 ? "text-[clamp(1.125rem,15cqi,1.5rem)]" : "text-[clamp(1.125rem,12cqi,1.5rem)]";
+  const size = v.length <= (v.includes("Rp") ? 8 : 9) ? "text-2xl" : v.length <= 12 ? "text-[clamp(1.125rem,15cqi,1.5rem)]" : v.length <= 14 ? "text-[clamp(1rem,11cqi,1.5rem)]" : "text-[clamp(0.8125rem,9.5cqi,1.5rem)]"; // Rp1.234.567.890 and longer
   return cn(size, v.includes(" ") ? "[overflow-wrap:anywhere]" : "whitespace-nowrap");
 }
 
@@ -42,7 +42,7 @@ function valueSize(v: string) {
 export type KpiDelta = { direction: "naik" | "turun" | "tetap" | "tanpa"; text: string };
 const MARK = { naik: "▲ ", turun: "▼ ", tetap: "■ ", tanpa: "" } as const;
 
-export function KpiCard({ id, label, basis, value, unavailable, delta, note, href, trend, detail }: {
+export function KpiCard({ id, label, basis, value, unavailable, delta, note, href, trend, detail, icon, subject: own }: {
   id: string;
   label: string; // plain words, no "(K1)"
   basis?: string; // one muted line under the label: what is counted, or for which period. Give it to every card of a row or to none
@@ -53,10 +53,12 @@ export function KpiCard({ id, label, basis, value, unavailable, delta, note, hre
   href?: string;
   trend?: React.ReactNode; // <FigureTrend> or <FigureShares>, at the foot of the card; not on a phone
   detail?: React.ReactNode; // "Rincian cepat": the parts of the figure (DetailPart), only what the page has read anyway
+  icon?: TileIcon; // a figure of the vendor console, which kpi-icons.ts (clinic figures) does not know, and its subject
+  subject?: Subject;
 }) {
   const off = value === undefined;
-  const Icon = KPI_ICON[id];
-  const subject = FIGURE_SUBJECT[id];
+  const Icon = icon ?? KPI_ICON[id];
+  const subject = own ?? FIGURE_SUBJECT[id];
   return (
     <section aria-labelledby={`kpi-${id}`} data-metric={id} data-state={off ? "unavailable" : "value"}
       className={cn("figure relative grid h-full min-w-0 content-start gap-0 rounded-[var(--radius-group)] border px-[var(--kpi-pad,1rem)]", subject ? SUBJECT_CLASS[subject] : "f0", href && "figure-link tile-host")}>

@@ -27,7 +27,7 @@ export function AllergyPanel({ cautions, open, history, item, children }: { caut
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold"><OctagonAlert aria-hidden="true" className="size-4 shrink-0" />Alergi tercatat</h2>
         <ul className="m-0 grid list-disc gap-1 pl-5 font-semibold">{real.map((c) => <li key={c.fact_id} className="[overflow-wrap:anywhere]">{c.value}</li>)}</ul>
         {/* by name only, as on the doctor's prescription: no line here is never "safe" */}
-        {open && allergiesInName(real.map((c) => c.value), item).length > 0 && <p role="alert" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">{`${item} cocok dengan alergi ini. Tanyakan ke dokter sebelum menyerahkan.`}</p>}
+        {open && allergiesInName(real.map((c) => c.value), item).length > 0 && <p role="alert" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">{`${item} mungkin memicu alergi ini. Tanyakan ke dokter sebelum menyerahkan.`}</p>}
         {children}
       </div>
       {denied && <p className={quiet}>{`Jawaban lain yang tercatat: ${denied}`}</p>}

@@ -1,11 +1,14 @@
 // Calls the Better Auth API on the same origin. Errors map to the UI-5 copy patterns;
 // raw server messages are never shown.
-export type ApiResult = { ok: true; data: Record<string, unknown> } | { ok: false; message: string };
+export type ApiResult = { ok: true; data: Record<string, unknown> } | { ok: false; message: string; code?: string };
 
 export const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "Email atau kata sandi salah.",
   LOGIN_TEMPORARILY_LOCKED: "Terlalu banyak percobaan masuk. Coba lagi dalam 15 menit.",
   INVALID_CODE: "Kode tidak cocok. Periksa jam di ponsel Anda lalu coba lagi.",
+  // The plugin's names for a recovery code that is wrong or used, and for a sign-in that waited too long for its code.
+  INVALID_BACKUP_CODE: "Kode cadangan tidak cocok atau sudah pernah dipakai. Coba kode lain.",
+  INVALID_TWO_FACTOR_COOKIE: "Waktu untuk memasukkan kode sudah habis. Masuk lagi dengan kata sandi.",
   INVALID_PASSWORD: "Kata sandi salah.",
   TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "Terlalu banyak percobaan. Masuk ulang untuk mencoba lagi.",
   // Better Auth's second-factor lockout (DEC-010: 5 wrong codes, 15 minutes), at sign-in and
@@ -32,10 +35,20 @@ export async function callAuth(path: string, body: unknown, base = "/api/auth"):
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.ok) return { ok: true, data };
-  if (res.status === 429) {
-    return { ok: false, message: MESSAGES[String(data.code)] ?? "Terlalu banyak percobaan. Coba lagi sebentar lagi." };
+  const code = typeof data.code === "string" ? data.code : undefined;
+  if (res.status === 429 && !(code && MESSAGES[code])) {
+    // The limit per address (3 sign-ins in 10 seconds): at opening time a whole branch signs in through one connection.
+    const wait = Number(res.headers?.get("x-retry-after"));
+    const network = path === "/sign-in/email" ? "Banyak percobaan masuk dari jaringan ini." : "Terlalu banyak percobaan.";
+    return { ok: false, code, message: wait > 0 ? `${network} Tunggu ${Math.ceil(wait)} detik, lalu coba lagi.` : `${network} Coba lagi sebentar lagi.` };
   }
   // The password policy message is our own Indonesian copy (src/auth/policy.ts).
-  if (data.code === "PASSWORD_POLICY" && typeof data.message === "string") return { ok: false, message: data.message };
-  return { ok: false, message: MESSAGES[String(data.code)] ?? "Permintaan tidak dapat diproses. Coba Lagi." };
+  if (data.code === "PASSWORD_POLICY" && typeof data.message === "string") return { ok: false, code, message: data.message };
+  return { ok: false, code, message: MESSAGES[String(code)] ?? "Permintaan tidak dapat diproses. Coba Lagi." };
+}
+
+/** A recovery code as it is stored: ten letters and digits with a hyphen in the middle, however it was typed or pasted. */
+export function recoveryCode(typed: string): string {
+  const bare = typed.replace(/[^0-9A-Za-z]/g, "");
+  return bare.length === 10 ? `${bare.slice(0, 5)}-${bare.slice(5)}` : typed.replace(/\s/g, "");
 }

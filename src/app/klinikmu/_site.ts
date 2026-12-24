@@ -19,6 +19,7 @@ export const SECONDARY = `${BUTTON} border-[var(--support-border)] bg-[var(--sur
 export const H1 = "m-0 text-[clamp(1.5rem,8.2vw,2rem)] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]";
 export const PAPER = "rounded-[var(--radius-group)] border border-[var(--border)] bg-[var(--surface)]";
 export const CARD = `${PAPER} p-[16px] min-[700px]:p-5`;
+export const MEASURE = "mx-auto w-full max-w-[1200px] px-4 min-[700px]:px-6";
 // Rows of one card: the name beside its text where the card has room (measured in em, so 200 % text stacks them again).
 export const ROWS = `${PAPER} @container m-0 list-none divide-y divide-[var(--border)] p-0`;
 export const ROW = "grid grid-cols-1 gap-2 p-[16px] min-[700px]:p-5 @min-[42em]:grid-cols-[13em_minmax(0,1fr)] @min-[42em]:gap-6";
@@ -43,6 +44,12 @@ export function signInUrl(env: Env = process.env): string | undefined {
     return undefined;
   }
 }
+
+// The demo request form, for a person at the staff sign-in whose clinic has no account; undefined while the site is off.
+export const demoUrl = (env: Env = process.env): string | undefined => {
+  const origin = siteOrigin(env);
+  return origin && `${origin}${LINKS.demo}`;
+};
 
 // Search engines index the site only when DEPLOY_ENV is exactly "production": unset or unknown stays noindex (fails closed).
 export const indexable = (env: Env = process.env) => env.DEPLOY_ENV === "production";

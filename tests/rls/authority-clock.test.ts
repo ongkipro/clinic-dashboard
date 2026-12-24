@@ -169,6 +169,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["booking_create", async (t) => ["select booking_create($1, gen_random_uuid(), gen_random_uuid(), now() + interval '1 day', null, 'phone', null, null, null, false)", [t.branch]], ["fo_cashier"]],
     ["booking_confirm", async () => ["select booking_confirm($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["appointment_confirm", async () => ["select appointment_confirm($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["appointment_call_note", async () => ["select appointment_call_note($1, 0)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]], // 0385
     ["appointment_cancel", async () => ["select appointment_cancel($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["appointment_no_show", async () => ["select appointment_no_show($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["appointment_reschedule", async () => ["select appointment_reschedule($1, now() + interval '1 day', null)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
@@ -239,6 +240,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["exam_take_over", async () => ["select exam_take_over($1, $1, 'alasan uji', 'ditelepon')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["exam_close_unfinished", async () => ["select exam_close_unfinished($1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["facility_head"]],
     ["exam_answers_save", async () => ["select exam_answers_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["exam_answers_save (0391)", async () => ["select exam_answers_save($1, '{}'::jsonb, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["intake_verify", async () => ["select intake_verify($1, gen_random_uuid(), 'confirmed', null)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["intake_verify (0206)", async () => ["select intake_verify($1, gen_random_uuid(), 'confirmed', null, now())", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["mark_set", async () => ["select mark_set($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
@@ -281,7 +283,6 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["complaint_get", async () => ["select complaint_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["template_save", async () => ["select template_save(null, '{}'::jsonb)", []], ["admin_pusat"]],
     ["template_retire", async () => ["select template_retire($1)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
-    ["template_list", async () => ["select template_list(null)", []], ["facility_head"]],
     ["letter_create", async () => ["select letter_create($1, gen_random_uuid())", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["letter_save", async () => ["select letter_save($1, 'isi surat uji')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["letter_sign", async () => ["select letter_sign($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
@@ -305,10 +306,6 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["stock_count_record", async () => ["select stock_count_record($1, $1, 1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_count_submit", async () => ["select stock_count_submit($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_count_cancel", async () => ["select stock_count_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["stock_context", async () => ["select stock_context()", []], ["pharmacist"]],
-    ["stock_item_list", async () => ["select stock_item_list(null)", []], ["manager"]],
-    ["stock_card", async () => ["select stock_card($1, null, 10)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
-    ["stock_count_get", async () => ["select stock_count_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-061 (PR-89): depot and transfer writers and readers take the actor lock first.
     ["depot_save", async () => ["select depot_save(null, '{}'::jsonb)", []], ["pharmacist"]],
     ["depot_transfer", async () => ["select depot_transfer('k-0000000001', '{}'::jsonb)", []], ["pharmacist"]],
@@ -323,18 +320,10 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["transfer_loss_move", async () => ["select transfer_loss_move('k-0000000024', $1, 'to', 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["transfer_request_note", async () => ["select transfer_request_note('k-0000000025', $1, '{}'::jsonb, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_batch_release", async () => ["select stock_batch_release('k-0000000026', $1, 'alasan uji', null, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
-    ["transfer_case", async () => ["select transfer_case($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["stock_release_list", async () => ["select stock_release_list($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["transfer_file", async () => ["select transfer_file('transfer', $1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["transfer_difference_list", async () => ["select transfer_difference_list(null)", []], ["pharmacist"]],
     ["stock_vial_open_in", async () => ["select stock_vial_open_in($1, $1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     // HYG-AUDIT-45 (0165): Buang Sisa Vial takes the actor lock first.
     ["stock_vial_dispose", async () => ["select stock_vial_dispose('vial-dispose-1', $1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_count_start_in", async () => ["select stock_count_start_in(false, null, $1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["depot_list", async () => ["select depot_list(null)", []], ["pharmacist"]],
-    ["depot_get", async () => ["select depot_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["transfer_list", async () => ["select transfer_list(null, null)", []], ["pharmacist"]],
-    ["transfer_get", async () => ["select transfer_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-062 (PR-16, CLIN-008): material writers and readers take the actor lock first.
     ["stock_item_class_set", async () => ["select stock_item_class_set($1, 'bulk')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["material_request_create", async () => ["select material_request_create('k-0000000003', '{}'::jsonb)", []], ["nurse"]],
@@ -344,23 +333,13 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["material_return_propose", async () => ["select material_return_propose('k-0000000006', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["therapist"]],
     ["material_return_decide", async () => ["select material_return_decide($1, 'waste', null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["material_waste", async () => ["select material_waste('k-0000000007', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
-    ["material_request_get", async () => ["select material_request_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["material_requests_for_visit", async () => ["select material_requests_for_visit($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
-    ["material_issue_queue", async () => ["select material_issue_queue()", []], ["pharmacist"]],
     // 0199: the leftover and stock alert readers take the actor lock first.
-    ["material_leftover_list", async () => ["select material_leftover_list()", []], ["nurse"]],
-    ["material_leftover_get", async () => ["select material_leftover_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["material_return_split", async () => ["select material_return_split('k-0000000008', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
-    ["material_return_list", async () => ["select material_return_list()", []], ["pharmacist"]],
-    ["stock_alert_list", async () => ["select stock_alert_list(null)", []], ["pharmacist"]],
-    ["stock_branch_overview", async () => ["select stock_branch_overview()", []], ["manager"]],
     // T-063 (PR-46): the costed receipt and the value readers take the actor lock first.
     ["stock_receive_costed", async () => ["select stock_receive_costed(null, '{}'::jsonb)", []], ["pharmacist"]],
     // GAP-07 (0177): the opening-stock import and its dry-run reader take the actor lock first (stock_actor).
     ["stock_opening_open", async () => ["select stock_opening_open(null)", []], ["pharmacist"]],
     ["stock_opening_import", async () => ["select stock_opening_import(null, '[]'::jsonb)", []], ["pharmacist"]],
-    ["stock_cost_list", async () => ["select stock_cost_list(null)", []], ["manager"]],
-    ["stock_movement_value_list", async () => ["select stock_movement_value_list($1, null, 10)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-064 (PR-14): treatment room writers and readers take the actor lock first.
     ["treatment_start", async () => ["select treatment_start('k-0000000008', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
     ["treatment_timer", async () => ["select treatment_timer('k-0000000009', $1, 'pause', null)", ["00000000-0000-7000-8000-000000000000"]], ["therapist"]],
@@ -390,16 +369,10 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["supplier_save", async () => ["select supplier_save(null, '{}'::jsonb)", []], ["manager"]], // the lock comes before the role check
     ["supplier_receive", async () => ["select supplier_receive('k-0000000017', null, '{}'::jsonb)", []], ["pharmacist"]],
     ["supplier_return_record", async () => ["select supplier_return_record('k-0000000018', null, '{}'::jsonb)", []], ["manager"]],
-    ["supplier_list", async () => ["select supplier_list()", []], ["manager"]],
-    ["supplier_get", async () => ["select supplier_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
-    ["supplier_return_list", async () => ["select supplier_return_list(null)", []], ["pharmacist"]],
-    ["supplier_batches", async () => ["select supplier_batches($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     // T-071 (PR-24): tax and invoice writers and readers take the actor lock first (Level 3 roles).
     ["tax_profile_set", async () => ["select tax_profile_set('k-0000000028', '{}'::jsonb)", []], ["manager"]],
-    ["tax_profile_get", async () => ["select tax_profile_get()", []], ["manager"]],
     ["invoice_open", async () => ["select invoice_open('k-0000000029', null, '{}'::jsonb)", []], ["manager"]],
     ["invoice_issue", async () => ["select invoice_issue('k-0000000030', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["invoice_get", async () => ["select invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-076 (PR-20): the package writers and readers take the actor lock first (Level 3 roles; the scan is unbound).
     ["package_reserve", async () => ["select package_reserve('k-0000000035', $1, $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_release", async () => ["select package_release($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
@@ -407,7 +380,6 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     // P18 (0220, 0222)
     ["package_extend", async () => ["select package_extend('k-0000000101', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_restore", async () => ["select package_restore('k-0000000102', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["package_extension_get", async () => ["select package_extension_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_expiring", async () => ["select package_expiring()", []], ["manager"]],
     ["package_session_reversal_request", async () => ["select package_session_reversal_request('k-0000000103', $1, 'Alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_session_reversal_answer", async () => ["select package_session_reversal_answer($1, true, 'Alasan uji', '[]'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
@@ -419,30 +391,21 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["package_substitution_decide", async () => ["select package_substitution_decide($1, true, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["balance_top_up", async () => ["select balance_top_up('k-0000000038', $1, null, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_contents_set", async () => ["select package_contents_set($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["package_patient_get", async () => ["select package_patient_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["package_patient_search", async () => ["select package_patient_search('ab')", []], ["manager"]],
-    ["package_contents_get", async () => ["select package_contents_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-077 (PR-22): the booking deposit writers take the actor lock first.
     ["deposit_receive", async () => ["select deposit_receive('k-0000000039', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["deposit_apply", async () => ["select deposit_apply($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["appointment_cancel_clinic", async () => ["select appointment_cancel_clinic($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["deposit_refund_clinic", async () => ["select deposit_refund_clinic('k-0000000040', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-080: the manual-discount report takes the actor lock first.
-    ["discount_manual_list", async () => ["select discount_manual_list(null)", []], ["owner"]],
     // T-085: the shift writers and readers take the actor lock first.
     ["cash_shift_open", async () => ["select cash_shift_open('k-0000000095', null, '{}'::jsonb)", []], ["manager"]],
     ["cash_shift_submit", async () => ["select cash_shift_submit('k-0000000096', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_shift_list", async () => ["select cash_shift_list(null, null)", []], ["manager"]],
-    ["cash_shift_get", async () => ["select cash_shift_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_shift_unbilled", async () => ["select cash_shift_unbilled($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_shift_mine", async () => ["select cash_shift_mine(null)", []], ["manager"]],
     // T-100: the campaign writers and readers take the actor lock first.
     ["campaign_actor_check", async () => ["select campaign_actor_check('configuration')", []], ["owner"]],
     ["campaign_segment_save", async () => ["select campaign_segment_save('k-0000000115', '{}'::jsonb)", []], ["owner"]],
     ["campaign_schedule", async () => ["select campaign_schedule($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["campaign_unschedule", async () => ["select campaign_unschedule($1, 'draft')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["campaign_send", async () => ["select campaign_send($1)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
-    ["campaign_workspace_list", async () => ["select campaign_workspace_list()", []], ["owner"]],
     ["campaign_segment_preview", async () => ["select campaign_segment_preview('{}'::jsonb)", []], ["owner"]],
     // T-102: the SATUSEHAT commands and readers take the actor lock first.
     ["satusehat_credential_set", async () => ["select satusehat_credential_set('k-0000000116', '{}'::jsonb)", []], ["owner"]],
@@ -471,13 +434,10 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["waitlist_list", async () => ["select waitlist_list($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-098: the survey writer and readers take the actor lock first.
     ["survey_record", async () => ["select survey_record('k-0000000113', '{}'::jsonb)", []], ["manager"]],
-    ["survey_list", async () => ["select survey_list(null, null, null)", []], ["manager"]],
-    ["survey_summary", async () => ["select survey_summary(null, null, null)", []], ["manager"]],
     // T-097: the automation draft writers and the log / draft readers take the actor lock first.
     ["automation_draft_propose", async () => ["select automation_draft_propose('k-0000000111', '{}'::jsonb, 'alasan')", []], ["manager"]],
     ["automation_draft_decide", async () => ["select automation_draft_decide($1, true, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["automation_draft_cancel", async () => ["select automation_draft_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["automation_log_list", async () => ["select automation_log_list(null, 'all')", []], ["manager"]],
     ["automation_draft_get", async () => ["select automation_draft_get()", []], ["manager"]],
     // T-094: the outbound writers and reader take the actor lock first.
     ["outbound_enqueue", async () => ["select outbound_enqueue('k-0000000109', '{}'::jsonb)", []], ["manager"]],
@@ -485,16 +445,11 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["outbound_backlog", async () => ["select outbound_backlog(null)", []], ["manager"]],
     // T-093: the follow-up writer and readers take the actor lock first.
     ["followup_update", async () => ["select followup_update($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["followup_list", async () => ["select followup_list(null, null, null)", []], ["manager"]],
-    ["followup_get", async () => ["select followup_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-092: the lead and campaign writers and readers take the actor lock first.
     ["lead_create", async () => ["select lead_create('k-0000000107', '{}'::jsonb)", []], ["bc"]],
     ["lead_update", async () => ["select lead_update($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["lead_stage_set", async () => ["select lead_stage_set($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["lead_list", async () => ["select lead_list(null, null)", []], ["bc"]],
-    ["lead_get", async () => ["select lead_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["campaign_save", async () => ["select campaign_save('k-0000000108', '{}'::jsonb)", []], ["owner"]],
-    ["campaigns_list", async () => ["select campaigns_list()", []], ["manager"]],
     // T-091: the inbox complaint flag takes the actor lock first.
     ["complaint_flag_from_message", async () => ["select complaint_flag_from_message($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     // T-090: the inbox and template writers and readers take the actor lock first.
@@ -503,11 +458,8 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["inbox_send_queue", async () => ["select inbox_send_queue('k-0000000105', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["inbox_send_record", async () => ["select inbox_send_record($1, 'wamid.x')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["inbox_conversation_update", async () => ["select inbox_conversation_update($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["inbox_list", async () => ["select inbox_list(null, null)", []], ["fo_cashier"]],
-    ["inbox_thread_get", async () => ["select inbox_thread_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["wa_template_save", async () => ["select wa_template_save('k-0000000106', '{}'::jsonb)", []], ["owner"]],
     ["wa_template_sync", async () => ["select wa_template_sync('{}'::jsonb)", []], ["owner"]],
-    ["wa_templates_list", async () => ["select wa_templates_list()", []], ["manager"]],
     // T-089: the WABA writers and readers take the actor lock first.
     ["waba_data_key_ensure", async () => ["select * from waba_data_key_ensure('x')", []], ["owner"]],
     ["waba_signup_start", async () => ["select waba_signup_start('k-0000000103', '{}'::jsonb)", []], ["owner"]],
@@ -525,8 +477,6 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["coretax_export", async () => ["select coretax_export('2026-01', 'retail')", []], ["finance"]],
     // T-088: the target writer and readers take the actor lock first.
     ["staff_target_set", async () => ["select staff_target_set('k-0000000102', $1, '2026-01', '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
-    ["target_mine", async () => ["select target_mine(null)", []], ["bc"]],
-    ["target_list", async () => ["select target_list(null, null)", []], ["owner"]],
     // T-107 / T-116 dashboard and report readers: 2.17 (HYG-AUDIT-108, 0186: wall clock, no staff_access lock).
     // T-087: the commission writers and readers take the actor lock first.
     ["commission_rule_create", async () => ["select commission_rule_create('k-0000000097', '{}'::jsonb)", []], ["finance"]],
@@ -565,14 +515,9 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["commission_rule_simulate", async () => ["select commission_rule_simulate('{}'::jsonb)", []], ["manager"]],
     // P13 (0273): the cash definers take the actor lock first.
     ["cash_shift_hand_over", async () => ["select * from cash_shift_hand_over('k-0000000273', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_shift_cash", async () => ["select * from cash_shift_cash($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_shift_undivided", async () => ["select * from cash_shift_undivided(null)", []], ["manager"]],
-    ["cash_shift_float", async () => ["select * from cash_shift_float(null)", []], ["manager"]],
     ["cash_move_record", async () => ["select * from cash_move_record('k-0000000274', null, '{}'::jsonb)", []], ["manager"]],
     ["cash_move_reverse", async () => ["select * from cash_move_reverse('k-0000000275', $1, 'Alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["cash_move_receipt", async () => ["select * from cash_move_receipt($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["petty_cash_count", async () => ["select * from petty_cash_count('k-0000000276', null, '{}'::jsonb)", []], ["manager"]],
-    ["petty_cash_get", async () => ["select * from petty_cash_get(null, current_date, current_date)", []], ["manager"]],
     ["bank_account_save", async () => ["select * from bank_account_save('k-0000000277', 'Bank Uji', '1234')", []], ["finance"]],
     ["bank_account_close", async () => ["select * from bank_account_close($1)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
     ["bank_balance_record", async () => ["select * from bank_balance_record('k-0000000278', $1, '2026-01', 1, null)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
@@ -590,24 +535,18 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     // T-083: the schedule writers and reader take the actor lock first.
     ["instalment_schedule_set", async () => ["select instalment_schedule_set('k-0000000093', '{}'::jsonb)", []], ["fo_cashier"]],
     ["instalment_schedule_cancel", async () => ["select instalment_schedule_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
-    ["instalment_schedule_get", async () => ["select instalment_schedule_get($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     // T-082: the sharing switch, its reader and the beneficiary writers take the actor lock first.
     ["package_sharing_set", async () => ["select package_sharing_set($1, true, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
-    ["package_sharing_get", async () => ["select package_sharing_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["package_beneficiary_add", async () => ["select package_beneficiary_add('k-0000000091', $1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["package_beneficiary_remove", async () => ["select package_beneficiary_remove($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     // T-081: the promo writers and readers take the actor lock first.
     ["promo_code_create", async () => ["select promo_code_create('k-0000000081', '{}'::jsonb)", []], ["admin_pusat"]],
     ["promo_code_version", async () => ["select promo_code_version('k-0000000082', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["admin_pusat"]],
     ["promo_code_set", async () => ["select promo_code_set($1, false, null)", ["00000000-0000-7000-8000-000000000000"]], ["admin_pusat"]],
-    ["promo_codes_list", async () => ["select promo_codes_list()", []], ["admin_pusat"]],
-    ["promo_code_check", async (t) => ["select promo_code_check('KODE-1', gen_random_uuid(), $1)", [t.branch]], ["fo_cashier"]],
     // T-079: the consultation fee and control writers and readers take the actor lock first.
     ["consultation_fee_charge", async () => ["select consultation_fee_charge('k-0000000046', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["consultation_fee_exempt", async () => ["select consultation_fee_exempt('k-0000000047', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["control_schedule", async () => ["select control_schedule('k-0000000048', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["consultation_fee_get", async () => ["select consultation_fee_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["control_list", async () => ["select control_list($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-078: the refund, receivable and write-off writers and readers take the actor lock first.
     ["refund_request", async () => ["select refund_request('k-0000000041', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["refund_pay", async () => ["select refund_pay('k-0000000042', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
@@ -615,20 +554,13 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["receivable_collect", async () => ["select receivable_collect('k-0000000044', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["receivable_write_off_request", async () => ["select receivable_write_off_request($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["receivable_write_off_owner", async () => ["select receivable_write_off_owner('k-0000000045', $1, 'alasan uji panjang')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["piutang_get", async () => ["select piutang_get(null)", []], ["manager"]],
-    ["refund_line_options", async () => ["select refund_line_options($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // 0249 (P02, P05): take off, payout, withdraw and their readers take the actor lock first (Level 3 roles).
     ["invoice_line_take_off", async () => ["select invoice_line_take_off('k-0000000249', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["balance_payout_request", async () => ["select balance_payout_request('k-0000000250', $1, null, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["refund_withdraw", async () => ["select refund_withdraw($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["refund_get", async () => ["select refund_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["balance_payout_options", async () => ["select balance_payout_options($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["refund_invoice_picks", async () => ["select refund_invoice_picks()", []], ["manager"]],
     // T-075 (PR-21): the balance reader takes the actor lock first (Level 3 roles).
-    ["balance_get", async () => ["select balance_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-074 (PR-15): the release writer and the additions reader take the actor lock first (Level 3 roles).
     ["addition_release", async () => ["select addition_release('k-0000000034', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["addition_visit_list", async () => ["select addition_visit_list($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-073 (PR-68): the port writers and readers take the actor lock first (Level 3 roles; the webhook ingest is
     // unbound and has no actor).
     ["payment_port_enable", async () => ["select payment_port_enable(1)", []], ["manager"]],
@@ -636,9 +568,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["payment_charge_poll", async () => ["select payment_charge_poll($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["payment_charge_cancel", async () => ["select payment_charge_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["payment_refund", async () => ["select payment_refund('k-0000000033', $1, 1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["payment_mock_status", async () => ["select payment_mock_status($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["simulasi_set", async () => ["select simulasi_set($1, 'paid')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["simulasi_list", async () => ["select simulasi_list(null)", []], ["manager"]],
     // N01 (0215): the BC's choices at Diskusi Pilihan take the actor lock first.
     ["visit_package_choose", async () => ["select visit_package_choose('k-0000000215', $1, $1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["visit_package_unchoose", async () => ["select visit_package_unchoose($1, $1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
@@ -648,12 +578,6 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     // T-072 (PR-19): the Kasir writers and readers take the actor lock first (Level 3 roles).
     ["payment_receive", async () => ["select payment_receive('k-0000000031', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["invoice_void_request", async () => ["select invoice_void_request($1, 'Salah')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["kasir_queue", async () => ["select kasir_queue(null)", []], ["manager"]],
-    ["kasir_invoice_get", async () => ["select kasir_invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["kasir_visit_lines", async () => ["select kasir_visit_lines($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["kasir_counter_items", async () => ["select kasir_counter_items(null, null)", []], ["manager"]],
-    ["kasir_former_prices", async () => ["select kasir_former_prices(null, '{}'::uuid[])", []], ["manager"]],
-    ["receipt_get", async () => ["select receipt_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-068 (PR-82): safety writers and readers take the actor lock first (Level 3 roles).
     ["device_schedule_set", async () => ["select device_schedule_set(null, '{}'::jsonb)", []], ["manager"]],
     ["logbook_record", async () => ["select logbook_record('k-0000000026', null, '{}'::jsonb)", []], ["manager"]],
@@ -674,13 +598,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["supplier_credit_apply", async () => ["select supplier_credit_apply('k-0000000025', $1, $1, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["supplier_credit_expectation_write_off", async () => ["select supplier_credit_expectation_write_off($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["supplier_payable_reverse", async () => ["select supplier_payable_reverse('payment', $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["purchasing_context", async () => ["select purchasing_context()", []], ["pharmacist"]],
-    ["po_list", async () => ["select po_list(null, null)", []], ["manager"]],
-    ["po_get", async () => ["select po_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["po_request_approval", async () => ["select po_request_approval('k-0000000196', $1, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["po_approval_get", async () => ["select po_approval_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
-    ["goods_receipt_list", async () => ["select goods_receipt_list(null, 10)", []], ["pharmacist"]],
-    ["payable_overview", async () => ["select payable_overview(null)", []], ["manager"]],
   ];
   for (const [name, call, roles] of cases) {
     it(name, async () => {
@@ -805,6 +723,129 @@ describe("2.17 the dashboard and report readers judge the actor on the wall cloc
       await tx.done();
       await holder.done();
       expect(e).toEqual({ code: "ok", message: "" });
+    });
+  }
+});
+
+describe("2.18 the lists and sheets that only read judge the actor on the wall clock without the staff_access lock (0365)", () => {
+  // As 2.17, for kasir_reader, stock_reader, stock_cost_reader, lead_reader, material_reader, template_reader and the lists 0365 names. An actor ended
+  // before the call is refused as before; an ending that has not committed yet orders the read before itself. An unknown id is answered "not found",
+  // which is an answer too: what may not happen is the wait (55P03) or a refusal of an actor who is still there.
+  const cases: [string, (t: T, me: P) => Promise<[string, unknown[]]>, Role[]][] = [
+    ["addition_visit_list", async () => ["select addition_visit_list($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["automation_log_list", async () => ["select automation_log_list(null, 'all')", []], ["manager"]],
+    ["balance_get", async () => ["select balance_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["balance_payout_options", async () => ["select balance_payout_options($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["campaigns_list", async () => ["select campaigns_list()", []], ["manager"]],
+    ["campaign_workspace_list", async () => ["select campaign_workspace_list()", []], ["owner"]],
+    ["cash_move_receipt", async () => ["select * from cash_move_receipt($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["cash_shift_cash", async () => ["select * from cash_shift_cash($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["cash_shift_float", async () => ["select * from cash_shift_float(null)", []], ["manager"]],
+    ["cash_shift_get", async () => ["select cash_shift_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["cash_shift_list", async () => ["select cash_shift_list(null, null)", []], ["manager"]],
+    ["cash_shift_mine", async () => ["select cash_shift_mine(null)", []], ["manager"]],
+    ["cash_shift_unbilled", async () => ["select cash_shift_unbilled($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["cash_shift_undivided", async () => ["select * from cash_shift_undivided(null)", []], ["manager"]],
+    ["consultation_fee_get", async () => ["select consultation_fee_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["control_list", async () => ["select control_list($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["depot_get", async () => ["select depot_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["depot_list", async () => ["select depot_list(null)", []], ["pharmacist"]],
+    ["discount_manual_list", async () => ["select discount_manual_list(null)", []], ["owner"]],
+    ["followup_get", async () => ["select followup_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["followup_list", async () => ["select followup_list(null, null, null)", []], ["manager"]],
+    ["goods_receipt_list", async () => ["select goods_receipt_list(null, 10)", []], ["pharmacist"]],
+    ["inbox_list", async () => ["select inbox_list(null, null)", []], ["fo_cashier"]],
+    ["inbox_thread_get", async () => ["select inbox_thread_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["instalment_schedule_get", async () => ["select instalment_schedule_get($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["invoice_get", async () => ["select invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["kasir_counter_items", async () => ["select kasir_counter_items(null, null)", []], ["manager"]],
+    ["kasir_former_prices", async () => ["select kasir_former_prices(null, '{}'::uuid[])", []], ["manager"]],
+    ["kasir_invoice_get", async () => ["select kasir_invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["kasir_queue", async () => ["select kasir_queue(null)", []], ["manager"]],
+    ["kasir_visit_lines", async () => ["select kasir_visit_lines($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["lead_get", async () => ["select lead_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["lead_list", async () => ["select lead_list(null, null)", []], ["bc"]],
+    ["material_issue_queue", async () => ["select material_issue_queue()", []], ["pharmacist"]],
+    ["material_leftover_get", async () => ["select material_leftover_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["material_leftover_list", async () => ["select material_leftover_list()", []], ["nurse"]],
+    ["material_request_get", async () => ["select material_request_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["material_requests_for_visit", async () => ["select material_requests_for_visit($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["material_return_list", async () => ["select material_return_list()", []], ["pharmacist"]],
+    ["package_contents_get", async () => ["select package_contents_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["package_extension_get", async () => ["select package_extension_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["package_patient_get", async () => ["select package_patient_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["package_patient_search", async () => ["select package_patient_search('ab')", []], ["manager"]],
+    ["package_sharing_get", async () => ["select package_sharing_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
+    ["payable_overview", async () => ["select payable_overview(null)", []], ["manager"]],
+    ["payment_mock_status", async () => ["select payment_mock_status($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["petty_cash_get", async () => ["select * from petty_cash_get(null, current_date, current_date)", []], ["manager"]],
+    ["piutang_get", async () => ["select piutang_get(null)", []], ["manager"]],
+    ["po_approval_get", async () => ["select po_approval_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["po_get", async () => ["select po_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["po_last_prices", async () => ["select * from po_last_prices(null)", []], ["manager"]],
+    ["po_list", async () => ["select po_list(null, null)", []], ["manager"]],
+    ["promo_code_check", async (t) => ["select promo_code_check('KODE-1', gen_random_uuid(), $1)", [t.branch]], ["fo_cashier"]],
+    ["promo_codes_list", async () => ["select promo_codes_list()", []], ["admin_pusat"]],
+    ["purchasing_context", async () => ["select purchasing_context()", []], ["pharmacist"]],
+    ["receipt_get", async () => ["select receipt_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["refund_get", async () => ["select refund_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["refund_invoice_picks", async () => ["select refund_invoice_picks()", []], ["manager"]],
+    ["refund_invoice_search", async () => ["select refund_invoice_search(null)", []], ["manager"]],
+    ["refund_line_options", async () => ["select refund_line_options($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["simulasi_list", async () => ["select simulasi_list(null)", []], ["manager"]],
+    ["stock_alert_list", async () => ["select stock_alert_list(null)", []], ["pharmacist"]],
+    ["stock_branch_overview", async () => ["select stock_branch_overview()", []], ["manager"]],
+    ["stock_card", async () => ["select stock_card($1, null, 10)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["stock_context", async () => ["select stock_context()", []], ["pharmacist"]],
+    ["stock_cost_list", async () => ["select stock_cost_list(null)", []], ["manager"]],
+    ["stock_count_get", async () => ["select stock_count_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["stock_item_list", async () => ["select stock_item_list(null)", []], ["manager"]],
+    ["stock_movement_value_list", async () => ["select stock_movement_value_list($1, null, 10)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["stock_release_list", async () => ["select stock_release_list($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["supplier_batches", async () => ["select supplier_batches($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["supplier_get", async () => ["select supplier_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["supplier_list", async () => ["select supplier_list()", []], ["manager"]],
+    ["supplier_return_list", async () => ["select supplier_return_list(null)", []], ["pharmacist"]],
+    ["survey_list", async () => ["select survey_list(null, null, null)", []], ["manager"]],
+    ["survey_summary", async () => ["select survey_summary(null, null, null)", []], ["manager"]],
+    ["target_list", async () => ["select target_list(null, null)", []], ["owner"]],
+    ["target_mine", async () => ["select target_mine(null)", []], ["bc"]],
+    ["tax_profile_get", async () => ["select tax_profile_get()", []], ["manager"]],
+    ["template_list", async () => ["select template_list(null)", []], ["facility_head"]],
+    ["transfer_case", async () => ["select transfer_case($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["transfer_difference_list", async () => ["select transfer_difference_list(null)", []], ["pharmacist"]],
+    ["transfer_file", async () => ["select transfer_file('transfer', $1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["transfer_get", async () => ["select transfer_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["transfer_list", async () => ["select transfer_list(null, null)", []], ["pharmacist"]],
+    ["wa_templates_list", async () => ["select wa_templates_list()", []], ["manager"]],
+  ];
+  for (const [name, call, roles] of cases) {
+    it(`${name}: an actor ended after the transaction started is refused without the lock`, async () => {
+      const t = await tenant();
+      const ender = await person(t, ["owner"]);
+      const me = await person(t, roles, t.branch);
+      const [sql, args] = await call(t, me);
+      const tx = await bound(me);
+      await endMembership(ender, me);
+      const e = await errOf(tx.q(sql, args));
+      await tx.done();
+      expect(e).toMatchObject({ code: "42501" });
+      expect(e.message).toContain("ERR_FORBIDDEN: bound context is not an active membership with that role and branch");
+    });
+    it(`${name}: does not wait while a writer holds staff_access`, async () => {
+      const t = await tenant();
+      const ender = await person(t, ["owner"]);
+      const other = await person(t, ["nurse"], t.branch);
+      const me = await person(t, roles, t.branch);
+      const [sql, args] = await call(t, me);
+      const holder = await endMembership(ender, other, { commit: false });
+      const tx = await bound(me);
+      await tx.q("set local lock_timeout = '2s'");
+      const e = await errOf(tx.q(sql, args));
+      await tx.done();
+      await holder.done();
+      expect(["ok", "P0002", "22023", "42501"]).toContain(e.code); // 42501 only as a role's own refusal (six cases use a role that may not read)
+      expect(e.message).not.toMatch(/bound context is not an active membership/);
     });
   }
 });

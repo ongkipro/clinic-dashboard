@@ -31,10 +31,10 @@ export function Conversations({ label, rows, now, current }: { label: string; ro
                 <time dateTime={c.last_activity_at} className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortTime(c.last_activity_at, now)}</time>
               </span>
               <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                {[c.branch_name ?? "Belum diarahkan ke cabang", c.assignee_name ? `Ditangani ${c.assignee_name}` : "Belum ditugaskan", c.window_open ? "Jendela 24 jam terbuka" : null].filter(Boolean).join(" · ")}
+                {[c.branch_name ?? "Belum diarahkan ke cabang", c.assignee_name ? `Ditangani ${c.assignee_name}` : "Belum ditugaskan", c.window_open ? "Bisa dibalas tanpa templat" : null].filter(Boolean).join(" · ")}
               </span>
               <span className="flex min-w-0 flex-wrap gap-1.5 empty:hidden">
-                {c.awaiting_reply && <StatusBadge tone="warning">{`Menunggu balasan ${waited(c.waiting_since, now)}`.trim()}</StatusBadge>}
+                {c.awaiting_reply && <StatusBadge tone="warning">{`Pasien menunggu ${waited(c.waiting_since, now)}`.trim()}</StatusBadge>}
                 {!c.window_open && <StatusBadge tone="neutral">Hanya templat</StatusBadge>}
                 {c.labels.map((x) => <StatusBadge key={x} tone="neutral">{x}</StatusBadge>)}
               </span>

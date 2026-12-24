@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { buttonVariants } from "./button";
 
-export const NO_FILE = "Belum ada file dipilih";
+export const NO_FILE = "Belum ada berkas dipilih";
 export const fileNames = (files: ArrayLike<{ name: string }> | null | undefined) => Array.from(files ?? [], (f) => f.name).join(", ");
 
 export function FileInput({ id, className, onChange, ...props }: Omit<React.ComponentProps<"input">, "type" | "ref"> & { id: string }) {
@@ -32,7 +32,7 @@ export function FileInput({ id, className, onChange, ...props }: Omit<React.Comp
       <label htmlFor={id} className={cn(buttonVariants({ variant: "outline" }),
         "h-auto min-h-[var(--target)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:pointer-events-none peer-disabled:text-[var(--label-3)] peer-aria-invalid:border-destructive",
         className)}>
-        Pilih File
+        Pilih Berkas
       </label>
       <span className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{names || NO_FILE}</span>
     </div>

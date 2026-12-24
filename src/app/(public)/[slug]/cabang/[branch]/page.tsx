@@ -41,7 +41,7 @@ export async function generateMetadata({
   const item = resolved.dto.branches.find((b) => b.slug === branch);
   if (!item) return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `${item.name} — ${resolved.dto.brand}`,
+    title: `${item.name} · ${resolved.dto.brand}`,
     description: item.address ?? `Informasi jam operasional dan lokasi ${item.name}.`,
     referrer: "no-referrer",
   };
@@ -69,7 +69,7 @@ export default async function BranchDetailPage({
   const ld = {
     "@context": "https://schema.org",
     "@type": "MedicalClinic",
-    name: `${dto.brand} — ${item.name}`,
+    name: `${dto.brand}, ${item.name}`,
     address: item.address ?? undefined,
     openingHoursSpecification:
       item.hours.length > 0
@@ -123,7 +123,7 @@ export default async function BranchDetailPage({
           <section className={siteCard}>
             <h2 className="m-0 text-[1.125rem] font-semibold">Jam Operasional ({zoneLabel(item.timezone)})</h2>
             {item.hours.length === 0 ? (
-              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Hubungi cabang untuk informasi jam operasional.</p>
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Jam buka belum tersedia. Hubungi cabang ini untuk menanyakannya.</p>
             ) : (
               <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
                 {item.hours.map((h) => (

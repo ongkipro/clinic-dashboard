@@ -5,14 +5,16 @@ import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { Check } from "lucide-react";
 import { useActionState } from "react";
+import { lastPage } from "../../../components/shell/last-page";
 import { type SwitchState, switchAction } from "../../../modules/org/context/actions";
 
 export type SwitchOption = { value: string; label: string; detail?: string; current: boolean };
 
 export function SwitchForm({ kind, label, options, ctx }: { kind: "clinic" | "role" | "branch"; label: string; options: SwitchOption[]; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<SwitchState, FormData>(switchAction, {});
+  // A page without a branch sends people here: after the choice they are back on it. The server checks the address (switch-target.ts).
   return (
-    <form action={action} aria-label={label} className="grid gap-3">
+    <form action={(f) => { if (kind === "branch") f.set("from", lastPage() || "/saya"); action(f); }} aria-label={label} className="grid gap-3">
       <input type="hidden" name="kind" value={kind} />
       <ContextFields ctx={ctx} />
       <ul className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fit,minmax(min(100%,18em),1fr))] gap-3 p-0">

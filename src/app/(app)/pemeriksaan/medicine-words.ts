@@ -17,6 +17,6 @@ export function medicineLines(m: Medicines): MedicineLine[] {
   if (d) said(d.answer, d.note, "kata pasien ke dokter", d.at);
   if (t) said(isNotKnown(t.value) ? "unknown" : answerOf("medication", t.value) === "no" || isNegated(t.value) ? "no" : "yes", t.value, "catatan Beauty Consultant", t.at);
   for (const p of m.prescribed) out.push({ text: `${p.name}, ${p.signa} (resep klinik, ${day(p.signed_at)})`, tone: "note" });
-  if (!d && !t) out.push({ text: "Obat lain yang dipakai pasien belum ditanyakan.", tone: "ask" });
+  if (!d && !t) out.push({ text: "Obat dari luar klinik belum tercatat. Tanyakan ke pasien.", tone: "ask" });
   return out;
 }

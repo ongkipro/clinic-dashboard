@@ -4,7 +4,7 @@ import type { CredentialStatus } from "../../../modules/org/licences/licences";
 // T-050, P3-1.
 export const STATUS_FILTERS = [
   { key: "semua", label: "Semua status" },
-  { key: "perlu", label: "Perlu tindakan" },
+  { key: "perlu", label: "Perlu diurus" },
   { key: "tanpa", label: "Tanpa izin lengkap yang berlaku" }, // the figure on Ringkasan Klinis opens it
   { key: "menunggu", label: "Menunggu verifikasi" },
   { key: "habis", label: "Hampir atau sudah habis" },

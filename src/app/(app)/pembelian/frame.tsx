@@ -1,5 +1,6 @@
 // Shared page frame of Pembelian (UX-52): the not-ok states, what was just saved, and what its pages repeat. The other pages of a role come
 // from labels.SEGMENTS; the branch from shell/branch-select.
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { cn } from "cn";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -30,7 +31,7 @@ export function AskBranch({ branches, path, ask = "Untuk cabang mana?" }: { ask?
   return (
     <section aria-labelledby="pilih-cabang" className={card}>
       <h2 id="pilih-cabang" className="m-0 text-base font-semibold text-foreground">{ask}</h2>
-      <p className={muted}>Kepala halaman menampilkan semua cabang, sedangkan isian ini untuk satu cabang.</p>
+      <p className={muted}>Anda sedang melihat semua cabang. Isian ini untuk satu cabang saja.</p>
       <div className="flex min-w-0 flex-wrap gap-2">
         {branches.map((b) => <Link key={b.id} href={`${path}${path.includes("?") ? "&" : "?"}cabang=${b.id}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>{b.name}</Link>)}
       </div>
@@ -53,6 +54,9 @@ export const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground [overflow-w
 export const link = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-medium text-primary no-underline hover:underline [overflow-wrap:anywhere]";
 
 // A link in the facts under a record's title: ink, and its 44 px reach into the gaps around it.
+/** A receipt that was corrected: its badge, and its quantity or value struck through, so nobody adds it to the rest. */
+export const Corrected = () => <StatusBadge tone="locked">Dikoreksi, tidak dihitung</StatusBadge>;
+export const Counted = ({ not, children }: { not?: boolean; children: React.ReactNode }) => (not ? <s className="text-muted-foreground">{children}</s> : <>{children}</>);
 export const factLink = "-my-3 inline-block py-3 text-foreground underline underline-offset-2 [overflow-wrap:anywhere]";
 
 export const Saved = ({ ok }: { ok: string | string[] | undefined }) =>

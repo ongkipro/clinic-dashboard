@@ -390,6 +390,7 @@ describe("T-103 token-fenced finish (addendum a2-1)", () => {
       [attempt, token, JSON.stringify({ trx_id: "888001", admin: 3000, total: b.amount, instruction: {} })]).then((r) => r.rows[0].r, (e) => `raw:${e.code}:${String(e.message).slice(0, 40)}`);
     const before = await snapshot(cl.tenantId);
     expect(await fin(vendor, b.finish_token)).toMatch(/^raw:42501/); // no grant
+    // refused inside a clinic's transaction; the snapshot below shows that nothing is stored
     expect(await withTenantContext(app, await ownerCtx(cl), (db) => fin(db, b.finish_token))).toMatch(/^raw:42501:ERR_FORBIDDEN: the billing /);
     expect(await fin(unbound, "A".repeat(43))).toBe("refused");
     expect(await fin(unbound, "")).toBe("refused");

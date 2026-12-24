@@ -58,9 +58,12 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
         // The row links to the receipt by the patient's name: ten rows of "Tunai" say nothing to a screen reader or in a hurry.
         <DataTable caption="Pembayaran di shift ini" from="32em" rows={d.payments} rowKey={(p) => p.id} columns={[
           { id: "pasien", label: "Pasien", cell: (p) => <PatientCell p={p.patient} href={`/kasir/struk/${p.receipt_id}`} /> },
+          // what it was for: a payment without a bill is money received and no sale (the first figure above)
+          { id: "untuk", label: "Untuk", cell: (p) => (p.invoice_id ? "Tagihan" : "Saldo, piutang, atau DP") },
           { id: "metode", label: "Metode", cell: (p) => (
             <span className="grid min-w-0">
               <span>{TENDER[p.method] ?? p.method}</span>
+              {p.first_method && <span className="text-xs text-muted-foreground">{`Dikoreksi dari ${TENDER[p.first_method] ?? p.first_method}`}</span>}
               {p.reference && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.reference}</span>}
             </span>
           ) },
@@ -77,7 +80,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
         avatar={cashier}
         actionSlot={<PrintSummary />} secondary={[{ label: "Tagihan Terbuka", href: "/kasir/terbuka", icon: <ReceiptText aria-hidden="true" /> }]}
         facts={[
-          ["Dibuka", when(s.opened_at)], ["Ditutup", s.closed_at ? when(s.closed_at) : "Belum ditutup"],
+          ["Dibuka", when(s.opened_at)], [s.closed_at && last && last.counted_at > s.closed_at ? "Mulai ditutup" : "Ditutup", s.closed_at ? when(s.closed_at) : "Belum ditutup"],
           ["Modal awal", `${rp(s.opening_float)}${s.auto_opened ? " (dibuka otomatis)" : ""}`], ...(start ? [["Dari shift sebelumnya", start] as [string, string]] : []),
           ["Tagihan terbuka di cabang", `${d.open_tagihan.count} (${rp(d.open_tagihan.total)})`],
         ]} />
@@ -96,6 +99,8 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
           <>
             {d.can_count && cash && (
               <FormSection id="hitung" title={r.cash.explain_only !== null ? "Jelaskan selisih" : s.state === "recount" ? "Hitung ulang" : "Tutup kasir"} stacked>
+                {!!d.correction_pending && <p role="status" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">Ada koreksi metode pembayaran yang belum diputuskan. Uang di laci dihitung setelah itu.</p>}
+                {s.state === "open" && !d.correction_pending && d.payments.length > 0 && <p className={muted}>Ada pembayaran yang salah metode? Koreksi dulu sebelum menghitung: buka struknya dari daftar pembayaran, lalu pilih Salah Metode.</p>}
                 {s.state === "recount" && last?.approval?.state === "rejected" && (
                   <p role="status" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">{`Hitungan ditolak${last.approval.decision_reason ? `: ${last.approval.decision_reason}` : ""}. ${r.cash.explain_only !== null ? "Tulis penjelasan yang lebih lengkap." : "Hitung ulang uang di laci."}`}</p>
                 )}
@@ -106,7 +111,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
                   : cash.expected == null ? <BlindCountForm ctx={r.ctx} shift={s.id} />
                   : d.undecided != null ? <ReviewedCountForm ctx={r.ctx} shift={s.id} expected={cash.expected} threshold={d.threshold} undecided={d.undecided} />
                   : <CountForm ctx={r.ctx} shift={s.id} expected={cash.expected} threshold={d.threshold} />}
-                {r.cash.explain_only === null && <p className={muted}>Uang laci terpakai untuk belanja? Ganti dulu dari kas kecil, lalu catat biayanya dari Kas Kecil. Bila tidak diganti, tulis di alasan selisih dan jangan dicatat lagi sebagai biaya.</p>}
+                {r.cash.explain_only === null && <p className={muted}>Uang laci terpakai untuk belanja? Ganti dulu dari kas kecil, lalu catat biayanya di Kas Kecil. Bila tidak diganti, tulis belanjanya di alasan selisih dan jangan catat lagi sebagai biaya.</p>}
               </FormSection>
             )}
             {s.state === "pending_approval" && (

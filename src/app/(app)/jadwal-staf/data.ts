@@ -8,7 +8,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { listStaff } from "../../../modules/org/staff/staff";
 import { isDate } from "../jadwal/janji-text";
-import { branchLeave, type Leave, type ShiftRow, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+import { branchLeave, type Leave, type LeaveRequest, openLeaveRequests, type ShiftRow, weekShifts } from "../../../modules/scheduling/rosters/rosters";
 
 export const WRITERS = ["owner", "admin_pusat", "manager"];
 export const ROSTER_ROLES = ["doctor", "nurse", "therapist", "pharmacist", "bc", "fo_cashier"] as const;
@@ -21,7 +21,7 @@ export type JadwalData =
   | {
       kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; week: string; today: string; days: string[];
       staff: { id: string; name: string; roles: RosterRole[]; until: string | null }[]; // until: the announced last working day (0241)
-      shifts: ShiftRow[]; previous: ShiftRow[]; leave: Leave[]; hours: Interval[]; closures: Closure[];
+      shifts: ShiftRow[]; previous: ShiftRow[]; leave: Leave[]; requests: LeaveRequest[]; names: Record<string, string>; hours: Interval[]; closures: Closure[];
     };
 
 const addDays = (d: string, n: number) => {
@@ -48,13 +48,15 @@ export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promi
     const week = mondayOf(isDate(q.minggu) ? q.minggu : today);
     const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
     const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: branch.timezone });
-    const staff = (await listStaff(db))
+    const everyone = await listStaff(db);
+    const staff = everyone
       .filter((s) => s.active)
       .map((s) => ({ id: s.staffId, name: s.name, until: s.to && dayOf.format(new Date(s.to.getTime() - 1)), roles: s.roles.filter((r) => r.branchIds.includes(branch.id) && (ROSTER_ROLES as readonly string[]).includes(r.role)).map((r) => r.role as RosterRole) }))
       .filter((s) => s.roles.length > 0);
     return {
       kind: "ok" as const, ctx: renderedContext(c), branches, branch, week, today, days, staff,
       shifts: await weekShifts(db, branch.id, week), previous: await weekShifts(db, branch.id, addDays(week, -7)), leave: await branchLeave(db, branch.id, week, days[6]),
+      requests: await openLeaveRequests(db, branch.id), names: Object.fromEntries(everyone.map((s) => [s.staffId, s.name])), // a leave can be of someone outside the grid
       hours: await weeklyHours(db, branch.id), closures: await closures(db, branch.id, week, days[6]),
     };
   });

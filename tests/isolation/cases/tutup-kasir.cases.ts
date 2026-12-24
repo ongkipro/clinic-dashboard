@@ -1,15 +1,15 @@
 // Tutup Kasir (UX-15, PR-19, T-085): the list, one shift and the actions. Each run seeds in B a shift of B's FO (opened with a float, one
 // cash sale, a short count waiting for approval); then runs as the caller's own FO/cashier, manager and owner: B's shift is absent from
 // the lists and not found, every write on it is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { handOver, shiftCash, undivided } from "../../../src/modules/accounting/cash/cash";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { getShift, listShifts, myShift, openShift, submitShiftCount, unbilledVisits } from "../../../src/modules/cashier/shifts/shifts";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -31,12 +31,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 // The drawer's expected cash, read by the test's own connection: whoever counts an open shift is never told it (0197).

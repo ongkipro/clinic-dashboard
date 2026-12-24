@@ -111,7 +111,7 @@ try {
   // a row of a list, or of the table that the list is from 48em (both are in the page, one of them shown)
   const item = (p: Page, name: string) => p.locator("main:visible :is(li, tbody tr):visible").filter({ hasText: name });
   // the row's "..." menu
-  const more = async (p: Page, name: string) => { await item(p, name).getByRole("button", { name: `Tindakan lain untuk ${name}` }).click(); return p.getByRole("menu"); };
+  const more = async (p: Page, name: string) => { await item(p, name).getByRole("button", { name: `Aksi lain untuk ${name}` }).click(); return p.getByRole("menu"); };
 
   const fCtx = await ctxOf("203.0.113.101");
   const f = await fCtx.newPage();
@@ -207,8 +207,8 @@ try {
   await form(f, "Ubah jadwal").getByRole("button", { name: "Simpan Jadwal Baru" }).click();
   await f.waitForURL(/hasil=diubah/);
   await f.goto(laterDay);
-  await item(f, "Rudi Pasien").getByText("Dijadwal Ulang", { exact: true }).waitFor();
-  flow.push(["Ubah Jadwal moves the appointment to a slot the next day (Dijadwal Ulang on its old day)", (await item(f, "Rudi Pasien").innerText()).includes("Dijadwal Ulang")]);
+  await item(f, "Rudi Pasien").getByText("Dipindah", { exact: true }).waitFor();
+  flow.push(["Ubah Jadwal moves the appointment to a slot the next day (Dipindah on its old day)", (await item(f, "Rudi Pasien").innerText()).includes("Dipindah")]);
   // Buat Janji (its own page, /jadwal/baru) with the patient search (POST; no list).
   await f.getByRole("link", { name: "Buat Janji" }).click();
   await f.getByRole("heading", { name: "Janji Baru" }).waitFor(); await loaded(f);

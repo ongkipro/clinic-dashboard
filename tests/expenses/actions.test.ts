@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ fail: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: async () => ({ kind: "ok", active: { context: { actingRole: "finance" } } }), appPool: async () => ({}),
 }));
@@ -23,13 +23,13 @@ const form = (o: Record<string, string | File>, ...more: [string, string][]) => 
 const receipt = () => new File(["x"], "nota.png", { type: "image/png" });
 const expense = (o: Record<string, string | File> = {}) =>
   form({ branch: U(2), category: U(3), date: "2026-01-05", amount: "250000", funding: "bank", description: "Tagihan internet", ...o });
-const AGAIN = "Pilih lagi file buktinya.";
+const AGAIN = "Pilih lagi berkas buktinya.";
 beforeEach(() => { io.fail = new CommandError("ERR_NOT_FOUND"); });
 
 it("a refusal says to choose the receipt again only when one was chosen; the field's own message stays short", async () => {
   const early = await recordAction({}, expense({ description: "ab", receipt: receipt() }));
-  expect(early.error).toBe(`Tulis keterangan (3–200 karakter). ${AGAIN}`);
-  expect(early.fields).toEqual({ description: "Tulis keterangan (3–200 karakter)." });
+  expect(early.error).toBe(`Tulis keterangan (3 sampai 200 huruf). ${AGAIN}`);
+  expect(early.fields).toEqual({ description: "Tulis keterangan (3 sampai 200 huruf)." });
   expect((await recordAction({}, expense({ description: "ab" }))).error).not.toContain(AGAIN);
   expect((await recordAction({}, expense({ receipt: receipt() }))).error).toContain(AGAIN);
   expect((await recordAction({}, expense())).error).not.toContain(AGAIN);

@@ -84,8 +84,8 @@ export type BranchDetailProps = { branch: string; backHref: string; period: Peri
 
 export const LEAGUE_KEYS: LeagueKey[] = ["k1", "k2", "k7", "k8", "k9", "k10", "k11", "k12", "k16", "k17"];
 export const LEAGUE_LABEL: Record<LeagueKey, string> = {
-  k1: "Uang masuk", k2: "Layanan selesai", k7: "Kontribusi", k8: "Konsultasi jadi pembelian", k9: "Rencana dipilih, jumlah 30 hari",
-  k10: "Pasien baru / kembali", k11: "Kunjungan kedua", k12: "Tidak datang / batal < 24 jam", k16: "Lampiran produk", k17: "Komisi terutang",
+  k1: "Uang masuk", k2: "Layanan selesai", k7: "Kontribusi", k8: "Konsultasi jadi pembelian", k9: "Rencana dipilih dalam 30 hari",
+  k10: "Pasien baru / kembali", k11: "Kunjungan kedua", k12: "Tidak datang / batal < 24 jam", k16: "Tindakan disertai pembelian produk", k17: "Komisi terutang",
 };
 // Lower is better only for K12; the league sorts best first.
 export const LOWER_IS_BETTER: ReadonlySet<LeagueKey> = new Set(["k12"]);

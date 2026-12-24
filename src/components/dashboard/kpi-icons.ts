@@ -6,6 +6,7 @@ import type { TileIcon } from "../ui/tile";
 import {
   Activity, Archive, BadgePercent, BookOpen, BadgeX, Ban, Boxes, Building2, CalendarCheck, CalendarClock, CalendarX, CircleCheck, CircleX, ClipboardCheck, ClipboardList,
   Clock, FileClock, FilePenLine, FileX, FlaskConical, Gift, HandCoins, HeartHandshake, Hourglass, IdCard, Inbox, Landmark, MailX, MessageCircle, MessageSquareWarning,
+  PenLine,
   PackageCheck, PackageMinus, PackageOpen, PackageX, PhoneCall, Pill, ReceiptText, RotateCcw, Scale, Send, Settings2, ShieldAlert, Smile,
   Stethoscope, Thermometer, Timer, TriangleAlert, Truck, Undo2, UserPlus, UserRoundCheck, UserRoundX, Users, Wrench,
 } from "lucide-react";
@@ -26,10 +27,10 @@ export const KPI_ICON: Record<string, TileIcon> = {
   "tahap-new": UserPlus, "tahap-contacted": PhoneCall, "tahap-booked": CalendarCheck, "tahap-arrived": UserRoundCheck, "tahap-converted": CircleCheck, "tahap-lost": CircleX,
   lama: CalendarX, dormant: CalendarX, survei: Smile,
   // clinical head
-  keluhan: MessageSquareWarning, koreksi: FilePenLine, setuju: ClipboardCheck, kredensial: IdCard, satusehat: MailX, insiden: ShieldAlert, "tanpa-izin": BadgeX, alat: Wrench,
+  keluhan: MessageSquareWarning, koreksi: FilePenLine, setuju: ClipboardCheck, kredensial: IdCard, satusehat: MailX, insiden: ShieldAlert, "tanpa-izin": BadgeX, "tanda-tangan": PenLine, alat: Wrench,
   // pharmacy, purchasing
   siapkan: Pill, serahkan: PackageCheck, pengembalian: RotateCcw, kedaluwarsa: CalendarClock, "vial-lewat": TriangleAlert, "vial-24": FlaskConical,
-  penerimaan: Truck, recall: PackageX, karantina: Ban, transfer: Truck, hitungan: ClipboardCheck, suhu: Thermometer, minimum: PackageMinus, po: PackageOpen, utang: FileClock,
+  penerimaan: Truck, recall: PackageX, karantina: Ban, transfer: Truck, hitungan: ClipboardCheck, suhu: Thermometer, "suhu-luar": Thermometer, minimum: PackageMinus, po: PackageOpen, utang: FileClock,
   // audit
   diskon: BadgePercent, batal: FileX, kas: Scale, stok: Boxes, "hapus-buku": Archive,
   // central admin, own room, beauty consultant

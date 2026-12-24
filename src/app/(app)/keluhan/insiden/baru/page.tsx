@@ -20,7 +20,7 @@ async function Body({ searchParams }: { searchParams: Q }) {
   const one = (k: string) => (typeof q[k] === "string" ? (q[k] as string) : undefined);
   const d = await loadReport({ cabang: one("cabang"), tindakan: one("tindakan"), keluhan: one("keluhan") });
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} back={BACK} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} back={BACK} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   if (d.kind !== "ok") return <><PageTitle title={TITLE} /><PermissionState object="pencatatan insiden" page="/keluhan/insiden" role={d.kind === "forbidden" ? d.role : undefined} /></>;
   return (
     <>

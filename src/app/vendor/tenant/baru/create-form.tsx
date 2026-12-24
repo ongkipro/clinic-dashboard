@@ -1,5 +1,5 @@
 "use client";
-// Buat Tenant form. Field rules mirror vendor_console_tenant_create (the database is the
+// Tambah Klinik form. Field rules mirror vendor_console_tenant_create (the database is the
 // authority); messages appear next to the field. No clinic data beyond the contract
 // contact of the first Owner (TEN-12, DEC-033).
 import Link from "next/link";
@@ -15,15 +15,18 @@ type Errors = Partial<Record<"legalName" | "branchCode" | "branchName" | "ownerN
 function check(f: FormData): Errors {
   const e: Errors = {};
   const v = (k: string) => String(f.get(k) ?? "").trim();
-  if (v("legalName").length < 3 || v("legalName").length > 160) e.legalName = "Isi nama badan usaha, 3–160 karakter.";
+  if (v("legalName").length < 3 || v("legalName").length > 160) e.legalName = "Isi nama badan usaha, 3 sampai 160 huruf.";
   if (v("branchName").length < 2 || v("branchName").length > 120) e.branchName = "Isi nama cabang.";
-  if (!/^[A-Z0-9]{2,8}$/.test(v("branchCode"))) e.branchCode = "2–8 huruf besar atau angka, misalnya PST.";
+  if (!/^[A-Z0-9]{2,8}$/.test(v("branchCode"))) e.branchCode = "Pakai 2 sampai 8 huruf besar atau angka, misalnya PST.";
   if (v("ownerName").length < 2 || v("ownerName").length > 120) e.ownerName = "Isi nama Owner sesuai kontrak.";
-  if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(v("ownerEmail"))) e.ownerEmail = "Isi email yang valid.";
+  if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(v("ownerEmail"))) e.ownerEmail = "Tulis email seperti nama@klinik.id.";
   return e;
 }
 
-export function CreateTenantForm() {
+// From Pengajuan Demo (0405): its answers stand in the form, to be checked against the contract; the clinic is linked to it.
+export type FromDemo = { id: string; ownerName: string; ownerEmail: string };
+
+export function CreateTenantForm({ demo = null }: { demo?: FromDemo | null }) {
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -45,10 +48,11 @@ export function CreateTenantForm() {
     const r = await post("tenant-create", {
       legalName: String(f.get("legalName")).trim(), sak: f.get("sak"), branchCode: String(f.get("branchCode")).trim(),
       branchName: String(f.get("branchName")).trim(), timezone: f.get("timezone"),
-      ownerName: String(f.get("ownerName")).trim(), ownerEmail: String(f.get("ownerEmail")).trim(),
+      ownerName: String(f.get("ownerName")).trim(), ownerEmail: String(f.get("ownerEmail")).trim(), ...(demo ? { demoId: demo.id } : {}),
     });
     setBusy(false);
     if (!r.ok) return setError(r.message);
+    if (r.data.joined === false) return setError("Klinik sudah ditambahkan, tetapi belum terhubung ke pengajuan demonya. Tekan Tambah Klinik sekali lagi untuk menghubungkannya.");
     router.push(`/vendor/tenant/${String(r.data.tenant_id)}`);
   }
 
@@ -96,7 +100,7 @@ export function CreateTenantForm() {
         <legend className={s.legend}>Cabang pertama</legend>
         {field("branchName", "Nama cabang", <input {...attrs("branchName")} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}
         <div className={s.row2}>
-          {field("branchCode", "Kode cabang", <input {...attrs("branchCode", true)} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "2–8 huruf besar atau angka.")}
+          {field("branchCode", "Kode cabang", <input {...attrs("branchCode", true)} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "2 sampai 8 huruf besar atau angka.")}
           <div className={s.field}>
             <label className={s.label} htmlFor="timezone">
               Zona waktu
@@ -112,8 +116,8 @@ export function CreateTenantForm() {
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Owner pertama</legend>
         <p className={s.help}>Orang yang menandatangani kontrak. Ia menerima tautan undangan, membuat kata sandi, lalu memasang autentikator.</p>
-        {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} autoComplete="off" placeholder="Masukkan nama lengkap Owner" maxLength={120} required />)}
-        {field("ownerEmail", "Email", <input {...attrs("ownerEmail", true)} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
+        {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} defaultValue={demo?.ownerName} autoComplete="off" placeholder="Masukkan nama lengkap Owner" maxLength={120} required />)}
+        {field("ownerEmail", "Email", <input {...attrs("ownerEmail", true)} defaultValue={demo?.ownerEmail} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
       </fieldset>
       <div className={s.actions}>
         <Link prefetch={false} className={s.plain} href="/vendor/tenant">

@@ -22,14 +22,9 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
-
-// One idempotency key per mounted form (the form remounts after each answer via key={state.n}).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export const patientLine = (p: Patient) => [p.mrn, `lahir ${p.birthYear}`, p.maskedPhone].filter(Boolean).join(" · ");
 export type Patient = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
@@ -133,7 +128,7 @@ export function WaitlistRowActions({ ctx, entry, label, offered, bookings, bookH
         ) : <Link href={bookHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Buat Janji{of}</Link>}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={more} variant="ghost" size="icon-sm" aria-label={`Tindakan lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
+            <Button ref={more} variant="ghost" size="icon-sm" aria-label={`Aksi lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-40">
             {offered && <DropdownMenuItem asChild><Link href={bookHref} className="no-underline"><CalendarPlus aria-hidden="true" />Buat Janji{of}</Link></DropdownMenuItem>}

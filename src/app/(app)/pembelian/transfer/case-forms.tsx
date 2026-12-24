@@ -12,13 +12,14 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import { formatQtyId, parseQtyId } from "../../../../modules/import/sheet";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
   type BuyFormState, transferActAction, transferDecideAction, transferDisposeAction, transferLossMoveAction, transferReceiveAction, transferReleaseAction, transferRequestAction,
 } from "../actions";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import { FORM, FormEnd, GRID, Key, ONE, stay } from "../forms";
+import { FORM, FormEnd, GRID, ONE, stay } from "../form-parts";
 import { FILE_HELP, FILES, RequestFields } from "./request-fields";
 
 const inner = "mt-1 grid min-w-0 gap-4 pb-2";

@@ -7,7 +7,7 @@ export const NOT_REVIEWED = "Belum ditinjau bagian pajak klinik";
 export const startTax = (pkp: boolean) => (pkp ? { tax_category: "", tax_basis: "" } : { tax_category: "taxable_service" as const, tax_basis: NOT_REVIEWED });
 export const TAX_HELP = {
   pkp: "Klinik ini PKP. Pilih jasa kena pajak bila belum ada dasar tertulis untuk membebaskannya.",
-  other: "Klinik belum PKP, jadi PPN belum dipungut. Kategori ini ditinjau lagi saat klinik menjadi PKP.",
+  other: "Klinik belum terdaftar sebagai pemungut PPN (PKP), jadi PPN belum dipungut. Kategori ini ditinjau lagi saat klinik menjadi PKP.",
 } as const;
 
 

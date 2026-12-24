@@ -24,7 +24,7 @@ it("Kasir names a bill that was issued and not paid yet, and leads to it; withou
     return renderToStaticMarkup(h("div", null, await body.type(body.props)));
   };
   const one = await show([row]);
-  expect(text(one)).toContain("Tagihan belum lunas 1 tagihan sudah terbit dan menunggu pembayaran. Buka Tagihan Terbuka");
+  expect(text(one)).toContain("Tagihan belum lunas 1 tagihan sudah terbit dan menunggu pembayaran. Lihat Tagihan Terbuka");
   expect(one).toContain('href="/kasir/terbuka"');
   expect(text(await show([]))).not.toContain("Tagihan belum lunas");
 });

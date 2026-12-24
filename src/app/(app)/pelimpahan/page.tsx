@@ -27,7 +27,7 @@ async function Body() {
   const d = await loadDelegations();
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pelimpahan tindakan", page: "/pelimpahan", role: d.role }} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const { o, ctx } = d;
   const badge = (x: Delegation) => <StatusBadge tone={STATE[x.state].tone}>{STATE[x.state].label}</StatusBadge>;
   const what = (x: Delegation) => `${x.staff_name}, ${CATEGORY_LABEL[x.category] ?? x.category}`;

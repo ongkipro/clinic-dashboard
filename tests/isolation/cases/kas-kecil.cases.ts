@@ -77,8 +77,8 @@ export default defineCases(
     const o = { branchId: null, from: today(), to: today() };
     return ok({ finance: await asMine(env, "finance", (db) => pettyCash(db, o)), owner: await asMine(env, "owner", (db) => pettyCash(db, o)), manager: await asMine(env, "manager", (db) => pettyCash(db, o)) });
   }),
-  route("/keuangan/kas-kecil/slip/[id]#route", "not-found", of("move"), (env, v) => asMine(env, "owner", (db) => moveReceipt(db, v.move)
-    .then((f) => (f ? { status: 200, body: { move: v.move, size: f.content.length } } : { status: 404, body: null }), notFound))),
+  route("/keuangan/kas-kecil/slip/[id]#route", "not-found", of("move"), (env, v) => asMine(env, "owner", (db) => moveReceipt(db, v.move))
+    .then((f) => (f ? { status: 200, body: { move: v.move, size: f.content.length } } : { status: 404, body: null }), notFound)),
   route("/keuangan/rekon/bank", "filtered", of("accountName"), async (env) =>
     ok({ finance: await asMine(env, "finance", (db) => bankCompare(db, lastMonth())), owner: await asMine(env, "owner", (db) => bankCompare(db, lastMonth())) })),
   {

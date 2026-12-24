@@ -4,35 +4,16 @@
 // applications, supplier refunds and payment / credit reversals: finance; a write-off: finance with the owner's approval). Commands go through runCommand with the caller's
 // key (production needs the go-live gate first); database errors are mapped outside it. Money is integer rupiah.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { CommandError, type Json } from "../../../lib/command";
 import type { INVOICE_STATES, LEDGER_STATES, PAYMENT_METHODS, PO_REQUEST_STATES, PO_STATES } from "../schema";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT",
   "ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class PayablesError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PayablesError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class PayablesError extends CommandError {}
+const { call, command } = refusals(PayablesError, KNOWN);
+export { command };
 // Quantities are validated by the definers (po_save bounds and scale; goods_receipt_record pattern and bounds before
 // any PO line counts, review 2665ab81 P3), so the module passes them through.
 const rupiah = (n: number) => {
@@ -198,6 +179,11 @@ export const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): 
 export const purchasingContext = (db: pg.ClientBase) => read<PurchasingContext>(db, `select purchasing_context() as r`, []);
 export const listPurchaseOrders = (db: pg.ClientBase, branchId: string | null, state: PoState | null = null) =>
   read<PoRow[]>(db, `select po_list($1, $2) as r`, [branchId, state]);
+export type LastPrice = { price: number; supplier: string; on: string };
+/** What each item cost per use unit at its last receipt in the branch that was not corrected (0354), by item id. */
+export async function lastPrices(db: pg.ClientBase, branchId: string | null): Promise<Record<string, LastPrice>> {
+  return read<Record<string, LastPrice>>(db, `select coalesce(jsonb_object_agg(item_id, jsonb_build_object('price', unit_price, 'supplier', supplier_name, 'on', received_on)), '{}'::jsonb) as r from po_last_prices($1)`, [branchId]);
+}
 export const getPurchaseOrder = (db: pg.ClientBase, poId: string) => read<PoDetail>(db, `select po_get($1) as r`, [poId]);
 export type PoApproval = {
   needed: boolean; // a draft at or above the limit in force now

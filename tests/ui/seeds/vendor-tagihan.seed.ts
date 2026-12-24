@@ -114,7 +114,8 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`delete from autolaris_settlement_rules where confirmed`);
   await h.admin.query(`alter table autolaris_settlement_rules enable always trigger autolaris_settlement_rules_guard`);
   if (adv.settled !== 1) throw new Error(`seed: the paid invoice did not settle (${JSON.stringify(adv)})`);
-  await reminders(exec, now);
+  // 0331: the bills made today are due in 10 days, never in the past; the reminder run of that day
+  await reminders(exec, new Date(now.getTime() + 10 * 86_400_000));
   port.next("create", { http: 504, body: null });
   const ctx = await resolveContext(appPool, people.own.acc, { tenantId: a, actingRole: "owner" });
   await bayar(appPool, unbound, ctx, port, { key: crypto.randomUUID(), invoiceId: inv[0].id, channel: "VABNI", payer: { id: "SEED", name: "PT Klinik Tagihan Sintetis", phone: "", email: "" } });

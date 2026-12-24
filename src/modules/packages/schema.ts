@@ -153,6 +153,7 @@ export const packageSessions = pgTable(
     uniqueIndex("package_sessions_replaces_key").on(t.tenantId, t.replacesSessionId).where(sql`${t.replacesSessionId} is not null`),
     index("package_sessions_reversed_idx").on(t.tenantId, t.reversedAt).where(sql`${t.reversedAt} is not null`),
     index("package_sessions_redeemed_idx").on(t.tenantId, t.redeemedAt), // 0187 (HYG-AUDIT-109)
+    index("package_sessions_returned_idx").on(t.tenantId).where(sql`cardinality(${t.returnedExecutionIds}) > 0`), // 0364
     index("package_sessions_visit_idx").on(t.tenantId, t.reservedVisitId),
     check("package_sessions_check", sql`${t.state} in (${inList(SESSION_STATES)}) and ${t.seq} between 1 and 1000
       and ${t.allocatedValue} >= 0 and ${t.taxCategory} in (${inList(TAX_CATEGORIES)})

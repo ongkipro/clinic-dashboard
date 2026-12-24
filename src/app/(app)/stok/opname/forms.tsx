@@ -13,10 +13,10 @@ import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { stay } from "../../pembelian/forms";
+import { stay } from "../../pembelian/form-parts";
 import { addFoundAction, noteLineAction, type StockFormState } from "../actions";
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; barcode?: string };
 
 export function FoundForm({ ctx, count, items, depots, pharmacist }: { ctx: RenderedContext; count: string; items: Option[]; depots: Option[]; pharmacist: boolean }) {
   const [s, act] = useActionState<StockFormState, FormData>(addFoundAction, {});
@@ -29,7 +29,7 @@ export function FoundForm({ ctx, count, items, depots, pharmacist }: { ctx: Rend
           <Field label="Item">{(c) => (
             <FormCombobox {...c} name="found_item" required requiredMessage="Pilih item yang ditemukan." defaultValue={v.found_item ?? ""} searchPlaceholder="Cari item…">
               <option value="" disabled>Pilih item</option>
-              {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              {items.map((i) => <option key={i.id} value={i.id} data-keywords={i.barcode}>{i.name}</option>)}
             </FormCombobox>
           )}</Field>
           {depots.length > 1 && <Field label="Depot">{(c) => (

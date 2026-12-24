@@ -111,7 +111,7 @@ export type Proposal = { version: number; title: string; researchedOn: string; b
 
 /** The newest researched proposal of an obligation (0326); null when the app has none, or for a reader outside its area. */
 export async function proposalOf(db: pg.ClientBase, obligationKey: string): Promise<Proposal | null> {
-  const r = (await db.query(`select version, title, researched_on::text, body from compliance_proposals where obligation_key = $1 order by version desc limit 1`, [obligationKey])).rows[0];
+  const r = (await db.query(`select version, title, researched_on::text, body from compliance_proposal_latest() where obligation_key = $1`, [obligationKey])).rows[0];
   return r ? { version: r.version, title: r.title, researchedOn: r.researched_on, body: r.body } : null;
 }
 
@@ -133,7 +133,7 @@ export async function reviewsDue(db: pg.ClientBase, now = new Date()): Promise<{
   const r = await db.query(`select i.obligation_key key, p.title label, f.proposal_version, d.decided_at, p.version latest
       from evidence_items i
       join lateral (select x.proposal_version from evidence_files x where x.item_id = i.id order by x.version desc limit 1) f on f.proposal_version is not null
-      join lateral (select x.title, x.version from compliance_proposals x where x.obligation_key = i.obligation_key order by x.version desc limit 1) p on true
+      join compliance_proposal_latest() p on p.obligation_key = i.obligation_key
       join lateral (select max(x.decided_at) decided_at from evidence_approvals x where x.item_id = i.id) d on true
      where i.state = 'approved' order by p.title`);
   return r.rows.flatMap((x) => {
@@ -165,9 +165,9 @@ export async function uploadEvidence(db: pg.ClientBase, u: Upload): Promise<{ fi
   if (!type) throw new EvidenceFileError("Berkas harus PDF, PNG atau JPEG.");
   const name = u.fileName.replace(/[/\\]/g, "_").trim().slice(0, 200) || "bukti";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(u.documentDate) || new Date(`${u.documentDate}T00:00:00Z`).toISOString().slice(0, 10) !== u.documentDate) {
-    throw new EvidenceFileError("Tanggal dokumen tidak valid.");
+    throw new EvidenceFileError("Tanggal dokumen belum benar.");
   }
-  if (u.expertName.trim().length < 2 || u.expertName.trim().length > 120) throw new EvidenceFileError("Tulis nama penyusun dokumen (2–120 karakter).");
+  if (u.expertName.trim().length < 2 || u.expertName.trim().length > 120) throw new EvidenceFileError("Tulis nama penyusun dokumen (2 sampai 120 huruf).");
   const sha = createHash("sha256").update(u.content).digest("hex");
   return call(async () => {
     const fileId = (await db.query<{ id: string }>(`select evidence_upload($1, $2, $3, $4, $5, $6, $7) as id`, [

@@ -10,7 +10,7 @@ import { AttentionStrip } from "../../../../components/dashboard/attention-strip
 import { ChartCard } from "../../../../components/dashboard/chart-card";
 import { KpiCard, KpiGrid } from "../../../../components/dashboard/kpi-card";
 import { type CellLayout, DashboardCell, DashboardGrid, DashboardHeader, DashboardPage, fillRows } from "../../../../components/dashboard/page";
-import { CardNote, SectionCard, ShowMore, UnavailableLine } from "../../../../components/dashboard/section-card";
+import { CardNote, SectionCard, ShowMore } from "../../../../components/dashboard/section-card";
 import type { ChartSeries } from "../../../../components/dashboard/series";
 import { DashboardSkeleton } from "../../../../components/dashboard/skeleton";
 import { DataTable } from "../../../../components/dashboard/table-card";
@@ -29,7 +29,7 @@ import {
   type BranchSummary, drill, filterHref, type Filter, type GapRow, type HourRow, quantity, rupiah, type Rows, show, type StaffRow, type StockRow, type Tile,
   type Unavailable, UNAVAILABLE_COPY, utilization, type ViewState, visibleChase,
 } from "./model";
-import { type BranchToday, NOT_WATCHED, type StaffToday } from "./today";
+import { type BranchToday, type StaffToday } from "./today";
 
 const TITLE = "Ringkasan Cabang";
 const linkCls = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center self-start text-sm font-medium text-primary no-underline hover:underline";
@@ -310,7 +310,6 @@ function Summary({ s, filter, now }: { s: BranchSummary; filter: Filter; now?: B
           <KpiGrid label="Hari ini" cols={6}>{s.todayTiles.map((t) => <Kpi key={t.key} t={t} />)}</KpiGrid>
           <BranchTargetCard data={now?.target} one />
           <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
-          <UnavailableLine items={NOT_WATCHED.map((label) => ({ label }))} />
         </>
       )}
     </>

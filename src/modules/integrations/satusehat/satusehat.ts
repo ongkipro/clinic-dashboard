@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
 import { countEachTenant, type Queryable } from "../../../lib/each-tenant";
-import { decryptField, encryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { decryptField, encryptField } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { ensureWabaTenantKeys } from "../../messaging/waba/waba";
 import { IDENTITY_PURPOSE } from "../../patients/patients";
 import { bindDeployEnv } from "../../payments/payments";
@@ -21,11 +21,7 @@ import { type LookupOutcome, parseNik, runPractitionerLookup, sealLookupNik } fr
 
 export const SECRET_PURPOSE = "satusehat.secret";
 
-export class SatusehatError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class SatusehatError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -38,17 +34,6 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
 
 // ── Bound commands ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -58,8 +43,8 @@ export async function setCredentials(db: pg.ClientBase, key: string, i: { branch
   await assertProductionGoLive(db);
   if (!/^.{8,500}$/.test(i.clientSecret)) throw new SatusehatError("ERR_INVALID_INPUT", "secret");
   const tenantId = (await db.query(`select app_tenant_id() t`)).rows[0].t as string;
-  const keys = await ensureWabaTenantKeys(db, ring(), tenantId); // owner / admin_pusat + configuration (0104)
-  const sealed = encryptField(ring(), keys, SECRET_PURPOSE, i.clientSecret);
+  const keys = await ensureWabaTenantKeys(db, requireKekRing(), tenantId); // owner / admin_pusat + configuration (0104)
+  const sealed = encryptField(requireKekRing(), keys, SECRET_PURPOSE, i.clientSecret);
   const body = { branch_id: i.branchId, environment: i.environment, organization_id: i.organizationId, client_id: i.clientId,
     secret_enc: sealed, dek_ref: `dek:v${sealed.split(".")[1]}` };
   // the idempotency body excludes the sealed value (a fresh IV each time); the secret's fingerprint is not stored either
@@ -94,10 +79,10 @@ export async function requestPractitionerLookup(db: pg.ClientBase, key: string, 
   // the tenant's DEK: the existing one (any member reads the wrapped keys); the owner may create the first one (waba_data_key_ensure, owner /
   // admin_pusat). A facility head with no DEK yet is refused: the branch credential (set by the owner) always created one, so in practice
   // a tenant with an active credential has a DEK.
-  const keys = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows)
-    ?? await ensureWabaTenantKeys(db, ring(), tenantId);
+  const keys = await tenantKeys(db, tenantId)
+    ?? await ensureWabaTenantKeys(db, requireKekRing(), tenantId);
   const lookupId = (await db.query(`select uuid_generate_v7() id`)).rows[0].id as string;
-  const sealed = sealLookupNik(ring(), keys, { staffId: i.staffId, lookupId }, nik);
+  const sealed = sealLookupNik(requireKekRing(), keys, { staffId: i.staffId, lookupId }, nik);
   return call(async () => (await db.query(`select satusehat_practitioner_lookup_request($1, $2, $3, $4, $5) r`,
     [lookupId, key, i.staffId, i.branchId, sealed])).rows[0].r as string);
 }
@@ -191,7 +176,7 @@ async function tokenFor(p: { tenant_id: string; branch_id: string; environment: 
   const keys = keysOf(p.tenant_id, p.keys);
   if (!keys) throw new Error("token_unavailable");
   const t = await port.token({ environment: p.environment, organizationId: c.organization_id, clientId: c.client_id,
-    clientSecret: decryptField(ring(), keys, SECRET_PURPOSE, c.secret_enc) });
+    clientSecret: decryptField(requireKekRing(), keys, SECRET_PURPOSE, c.secret_enc) });
   tokens.set(k, { token: t.accessToken, until: t.issuedAtMs + (t.expiresInSec - 60) * 1000 });
   return t.accessToken;
 }
@@ -373,7 +358,7 @@ async function runPractitionerLookups(w: Q, port: SatusehatPort, clock: () => Da
       const cred = l.credential;
       outcome = await runPractitionerLookup(
         { lookupId: l.id, staffId: l.staff_id, nikEnc: l.nik_enc, expiresAt: l.expires_at, environment: l.environment },
-        { port, ring: ring(), keys: keysOf(l.tenant_id, l.keys), clock,
+        { port, ring: requireKekRing(), keys: keysOf(l.tenant_id, l.keys), clock,
           token: () => tokenFor({ tenant_id: l.tenant_id, branch_id: l.branch_id, environment: l.environment, credential: cred, keys: l.keys }, port, clock()) });
     }
     // only the outcome crosses into SQL: never the NIK (the ambiguous count stays here)
@@ -397,7 +382,7 @@ async function identityLookup(p: IdentityPacket, port: SatusehatPort, now: Date)
     const keys = keysOf(p.tenant_id, p.keys);
     if (!keys) return { kind: "error" };
     const token = await tokenFor({ ...p, credential: p.credential }, port, now);
-    const nik = decryptField(ring(), keys, IDENTITY_PURPOSE, p.identity.identity_enc);
+    const nik = decryptField(requireKekRing(), keys, IDENTITY_PURPOSE, p.identity.identity_enc);
     const r = await port.searchPatientByNik(token, p.environment, nik);
     if (r.kind !== "ok") return { kind: "error" };
     if (r.value.length === 0) return { kind: "none" };

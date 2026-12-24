@@ -24,11 +24,12 @@ import { SessionLines } from "../../session-lines";
 import { firstRows, waitingRows } from "../../visit-lines";
 import { VisitDeposit } from "../../dp/visit-deposit";
 import { packageSale } from "../../visit-next";
+import { RefillLine } from "../../refill-line";
 import { VisitNextCard } from "../../visit-next-card";
 import { PackageUses } from "../../package-uses";
 import { LaterBills, StoppedProducts, VisitProducts } from "../../visit-products";
 
-export const metadata: Metadata = { title: "Buat Tagihan — Kasir" };
+export const metadata: Metadata = { title: "Buat Tagihan · Kasir" };
 
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
@@ -62,6 +63,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           : <span className="text-sm font-medium">Pasien</span>}
         {d.arrived && <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Datang ${when(d.arrived)}`}</span>}
       </div>
+      {pays && patient && <Suspense fallback={null}><RefillLine patient={patient} /></Suspense>}
     </section>
   );
   const parts = (
@@ -80,14 +82,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                   {owes && d.issued.outstanding < d.issued.total && <span className="tabular-nums text-muted-foreground">{`Sisa ${rp(d.issued.outstanding)}`}</span>}
                 </p>
               </div>
-              <Link href={`/kasir/${d.issued.id}`} className={`${buttonVariants({ variant: owes || more.length === 0 ? "default" : "outline" })} no-underline`}>
+              <Link href={`/kasir/${d.issued.id}`} className={`${buttonVariants({ variant: owes || (more.length === 0 && !d.additions.some((a) => a.invoice_id && !a.paid)) ? "default" : "outline" })} no-underline`}>
                 {owes ? "Terima Pembayaran" : "Lihat Tagihan"}
               </Link>
             </div>
           </section>
         )
-        : v.closed ? <BlockedState reason="Kunjungan sudah ditutup" unblock="Buka kunjungan baru dari Hari Ini" />
-        : !PAYERS.has(d.role) ? <BlockedState reason="Peran ini hanya dapat melihat" unblock="Kasir, manajer, finance, atau owner dapat menerbitkan tagihan" />
+        : v.closed ? <BlockedState reason="Kunjungan sudah ditutup" unblock="Bila pasien datang lagi, catat kedatangannya di Hari Ini atau Antrean" />
+        : !PAYERS.has(d.role) ? <BlockedState reason="Anda hanya dapat melihat" unblock="Tagihan diterbitkan oleh kasir, manajer, Keuangan, atau Owner" />
         : d.covered ? (
           <section aria-label="Tidak ada tagihan" className={card}>
             <h2 className="m-0 text-base font-semibold">Tidak ada yang perlu dibayar.</h2>
@@ -132,7 +134,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         <FormSection title="Tindakan Tambahan" description="Tindakan yang ditambahkan dokter. Ditagih terpisah dari tagihan pertama." stacked>
           <ul aria-label="Tindakan tambahan" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {d.additions.map((a) => {
-              const st = a.free ? { label: "Tanpa tagihan", tone: "success" as const } : a.session ? { label: "Memakai sesi paket", tone: "success" as const } : a.invoice_line_id ? (a.paid ? { label: "Lunas", tone: "success" as const } : { label: "Sudah ditagih", tone: "warning" as const })
+              const st = a.free ? { label: "Tanpa tagihan", tone: "success" as const } : a.session ? { label: "Memakai sesi paket", tone: "success" as const } : a.invoice_line_id ? (a.paid ? { label: "Lunas", tone: "success" as const } : { label: "Belum dibayar", tone: "warning" as const })
                 : a.counted ? { label: "Selesai, belum ditagih", tone: "warning" as const } : a.release ? { label: "Boleh mulai sebelum bayar", tone: "neutral" as const }
                 : { label: "Menunggu bayar", tone: "warning" as const };
               return (
@@ -143,7 +145,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                         !a.consent_active && "Persetujuan pasien belum aktif"].filter(Boolean).join(" · ")} />
                     <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2">
                       {!a.session && !a.free && <span className="text-sm font-medium tabular-nums">{a.price == null ? "Harga belum ada" : rp(a.price * a.quantity)}</span>}
-                      {a.invoice_id && <Link href={`/kasir/${a.invoice_id}`} aria-label={`Lihat tagihan ${a.name}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Lihat Tagihan</Link>}
+                      {a.invoice_id && <Link href={`/kasir/${a.invoice_id}`} aria-label={`${a.paid || !PAYERS.has(d.role) ? "Lihat Tagihan" : "Terima Pembayaran"} ${a.name}`} className={`${buttonVariants({ variant: a.paid || !PAYERS.has(d.role) ? "outline" : "default", size: "sm" })} no-underline`}>{a.paid || !PAYERS.has(d.role) ? "Lihat Tagihan" : "Terima Pembayaran"}</Link>}
                     </span>
                   </div>
                   {!v.closed && !a.invoice_line_id && !a.session && !a.free && !a.release && RELEASERS.has(d.role) && (
@@ -164,7 +166,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   return (
     <>
       <PageTitle title={d.issued || settled ? "Tagihan Kunjungan" : "Buat Tagihan"} back={{ label: "Kasir", href: "/kasir" }}
-        subtitle={d.issued || settled ? "Tagihan yang sudah terbit untuk kunjungan ini." : "Periksa pilihan pasien di kunjungan ini, lalu terbitkan tagihannya."} />
+        subtitle={d.issued || settled ? d.additions.some((a) => (a.invoice_id ? !a.paid : !a.session && !a.free)) ? "Tagihan pertama sudah terbit. Tindakan tambahan belum selesai dibayar." : "Tagihan yang sudah terbit untuk kunjungan ini." : "Periksa pilihan pasien di kunjungan ini, lalu terbitkan tagihannya."} />
       {quiet ? <FormColumns side={<>{who}{next}</>}>{parts}</FormColumns> : <>{who}{parts}</>}
     </>
   );

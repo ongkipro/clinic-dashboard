@@ -25,7 +25,7 @@ const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "sho
 
 type Item = HandoverList["prepared"][number];
 const href = (x: Item) => `/apotek/serahkan/${x.id}`;
-const who = (x: Item) => x.patient.mrn ?? "Penjualan langsung";
+const who = (x: Item) => x.patient.mrn ?? (x.patient.patient_id ? "Tanpa No. RM" : "Tanpa nama pasien");
 const qty = (x: Item) => amount(Number(x.quantity), x.item.unit);
 const next = (x: Item) => <RowLink href={href(x)} name={`${x.item.name}, ${x.patient.name}`} step={x.state === "handed" ? undefined : "Serahkan"} />;
 const COLUMNS: [DataColumn<Item>, ...DataColumn<Item>[]] = [

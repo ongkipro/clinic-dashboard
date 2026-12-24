@@ -27,7 +27,7 @@ async function run() {
   type Page = {
     goto(u: string): Promise<unknown>; waitForLoadState(s: string): Promise<void>; waitForURL(u: string | RegExp): Promise<void>; url(): string; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
-    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
+    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; waitForTimeout(ms: number): Promise<void>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
@@ -116,7 +116,7 @@ async function run() {
       await p.getByLabel(/kode/i).first().fill(totp(secrets.get(email)!));
       await p.getByRole("button", { name: "Verifikasi" }).click();
     }
-    await p.waitForURL(`${VENDOR}/vendor/tenant`);
+    await p.waitForURL(`${VENDOR}/vendor`);
   }
   async function invite(p: Page, name: string, email: string, role: string): Promise<string> {
     await p.goto(`${VENDOR}/vendor/tim`);
@@ -125,12 +125,12 @@ async function run() {
     await p.getByLabel("Email", { exact: true }).fill(email);
     await p.getByLabel(role, { exact: true }).check();
     await p.getByRole("button", { name: "Buat Undangan" }).click();
-    return (await p.getByLabel("Tautan undangan Tim Vendor").innerText()).trim();
+    return (await p.getByLabel("Tautan undangan tim").innerText()).trim();
   }
   async function accept(link: string, password: string) {
     const { c, p } = await newCtx();
     await p.goto(link);
-    await p.getByRole("heading", { name: "Undangan Tim Vendor" }).waitFor();
+    await p.getByRole("heading", { name: "Undangan Tim KlinikMu" }).waitFor();
     await p.getByLabel("Kata sandi baru").fill(password);
     await p.getByLabel("Ulangi kata sandi").fill(password);
     // HYG-AUDIT-69: the token left the address bar (fragment cleared, old path form moved) and is nowhere in the page.
@@ -150,7 +150,7 @@ async function run() {
     const a = await newCtx();
     await signIn(a.p, seed.po, seed.password);
     flow.push(["bootstrapped platform owner signs in and enrols TOTP", secrets.has(seed.po)]);
-    await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim");
+    await layouts(a.p, "/vendor/tim", "Tim", "tim");
     // 2. Invite the second platform owner and an onboarding member.
     const link2 = await invite(a.p, "Bima Pemilik Platform", po2, "Pemilik Platform");
     flow.push(["invitation link shown once", new RegExp(`^${VENDOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/vendor/undangan#[A-Za-z0-9_-]{40,}$`).test(link2)]);
@@ -164,13 +164,14 @@ async function run() {
     const x = await newCtx();
     await x.p.setViewportSize({ width: 390, height: 900 });
     await x.p.goto(link2);
-    await x.p.getByRole("heading", { name: "Undangan Tim Vendor" }).waitFor();
+    await x.p.getByRole("heading", { name: "Undangan Tim KlinikMu" }).waitFor();
     await measure(x.p, "terima-390", "terima-390");
     await x.p.getByLabel("Kata sandi baru").fill("password12345678");
     await x.p.getByLabel("Ulangi kata sandi").fill("password12345678");
     await x.p.getByRole("button", { name: "Terima Undangan" }).click();
     expected = /status of (400|401|403|404|409)/; // the refused weak password
     await x.p.getByText(/terlalu umum|terlalu mudah/).waitFor();
+    await x.p.waitForTimeout(400); // the pressed button grows back to its full 44 px
     await measure(x.p, "terima-error-390", "terima-error-390");
     await x.c.close();
     expected = /status of (401|403|404|409)/;
@@ -188,9 +189,9 @@ async function run() {
     await signIn(b.p, po2, PW2);
     const o = await newCtx();
     await signIn(o.p, onbEmail, PW2);
-    flow.push(["onboarding sees no Tim Vendor menu", (await o.p.getByRole("link", { name: "Tim Vendor" }).count()) === 0]);
+    flow.push(["onboarding sees no Tim Vendor menu", (await o.p.getByRole("link", { name: "Tim", exact: true }).count()) === 0]);
     await o.p.goto(`${VENDOR}/vendor/tim`);
-    await o.p.getByText("Anda tidak memiliki akses ke Tim Vendor.").waitFor();
+    await o.p.getByText("Anda tidak memiliki akses ke Tim.").waitFor();
     flow.push(["onboarding opening /vendor/tim gets the permission state", true]);
     // 5. DEC-033 loop: onboarding creates a tenant; the second platform owner approves.
     await o.p.goto(`${VENDOR}/vendor/tenant/baru`);
@@ -209,7 +210,7 @@ async function run() {
     // 6. Nonaktifkan / Aktifkan Kembali (step-up fresh: just signed in).
     await a.p.goto(`${VENDOR}/vendor/tim`);
     await a.p.locator("main:visible").getByText("Sari Onboarding").first().waitFor();
-    await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim-full");
+    await layouts(a.p, "/vendor/tim", "Tim", "tim-full");
     await a.p.goto(`${VENDOR}/vendor/tim`);
     // The row actions live in the row's "..." menu (Tindakan {nama}); a member without actions (oneself) has none.
     const menus = a.p.getByRole("button", { name: /^Tindakan / }) as Locator & { nth(i: number): Locator };

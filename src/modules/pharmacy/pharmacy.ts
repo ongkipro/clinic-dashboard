@@ -4,38 +4,19 @@
 // gate first); database errors are mapped outside it (a refusal rolls the attempt back whole). Results hold ids and
 // codes only.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, type Json } from "../../lib/command";
 import { type StepUp, verifyStepUp } from "../../auth/server";
-import { assertProductionGoLive } from "../vendor/profile/profile";
 import { CHECKS, type Check } from "./checks";
 import type { DISPENSING_STATES, LABEL_KINDS, PRESCRIPTION_STATES } from "./schema";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT",
   "ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class PharmacyError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PharmacyError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class PharmacyError extends CommandError {}
+const { call, command } = refusals(PharmacyError, KNOWN);
+export { command };
 /** The command wrapper of the pharmacy modules (product-bill.ts too): go-live gate, idempotency key, mapped refusals. */
-export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const qty = (q: string) => {
   if (!QTY.test(q)) throw new PharmacyError("ERR_INVALID_INPUT", "quantity");

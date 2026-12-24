@@ -13,6 +13,7 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type ComplaintFormState, flagAction, noteAction, reopenAction, resolveAction, takeAction, triageAction } from "./actions";
 import { CHOICE, CHOICES, DOT } from "./choice";
@@ -23,11 +24,6 @@ import { useTyped } from "./typed";
 // Action buttons keep their content width on desktop and fill the row on phones.
 const fit = "w-auto justify-self-start max-md:w-full";
 const block = "grid min-w-0 content-start gap-3";
-
-export function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export type FlagVisit = { visit_id: string; patient_id: string; patient_name: string; patient_mrn: string; time: string };
 export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targets }: {
@@ -72,7 +68,7 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targe
             </FormSelect>
           )}</Field>
         )}
-        <Field label="Ringkasan keluhan" help={kind === "klinis" ? "Tulis apa yang dirasakan pasien dan sejak kapan. Hanya tim klinis yang membaca isi ini." : "Tulis apa yang dikeluhkan pasien. Hanya manajer dan penanggung jawab klinik yang membaca isi ini."}>{(c) => (
+        <Field label="Ringkasan keluhan" help={kind === "klinis" ? "Tulis apa yang dirasakan pasien dan sejak kapan. Hanya tim klinis yang membaca isi ini." : "Tulis apa yang dikeluhkan pasien. Isi ini dibaca manajer, Penanggung Jawab Klinik, dan Owner."}>{(c) => (
           <textarea {...c} name="summary" required minLength={3} maxLength={1000} defaultValue={typed("summary")} placeholder={kind === "klinis" ? "Contoh: Kemerahan di pipi sejak 2 hari" : "Contoh: Menunggu 90 menit tanpa kabar"} className={FIELD_TEXTAREA} />
         )}</Field>
       </FormSection>

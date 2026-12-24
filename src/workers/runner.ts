@@ -14,18 +14,18 @@
 import { randomUUID } from "node:crypto";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import pg from "pg";
-import { openAppPool } from "../db/rls/pool";
+import { LIMITS, openAppPool } from "../db/rls/pool";
 import { kekRing } from "../lib/keys/runtime";
 import { configuredObjects } from "../lib/object-store";
 import { parseObjectStoreConfig } from "../lib/object-store/config";
 import { whatsappSending } from "../lib/sending";
 import { ledgerPostingConsumer } from "../modules/accounting/ledger/posting";
 import { runAutomationScan } from "../modules/crm/automation/automation";
-import { runFollowupScan } from "../modules/crm/followups/scan";
+import { runFollowupScan, runRefillScan } from "../modules/crm/followups/scan";
 import { runReminderScan } from "../modules/crm/reminders/reminders";
 import { runStockAlertScan } from "../modules/inventory/alerts/alerts";
 import { runExitScan } from "../modules/commission/commission";
-import { runPaperReminders } from "../modules/compliance/papers";
+import { runPaperReminders, runPracticeScan } from "../modules/compliance/papers";
 import { runCredentialAlerts } from "../modules/org/licences/licences";
 import { runPackageExpiryScan } from "../modules/packages/expiry";
 import { purgeExpiredImportBatches } from "../modules/import/db";
@@ -149,6 +149,7 @@ export async function runWorkerCycle(
     lastDailyAt: number;
     nowMs?: number;
     forceAll?: boolean;
+    hold?: Partial<Record<JobPhase, number>>; // not before this time (a phase that keeps failing, runWorkerLoop)
   },
   // The clinic_executor pool (never the clinic_app pool), used by one job at a time; null skips the jobs that need it.
   executor: pg.Pool | null = null,
@@ -193,8 +194,9 @@ export async function runWorkerCycle(
 
   // 2. Maintenance jobs (default every 5 min): retention purges & internal queue scans.
   //    Timestamp advances ONLY when every maintenance job succeeds (one clinic's failure aside), so failures retry on the next tick.
-  const runMaintenance =
-    state.forceAll === true || state.lastMaintenanceAt === 0 || nowMs - state.lastMaintenanceAt >= cfg.maintenanceIntervalMs;
+  const due = (phase: JobPhase, last: number, every: number) =>
+    state.forceAll === true || (nowMs >= (state.hold?.[phase] ?? 0) && (last === 0 || nowMs - last >= every));
+  const runMaintenance = due("maintenance", state.lastMaintenanceAt, cfg.maintenanceIntervalMs);
   if (runMaintenance) {
     await safeJob(cfg.workerId, "maintenance", "export.expire", errors, () => runExportExpireBatch(pool, { limit: 50 }));
     // HYG-AUDIT-78: bounded orphan-object GC (no-op without OBJECT_STORE_*); it logs and backs off on failure and never throws.
@@ -217,15 +219,17 @@ export async function runWorkerCycle(
 
   // 3. Daily idempotent scans (default every 1 h): credentials, safety logbooks, packages, instalments, follow-ups.
   //    Timestamp advances ONLY when every daily scan succeeds (one clinic's failure aside), so failures retry on the next tick.
-  const runDaily = state.forceAll === true || state.lastDailyAt === 0 || nowMs - state.lastDailyAt >= cfg.dailyIntervalMs;
+  const runDaily = due("daily", state.lastDailyAt, cfg.dailyIntervalMs);
   if (runDaily) {
     await safeJob(cfg.workerId, "daily", "org.credentials", errors, () => runCredentialAlerts(pool));
     await safeJob(cfg.workerId, "daily", "compliance.papers", errors, () => runPaperReminders(pool));
+    await safeJob(cfg.workerId, "daily", "compliance.practice", errors, () => runPracticeScan(pool));
     await safeJob(cfg.workerId, "daily", "safety.logbook", errors, () => runDueScan(pool));
     await safeJob(cfg.workerId, "daily", "inventory.stock_alerts", errors, () => runStockAlertScan(pool));
     await safeJob(cfg.workerId, "daily", "packages.expiry", errors, () => runPackageExpiryScan(pool));
     await safeJob(cfg.workerId, "daily", "packages.instalments", errors, () => runInstalmentReminderScan(pool));
     await safeJob(cfg.workerId, "daily", "crm.followups", errors, () => runFollowupScan(pool));
+    await safeJob(cfg.workerId, "daily", "crm.refill", errors, () => runRefillScan(pool));
     await safeJob(cfg.workerId, "daily", "commission.exit", errors, () => runExitScan(pool));
     if (executor) await safeJob(cfg.workerId, "daily", "vendor.billing_daily", errors, () => runBillingDaily(executor)); // later server-fee bills, reminders, recovery (0331)
     await safeJob(cfg.workerId, "daily", "vendor.demo_clearing", errors, () => clearDueDemoApplications(pool)); // off until a rule is in force (0264)
@@ -293,7 +297,16 @@ export async function runWorkerLoop(
   clearHeartbeat(cfg.heartbeatFile);
 
   const state = { tick: 0, lastMaintenanceAt: 0, lastDailyAt: 0 };
-  let failedClinics: JobErrorRecord[] = []; // tenant_failed of each phase's last run (below)
+  let failedJobs: JobErrorRecord[] = []; // the errors of each slow phase's last run (below)
+  // A phase that failed runs again at the next tick, then after 2, 4, 8 … ticks, never later than its own interval: one broken job must not make
+  // the other nine run every few seconds.
+  const fails = { maintenance: 0, daily: 0 };
+  const hold: Partial<Record<JobPhase, number>> = {};
+  const settle = (phase: "maintenance" | "daily", ran: boolean, ok: boolean, every: number) => {
+    if (!ran) return;
+    fails[phase] = ok ? 0 : fails[phase] + 1;
+    hold[phase] = fails[phase] < 2 ? 0 : Date.now() + Math.min(every, cfg.fastIntervalMs * 2 ** Math.min(fails[phase] - 1, 16));
+  };
   let lastSummary: CycleSummary | null = null;
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -310,11 +323,13 @@ export async function runWorkerLoop(
     });
 
   while (!opts.signal?.aborted) {
-    const summary = await runWorkerCycle(pool, cfg, { ...state, forceAll: cfg.runOnce }, opts.executor ?? null);
+    const summary = await runWorkerCycle(pool, cfg, { ...state, hold, forceAll: cfg.runOnce }, opts.executor ?? null);
     lastSummary = summary;
     state.tick = summary.tick;
     if (summary.maintenanceRan && summary.maintenanceOk) state.lastMaintenanceAt = Date.parse(summary.at);
     if (summary.dailyRan && summary.dailyOk) state.lastDailyAt = Date.parse(summary.at);
+    settle("maintenance", summary.maintenanceRan, summary.maintenanceOk, cfg.maintenanceIntervalMs);
+    settle("daily", summary.dailyRan, summary.dailyOk, cfg.dailyIntervalMs);
 
     // Liveness heartbeat is only for long-running daemon mode; one-shot runs report via exit code + stdout summary.
     // Use publication wall-clock time (after cycle completes) so a long successful cycle never publishes an expired timestamp.
@@ -333,12 +348,12 @@ export async function runWorkerLoop(
       }
       // GAP-04: the same beat in the database, so the app's /api/health/worker and the vendor health page can see it (the file above
       // lives in this container only). A failure is logged and never stops the loop.
-      // A clinic's failed maintenance or daily job stands until that phase runs again: else the clean cycles in between would end failing_since
+      // A failed maintenance or daily job stands until that phase runs again: else the clean cycles in between would end failing_since
       // every time and the probe would never say worker_job_errors. The file above stays per cycle: one clinic never makes the container unhealthy
       // for good, which would also hold up a deployment.
       const ranNow = (e: JobErrorRecord) => (e.phase === "maintenance" ? summary.maintenanceRan : summary.dailyRan);
-      const standing = failedClinics.filter((e) => !ranNow(e));
-      failedClinics = [...standing, ...summary.errors.filter((e) => e.phase !== "fast" && e.code === "tenant_failed")];
+      const standing = failedJobs.filter((e) => !ranNow(e));
+      failedJobs = [...standing, ...summary.errors.filter((e) => e.phase !== "fast")];
       await beatDatabase(pool, cfg.workerId, { ...summary, ok: summary.ok && !standing.length, errors: [...summary.errors, ...standing] });
     }
 
@@ -385,7 +400,7 @@ async function main(): Promise<void> {
   if (executorUrl) {
     // lazy: runLifecycleExecutor holds 2 connections per request (the advisory-lock connection + the apply transaction); keep max >= 2
     // and do not share this pool with another concurrent job, or the apply waits forever on connect(). Upgrade: xact lock in one tx.
-    executor = new pg.Pool({ connectionString: executorUrl, max: 2 });
+    executor = new pg.Pool({ ...LIMITS, connectionString: executorUrl, max: 2 });
     executor.on("error", (e) => console.error("worker: executor idle client error", { code: errorCodeOf(e) }));
     try {
       await assertExecutorRole(executor);

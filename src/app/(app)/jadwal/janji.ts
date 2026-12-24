@@ -2,8 +2,10 @@
 // or device that cannot be used. One request in the active context; the database decides the role and the branch (appointment_detail,
 // appointments_window, booking_resources_down). Reads only: nothing is moved, cancelled or sent from a loader.
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { type SameDayFacts, sameDay } from "../../../modules/visits/visits";
+import { type BeforeCare, beforeCare } from "../../../modules/catalog/service/before-care";
 import { type DeskFacts, deskFacts } from "../../../modules/cashier/deposits/holds";
 import { type Branch, branchDevices, branchRooms, listBranches } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
@@ -12,13 +14,13 @@ import { staffOptions } from "../../../modules/org/staff/leaving";
 import {
   AFFECTED_DAYS, type AffectedCause, affectedAppointments, type AppointmentDetail, appointmentDetail, calendar, type CalendarRow, type DepositResult, permitsNotValid, type ResourceDown, resourcesDown, withUnstaffed,
 } from "../../../modules/scheduling/appointments/appointments";
+import { ownRead } from "../pemeriksaan/own-read";
 import { CONTACT_MASKED } from "../pasien/[id]/tabs";
 import { CLINIC_CAUSE, READERS, WRITERS } from "./data";
 import { addDays } from "./daftar/data";
 import { localDate } from "./labels";
 import { clinicResult, isDate, parseCause } from "./janji-text";
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not-found" } | { kind: "no-branch" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -40,11 +42,12 @@ export async function contacts(db: Db, role: string, patientIds: string[]): Prom
 }
 
 export type JanjiData = NotOk | {
-  kind: "ok"; ctx: RenderedContext; role: string; write: boolean; clinic: boolean; dpPaidBy: string | null; dpForfeits: boolean; byClinic: DepositResult; desk: DeskFacts | null; a: AppointmentDetail; day: string; today: string;
+  kind: "ok"; ctx: RenderedContext; role: string; write: boolean; clinic: boolean; dpPaidBy: string | null; dpForfeits: boolean; byClinic: DepositResult; before: BeforeCare | null; desk: DeskFacts | null; same: SameDayFacts | null; a: AppointmentDetail; day: string; today: string;
   performers: { id: string; name: string }[]; contact: Contact;
   permitInvalid: boolean; // the performer's permit does not hold on that day, for another reason than its end (question 33); never which
   replacements: { id: string; name: string }[] | null; // who can take it over at its time, when the performer is gone; null: this role or state cannot change it
 };
+const COMING = new Set(["held", "booked", "confirmed"]); // what the patient does before the treatment is handed over while the appointment stands
 export async function loadJanji(id: string): Promise<JanjiData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
@@ -53,7 +56,7 @@ export async function loadJanji(id: string): Promise<JanjiData> {
   if (!UUID.test(id)) return { kind: "not-found" };
   const c = rc.active.context;
   try {
-    return await withTenantContext(await appPool(), c, async (db) => {
+    const p = await withTenantContext(await appPool(), c, async (db) => {
       const found = await appointmentDetail(db, id);
       const write = WRITERS.includes(c.actingRole);
       const day = localDate(found.startsAt, found.branch.timezone);
@@ -64,13 +67,15 @@ export async function loadJanji(id: string): Promise<JanjiData> {
       const dpPaidBy = paid?.method ?? null;
       const byClinic = clinicResult(a.deposit, paid?.method === "balance" || paid?.is_opening === true);
       return {
-        kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, clinic, dpPaidBy, dpForfeits: !paid || (paid.forfeits && !paid.is_opening && a.deposit?.resultNow !== "waiting"), byClinic, desk: write ? await deskFacts(db, id) : null, a, day, today: localDate(a.now, a.branch.timezone),
+        kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, clinic, dpPaidBy, dpForfeits: !paid || (paid.forfeits && !paid.is_opening && a.deposit?.resultNow !== "waiting"), byClinic, desk: write ? await deskFacts(db, id) : null, same: write ? await sameDay(db, a.branch.id, id) : null, a, day, today: localDate(a.now, a.branch.timezone),
         performers: write ? (await calendar(db, a.branch.id, day, day)).performers : [],
         permitInvalid: write && !a.unstaffed && !a.permitExpired && (a.state === "held" || a.state === "booked" || a.state === "confirmed") && (await permitsNotValid(db, a.branch.id, day)).includes(a.performerId),
         replacements: write && a.unstaffed && (a.state === "held" || a.state === "booked" || a.state === "confirmed") ? await staffOptions(db, id) : null,
         contact: write ? (await contacts(db, c.actingRole, [a.patientId]))[a.patientId] : { conversation: null, phone: null, masked: true },
       };
     });
+    // Its own read: the appointment stays usable when this text cannot be read.
+    return { ...p, before: COMING.has(p.a.state) && p.day >= p.today ? (await ownRead("before-care", (db) => beforeCare(db, p.a.moveVersionId))) ?? null : null };
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };

@@ -1,13 +1,14 @@
-// KPI dictionary K1–K27 (PR-95, UX-59; docs/spec/02-PRD.md Appendix A). One versioned entry per KPI. `spec` is the Appendix A row
+// KPI dictionary K1–K29 (PR-95, UX-59; docs/spec/02-PRD.md Appendix A). One versioned entry per KPI. `spec` is the Appendix A row
 // verbatim (English, the contract; tests/reporting/reports.test.ts compares it with 02-PRD.md); the UI shows the Bahasa Indonesia
 // fields. `version` goes up and `since` names the first day when a formula changes (kpi_definition_since in the database holds the same day).
 // The definitions are fixed since DEFINED_ON (DECIDED-q-tax.md, question 7); a change is a new version with its first day.
+// Marker `draf` (K28, K29): the definition is new and the clinic has not settled it yet.
 // Marker `estimasi`: the value may rest on estimated consumption. A definition that a setting versions (SET-22)
 // names it, so trend charts can mark "definisi berubah" (19 §2.13).
-export type KpiId = `K${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27}`;
+export type KpiId = `K${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29}`;
 export type ReportId = "penjualan" | "perawatan" | "pasien" | "staf" | "operasional" | "stok" | "marketing";
 export const DEFINED_ON = "2026-12-24";
-export type Marker = { kind: "estimasi"; note: string };
+export type Marker = { kind: "estimasi" | "draf"; note: string };
 export type KpiEntry = {
   id: KpiId;
   label: string;
@@ -26,6 +27,8 @@ const e = (
   spec: [string, string, string, string], extra: { markers?: Marker[]; versionedBy?: "SET-22"; version?: number; since?: string } = {},
 ): KpiEntry => ({ id, label, definition, attribution, sources, version: extra.version ?? 1, since: extra.since, markers: extra.markers ?? [], versionedBy: extra.versionedBy,
   spec: { kpi: spec[0], definition: spec[1], attribution: spec[2], sources: spec[3] } });
+
+const DRAFT: Marker = { kind: "draf", note: "Cara menghitung angka ini masih rancangan dan dapat berubah. Jangan dipakai untuk target atau bonus." };
 
 export const DICTIONARY: readonly KpiEntry[] = [
   e("K1", "Uang masuk", "Pembayaran diterima − refund uang, menurut tanggal bayar; pemakaian Saldo Pasien bukan uang masuk baru.",
@@ -93,15 +96,21 @@ export const DICTIONARY: readonly KpiEntry[] = [
   e("K23", "Penjualan dan uang masuk per shift", "Penjualan dari tagihan yang terbit dalam shift dan Uang masuk yang diterima dalam shift, ditampilkan berdampingan. Semua refund mengurangi uang masuk. Tagihan, pembayaran atau refund yang tidak tercatat pada shift tampil sebagai Tanpa shift. Sisa paket yang dibatalkan tidak masuk ke shift mana pun.",
     "Cabang shift", "Tagihan dan pembayaran yang terhubung ke shift",
     ["Penjualan dan uang masuk per shift", "K3 of invoices issued in the shift and K1 received in the shift, shown side by side", "Shift branch", "Invoices and payments with shift link"]),
-  e("K24", "Waktu tunggu apotek", "Median waktu diserahkan − waktu masuk antrean per penyerahan obat/produk.", "Cabang", "Penyerahan",
+  e("K24", "Waktu tunggu apotek", "Nilai tengah waktu dari masuk antrean sampai diserahkan, per penyerahan obat atau produk.", "Cabang", "Penyerahan",
     ["Waktu tunggu apotek", "Median handed_at − queued_at per dispensing", "Branch", "Dispensings"]),
   e("K25", "Performa kode promo", "Jumlah pemakaian, nilai diskon, dan Penjualan dari baris yang memakai kode, per versi kode.", "Cabang penjual", "Pemakaian promo",
     ["Performa kode promo", "Uses, discount value, K3 of lines with the code, per code version", "Selling branch", "Promo usages"]),
   e("K26", "Kepuasan", "Rata-rata skor survei dan % skor ≤ 2.", "Cabang kunjungan", "Survei",
     ["Kepuasan", "Average survey score and % ≤ 2", "Visit branch", "Surveys"]),
-  e("K27", "Aktivitas dokter", "Per dokter dan periode: pemeriksaan yang ditandatangani, rekam belum ditandatangani lebih dari 24 jam, permintaan klinis yang diputuskan, median menit check-in → tanda tangan.",
+  e("K27", "Aktivitas dokter", "Per dokter dan periode: pemeriksaan yang ditandatangani, rekam belum ditandatangani lebih dari 24 jam, permintaan klinis yang diputuskan, nilai tengah menit dari check-in sampai tanda tangan.",
     "Cabang kunjungan", "Rekam medis, permintaan klinis, kunjungan",
     ["Aktivitas dokter", "Per doctor and period: signed examinations, unsigned records older than 24 h, clinical requests decided, median minutes check-in → signature", "Visit branch", "Medical records, clinical requests, visits"]),
+  e("K28", "Waktu tunggu pasien", "Nilai tengah waktu dari check-in sampai layanan pertama, yaitu saat pemeriksaan dibuka atau tindakan dimulai, mana yang lebih dulu. Kunjungan yang belum dilayani tidak ikut dihitung.", "Cabang kunjungan", "Kunjungan, rekam medis, tindakan",
+    ["Waktu tunggu pasien", "Draft. Median minutes check-in → first care (examination opened or treatment started, whichever is first); visits without care yet excluded", "Visit branch", "Visits, medical records, treatment executions"],
+    { markers: [DRAFT] }),
+  e("K29", "Pemakaian ruang dan alat", "Menit ruang atau alat yang terisi janji ÷ menit cabang buka pada periode itu, dikurangi hari tutup. Janji yang batal atau tidak datang tidak dihitung. Tindakan tanpa janji belum ikut, begitu juga janji layanan yang belum diisi ruang atau alat yang dibutuhkan. Jam buka memakai jam yang berlaku sekarang.", "Cabang tempat ruang atau alat itu", "Janji, ruang dan alat, jam buka",
+    ["Pemakaian ruang dan alat", "Draft. Booked minutes ÷ open minutes per active room and device; cancelled and no-show appointments excluded; open minutes = weekly hours in force − closures", "Branch of the room or device", "Appointments, rooms, devices, opening hours"],
+    { markers: [DRAFT] }),
 ];
 
 export const BY_ID: ReadonlyMap<KpiId, KpiEntry> = new Map(DICTIONARY.map((k) => [k.id, k]));
@@ -116,7 +125,7 @@ export const REPORTS: Record<ReportId, { title: string; href: string; kpis: KpiI
   perawatan: { title: "Laporan Perawatan", href: "/laporan/perawatan", kpis: ["K7"] },
   pasien: { title: "Laporan Pasien", href: "/laporan/pasien", kpis: ["K10", "K11", "K21", "K22"] },
   staf: { title: "Laporan Staf", href: "/laporan/staf", kpis: ["K15", "K17", "K19", "K27"] },
-  operasional: { title: "Laporan Operasional", href: "/laporan/operasional", kpis: ["K12", "K20", "K23", "K24"] },
+  operasional: { title: "Laporan Operasional", href: "/laporan/operasional", kpis: ["K12", "K20", "K23", "K24", "K28", "K29"] },
   stok: { title: "Laporan Stok", href: "/laporan/stok", kpis: ["K18"] },
   marketing: { title: "Laporan Marketing", href: "/laporan/marketing", kpis: ["K13", "K14", "K25", "K26"] },
 };

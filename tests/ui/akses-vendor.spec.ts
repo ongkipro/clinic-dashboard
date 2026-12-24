@@ -134,7 +134,7 @@ try {
   await activeCard.getByRole("button", { name: "Batal" }).waitFor();
   await activeCard.getByRole("button", { name: "Akhiri Sesi" }).click();
   await o.waitForURL(`${BASE}/saya/akses-vendor`);
-  await o.getByText("Sesi diakhiri. Vendor tidak bisa membaca data lagi lewat sesi ini.").waitFor();
+  await o.getByText("Sesi diakhiri. KlinikMu tidak bisa membaca data lagi lewat sesi ini.").waitFor();
   flow.push(["Owner ends the active session and sees the result", true]);
   await o.screenshot({ path: `${OUT}/ended-1440.png`, fullPage: true });
   await o.goto(`${BASE}/saya/akses-vendor`);
@@ -153,7 +153,7 @@ try {
   // A URL cannot claim a result (review round 1): a forged code shows no notice.
   await o.goto(`${BASE}/saya/akses-vendor?hasil=sesi-diakhiri`);
   await o.getByRole("heading", { name: "Sesi dukungan" }).waitFor();
-  flow.push(["a result claimed in the URL shows nothing", !(await o.locator("main").innerText()).includes("Sesi diakhiri. Vendor tidak bisa")]);
+  flow.push(["a result claimed in the URL shows nothing", !(await o.locator("main").innerText()).includes("Sesi diakhiri. KlinikMu tidak bisa")]);
   await o.goto(`${BASE}/saya/akses-vendor`);
   await o.getByRole("heading", { name: "Sesi dukungan" }).waitFor();
   flow.push(["no request waits after the approval; the session is listed active", after.includes("Tidak ada permintaan yang menunggu") && (await o.locator("main li").filter({ hasText: "Memeriksa data staf yang tidak bisa masuk" }).first().innerText()).includes("Aktif")]);

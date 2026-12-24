@@ -10,6 +10,7 @@ import { emptyPackageVersions, type PackageRow, packageVersionRows } from "../..
 import { packageDefaults, type PackageDefaults } from "../../../modules/packages/terms";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import type { BranchPrices } from "./harga-cabang/summary";
+import { READERS as STOCK_READERS } from "../stok/labels";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { clinicIsPkp } from "../../../modules/tax/start";
 
@@ -25,7 +26,7 @@ export type DetailData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults; pkp: boolean } & Base);
+  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; stocked?: string | null; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults; pkp: boolean } & Base);
 
 async function context() {
   const rc = await requestContext();
@@ -75,6 +76,9 @@ export async function loadItem(id: string): Promise<DetailData> {
     // A package: what the version sold now holds, or the one that waits for its review.
     const held = item.kind === "package" ? commercial?.versionId ?? pending?.id : undefined;
     const contents = held ? { versionId: held, rows: await packageVersionRows(db, held) } : null;
-    return { kind: "ok" as const, item, commercial, versions, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), pkp: await clinicIsPkp(db), ...x.base };
+    // where its stock is kept, for who opens Stok; null when it has no stock item yet
+    const stocked = (item.kind === "product" || item.kind === "material") && STOCK_READERS.has(x.base.role)
+      ? (await db.query<{ id: string }>(`select id from stock_items where catalog_item_id = $1 limit 1`, [id])).rows[0]?.id ?? null : undefined;
+    return { kind: "ok" as const, item, commercial, versions, stocked, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), pkp: await clinicIsPkp(db), ...x.base };
   });
 }

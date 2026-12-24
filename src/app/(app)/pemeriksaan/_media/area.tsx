@@ -65,7 +65,7 @@ function AreaFields({ ctx, path, media, area, label, act, s }: { ctx: RenderedCo
         <option value="" disabled>Pilih</option>
         {(Object.keys(AREA_LABEL) as PhotoArea[]).map((a) => <option key={a} value={a}>{AREA_LABEL[a]}</option>)}
       </FormSelect>
-      <p className={FIELD_HINT}>BC melihat foto wajah. Foto area pribadi hanya untuk dokter yang menangani dan Penanggung Jawab Klinik.</p>
+      <p className={FIELD_HINT}>Beauty Consultant selalu melihat foto wajah; foto badan hanya bila klinik mengizinkannya. Foto area pribadi hanya untuk dokter yang menangani dan Penanggung Jawab Klinik.</p>
       <SubmitButton variant="outline" pendingLabel="Menyimpan…" className="min-h-[var(--target-clinical)] justify-self-start">Simpan Tanda</SubmitButton>
       <FormNotice answer={s} />
     </form>

@@ -166,7 +166,7 @@ export function CreatePromoForm({
 
         <FormSection title="Syarat pemakaian" description="Semua boleh kosong. Kasir melihat syarat ini saat memilih kode." stacked>
           <div className={pair}>
-            <Field label="Belanja minimum (Rp)" help="Total tagihan sebelum diskon, tanpa obat.">
+            <Field label="Tagihan minimum (Rp)" help="Total tagihan sebelum diskon, tanpa obat.">
               {(c) => <FormInput {...c} name="minSpend" lock="rupiah" defaultValue={v("minSpend")} placeholder="Contoh: 1.000.000" />}
             </Field>
             <div className="grid min-w-0 content-start gap-2 text-sm">

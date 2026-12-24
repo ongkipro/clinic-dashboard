@@ -15,14 +15,10 @@ import { FormInput } from "../../../../components/ui/form-input";
 import type { FloatWaiting } from "../../../../modules/accounting/cash/cash";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // Buka Kasir: the float (Modal awal) of the signed-in person's own drawer; a tenant-wide cashier names the branch.
 // The branch starts empty unless there is one only; `waiting`: what the shift before left in the drawer, shown and never filled in, because it is counted.
@@ -34,7 +30,7 @@ export function OpenForm({ ctx, branches, hint: note, waiting = [] }: { ctx: Ren
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="min-w-0">
       <ContextFields ctx={ctx} /><Key />
-      <FormSection title="Buka shift Anda" description={note === "own" ? "Ini membuka laci Anda sendiri. Shift kasir lain ada di riwayat." : "Jika kasir belum dibuka, pembayaran pertama akan membukanya dengan uang yang ditinggalkan shift sebelumnya."}
+      <FormSection title="Buka shift Anda" description={note === "own" ? "Yang dibuka laci Anda sendiri. Shift kasir lain ada di riwayat." : "Bila belum dibuka, shift terbuka sendiri saat pembayaran pertama, dengan modal awal dari uang yang ditinggalkan shift sebelumnya."}
         foot={<FormFoot><SubmitButton pendingLabel="Memproses…">Buka Kasir</SubmitButton></FormFoot>}>
         {branches && (
           <Field label="Cabang">
@@ -52,13 +48,13 @@ export function OpenForm({ ctx, branches, hint: note, waiting = [] }: { ctx: Ren
               <FormSelect {...c} key={left.branch_id} name="drawer" defaultValue={s.values?.drawer ?? ""} required>
                 <option value="">Pilih laci</option>
                 <option value="take">{`Melanjutkan laci ${left.from_cashier ? nameParts(left.from_cashier)[0] : "shift sebelumnya"}`}</option>
-                <option value="own">Laci lain, uangnya terpisah</option>
+                <option value="own">Laci lain dengan uang terpisah</option>
               </FormSelect>
             )}
           </Field>
         )}
         {/* Empty by default (the action reads an empty float as Rp0); thousand dots allowed while typing. */}
-        <Field label="Modal awal (Rp)" help={left ? `${[left.left > 0 || !left.added ? `${left.own || !left.from_cashier ? "Shift sebelumnya" : nameParts(left.from_cashier)[0]} meninggalkan ${rp(left.left)}` : "", left.added > 0 ? `${rp(left.added)} ditambah dari kas kecil` : ""].filter(Boolean).join(", ")}. Hitung dulu, lalu isi jumlah yang benar ada di laci.` : "Uang tunai yang sudah ada di laci saat shift mulai."}>
+        <Field label="Modal awal (Rp)" help={left ? `${[left.left > 0 || !left.added ? `${left.own || !left.from_cashier ? "Shift sebelumnya" : nameParts(left.from_cashier)[0]} meninggalkan ${rp(left.left)}` : "", left.added > 0 ? `${rp(left.added)} ditambah dari kas kecil` : ""].filter(Boolean).join(", ")}. Hitung dulu, lalu isi jumlah yang benar ada di laci.` : "Uang tunai yang ada di laci saat shift mulai."}>
           {(c) => <FormInput {...c} lock="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />}
         </Field>
         <FormNotice answer={s} />
@@ -81,7 +77,7 @@ export function CountForm({ ctx, shift, expected, threshold }: { ctx: RenderedCo
       <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Uang tunai di laci (Rp)</span>
         <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
       </label>
-      <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
+      <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai menurut sistem ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (
         <>
           <label htmlFor={`${id}-r`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Alasan selisih</span>

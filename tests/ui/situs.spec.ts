@@ -147,7 +147,7 @@ async function run() {
       throw new Error(`unknown slug missing cache-control private, no-store: ${nfHdrs["cache-control"]}`);
     }
     const nfHtml = await pubPage.evaluate(() => document.documentElement.outerHTML);
-    if (!nfHtml.includes("Halaman Tidak Ditemukan") || !nfHtml.includes("noindex")) {
+    if (!nfHtml.includes("Halaman tidak ditemukan") || !nfHtml.includes("noindex")) {
       throw new Error(`Expected neutral not-found page with noindex for unknown slug (status=${nfRes.status()})`);
     }
     if (nfHtml.includes(seed.slug) || nfHtml.includes("Klinik Situs Sintetis")) {

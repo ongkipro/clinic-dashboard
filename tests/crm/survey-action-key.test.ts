@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const record = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({
     kind: "ok",
@@ -50,7 +50,7 @@ describe("Catat Survei key rule (HYG-AUDIT-22)", () => {
 
     record.mockRejectedValueOnce(Object.assign(new CommandError("ERR_IDEMPOTENCY_CONFLICT"), { reason: "visit_surveyed" }));
     const s3 = await surveyAction(s2, form(crypto.randomUUID(), "5"));
-    expect(s3.n).toBe(4);
+    expect(s3.n).toBe(3); // a conflict keeps the key (kasir/retry.ts): nothing is stored under it, pressing again asks the same
     expect(s3.error).toBe("Kunjungan ini sudah punya survei.");
   });
 

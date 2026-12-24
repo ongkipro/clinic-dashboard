@@ -11,7 +11,7 @@ import { LoadingList, SuccessNotice } from "../../../../../components/ui/states"
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { Facts } from "../../../katalog/page-parts";
 import { loadItem } from "../../data";
-import { ApprovalLink, branchQ, link, muted, NotOkState, RecallRecipients, wideRole } from "../../frame";
+import { ApprovalLink, branchQ, link, muted, NotOkState, RecallRecipients, UntilBadge, wideRole } from "../../frame";
 import { COSMETIC_INJECTED } from "../../../../../modules/inventory/cosmetic-number";
 import { hasPack } from "../../../../../modules/inventory/pack";
 import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, RetireSpecialForm, SpecialForm, VialDisposeForm } from "../../forms";
@@ -21,7 +21,7 @@ import { ProfileForm } from "../../golongan/forms";
 import { MISSING, profileFacts } from "../../golongan/labels";
 import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, moveName, ORDERERS, orderedText, PATIENT_USE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Item — Stok" };
+export const metadata: Metadata = { title: "Item · Stok" };
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -51,6 +51,9 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
     ...(i.toxin || i.high_value ? [["Tanda", [i.toxin && "Toksin", i.high_value && "Nilai tinggi"].filter(Boolean).join(", ")] as [string, string]] : []),
     ...(i.patient_use ? [["Setelah dibuka", PATIENT_USE_LABEL[i.patient_use]] as [string, string]] : []),
     ...(i.registration_no ? [["Nomor izin edar", i.registration_no] as [string, string]] : []),
+    ...(d.number.registration_until ? [["Berlaku sampai", <span key="u" className="inline-flex min-w-0 flex-wrap items-center gap-2">{date(d.number.registration_until)}<UntilBadge days={d.number.registration_days} /></span>] as [string, React.ReactNode]] : []),
+    ...(d.number.registration_checked_on ? [["Dicek di cekbpom", date(d.number.registration_checked_on)] as [string, string]] : []),
+    ...(d.number.barcode ? [["Barcode", d.number.barcode] as [string, string]] : []),
     ...(d.injected ? [["Perlu dicek", <span key="c" className="text-destructive">{COSMETIC_INJECTED}</span>] as [string, React.ReactNode]] : []),
   ];
   return (
@@ -72,7 +75,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                 <li key={b.id} className="grid min-w-0 gap-3 py-5 first:pt-0 last:pb-0">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <h3 className="m-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{`Batch ${b.batch_no}`}</h3>
-                    {b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge> : <StatusBadge tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</StatusBadge>}
+                    {b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge> : b.state === "active" && b.quantity === 0 ? <StatusBadge tone="neutral">Habis</StatusBadge> : <StatusBadge tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</StatusBadge>}
                     {b.id === i.next_batch_id && <StatusBadge tone="neutral">Dipakai berikutnya</StatusBadge>}
                   </div>
                   <Facts rows={[
@@ -116,7 +119,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ...(d.stock.can_edit_items ? [{ id: "data", label: "Data Item", content: (
           <div className="grid min-w-0 gap-6">
             <ItemForm ctx={d.ctx} value={{ id: i.id, name: i.name, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, opened_use_source: i.opened_use_source, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls,
-              toxin: i.toxin, patient_use: i.patient_use, purchase_unit: i.purchase_unit, pack_size: i.pack_size }}
+              toxin: i.toxin, patient_use: i.patient_use, purchase_unit: i.purchase_unit, pack_size: i.pack_size, ...d.number }}
               unitLocked={i.batches.length > 0 || i.level !== null} />
             <div className="border-t border-border pt-6"><ClassForm ctx={d.ctx} item={i.id} value={d.cls} /></div>
           </div>

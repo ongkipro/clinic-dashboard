@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const io = vi.hoisted(() => ({ role: "owner", staff: {} as Record<string, unknown>, papers: [] as unknown[], fail: null as unknown, calls: [] as unknown[] }));
+const io = vi.hoisted(() => ({ role: "owner", staff: {} as Record<string, unknown>, papers: [] as unknown[], changes: [] as unknown[], fail: null as unknown, calls: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -18,7 +18,7 @@ vi.mock("../../src/db/rls/context", () => ({ withTenantContext: async (_p: unkno
 vi.mock("../../src/modules/org/branches/branches", async (orig) => ({ ...(await orig<object>()), listBranches: async () => [{ id: "00000000-0000-4000-8000-0000000000b1", name: "Cabang Kemang" }, { id: "00000000-0000-4000-8000-0000000000b2", name: "Cabang Senopati" }] }));
 vi.mock("../../src/modules/org/staff/page-data", async (orig) => ({ ...(await orig<object>()), loadStaffDetail: async () => io.staff }));
 const act = async (...a: unknown[]) => { io.calls.push(a); if (io.fail) throw io.fail; return { credentialId: "x", paperId: "x", replayed: false }; };
-vi.mock("../../src/modules/compliance/papers", async (orig) => ({ ...(await orig<object>()), listPapers: async () => io.papers, recordPaper: act }));
+vi.mock("../../src/modules/compliance/papers", async (orig) => ({ ...(await orig<object>()), listPapers: async () => io.papers, openChanges: async () => io.changes, recordPaper: act }));
 vi.mock("../../src/modules/org/licences/alone", async (orig) => ({ ...(await orig<object>()), verifyCredentialAlone: act }));
 vi.mock("../../src/modules/org/licences/licences", async (orig) => ({ ...(await orig<object>()), recordCredential: act }));
 
@@ -39,7 +39,7 @@ async function render(mod: { default: (p: never) => unknown }, params: object, q
 }
 const form = (o: Record<string, string | File>) => { const f = new FormData(); for (const [k, v] of Object.entries({ ctx_t: CTX.t, ctx_r: io.role, ctx_b: "", ...o })) f.append(k, v); return f; };
 const PDF = () => new File(["%PDF-1.4"], "izin.pdf", { type: "application/pdf" });
-beforeEach(() => { io.role = "owner"; io.staff = staff(); io.papers = []; io.fail = null; io.calls = []; });
+beforeEach(() => { io.role = "owner"; io.staff = staff(); io.papers = []; io.changes = []; io.fail = null; io.calls = []; });
 
 describe("Tambah / Perpanjang Kredensial", () => {
   const page = () => import("../../src/app/(app)/staf/[id]/kredensial/baru/page");
@@ -140,7 +140,43 @@ describe("Dokumen Cabang", () => {
   it("the form is for one paper of one branch; anything else is not found", async () => {
     const html = await render(await add(), {}, { cabang: B1, jenis: "akreditasi" });
     expect(text(html)).toContain("Lembaga akreditasi");
-    for (const q of [{ cabang: id(77), jenis: "akreditasi" }, { cabang: B1, jenis: "lain" }, {}]) await expect(render(await add(), {}, q)).rejects.toThrow("not-found");
+    for (const q of [{ cabang: id(77), jenis: "akreditasi" }, { cabang: B1, jenis: "bukan" }, {}]) await expect(render(await add(), {}, q)).rejects.toThrow("not-found");
+  });
+  it("an SOP, a contract and another paper stand under their own name; a renewal keeps the name; a private one says so", async () => {
+    const sop = paper({ id: id(3), kind: "sop", title: "SOP sterilisasi alat", validUntil: null, daysLeft: null });
+    const old = paper({ id: id(4), kind: "perjanjian", title: "Sewa lama", validUntil: "2026-01-02", daysLeft: -90 });
+    const contract = paper({ id: id(5), kind: "perjanjian", title: "Kontrak staf", private: true, validUntil: null, daysLeft: null });
+    io.papers = [sop, old, contract];
+    const html = await render(await list(), {});
+    expect(text(html)).toContain("SOP sterilisasi alat");
+    expect(text(html)).toContain("hanya Owner dan Admin Pusat");
+    expect(html).toContain(`jenis=sop&amp;ganti=${id(3)}`);
+    expect(html).not.toContain(`ganti=${id(4)}`); // 60 days past its end it stands under Dokumen sebelumnya
+    const renew = await render(await add(), {}, { cabang: B1, jenis: "sop", ganti: id(3) });
+    expect(renew).toMatch(/<input[^>]*readOnly=""[^>]*value="SOP sterilisasi alat"/i);
+    expect(await render(await add(), {}, { cabang: B1, jenis: "perjanjian", ganti: id(5) })).toMatch(/<input[^>]*name="private"[^>]*checked=""/);
+    expect(await render(await add(), {}, { cabang: B1, jenis: "sop" })).not.toMatch(/readOnly=""/i);
+    await expect(render(await add(), {}, { cabang: B1, jenis: "sop", ganti: id(9) })).rejects.toThrow("not-found");
+    const { recordPaperAction } = await import("../../src/app/(app)/kepatuhan/dokumen/actions");
+    const base = { key: id(7), branch: B1, kind: "sop", issuer: "Owner", document_date: "2026-01-02", file: PDF() };
+    expect((await recordPaperAction({}, form(base))).error).toBe("Isi nama dokumennya, 2 sampai 120 huruf.");
+    expect((await recordPaperAction({}, form({ ...base, title: "SOP sterilisasi alat", private: "1" }))).ok).toBe("SOP sterilisasi alat disimpan.");
+    expect(io.calls.at(-1)).toMatchObject([expect.anything(), id(7), B1, { title: "SOP sterilisasi alat", private: false }]); // only a contract can be private
+  });
+  it("a change of doctor or responsible person asks for the report, with the button only for who may record it", async () => {
+    io.changes = [{ id: id(6), branchId: B1, name: "dr. Uji Baru", part: "doctor", change: "start", on: "2026-12-20" }];
+    const html = await render(await list(), {});
+    expect(text(html)).toContain("dr. Uji Baru mulai praktik di cabang ini, tercatat 20 Des 2026");
+    expect(html).toContain("Catat Bukti Lapor");
+    io.role = "auditor";
+    const au = await render(await list(), {});
+    expect(text(au)).toContain("dr. Uji Baru");
+    expect(au).not.toContain("Catat Bukti Lapor");
+  });
+  it("Jam Buka: days open under 8 hours are named, closed days are not", async () => {
+    const { shortDays } = await import("../../src/app/(app)/pengaturan/cabang/labels");
+    const h = (weekday: number, opens: string, closes: string) => ({ weekday, opens, closes });
+    expect(shortDays([h(1, "09:00", "17:00"), h(2, "10:00", "13:00"), h(2, "14:00", "18:00"), h(6, "10:00", "14:00"), h(0, "16:00", "24:00")])).toEqual([2, 6]);
   });
   it("a refusal says which field; the end date is asked only where the paper has one", async () => {
     const { recordPaperAction } = await import("../../src/app/(app)/kepatuhan/dokumen/actions");

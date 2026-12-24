@@ -19,6 +19,7 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 import type { Patient } from "../jadwal/forms";
 import { CallerForm, typedPatient } from "../jadwal/baru/caller-form";
 import { ArrivalBadges } from "./badges";
@@ -28,10 +29,6 @@ const input = FIELD_INPUT;
 const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function Branch({ branch }: { branch: string | null }) {
   return branch ? <input type="hidden" name="branch" value={branch} /> : null;
 }
@@ -161,7 +158,7 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state 
             <WorkedStep><Button type="submit" variant={again ? "outline" : "secondary"} className="min-w-[8.5rem]" aria-disabled={pc}>{pc ? "Memanggil…" : again ? "Panggil Ulang" : "Panggil"}</Button></WorkedStep>
           </form>
         ) : <p className={hintCls}>Tambahkan ruang di Pengaturan › Cabang untuk memanggil.</p>}
-        <RowMenu label={`Tindakan lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }]}>
+        <RowMenu label={`Aksi lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }]}>
           {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
           {!step && rooms.length > 0 && <DropdownMenuItem onSelect={() => setMoving(true)}><DoorOpen aria-hidden="true" />Panggil ke Ruang Lain</DropdownMenuItem>}
         </RowMenu>

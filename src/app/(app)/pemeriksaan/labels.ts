@@ -1,5 +1,7 @@
 // Pemeriksaan labels (UX-8, 19:85–91, PR-10; T-052): shared by the pages, the actions and the client forms.
 // A plain module (constants in a "use client" module reach a Server Component only as references).
+import { parseQtyId } from "../../../modules/import/sheet";
+
 // HYG-AUDIT-90: the stored version a sign form posts (a timestamptz as the database's JSON prints it), and the refusal when a newer one is stored.
 export const SHOWN_VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}:\d{2}$/;
 export const STALE_VERSION = "Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru.";
@@ -132,6 +134,15 @@ export function formatDose(micro: number): string {
   const int = s.slice(0, -6).replace(/^0+(?=\d)/, "");
   const frac = s.slice(-6).replace(/0+$/, "");
   return frac ? `${int},${frac}` : int;
+}
+export const DOSE_HINT = "titik pemisah ribuan, koma desimal, contoh: 4 atau 0,5";
+// Round 4: a dose by the app's one number rule ("." thousands, "," decimal, up to 6 decimals) as integer micro-units (no float).
+export function doseOf(text: string): number | null {
+  const q = parseQtyId(text, 6, 1000);
+  if (q === null) return null;
+  const [i, d = ""] = q.split(".");
+  const v = Number(i) * 1_000_000 + Number(d.padEnd(6, "0"));
+  return v >= 1 && v <= 1_000_000_000 ? v : null;
 }
 // UI-6 rupiah ("Rp1.500.000"): Intl puts a no-break space after "Rp"; the app prints it without one.
 export const rupiah = (n: number | null) =>

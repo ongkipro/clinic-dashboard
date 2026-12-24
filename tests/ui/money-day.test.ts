@@ -21,7 +21,7 @@ describe("finance day", () => {
   });
   it("a difference is never titled with a whole id; a receipt number stays as it is", () => {
     const x = (label: string) => explain({ kind: "missing", difference: 150_000, ref: { kind: "execution", id: label, label } } as unknown as Parameters<typeof explain>[0]);
-    expect(x("01a2a589-b521-70d5-8afb-90fb3231fb3b")).toBe("Dokumen 3231FB3B · Belum diposting ke buku besar · +Rp150.000");
+    expect(x("01a2a589-b521-70d5-8afb-90fb3231fb3b")).toBe("Tindakan 3231FB3B · Belum masuk buku besar · +Rp150.000");
     expect(x("KW-KMG-202612-0087")).toContain("KW-KMG-202612-0087 ·");
   });
 });

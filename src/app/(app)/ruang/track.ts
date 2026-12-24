@@ -1,5 +1,5 @@
 // VisitTrack states for a room visit (10:70): the visit's steps as segments; a blocked step names its blocker.
-import type { StepState, VisitStep } from "../../../components/visit-track/visit-track";
+import { currentStep, type StepState, type VisitStep } from "../../../components/visit-track/visit-track";
 import type { Steps } from "../../../modules/treatment/treatment";
 
 const SEGMENT = { intake: "Pendampingan", doctor: "Dokter", selection: "Pilihan", consent: "Persetujuan", payment: "Bayar", preparation: "Persiapan", treatment: "Tindakan", dispensing: "Serahkan" } as const;
@@ -12,4 +12,9 @@ export function track(v: { steps: Steps; closed: boolean; blocker: string | null
   const anyBlocked = Object.values(states).includes("terblokir");
   const text = v.blocker?.trim() || (anyBlocked ? "Menunggu penyelesaian kendala" : "");
   return text ? { states, blocker: text } : { states };
+}
+/** The step a row of Ruang names. Treatment done and no medicine waiting: only closing is left, as Hari Ini says ("Tinggal ditutup"). */
+export function standsAt(v: { steps: Steps }, states: Partial<Record<VisitStep, StepState>>): VisitStep {
+  const at = currentStep(states)?.step ?? "Selesai";
+  return at === "Serahkan" && v.steps.treatment === "done" && v.steps.dispensing === "not_started" ? "Selesai" : at;
 }

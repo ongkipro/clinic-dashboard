@@ -130,6 +130,15 @@ describe("evidence", () => {
     expect(io.confirm.mock.calls).toEqual([["db", ID, { copyRequestId: COPY, artifactSha256: sha256, channel: "in_person", handedOffAt: day(2), handoffRef: "SR-2026-01" }]]);
   });
 
+  it("0355: a checked copy whose file the app knows asks for no file, and posts none", async () => {
+    const html = render(ConfirmCopyHandoffForm, { fileKnown: true, verifiedAt: day(1), copies: [{ id: COPY, requestedAt: day(1), recordCount: 1 }] });
+    expect(html).not.toMatch(/type="file"/);
+    io.confirm.mockClear();
+    const s = await confirmCopyHandoffAction({}, post(html, { id: ID, copy_request_id: COPY, handoff_channel: "in_person", handed_off_at: "2026-12-02T10:00:00", handoff_ref: "SR-2026-01" }));
+    expect(s.error).toBeUndefined();
+    expect(io.confirm.mock.calls[0][2]).toMatchObject({ copyRequestId: COPY, artifactSha256: null });
+  });
+
   it("a copy is linked with the receipt number it was handed over with", async () => {
     const items = evidenceOf({ ...none, recordCopies: [copy] } as never, []);
     const html = render(LinkEvidenceForm, { items });

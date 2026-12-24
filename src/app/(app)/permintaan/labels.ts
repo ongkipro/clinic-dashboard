@@ -1,7 +1,7 @@
 // Permintaan Klinis labels (UX-27, 19:93, PR-45; T-056): shared by the pages, the actions and the forms.
 import { ROLE_LABEL } from "../../../components/shell/nav";
 
-export const KIND_LABEL: Record<string, string> = { addition: "Tindakan Tambahan", plan_change: "Ubah Rencana", substitution: "Tukar Treatment" };
+export const KIND_LABEL: Record<string, string> = { addition: "Tindakan Tambahan", plan_change: "Ubah Rencana", substitution: "Tukar Layanan" };
 export const STATE: Record<string, { tone: "neutral" | "warning" | "success" | "danger"; label: string }> = {
   pending: { tone: "warning", label: "Menunggu" },
   approved: { tone: "success", label: "Disetujui" },

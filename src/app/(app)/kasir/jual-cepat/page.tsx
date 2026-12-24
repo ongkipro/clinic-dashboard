@@ -13,7 +13,7 @@ import { COUNTER, SEGMENTS } from "../labels";
 import { WaitingPickups } from "../pickups";
 import { ProductSearch } from "../product-search";
 
-export const metadata: Metadata = { title: "Jual Cepat — Kasir" };
+export const metadata: Metadata = { title: "Jual Cepat · Kasir" };
 const CAP = 50; // kasir_counter_items LIMIT
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

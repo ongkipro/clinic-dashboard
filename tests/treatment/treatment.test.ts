@@ -29,6 +29,7 @@ import { billAndPay } from "../support/bill";
 import { receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { wibDay } from "../support/dates";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -60,15 +61,6 @@ const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof Co
 const blocked = (x: Promise<unknown>) => x.then(() => [] as string[], (e) => blockersOf(e));
 const key = () => crypto.randomUUID();
 const day = wibDay; // HYG-018: the Asia/Jakarta calendar date (the branch-local day the writers compare with)
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, profession: "dokter" | "perawat", branch: string) {
   const permit = profession === "dokter" ? "sip" : "sipp";
   for (const [kind, b] of [["str", null], [permit, branch]] as const) {

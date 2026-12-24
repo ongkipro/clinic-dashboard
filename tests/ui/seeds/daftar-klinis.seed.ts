@@ -15,16 +15,7 @@ import { createRequest } from "../../../src/modules/clinical/requests/requests";
 import { reserveSession, setPackageContents } from "../../../src/modules/packages/packages";
 import { stepUpForTests } from "../../support/step-up";
 import { PASSWORD, startSeed } from "./_clinic";
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
+import { png } from "../../support/png";
 
 it("seeds the clinical lists browser check", { timeout: 300_000 }, async () => {
   const s = await startSeed();

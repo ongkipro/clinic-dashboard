@@ -5,8 +5,10 @@
 import { parseWhole } from "../../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { attachOpeningDeposit } from "../../../../modules/cashier/deposits/deposits";
@@ -23,20 +25,21 @@ import { rp } from "../labels";
 import { cardDetails } from "../../../../modules/cashier/kasir/tender";
 
 export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string; seen?: string };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta kasir atau manajer cabang.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Kasir klinik sedang tidak dapat dipakai.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   ERR_NOT_AVAILABLE: "Metode bayar ini dimatikan di Pengaturan › Uang & Kasir.",
   ERR_SESSION_NOT_UNLOCKED: "Sesi belum bisa dipesan: pembayaran belum mencukupi nilai sesi.",
   ERR_PACKAGE_EXPIRED: "Paket sudah tidak berlaku.",
 };
 const REASON: Record<string, string> = {
+  "an approval for this subject is already pending or granted": "Ini sudah diajukan. Tunggu keputusannya di Persetujuan.",
+  session_moved: "Sesi paket ini baru saja dipesan di layar lain, jadi belum dicatat. Lihat dulu apakah sesinya sudah cukup.",
   match_details: "Isi nama, nomor HP dan jumlah DP seperti di daftar DP lama.",
   match_manager: "Nama, nomor HP atau jumlahnya tidak sama dengan data pasien. Minta manajer cabang yang memasangkan.",
   session_in_treatment: "Sesi sedang dipakai di ruang tindakan.",
@@ -46,15 +49,15 @@ const REASON: Record<string, string> = {
   package_replaced: "Paket ini sudah punya versi baru, jadi isi ini tidak disimpan. Buka lagi Isi Paket dari Templat Paket.",
   no_session: "Tidak ada sesi tersedia untuk layanan ini.",
   service_billed: "Layanan ini sudah ada di tagihan kunjungan. Batalkan atau kembalikan dulu tagihannya bila pasien ingin memakai sesi paket.",
-  reason: "Tulis alasan (3–500 karakter).",
-  contents: "Pilih layanan (tanpa duplikat) dan jumlah 1–50.",
+  reason: "Tulis alasan (3 sampai 500 huruf).",
+  contents: "Pilih layanan yang berbeda di tiap baris dan isi jumlah sesi 1 sampai 50.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
   // T-082 sharing
-  sharing_disabled: "Paket ini tidak dapat dibagi (templatnya tidak mengizinkan saat dijual).",
+  sharing_disabled: "Paket ini tidak bisa dibagi ke pasien lain. Aturannya sudah ditetapkan saat paket dijual.",
   beneficiary_owner: "Pemilik paket tidak perlu didaftarkan sebagai penerima manfaat.",
-  beneficiary: "Pilih pasien dan tulis alasan (3–500 karakter).",
-  beneficiary_reserved: "Penerima ini masih punya reservasi sesi paket. Batalkan reservasinya dulu.",
+  beneficiary: "Pilih pasien dan tulis alasan (3 sampai 500 huruf).",
+  beneficiary_reserved: "Penerima ini masih punya sesi paket yang dipesan. Batalkan pesan sesinya dulu.",
   "patient not found": "Pasien tidak ditemukan. Cari ulang.",
   "beneficiary not found": "Penerima manfaat tidak ditemukan. Muat ulang halaman.",
   // HYG-AUDIT-114 DP awal (imported deposits)
@@ -63,7 +66,7 @@ const REASON: Record<string, string> = {
   "appointment does not match opening deposit scope": "Janji ini tidak cocok: pilih janji pasien yang sama di cabang DP ini yang masih terjadwal.",
   "active catalog service version required": "Layanan pada janji ini sudah tidak aktif di Katalog. Pilih janji lain.",
   // T-083 schedules (reminders only)
-  schedule: "Isi tanggal dan jumlah setiap baris (1–24 baris).",
+  schedule: "Isi tanggal dan jumlah di setiap baris, 1 sampai 24 baris.",
   schedule_dates: "Tanggal harus berurutan dan baris pertama paling cepat hari ini.",
   schedule_above_open: "Jumlah jadwal melebihi sisa yang belum dibayar.",
   schedule_too_many_rows: "Jumlah baris melebihi batas cicilan di Pengaturan › Uang & Kasir.",
@@ -74,19 +77,18 @@ const REASON: Record<string, string> = {
   "schedule not found": "Jadwal tidak ditemukan. Muat ulang halaman.",
   // HYG-AUDIT-39 W7 tindakan terhenti → saldo (BILL-14, BILL-25)
   already_moved: "Nilai tindakan ini sudah dipindah ke saldo.",
-  not_movable: "Nilai tindakan ini tidak dapat dipindah: belum dibayar penuh, ditanggung sesi paket, atau tindakan tidak terhenti oleh klinik/medis.",
+  not_movable: "Nilai tindakan ini tidak bisa dipindah. Yang bisa dipindah hanya tindakan yang dibayar penuh tanpa sesi paket dan dihentikan oleh klinik atau atas pertimbangan medis.",
   "execution not found": "Tindakan tidak ditemukan di cabang ini. Muat ulang halaman.",
   // HYG-AUDIT-22 Tukar Sesi (BILL-11)
-  substitution: "Pilih layanan pengganti dan tulis alasan (3–500 karakter).",
+  substitution: "Pilih layanan pengganti dan tulis alasan (3 sampai 500 huruf).",
   substitution_pending: "Sesi ini sudah punya pengajuan tukar yang menunggu dokter.",
   substitution_dearer: "Sesi ini sudah ditukar ke layanan yang lebih mahal dan tidak dapat ditukar lagi. Pakai sesi ini (bayar selisihnya bila belum) atau batalkan paket.",
   service: "Layanan pengganti harus layanan lain yang punya harga di cabang ini.",
   "session not found": "Sesi tidak ditemukan. Muat ulang halaman.",
-  "substitution not found": "Selisih ini tidak dapat ditagih: belum disetujui dokter atau sudah ditagih. Muat ulang halaman.",
+  "substitution not found": "Selisih ini belum disetujui dokter atau sudah ditagih. Muat ulang halaman.",
   substitution_line: "Selisih ditagih untuk layanan pengganti yang disetujui, tanpa diskon.",
-  package_invoice: "Tagihan selisih berdiri sendiri: satu baris, atas nama pemilik paket.",
+  package_invoice: "Selisih ditagih sendiri, atas nama pemilik paket.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0) + 1 });
@@ -94,7 +96,7 @@ const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     const need = /^need (\d+)$/.exec(r);
@@ -102,10 +104,8 @@ const message = (e: unknown) => {
     if (e.code === "ERR_SESSION_NOT_UNLOCKED" && r === "substitution") return "Sesi ini tidak dapat ditukar: sudah dipakai, sedang di ruang tindakan, atau belum terbayar.";
     return REASON[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("paket-saldo: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("paket-saldo", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => PaketState): Promise<PaketState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
@@ -130,12 +130,15 @@ export async function reserveAction(p: PaketState, f: FormData): Promise<PaketSt
   const visit = str(f, "visit");
   const service = str(f, "service");
   if (!UUID.test(pkg) || !UUID.test(visit) || (service && !UUID.test(service))) return stay(p, { error: "Pilih kunjungan hari ini." });
-  return run(p, f, (db, key) => reserveSession(db, key, pkg, visit, service || undefined), () => ({ ok: "Sesi dipesan untuk kunjungan ini." }));
+  const seen = str(f, "reserved");
+  const s = await run(p, f, (db, key) => reserveSession(db, key, pkg, visit, service || undefined, /^\d{1,3}$/.test(seen) ? Number(seen) : undefined), () => ({ ok: "Sesi dipesan untuk kunjungan ini." }));
+  if (s.error === REASON.session_moved) revalidatePath("/kasir", "layout"); // the page shows the session the other screen took
+  return s;
 }
 export async function releaseAction(p: PaketState, f: FormData): Promise<PaketState> {
   const session = str(f, "session");
   if (!UUID.test(session)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, async (db, key) => { await releaseSession(db, key, session); return null; }, () => ({ ok: "Reservasi sesi dibatalkan." }));
+  return run(p, f, async (db, key) => { await releaseSession(db, key, session); return null; }, () => ({ ok: "Pesan sesi dibatalkan." }));
 }
 export async function cancelAction(p: PaketState, f: FormData): Promise<PaketState> {
   const pkg = str(f, "package");

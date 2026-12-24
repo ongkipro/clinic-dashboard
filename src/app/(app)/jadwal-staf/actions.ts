@@ -1,16 +1,17 @@
 "use server";
-// Jadwal Staf actions (UX-33, PR-48, T-043): save the week, add or cancel leave. Each refuses a form
+// Jadwal Staf actions (UX-33, PR-48, T-043): save the week, add or cancel leave, answer a leave asked by the staff (0384). Each refuses a form
 // rendered in another context first (HYG-009 B2-1); the database decides authority and validation. The
 // grid posts the staff it shows (staff=<id>, repeated) and one cell per staff and day:
 // s_<staffId>_<date>_starts / _ends, optional _bstart / _bend, and _was, the cell as it was drawn.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Conflict, conflictsOf, type Scope } from "../../../modules/scheduling/appointments/conflicts";
-import { addLeave, cancelLeave, type LeaveKind, otherBranches, returnFromLeave, type ShiftRow, setWeek, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+import { addLeave, cancelLeave, decideLeaveRequest, type LeaveKind, openLeaveRequests, otherBranches, returnFromLeave, type ShiftRow, setWeek, weekShifts } from "../../../modules/scheduling/rosters/rosters";
 import { dayLabel } from "./labels";
 import { boxText, mergeWeek } from "./week-copy";
 
@@ -18,7 +19,6 @@ import { boxText, mergeWeek } from "./week-copy";
 export type { Conflict };
 export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; conflicts?: Conflict[] };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah jadwal ini.",
   ERR_NOT_FOUND: "Cabang atau data tidak ditemukan. Muat ulang halaman.",
@@ -33,23 +33,23 @@ const COPY: Record<string, string> = {
   outside_week: "Tanggal di luar minggu yang dibuka.",
   staff_not_at_branch: "Staf tidak ditugaskan di cabang ini.",
   staff_not_listed: "Data jadwal tidak cocok dengan daftar staf. Muat ulang halaman.",
-  staff: "Daftar staf tidak valid. Muat ulang halaman.",
+  staff: "Daftar staf tidak terbaca. Muat ulang halaman.",
   rows: "Pilih jam mulai dan selesai, misalnya 09.00–17.00.",
-  week: "Minggu tidak valid. Muat ulang halaman.",
+  week: "Minggu tidak terbaca. Muat ulang halaman.",
   leave_past: "Cuti tidak boleh dimulai sebelum hari ini (zona waktu cabang).",
   leave_cancelled: "Cuti ini sudah dibatalkan.",
   leave_overlap: "Staf ini sudah tercatat tidak masuk pada hari itu. Lihat daftar Cuti & izin di minggu itu.",
   leave_not_running: "Cuti ini sudah selesai atau sudah dibatalkan. Muat ulang halaman.",
+  leave_request_answered: "Pengajuan ini sudah dijawab orang lain atau dibatalkan stafnya. Muat ulang halaman.",
+  own_leave_request: "Pengajuan Anda sendiri dijawab orang lain: manajer lain, Owner, atau Admin Pusat.",
   dates: "Tanggal selesai harus sama atau setelah tanggal mulai.",
   kind: "Pilih jenis ketidakhadiran.",
   reason: "Tulis alasan (minimal 3 huruf).",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$"))) as Record<string, string>;
 const done = (prev: JadwalState, s: JadwalState): JadwalState => ({ ...s, n: (prev.n ?? 0) + 1 });
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function run<T>(prev: JadwalState, f: FormData, work: (db: Db) => Promise<T>, ok: string | ((r: T) => string), scope?: Scope): Promise<JadwalState> {
+async function run<T>(prev: JadwalState, f: FormData, work: (db: Db) => Promise<T>, ok: string | ((r: T) => string), where?: Scope | (() => Scope | undefined)): Promise<JadwalState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
@@ -61,6 +61,7 @@ async function run<T>(prev: JadwalState, f: FormData, work: (db: Db) => Promise<
     if (e instanceof CommandError) {
       const r = (e as { reason?: string }).reason ?? "";
       let conflicts: Conflict[] | undefined;
+      const scope = typeof where === "function" ? where() : where;
       if (r === "appointment_conflict" && scope) {
         // a second, read-only transaction (the refused one rolled back); a failed read only leaves the list out
         conflicts = await withTenantContext(await appPool(), rc.active.context, (db) => conflictsOf(db, scope)).catch(() => undefined);
@@ -153,4 +154,29 @@ export async function returnLeaveAction(prev: JadwalState, f: FormData): Promise
   const id = str(f, "id");
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   return run(prev, f, (db) => returnFromLeave(db, id), "Staf ini bisa dijadwalkan lagi mulai hari ini.");
+}
+
+// Setujui or Tolak of a leave the staff member asked for (0384). Approving runs leave_add, so booked appointments refuse it and are listed here.
+export async function decideRequestAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
+  const id = str(f, "id");
+  const branch = str(f, "branch");
+  const answer = str(f, "answer");
+  if (!UUID.test(id) || !UUID.test(branch) || !["setuju", "tolak"].includes(answer)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  const approve = answer === "setuju";
+  const reason = str(f, "reason");
+  if (!approve && (reason.length < 3 || reason.length > 500)) return done(prev, { error: "Tulis alasan menolak, 3 sampai 500 huruf. Staf membaca alasan ini.", values: keep(f) });
+  let scope: Scope | undefined;
+  return run(prev, f, async (db) => {
+    const q = (await openLeaveRequests(db, branch)).find((x) => x.id === id);
+    if (q && approve) {
+      const cap = new Date(`${q.from}T12:00:00Z`);
+      cap.setUTCDate(cap.getUTCDate() + 62); // as addLeaveAction
+      const last = cap.toISOString().slice(0, 10);
+      scope = { branch, staff: [q.staffId], from: q.from, to: q.to < last ? q.to : last };
+    }
+    await decideLeaveRequest(db, id, approve, reason);
+    return q && approve ? otherBranches(db, q.staffId, branch) : [];
+  }, (others) => !approve ? "Pengajuan ditolak. Staf melihat alasannya di Permintaan Saya."
+    : others.length === 0 ? "Pengajuan disetujui dan tercatat di jadwal." : `Pengajuan disetujui untuk cabang ini. Staf ini juga bekerja di ${others.join(", ")}: di sana perlu dicatat tersendiri.`,
+    () => scope);
 }

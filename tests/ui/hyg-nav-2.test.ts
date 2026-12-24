@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NAV } from "../../src/components/shell/nav";
-import { countByStatus, filterReservations, listState, onlineQueue, parseStatus, waitlistGroups } from "../../src/app/(app)/jadwal/daftar/model";
+import { callMessage, callQueue, countByStatus, filterReservations, listState, onlineQueue, parseStatus, waitlistGroups } from "../../src/app/(app)/jadwal/daftar/model";
 import { checkMerge, checkReason, pairToMerge } from "../../src/app/(app)/pasien/gabung/model";
 import { filterHouseholds, groupKey, households, maskPhone, normPhone } from "../../src/app/(app)/pasien/keluarga/model";
 import { minDp, sessions, sharingLabel } from "../../src/app/(app)/layanan/paket/model";
@@ -74,6 +74,11 @@ describe("Daftar Reservasi / Booking Online / Daftar Tunggu", () => {
     expect(parseStatus("batal")).toBe("batal");
     expect(parseStatus("__proto__")).toBe("semua");
     expect(parseStatus(undefined)).toBe("semua");
+  });
+  it("Besok: who still has to be called first, then who said yes; the message names clinic, day and time only", () => {
+    expect(callQueue(cal).map((r) => r.id)).toEqual(["a8", "a1", "a2", "a3"]);
+    expect(callMessage("Klinik Uji", "Jumat, 25 Des 2026", "10.00 WIB")).toBe(
+      "Halo, kami dari Klinik Uji. Kami ingin memastikan janji Anda pada Jumat, 25 Des 2026 jam 10.00 WIB. Mohon balas pesan ini bila Anda jadi datang, atau bila perlu pindah jadwal. Terima kasih.");
   });
   it("online queue: online and still waiting (held or booked) only", () => {
     expect(onlineQueue(cal).map((r) => r.id)).toEqual(["a1", "a2"]);

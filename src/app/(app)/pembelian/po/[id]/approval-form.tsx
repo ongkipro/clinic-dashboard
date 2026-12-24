@@ -6,9 +6,9 @@ import { Field } from "../../../../../components/ui/field";
 import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FIELD_TEXTAREA } from "../../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { type BuyFormState, poRequestAction } from "../../actions";
-import { Key } from "../../forms";
 
 export function RequestForm({ ctx, po }: { ctx: RenderedContext; po: string }) {
   const [s, act] = useActionState<BuyFormState, FormData>(poRequestAction, {});

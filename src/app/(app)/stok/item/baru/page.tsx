@@ -5,18 +5,18 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
-import { Fresh } from "../../../pembelian/forms";
+import { Fresh } from "../../../pembelian/form-parts";
 import { loadNewItem } from "../../data";
 import { link, muted, NotOkState } from "../../frame";
 import { ItemForm } from "../../forms";
 
-export const metadata: Metadata = { title: "Tambah Item — Stok" };
+export const metadata: Metadata = { title: "Tambah Item · Stok" };
 const Title = () => <PageTitle title="Tambah Item" subtitle="Bahan atau produk Katalog yang ingin dicatat stoknya." back={{ label: "Master Item", href: "/stok/item" }} />;
 // Katalog & Harga editors (katalog/data.ts EDITORS): only they can add the catalogue item a stock item needs.
 const CATALOG_EDITORS = new Set(["owner", "admin_pusat", "manager"]);
 
-async function Body() {
-  const d = await loadNewItem();
+async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [d, { katalog }] = [await loadNewItem(), await searchParams]; // ?katalog= from the item's page in Katalog
   // A stock reader who may not add items (e.g. the owner) reads Master Item; the refusal names who may add (audit V5).
   if (d.kind !== "ok") return <NotOkState d={d} title="Tambah Item" page="/stok/item" />;
   if (!d.stock.can_edit_items) {
@@ -39,7 +39,7 @@ async function Body() {
           {editor && <Link href="/katalog/baru?jenis=material" className={`${link} justify-self-start`}>Tambah di Katalog</Link>}
         </>
       )}
-      <Fresh><ItemForm ctx={d.ctx} options={d.options} /></Fresh>
+      <Fresh key={String(katalog)}><ItemForm ctx={d.ctx} options={d.options} pick={d.options.find((o) => o.catalog_item_id === katalog)?.catalog_item_id} /></Fresh>
       {/* GAP-07: opening stock for many batches at once (the stock receivers; items are added from the file's unit). */}
       {!none && d.stock.can_receive && ["pharmacist", "purchasing"].includes(d.stock.role) && (
         <p className={muted}>Punya banyak item? <Link href="/stok/impor" className={link}>Impor Stok Awal</Link> menambahkan item dan stoknya sekaligus.</p>
@@ -48,10 +48,10 @@ async function Body() {
   );
 }
 
-export default function NewItemPage() {
+export default function NewItemPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} />}><Body /></Suspense>
+      <Suspense fallback={<LoadingList rows={4} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );
 }

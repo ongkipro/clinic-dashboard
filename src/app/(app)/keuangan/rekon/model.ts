@@ -19,29 +19,38 @@ export const UNAVAILABLE = "Belum tersedia";
 export const STATUS: Record<CellStatus, { label: string; tone: "success" | "danger" | "warning" | "neutral" }> = {
   cocok: { label: "Cocok", tone: "success" },
   selisih: { label: "Selisih", tone: "danger" },
-  menunggu: { label: "Menunggu posting", tone: "warning" },
+  menunggu: { label: "Menunggu masuk buku besar", tone: "warning" },
   waktu: { label: "Beda periode buku", tone: "neutral" },
   tidak_tersedia: { label: UNAVAILABLE, tone: "neutral" },
 };
 export const KIND: Record<ItemKind, string> = {
-  missing: "Belum diposting ke buku besar",
-  queued: "Menunggu posting (antrean)",
+  missing: "Belum masuk buku besar",
+  queued: "Dalam antrean buku besar",
   orphan: "Ada di buku besar, tidak ada di operasional",
   amount: "Jumlah berbeda",
   placement: "Tanggal atau cabang berbeda",
   timing: "Dibukukan di periode lain",
 };
+// What to do about each kind, under its heading.
+export const HELP: Record<ItemKind, string> = {
+  missing: "Sudah terjadi di klinik, belum ada jurnalnya dan belum di antrean. Kalau besok masih ada di sini, hubungi KlinikMu.",
+  queued: "Masuk sendiri ke buku besar saat antreannya diproses.",
+  orphan: "Ada jurnalnya, tetapi dokumennya tidak ditemukan di operasional. Hubungi KlinikMu.",
+  amount: "Buka dokumennya dan bandingkan dengan jurnalnya di Buku Besar.",
+  placement: "Jumlahnya sama, tetapi tercatat di hari atau cabang lain.",
+  timing: "Bulan asalnya sudah dikunci, jadi dibukukan di bulan berikutnya. Tidak ada yang perlu dikerjakan.",
+};
 export const VERDICT: Record<Verdict, { label: string; tone: "success" | "danger" | "warning" | "neutral" }> = {
   bersih: { label: "Semua cocok", tone: "success" },
   ada_selisih: { label: "Ada selisih", tone: "danger" },
-  menunggu_posting: { label: "Menunggu posting", tone: "warning" },
+  menunggu_posting: { label: "Menunggu masuk buku besar", tone: "warning" },
   ada_pengecualian: { label: "Ada pengecualian", tone: "warning" },
   tidak_lengkap: { label: "Belum lengkap", tone: "neutral" },
 };
 export type { Metric };
 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-export const rp = (n: number) => idr.format(n).replace(/\s/g, "");
+export const rp = (n: number) => idr.format(n).replace(/\s/g, "").replace("-", "−");
 export const signed = (n: number) => (n === 0 ? "Rp0" : `${n < 0 ? "−" : "+"}${rp(Math.abs(n))}`);
 export const amount = (n: number | null) => (n === null ? "—" : rp(n));
 export const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
@@ -49,7 +58,7 @@ export const period = (p: string) => new Intl.DateTimeFormat("id-ID", { month: "
 
 // One line of explanation per item, the reference first (Scenario PR-34: "the difference is listed with the payment reference").
 // A document without a number of its own (a finished treatment) is named by its kind and the end of its id.
-const refName = (i: Item) => i.ref.label.replace(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{4}([0-9a-f]{8})$/i, (_, end: string) => `Dokumen ${end.toUpperCase()}`);
+export const refName = (i: Item) => i.ref.label.replace(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{4}([0-9a-f]{8})$/i, (_, end: string) => `${i.ref.kind === "execution" ? "Tindakan" : "Dokumen"} ${end.toUpperCase()}`);
 export function explain(i: Item): string {
   if (i.kind === "timing") return `${refName(i)} · ${KIND.timing}: ${period(i.bookedPeriod ?? "")} (bulan asal dikunci)`;
   return `${refName(i)} · ${KIND[i.kind]} · ${signed(i.difference)}`;

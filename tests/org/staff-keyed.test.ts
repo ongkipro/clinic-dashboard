@@ -108,7 +108,7 @@ describe("keyed session commands (HYG-AUDIT-49 m3)", () => {
     const fin = await person(A, "finance");
     const cap = await actAs(ap, "admin_pusat");
     const refused = await revokeSessionAction({ n: 1 }, form(cap, { key: crypto.randomUUID(), staff: fin.staffId, session: "" }));
-    expect(refused).toMatchObject({ error: "Anda tidak punya akses untuk tindakan ini.", n: 2 });
+    expect(refused).toMatchObject({ error: "Anda tidak memiliki akses untuk mengubah data staf ini.", n: 2 });
     const c = await actAs(ownA, "owner");
     const nurse = await person(A, "nurse");
     const key = crypto.randomUUID();

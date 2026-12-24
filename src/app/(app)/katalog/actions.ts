@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
 import { cancelApproval } from "../../../modules/approvals/approvals";
 import { CatalogError, type CatalogFields, publish } from "../../../modules/catalog/catalog";
 import { parseWholeId } from "../../../modules/import/sheet";
@@ -15,25 +16,25 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { clinicIsPkp, joinBasis } from "../../../modules/tax/start";
 import { CONTENT_EDITORS } from "./data";
 import { DP_TOO_HIGH, outsideLimits } from "./limits";
+import { unsure } from "../../../lib/unsure";
 
 export type KatalogState = { error?: string; ok?: string; fields?: Record<string, string>; values?: Record<string, string> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = ["service", "product", "package", "material"] as const;
 const TAX = ["exempt_medical", "taxable_service", "taxable_goods", "non_object"] as const;
 const SCOPES = ["guiding_bc", "closing_bc", "new_patient", "performer"] as const;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah katalog.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah Katalog.",
   ERR_NOT_FOUND: "Item tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Kode sudah dipakai atau data sudah berubah. Muat ulang halaman.",
   catalog_review_pending: "Perubahan item ini masih menunggu review. Tunggu keputusannya atau tarik ajuannya dulu.",
-  delegation_floor: "Staf & Delegasi item ini tidak lagi sesuai batas hukum. Ubah di Master Layanan.",
+  delegation_floor: "Staf yang ditetapkan untuk layanan ini tidak lagi sesuai batas hukum. Ubah di Master Layanan, bagian Staf & Delegasi.",
   category_required: "Pilih kategori layanan di Master Layanan.",
   dp_not_below_price: DP_TOO_HIGH,
-  ERR_INVALID_INPUT: "Periksa kembali isian: ada nilai yang tidak valid.",
+  changed_since: "Item ini berubah setelah Anda membukanya, jadi isian ini belum disimpan. Buka halamannya di tab lain untuk melihat isinya sekarang.",
+  ERR_INVALID_INPUT: "Periksa lagi isiannya: ada nilai yang belum benar.",
 };
 
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah or count by the one number rule (DEC-192: "." groups thousands, so "1.5" is refused, never read as 15), empty = null.
 function whole(f: FormData, k: string): number | null | "bad" {
   const s = str(f, k);
@@ -41,7 +42,7 @@ function whole(f: FormData, k: string): number | null | "bad" {
   return parseWholeId(s, 9_999_999_999_999) ?? "bad";
 }
 const NUMBERS = {
-  normal_price: "Harga normal", control_count: "Kontrol gratis", control_validity_days: "Berlaku kontrol", booking_dp_amount: "Nominal DP booking",
+  normal_price: "Harga normal", control_count: "Kontrol gratis", control_validity_days: "Masa berlaku kontrol", booking_dp_amount: "Nominal DP booking",
   min_dp_pct: "DP minimal paket", validity_days: "Masa berlaku paket",
 };
 const refused = (field: string, error: string, atField = "Wajib diisi.") => ({ error, fields: { [field]: atField } });
@@ -92,6 +93,7 @@ export async function publishAction(_p: KatalogState, f: FormData): Promise<Kata
   const reason = str(f, "reason");
   if (itemId && !UUID.test(itemId)) return { error: COPY.ERR_NOT_FOUND, values: keep(f) };
   if (!itemId && (!(KINDS as readonly string[]).includes(kind) || !/^[A-Za-z0-9][A-Za-z0-9-]{1,31}$/.test(code))) return { ...refused("code", "Pilih jenis dan isi kode (huruf, angka, tanda hubung).", "Huruf, angka, tanda hubung; minimal 2."), values: keep(f) };
+  if (itemId && !/^\d{1,9}$/.test(str(f, "seen"))) return { error: "Formulir kedaluwarsa. Muat ulang halaman.", values: keep(f) }; // which version it was drawn from
   if (reason.length < 3 || [...reason].length > 500) return { ...refused("reason", "Tulis alasan perubahan, 3 sampai 500 huruf.", "3 sampai 500 huruf."), values: keep(f) };
   const fields = fieldsOf(f);
   if ("error" in fields) return { error: fields.error, fields: fields.fields, values: keep(f) };
@@ -103,7 +105,7 @@ export async function publishAction(_p: KatalogState, f: FormData): Promise<Kata
   try {
     result = await withTenantContext(await appPool(), rc.active.context, async (db) => {
       if (fields.tax_category === "exempt_medical" && str(f, "tax_by").length < 3 && await clinicIsPkp(db)) return null;
-      return publish(db, itemId ? { itemId } : { kind: kind as (typeof KINDS)[number], code }, fields, reason);
+      return publish(db, itemId ? { itemId } : { kind: kind as (typeof KINDS)[number], code }, fields, reason, itemId ? Number(str(f, "seen")) : undefined);
     });
   } catch (e) {
     if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_FORBIDDEN, values: keep(f) };
@@ -134,9 +136,9 @@ export async function withdrawAction(_p: KatalogState, f: FormData): Promise<Kat
     await withTenantContext(await appPool(), rc.active.context, (db) => cancelApproval(db, approval));
   } catch (e) {
     if (e instanceof CommandError) return { error: e.code === "ERR_NOT_FOUND" ? "Ajuan ini sudah diputuskan atau bukan milik Anda. Muat ulang halaman." : COPY.ERR_FORBIDDEN };
-    throw e;
+    return { error: unsure("katalog", e) };
   }
   revalidatePath("/katalog");
   revalidatePath(`/katalog/${itemId}`);
-  return { ok: "Ajuan ditarik. Versi aktif tidak berubah." };
+  return { ok: "Ajuan ditarik. Data yang sekarang tetap berlaku." };
 }

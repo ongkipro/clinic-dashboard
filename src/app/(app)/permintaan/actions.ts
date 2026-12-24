@@ -5,8 +5,10 @@
 // retry replays, the kasir rule), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { cancelRequest, createRequest, decideRequest, type DoseUnit, type RequestKind } from "../../../modules/clinical/requests/requests";
 import { decideSubstitution } from "../../../modules/packages/packages";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -19,22 +21,21 @@ import { parseQtyId } from "../../../modules/import/sheet";
 // saved counts the sent requests of Usul Permintaan: its fields clear after one is sent and stay after a refusal.
 export type RequestFormState = { saved?: number; error?: string; ok?: string; n?: number; id?: string; consentOpened?: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini pada permintaan klinis.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini pada permintaan klinis.",
   ERR_NOT_FOUND: "Permintaan, pasien, atau rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Permintaan atau rencana sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_APPROVER_IS_REQUESTER: "Anda pengaju, jadi tidak dapat memutuskan permintaan sendiri.",
 };
 const REASON: Record<string, string> = {
   nurse_delegation_not_configured: "Delegasi keputusan untuk perawat belum diatur. Minta dokter atau penanggung jawab klinik memutuskan.",
   bc_may_not_set_dose: "Beauty Consultant tidak menentukan dosis.",
-  version_changed: "Ubah Rencana memakai item yang sama; untuk item lain pilih Tukar Treatment.",
+  version_changed: "Ubah Rencana memakai item yang sama; untuk item lain pilih Tukar Layanan.",
   no_change: "Tidak ada yang berubah dari item rencana.",
-  same_item: "Tukar Treatment harus memilih item lain.",
+  same_item: "Tukar Layanan harus memilih item lain.",
   item_request_pending: "Item ini sudah punya permintaan yang menunggu keputusan.",
   item_removed: "Item rencana ini sudah dihapus.",
   item_started: "Tindakan untuk item ini sudah dimulai atau selesai di kunjungan ini, jadi tidak dapat diubah atau ditukar. Bila perlu tindakan lagi, ajukan Tindakan Tambahan.",
@@ -44,21 +45,18 @@ const REASON: Record<string, string> = {
   decided: "Permintaan ini sudah diputuskan.",
   reason: "Tulis alasan penolakan (minimal 3 huruf).",
   // Tukar Sesi Paket (package_substitution_decide)
-  substitution_decided: "Sudah diputuskan atau sesinya berubah. Muat ulang.",
-  session_changed: "Sudah diputuskan atau sesinya berubah. Muat ulang.",
+  substitution_decided: "Permintaan ini sudah diputuskan atau sesinya berubah. Muat ulang halaman.",
+  session_changed: "Permintaan ini sudah diputuskan atau sesinya berubah. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ saved: p.saved, ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ saved: p.saved, ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("permintaan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("permintaan", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: RequestFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, extra?: (r: R) => Partial<RequestFormState>): Promise<RequestFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
@@ -97,11 +95,11 @@ export async function createRequestAction(p: RequestFormState, f: FormData): Pro
   if (!(kind in KIND_LABEL)) return stay(p, { error: "Pilih jenis permintaan." });
   if (!UUID.test(version)) return stay(p, { error: "Pilih item." });
   if (kind !== "addition" && !UUID.test(target)) return stay(p, { error: "Pilih item rencana yang diubah." });
-  if (!(stage >= 1 && stage <= 20) || !(qty >= 1 && qty <= 1000)) return stay(p, { error: "Tahap 1–20 dan jumlah 1–1000." });
+  if (!(stage >= 1 && stage <= 20) || !(qty >= 1 && qty <= 1000)) return stay(p, { error: "Isi tahap 1 sampai 20 dan jumlah 1 sampai 1.000." });
   if (reason.length < 3) return stay(p, { error: "Tulis alasan (minimal 3 huruf)." });
   let dose: { doseMicro: number; doseUnit: DoseUnit } | null = null;
   if (doseText || unit) {
-    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return stay(p, { error: "Tulis dosis dan satuannya (koma desimal, mis. 0,5)." });
+    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return stay(p, { error: "Tulis dosis dan satuannya (koma desimal, contoh: 0,5)." });
     const [i, d = ""] = doseText.split(".");
     dose = { doseMicro: Number(i) * 1_000_000 + Number(d.padEnd(6, "0")), doseUnit: unit as DoseUnit };
   }
@@ -138,7 +136,7 @@ export async function decideSubstitutionAction(p: RequestFormState, f: FormData)
   const reason = str(f, "reason");
   if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (decision !== "approve" && decision !== "decline") return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (decision === "decline" && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan penolakan (3–500 karakter)." });
+  if (decision === "decline" && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan penolakan (3 sampai 500 huruf)." });
   const out = await run(p, f, decision === "approve" ? "Tukar sesi disetujui." : "Tukar sesi ditolak.",
     (db, key) => decideSubstitution(db, key, id, decision === "approve", decision === "decline" ? reason : null));
   if (out.ok) revalidatePath("/kasir", "layout");

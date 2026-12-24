@@ -1,7 +1,7 @@
 // HYG-AUDIT-43 Foto & Bandingkan pure helpers: grouping by angle (protocol order, newest first, the 12 newest shown), the default compare
 // pair (earliest and latest of one angle), the next angle of a series, and the host paths an action may revalidate.
 import { describe, expect, it } from "vitest";
-import { ANGLE_LABEL, defaultPair, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo } from "../../src/app/(app)/pemeriksaan/_media/labels";
+import { ANGLE_LABEL, defaultPair, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo, photoBefore } from "../../src/app/(app)/pemeriksaan/_media/labels";
 import { PHOTO_ANGLES } from "../../src/modules/clinical/schema";
 
 let n = 0;
@@ -34,6 +34,19 @@ describe("defaultPair", () => {
     expect(defaultPair([d, s1, s2])).toEqual([s1, s2]);
     expect(defaultPair([d, s1])).toBeNull();
     expect(defaultPair([])).toBeNull();
+  });
+});
+
+describe("photoBefore", () => {
+  it("gives the newest photo of the same angle and area, also one of today; never another area, a photo without an area, or one before an area is chosen", () => {
+    const at = (angle: Photo["angle"], day: number, area?: Photo["area"]) => ({ ...photo(angle, day), area }) as Photo;
+    const old = at("depan", 1, "face"); const now = at("depan", 5, "face"); const body = at("depan", 9, "body"); const side = at("samping", 8, "face"); const unnamed = at("depan", 10);
+    const all = [old, now, body, side, unnamed];
+    expect(photoBefore(all, "depan", "face")).toBe(now);
+    expect(photoBefore(all, "depan", "body")).toBe(body);
+    expect(photoBefore(all, "depan", "intimate")).toBeNull();
+    expect(photoBefore(all, "atas", "face")).toBeNull();
+    expect(photoBefore(all, "depan", "")).toBeNull();
   });
 });
 

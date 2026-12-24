@@ -10,7 +10,7 @@ import { FILTER_FORM, FilterFields } from "../../../../components/templates/list
 import { PersonCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { Card, CardContent, CardDescription, CardHeader } from "../../../../components/ui/card";
-import { FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { LoadingList } from "../../../../components/ui/states";
 import { withTenantContext } from "../../../../db/rls/context";

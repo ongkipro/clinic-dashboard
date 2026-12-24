@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "./select";
 import { onFormReset } from "./form-reset";
-import { useIsMobile } from "./use-mobile";
+import { useIsPhone } from "./use-mobile";
 
 export type FormSelectOption = {
   value: string;
@@ -95,6 +95,7 @@ export function parseFormSelectOptions(
         const p = child.props as {
           value?: string | number;
           disabled?: boolean;
+          "data-keywords"?: string;
           children?: React.ReactNode;
         };
         const label = flattenText(p.children).trim();
@@ -104,13 +105,20 @@ export function parseFormSelectOptions(
           if (!placeholder && label) placeholder = label;
           return;
         }
-        items.push({ value, label: label || value, disabled, group });
+        items.push({ value, label: label || value, disabled, group, ...(p["data-keywords"] && { keywords: p["data-keywords"] }) });
       }
     });
   };
 
   walk(children);
   return { items, placeholder };
+}
+
+/** The one option whose keyword (a barcode) is exactly what was typed. A scanner types it and presses Enter. */
+export function exactKeyword(items: FormSelectOption[], query: string): FormSelectOption | null {
+  const q = query.trim().toLocaleLowerCase("id");
+  const hits = q ? items.filter((o) => !o.disabled && o.keywords?.toLocaleLowerCase("id") === q) : [];
+  return hits.length === 1 ? hits[0] : null;
 }
 
 function resolveLabelForTrigger(el: HTMLButtonElement | null): string | null {
@@ -203,7 +211,7 @@ export function FormSelect({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
 }: FormSelectProps) {
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhone();
   const listboxId = React.useId();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [open, setOpen] = React.useState(false);
@@ -303,6 +311,14 @@ export function FormSelect({
     },
     [isControlled, onValueChange, onChange, name],
   );
+
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const hit = e.key === "Enter" ? exactKeyword(items, e.currentTarget.value) : null;
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handleSelect(hit.value);
+  };
 
   const handleOpenChange = React.useCallback(
     (nextOpen: boolean) => {
@@ -404,6 +420,7 @@ export function FormSelect({
                   enterKeyHint="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={onSearchKey}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
                   autoComplete="off"
@@ -515,8 +532,8 @@ export function FormSelect({
             className="w-auto min-w-[max(var(--radix-popover-trigger-width),18rem)] max-w-[min(32rem,calc(100vw-2rem))] p-0"
           >
             <Command>
-              <CommandInput placeholder={searchPlaceholder} value={query} onValueChange={setQuery} />
-              <CommandList id={listboxId}>
+              <CommandInput placeholder={searchPlaceholder} value={query} onValueChange={setQuery} onKeyDown={onSearchKey} />
+              <CommandList id={listboxId} label="Pilihan">
                 <CommandEmpty>{emptyText}</CommandEmpty>
                 {grouped.map((bucket, idx) => (
                   <CommandGroup key={bucket.group ?? `cg-${idx}`} heading={bucket.group}>

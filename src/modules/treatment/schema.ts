@@ -70,6 +70,7 @@ export const treatmentExecutions = pgTable(
     unique("treatment_executions_start_key").on(t.tenantId, t.startCommandKey),
     unique("treatment_executions_finish_key").on(t.tenantId, t.finishCommandKey),
     index("treatment_executions_branch_idx").on(t.tenantId, t.branchId, t.state, t.startedAt),
+    index("treatment_executions_item_idx").on(t.tenantId, t.planItemId), // 0364
     index("treatment_executions_finished_idx").on(t.tenantId, t.finishedAt), // 0187 (HYG-AUDIT-109)
     check("treatment_executions_check", sql`${t.state} in (${inList(EXECUTION_STATES)}) and ${t.stage} in (${inList(EXECUTION_STAGES)})
       and ${t.startedAs} in (${ROOM_ROLES}) and ${t.identityConfirmed} and ${KEY(t.startCommandKey)}

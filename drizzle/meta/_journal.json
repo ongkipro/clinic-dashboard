@@ -2465,6 +2465,461 @@
       "when": 1798100353000,
       "tag": "0353_outside_review_cash_3",
       "breakpoints": true
+    },
+    {
+      "idx": 354,
+      "version": "7",
+      "when": 1798100354000,
+      "tag": "0354_sent_back_and_last_price",
+      "breakpoints": true
+    },
+    {
+      "idx": 355,
+      "version": "7",
+      "when": 1798100355000,
+      "tag": "0355_copy_file_known",
+      "breakpoints": true
+    },
+    {
+      "idx": 356,
+      "version": "7",
+      "when": 1798100356000,
+      "tag": "0356_payment_method_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1798100357000,
+      "tag": "0357_outside_review_cash_4",
+      "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1798100358000,
+      "tag": "0358_paylater_from_saldo",
+      "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "7",
+      "when": 1798100359000,
+      "tag": "0359_same_clinic_changed_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 360,
+      "version": "7",
+      "when": 1798100360000,
+      "tag": "0360_one_unpaid_package",
+      "breakpoints": true
+    },
+    {
+      "idx": 361,
+      "version": "7",
+      "when": 1798100361000,
+      "tag": "0361_method_corrections_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 362,
+      "version": "7",
+      "when": 1798100362000,
+      "tag": "0362_balance_vat_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "7",
+      "when": 1798100363000,
+      "tag": "0363_free_list_testers",
+      "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1798100364000,
+      "tag": "0364_row_readers_keep_their_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1798100365000,
+      "tag": "0365_readers_without_the_clinic_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1798100366000,
+      "tag": "0366_lead_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1798100367000,
+      "tag": "0367_device_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1798100368000,
+      "tag": "0368_joined_appointments",
+      "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1798100369000,
+      "tag": "0369_move_slots",
+      "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1798100370000,
+      "tag": "0370_treatment_points",
+      "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1798100371000,
+      "tag": "0371_payments_now_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1798100372000,
+      "tag": "0372_routine_costs",
+      "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "7",
+      "when": 1798100373000,
+      "tag": "0373_unpaid_package_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "7",
+      "when": 1798100374000,
+      "tag": "0374_product_refill_list",
+      "breakpoints": true
+    },
+    {
+      "idx": 375,
+      "version": "7",
+      "when": 1798100375000,
+      "tag": "0375_before_treatment",
+      "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "7",
+      "when": 1798100376000,
+      "tag": "0376_package_not_scheduled",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1798100377000,
+      "tag": "0377_patient_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "7",
+      "when": 1798100378000,
+      "tag": "0378_small_questions_keep_their_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 379,
+      "version": "7",
+      "when": 1798100379000,
+      "tag": "0379_outside_review_cash_5",
+      "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "7",
+      "when": 1798100380000,
+      "tag": "0380_balance_vat_installments",
+      "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "7",
+      "when": 1798100381000,
+      "tag": "0381_device_warranty_scan_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "7",
+      "when": 1798100382000,
+      "tag": "0382_no_show_without_deposit",
+      "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "7",
+      "when": 1798100383000,
+      "tag": "0383_session_cover_second_round",
+      "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "7",
+      "when": 1798100384000,
+      "tag": "0384_leave_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 385,
+      "version": "7",
+      "when": 1798100385000,
+      "tag": "0385_appointment_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
+      "when": 1798100386000,
+      "tag": "0386_site_text_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 387,
+      "version": "7",
+      "when": 1798100387000,
+      "tag": "0387_branch_papers_more",
+      "breakpoints": true
+    },
+    {
+      "idx": 388,
+      "version": "7",
+      "when": 1798100388000,
+      "tag": "0388_goods_dates_barcode_out",
+      "breakpoints": true
+    },
+    {
+      "idx": 389,
+      "version": "7",
+      "when": 1798100389000,
+      "tag": "0389_report_wait_use",
+      "breakpoints": true
+    },
+    {
+      "idx": 390,
+      "version": "7",
+      "when": 1798100390000,
+      "tag": "0390_clinic_cause_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 391,
+      "version": "7",
+      "when": 1798100391000,
+      "tag": "0391_clinical_values_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 392,
+      "version": "7",
+      "when": 1798100392000,
+      "tag": "0392_support_kind_payments_now",
+      "breakpoints": true
+    },
+    {
+      "idx": 393,
+      "version": "7",
+      "when": 1798100393000,
+      "tag": "0393_refund_invoice_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 394,
+      "version": "7",
+      "when": 1798100394000,
+      "tag": "0394_move_slots_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 395,
+      "version": "7",
+      "when": 1798100395000,
+      "tag": "0395_session_cover_third_round",
+      "breakpoints": true
+    },
+    {
+      "idx": 396,
+      "version": "7",
+      "when": 1798100396000,
+      "tag": "0396_device_state_routine_skip",
+      "breakpoints": true
+    },
+    {
+      "idx": 397,
+      "version": "7",
+      "when": 1798100397000,
+      "tag": "0397_quality_and_recap",
+      "breakpoints": true
+    },
+    {
+      "idx": 398,
+      "version": "7",
+      "when": 1798100398000,
+      "tag": "0398_clinical_values_repairs_2",
+      "breakpoints": true
+    },
+    {
+      "idx": 399,
+      "version": "7",
+      "when": 1798100399000,
+      "tag": "0399_platform_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 400,
+      "version": "7",
+      "when": 1798100400000,
+      "tag": "0400_vendor_access_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 401,
+      "version": "7",
+      "when": 1798100401000,
+      "tag": "0401_vendor_home",
+      "breakpoints": true
+    },
+    {
+      "idx": 402,
+      "version": "7",
+      "when": 1798100402000,
+      "tag": "0402_clinic_follow_up",
+      "breakpoints": true
+    },
+    {
+      "idx": 403,
+      "version": "7",
+      "when": 1798100403000,
+      "tag": "0403_outside_review_cash_6",
+      "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1798100404000,
+      "tag": "0404_clinic_closure",
+      "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1798100405000,
+      "tag": "0405_demo_follow_up",
+      "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1798100406000,
+      "tag": "0406_room_device_down",
+      "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1798100407000,
+      "tag": "0407_tax_review_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1798100408000,
+      "tag": "0408_pharmacy_review_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 409,
+      "version": "7",
+      "when": 1798100409000,
+      "tag": "0409_vendor_credit_to_open_bills",
+      "breakpoints": true
+    },
+    {
+      "idx": 410,
+      "version": "7",
+      "when": 1798100410000,
+      "tag": "0410_market_review_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 411,
+      "version": "7",
+      "when": 1798100411000,
+      "tag": "0411_privacy_review_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1798100412000,
+      "tag": "0412_vendor_home_changes_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1798100413000,
+      "tag": "0413_growth_review_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1798100414000,
+      "tag": "0414_reserve_sign_in_words",
+      "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1798100415000,
+      "tag": "0415_platform_account_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1798100416000,
+      "tag": "0416_notices_before_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 417,
+      "version": "7",
+      "when": 1798100417000,
+      "tag": "0417_onboarding_facts_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1798100418000,
+      "tag": "0418_outside_review_cash_7",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@
 // walks every notification type of the database).
 import { INBOX_READERS } from "../../../../modules/approvals/inbox";
 import { INVITATION_READERS, LEFT_WORK_READERS, STAFF_READERS } from "../../../../modules/org/staff/page-data";
+import { WRITERS as ROSTER } from "../../jadwal-staf/data";
 import { WAITLIST_READERS } from "../../jadwal/daftar/data";
 import { READERS as KASIR } from "../../kasir/labels";
 import { EXTENDERS } from "../../kasir/paket-saldo/data";
@@ -45,6 +46,7 @@ const BY_TYPE: Partial<Record<string, Rule>> = {
   // An allergy reported outside the intake (0218), an examination given to another doctor (0219).
   allergy_reported: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true },
   medicine_refused: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true }, // P03: the patient did not take a prescribed medicine
+  pickup_doctor: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true }, // 0354: sent back by the pharmacist at the rest or a repeat
   exam_handed_over: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true },
   intake_ready: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true },
   // A package session counted on the wrong patient (0225): the room answers for its own branch, the cashier side reads every branch.
@@ -60,6 +62,8 @@ const BY_TYPE: Partial<Record<string, Rule>> = {
   // 0231: the supervising doctor opens the checklist of that visit.
   supervisor_chosen: { href: (id) => `/ruang/${id}`, roles: ROOM_PAGE, here: true },
   // 0241: the list of what is left. The branch in the address is read for Owner and Admin Pusat; a manager reads their active branch.
+  leave_requested: { href: (_id, branch) => `/jadwal-staf${branch ? `?cabang=${branch}` : ""}#pengajuan`, roles: ROSTER }, // 0384: the page reads every branch of the manager
+  branch_practice_changed: { href: () => "/kepatuhan/dokumen", roles: PAPER_READERS }, // 0387
   staff_left: { href: (id, branch) => `/staf/${id}/pekerjaan${branch ? `?cabang=${branch}` : ""}`, roles: LEFT_WORK_READERS, here: true },
   medicine_stopped: { href: (id) => `/kasir/${id}`, roles: KASIR, here: true }, // the bill the money goes back from
   clinical_values_changed: { href: () => "/layanan/angka-awal", roles: ["facility_head"], here: true }, // 0344: another branch's doctor confirmed numbers
@@ -78,6 +82,7 @@ const BY_KIND: Partial<Record<string, Rule>> = {
   branch_paper: { href: () => "/kepatuhan/dokumen", roles: PAPER_READERS },
   staff_invitation: { href: () => "/staf?segmen=undangan", roles: INVITATION_READERS },
   account_recovery: { href: () => "/staf", roles: STAFF_READERS },
+  branch_device: { href: (id) => `/logbook/alat/${id}`, roles: LOGBOOK, here: true }, // 0367: a reported problem, a warranty near its end
   device_schedule: { href: () => "/logbook", roles: LOGBOOK, here: true },
   waba_account: { href: () => "/pesan/nomor", roles: NUMBER_READERS },
   // A pharmacist or a manager sees the active branch; a clinic-wide role opens the page on the branch of the alert.

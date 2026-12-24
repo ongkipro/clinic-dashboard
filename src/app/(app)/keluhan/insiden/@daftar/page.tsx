@@ -48,10 +48,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadIncidents(typeof q.cabang === "string" ? q.cabang : undefined);
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden" || d.kind === "not-found") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "insiden keselamatan pasien", page: "/keluhan/insiden", roles: [...READERS] as Role[], role: d.kind === "forbidden" ? d.role : undefined }} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const l = d.list;
   return (
-    <ListPage pane as="section" title={TITLE} subtitle={l.register ? "Kejadian yang membahayakan, atau hampir membahayakan, pasien." : "Insiden yang Anda laporkan. Investigasi dibaca Penanggung Jawab."}
+    <ListPage pane as="section" title={TITLE} subtitle={l.register ? "Kejadian yang membahayakan, atau hampir membahayakan, pasien." : "Insiden yang Anda laporkan. Hasil investigasinya tidak ditampilkan di sini."}
       primaryAction={l.can_report ? { label: "Catat Insiden", href: d.wide ? `/keluhan/insiden/baru?cabang=${d.branch.id}` : "/keluhan/insiden/baru", icon: <Plus /> } : undefined}
       branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/keluhan/insiden" />}
       state={l.incidents.length === 0 ? { kind: "empty", message: l.register ? "Belum ada insiden di cabang ini." : "Anda belum melaporkan insiden." } : { kind: "rows" }}>

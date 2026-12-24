@@ -11,6 +11,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
+import { Key } from "../../../components/ui/form-key";
 import type { RefundCause, RefundLine } from "../../../modules/cashier/receivables/receivables";
 import { takeOffValue } from "../../../modules/cashier/refunds/value";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -24,14 +25,10 @@ import { bankPaid, paidWith, PAY, payWays, reversible, refundQuestion } from "./
 
 const digits = (v: string) => Number(v.replace(/\D/g, "") || 0);
 const area = `${FIELD_INPUT} py-2`;
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const Told = ({ children }: { children: ReactNode }) => <p role="status" className="m-0 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{children}</p>;
 
-export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }: {
-  ctx: RenderedContext; lines: RefundLine[]; complaints: { id: string; label: string }[]; cashApprover: string; owner: boolean; now: string;
+export function RefundForm({ ctx, invoice, lines, complaints, cashApprover, owner, now }: {
+  ctx: RenderedContext; invoice: string; lines: RefundLine[]; complaints: { id: string; label: string }[]; cashApprover: string; owner: boolean; now: string;
 }) {
   const [s, act, pending] = useActionState<PiutangState, FormData>(refundAction, {});
   const kept = useKept(s);
@@ -58,10 +55,10 @@ export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }:
   const hold = dest === "cash" && !sel.delivered ? cashRefundHold(sel) : null;
   const fee = cause === "patient" && asked >= sel.room ? Math.min(sel.fee, asked) : 0;
   const undo = dest === "cash" ? reversible(sel, now) : null;
-  const ask = (f: FormData) => refundQuestion({ cause, reason: String(f.get("reason") ?? ""), asked, price: sel.line_total, name: sel.name, whole });
+  const ask = (f: FormData) => refundQuestion({ cause, reason: String(f.get("reason") ?? ""), asked, price: sel.line_total, name: sel.name, whole, given: sel.given });
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Ajukan refund" className="min-w-0">
-      <ContextFields ctx={ctx} /><Key />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="room" value={sel.room} />
       <FormSection title="Rincian refund" foot={(
         <FormFoot>
           {dest === "balance" ? <ConfirmSubmit label="Refund ke Saldo" variant="default" pending={pending} ask={ask} />
@@ -195,7 +192,8 @@ export function TakeOffForm({ ctx, invoice, lines, outstanding, approver, owner 
 }
 
 /** `waiting`: another payout of this balance is still open; it may take the cash first, so the split is only what it is now. */
-export function PayoutForm({ ctx, patient, branch, room, cash, waiting = false, approver }: { ctx: RenderedContext; patient: string; branch: string | null; room: number; cash: number; waiting?: boolean; approver: string }) {
+export function PayoutForm({ ctx, patient, branch, room: all, cash, paylater = 0, waiting = false, approver }: { ctx: RenderedContext; patient: string; branch: string | null; room: number; cash: number; paylater?: number; waiting?: boolean; approver: string }) {
+  const room = paylater > 0 ? Math.min(paylater, all) : all; // q-market-4: this part goes back through the provider, before any other money
   const [s, act, pending] = useActionState<PiutangState, FormData>(payoutAction, {});
   const kept = useKept(s);
   const [cause, setCause] = useState<RefundCause | "">("");
@@ -215,11 +213,12 @@ export function PayoutForm({ ctx, patient, branch, room, cash, waiting = false, 
         <Field label="Jumlah" error={err.amount} help={`Paling banyak ${rp(room)}.`}>
           {(c) => <FormInput {...c} lock="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah" className="tabular-nums" />}
         </Field>
-        {asked > 0 && <FormRow label="Cara dibayar" help={`Mengikuti asal uangnya. Uang tunai dihitung terpakai lebih dulu.${waiting ? " Bisa berubah bila pencairan lain dibayar lebih dulu." : ""}`}><Told>
+        {paylater > 0 && <FormRow label="Cara dibayar"><Told>{`Lewat penyedia paylater, bukan tunai atau transfer.${all > room ? ` Sisa ${rp(all - room)} diajukan sendiri sesudahnya.` : ""}`}</Told></FormRow>}
+        {paylater === 0 && asked > 0 && <FormRow label="Cara dibayar" help={`Mengikuti asal uangnya. Uang tunai dihitung terpakai lebih dulu.${waiting ? " Bisa berubah bila pencairan lain dibayar lebih dulu." : ""}`}><Told>
           {bank === 0 ? `${rp(asked)} tunai.` : bank === asked ? `${rp(asked)} lewat transfer bank.` : `${rp(asked - bank)} tunai dan ${rp(bank)} lewat transfer bank.`}
         </Told></FormRow>}
         <CauseField value={cause} onChange={setCause} error={err.cause} help="Kenapa saldo ini dicairkan." />
-        <AccountFields kept={kept} errors={err} />
+        {paylater === 0 && <AccountFields kept={kept} errors={err} />}
         <Field label="Alasan" error={err.reason}>
           {(c) => <textarea {...c} name="reason" rows={2} maxLength={500} {...kept("reason")} placeholder="Contoh: pasien pindah kota" className={area} />}
         </Field>

@@ -18,7 +18,7 @@ import { CreditRefundForm, WriteOffForm } from "./credit-forms";
 import { PayableFigures } from "./figures";
 import { nothing } from "./totals";
 
-export const metadata: Metadata = { title: "Utang Pemasok — Pembelian" };
+export const metadata: Metadata = { title: "Utang Pemasok · Pembelian" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 // The cards two beside each other already in the column beside the invoices (t4); a table of six columns and an odd last card take the row.
 const PAIRS = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t4/page:grid-cols-2 @t4/page:[&>p]:col-span-full";
@@ -101,11 +101,11 @@ async function Around({ searchParams }: Props) {
               <Entry key={c.id} title={`${c.supplier_name} · ${c.number}`} amount={c.amount} cancelled={c.state === "reversed"} facts={c.state === "reversed" ? at(c) : [...at(c), `Tersedia ${rp(c.available)}`]}>
                 {/* stays when the credit is used up: it still has to say that it was applied */}
                 {d.p.can_pay && c.state === "live" && <ApplyCreditForm ctx={d.ctx} credit={c.id} invoices={Number(c.available) > 0 ? openOf(c, true) : []} />}
-                {d.p.can_pay && c.state === "live" && Number(c.available) > 0 && openOf(c, true).length === 0 && <p className={muted}>Belum ada faktur terbuka dari pemasok ini untuk dipotong.</p>}
+                {d.p.can_pay && c.state === "live" && Number(c.available) > 0 && openOf(c, true).length === 0 && <p className={muted}>Semua faktur pemasok ini sudah lunas, jadi belum ada yang bisa dipotong.</p>}
                 {d.p.can_pay && c.state === "live" && Number(c.available) > 0 && <CreditRefundForm ctx={d.ctx} credit={c.id} label={`${c.supplier_name} ${c.number}`} available={Number(c.available)} today={o.today} />}
                 {d.p.can_pay && c.state === "live" && (
                   <ReverseForm ctx={d.ctx} kind="credit_note" id={c.id} label={`nota kredit ${c.number}`} amount={Number(c.amount)}
-                    effect="Kredit yang sudah diterapkan ditarik dan fakturnya terbuka lagi." />
+                    effect="Faktur yang dipotong nota kredit ini menjadi belum lunas lagi." />
                 )}
               </Entry>
             ))}
@@ -139,12 +139,12 @@ async function Around({ searchParams }: Props) {
           <ul className={list}>
             {o.payments.map((p) => (
               <Entry key={p.id} title={p.supplier_name} amount={p.amount} cancelled={p.state === "reversed"}
-                facts={[...at(p), date(p.paid_on), METHOD[p.method], ...(p.reference ? [`referensi ${p.reference}`] : []), ...(Number(p.unallocated) > 0 ? [`belum dialokasikan ${rp(p.unallocated)}`] : [])]}>
+                facts={[...at(p), date(p.paid_on), METHOD[p.method], ...(p.reference ? [`referensi ${p.reference}`] : []), ...(Number(p.unallocated) > 0 ? [`belum dipakai ${rp(p.unallocated)}`] : [])]}>
                 {/* HYG-AUDIT-46: finance allocates the unallocated remainder (uang muka) to an open invoice of the supplier. */}
                 {d.p.can_pay && p.state === "live" && <AllocateForm ctx={d.ctx} payment={p.id} unallocated={Number(p.unallocated)} invoices={openOf(p)} />}
                 {d.p.can_pay && p.state === "live" && (
                   <ReverseForm ctx={d.ctx} kind="payment" id={p.id} label={`pembayaran ${p.supplier_name} ${date(p.paid_on)}`} amount={Number(p.amount)}
-                    effect="Alokasinya ditarik dan faktur yang dibayar terbuka lagi." />
+                    effect="Yang dibatalkan hanya catatannya, uangnya tidak ikut kembali dari pemasok. Fakturnya menjadi belum lunas lagi." />
                 )}
               </Entry>
             ))}
@@ -157,11 +157,11 @@ async function Around({ searchParams }: Props) {
             { id: "pemasok", label: "Pemasok", cell: (b) => <ItemCell name={b.supplier_name} /> },
             { id: "utang", label: "Utang", numeric: true, cell: (b) => rp(b.open_payable) },
             { id: "muka", label: "Uang muka", numeric: true, cell: (b) => rp(b.unallocated_payments) },
-            { id: "kredit", label: "Kredit tersedia", numeric: true, cell: (b) => rp(b.available_credits) },
+            { id: "kredit", label: "Sisa nota kredit", numeric: true, cell: (b) => rp(b.available_credits) },
           ]} />
         </Section>
       )}
-      <p className={muted}>Faktur, pembayaran, dan nota kredit yang salah dibatalkan dengan alasan, tidak pernah dihapus. Yang sudah selesai hanya tampil di daftar ini bila dicatat dalam 90 hari terakhir; halaman fakturnya sendiri tetap dapat dibuka.</p>
+      <p className={muted}>Catatan yang salah dibatalkan dengan alasan, tidak dihapus. Yang sudah selesai tampil di sini bila dicatat dalam 90 hari terakhir. Halaman fakturnya tetap dapat dibuka.</p>
     </div>
   );
 }

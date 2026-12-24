@@ -27,7 +27,7 @@ describe("columns by priority (DataTable at)", () => {
     expect(table).toContain('block @t3/page:hidden print:hidden">Produk</span>');
     const list = table.slice(table.indexOf('<ul aria-label="Stok"'));
     expect(list).not.toContain(">Jenis<");
-    expect(list).toContain(">Jumlah<");
+    expect(list).toMatch(/sr-only">Jumlah: </); // one value: on the line of the name
   });
   it("a short value stays on one line, so a number is never parted from its unit; a longer one may break", () => {
     const cell = (v: string) => /<td[^>]*>/.exec(html(h(DataTable<R>, { caption: "X", columns: [columns[0], { id: "a", label: "A", cell: () => v }], rows })))![0];
@@ -137,8 +137,9 @@ describe("rows, cards, forms, settings", () => {
 });
 
 describe("one set of steps", () => {
+  // The one exception: the head of a page on a low window (`low:`, DECIDED-q-ux UX-2), where title, tabs and actions share one line.
   it("no template arranges by the window or by an old step", () => {
     const dir = "src/components/templates";
-    for (const f of readdirSync(dir)) expect(readFileSync(`${dir}/${f}`, "utf8"), f).not.toMatch(/(min-\[(900|1024|1180)px\]|@min-\[(52rem|68em)\]|@\[60rem\]):grid-cols|orientation:|\border-(first|last|\d)/);
+    for (const f of readdirSync(dir)) expect(readFileSync(`${dir}/${f}`, "utf8").replace(/low:[^\s"]*order-\d/g, ""), f).not.toMatch(/(min-\[(900|1024|1180)px\]|@min-\[(52rem|68em)\]|@\[60rem\]):grid-cols|orientation:|\border-(first|last|\d)/);
   });
 });

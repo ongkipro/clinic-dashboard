@@ -21,13 +21,10 @@ import { FIELDS, type Fields, fieldText, hasField, KIND_LABEL, KIND_PURPOSE, LET
 import { starterOf, untouched } from "./starters";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA, SURFACE_CARD } from "../../../components/ui/form-styles";
+import { Key } from "../../../components/ui/form-key";
 
 const bodyArea = `${FIELD_TEXTAREA} min-h-[240px]`;
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // The fields a template may hold, each a button that puts its code where the cursor stands: nobody types a code by hand.
 function FieldButtons({ fields, body, onInsert }: { fields: Fields; body: string; onInsert: (field: string) => void }) {
   const id = useId();

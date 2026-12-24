@@ -3,6 +3,7 @@
 import { CalendarCheck, Clock } from "lucide-react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { EdgePage } from "../../../../components/edge-page";
 import { Input } from "../../../../components/ui/input";
 import { NativeSelect } from "../../../../components/ui/native-select";
 import { siteButton, siteCard } from "../_shared";
@@ -51,14 +52,9 @@ const heading = "m-0 text-[1.125rem] font-semibold";
 // Rendered without the clinic chrome: an unknown or closed clinic shows no tenant data (PR-67).
 export function BookingUnavailable() {
   return (
-    <main className={screen} data-booking="unavailable">
-      <div className={column}>
-        <h1 className="m-0 text-[1.75rem] font-bold leading-tight [overflow-wrap:anywhere]">{NEUTRAL.title}</h1>
-        <p role="status" className={cn(siteCard, "text-[var(--label-2)]")}>
-          {NEUTRAL.body}
-        </p>
-      </div>
-    </main>
+    <EdgePage title={NEUTRAL.title} data-booking="unavailable">
+      {NEUTRAL.body}
+    </EdgePage>
   );
 }
 

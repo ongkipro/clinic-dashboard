@@ -16,6 +16,8 @@ import { ListPage, PageTitle } from "../../../../components/templates/templates"
 import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { day, month } from "../../komisi/labels";
+import { PATH as ROUTINE } from "../biaya-rutin/labels";
+import { CashOutCard } from "../biaya-rutin/out-card";
 import { PeriodBar } from "../period-bar";
 import { cellsOf } from "./cells";
 import {
@@ -36,7 +38,9 @@ function cues(d: FinanceSummaryData): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (c.openShifts) items.push({ key: "shift", count: count(c.openShifts), label: "shift kasir belum ditutup", href: c.shiftHref });
   if (c.shiftVariance) items.push({ key: "selisih", count: count(c.shiftVariance), label: "selisih kas menunggu persetujuan", href: c.shiftHref });
-  if (c.reconDiffs && c.reconHref) items.push({ key: "rekon", count: count(c.reconDiffs), label: "selisih rekonsiliasi", href: c.reconHref });
+  if (c.reconDiffs && c.reconHref) items.push({ key: "rekon", count: count(c.reconDiffs), label: "selisih dengan buku besar", href: c.reconHref });
+  const routine = d.cashOut?.routine.filter((r) => r.due_on <= d.cashOut!.today).length;
+  if (routine) items.push({ key: "biaya-rutin", count: count(routine), label: "biaya rutin siap dicatat", href: ROUTINE });
   // T1b (0349): two reminders, from the first of the month until each due day has passed
   if (c.tax && !c.tax.deposit_late) items.push({ key: "setor-pph", count: rp(Number(c.tax.amount)), label: `PPh 21 komisi ${month(c.tax.month)} disetor paling lambat ${day(c.tax.deposit_by)}`, href: "/komisi" });
   if (c.tax) items.push({ key: "lapor-pph", count: "Lapor", label: `SPT PPh 21 ${month(c.tax.month)} paling lambat ${day(c.tax.return_by)}`, detail: "di Coretax", href: "/komisi" });
@@ -65,7 +69,7 @@ function Methods({ d, settlement }: { d: FinanceSummaryData; settlement: Finance
         <span>Refund uang</span><span className={amt}>{refundsCash.state !== "value" ? UNAVAILABLE : refundsCash.rp === 0 ? rp(0) : `−${rp(refundsCash.rp)}`}</span>
       </p>
       <p className={muted}>Pemakaian saldo pasien bukan uang masuk</p>
-      {!g.href && g.amount.state === "value" && g.amount.rp !== 0 && <p className={muted} data-gateway>{`Kliring gateway belum diselesaikan: ${rp(g.amount.rp)}`}</p>}
+      {!g.href && g.amount.state === "value" && g.amount.rp !== 0 && <p className={muted} data-gateway>{`QRIS, EDC, dan pembayaran online yang belum cair: ${rp(g.amount.rp)}`}</p>}
       {settlement && <Link href={settlement.href} className={cn(button, "mt-auto justify-self-start self-start")}>{settlement.label}<ChevronRight aria-hidden="true" className="size-4" /></Link>}
     </SectionCard>
   );
@@ -117,7 +121,8 @@ export function FinanceSummary(p: FinanceSummaryProps) {
   ];
   const agingCard = aged && (
     <SectionCard id="umur" title="Umur piutang" link={{ label: "Lihat piutang", href: d.k4.href }}>
-      <BarList label="Umur piutang" aging subject="office" items={aging.map(([k, a]) => ({ key: k, label: k, value: money(a), amount: amount(a) }))} />
+      {aging.every(([, a]) => amount(a) === 0) ? <CardNote>Tidak ada piutang yang belum lunas.</CardNote>
+        : <BarList label="Umur piutang" aging subject="office" items={aging.map(([k, a]) => ({ key: k, label: k, value: money(a), amount: amount(a) }))} />}
     </SectionCard>
   );
   const owed = (
@@ -138,7 +143,7 @@ export function FinanceSummary(p: FinanceSummaryProps) {
       <KpiCard id="k2" label="Layanan selesai" {...figure(d.k2.amount)} note="Dihitung per cabang yang melayani, tanpa PPN" href={d.k2.href} />
       <KpiCard id="k3" label="Penjualan" {...figure(d.k3.amount)} note="Dihitung per cabang yang menjual, tanpa PPN" href={d.k3.href} />
       <KpiCard id="k6" label="Paket kedaluwarsa ke saldo" {...figure(d.k6.amount)} href={d.k6.href} />
-      <KpiCard id="refund" label="Refund" {...(refunds.state === "value" ? { value: rp(refunds.rp), note: writtenOff } : { unavailable: `${refunds.reason}. ${writtenOff}` })} href={d.refundsWriteOffs.href} />
+      <KpiCard id="refund" label="Refund" {...(refunds.state === "value" ? { value: rp(refunds.rp), note: `Nilai yang disetujui, termasuk yang masuk ke saldo pasien. ${writtenOff}` } : { unavailable: `${refunds.reason}. ${writtenOff}` })} href={d.refundsWriteOffs.href} />
     </KpiGrid>
   );
   const at = cellsOf({ aged });
@@ -157,11 +162,13 @@ export function FinanceSummary(p: FinanceSummaryProps) {
       <KpiGrid label="Angka utama" cols={4}>
         <KpiCard id="k1" label="Uang masuk" {...figure(k1Total(d.k1))} note="Semua metode, dikurangi refund uang" href={d.k1.href} />
         <KpiCard id="k4" label="Piutang" {...figure(sum(aging.map(([, a]) => a)))} note={`Lebih dari 90 hari: ${money(d.k4.aging.d90)}`} href={d.k4.href} />
-        <KpiCard id="k5" label="Kewajiban prabayar" {...figure(k5Total(d.rolls))} note={`Paket kedaluwarsa ≤ 30 hari: ${money(d.k5.packageExpiry30)}`} href={d.k5.href} />
+        <KpiCard id="k5" label="Kewajiban prabayar" {...figure(k5Total(d.rolls))} note={`Paket yang habis dalam 30 hari: ${money(d.k5.packageExpiry30)}`} href={d.k5.href} />
         <KpiCard id="k17" label="Komisi terutang" {...figure(d.commission.owed)} note={d.commission.staffDebt ? `Piutang staf: ${rp(d.commission.staffDebt)}` : undefined} href={d.commission.href} />
       </KpiGrid>
 
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
+
+      {d.cashOut && <CashOutCard out={d.cashOut} link />}
 
       <section aria-labelledby="roll" className="grid min-w-0 gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">

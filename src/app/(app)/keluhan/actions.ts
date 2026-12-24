@@ -4,8 +4,10 @@
 // form's idempotency key (rotated after every answer: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import {
   type ComplaintKind, type ComplaintSource, flagComplaint, noteComplaint, type Outcome, reopenComplaint, resolveComplaint, type ServiceCategory, takeComplaint,
   type Triage, triageComplaint,
@@ -18,13 +20,12 @@ import { CATEGORY_LABEL, OUTCOME_LABEL, TRIAGE } from "./labels";
 
 export type ComplaintFormState = { error?: string; ok?: string; n?: number; taskId?: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat mengubah keluhan ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah keluhan ini.",
   ERR_NOT_FOUND: "Keluhan, pasien, atau kunjungan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Keluhan sudah berubah. Muat ulang halaman untuk melihat keadaan terbaru.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
@@ -38,20 +39,17 @@ const REASON: Record<string, string> = {
   doctor_closes_red: "Keluhan merah hanya diselesaikan oleh dokter. Minta dokter menyelesaikannya.",
   doctor_looks_first: "Keluhan kuning diselesaikan setelah dokter melihatnya. Minta dokter menulis catatan dulu.",
   message_source_not_ready: "Keluhan dari pesan pasien belum tersedia.",
-  "role may not raise this complaint": "Peran ini tidak dapat melaporkan keluhan jenis ini.",
-  "complaint for another branch": "Keluhan hanya dapat dilaporkan untuk cabang aktif.",
+  "role may not raise this complaint": "Peran Anda tidak dapat melaporkan keluhan jenis ini.",
+  "complaint for another branch": "Keluhan hanya bisa dilaporkan untuk cabang yang sedang Anda pakai. Ganti cabang dulu.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ComplaintFormState, s: ComplaintFormState): ComplaintFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // The key rule of HYG-AUDIT-95: a refusal before the database and an unknown outcome keep n, so the same key is sent again; an answer moves it.
 const stay = (p: ComplaintFormState, error: string): ComplaintFormState => ({ error, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("keluhan: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("keluhan", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: ComplaintFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, task?: (r: R) => string): Promise<ComplaintFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });

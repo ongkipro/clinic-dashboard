@@ -44,10 +44,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const complaint = t.content ? (
     <dl className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Fact label="Isi keluhan"><span className="whitespace-pre-wrap">{t.summary}</span></Fact>
-      {t.resolution_outcome && <Fact label="Hasil">{`${OUTCOME_LABEL[t.resolution_outcome]}: ${t.resolution_note}`}</Fact>}
+      {t.resolution_outcome && <Fact label="Hasil penanganan">{`${OUTCOME_LABEL[t.resolution_outcome]}: ${t.resolution_note}`}</Fact>}
       {d.control === "book" && <Fact label="Berikutnya"><Button asChild variant="outline" className="mt-1"><Link href={`/jadwal/baru?pasien=${t.patient_id}`} className="no-underline">Jadwalkan Kontrol</Link></Button></Fact>}
       {d.control === "room" && <Fact label="Berikutnya"><Button asChild variant="outline" className="mt-1"><Link href={`/ruang/${t.visit_id}`} className="no-underline">Minta Jadwal Kontrol</Link></Button></Fact>}
-      {d.control === "ask" && <Fact label="Berikutnya">Beri tahu FO untuk membuat janjinya di Jadwal.</Fact>}
+      {d.control === "ask" && <Fact label="Berikutnya">Beri tahu front office untuk membuat janjinya di Jadwal.</Fact>}
     </dl>
   ) : <p className="m-0 text-sm text-muted-foreground">Isi keluhan dan penanganannya hanya terlihat oleh tim yang menangani.</p>;
   const report = (

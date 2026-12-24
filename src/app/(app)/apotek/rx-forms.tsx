@@ -6,20 +6,17 @@ import { Button } from "../../../components/ui/button";
 import { Field, FieldGroup } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { allergiesInName } from "../pemeriksaan/labels";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FIELD_HINT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelPickupAction, compoundAction, copyAction, daysAction, pickupAction, type RxFormState, splitAction } from "./rx-actions";
 import { FORM_LABEL } from "./labels";
 import { MAX_INGREDIENTS } from "./rx-model";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function DaysForm({ ctx, dispensing, days, needed, prescribed }: { ctx: RenderedContext; dispensing: string; days: number | null; needed: boolean; prescribed: boolean }) {
   const [s, act] = useActionState<RxFormState, FormData>(daysAction, {});
@@ -127,10 +124,17 @@ export function CancelPickupForm({ ctx, pickup, name }: { ctx: RenderedContext; 
 
 export type BatchChoice = { value: string; label: string };
 const plus = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86_400_000).toISOString().slice(0, 10);
-export function CompoundForm({ ctx, dispensing, batches, today, days, forms }: { ctx: RenderedContext; dispensing: string; batches: BatchChoice[]; today: string; days: number | null; forms: { form: string; proposal: number; maximum: number }[] }) {
+/** An ingredient the patient is allergic to, by name only, as on the doctor's prescription. */
+export function IngredientAllergy({ allergies, name }: { allergies: readonly string[]; name: string }) {
+  const hit = allergiesInName(allergies, name);
+  return hit.length === 0 ? null : <p role="alert" className="m-0 text-sm font-medium text-destructive [overflow-wrap:anywhere] @t2/page:col-span-2">{`Pasien alergi ${hit.join(", ")}. ${name} mungkin memicu alergi ini. Hubungi dokter sebelum membuat racikan.`}</p>;
+}
+
+export function CompoundForm({ ctx, dispensing, batches, today, days, forms, allergies = [] }: { ctx: RenderedContext; dispensing: string; batches: BatchChoice[]; today: string; days: number | null; forms: { form: string; proposal: number; maximum: number }[]; allergies?: string[] }) {
   const [s, act] = useActionState<RxFormState, FormData>(compoundAction, {});
   const [count, setCount] = useState(2);
   const [from, setFrom] = useState<Record<number, string>>({});
+  const [named, setNamed] = useState<Record<number, string>>({});
   const [kind, setKind] = useState("");
   const [dry, setDry] = useState(false);
   const [useBy, setUseBy] = useState("");
@@ -151,7 +155,9 @@ export function CompoundForm({ ctx, dispensing, batches, today, days, forms }: {
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
       <FieldGroup title="Bahan" note="Bahan dari stok langsung berkurang saat racikan dicatat. Bahan lain cukup ditulis namanya.">
         {Array.from({ length: count }, (_, i) => {
-          const other = (from[i] ?? v[`batch:${i}`]) === "lain";
+          const chosen = from[i] ?? v[`batch:${i}`];
+          const other = chosen === "lain";
+          const what = other ? named[i] ?? v[`name:${i}`] ?? "" : (batches.find((b) => b.value === chosen)?.label ?? "").split(", batch ")[0];
           return (
             <div key={i} role="group" aria-label={`Bahan ${i + 1}`} className="grid min-w-0 gap-3 border-t border-border pt-3 first-of-type:border-t-0 first-of-type:pt-0 @t2/page:grid-cols-[minmax(0,1fr)_10rem]">
               <Field label={`Bahan ${i + 1}`} optional={i > 0}>{(c) => (
@@ -162,8 +168,9 @@ export function CompoundForm({ ctx, dispensing, batches, today, days, forms }: {
                 </FormCombobox>
               )}</Field>
               <Field label="Jumlah" optional={i > 0}>{(c) => <FormInput {...c} name={`qty:${i}`} lock="none" inputMode="decimal" maxLength={13} defaultValue={v[`qty:${i}`] ?? ""} placeholder="Contoh: 2,5" />}</Field>
-              {other && <Field label="Nama bahan">{(c) => <FormInput {...c} name={`name:${i}`} lock="none" maxLength={120} defaultValue={v[`name:${i}`] ?? ""} placeholder="Contoh: Vaselin album" />}</Field>}
+              {other && <Field label="Nama bahan">{(c) => <FormInput {...c} name={`name:${i}`} onChange={(e) => setNamed({ ...named, [i]: e.target.value })} lock="none" maxLength={120} defaultValue={v[`name:${i}`] ?? ""} placeholder="Contoh: Vaselin album" />}</Field>}
               {other && <Field label="Satuan">{(c) => <FormInput {...c} name={`unit:${i}`} lock="none" maxLength={20} defaultValue={v[`unit:${i}`] ?? ""} placeholder="Contoh: g" />}</Field>}
+              <IngredientAllergy allergies={allergies} name={what} />
             </div>
           );
         })}

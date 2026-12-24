@@ -16,14 +16,14 @@ export async function patientSearchAction(_prev: PatientSearchState, f: FormData
   const q = typeof raw === "string" ? raw.trim() : "";
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked" || !PATIENT_SEARCHERS.includes(rc.active.context.actingRole)) return { error: "Peran Anda tidak dapat mencari pasien." };
+  if (rc.kind === "blocked" || !PATIENT_SEARCHERS.includes(rc.active.context.actingRole)) return { error: "Anda tidak memiliki akses untuk mencari pasien." };
   if (q.length < 2 || q.length > 80) return { error: "Ketik minimal 2 huruf nama, No. RM, nomor HP atau nomor tagihan.", q };
   try {
     const r = await withTenantContext(await appPool(), rc.active.context, (db) => findPatients(db, q));
     if (!r.ok) return { error: "Terlalu banyak pencarian. Coba lagi sebentar.", q };
     return { rows: r.rows, more: r.more, q };
   } catch (e) {
-    if (e instanceof CommandError) return { error: e.code === "ERR_FORBIDDEN" ? "Peran Anda tidak dapat mencari pasien." : "Periksa kata pencarian.", q };
+    if (e instanceof CommandError) return { error: e.code === "ERR_FORBIDDEN" ? "Anda tidak memiliki akses untuk mencari pasien." : "Kata pencarian belum bisa dipakai. Tulis nama, No. RM, atau nomor HP.", q };
     // the error's name only: its text may repeat the query
     console.error("patient-search: action failed", { error: e instanceof Error ? e.name : "unknown" });
     return { error: "Pencarian belum berhasil. Coba lagi.", q };

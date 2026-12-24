@@ -122,8 +122,8 @@ async function run() {
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
-    await page.getByRole("heading", { name: "Klinik" }).waitFor();
+    await page.waitForURL(`${VENDOR}/vendor`);
+    await page.getByRole("heading", { name: "Klinik", level: 1 }).waitFor();
     await cspOf(page, "after-enrol");
 
     // Cookies: host-only __Host-vendor.*, Secure, SameSite=Strict, HttpOnly.

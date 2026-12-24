@@ -31,7 +31,7 @@ const WORDS: Record<string, string> = {
   "permintaan-klinis": "tambahan treatment ubah rencana tukar sesi",
   // Keluhan & Logbook
   keluhan: "komplain complaint efek samping alergi iritasi", "telepon-pasien": "follow up aftercare hubungi call", insiden: "kejadian kecelakaan keselamatan ktd",
-  logbook: "sterilisasi autoklaf kalibrasi limbah suhu kulkas alat servis",
+  "kartu-alat": "mesin laser rusak servis garansi nomor seri teknisi izin edar lapor", logbook: "sterilisasi autoklaf kalibrasi limbah suhu kulkas alat servis",
   // Kasir
   kasir: "nota struk cetak bayar pembayaran tagihan invoice bill pos", "tagihan-terbuka": "invoice belum lunas belum bayar", "dp-pasien": "deposit uang muka booking fee hangus",
   "paket-saldo": "voucher sesi treatment deposit membership member sisa", piutang: "hutang belum lunas refund pengembalian uang cicilan utang pasien tempo",
@@ -46,20 +46,21 @@ const WORDS: Record<string, string> = {
   po: "purchase order beli pesan barang order pembelian supplier terima", transfer: "pindah kirim barang outlet", retur: "kembali barang supplier", pemasok: "supplier vendor distributor pbf",
   "utang-pemasok": "hutang faktur tagihan supplier tempo",
   // Pesan & Marketing
-  pesan: "wa whatsapp chat inbox balas", lead: "prospek calon pasien tanya instagram", survei: "google review rating kepuasan nps",
+  pesan: "wa whatsapp chat inbox balas", lead: "prospek calon pasien tanya instagram", "rekap-lead": "hubungi lagi kontak harian laporan kerja cs", survei: "google review rating kepuasan nps",
   "tindak-lanjut": "follow up hubungi fu kontrol", otomasi: "pengingat reminder ulang tahun aftercare otomatis", "templat-wa": "whatsapp format pesan teks",
   kampanye: "broadcast blast segmen promo", "kode-promo": "diskon voucher kupon potongan", situs: "website web landing dokter foto",
   // Keuangan
   "ringkasan-keuangan": "dashboard omzet pendapatan kas uang", mutasi: "edc qris transfer kartu pembayaran", "tagihan-server": "langganan biaya sistem",
   kewajiban: "deposit paket belum dipakai utang layanan prabayar", rekonsiliasi: "cocokkan edc qris settlement", "saldo-bank": "rekening koran",
-  biaya: "pengeluaran operasional listrik sewa", "kas-kecil": "petty cash pengeluaran biaya", pajak: "ppn pph pkp coretax", "buku-besar": "akuntansi neraca laba rugi untung ledger",
+  "biaya-rutin": "sewa internet listrik langganan bulanan jatuh tempo uang keluar", biaya: "pengeluaran operasional listrik sewa", "kas-kecil": "petty cash pengeluaran biaya", pajak: "ppn pph pkp coretax", "buku-besar": "akuntansi neraca laba rugi untung ledger",
   "tutup-bulan": "kunci periode", "ekspor-keuangan": "download unduh excel csv", "rekap-komisi": "gaji insentif bonus fee dokter terapis bc", "aturan-komisi": "gaji insentif bonus fee persen",
   "pelaksana-komisi": "salah petugas ganti dokter terapis",
   // Laporan & Audit
   laporan: "report rekap", "laporan-penjualan": "omzet pendapatan sales", "laporan-perawatan": "treatment terlaris tindakan", "laporan-pasien": "retensi baru lama member",
   "laporan-staf": "kinerja performa dokter terapis", "laporan-operasional": "tidak datang no show kunjungan", "laporan-stok": "persediaan barang", "laporan-marketing": "iklan promo lead",
-  "laporan-gratis": "free komplimen compliment", atribusi: "sumber pasien referral iklan ads", "kamus-kpi": "arti rumus istilah", "laporan-terjadwal": "email otomatis",
+  "laporan-gratis": "free komplimen compliment", atribusi: "sumber pasien baru referral iklan ads kampanye hasil", "kamus-kpi": "arti rumus istilah", "laporan-terjadwal": "email otomatis",
   "audit-internal": "curang selisih void diskon", "log-audit": "riwayat aktivitas siapa ubah", privasi: "consent pdp data pribadi", "ekspor-data": "download unduh backup",
+  "mutu-layanan": "indikator mutu inm cuci tangan apd identifikasi pasien kuesioner kepuasan ikm", "rekap-dinas": "laporan bulanan dinkes kunjungan icd diagnosis limbah b3 dlh semester",
   kepatuhan: "izin sip str dokumen legal", satusehat: "kemenkes sinkron",
   // Staf & Pengaturan
   "data-staf": "karyawan pegawai dokter terapis perawat hr", undangan: "invite tambah staf akun", kompetensi: "sertifikat str sip izin praktik", "target-staf": "kpi kinerja pencapaian",

@@ -14,7 +14,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
-  redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("404"); },
+  unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("404"); },
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }), usePathname: () => "/stok", useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../src/modules/org/context/store", () => ({
@@ -145,6 +145,11 @@ describe("Kirim Transfer", () => {
     const base = { from: await gudang(), to: A.b2, batch: [batches[kasa], batches[mahal]] };
     const before = await count();
     expect((await act(PH, beli.transferSendAction, { ...base, qty: ["2", "0"] })).error).toBeTruthy();
+    expect(await count()).toBe(before);
+    // the row that is too much is named with what is there; the other one is not
+    const much = (await act(PH, beli.transferSendAction, { ...base, qty: ["2", "99999"] })).error!;
+    expect(much).toMatch(/, batch .*tersisa .* di depot asal\. Belum ada yang dipindahkan\.$/);
+    expect(much).not.toContain("Kasa");
     expect(await count()).toBe(before);
     const t = (await act(PH, beli.transferSendAction, { ...base, qty: ["2", "1"] })).id!;
     expect((await h.admin.query(`select source_batch_id as batch_id, quantity::int q from depot_transfer_lines where transfer_id = $1 order by quantity desc`, [t])).rows).toEqual([{ batch_id: batches[kasa], q: 2 }, { batch_id: batches[mahal], q: 1 }]);

@@ -1,6 +1,6 @@
 // Konsol Vendor › Sesi Dukungan (UX-44, 19 §3; T-129 vendor UI subset). Read only: the list of support sessions from the existing
 // reader vendor_console_support_list (0046 / 0049) through listSessions (authority re-check, HYG-008b). Support and onboarding open it
-// (19 §3); another vendor role gets the permission state and no reader is called.
+// (19 §3); a platform owner and the auditor watch over it: the list with who opened each session, no form. Another vendor role gets the permission state and no reader is called.
 // The reader also answers the session's free-text purpose, the operator's name and the end reason. This list shows none of them
 // (PR-60): `projectRows` (model.ts) names the only fields that leave the reader's answer. HYG-AUDIT-2 G-03: Ajukan Sesi, and Perpanjang
 // (once) / Akhiri on the caller's own sessions, through the existing entry points (session-actions.tsx; the database decides).
@@ -8,21 +8,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { listSessions } from "../../../modules/vendor/support/support";
 import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import type { TenantRow } from "../tenant/tenant-list";
 import { projectRows, type Row } from "./model";
-import { OpenSessionForm, SessionRowActions } from "./session-actions";
+import { AskOwner, OpenSessionForm, SessionRowActions } from "./session-actions";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Sesi Dukungan" };
 
 const HREF = "/vendor/sesi";
 const TITLE = "Sesi Dukungan";
-const LEAD = "Ajukan sesi dukungan ke satu klinik, lalu perpanjang sekali atau akhiri. Tujuan sesi tidak ditampilkan di daftar ini.";
+const LEAD = "Membuka data klinik untuk membantu, dengan izin dan dalam waktu terbatas. Klinik melihat setiap sesi dan setiap data yang dibaca.";
+const WATCH = "Siapa membuka data klinik mana, berapa lama, dan berapa data yang dibaca. Tujuan sesi hanya dibaca klinik.";
 
 const STATE: Record<Row["state"], { label: string; tone: StatusTone }> = {
   // Short on purpose: a badge does not wrap, and the longer wording overflowed the card at 390 px with 200 % text.
@@ -36,7 +37,7 @@ type Kind = { table: string; class: string };
 type Read = { kind: "ok"; rows: Row[]; names: Map<string, string | null>; kinds: Kind[] } | { kind: "permission" } | { kind: "error" } | { kind: "not-found" };
 const refused = (reason: string | undefined): Read => (reason === "role_not_held" ? { kind: "permission" } : { kind: "error" });
 
-async function read(caller: Caller, tenantId: string | null): Promise<Read> {
+async function read(caller: Caller, tenantId: string | null, supervisor: boolean): Promise<Read> {
   try {
     const t = await call<{ rows: TenantRow[] }>("vendor_console_tenants", caller);
     if (!t.ok) return refused(t.reason);
@@ -45,7 +46,7 @@ async function read(caller: Caller, tenantId: string | null): Promise<Read> {
     if (tenantId && !names.has(tenantId)) return { kind: "not-found" };
     const r = await listSessions(await vendorPool(), caller, tenantId);
     if (!r.ok) return refused(r.reason);
-    const rows = projectRows(r.data.rows);
+    const rows = projectRows(r.data.rows, supervisor);
     const kinds = Array.isArray(r.data.kinds) ? r.data.kinds : [];
     return rows ? { kind: "ok", rows, names, kinds } : { kind: "error" };
   } catch (e) {
@@ -57,18 +58,10 @@ async function read(caller: Caller, tenantId: string | null): Promise<Read> {
 
 const at = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const when = (iso: string) => `${at.format(new Date(iso))} WIB`;
-const deadline = (r: Row) => (r.endsAt ? when(r.endsAt) : r.state === "pending_approval" ? "Setelah disetujui" : "Belum ditetapkan");
+const left = (iso: string) => Math.max(1, Math.ceil((Date.parse(iso) - Date.now()) / 60_000));
+const deadline = (r: Row) => (r.endsAt ? `${when(r.endsAt)}${r.state === "active" ? `, sisa ${left(r.endsAt)} menit` : ""}` : r.state === "pending_approval" ? "Setelah disetujui" : "Belum ditetapkan");
 const kinds = (n: number) => `${n} jenis data`;
 const NO_NAME = "Belum ada nama badan usaha";
-
-function Head() {
-  return (
-    <div className={s.head}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>{LEAD}</p>
-    </div>
-  );
-}
 
 function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | null> }) {
   const name = (r: Row) => names.get(r.tenantId) ?? NO_NAME;
@@ -80,8 +73,13 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
   // Only the opener extends (once, an active session) or ends (an open session); the database refuses anyone else.
   const actions = (r: Row) =>
     r.mine && (r.state === "active" || r.state === "pending_approval") ? (
-      <SessionRowActions sessionId={r.id} extended={r.extended || r.state !== "active"} />
+      <div className="grid gap-2">
+        {r.state === "pending_approval" && <AskOwner clinic={name(r)} />}
+        <SessionRowActions sessionId={r.id} extended={r.extended || r.state !== "active"} />
+      </div>
     ) : null;
+  const watched = rows.some((r) => r.operator !== null);
+  const acts = rows.some((r) => actions(r) !== null);
   const badge = (r: Row) => <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>;
   return (
     <>
@@ -92,10 +90,11 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
             <tr>
               <th scope="col">Klinik</th>
               <th scope="col">Status</th>
+              {watched && <th scope="col">Dibuka oleh</th>}
               <th scope="col">Data yang dibuka</th>
               <th scope="col">Diajukan</th>
               <th scope="col">Batas waktu</th>
-              <th scope="col"><span className="sr-only">Tindakan</span></th>
+              {acts && <th scope="col"><span className="sr-only">Aksi</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -103,13 +102,13 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
               <tr key={r.id} data-session={r.id} data-state={r.state}>
                 <th scope="row">
                   {clinic(r)}
-                  <p className={s.help}>ID sesi {r.id}</p>
                 </th>
                 <td>{badge(r)}</td>
-                <td>{kinds(r.kinds)}</td>
+                {watched && <td>{r.operator}</td>}
+                <td>{kinds(r.kinds)}{r.state !== "pending_approval" && <p className={s.help}>{r.records} data dibaca</p>}</td>
                 <td>{when(r.requestedAt)}</td>
                 <td>{deadline(r)}</td>
-                <td>{actions(r)}</td>
+                {acts && <td>{actions(r)}</td>}
               </tr>
             ))}
           </tbody>
@@ -123,11 +122,11 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
               <div className="shrink-0">{badge(r)}</div>
             </div>
             <dl className={s.pairs}>
-              <div><dt>Data yang dibuka</dt><dd>{kinds(r.kinds)}</dd></div>
+              {r.operator && <div><dt>Dibuka oleh</dt><dd>{r.operator}</dd></div>}
+              <div><dt>Data yang dibuka</dt><dd>{kinds(r.kinds)}{r.state !== "pending_approval" ? `, ${r.records} data dibaca` : ""}</dd></div>
               <div><dt>Diajukan</dt><dd>{when(r.requestedAt)}</dd></div>
               <div><dt>Batas waktu</dt><dd>{deadline(r)}</dd></div>
             </dl>
-            <p className={s.help}>ID sesi {r.id}</p>
             {actions(r)}
           </li>
         ))}
@@ -147,13 +146,16 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
   const tenant = tenantParam((await searchParams).tenant);
   if (tenant.kind === "invalid") notFound();
   const tenantId = tenant.kind === "tenant" ? tenant.id : null;
-  const r = await read(gate.caller, tenantId);
+  const asks = gate.user.roles.some((x) => x === "support" || x === "onboarding");
+  const watches = gate.user.roles.some((x) => x === "platform_owner" || x === "vendor_auditor");
+  const r = await read(gate.caller, tenantId, watches);
+  const head = <PageHead href={HREF} lead={asks ? LEAD : WATCH} />;
   if (r.kind === "not-found") notFound();
   if (r.kind === "permission") return denied();
   if (r.kind === "error") {
     return shell(
       <div className={s.page}>
-        <Head />
+        {head}
         <div className={s.box} role="alert">
           <p className={s.boxText}>Daftar sesi dukungan belum dapat dimuat.</p>
           <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
@@ -165,7 +167,7 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
   }
   return shell(
     <div className={s.page}>
-      <Head />
+      {head}
       {tenantId && (
         <div className={s.actions}>
           <p className={s.boxMuted}>Klinik: {r.names.get(tenantId) ?? NO_NAME}</p>
@@ -178,14 +180,14 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
         </div>
       )}
       {/* The list takes the page when it has rows; with none its place is beside the form. */}
-      <div className={r.rows.length === 0 ? s.columns : s.stack}>
-        <section className={s.section}>
+      <div className={r.rows.length === 0 && asks ? s.columns : s.stack}>
+        {asks && <section className={s.section}>
           <OpenSessionForm
             tenants={[...r.names].map(([id, name]) => ({ id, name: name ?? NO_NAME }))}
             kinds={r.kinds}
             tenantId={tenantId}
           />
-        </section>
+        </section>}
         {r.rows.length === 0 && <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />}
       </div>
       {r.rows.length > 0 && (

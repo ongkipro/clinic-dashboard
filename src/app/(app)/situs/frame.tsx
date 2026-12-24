@@ -1,6 +1,6 @@
 // The frame of Situs Klinik: title, state of the site and the sections as a settings column (Identitas, Perawatan, Persetujuan Dokter,
-// Penerbitan). Each role reads only the sections it may open. Kode Promo is a link in the head, because codes never show on the site.
-import { Globe, IdCard, Sparkles, Stethoscope, TicketPercent } from "lucide-react";
+// Penerbitan). Each role reads only the sections it may open. A site patients cannot open says so in the head, with the way to the cause.
+import { Globe, IdCard, Sparkles, Stethoscope } from "lucide-react";
 import { SettingsFrame } from "../../../components/templates/settings-frame";
 import { PageTitle } from "../../../components/templates/templates";
 import type { SitusPage } from "./data";
@@ -16,9 +16,9 @@ export function SitusFrame({ d: { view, role, canEdit }, part, side, body, child
     <>
       <PageTitle
         title={TITLE}
-        status={offline(view) ? { tone: "warning", label: "Tidak bisa dibuka" } : state === "published" ? { tone: "success", label: "Terbit" } : state === "unpublished" ? { tone: "warning", label: "Diturunkan" } : { tone: "draft", label: "Draf" }}
+        status={offline(view) ? { tone: "warning", label: "Tidak bisa dibuka pasien" } : state === "published" ? { tone: "success", label: "Terbit" } : state === "unpublished" ? { tone: "warning", label: "Diturunkan" } : { tone: "draft", label: "Draf" }}
         subtitle={canEdit ? "Halaman klinik yang dibaca calon pasien." : "Tinjau teks klinis tiap perawatan sebelum terbit di situs klinik."}
-        secondary={canEdit ? [{ label: "Kode Promo", href: "/situs/promo", icon: <TicketPercent /> }] : []}
+        secondary={offline(view) && part !== "penerbitan" ? [{ label: "Lihat Penyebabnya", href: "/situs?bagian=penerbitan", icon: <Globe /> }] : []}
       />
       <SettingsFrame label="Bagian situs" side={side} body={body} items={[
         // The facility head has no Identitas: it holds forms only the editors may send.

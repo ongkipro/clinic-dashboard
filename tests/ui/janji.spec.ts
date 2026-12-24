@@ -141,12 +141,12 @@ try {
   await form(f, "Cari pasien").getByRole("button", { name: "Cari" }).click();
   await f.getByRole("list", { name: "Hasil pencarian pasien" }).getByRole("button").first().click();
   await pickOption(f.locator("main:visible").getByLabel("Layanan", { exact: true }), { label: "Konsultasi Dokter" });
-  await pickOption(f.locator("main:visible").getByLabel("Tenaga", { exact: true }), { label: "dr. Bima Pratama" });
+  await pickOption(f.locator("main:visible").getByLabel("Petugas", { exact: true }), { label: "dr. Bima Pratama" });
   const radios = f.locator("main:visible input[type=radio][name=start]");
   await radios.first().waitFor();
   await radios.nth(30).check();
   const quiet = (await f.locator("main:visible [data-slot=permit-warning]").count()) === 0;
-  await pickOption(f.locator("main:visible").getByLabel("Tenaga", { exact: true }), { label: "dr. Ayu Lestari" });
+  await pickOption(f.locator("main:visible").getByLabel("Petugas", { exact: true }), { label: "dr. Ayu Lestari" });
   await f.locator("main:visible fieldset label").filter({ hasText: "izin sudah lewat" }).first().waitFor();
   await radios.nth(30).check();
   const warn = await text(f, "permit-warning");
@@ -209,7 +209,7 @@ try {
   await item(f, "Putri Biasa").waitFor();
   const hrefs = (e: Element[]) => e.map((x) => x.getAttribute("href"));
   const named = await item(f, "Putri Biasa").getByRole("link").evaluateAll(hrefs);
-  await item(f, "Putri Biasa").getByRole("button", { name: "Tindakan lain untuk Putri Biasa" }).click();
+  await item(f, "Putri Biasa").getByRole("button", { name: "Aksi lain untuk Putri Biasa" }).click();
   const rowLinks = [...new Set([...named, ...(await f.getByRole("menu").locator("a").evaluateAll(hrefs))])]; // the name, then the "..." menu
   flow.push(["the calendar row opens the page for Ubah Jadwal and Batalkan (no change without the DP result shown)",
     JSON.stringify(rowLinks) === JSON.stringify([`/jadwal/${seed.plain}`, `/jadwal/${seed.plain}?aksi=ubah`, `/jadwal/${seed.plain}?aksi=batal`])]);
@@ -224,7 +224,7 @@ try {
   const moved = !f.url().includes(seed.plain) && (await main(f)).includes("Dipindah dari");
   await f.getByRole("link", { name: "Buka Janji Lama" }).click();
   await f.getByRole("link", { name: "Buka Janji Baru" }).waitFor();
-  flow.push(["Ubah Jadwal opens the new appointment, linked with the old one", moved && (await main(f)).includes("Dijadwal Ulang")]);
+  flow.push(["Ubah Jadwal opens the new appointment, linked with the old one", moved && (await main(f)).includes("Dipindah")]);
 
   // A service with a newer price (P09): the slots are those of the present version, and the price is said before the change is saved.
   await layouts(f, `/jadwal/${seed.priced}?aksi=ubah`, "ubah-layanan-baru", "Ubah Jadwal");
@@ -277,7 +277,7 @@ try {
   await m.getByRole("link", { name: /Lihat janji yang terdampak/ }).click();
   await m.getByRole("heading", { name: "Janji Terdampak" }).waitFor(); await loaded(m);
   const q = form(m, "Cari janji terdampak");
-  await pickOption(q.getByLabel("Yang tidak bisa dipakai", { exact: true }), { label: "dr. Bima Pratama" });
+  await pickOption(q.getByLabel("Petugas, ruang, atau alat yang berhalangan", { exact: true }), { label: "dr. Bima Pratama" });
   await q.getByLabel("Dari tanggal", { exact: true }).fill(seed.days[5]);
   await q.getByLabel("Sampai tanggal", { exact: true }).fill(seed.days[7]);
   await q.getByRole("button", { name: "Lihat Janji" }).click();

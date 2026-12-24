@@ -1,6 +1,5 @@
 "use client";
 // The sheets of an unpaid online booking and of a late patient (P08).
-import { useState } from "react";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
@@ -8,6 +7,7 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ContextFields } from "../../../components/context-fields";
 import { useTyped } from "../keluhan/typed";
@@ -46,10 +46,6 @@ function Once({ ctx, hidden, action, label, name, variant = "default" }: { ctx: 
       <FormNotice answer={s} />
     </form>
   );
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 export const AgainForm = ({ ctx, id, who }: Base & { who: string }) => (
   <Once ctx={ctx} hidden={{ id }} action={againAction} label="Pesan Ulang" name={`Pesan ulang ${who}`} variant="outline" />

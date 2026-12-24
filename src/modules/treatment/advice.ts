@@ -31,20 +31,25 @@ export const adviceKind = (category: string | null | undefined, devices: readonl
 
 export type Condition = "pregnant" | "nursing";
 const words = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
-/** From the words that were written: "tidak hamil, sedang menyusui" is nursing. "Ya" without more is both, so both lines are shown. */
+/** From the words that were written: "tidak hamil, sedang menyusui" is nursing. "Ya" without more is both, so both lines are shown;
+ * where only one of the two is denied the other stands, and nothing where both are. */
 export function conditionsOf(text: string): Condition[] {
-  const t = words(text).replace(/\b(?:tidak|tdk|bukan|belum|tak)(?: sedang| lagi)? (?:hamil|menyusui)\b(?: (?:atau|dan|maupun) (?:tidak )?(?:hamil|menyusui)\b)?/g, " ");
+  const denied: string[] = [];
+  const t = words(text).replace(/\b(?:tidak|tdk|bukan|belum|tak)(?: sedang| lagi)? (?:hamil|menyusui)\b(?: (?:atau|dan|maupun) (?:tidak )?(?:hamil|menyusui)\b)?/g, (x) => { denied.push(x); return " "; });
   const out: Condition[] = [];
   if (/\bhamil|kehamilan|mengandung|trimester/.test(t)) out.push("pregnant");
   if (/menyusu|laktasi|\basi\b/.test(t)) out.push("nursing");
-  return out.length ? out : ["pregnant", "nursing"];
+  if (out.length) return out;
+  const no = denied.join(" ");
+  return [...(no.includes("hamil") ? [] : ["pregnant" as const]), ...(no.includes("menyusui") ? [] : ["nursing" as const])];
 }
 /** What the patient said, by the doctor's own answer first, else by the intake. `no` tells which intake texts say no (the callers' rule). */
 export function saidConditions(said: Said, no: (text: string) => boolean): Condition[] {
   const own = said.answers.pregnancy;
   if (own?.a === "no") return [];
   const texts = own?.a === "yes" ? [own.note ?? ""] : said.pregnancy.filter((x) => !no(x));
-  return (["pregnant", "nursing"] as const).filter((c) => texts.some((x) => conditionsOf(x).includes(c)));
+  const found = (["pregnant", "nursing"] as const).filter((c) => texts.some((x) => conditionsOf(x).includes(c)));
+  return own?.a === "yes" && found.length === 0 ? ["pregnant", "nursing"] : found; // a "ya" whose note denies both stays a "ya"
 }
 /** The day six months after the last isotretinoin; the answer "ya" without a day gives null. Not `ends` once that day has come: nothing to say then. */
 export function isotretinoinUntil(x: SaidAnswer | undefined, today: string): { until: string | null } | null {

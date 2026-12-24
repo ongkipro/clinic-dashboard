@@ -1,8 +1,7 @@
 // Presentational view for /audit/internal (UX-53, PR-63, PR-72; zero patient identity): the counts, then a list per kind that has rows, each
-// row with a link to its subject, then one line of kinds with none and one line of what the page cannot show yet.
+// row with a link to its subject, then one line of kinds with none.
 import { ScanSearch } from "lucide-react";
 import type { ReactNode } from "react";
-import { UnavailableLine } from "../../../../components/dashboard/section-card";
 import type { DataColumn } from "../../../../components/templates/data-table";
 import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../components/templates/list-toolbar";
 import { FormSection } from "../../../../components/templates/form-page";
@@ -11,7 +10,7 @@ import { TableOrRows } from "../../../../components/templates/rows";
 import { KpiRow, ListPage, Row } from "../../../../components/templates/templates";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { splitName } from "../../../../components/shell/sidebar";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { PlainRow } from "../../keuangan/plain-row";
 import { type AuditInternalData, READ_LIMIT } from "./data";
@@ -26,7 +25,6 @@ import {
   rp,
   STOCK_COUNT_DAYS,
   STOCK_COUNT_WINDOW_NOTE,
-  UNAVAILABLE,
 } from "./labels";
 
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
@@ -99,10 +97,9 @@ const STOCK: Columns<Stock> = [
   { id: "selisih", label: "Selisih", numeric: true, cell: stockDifference },
 ];
 const CASH: Columns<Cash> = [
-  { id: "shift", label: "Shift", cell: (c) => <ItemCell name={cashCount(c)} href={shiftHref(c.shiftId)} code={<span className="sr-only">{`${c.branchName}, ${formatDateTime(c.countedAt)}`}</span>} /> },
+  { id: "shift", label: "Shift", cell: (c) => <ItemCell name={`Shift ${c.branchName}`} href={shiftHref(c.shiftId)} code={cashCount(c)} badge={c.replaced ? <StatusBadge tone="locked">Sudah dihitung ulang</StatusBadge> : undefined} /> },
   { id: "waktu", label: "Waktu hitung", cell: (c) => <At iso={c.countedAt} /> },
-  { id: "cabang", label: "Cabang", cell: (c) => c.branchName },
-  { id: "peran", label: "Dihitung oleh", cell: (c) => <span className="grid"><span>{roleLabel(c.countedAs)}</span>{c.replaced ? <span className={muted}>Sudah dihitung ulang</span> : c.escalated && <span className={muted}>Diteruskan ke Owner</span>}</span> },
+  { id: "peran", label: "Dihitung oleh", cell: (c) => <span className="grid"><span>{roleLabel(c.countedAs)}</span>{!c.replaced && c.escalated && <span className={muted}>Diteruskan ke Owner</span>}</span> },
   { id: "seharusnya", label: "Seharusnya", numeric: true, cell: (c) => rp(c.expectedCash) },
   { id: "hitung", label: "Hasil hitung", numeric: true, cell: (c) => rp(c.countedCash) },
   { id: "selisih", label: "Selisih", numeric: true, cell: cashDifference },
@@ -229,7 +226,6 @@ export function AuditInternalView({ data, today, header = "" }: { data: AuditInt
           {none.length === 6 && !stockCut ? "Tidak ada transaksi yang perlu dicek pada periode ini." : `Tidak ada pada periode ini: ${none.join(", ")}.`}
         </p>
       )}
-      <UnavailableLine items={UNAVAILABLE} />
     </ListPage>
   );
 }

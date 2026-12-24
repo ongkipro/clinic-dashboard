@@ -6,29 +6,29 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { deleteSegment, type Filters, type Row, saveSegment, searchPatients } from "../../../../modules/patients/search/search";
+import { nAfter } from "../../kasir/retry";
 
 export type SearchState = { error?: string; rows?: Row[]; more?: boolean; filters?: Filters; q?: string; n?: number; searched?: boolean };
 export type SegmentState = { error?: string; ok?: string; name?: string; n?: number }; // name: what was typed, after a refusal
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mencari pasien.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mencari pasien.",
   ERR_NOT_FOUND: "Segmen tidak ditemukan. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kata pencarian atau filter.",
+  ERR_INVALID_INPUT: "Kata pencarian atau filter belum bisa dipakai. Periksa lagi.",
   ERR_RATE_LIMITED: "Terlalu banyak pencarian. Coba lagi sebentar.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah ini.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  segment: "Beri nama segmen (2–60 huruf) dan pilih minimal satu filter.",
+  segment: "Beri nama segmen, 2 sampai 60 huruf, dan pilih minimal satu filter.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Never logs the query: only the error's name.
-const message = (e: unknown) => {
+const message = (e: unknown, say?: string) => {
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("daftar-pasien: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Pencarian belum berhasil. Coba lagi.";
+  return unsure("daftar-pasien", e, say);
 };
 function filtersOf(f: FormData): Filters {
   const out: Filters = {};
@@ -61,7 +61,7 @@ export async function searchAction(prev: SearchState, f: FormData): Promise<Sear
     // "Muat lagi" appends to the rows already shown.
     return { rows: after ? [...(prev.rows ?? []), ...page.rows] : page.rows, more: page.more, q, filters, n, searched: true };
   } catch (e) {
-    return { error: message(e), q, filters, n };
+    return { error: message(e, "Pencarian belum berhasil. Coba lagi."), q, filters, n };
   }
 }
 
@@ -77,7 +77,7 @@ export async function saveSegmentAction(prev: SegmentState, f: FormData): Promis
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => saveSegment(db, key, name, filters));
   } catch (e) {
-    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), name, n };
+    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), name, n: nAfter(prev, e) };
   }
   revalidatePath("/pasien");
   return { ok: "Segmen disimpan.", n };
@@ -93,7 +93,7 @@ export async function deleteSegmentAction(prev: SegmentState, f: FormData): Prom
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => deleteSegment(db, key, id));
   } catch (e) {
-    return { error: message(e), n };
+    return { error: message(e), n: nAfter(prev, e) };
   }
   revalidatePath("/pasien");
   return { ok: "Segmen dihapus.", n };

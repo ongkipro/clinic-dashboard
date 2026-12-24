@@ -21,7 +21,7 @@ const STATE: Record<Voucher["state"], { tone: "success" | "neutral"; label: stri
 
 export async function VoucherPart({ ctx, patient }: { ctx: RenderedContext; patient: string }) {
   const [d, rc] = [await ownRead("patient-vouchers", (db) => patientVouchers(db, patient)), await requestContext()];
-  if (!d) return <p className={muted}>Voucher tidak dapat dimuat sekarang. Pastikan cabang aktif sudah dipilih di Saya › Ganti Cabang.</p>;
+  if (!d) return <p className={muted}>Voucher belum bisa dimuat. Pastikan Anda sudah memilih cabang di Saya › Ganti Cabang.</p>;
   const clinic = rc.kind === "ok" ? rc.active.clinic.name : "";
   return (
     <div className="grid min-w-0 gap-4">
@@ -48,7 +48,7 @@ export async function VoucherPart({ ctx, patient }: { ctx: RenderedContext; pati
 
 export async function ReferralPart({ ctx, patient }: { ctx: RenderedContext; patient: string }) {
   const r = await ownRead("patient-referral", (db) => referralOf(db, { patientId: patient }).then((x) => ({ x })));
-  if (!r || r.x === undefined) return <p className={muted}>Tidak dapat dimuat sekarang.</p>;
+  if (!r || r.x === undefined) return <p className={muted}>Belum bisa dimuat. Muat ulang halaman.</p>;
   return (
     <div className="grid min-w-0 justify-items-start gap-3">
       {r.x ? (

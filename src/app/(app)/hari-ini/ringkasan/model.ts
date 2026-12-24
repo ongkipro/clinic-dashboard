@@ -35,7 +35,7 @@ export const TENDER_ORDER: TenderMethod[] = ["cash", "qris", "qris_manual", "edc
 export const tenderLabel = (m: TenderMethod) => TENDER[m] ?? m;
 export const SHIFT_STATE: Record<ShiftState, string> = { open: "Terbuka", pending_approval: "Menunggu persetujuan", recount: "Hitung ulang", closed: "Selesai" };
 export const UNAVAILABLE = "Belum tersedia";
-export const BAD_VALUE = "Nilai dari pembacaan tidak valid";
+export const BAD_VALUE = "Data belum bisa dibaca";
 export const NOT_RECONCILED = "Total per metode tidak cocok dengan ringkasan kasir";
 
 const nf = new Intl.NumberFormat("id-ID");

@@ -7,46 +7,22 @@
 // nothing when the answer is unknown — that row stays claimed, is shown as unknown after 15 minutes and is never sent again by itself. Without
 // the process's key ring nothing could be sent, so the dispatch stops before it claims.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { oneClinics, TenantJobError } from "../../../lib/each-tenant";
-import { decryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { decryptField, type KekRing } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing } from "../../../lib/keys/runtime";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { mockInboxPort } from "../inbox/mock";
 import { sendFailureOf, type InboxPort } from "../inbox/port";
 import type { OUTBOUND_PURPOSES, OUTBOUND_SOURCES } from "../schema";
+import { refusals } from "../../refusals";
 
 export type OutboundPurpose = (typeof OUTBOUND_PURPOSES)[number];
 export type OutboundSource = (typeof OUTBOUND_SOURCES)[number];
 
-export class OutboundError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class OutboundError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_GATE_CLOSED"]);
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new OutboundError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
+const { call } = refusals(OutboundError, KNOWN);
 
 export type Enqueue = { purpose: Exclude<OutboundPurpose, "bill">; patientId: string; templateId: string; sourceKind: OutboundSource; sourceId: string;
   branchId?: string; plannedFor?: string };
@@ -92,7 +68,7 @@ export async function runOutboundDispatch(worker: pg.Pool | pg.ClientBase, o: { 
   const result = { sent: 0, failed: 0 };
   const due = (await worker.query<{ r: { tenant_id: string }[] }>(`select outbound_claim_tenants($1) r`, [now])).rows[0].r;
   if (!due.length) return result;
-  const kek = ring();
+  const kek = requireKekRing();
   const broken: { tenantId: string; code: string }[] = [];
   for (const tenantId of new Set(due.map((x) => x.tenant_id))) {
     try {

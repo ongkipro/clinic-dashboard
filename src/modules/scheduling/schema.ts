@@ -72,6 +72,44 @@ export const staffLeave = pgTable(
   ],
 );
 
+// A leave asked by the person themselves (0384): written and read by the leave_request_* functions only; the CHECKs and foreign keys live in the migration.
+export const leaveRequests = pgTable("leave_requests", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  kind: text("kind", { enum: LEAVE_KINDS }).notNull(),
+  fromDate: date("from_date").notNull(),
+  toDate: date("to_date").notNull(),
+  note: text("note"),
+  state: text("state", { enum: ["pending", "approved", "declined", "cancelled"] }).notNull().default("pending"),
+  requestedBy: uuid("requested_by").notNull(),
+  requestedAs: text("requested_as").notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  decidedBy: uuid("decided_by"),
+  decidedAs: text("decided_as"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decisionReason: text("decision_reason"),
+  leaveId: uuid("leave_id"), // the staff_leave row an approval made
+}, (t) => [
+  unique("leave_requests_tenant_id_id_key").on(t.tenantId, t.id),
+  index("leave_requests_branch_idx").on(t.tenantId, t.branchId, t.state, t.fromDate),
+  index("leave_requests_person_idx").on(t.tenantId, t.requestedBy, t.requestedAt.desc()),
+]);
+
+// A call before the appointment that nobody answered (0385): written by appointment_call_note only, never changed; the CHECK and foreign keys live in the migration.
+export const appointmentCallAttempts = pgTable("appointment_call_attempts", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  appointmentId: uuid("appointment_id").notNull(),
+  madeBy: uuid("made_by").notNull(),
+  madeAs: text("made_as").notNull(),
+  madeAt: timestamp("made_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  unique("appointment_call_attempts_tenant_id_id_key").on(t.tenantId, t.id),
+  index("appointment_call_attempts_appointment_idx").on(t.tenantId, t.appointmentId, t.madeAt),
+]);
+
 // Appointments and resource reservations (PR-6, DATA-16; T-044, DEC-054). An appointment stores the
 // catalog version used and the slot (prep + treatment + buffer); its reservations hold the performer,
 // the room and the device taken, and an exclusion constraint (migration 0061, btree_gist) refuses

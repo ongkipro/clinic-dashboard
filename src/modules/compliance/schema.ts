@@ -15,7 +15,7 @@
 // approved again; expiry or revocation closes it. Gates are evaluated server-side on every
 // gated action (assertFeatureGate locks the evidence it read until the action commits).
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -214,6 +214,8 @@ export const branchPapers = pgTable(
     recordedBy: uuid("recorded_by").notNull(),
     recordedAs: text("recorded_as").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    title: text("title"), // 0387: the name of an SOP, a contract or another paper
+    private: boolean("private").notNull().default(false), // 0387: a contract for Owner and Admin Pusat only
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -221,8 +223,10 @@ export const branchPapers = pgTable(
     foreignKey({ name: "branch_papers_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("branch_papers_tenant_id_id_key").on(t.tenantId, t.id),
     index("branch_papers_current_idx").on(t.tenantId, t.branchId, t.kind, t.recordedAt),
-    check("branch_papers_kind_check", sql`${t.kind} in ('sertifikat_standar','akreditasi','kontrak_limbah','laporan_penanggung_jawab')
+    check("branch_papers_kind_check", sql`${t.kind} in ('sertifikat_standar','akreditasi','kontrak_limbah','laporan_penanggung_jawab','sop','perjanjian','lain')
       and (${t.kind} not in ('akreditasi','kontrak_limbah') or ${t.validUntil} is not null)`),
+    check("branch_papers_title_check", sql`(${t.kind} in ('sop','perjanjian','lain')) = (${t.title} is not null)
+      and (${t.title} is null or length(btrim(${t.title})) between 2 and 120) and (not ${t.private} or ${t.kind} = 'perjanjian')`),
     check("branch_papers_text_check", sql`(${t.number} is null or length(btrim(${t.number})) between 2 and 80) and length(btrim(${t.issuer})) between 2 and 120
       and (${t.note} is null or length(btrim(${t.note})) between 1 and 300) and (${t.validUntil} is null or ${t.validUntil} >= ${t.documentDate})`),
     check("branch_papers_file_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex') and ${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})
@@ -249,3 +253,18 @@ export const branchPaperAlerts = pgTable(
     check("branch_paper_alerts_threshold_check", sql`${t.threshold} in (60, 30, 7)`),
   ],
 );
+
+// Who started or stopped practising at a branch, and who became its responsible person, as the daily scan saw it (0387). Written by the scan only.
+export const branchPracticeChanges = pgTable("branch_practice_changes", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  staffId: uuid("staff_id").notNull(),
+  part: text("part", { enum: ["doctor", "responsible"] }).notNull(),
+  change: text("change", { enum: ["start", "stop"] }).notNull(),
+  toReport: boolean("to_report").notNull(), // false: seen for the first time, or while the clinic is still being set up
+  noticedAt: timestamp("noticed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  unique("branch_practice_changes_tenant_id_id_key").on(t.tenantId, t.id),
+  index("branch_practice_changes_last_idx").on(t.tenantId, t.branchId, t.part, t.staffId, t.noticedAt.desc()),
+]);

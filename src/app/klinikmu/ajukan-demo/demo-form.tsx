@@ -15,15 +15,15 @@ export type Galat = "verifikasi" | "versi" | "data" | "batas" | "gagal";
 export type FormError = { galat: Galat; kolom: string | null } | null;
 
 const FIELD_MESSAGE: Record<string, string> = {
-  nama: "Isi nama Anda, 2–120 karakter.",
+  nama: "Isi nama Anda, 2 sampai 120 huruf.",
   peran: "Pilih peran Anda di klinik.",
-  klinik: "Isi nama klinik, 2–120 karakter.",
-  kota: "Isi kota klinik, 2–80 karakter.",
+  klinik: "Isi nama klinik, 2 sampai 120 huruf.",
+  kota: "Isi kota klinik, 2 sampai 80 huruf.",
   cabang: "Pilih jumlah cabang.",
   whatsapp: "Nomor WhatsApp belum benar. Pakai nomor seluler Indonesia, misalnya 0812 3456 7890.",
   email: "Email belum benar. Periksa lagi, atau kosongkan kolom ini.",
-  sistem: "Sistem yang dipakai sekarang paling banyak 120 karakter.",
-  catatan: "Catatan paling banyak 1.000 karakter.",
+  sistem: "Sistem yang dipakai sekarang paling banyak 120 huruf.",
+  catatan: "Catatan paling banyak 1.000 huruf.",
   setuju: "Centang persetujuan untuk dihubungi tim KlinikMu.",
 };
 
@@ -188,10 +188,10 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
           className={INPUT}
         />
       </Field>
-      <Field id="pengajuan-sistem" alert={at === "sistem" && alert} label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, lembar kerja atau catatan manual.">
+      <Field id="pengajuan-sistem" alert={at === "sistem" && alert} label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, spreadsheet atau catatan manual.">
         <input {...control("sistem", true)} maxLength={120} placeholder="Tulis aplikasi atau cara mencatat" className={INPUT} />
       </Field>
-      <Field id="pengajuan-catatan" alert={at === "catatan" && alert} label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 karakter.">
+      <Field id="pengajuan-catatan" alert={at === "catatan" && alert} label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 huruf.">
         <textarea {...control("catatan", true)} maxLength={1000} rows={4} placeholder="Contoh: jadwal dan kasir untuk dua cabang" className={`${INPUT} py-2 leading-relaxed`} />
       </Field>
 

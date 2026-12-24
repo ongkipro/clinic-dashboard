@@ -7,6 +7,8 @@ export type Kind = RuleValue["kind"];
 export const FIRST_KIND: Record<ContributionType, Kind> = { closing_bc: "percent", guiding_bc: "percent", new_patient: "percent", performer: "fixed", assistant: "fixed" };
 /** The assistant earns a fixed amount only (RULEBOOK 64, 0347: commission_kind_pays). */
 export const FIXED_ONLY = (type: string) => type === "assistant";
+/** Who performs or assists counts as doctor, nurse or therapist (commission_staff_role), so a rule of these kinds for another role would never pay. */
+export const rolePays = (type: string, role: string) => role === "" || type !== "performer" && type !== "assistant" || ["doctor", "nurse", "therapist"].includes(role);
 export const kindHelp = (type: string, kind: Kind) => type === "assistant" ? "Nominal per tindakan yang selesai dan lunas. Dibayar klinik di luar komisi pelaksana, tidak memotongnya." : type === "performer"
   ? kind === "fixed" ? "Nominal per tindakan yang selesai dan lunas." : "Persen dari harga tindakan tanpa PPN, setelah selesai dan lunas."
   : kind === "fixed" ? "Nominal per unit, setelah item dibayar lunas." : "Persen dari penjualan yang sudah dibayar, tanpa PPN.";

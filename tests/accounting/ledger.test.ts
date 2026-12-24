@@ -57,6 +57,7 @@ import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
 import { signGate } from "../support/gate";
 import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -106,15 +107,6 @@ async function post(t: T, key: string, lines: { account: string; branch?: string
 }
 const lockPeriod = (t: T, period: string, by: P) => h.admin.query(`insert into ledger_periods (tenant_id, period, locked_by, command_key) values ($1, $2, $3, $4)`, [t.tenantId, period, by.staffId, `lock-${crypto.randomUUID()}`]);
 
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Buku Besar Rahasia"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -195,7 +187,7 @@ afterAll(async () => {
 describe("T-105 database invariants", () => {
   it("every tenant gets the system chart (stable keys, Indonesian labels, five classes) and the posting map version where approvals bind", async () => {
     const a = (await h.admin.query(`select key, class, system from ledger_accounts where tenant_id = $1 order by key`, [A.tenantId])).rows;
-    expect(a.length).toBe(34); // 0273: cash_transit; 0278: income_tax_payable
+    expect(a.length).toBe(35); // 0273: cash_transit; 0278: income_tax_payable; 0339: vat_paid_balance
     expect(new Set(a.map((r) => r.class))).toEqual(new Set(["asset", "liability", "equity", "revenue", "expense"]));
     expect(a.every((r) => r.system === "system")).toBe(true);
     for (const k of ["cash_shift", "bank", "gateway_clearing", "liability_paid_not_delivered", "liability_packages", "liability_patient_balance", "liability_booking_dp",
@@ -206,14 +198,14 @@ describe("T-105 database invariants", () => {
     // the map version is recorded where the accountant's approval binds, by the first automatic posting of the tenant
     expect((await h.admin.query(`select count(*)::int c from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].c).toBe(0);
     await post(B, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 1 }, { account: "other_income", credit: 1 }]);
-    expect((await h.admin.query(`select version from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].version).toBe("draft-11-2026-12-24-p30");
+    expect((await h.admin.query(`select version from compliance_config_versions where tenant_id = $1 and kind = 'posting_map'`, [B.tenantId])).rows[0].version).toBe("draft-12-2026-12-24-saldo");
     expect((await h.admin.query(`select count(*)::int c from ledger_activations`)).rows[0].c).toBe(0); // no activation writer (G-ACT)
   });
 
   it("an entry posts balanced with its map version; an unbalanced or one-line entry is refused at commit; a repeated posting key writes nothing", async () => {
     const k = `t-${crypto.randomUUID()}`;
     const id = await post(A, k, [{ account: "cash_shift", branch: A.b1, debit: 333_000 }, { account: "liability_paid_not_delivered", branch: A.b1, credit: 333_000 }]);
-    expect((await h.admin.query(`select map_version, period, original_period from journal_entries where id = $1`, [id])).rows[0]).toEqual({ map_version: "draft-11-2026-12-24-p30", period: "2026-11", original_period: "2026-11" });
+    expect((await h.admin.query(`select map_version, period, original_period from journal_entries where id = $1`, [id])).rows[0]).toEqual({ map_version: "draft-12-2026-12-24-saldo", period: "2026-11", original_period: "2026-11" });
     expect(await post(A, k, [{ account: "cash_shift", debit: 1 }, { account: "bank", credit: 1 }])).toBeNull();
     expect((await h.admin.query(`select count(*)::int c from journal_entries where posting_key = $1`, [k])).rows[0].c).toBe(1);
     expect(await err(post(A, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 100 }, { account: "bank", credit: 99 }]))).toMatch(/not balanced/);
@@ -255,15 +247,15 @@ describe("T-105 database invariants", () => {
     const id = (await post(A, `t-${crypto.randomUUID()}`, [{ account: "cash_shift", debit: 10_000 }, { account: "other_income", credit: 10_000 }]))!;
     for (const p of [OWN, FIN, AU]) {
       expect((await as(p, (db) => db.query(`select count(*)::int c from journal_lines where entry_id = $1`, [id]))).rows[0].c, p.role).toBe(2);
-      expect((await as(p, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c, p.role).toBe(34);
+      expect((await as(p, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c, p.role).toBe(35);
     }
     for (const p of [MGR, FO, BFIN]) {
       expect((await as(p, (db) => db.query(`select count(*)::int c from journal_entries where id = $1`, [id]))).rows[0].c, p.role).toBe(0);
     }
-    expect((await as(BFIN, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c).toBe(34); // B's own chart only
+    expect((await as(BFIN, (db) => db.query(`select count(*)::int c from ledger_accounts`))).rows[0].c).toBe(35); // B's own chart only
     expect(await err(as(FIN, (db) => db.query(`insert into ledger_periods (tenant_id, period, locked_by, command_key) values ($1, '2026-02', $2, 'lock-direct-1')`, [A.tenantId, FIN.staffId])))).toMatch(/permission denied/);
     expect(await err(as(FIN, (db) => db.query(`select ledger_post($1, 'manual', 'x-direct', 'TestPosted', 'test_fact', gen_random_uuid(), null, '2026-11-01', '[]'::jsonb, null, null, null)`, [A.tenantId])))).toMatch(/permission denied/);
-    expect(await err(as(OWN, (db) => db.query(`insert into ledger_activations (tenant_id, map_version) values ($1, 'draft-11-2026-12-24-p30')`, [A.tenantId])))).toMatch(/permission denied/);
+    expect(await err(as(OWN, (db) => db.query(`insert into ledger_activations (tenant_id, map_version) values ($1, 'draft-12-2026-12-24-saldo')`, [A.tenantId])))).toMatch(/permission denied/);
   });
 });
 
@@ -430,7 +422,7 @@ describe("T-105 posting rules (money scenarios; the canonical matrix, draft map 
     expect(await accountBalance(T20, "merchant_fee_expense")).toBe(7_000);
     expect((await h.admin.query(`select coalesce(sum(basis), 0)::bigint b from commission_entitlements where tenant_id = $1`, [T20.tenantId])).rows[0].b).toBe(basis);
     const e = (await h.admin.query(`select map_version, kind from journal_entries where posting_key = $1`, [`gateway_settlement:${fact}`])).rows[0];
-    expect(e).toEqual({ map_version: "draft-11-2026-12-24-p30", kind: "auto" }); // a draft-map entry (preview; no activation)
+    expect(e).toEqual({ map_version: "draft-12-2026-12-24-saldo", kind: "auto" }); // a draft-map entry (preview; no activation)
   });
 
   it("every posted entry of the run balances; nothing posts for simulated money; the app cannot call a rule directly, and an event of another tenant is refused", async () => {
@@ -711,7 +703,7 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     await drain();
     expect(await journal(`deposit_forfeited:${d2.deposit_id}`)).toEqual(sorted([["liability_booking_dp", 200_000, 0], ["other_income", 0, 200_000]]));
     expect((await h.admin.query(`select memo, map_version from journal_entries where posting_key = $1`, [`deposit_forfeited:${d2.deposit_id}`])).rows[0])
-      .toEqual({ memo: "PENDING A-10 / Q-05 (draft)", map_version: "draft-11-2026-12-24-p30" });
+      .toEqual({ memo: "PENDING A-10 / Q-05 (draft)", map_version: "draft-12-2026-12-24-saldo" });
     const p3 = await patient(A, A.b1, "Pasien DP 6e");
     // the DP is received on a future slot, then the start is moved to now (fixture surgery, as 6c above): quarter(1 h) lands on
     // tomorrow's WIB date after 23:00 WIB and visit_check_in refuses a visit that is not today (T-107 gated close 1)
@@ -1037,7 +1029,7 @@ describe("T-105 manual journals, period lock, statements, journal export (fail-c
 
   it("statements: trial balance balances, P&L and balance sheet by class, cash-flow by counter class; always the preview status; owner / finance / auditor only; not SAK-labelled", async () => {
     const r = await as(FIN, (db) => report(db, { from: monthStart(), to: now() }));
-    expect(r.status).toMatchObject({ state: "preview", map_version: "draft-11-2026-12-24-p30", activated: false });
+    expect(r.status).toMatchObject({ state: "preview", map_version: "draft-12-2026-12-24-saldo", activated: false });
     expect(r.trial_balance.reduce((s, x) => s + x.closing, 0)).toBe(0);
     expect(r.balanced).toBe(true);
     const assets = r.balance_sheet.filter((x) => x.class === "asset").reduce((s, x) => s + x.amount, 0);
@@ -1065,7 +1057,7 @@ describe("T-105 manual journals, period lock, statements, journal export (fail-c
     await as(FIN, (db) => decideEvidence(db, ev, fileId, "approved"));
     expect((await as(FIN, (db) => report(db, { from: monthStart(), to: now() }))).status).toMatchObject({ state: "preview", map_signed: true, activated: false });
     expect(await as(FIN, (db) => exportJournal(db, { from: monthStart(), to: now() }))).toEqual({ ok: false, refused: "ledger_not_activated" });
-    expect((await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and kind = 'auto' and map_version <> 'draft-11-2026-12-24-p30'`, [A.tenantId])).rows[0].c).toBe(0);
+    expect((await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and kind = 'auto' and map_version <> 'draft-12-2026-12-24-saldo'`, [A.tenantId])).rows[0].c).toBe(0);
     for (const p of [OWN, AU]) expect(await code(as(p, (db) => exportJournal(db, { from: monthStart(), to: now() }))), p.role).toMatch(/^ERR_FORBIDDEN/);
     const denied = (await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and action = 'export' and object_kind = 'journal' order by at`, [A.tenantId])).rows.map((r) => r.reason_code);
     expect(denied).toEqual(expect.arrayContaining(["posting_map_unsigned", "ledger_not_activated"]));

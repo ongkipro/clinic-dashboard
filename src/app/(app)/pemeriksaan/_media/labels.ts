@@ -54,6 +54,12 @@ export function defaultPair(photos: Photo[]): [Photo, Photo] | null {
   return null;
 }
 
+// Foto lalu beside the camera: the newest photo of the same angle and the same area the reader may see (the list holds no other). Also one of this visit:
+// the photo after a treatment is compared with the one before it. A photo whose area nobody named is not offered.
+export function photoBefore<P extends Photo>(photos: P[], angle: PhotoAngle, area: PhotoArea | ""): P | null {
+  return area === "" ? null : [...photos].sort(newest).find((p) => p.angle === angle && p.area === area) ?? null;
+}
+
 // After an upload the next angle of the protocol is preselected, so a 3–5 angle series is quick; the last wraps to the first.
 export function nextAngle(a: PhotoAngle): PhotoAngle {
   return ANGLES[(ANGLES.indexOf(a) + 1) % ANGLES.length];

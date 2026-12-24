@@ -604,7 +604,7 @@ describe("HYG-006 database DDL lock", () => {
     }).catch((e: unknown) => e);
     await b.atBarrier;
     let second: Awaited<ReturnType<typeof createHarness>> | undefined;
-    const p2 = createHarness({ ddlLockKey: key, migrateLockKey: mkey, stalePattern: "^hyg006_never$" }).then((x) => (second = x));
+    const p2 = createHarness({ ddlLockKey: key, migrateLockKey: mkey, stalePattern: "^hyg006_never$", migrate: async () => {} }).then((x) => (second = x));
     await until("second harness waits for the migrate key", () => locks(mkey), (r) => r.some((x) => x.app.startsWith("harness:rls_") && x.app !== `harness:${firstName}` && !x.granted));
     expect(second).toBeUndefined();
     // The waiter holds no DDL key while it waits.

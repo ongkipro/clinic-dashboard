@@ -2,15 +2,17 @@
 // path is the device's credential (only its hash is stored); the feed carries numbers and room names only,
 // never a patient name (fixed rule), for the display's own branch. Refreshes every 5 seconds; no promo
 // slideshow. A revoked or unknown token shows one neutral message.
+import { TvMinimal } from "lucide-react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { appPool } from "../../../modules/org/context/store";
+import { CLINIC_ICONS } from "../../../lib/icons";
 import { displayFeed } from "../../../modules/visits/queue/queue";
 import { Refresh } from "./refresh";
 
 export const instant = false;
-export const metadata: Metadata = { title: "Layar Antrean", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Layar Antrean", robots: { index: false, follow: false }, referrer: "no-referrer", icons: CLINIC_ICONS };
 
 // Sizes follow the screen, whatever its width or height, so every number can be read from the chairs and nothing falls off a TV that
 // cannot scroll (--tall is less when many numbers are called). A number never breaks: a prefix of two or three letters takes the
@@ -29,6 +31,7 @@ async function Screen({ params }: { params: Promise<{ token: string }> }) {
   if (!feed) {
     return (
       <main className={`grid min-h-dvh place-content-center gap-3 bg-[var(--bg-grouped)] p-8 text-center ${WAIT}`}>
+        <TvMinimal aria-hidden="true" strokeWidth={1.25} className="mx-auto size-[4em] text-[var(--tint)]" />
         <p className="m-0 font-semibold">Layar ini belum dipasangkan atau sudah dicabut.</p>
         <p className="m-0 text-[var(--label-2)]">Buka Antrean › Layar TV di komputer staf, lalu pasangkan layar ini lagi.</p>
       </main>

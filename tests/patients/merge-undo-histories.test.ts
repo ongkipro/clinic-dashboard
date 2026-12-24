@@ -96,7 +96,7 @@ async function history(seed: number, cancels: boolean) {
 }
 
 describe("made-up histories", () => {
-  const N = Number(process.env.HISTORIES ?? 25);
+  const N = Number(process.env.HISTORIES ?? 70);
   const FROM = Number(process.env.SEED ?? 1);
   it.each([["money put in and used", 0], ["with purchases that are cancelled", 1000]])("%s", async (_, add) => {
     const all = [];
@@ -107,4 +107,7 @@ describe("made-up histories", () => {
     expect(all.filter((h) => h.has.join() === h.model.join()).length).toBeGreaterThan(all.length * 0.9);
     for (const k of ["overlap", "short", "again"] as const) expect(all.filter((h) => h.had[k]).length, k).toBeGreaterThan(0); // the histories reach what they are for
   }, 280_000);
+  // Known limit: three people in one record at the same time who used each other's money in a ring. Seen: kept 600 in, C uses it, C 600 in, B uses it, undo C, undo B:
+  // the kept person ends with 0 and no shortage; the other way round one use can become two shortages (seed 1463). Each shortage waits for the owner.
+  it.todo("three people who used each other's money in a ring");
 });

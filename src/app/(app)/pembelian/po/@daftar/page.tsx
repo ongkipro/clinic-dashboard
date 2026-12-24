@@ -14,7 +14,7 @@ import { FormSelect } from "../../../../../components/ui/form-select";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadPos } from "../../data";
 import { listQ, NotOkState, siblings, wideRole } from "../../frame";
-import { canSee, date, matches, PO_STATE, poApprovalBadge, poState, poStateOf, rp, runs } from "../../labels";
+import { canSee, date, matches, PO_STATE, poBadges, poStateOf, rp, runs } from "../../labels";
 
 const TITLE = "Order Pembelian (PO)";
 const ABOUT = "Barang yang dipesan ke pemasok, dari draf sampai barangnya datang.";
@@ -37,15 +37,11 @@ async function Body({ searchParams }: Props) {
   const names = new Map(d.p.branches.map((b) => [b.id, b.name]));
   type Po = (typeof d.pos)[number];
   const at = (p: Po) => (d.all ? names.get(p.branch_id) ?? "" : "");
-  const badges = (p: Po) => {
-    const owner = poApprovalBadge(d.approvals[p.id]);
-    return (
-      <span className="inline-flex min-w-0 flex-wrap gap-1.5">
-        <StatusBadge tone={poState(p).tone}>{poState(p).label}</StatusBadge>
-        {owner && <StatusBadge tone={owner.tone}>{owner.label}</StatusBadge>}
-      </span>
-    );
-  };
+  const badges = (p: Po) => (
+    <span className="inline-flex min-w-0 flex-wrap gap-1.5">
+      {poBadges(p, d.approvals[p.id]).map((b) => <StatusBadge key={b.label} tone={b.tone}>{b.label}</StatusBadge>)}
+    </span>
+  );
   const columns: [DataColumn<Po>, ...DataColumn<Po>[]] = [
     { id: "nomor", label: "Nomor PO", cell: (p) => <ItemCell href={`/pembelian/po/${p.id}`} name={p.number} code={<>{at(p)}<UntilTier at="t3">{`Dibuat ${date(p.created_at)}`}</UntilTier></>} /> },
     { id: "pemasok", label: "Pemasok", cell: (p) => p.supplier_name },

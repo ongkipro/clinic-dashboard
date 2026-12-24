@@ -119,13 +119,13 @@ export async function readIntegrations(
 export async function listVendorActions(
   db: pg.Pool | pg.ClientBase,
   c: ConsoleCall,
-  opts: { tenantId?: string | null; from?: string | null; to?: string | null; limit?: number } = {},
+  opts: { tenantId?: string | null; from?: string | null; to?: string | null; limit?: number; changesOnly?: boolean } = {},
 ): Promise<ConsoleAnswer<{ rows: VendorActionRow[] }>> {
   const tenant = opts.tenantId ?? null;
   return withAuthorityRecheck(db, c, "vendor_console_actions_list", { tenant }, async () => {
     const r = await db.query<{ r: RawResult<{ rows: VendorActionRow[] }> }>(
-      `select vendor_console_actions_list($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz, $6::int) as r`,
-      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null, opts.limit ?? 100],
+      `select vendor_console_actions_list($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz, $6::int, $7::boolean) as r`,
+      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null, opts.limit ?? 100, opts.changesOnly ?? false],
     );
     return wrap(r.rows[0].r);
   });

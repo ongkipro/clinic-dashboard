@@ -12,7 +12,7 @@ import { giveVoucher, type NewVoucher, patientVouchers, voucherTerms, voucherTex
 import { dayAt, key, type P, packageWorld, why } from "../packages/package-world";
 
 let w: Awaited<ReturnType<typeof packageWorld>>;
-let MK: P, CS: P;
+let MK: P, CS: P, RO: P;
 let serum: string, drug: string;
 
 async function product(c: string, name: string, price: number) {
@@ -33,6 +33,7 @@ const lineOf = async (inv: string) => (await w.h.admin.query(`select * from invo
 const pay = (inv: string, amount: number) => w.as(w.FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount, cashTendered: amount }]));
 const refer = (by: P, pid: string, inviter: string | null, mayKnow = false, k = key()) => w.as(by, (db) => recordReferral(db, k, { patientId: pid }, { inviterId: inviter, mayKnow }));
 const V = "ERR_VERSION_CONFLICT:";
+const merge = async (survivor: string, twin: string) => w.as(RO, (db) => mergePatients(db, key(), survivor, twin, "Dua catatan orang yang sama"));
 /** The patient came and paid for a visit. */
 async function paidVisit(pid: string) {
   const v = await w.visit(pid, w.A.b1);
@@ -45,6 +46,7 @@ beforeAll(async () => {
   w = await packageWorld();
   MK = await w.person(w.A, "marketing");
   CS = await w.person(w.A, "central_cs");
+  RO = await w.person(w.A, "records_officer", w.A.b1);
   serum = await product("VCR-SRM", "Serum Voucher", 1_000_000);
   drug = await product("VCR-OBT", "Krim Resep Voucher", 700_000);
   await w.h.admin.query(`update stock_items set registration_no = 'DBL1234567890A1' where catalog_item_id = $1`, [drug]);
@@ -182,6 +184,38 @@ describe("Diajak oleh", () => {
     expect(await why(thank(again.referralId!))).toBe(`${V}referral_thanked`);
     expect((await list(w.MGR, inviter)).friends).toEqual([]);
     expect(await why(refer(w.FO, friend, inviter, false))).toBe(`${V}referral_thanked`);
+  });
+  it("one friend, one thank-you: written on the lead and on the patient, and after two records became one", async () => {
+    const inviter = await patient(), friend = await patient(), twin = await patient();
+    const { leadId } = await w.as(CS, (db) => createLead(db, key(), { source: "referral", contactPhone: `+62813${String(Date.now()).slice(-8)}` }));
+    await w.h.admin.query(`alter table leads disable trigger user`);
+    await w.h.admin.query(`update leads set patient_id = $2 where id = $1`, [leadId, friend]);
+    await w.h.admin.query(`alter table leads enable always trigger all`).catch(() => w.h.admin.query(`alter table leads enable trigger user`));
+    await refer(w.FO, friend, inviter, true);
+    expect((await w.as(CS, (db) => referralOf(db, { leadId })))!.inviter_id).toBe(inviter); // the lead says it too
+    await w.as(CS, (db) => recordReferral(db, key(), { leadId }, { inviterId: inviter, mayKnow: true }));
+    const active = async () => (await w.h.admin.query(`select id from patient_referrals where inviter_id = $1 and state = 'active' order by id`, [inviter])).rows.map((r) => r.id as string);
+    expect(await active()).toHaveLength(1);
+    await refer(w.FO, twin, inviter, true);
+    const ids = await active();
+    expect(ids).toHaveLength(2);
+    await merge(friend, twin);
+    await paidVisit(friend);
+    expect((await list(w.MGR, inviter)).friends).toHaveLength(1);
+    await give(w.MGR, inviter, { reason: "ajak_teman", referralId: ids[0] });
+    expect(await why(give(w.OWN, inviter, { reason: "ajak_teman", referralId: ids[1] }))).toBe(`${V}referral_thanked`);
+    expect((await list(w.MGR, inviter)).friends).toEqual([]);
+    expect(await why(refer(w.FO, friend, null))).toBe(`${V}referral_thanked`);
+  });
+  it("inviter and friend turn out to be one person: no thank-you, no count", async () => {
+    const a = await patient(), b = await patient();
+    const before = (await w.as(MK, (db) => referralCounts(db, { from: dayAt(), to: dayAt(), branchId: null })))!;
+    const { referralId } = await refer(w.FO, b, a, true);
+    await merge(a, b);
+    await paidVisit(a);
+    expect((await list(w.MGR, a)).friends).toEqual([]);
+    expect(await why(give(w.OWN, a, { reason: "ajak_teman", referralId: referralId! }))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await w.as(MK, (db) => referralCounts(db, { from: dayAt(), to: dayAt(), branchId: null }))).toEqual(before);
   });
   it("on a lead with the source Rujukan only, for those who work it", async () => {
     const inviter = await patient();

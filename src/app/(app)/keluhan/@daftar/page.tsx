@@ -45,7 +45,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const rc = await loadList(null);
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "forbidden") return <ListPage as="section" title="Keluhan" state={{ kind: "permission", object: "keluhan", page: "/keluhan", role: rc.role }} />;
-  if (rc.kind === "no-branch") return <ListPage as="section" title="Keluhan" state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (rc.kind === "no-branch") return <ListPage as="section" title="Keluhan" state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   if (q.tab === "insiden" && INCIDENT_READERS.has(rc.role)) redirect("/keluhan/insiden");
   const kinds = TABS[rc.role] ?? [];
   const seg = kinds.find((k) => k === q.tab) ?? kinds.at(0) ?? "saya";

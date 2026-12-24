@@ -297,7 +297,7 @@ export function toTreatmentCard(dto: PublicTreatment) {
 export function toTreatmentMeta(dto: PublicTreatment, brand: string) {
   const desc = `${dto.name} di ${brand}. ${dto.purpose}`.slice(0, 155);
   return {
-    title: `${dto.name} — ${brand}`,
+    title: `${dto.name} · ${brand}`,
     description: desc,
   };
 }

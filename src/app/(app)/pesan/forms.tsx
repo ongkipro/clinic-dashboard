@@ -18,14 +18,10 @@ import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import { PersonCell } from "../../../components/templates/person";
 import { useAnswerCount } from "../../../components/ui/refusal-alert";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 // Runs `on` once for every new answer object, while rendering (React's "storing information from previous renders", as useAnswerCount).
 function useOnAnswer(s: PesanState, on: () => void) {
@@ -111,7 +107,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
             <textarea id={`${id}-b`} name="body" rows={3} maxLength={4096} required value={body} onChange={(e) => setBody(e.target.value)} placeholder="Tulis balasan" aria-describedby={`${id}-w`} className={FIELD_TEXTAREA} />
             <SendAnswer answer={s} />
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <p id={`${id}-w`} className={`${hint} min-w-0 flex-[1_1_12rem]`}>{windowText ? `Jendela layanan 24 jam: sisa ${windowText}.` : "Jendela layanan 24 jam terbuka."}</p>
+              <p id={`${id}-w`} className={`${hint} min-w-0 flex-[1_1_12rem]`}>{windowText ? `Masih bisa dibalas tanpa templat selama ${windowText}. Setelah itu hanya dengan templat.` : "Bisa dibalas tanpa templat sampai 24 jam setelah pesan terakhir pasien."}</p>
               <SubmitButton pendingLabel="Mengirim…" aria-disabled={pending} className="ml-auto"><Send aria-hidden="true" />Kirim</SubmitButton>
             </div>
           </form>
@@ -119,7 +115,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
         </>
       ) : (
         <>
-          <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning">Jendela 24 jam habis. Pilih templat.</p>
+          <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning">Pesan terakhir pasien sudah lewat 24 jam, jadi WhatsApp hanya menerima templat. Pilih templat.</p>
           {template}
         </>
       )}

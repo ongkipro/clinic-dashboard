@@ -10,13 +10,7 @@ import { Field } from "../../../../components/ui/field";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { SubmitButton } from "../../../../components/ui/submit-button";
-
-// The idempotency key is per mount of the keyed form: a completed attempt (n changes) remounts it with a fresh key, a retry of the same
-// attempt keeps it (review r1 P1: one outer key made the second change an ERR_IDEMPOTENCY_CONFLICT).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
+import { Key } from "../../../../components/ui/form-key";
 
 export function SharingForm({ ctx, item, enabled, name }: { ctx: RenderedContext; item: string; enabled: boolean; name: string }) {
   const [s, act, pending] = useActionState<SharingState, FormData>(sharingAction, {});

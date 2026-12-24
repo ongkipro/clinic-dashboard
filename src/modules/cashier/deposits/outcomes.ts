@@ -43,7 +43,7 @@ export const settleDeposit = (db: pg.ClientBase, key: string, depositId: string,
 /** The booked hour was missed but the patient was here that day: 'balance' closes it as came and not served; 'forfeit' is the manager's, with a reason. */
 export const closeVisited = (db: pg.ClientBase, key: string, appointmentId: string, outcome: "balance" | "forfeit", reason?: string) => {
   const p: Record<string, Json> = { outcome, ...(reason ? { reason } : {}) };
-  return command<{ appointment_id: string; deposit: "none" | "moved_to_balance" | "forfeited" }>(db, "deposit_visited", key, { appointment_id: appointmentId, visited: p },
+  return command<{ appointment_id: string; deposit: "none" | "moved_to_balance" | "forfeited" | "waiting" }>(db, "deposit_visited", key, { appointment_id: appointmentId, visited: p },
     `select deposit_visited($1, $2::jsonb) as r`, [appointmentId, JSON.stringify(p)]);
 };
 export type CorrectionKind = "mistake" | "emergency";

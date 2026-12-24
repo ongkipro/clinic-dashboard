@@ -30,8 +30,17 @@ export function openAppPool(config: pg.PoolConfig, group: GroupRole = APP_GROUP_
   return name ? onePool(name, [config, group], () => open(config, group)) : open(config, group);
 }
 
+/** No wait without end: a screen that waits for a free connection, or a save that waits for a lock somebody forgot, gets its answer ("belum
+ *  pasti tersimpan", the typed text stays) instead of holding the few connections until nobody can work. A session that stopped in the middle
+ *  of a transaction gives its locks back. Longer than any ordinary wait; a function with its own lock_timeout keeps that one. */
+export const LIMITS = {
+  connectionTimeoutMillis: 20_000, lock_timeout: 30_000, idle_in_transaction_session_timeout: 120_000,
+  statement_timeout: 300_000, // one statement that runs on and on would keep its connection from every other clinic
+  keepAlive: true, keepAliveInitialDelayMillis: 10_000, // a network that vanished without a word: the system notices and the wait ends
+} as const;
+
 async function open(config: pg.PoolConfig, group: GroupRole): Promise<pg.Pool> {
-  const pool = new pg.Pool(config);
+  const pool = new pg.Pool({ ...LIMITS, ...config });
   // pg-pool discards an idle client whose backend died and re-emits the error on the
   // pool; without a listener that crashes the process.
   pool.on("error", (error) => {

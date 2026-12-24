@@ -8,7 +8,7 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { stay } from "../../pembelian/forms";
+import { stay } from "../../pembelian/form-parts";
 import { disposalNoticeAction, disposalPapersAction, type StockFormState } from "../actions";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 
@@ -32,7 +32,7 @@ export function PapersForm({ ctx, disposal, packaging, handler, handoverNo }: { 
 export function NoticeForm({ ctx, disposal, value, from, today }: { ctx: RenderedContext; disposal: string; value: { reported_to: string; reported_on: string; report_no: string | null } | null; from: string; today: string }) {
   const [s, act] = useActionState<StockFormState, FormData>(disposalNoticeAction, {});
   return (
-    <FormSheet label={value ? "Ubah Laporan" : "Catat Laporan"} note="Catat setelah laporan pemusnahan dikirim. Sistem ini tidak mengirimnya." answer={s}>{(key, fresh) => (
+    <FormSheet label={value ? "Ubah Laporan" : "Catat Laporan"} note="Kirim laporannya sendiri dulu, lalu catat di sini." answer={s}>{(key, fresh) => (
       <form action={act} onReset={stay} aria-label="Laporan pemusnahan" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} />{key}<input type="hidden" name="disposal" value={disposal} />
         <Field label="Dilaporkan ke">{(c) => <input {...c} name="reported_to" required minLength={3} maxLength={120} defaultValue={s.values?.reported_to ?? value?.reported_to ?? ""} placeholder="Contoh: Dinas Kesehatan Kota Bandung" className={FIELD_INPUT} />}</Field>

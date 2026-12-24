@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const io = { throwing: new Error("socket hang up") as unknown, result: undefined as unknown, blocked: false, stale: false, proof: true };
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {}, get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("../../src/auth/instance", () => ({ getAuth: async () => ({ stepUp: async () => (io.proof ? {} : null), freshStepUp: async () => (io.proof ? {} : null) }) })); // templat: signing and correcting a letter
 vi.mock("../../src/modules/org/context/store", () => ({
@@ -304,7 +304,7 @@ describe("a finance or DP refusal says what is wrong", () => {
   it("the go-live gate is a known answer, not an unknown outcome", async () => {
     io.throwing = new GoLiveBlockedError();
     const settled = await penyerahan.settleAction({}, f({ dispensing: U(41), cause: "never_billed", note: "Pasien pulang tanpa tagihan" }));
-    for (const r of [settled, await bukuBesar.manualAction({}, manual("1000")), await mulai.openingAction({}, opening("1000"))]) expect([r.error?.includes("go-live"), r.n]).toEqual([true, 1]);
+    for (const r of [settled, await bukuBesar.manualAction({}, manual("1000")), await mulai.openingAction({}, opening("1000"))]) expect([r.error?.includes("persyaratan dari KlinikMu"), r.n]).toEqual([true, 1]);
   });
   it("an amount with decimals is refused, never read as a hundred times as much; thousand dots are read", async () => {
     io.throwing = new Error("reached the database");

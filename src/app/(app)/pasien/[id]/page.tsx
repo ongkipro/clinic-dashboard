@@ -29,15 +29,16 @@ import { missingData, NO_OCCUPATION } from "../../../../modules/patients/empty";
 import { editSnapshot, NIK_COMPLETABLE, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
-import { CONTROL_ROLES } from "../../jadwal/kontrol/labels";
 import { FrontDeskAllergy } from "../../pemeriksaan/_alergi/front-desk";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { type PaidNotDone, PROFILE_READERS } from "../../../../modules/patients/profile";
 import { RecordView } from "../../ruang/record-view";
 import { loadPatientProfile } from "./data";
 import { CompleteData } from "./complete";
-import { CorrectNik, EditPatient, GrantConsent, GuidingReplace, WithdrawConsent } from "./forms";
+import { GrantConsent } from "./consent-form";
+import { CorrectNik, EditPatient, GuidingReplace, WithdrawConsent } from "./forms";
 import { RecordCopyPart } from "./record-copy";
+import { SourcePart } from "./source-part";
 import { ReferralPart, VoucherPart } from "./voucher-part";
 import { ownConsent } from "./own-consent";
 import { CHANNEL, EDUCATION, GUARDIAN_DOC, IDENTITY, MARITAL, NO_NUMBER, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
@@ -60,7 +61,7 @@ function TabBody<T>({ tab, none, unavailable, children }: { tab: Tab<T>; none: s
   if (tab.kind === "unavailable") return <p className={muted}>{unavailable}</p>;
   return <>{children(tab.data)}</>;
 }
-const NO_BRANCH = "Tidak dapat dimuat sekarang. Pastikan cabang aktif sudah dipilih di Saya › Ganti Cabang.";
+const NO_BRANCH = "Belum bisa dimuat. Pastikan Anda sudah memilih cabang di Saya › Ganti Cabang.";
 
 const VISIT_COLUMNS: [DataColumn<VisitRow>, ...DataColumn<VisitRow>[]] = [
   { id: "waktu", label: "Waktu datang", cell: (v) => at(v.checkedInAt) },
@@ -83,7 +84,7 @@ const signed = (state: string) => (state === "unfinished" ? <StatusBadge tone="n
 function Records({ tab }: { tab: Tabs["records"] }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH}
-      none="Isi rekam medis hanya dibuka oleh dokter, penanggung jawab klinik dan petugas rekam medis. Rencana tindakan kunjungan yang ditugaskan ada di Ruang Tindakan.">
+      none="Isi rekam medis hanya dibuka oleh dokter, penanggung jawab klinik, dan petugas rekam medis. Rencana tindakan yang ditugaskan kepada Anda ada di Ruang Tindakan.">
       {(rows) => rows.length === 0 ? <p className={muted}>Belum ada rekam medis di cabang yang dapat Anda lihat.</p> : (
         <div className="grid min-w-0 gap-3">
           <RowList label="Rekam medis">
@@ -99,7 +100,7 @@ function Records({ tab }: { tab: Tabs["records"] }) {
               </WorkRow>
             ))}
           </RowList>
-          <p className={muted}>Ringkasan dibuka untuk tiga rekam tertanda terbaru di cabang aktif; setiap pembukaan tercatat di log audit. Rekam di cabang lain dibuka dari cabang tersebut.</p>
+          <p className={muted}>Yang tampil tiga rekam medis terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit. Rekam medis cabang lain dibuka dari cabang itu.</p>
         </div>
       )}
     </TabBody>
@@ -110,10 +111,10 @@ function Records({ tab }: { tab: Tabs["records"] }) {
 function Treatments({ tab }: { tab: Tabs["treatments"] }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH} none="Tindakan yang dilakukan hanya dibuka oleh dokter, penanggung jawab klinik dan petugas rekam medis.">
-      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada tindakan selesai di cabang aktif.</p> : (
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada tindakan selesai di cabang ini.</p> : (
         <div className="grid min-w-0 gap-2">
           {rows.map((r) => <Disclosure key={r.execution_id} summary={`${r.name}, ${at(r.finished_at)}`}><div className="min-w-0 pt-1 pb-3"><RecordView r={r} /></div></Disclosure>)}
-          <p className={muted}>Paling banyak 50 tindakan terbaru di cabang aktif; pembukaan tercatat di log audit.</p>
+          <p className={muted}>Paling banyak 50 tindakan terbaru di cabang ini. Setiap pembukaan tercatat di Log Audit.</p>
         </div>
       )}
     </TabBody>
@@ -123,7 +124,7 @@ function Treatments({ tab }: { tab: Tabs["treatments"] }) {
 function Prescriptions({ tab }: { tab: Tabs["prescriptions"] }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH} none="Resep hanya dibuka oleh apoteker, dokter, penanggung jawab klinik dan petugas rekam medis.">
-      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada resep tertanda di cabang yang dapat Anda lihat. Draf resep ada di lembar pemeriksaan.</p> : (
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada resep yang ditandatangani di cabang yang dapat Anda lihat. Draf resep ada di lembar pemeriksaan.</p> : (
         <div className="grid min-w-0 gap-3">
           <RowList label="Resep">
             {rows.map((r) => (
@@ -136,7 +137,7 @@ function Prescriptions({ tab }: { tab: Tabs["prescriptions"] }) {
               </WorkRow>
             ))}
           </RowList>
-          <p className={muted}>Isi resep dibuka untuk tiga resep tertanda terbaru di cabang aktif; setiap pembukaan tercatat di log audit.</p>
+          <p className={muted}>Yang tampil tiga resep terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit.</p>
         </div>
       )}
     </TabBody>
@@ -153,7 +154,7 @@ const PACKAGE_COLUMNS: [DataColumn<Package>, ...DataColumn<Package>[]] = [
 function Packages({ tab }: { tab: Tabs["packages"] }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH}
-      none="Paket dan saldo dibaca oleh pemilik, manajer, kasir dan keuangan. Tanyakan sisa sesi ke kasir.">
+      none="Paket dan saldo dilihat oleh Owner, manajer, kasir, dan Keuangan. Tanyakan sisa sesi ke kasir.">
       {(p) => {
         const active = p.packages.filter((x) => x.state === "active");
         return (
@@ -181,11 +182,11 @@ function Invoices({ tab }: { tab: Tabs["invoices"] }) {
       {(d) => (
         <div className="grid min-w-0 gap-3">
           {d.rows.length === 0
-            ? <p className={muted}>{d.scope === "tenant" ? "Belum ada tagihan terbit untuk pasien ini." : "Tidak ada tagihan belum lunas di cabang aktif."}</p>
+            ? <p className={muted}>{d.scope === "tenant" ? "Belum ada tagihan untuk pasien ini." : "Tidak ada tagihan yang belum lunas di cabang ini."}</p>
             : <DataTable caption="Tagihan" columns={INVOICE_COLUMNS} rows={d.rows} rowKey={(x) => x.id} from="32em" />}
-          {d.scope === "branch" && <p className={muted}>Riwayat tagihan lengkap dibaca pemilik dan keuangan; di sini tagihan belum lunas di cabang aktif.</p>}
-          {d.capped && <p className={muted}>Daftar tagihan belum lunas cabang ini panjang dan mungkin tidak lengkap. Cek juga di Kasir.</p>}
-          {d.rows.some((x) => x.state === "issued" && x.outstanding === null) && <p className={muted}>Status lunas sebagian tagihan tidak dapat dimuat sekarang. Cek di Kasir.</p>}
+          {d.scope === "branch" && <p className={muted}>Yang tampil hanya tagihan yang belum lunas di cabang ini. Riwayat lengkapnya dilihat Owner dan Keuangan.</p>}
+          {d.capped && <p className={muted}>Tagihan yang belum lunas di cabang ini banyak, jadi daftar ini mungkin tidak lengkap. Cek juga di Kasir.</p>}
+          {d.rows.some((x) => x.state === "issued" && x.outstanding === null) && <p className={muted}>Ada tagihan yang status lunasnya belum bisa dimuat. Cek di Kasir.</p>}
         </div>
       )}
     </TabBody>
@@ -210,7 +211,7 @@ function PaidOpen({ tab }: { tab: Tabs["paidNotDone"] }) {
 function Guiding({ tab, ctx, patient }: { tab: Tab<GuidingManage>; ctx: RenderedContext; patient: string }) {
   return (
     <TabBody tab={tab} none="" unavailable={NO_BRANCH}>
-      {(d) => d.plans.length === 0 ? <p className={muted}>Tidak ada rencana aktif pasien ini di cabang aktif.</p> : (
+      {(d) => d.plans.length === 0 ? <p className={muted}>Pasien ini belum punya rencana aktif di cabang ini.</p> : (
         <RowList label="BC Pembimbing per rencana">
           {d.plans.map((x) => <li key={x.plan_id} className="min-w-0 px-[16px] py-3"><GuidingReplace ctx={ctx} patient={patient} plan={x} bcs={d.bcs} /></li>)}
         </RowList>
@@ -229,7 +230,7 @@ function Conversations({ tab }: { tab: Tabs["conversations"] }) {
               {rows.map((c) => (
                 <WorkRow key={c.id} name={c.lastInboundAt ? `Pesan terakhir ${at(c.lastInboundAt)}` : "Percakapan"} href={`/pesan/${c.id}`}
                   badge={<StatusBadge tone={c.state === "open" ? "success" : "neutral"}>{CONVERSATION[c.state] ?? c.state}</StatusBadge>}
-                  detail={`${c.branch ?? "Belum diarahkan ke cabang"}${c.state === "open" ? (c.windowOpen ? " · bisa dibalas bebas" : " · lewat 24 jam, hanya bisa dikirimi templat") : ""}`} />
+                  detail={`${c.branch ?? "Belum diarahkan ke cabang"}${c.state === "open" ? (c.windowOpen ? " · bisa dibalas bebas" : " · lewat 24 jam, hanya bisa dikirimi pesan dari templat") : ""}`} />
               ))}
             </RowList>
           )}
@@ -257,7 +258,7 @@ function Facts({ rows, lines = false }: { rows: [string, string][]; lines?: bool
 }
 
 const PART: Record<string, string> = { kontak: "Kontak", "catat-persetujuan": "Catat persetujuan" };
-const SIDE = ["kontak", "wali", "diajak-oleh", "voucher", "salinan", "catat-persetujuan"];
+const SIDE = ["kontak", "wali", "sumber", "diajak-oleh", "voucher", "salinan", "catat-persetujuan"];
 const BACK = { label: "Daftar Pasien", href: "/pasien" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ bagian?: string | string[] }> };
 async function Body({ params, searchParams }: Props) {
@@ -307,7 +308,7 @@ async function Body({ params, searchParams }: Props) {
         </div>
       </div>
     ),
-    kontak: <Facts rows={[["No. HP", contact.phone], ["Alamat", contact.address], ["Persetujuan aktif", active.map((x) => PURPOSE[x] ?? x).join(", ") || "Belum ada"]]} />,
+    kontak: <Facts rows={[["No. HP", contact.phone], ["Alamat", contact.address], ["Persetujuan yang berlaku", active.map((x) => PURPOSE[x] ?? x).join(", ") || "Belum ada"]]} />,
     wali: p.guardians.length === 0
       ? <p className={muted}>Tidak ada wali tercatat.</p>
       : (
@@ -352,6 +353,7 @@ async function Body({ params, searchParams }: Props) {
     salinan: <Suspense fallback={<LoadingList rows={2} label="Memuat salinan" />}><RecordCopyPart ctx={d.ctx} patient={p.id} /></Suspense>,
     komunikasi: <Conversations tab={d.tabs.conversations} />,
     voucher: <Suspense fallback={<LoadingList rows={2} label="Memuat voucher" />}><VoucherPart ctx={d.ctx} patient={p.id} /></Suspense>,
+    sumber: <Suspense fallback={<LoadingList rows={1} label="Memuat sumber pasien" />}><SourcePart ctx={d.ctx} patient={p.id} /></Suspense>,
     "diajak-oleh": <Suspense fallback={<LoadingList rows={1} label="Memuat pengajak" />}><ReferralPart ctx={d.ctx} patient={p.id} /></Suspense>,
     "bc-pendamping": <Guiding tab={d.guiding} ctx={d.ctx} patient={p.id} />,
   };
@@ -367,7 +369,7 @@ async function Body({ params, searchParams }: Props) {
       subtitle={`${p.mrn} · ${d.age} tahun · ${SEX[p.sex] ?? p.sex}`}
       primaryAction={BOOKERS.includes(role) ? { label: "Buat Janji", href: `/jadwal/baru?pasien=${p.id}`, icon: <CalendarPlus aria-hidden="true" /> } : undefined}
       secondary={[
-        ...(CONTROL_ROLES.includes(role) ? [{ label: "Kontrol Gratis", href: `/jadwal/kontrol/gratis?pasien=${p.id}`, icon: <CalendarCheck aria-hidden="true" /> }] : []),
+        ...(d.freeControl ? [{ label: "Kontrol Gratis", href: `/jadwal/kontrol/gratis?pasien=${p.id}`, icon: <CalendarCheck aria-hidden="true" /> }] : []),
         ...(["owner", "manager"].includes(role) ? [{ label: "Beri Voucher", href: `/pasien/${p.id}?bagian=voucher#beri-voucher`, icon: <TicketPercent aria-hidden="true" /> }] : []),
         ...(KASIR_READERS.has(role) ? [{ label: "Paket & Saldo di Kasir", href: `/kasir/paket-saldo/${p.id}`, icon: <Wallet aria-hidden="true" /> }] : []),
       ]}

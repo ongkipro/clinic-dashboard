@@ -1,12 +1,15 @@
 // Paket Akan Berakhir (P18; RULEBOOK no. 34): packages with unused sessions whose last day is at most 14 days away, so the clinic can offer an
 // appointment in time. The owner sees every branch, a manager the packages sold at the own branch.
+import { cn } from "cn";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import type { Role } from "../../../../../auth/policy";
 import type { DataColumn } from "../../../../../components/templates/data-table";
 import { PersonCell } from "../../../../../components/templates/person";
 import { TableOrRows } from "../../../../../components/templates/rows";
 import { ListPage, Row } from "../../../../../components/templates/templates";
+import { buttonVariants } from "../../../../../components/ui/button";
 import { LoadingList } from "../../../../../components/ui/states";
 import type { ExpiringPackage } from "../../../../../modules/packages/extension";
 import { Main, NotOkState } from "../../frame";
@@ -15,6 +18,14 @@ import { READERS, loadExpiring } from "../data";
 
 export const metadata: Metadata = { title: "Paket Akan Berakhir" };
 const at = (x: ExpiringPackage) => (x.patient ? `/kasir/paket-saldo/${x.patient.id}` : "/kasir/paket-saldo");
+// The subtitle asks to call: the number stands on the profile, the appointment is made from here.
+const small = (variant: "secondary" | "outline") => cn(buttonVariants({ variant, size: "sm" }), "no-underline");
+const Next = ({ p }: { p: NonNullable<ExpiringPackage["patient"]> }) => (
+  <div className="ml-auto flex w-max items-center gap-2">
+    <Link href={`/pasien/${p.id}`} prefetch={false} className={small("outline")}>Hubungi<span className="sr-only">{` ${p.name ?? "pasien"}, nomornya di profil`}</span></Link>
+    <Link href={`/jadwal/baru?pasien=${p.id}`} prefetch={false} className={small("secondary")}>Buat Janji<span className="sr-only">{` ${p.name ?? "pasien"}`}</span></Link>
+  </div>
+);
 const COLUMNS: [DataColumn<ExpiringPackage>, ...DataColumn<ExpiringPackage>[]] = [
   { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient?.name ?? "Pasien"} detail={x.patient?.mrn} href={at(x)} /> },
   { id: "paket", label: "Paket", cell: (x) => x.name },
@@ -22,6 +33,7 @@ const COLUMNS: [DataColumn<ExpiringPackage>, ...DataColumn<ExpiringPackage>[]] =
   { id: "akhir", label: "Hari terakhir", cell: (x) => <span className="tabular-nums">{day(x.last_day)}</span> },
   { id: "cabang", label: "Cabang penjual", cell: (x) => x.branch },
   { id: "perpanjang", label: "Perpanjangan", cell: (x) => (x.extended ? "Sudah dipakai" : "Belum dipakai") },
+  { id: "aksi", label: "Aksi", numeric: true, cell: (x) => x.patient && <Next p={x.patient} /> },
 ];
 
 async function Body() {

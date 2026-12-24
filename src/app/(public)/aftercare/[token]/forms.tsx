@@ -20,7 +20,7 @@ async function postAftercare(payload: { action: "send" | "verify"; token: string
   } catch {
     // network error handled below
   }
-  return { step: payload.action === "verify" ? "code" : "send", error: "Terjadi gangguan koneksi. Coba lagi." };
+  return { step: payload.action === "verify" ? "code" : "send", error: "Koneksi terputus. Coba lagi." };
 }
 
 const field = "min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1.25rem] tracking-[0.3em] tabular-nums";

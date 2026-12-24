@@ -104,7 +104,7 @@ export function Thread({ d, done }: { d: Extract<Awaited<ReturnType<typeof loadT
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <BackLink label="Pesan" href="/pesan" />
       {done && <SuccessNotice message={done} />}
-      {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini belum sampai ke pasien.</NotActive>}
+      {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini tidak dikirim ke pasien.</NotActive>}
       <div className={cn("mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[17rem_minmax(0,1fr)_18rem] @t5/page:grid-cols-[24rem_minmax(0,1fr)_24rem]", INBOX_COLUMNS)}>
         <nav aria-label="Percakapan lain" className={cn("hidden max-h-[80dvh] min-w-0 content-start overflow-y-auto @t2/page:grid", STICKY_PANE)}>
           <Conversations label="Daftar percakapan" rows={d.d.conversations} now={d.d.now} current={c.id} />

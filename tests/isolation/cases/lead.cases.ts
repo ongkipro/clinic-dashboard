@@ -14,7 +14,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { followupGet, followupList, updateFollowup } from "../../../src/modules/crm/followups/followups";
-import { campaignList, createLead, leadGet, leadList, saveCampaign, setLeadStage, updateLead } from "../../../src/modules/crm/leads/leads";
+import { campaignList, createLead, leadGet, leadList, leadRecap, recordLeadContact, saveCampaign, setLeadStage, updateLead } from "../../../src/modules/crm/leads/leads";
 import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/crm/surveys/surveys";
 import { unsurveyed } from "../../../src/app/(app)/lead/survei/visits";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -145,9 +145,15 @@ export default defineCases(
   { kind: "route", id: "/lead/[id]", expect: "not-found", marker: (env) => seeded(env)?.name ?? "",
     async run(env) {
       const v = await victim(env);
-      const lead = await asMine(env, "central_cs", (db) => leadGet(db, v.lead).then(ok, notFound));
-      const fu = await asMine(env, "central_cs", (db) => followupGet(db, v.followup).then(ok, notFound));
+      const lead = await asMine(env, "central_cs", (db) => leadGet(db, v.lead)).then(ok, notFound);
+      const fu = await asMine(env, "central_cs", (db) => followupGet(db, v.followup)).then(ok, notFound);
       return lead.status === 404 && fu.status === 404 ? { status: 404, body: null } : { status: 200, body: { lead: lead.body, followup: fu.body } };
+    } },
+  // 0366: the counts of the day name staff; B's central CS worked a lead of B today, neither the caller's CS nor its manager sees it
+  { kind: "route", id: "/lead/rekap", expect: "filtered", marker: (env) => accOf.get(`${env.victim.tenantId}:central_cs`)?.staffId ?? "",
+    async run(env) {
+      await victim(env);
+      return ok({ cs: await asMine(env, "central_cs", (db) => leadRecap(db)), manager: await asMine(env, "manager", (db) => leadRecap(db)) });
     } },
   {
     kind: "action",
@@ -165,6 +171,7 @@ export default defineCases(
       const candidates = await asMine(env, "manager", (db) => unsurveyed(db as never)).then((r) => r.map((x) => x.id));
       const attempts = {
         stage: await outcome(asMine(env, "central_cs", (db) => setLeadStage(db, crypto.randomUUID(), leadId, { to: "contacted" }))),
+        contact: await outcome(asMine(env, "central_cs", (db) => recordLeadContact(db, crypto.randomUUID(), leadId, { result: "dijawab" }))),
         assign: await outcome(asMine(env, "central_cs", (db) => updateLead(db, leadId, { action: "assign", staffId: cs.staffId }))),
         unassign: await outcome(asMine(env, "central_cs", (db) => updateLead(db, leadId, { action: "unassign" }))),
         campaign: await outcome(asMine(env, "central_cs", (db) => updateLead(db, leadId, { action: "campaign", campaignId: v.campaign }))),

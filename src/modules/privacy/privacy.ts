@@ -12,11 +12,7 @@ import { MAX_BYTES, sniffType } from "../compliance/compliance";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class PrivacyError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class PrivacyError extends CommandError {}
 // A file the database refused (missing, too large, wrong type or checksum): shown as a field error.
 export class NoticeFileError extends Error {}
 

@@ -531,6 +531,8 @@ describe("clearing on request (0228, ACCESS-14)", () => {
     expect((await row(old)).clearing_told_at).toEqual(at);
     expect(await lastAction()).toMatchObject({ action: "demo_application_told", outcome: "success", object_id: old });
     expect(await clearDueDemoApplications(appDb)).toBe(0); // 3x24 hours have not passed
+    expect(await tell(old, "before", "unreachable")).toMatchObject({ ok: false, reason: "told_recently" }); // no way around the 3x24 hours
+    expect(await clearDueDemoApplications(appDb)).toBe(0);
     await back(old, 73);
     expect(await tell(gone, "before", "unreachable")).toMatchObject({ ok: true });
     expect((await Promise.all([clearDueDemoApplications(appDb), clearDueDemoApplications(appDb)])).reduce((a, b) => a + b)).toBe(2); // two workers at once: each application once

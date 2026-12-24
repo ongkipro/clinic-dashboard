@@ -21,7 +21,7 @@ export function TellForm({ id, state, phase, text, phone }: { id: string; state:
       </p>
       <ReadyText name="Pesan untuk pemohon" text={text} phone={phone} />
       {error && <p className={s.alert} role="alert">{error}</p>}
-      <form className="grid min-w-0 gap-3" onSubmit={async (e) => {
+      <form method="post" className="grid min-w-0 gap-3" onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
         setBusy(true);

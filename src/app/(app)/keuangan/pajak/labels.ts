@@ -6,16 +6,16 @@ import type { DocKind, Refusal } from "../../../../modules/accounting/coretax/co
 
 export const DOC: Record<DocKind, { title: string; file: string; detail: string }> = {
   retail: { title: "Faktur digunggung (konsumen akhir)", file: "coretax-digunggung",
-    detail: "File impor Coretax untuk faktur digunggung: satu baris per item tagihan yang dibayar atau diberikan di masa ini, mana yang lebih dulu, sebagai konsumen akhir tanpa identitas pasien. DP memakai nomor struknya." },
+    detail: "Berkas impor Coretax untuk faktur digunggung: satu baris per item tagihan yang dibayar atau diberikan di masa ini, mana yang lebih dulu, sebagai konsumen akhir tanpa identitas pasien. DP memakai nomor struknya." },
   faktur: { title: "Faktur atas NPWP atau NIK", file: "coretax-faktur",
-    detail: "Untuk pasien atau perusahaan yang meminta faktur atas NPWP/NIK-nya. Klinik belum mencatat identitas pajak itu, jadi file ini tidak berisi faktur." },
+    detail: "Untuk pasien atau perusahaan yang meminta faktur atas NPWP/NIK-nya. Klinik belum mencatat identitas pajak itu, jadi berkas ini tidak berisi faktur." },
   retur: { title: "Retur pajak keluaran", file: "coretax-retur",
-    detail: "File impor Coretax untuk retur: satu baris per refund yang dibayar atau item yang PPN-nya turun di masa ini, merujuk nomor tagihan asal." },
+    detail: "Berkas impor Coretax untuk retur: satu baris per refund yang dibayar atau item yang PPN-nya turun di masa ini, merujuk nomor tagihan asal." },
   pembatalan: { title: "Daftar pembatalan", file: "coretax-pembatalan",
     detail: "Item tagihan yang sudah dilaporkan di bulan terbitnya lalu dibatalkan di masa ini. Batalkan manual di Coretax memakai nomor seri yang tercantum. Ini daftar internal klinik, bukan format impor DJP." },
 };
 export const REFUSED: Record<Refusal, string> = {
-  bad_period: "Masa pajak tidak valid",
+  bad_period: "Masa pajak belum benar",
   future_period: "Masa pajak belum berjalan",
   npwp_missing: "NPWP klinik belum diisi",
   not_pkp: "Klinik bukan PKP pada masa ini",
@@ -28,7 +28,7 @@ export const REFUSED: Record<Refusal, string> = {
 export const EXPORT_REFUSAL: Record<string, string> = {
   ...Object.fromEntries(Object.entries(REFUSED).map(([k, why]) => [k, `Ekspor tidak dibuat. ${why}.`])),
   isian: "Ekspor tidak dibuat. Masa pajak atau dokumennya tidak benar.",
-  akses: "Ekspor tidak dibuat. Hanya Owner dan Finance yang dapat mengunduh dokumen ini.",
+  akses: "Ekspor tidak dibuat. Hanya Owner dan Keuangan yang dapat mengunduh dokumen ini.",
   data: "Ekspor tidak dibuat. Data tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
   batas: LIMIT_REACHED,
 };

@@ -26,6 +26,7 @@ import { packageLine, sessionsLeft, sessionsLeftOrNull } from "../../src/modules
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { getTreatment, roomList, treatmentWaits } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { png } from "../support/png";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -300,12 +301,6 @@ describe("rank 10: pemeriksaan_unsigned", () => {
 });
 
 describe("rank 7: treatment_waits and the allergy answers of the queue", () => {
-  const png = () => {
-    const b = Buffer.alloc(80);
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-    b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-    return b;
-  };
   const planned = async (v: string) => {
     const { examId } = await as(DOC, (db) => openExam(db, key(), v));
     const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program Uji", "Kondisi uji"));

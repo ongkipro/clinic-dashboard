@@ -22,7 +22,7 @@ const GROUPS = [
     title: "Masuk dan verifikasi dua langkah",
     items: [
       "Staf masuk dengan email dan kata sandi minimal 15 karakter; kata sandi yang terlalu umum atau memuat alamat email ditolak.",
-      "Verifikasi dua langkah dengan aplikasi autentikator wajib untuk Owner, Admin Pusat, manajer, dokter, keuangan, kepala fasilitas, petugas rekam medis, auditor dan CS pusat, serta untuk setiap akun tim KlinikMu.",
+      "Verifikasi dua langkah dengan aplikasi autentikator wajib untuk Owner, Admin Pusat, manajer, dokter, keuangan, Penanggung Jawab Klinik, perekam medis, auditor dan CS pusat, serta untuk setiap akun tim KlinikMu.",
       "Akun staf hanya dibuat lewat undangan.",
     ],
   },
@@ -45,7 +45,7 @@ const GROUPS = [
     title: "Akses tim KlinikMu",
     items: [
       "Halaman kerja tim KlinikMu tidak membuka tabel data klinik. Yang tampil hanya data pendaftaran klinik, status dan jumlah, bukan data pasien.",
-      "Lewat aplikasi, tim KlinikMu hanya bisa membuka data pribadi dan data klinis dalam sesi dukungan yang disetujui Owner. Sesi berlaku paling lama 2 jam dan bisa diperpanjang sekali dengan alasan.",
+      "Lewat aplikasi, tim KlinikMu hanya bisa membuka data pribadi dalam sesi dukungan yang disetujui Owner. Rekam medis, foto, dan chat pasien tidak dapat dibuka. Sesi berlaku paling lama 2 jam dan bisa diperpanjang sekali dengan alasan.",
       "Owner melihat setiap sesi dukungan beserta catatan yang dibaca di dalamnya.",
     ],
   },
@@ -64,7 +64,7 @@ const GROUPS = [
   {
     title: "Ekspor dan berhenti",
     items: [
-      "Owner membuat ekspor data klinik sendiri: rekam medis dalam PDF dan FHIR (format standar data kesehatan), data keuangan dan CRM dalam berkas CSV yang bisa dibuka di lembar kerja. Daftar berkas disertakan untuk memeriksa keutuhannya.",
+      "Owner membuat ekspor data klinik sendiri: rekam medis dalam PDF dan FHIR (format standar data kesehatan), data keuangan dan CRM dalam berkas CSV yang bisa dibuka di spreadsheet. Daftar berkas disertakan untuk memeriksa keutuhannya.",
       "Ekspor meminta kode autentikator yang baru dimasukkan, dan tautan unduhannya berlaku 24 jam. Ekspor tetap bisa dibuat selama masa keluar dari layanan.",
     ],
   },

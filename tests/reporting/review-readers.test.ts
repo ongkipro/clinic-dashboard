@@ -37,6 +37,7 @@ import { cancelByClinicShown } from "../../src/modules/scheduling/appointments/a
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 let h: Harness; let app: pg.Pool; let owner: pg.Pool; let n = 0;
@@ -64,12 +65,6 @@ async function person(t: T, role: Role, name: string, ...branches: string[]): Pr
 }
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T): Promise<string> {
   const x = key().replace(/-/g, "");
   return (await h.admin.query(
@@ -211,7 +206,7 @@ describe("Laporan Perawatan per treatment", () => {
     expect(r.kind === "ok" && r.props.more?.map((t) => t.caption)).toEqual(["Per tindakan"]);
     // the figure above the table holds products and consultation fees too: the page and the file say so
     const file = await as(OWN, (db) => exportIn(db, "perawatan", "owner", q));
-    for (const out of [r.kind === "ok" ? r.props.more?.[0].note : "", file.kind === "csv" ? file.body : ""]) expect(out).toContain("Penjualan produk dan biaya konsultasi tidak ada di tabel ini");
+    for (const out of [r.kind === "ok" ? r.props.more?.[0].note : "", file.kind === "csv" ? file.body : ""]) expect(out).toContain("Penjualan produk dan biaya konsultasi yang ditagih terpisah tidak ada di sini");
   });
 });
 

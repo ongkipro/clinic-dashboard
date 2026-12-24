@@ -25,17 +25,22 @@ export async function loadNotes(visit: string): Promise<RoomNotes | null> {
 }
 
 const CHECK = { calibration: "Kalibrasi", maintenance: "Perawatan" } as const;
-// Before the start (GAPS N04 (4)): a device past its check, with the date. Only the kinds the service names, else every device when the treatment uses
-// one. It warns and never holds the start.
+// A service that names no device: the kinds its sort can use (HIFU and RF stand under laser without a wound). A facial machine never warns before a laser.
+const LIGHT = ["laser", "laser_ablative", "laser_non_ablative", "ipl", "rf", "hifu"];
+const FITS: Record<string, string[]> = { laser_ablative: LIGHT, laser_non_ablative: LIGHT, microneedling: ["microneedling_device", "rf"] };
+// Before the start (GAPS N04 (4)): a device reported as unusable (0367), and one past its check, with the date. Only the kinds the service names, else the kinds that fit its sort. It warns
+// and never holds the start.
 export function DeviceDue({ notes, item }: { notes: RoomNotes | null; item: string }) {
   const i = notes?.items.find((x) => x.plan_item_id === item);
-  const types = i?.device_types ?? [];
-  const due = !notes || !i?.uses_device ? [] : notes.devices.filter((d) => d.due?.length && (types.length === 0 || types.includes(d.type ?? "")));
-  if (due.length === 0) return null;
+  const types = i?.device_types?.length ? i.device_types : FITS[i?.category ?? ""] ?? [];
+  const mine = !notes || !i?.uses_device ? [] : notes.devices.filter((d) => types.length === 0 || types.includes(d.type ?? ""));
+  const [down, due] = [mine.filter((d) => d.down), mine.filter((d) => d.due?.length && !d.down)];
+  if (down.length + due.length === 0) return null;
   return (
-    <section aria-label="Alat lewat jatuh tempo" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
+    <section aria-label={down.length > 0 ? "Alat yang tidak bisa dipakai atau lewat jatuh tempo" : "Alat lewat jatuh tempo"} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
+      {down.map((d) => <p key={d.id} className="m-0"><strong>{d.label}</strong>{" dilaporkan tidak bisa dipakai. Pakai alat lain, atau buka "}<Link href={`/logbook/alat/${d.id}`}>kartu alatnya</Link>{" bila sudah diperbaiki."}</p>)}
       {due.map((d) => <p key={d.id} className="m-0">{`${d.label}: ${d.due!.map((x) => `${CHECK[x.kind]} seharusnya ${date(x.on)}`).join(", ")}.`}</p>)}
-      <p className="m-0">Tindakan tetap bisa dimulai. Tanyakan manajer sebelum memakai alat ini.</p>
+      <p className="m-0">{due.length > 0 ? "Tindakan tetap bisa dimulai. Tanyakan manajer sebelum memakai alat yang lewat jatuh tempo." : "Tindakan tetap bisa dimulai dengan alat lain."}</p>
     </section>
   );
 }
@@ -64,7 +69,8 @@ export function FillerRescue({ notes, item }: { notes: RoomNotes | null; item: s
   const r = notes.rescue;
   if (r?.kind === "own") return <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Penawar filler ada di klinik ini: ${r.product}, nomor ${r.license_no}.`}</p>;
   if (r?.kind === "hospital") return <p className={NOTE}>{`Klinik ini tidak punya penawar filler. Rujukan: ${r.hospital}, nomor ${r.phone}, ${r.minutes} menit.`}</p>;
-  return <p className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">Penawar filler dan rumah sakit rujukannya belum dicatat. Tanyakan Penanggung Jawab Klinik sebelum mulai.</p>;
+  const text = r?.kind === "not_offered" ? "Dokter penanggung jawab mencatat bahwa klinik ini belum mengerjakan filler, karena penawar dan rumah sakit rujukannya belum ada." : "Penawar filler dan rumah sakit rujukannya belum dicatat.";
+  return <p className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">{`${text} Tanyakan Penanggung Jawab Klinik sebelum mulai.`}</p>;
 }
 // C3: light or laser and an injection at the same visit. Information, no reason is asked.
 export function SameVisitOrder({ notes, open }: { notes: RoomNotes | null; open: string[] }) {

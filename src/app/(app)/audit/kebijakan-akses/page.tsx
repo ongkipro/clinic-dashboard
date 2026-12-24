@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
-import { FormColumns, FormGuide } from "../../../../components/templates/form-page";
+import { FormColumns, FormSection } from "../../../../components/templates/form-page";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { ZONE } from "../../hari-ini/labels";
@@ -37,7 +37,14 @@ async function Body() {
   return (
     <>
       <PageTitle title={TITLE} back={BACK} subtitle="Satu halaman untuk dicetak dan ditandatangani." actionSlot={<PrintButton />} />
-      <FormColumns side={<FormGuide title="Sebelum dipakai" items={["Teks ini hasil riset penyusun aplikasi, belum diperiksa advokat.", "Berlaku setelah Penanggung Jawab Klinik membaca, mengisi tanggal, dan menandatangani."]} />}>
+      <FormColumns side={(
+        <FormSection title="Belum berlaku" stacked>
+          <ul className="m-0 grid list-disc gap-1 pl-5 text-sm">
+            <li>Teks ini hasil riset penyusun aplikasi, belum diperiksa advokat.</li>
+            <li>Berlaku setelah Penanggung Jawab Klinik membaca, mengisi tanggal, dan menandatangani.</li>
+          </ul>
+        </FormSection>
+      )}>
       <PrintDocument clinic={head.clinic} branch={head.branch} address={head.address} title={TITLE} printedBy={head.by} printedAt={at} signatures={[{ role: "Penanggung Jawab Klinik" }]}>
         {POLICY.map((t, i) => <p key={t} className="mt-2">{`${i + 1}. ${t}`}</p>)}
         <p className="mt-4">Berlaku mulai tanggal: ........................</p>

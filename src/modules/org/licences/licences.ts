@@ -6,39 +6,19 @@
 // runCredentialAlerts is the daily expiry scan on an unbound worker connection (scheduler: operations task).
 // Folder name: `licences` (DEC-062).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError } from "../../../lib/command";
 import { countEachTenant } from "../../../lib/each-tenant";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
 import type { CREDENTIAL_KINDS, CREDENTIAL_STATES, PROFESSIONS } from "./schema";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_APPROVER_IS_REQUESTER", "ERR_CREDENTIAL_INVALID",
   "ERR_INVALID_FILE",
 ]);
 
-export class CredentialError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CredentialError extends CommandError {}
 
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new CredentialError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-export async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export const { call, command } = refusals(CredentialError, KNOWN);
 
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
 export type Profession = (typeof PROFESSIONS)[number];

@@ -23,7 +23,7 @@ import { Figures } from "../figures";
 import { masa } from "../pajak/labels";
 import { ExportSheet, SettlementForm, VatFactForm } from "./forms";
 import { CHECK, day, DIM, EXPORT_REFUSAL, instant, LEDGER, rp, termLabel } from "./labels";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 
 export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan" };
@@ -225,7 +225,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-[minmax(0,1fr)_30em]">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 text-base font-semibold text-foreground">Rincian saldo</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">{`Rincian saldo, ${day(f.from)} – ${day(f.to)}`}</h2>
         {d.can_export && (
           <ExportSheet note={`Periode ${day(f.from)} – ${day(f.to)}${at ? ` · ${d.branches.find((b) => b.id === at)?.name ?? "Cabang"}` : ""}. Berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID, tanpa nama atau data klinis pasien.`}>
             {/* the PPN export only for a period in which the clinic was PKP (the page says "bukan PKP" otherwise) */}
@@ -242,11 +242,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {d.aging && (
         <section aria-label="Umur piutang" className={panel}>
           <h2 className="m-0 text-base font-semibold text-foreground">Umur piutang terbuka</h2>
-          <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 text-sm">
+          {[d.aging.d0_30, d.aging.d31_60, d.aging.d61_90, d.aging.d90].every((a) => Number(a) === 0) ? <p className={muted}>Tidak ada piutang yang belum lunas.</p> : <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 text-sm">
             {[["0–30 hari", d.aging.d0_30], ["31–60 hari", d.aging.d31_60], ["61–90 hari", d.aging.d61_90], ["Lebih dari 90 hari", d.aging.d90]].map(([k, a]) => (
               <div key={k as string} className="grid min-w-0 gap-0.5"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="m-0 text-base font-semibold tabular-nums">{rp(a as number)}</dd></div>
             ))}
-          </dl>
+          </dl>}
         </section>
       )}
 

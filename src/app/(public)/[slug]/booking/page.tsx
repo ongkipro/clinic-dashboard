@@ -194,22 +194,22 @@ export default async function PublicBookingPage({
       summary:
         confirmedKind === "held"
           ? `Jam Anda ditahan sampai batas di bawah. ${whatsappSending() ? "Klinik mengirim cara membayar DP lewat WhatsApp." : "Untuk membayar DP, hubungi klinik dan sebutkan referensi di bawah."} Kirim bukti bayar sebelum batas itu agar jamnya tidak dilepas.`
-          : `Jadwal kunjungan Anda telah tercatat. ${whatsappSending() ? "Klinik akan mengirimkan pengingat melalui WhatsApp." : "Simpan referensi di bawah untuk ditunjukkan ke klinik."}`,
+          : `Jadwal kunjungan Anda sudah tercatat. ${whatsappSending() ? "Klinik mengirim pengingat lewat WhatsApp." : "Simpan referensi di bawah untuk ditunjukkan ke klinik."}`,
     };
   } else if (errCode) {
     const messages: Record<string, string> = {
-      otp_salah: "Kode OTP tidak sesuai. Periksa kembali kode 6 digit Anda.",
+      otp_salah: "Kode OTP belum cocok. Periksa lagi 6 angkanya.",
       otp_kedaluwarsa: "Kode OTP sudah kedaluwarsa. Minta kode baru untuk melanjutkan.",
-      otp_terkunci: "Batas percobaan kode OTP tercapai. Mulai ulang pembuatan janji untuk mendapatkan kode baru.",
+      otp_terkunci: "Kode OTP sudah terlalu sering salah. Buat janji dari awal untuk mendapat kode baru.",
       sesi_berakhir: "Pembuatan janji ini sudah tidak berlaku di perangkat ini. Pilih waktu lagi, lalu minta kode baru.",
       batas_permintaan: "Terlalu banyak permintaan kode. Tunggu beberapa menit lalu coba lagi.",
       kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
       masih_ditahan: "Nomor ini masih punya booking yang menunggu DP. Bayar DP booking itu, atau hubungi klinik untuk mengubahnya.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
-      tidak_tersedia: "Janji online sedang tidak dapat dibuat untuk pilihan ini. Coba lagi beberapa saat lagi.",
+      tidak_tersedia: "Janji online belum bisa dibuat untuk pilihan ini. Pilih waktu lain, atau hubungi klinik.",
       verifikasi: "Verifikasi keamanan belum berhasil. Selesaikan verifikasi lalu kirim lagi, atau buat janji lewat WhatsApp klinik.",
-      data_diri: "Periksa nama (2–120 huruf), nomor WhatsApp (contoh 081234567890) dan jenis kelamin.",
-      lahir: "Tanggal lahir tidak sesuai. Periksa tanggal, bulan dan tahunnya.",
+      data_diri: "Periksa nama (2 sampai 120 huruf), nomor WhatsApp (contoh 081234567890), dan jenis kelamin.",
+      lahir: "Tanggal lahir belum benar. Periksa tanggal, bulan, dan tahunnya.",
     };
     // HYG-AUDIT-22: a step 3 refusal returns here with the choices kept (otp route); the personal data never travels in the URL,
     // so the patient is told to fill it in again.

@@ -3,6 +3,7 @@
 // `payable_overview`); this module never recomputes them across units and carries no clinical content: amounts, counts,
 // ledger and method labels, branch names and links. A figure the reader could not produce is `unavailable` with a reason,
 // never 0 (Rp0 is real). Roll-forwards are re-checked here: opening + Σ movements must equal closing (Scenario PR-33f).
+import type { CashOut } from "../../../../modules/expenses/routine";
 import type { ListState } from "../../../../components/templates/templates";
 import type { TaxDue } from "../../../../modules/commission/commission";
 import { DIM, LEDGER, termLabel } from "../kewajiban/labels";
@@ -31,6 +32,7 @@ export type FinanceSummaryData = {
   refundsWriteOffs: { refunds: Amount; writeOffs: Amount; href: string };
   // K17. batchesUnavailable: the batch list cannot be shown for this scope (batches are tenant-wide), with the reason — never "no batch"
   commission: { owed: Amount; staffDebt?: number; batches: { state: BatchState; count: number; amount: Amount }[]; batchesUnavailable?: string; href: string };
+  cashOut?: CashOut; // Uang Keluar 30 Hari (0372): from today, whatever the period above says
   payables: { due7: Amount; overdue: Amount; href: string }; // supplier payables (UX-52 Utang)
   cues: { openShifts: number | null; shiftVariance: number | null; reconDiffs: number | null; shiftHref: string; reconHref?: string; reviews?: { key: string; label: string; why: "version" | "year" }[]; tax?: TaxDue | null }; // null = not readable: hidden; reviews: signed proposals that ask for a second look (0326)
 };
@@ -48,7 +50,7 @@ export { termLabel };
 // K5 = the four prepaid ledgers; displayed in this order.
 export const PREPAID: RollLedger[] = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"];
 
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "").replace("-", "−");
 export const money = (a: Amount) => (a.state === "value" ? rp(a.rp) : UNAVAILABLE);
 export const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 

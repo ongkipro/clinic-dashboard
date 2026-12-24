@@ -49,7 +49,7 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
         <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key.id} />
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Tanggal">{(c) => <FormDatePicker {...c} name="date" defaultValue={v.date ?? today} max={today} required  />}</Field>
-          <Field label="Keterangan">{(c) => <input {...c} name="memo" minLength={10} maxLength={500} defaultValue={v.memo ?? ""} placeholder="Minimal 10 karakter" required className={input} />}</Field>
+          <Field label="Keterangan">{(c) => <input {...c} name="memo" minLength={10} maxLength={500} defaultValue={v.memo ?? ""} placeholder="Minimal 10 huruf" required className={input} />}</Field>
         </div>
         <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
           <legend className="mb-2 text-sm font-medium">Baris jurnal (debit = kredit)</legend>

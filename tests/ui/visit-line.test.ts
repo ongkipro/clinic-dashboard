@@ -19,8 +19,9 @@ const at = (v: Visit, held = false, closes = false) => standing(v, trackStates(v
 
 describe("the step a row names", () => {
   it("the step in progress, else the one after the last finished one", () => {
-    expect(at(visit({ intake: "done", doctor: "in_progress" }))).toEqual({ at: "Dokter", note: "Sedang berjalan" });
-    expect(at(visit({ intake: "done", doctor: "done" }))).toEqual({ at: "Pilihan", note: "Menunggu" });
+    expect(at(visit({ intake: "done", doctor: "in_progress" }))).toEqual({ at: "Dokter", note: "Sedang diperiksa dokter" });
+    expect(at(visit({ intake: "done", doctor: "done" }))).toEqual({ at: "Pilihan", note: "Menunggu pilihan pasien" });
+    expect(at(visit({ intake: "done" }))).toEqual({ at: "Dokter", note: "Menunggu dokter" });
   });
   it("medicine and bill that are still to come are amber, and the row names their step", () => {
     const paid = { intake: "done", doctor: "done", selection: "done", consent: "done", payment: "done" } as const;
@@ -33,6 +34,10 @@ describe("the step a row names", () => {
     const done = Object.fromEntries(STEP_COLUMNS.map((c) => [c, "done"])) as Partial<Visit>;
     expect(at(visit(done), false, true)).toEqual({ at: "Selesai", note: "Tinggal ditutup" });
     expect(at(visit(done)).note).toBeNull();
+    // examined, and the plan left nothing to choose: the row whose button is Tutup Kunjungan does not wait for a choice
+    const examined = visit({ intake: "done", doctor: "done" });
+    expect(standing(examined, trackStates(examined), false, true, true)).toEqual({ at: "Selesai", note: "Tinggal ditutup" });
+    expect(standing(examined, trackStates(examined), false, false, true)).toMatchObject({ at: "Pilihan" });
   });
 });
 

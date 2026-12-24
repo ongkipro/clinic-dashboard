@@ -14,7 +14,7 @@ import { loadSampel } from "./data";
 import { SampleForm } from "./forms";
 import { monthChips, monthName } from "./model";
 
-export const metadata: Metadata = { title: "Sampel — Stok" };
+export const metadata: Metadata = { title: "Sampel · Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       filters={monthChips(month, today, wideRole(d.role) ? d.branch.id : null)} state={{ kind: "rows" }}
       actionSlot={options && options.batches.length > 0 && options.staff.length > 0 ? <SampleForm ctx={d.ctx} options={options} /> : undefined}>
       <Section id="daftar" title={`${monthName(month)} (${rows.length})`}>
-        {options && options.batches.length === 0 && <p className={muted}>Belum ada produk layak pakai di apotek atau gudang cabang ini yang boleh menjadi sampel. Obat tidak boleh menjadi sampel.</p>}
+        {options && options.batches.length === 0 && <p className={muted}>Belum ada produk layak pakai di apotek atau gudang cabang ini untuk dijadikan sampel. Obat tidak boleh menjadi sampel.</p>}
         {rows.length === 0 ? <CardNote>Tidak ada sampel yang dicatat di bulan ini.</CardNote> : (
           <DataTable caption={`Sampel ${monthName(month)}`} rows={rows} rowKey={(r) => r.id} columns={[
             { id: "item", label: "Produk", cell: (r) => <ItemCell name={r.item.name} code={`Batch ${r.batch_no}`} /> },

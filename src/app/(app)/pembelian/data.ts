@@ -2,18 +2,19 @@
 // its active branch, a tenant-wide role picks one (?cabang=). Money appears only for cost readers (the readers mask it).
 import "server-only";
 import { cache } from "react";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { getDepot, listDepots, listTransfers, type DepotDetail, type DepotRow, type TransferRow } from "../../../modules/inventory/depots/depots";
 import { onOrder } from "../../../modules/inventory/alerts/alerts";
 import { type ItemRow, listItems } from "../../../modules/inventory/stock";
 import { cosmeticInjected } from "../../../modules/inventory/groups";
+import { itemCodes } from "../../../modules/inventory/registration";
 import { itemPacks } from "../../../modules/inventory/pack";
 import { openTransfers, transferCase } from "../../../modules/inventory/transfers/transfers";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
-  draftApprovals, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchaseOrderApproval, purchasingContext, type PayableOverview, type PoApproval, type PoDetail, type PoRow, type PurchasingContext,
+  draftApprovals, getPurchaseOrder, lastPrices, listPurchaseOrders, listReceipts, payableOverview, purchaseOrderApproval, purchasingContext, type PayableOverview, type PoApproval, type PoDetail, type PoRow, type PurchasingContext,
   type ReceiptRow,
 } from "../../../modules/purchasing/payables/payables";
 import {
@@ -23,7 +24,6 @@ import { getSupplier, listReturns, listSuppliers, returnableBatches, type Return
 import { byDue, READERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // all: the header says "Semua Cabang" and the address names no branch; a list then shows every branch, a form asks for one (owner question 14).
 export type Frame = { ctx: RenderedContext; p: PurchasingContext; branch: { id: string; name: string }; all: boolean };
 type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
@@ -77,7 +77,10 @@ export const loadPos = cache((cabang?: string) => frame(cabang, async (db, f) =>
 }));
 export async function loadPo(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(undefined, async (db) => ({ po: (await getPurchaseOrder(db, id)) as PoDetail, approval: await purchaseOrderApproval(db, id), facts: await poFacts(db, id), packs: Object.fromEntries(await itemPacks(db)) }));
+  return frame(undefined, async (db, f) => {
+    const po = (await getPurchaseOrder(db, id)) as PoDetail;
+    return { po, last: f.p.can_po && f.p.money && po.state === "draft" ? await lastPrices(db, po.branch_id) : {}, approval: await purchaseOrderApproval(db, id), facts: await poFacts(db, id), packs: Object.fromEntries(await itemPacks(db))  };
+  });
 }
 export const RECEIPTS_SHOWN = 50;
 export const loadReceipts = (cabang?: string) => frame(cabang, async (db, f) => {
@@ -92,7 +95,7 @@ export async function loadReceiveForm(q: { cabang?: string; po?: string; siap?: 
     const id = draft?.po_id ?? q.po ?? null;
     const po = id ? ((await getPurchaseOrder(db, id)) as PoDetail) : null;
     const at = draft?.branch_id ?? po?.branch_id ?? f.branch.id;
-    return { draft, po, own: po ? (await poFacts(db, po.id)).own : false, facts: { ...(await receivingFacts(db, at)), never: await cosmeticInjected(db) }, at: f.p.branches.find((b) => b.id === at) ?? f.branch };
+    return { draft, po, own: po ? (await poFacts(db, po.id)).own : false, facts: { ...(await receivingFacts(db, at)), never: await cosmeticInjected(db), codes: await itemCodes(db) }, at: f.p.branches.find((b) => b.id === at) ?? f.branch };
   });
 }
 export async function loadReceipt(id: string) {
@@ -160,28 +163,37 @@ export const loadPayables = cache((cabang?: string) => frame(cabang, async (db, 
   const ov: Payables = { today: per[0].today, invoices: byDue(of("invoices")), uninvoiced: of("uninvoiced"), payments: of("payments"), credit_notes: of("credit_notes"), expected_credits: of("expected_credits"), written_off: of("written_off"), credit_refunds: of("credit_refunds"), balances: [...balances.values()] };
   return { ov };
 }));
+// The order each receipt of an invoice came from, by receipt.
+async function receiptOrders(db: Db, receipts: string[]): Promise<Record<string, { id: string; number: string }>> {
+  if (receipts.length === 0) return {};
+  const r = await db.query<{ receipt: string; id: string; number: string }>(
+    `select g.id as receipt, p.id, p.number from goods_receipts g join purchase_orders p on p.tenant_id = g.tenant_id and p.id = g.po_id where g.id = any($1::uuid[])`, [receipts]);
+  return Object.fromEntries(r.rows.map((x) => [x.receipt, { id: x.id, number: x.number }]));
+}
 // One invoice whatever its age (payable_get, 0234).
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(undefined, async (db, f) => {
-    if (!f.p.money) return { found: null, credits: [], payments: [] };
+    if (!f.p.money) return { found: null, credits: [], orders: {}, payments: [] };
     const found = await getPayable(db, id);
     // what the supplier still owes this branch: finance takes it off before paying
     const credits = f.p.can_pay && found.invoice.state === "open" ? (await payableOverview(db, found.branch.id)).credit_notes
       .filter((c) => c.supplier_id === found.invoice.supplier_id && c.state === "live" && Number(c.available) > 0) : [];
-    return { found, credits, payments: await invoicePayments(db, id) };
+    const orders = await receiptOrders(db, found.lines.flatMap((l) => (l.goods_receipt_id ? [l.goods_receipt_id] : [])));
+    return { found, credits, orders, payments: await invoicePayments(db, id) };
   });
 }
 // Buat PO: the items below their minimum at the branch, each up to its target (?dari=menipis), in the use unit; `barang` narrows it to one.
 // What a supplier is still to bring counts as there, so nothing is ordered twice; a draft is only named.
 export const loadPoForm = (cabang?: string, low = false, barang?: string) => frame(cabang, async (db, f) => {
   const packs = Object.fromEntries(await itemPacks(db));
-  if (!low || !f.p.can_po || f.all) return { packs, low: null };
+  const last = f.p.can_po && f.p.money && !f.all ? await lastPrices(db, f.branch.id) : {};
+  if (!low || !f.p.can_po || f.all) return { packs, last, low: null };
   const open = await onOrder(db, f.branch.id);
   const below = ((await listItems(db, f.branch.id)) as ItemRow[]).filter((i) => i.low && (!barang || i.id === barang) && f.p.items.some((x) => x.id === i.id)).map((i) => {
     const ordered = open.filter((o) => o.item_id === i.id);
     const coming = ordered.reduce((n, o) => n + (o.state === "draft" ? 0 : o.open), 0);
     return { item: i.id, name: i.name, unit: i.unit, ordered, enough: Number(i.fit_quantity) + coming >= Number(i.min_qty), quantity: Math.round((Number(i.target_qty) - Number(i.fit_quantity) - coming) * 10_000) / 10_000 };
   });
-  return { packs, low: { fill: below.filter((i) => !i.enough && i.quantity > 0), known: below.filter((i) => i.ordered.length > 0) } };
+  return { packs, last, low: { fill: below.filter((i) => !i.enough && i.quantity > 0), known: below.filter((i) => i.ordered.length > 0) } };
 });

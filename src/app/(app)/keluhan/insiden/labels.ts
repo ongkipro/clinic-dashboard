@@ -17,7 +17,7 @@ export const STATE: Record<string, { tone: Tone; label: string }> = {
 };
 export const EVENT: Record<string, string> = {
   reported: "Dilaporkan", taken: "Mulai ditangani", investigated: "Investigasi selesai", determined: "Keputusan pelaporan", submitted: "Laporan dikirim", closed: "Ditutup",
-  report_added: "Laporan ke luar ditambahkan", report_sent: "Pengiriman laporan dicatat", report_withdrawn: "Laporan ke luar dibatalkan",
+  report_added: "Laporan ke luar ditambahkan", report_sent: "Laporan dicatat sudah dikirim", report_withdrawn: "Laporan ke luar dibatalkan",
 };
 // One role vocabulary for the app (nav.ts is canonical, D-36).
 export const roleLabel = (role: string) => (ROLE_LABEL as Record<string, string>)[role] ?? role;

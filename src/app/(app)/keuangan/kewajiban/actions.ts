@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { keep, str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { isCalendarDate, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, SETTLEMENT_METHODS, type SettlementMethod } from "../../../../modules/accounting/subledgers/subledgers";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -15,37 +17,33 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
 
 export type VatState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Keuangan yang dapat mencatat PPN.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   ERR_NOT_AVAILABLE: "Klinik tidak berstatus PKP pada masa pajak ini.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat PPN.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
   below_zero: "Koreksi ini membuat total masa pajak di bawah nol.",
   period: "Masa pajak tidak boleh setelah bulan ini, dan tanggal harus di dalam atau setelah masa pajak tanpa melewati hari ini.",
-  reason: "Koreksi (jumlah negatif) wajib diberi alasan 10–500 karakter.",
+  reason: "Koreksi (jumlah negatif) wajib diberi alasan 10 sampai 500 huruf.",
   amount: "Isi jumlah selain nol.",
   not_pkp: COPY.ERR_NOT_AVAILABLE,
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const next = (p: VatState, s: VatState): VatState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: VatState, s: VatState): VatState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("kewajiban: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("kewajiban", e);
 };
 
 async function save(p: VatState, f: FormData, kind: "input" | "paid"): Promise<VatState> {
@@ -87,7 +85,7 @@ export async function vatPaidAction(p: VatState, f: FormData): Promise<VatState>
 const SETTLE_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Keuangan yang dapat mencatat setoran QRIS/EDC.",
   ERR_NOT_FOUND: "Cabang tidak ditemukan.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat setoran.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: COPY.ERR_IDEMPOTENCY_CONFLICT,
   ERR_INVALID_INPUT: COPY.ERR_INVALID_INPUT,
 };
@@ -111,7 +109,7 @@ export async function settlementAction(p: VatState, f: FormData): Promise<VatSta
   if (!isCalendarDate(settledOn)) return bad("Isi tanggal yang benar.");
   if (![gross, received].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 1_000_000_000_000)) return bad(SETTLE_REASON.amount);
   if (received > gross) return bad(SETTLE_REASON.received_above_gross);
-  if (reference.length < 3 || reference.length > 80) return bad("Isi referensi setoran (3–80 karakter).");
+  if (reference.length < 3 || reference.length > 80) return bad("Isi nomor referensi dari rekening koran (3 sampai 80 karakter).");
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return stay(p, { error: SETTLE_COPY.ERR_FORBIDDEN });

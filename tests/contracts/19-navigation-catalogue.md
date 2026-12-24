@@ -37,7 +37,7 @@ The rows of §2.1 to §2.17 are pages. The sidebar and the phone Menu show them 
 |  | Piutang & Refund | Piutang & Refund |
 |  | Shift Kasir | Shift Kasir |
 | Keluhan & Logbook | Keluhan & Insiden | Keluhan · Telepon Pasien · Insiden Keselamatan Pasien |
-|  | Logbook Alat & Limbah | Logbook Alat, Sterilisasi & Limbah |
+|  | Logbook Alat & Limbah | Logbook Alat, Sterilisasi & Limbah · Kartu Alat |
 | Layanan & Stok | Siapkan Obat & Bahan | Siapkan · Pengembalian Bahan |
 |  | Serahkan Obat & Produk | Serahkan · Resep Berlanjut |
 |  | Layanan & Harga | Master Layanan · Angka Awal Klinis · Katalog & Harga · Templat Paket |
@@ -45,7 +45,7 @@ The rows of §2.1 to §2.17 are pages. The sidebar and the phone Menu show them 
 |  | Stok | Kartu Stok · Master Item · Batch & Kedaluwarsa · Penarikan Batch · Peringatan Stok · Nilai Stok · Golongan Produk · Hitung Stok (Opname) · Gudang & Depot · Pemusnahan · Sampel |
 |  | Pembelian | Order Pembelian (PO) & Penerimaan · Transfer Antar Cabang · Retur ke Pemasok · Pemasok · Utang Pemasok |
 | Pesan & Marketing | Pesan | Pesan |
-|  | Lead | Lead & Pipeline · Survei Kepuasan & Ulasan |
+|  | Lead | Lead & Pipeline · Rekap Hari Ini · Survei Kepuasan & Ulasan |
 |  | Tindak Lanjut | Tindak Lanjut |
 |  | Pengingat & Aftercare | Otomasi, Pengingat & Aftercare · Templat WhatsApp |
 |  | Kampanye & Promo | Kampanye & Segmen · Kode Promo & Voucher |
@@ -53,14 +53,14 @@ The rows of §2.1 to §2.17 are pages. The sidebar and the phone Menu show them 
 | Keuangan | Ringkasan Keuangan | Ringkasan Keuangan · Mutasi Pembayaran · Tagihan Server |
 |  | Piutang & Kewajiban | Piutang & Kewajiban Layanan |
 |  | Rekonsiliasi | Rekonsiliasi · Saldo Bank |
-|  | Biaya & Kas Kecil | Biaya Operasional & Kas Kecil · Kas Kecil |
+|  | Biaya & Kas Kecil | Biaya Operasional & Kas Kecil · Biaya Rutin · Kas Kecil |
 |  | Pajak | Pajak |
 |  | Buku Besar | Jurnal & Buku Besar · Tutup Bulan · Ekspor |
 |  | Komisi | Rekap Komisi · Aturan Komisi · Koreksi Pelaksana |
 | Laporan & Audit | Laporan | Laporan · Laporan Penjualan & Uang · Laporan Perawatan · Laporan Pasien · Laporan Staf · Laporan Operasional · Laporan Stok · Laporan Marketing · Laporan Audit · Tindakan & Produk Gratis · Atribusi & Sumber Rujukan · Kirim Laporan Terjadwal · Kamus KPI |
 |  | Audit | Audit Internal · Log Audit · Pemeriksaan Akses Rekam Medis |
 |  | Privasi & Data | Privasi & Persetujuan · Permintaan Data Pasien · Permintaan Calon Pasien · Kebijakan Penyimpanan Data · Ekspor Data Klinik · Status Backup |
-|  | Kepatuhan | Kepatuhan & Pendapat Ahli |
+|  | Kepatuhan | Kepatuhan & Pendapat Ahli · Mutu Layanan · Rekap untuk Dinas |
 |  | SATUSEHAT | SATUSEHAT |
 | Staf & Pengaturan | Staf | Data Staf · Undangan · Surat Kompetensi Dokter · Target & Scorecard Staf · Pengguna & Akses |
 |  | Jadwal Praktik | Jadwal Praktik |
@@ -153,6 +153,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Pelimpahan Tindakan | Surat pelimpahan tertulis per staf dan jenis tindakan (mulai, berakhir, dokter, dicabut); tindakan dengan supervisi yang menunggu konfirmasi dokter; aturan bila surat tidak ada (peringatan, atau menunggu sejak tanggal tertentu) | Doctor, facility head; nurse (own) | UX-9 ▸ Pelimpahan | R1 |
 | Aturan Persetujuan | Dua teks draf (persetujuan dan penarikan) dengan contoh; mulai dipakai dari tanggal, dengan nama ahli hukum yang membacanya; layanan berisiko yang belum punya teks sendiri; foto badan untuk BC | Facility head | UX-39 ▸ Aturan | R1 |
 | Logbook Alat, Sterilisasi & Limbah | Sterilisasi (siklus, alat, petugas), kalibrasi & perawatan alat (jatuh tempo), limbah medis B3 (disimpan sampai kapan; tanggal, kategori, jumlah, pengangkut berizin, bukti serah), kit darurat, suhu penyimpanan | Nurse, manager; pharmacist (kit, temperatures); facility head (read, kit decision) | UX-9 ▸ Logbook | R1 |
+| Kartu Alat | Kartu tiap alat (nomor seri, izin edar, garansi, teknisi), jadwal, riwayat, Laporkan Alat Bermasalah dan Sudah Bisa Dipakai (0367) | Nurse, therapist, doctor, manager (report, repair); manager (card); the other logbook readers read | UX-9 ▸ Logbook | R1 |
 
 ### 2.7 Kasir
 
@@ -217,6 +218,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
 | Data Staf | Peran, cabang, STR (registrasi) dan SIP per cabang dengan masa berlaku, kompetensi, status; ▸ Verifikasi Kredensial (PJ klinik) | Owner, Admin Pusat; facility head (verifikasi); manager (view own branch) | UX-3 | R1 |
+| Pekerjaan yang Ditinggalkan | `/staf/[id]/pekerjaan`, dibuka dari Data Staf atau pemberitahuan: janji, pekerjaan lain, dan rencana atas nama staf yang berhenti, untuk dibagi ke rekan lain | Manager (own branch), Admin Pusat, Owner | UX-3 | R1 |
 | Undangan | Undang, peran (Level 2 butuh Owner), status; Ubah Peran di Data Staf: Admin Pusat mengajukan peran Level 2 ke Owner (Permintaan Peran), cabang dipilih setelah disetujui | Owner, Admin Pusat | UX-3 ▸ Undangan | R1 |
 | Jadwal Staf | Lihat 2.3 | Manager | UX-33 | R1 |
 | Aturan Komisi | Peran, layanan/kategori, tetap/%, override individu, prioritas, periode berlaku, peringatan untuk peran klinis dan obat, uji aturan (simulator) | Owner (edit), finance (prepare), manager (view) | UX-16 ▸ Aturan | R1 |
@@ -231,7 +233,8 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 |---|---|---|---|---|
 | Pesan (Inbox WA) | 3 panel: daftar (belum ditugaskan, milikku, label, SLA), percakapan (templat, balasan cepat, kirim link booking, kirim daftar harga resmi), panel samping (cocokkan pasien, janji, paket, tahap lead); penugasan otomatis (SET-42) | CS, FO/cashier, BC, manager; owner (read) | UX-17 | R1 |
 | Lead & Pipeline | Baru → dihubungi → booking → datang → bayar / hilang (alasan) | CS, BC, marketing, owner (read) | UX-18 | R1 |
-| Tindak Lanjut | Kontrol, paket berikutnya, paket hampir habis, sesi terkunci, piutang, rencana belum dipilih, tidak datang, lama tidak datang | CS, BC | UX-18 ▸ Tindak Lanjut | R1 |
+| Rekap Hari Ini | Jumlah kerja lead hari ini per orang (lead baru, dihubungi, dijawab, booking, datang, bayar, hilang), tanpa nama calon pasien dan tanpa peringkat; Salin Teks | CS (own), BC (own), manager (own branch), owner | UX-18 ▸ Rekap Hari Ini (0366) | R1 |
+| Tindak Lanjut | Kontrol, isi ulang produk, paket berikutnya, paket hampir habis, sesi terkunci, piutang, rencana belum dipilih, tidak datang, lama tidak datang | CS, BC | UX-18 ▸ Tindak Lanjut | R1 |
 | Otomasi, Pengingat & Aftercare | Skenario (PR-94): perawatan: pengingat H-3/H-1/hari H, aftercare H+1, survei H+7, kontrol yang diminta dokter H+21; promo (terkunci sampai disetujui): rencana yang belum dipilih, isi ulang kosmetik, ulang tahun, ajakan ulasan; on/off, jarak hari, batas frekuensi; teks aftercare per item (review klinis); log pengiriman | Admin Pusat (changes); marketing (scenario drafts for Admin Pusat); facility head (aftercare text); manager (proposals); CS (log read) | UX-55 | R1 |
 | Templat WhatsApp | Templat utilitas & perawatan (netral); status persetujuan Meta | Admin Pusat, marketing | UX-17 ▸ Templat | R1 |
 | Kampanye & Segmen | Segmen, jadwal, batas frekuensi (hanya dengan persetujuan promosi; menunggu Q-15) | Marketing | UX-19 | R1 (sending switched off until Q-15) |
@@ -250,11 +253,12 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Saldo Bank | Saldo rekening koran akhir bulan vs akun Bank di buku besar (P13, 0273) | Finance, owner (read), auditor (read) | UX-22 ▸ Rekon | R1 |
 | Pajak | Kategori PPN per item, monitor omzet PKP, ekspor Coretax (PKP) | Finance | UX-22 ▸ Pajak | R1 |
 | Biaya Operasional & Kas Kecil | Pengeluaran per cabang dengan bukti | Finance, manager | UX-22 ▸ Biaya | R1 |
+| Biaya Rutin | Biaya yang datang setiap bulan, dicatat satu per satu oleh petugas, dan Uang Keluar 30 Hari per minggu (0372) | Finance, owner, manager (own branch); auditor (read) | UX-22 ▸ Biaya | R1 |
 | Kas Kecil | Saldo kas kecil per cabang, pengisian, hitungan dengan persetujuan, uang kasir yang menunggu disetor (P13, 0273) | Finance, manager, owner, auditor (read) | UX-22 ▸ Biaya | R1 |
 | Jurnal & Buku Besar | Bagan akun, jurnal otomatis, jurnal manual, kunci periode, neraca, laba rugi | Finance; owner, auditor (read) | UX-22 ▸ Buku Besar | R1 (journal export after posting map sign-off) |
 | Tutup Bulan | Yang masih terbuka untuk satu bulan (shift, jurnal yang menunggu, selisih kas, pencairan, faktur pemasok, produk tanpa tagihan, komisi, saldo bank) dengan jumlah dan tautannya, lalu kunci dan ekspor jurnal (N10, 0286) | Finance; owner (read) | UX-22 ▸ Buku Besar | R1 |
 | Ekspor | Sub-ledger CSV, komisi per penerima, jurnal (setelah posting map ditandatangani) | Finance | UX-22 ▸ Ekspor | R1 |
-| Tagihan Server | Tagihan vendor bulanan, bayar QRIS/VA (same route as Saya › Tagihan Server) | Owner, finance; Admin Pusat, auditor (read) | UX-49 | R1 |
+| Tagihan Server | Tagihan KlinikMu bulanan, bayar lewat transfer bank atau QRIS/VA, potong PPh 23 dan bukti potong (same route as Saya › Tagihan Server) | Owner, finance; Admin Pusat, auditor (read) | UX-49 | R1 |
 
 ### 2.13 Laporan
 
@@ -289,6 +293,8 @@ Every report: filter bar (periode, cabang, staf, kategori) → KPI header → gr
 | Ekspor Data Klinik | Pekerjaan ekspor penuh dengan manifest | Owner | UX-32 | R1 |
 | Pengguna & Akses | Matriks hak akses per peran (read-only dari 07), sesi aktif per staf + cabut, penugasan tugas (pelindungan data, admin IT), log perubahan akses (PR-91) | Owner, Admin Pusat | UX-3 ▸ Akses | R1 |
 | Kepatuhan & Pendapat Ahli | Register bukti per kewajiban (PR-97): pendapat hukum, saran pajak, posting map akuntan, matriks kewenangan klinis, SOP (downtime, insiden, limbah), DPIA, penunjukan DPO/PJ/apoteker penanggung jawab, perjanjian pengolahan data; tiap item: pemilik, status (belum/proses/disetujui/ditolak), tanggal, berkas + checksum, berlaku sampai, fitur yang dibuka | Owner; facility head (clinical items); finance (tax/accounting); read: Admin Pusat, auditor | UX-58 | R1 |
+| Mutu Layanan | Empat indikator nasional mutu per cabang (0397): kebersihan tangan, alat pelindung diri, identifikasi pasien per bulan; kepuasan pasien per semester; target, versi, lembar hitung dan hasil untuk dicetak | Facility head, manager (write); read: Owner, Admin Pusat, auditor | UX-58 | R1 |
+| Rekap untuk Dinas | Kegiatan klinik per bulan dan limbah B3 per semester per cabang (0397): jumlah saja, cetak dan CSV; angka kecil disamarkan bagi peran tanpa akses rekam medis | Facility head, records officer, manager, Owner, Admin Pusat, auditor (read) | UX-58 | R1 |
 | Status Backup | Waktu backup terakhir dan uji restore terakhir (dari vendor), tombol minta ekspor; tanpa restore mandiri | Owner | UX-32 ▸ Backup | R1 |
 
 ### 2.15 Integrasi
@@ -318,7 +324,7 @@ Menu rows of the groups follow the same rule as the group page: a role sees a gr
 | Admin Pusat | Ringkasan · Cabang · Layanan · Staf | Ringkasan Admin Pusat |
 | Manager | Ringkasan · Hari Ini · Jadwal · Persetujuan | Ringkasan Cabang |
 | Facility head | Ringkasan · Persetujuan · Keluhan · Audit | Ringkasan Klinis |
-| Records officer | Koreksi · Pasien · Audit · SATUSEHAT | Koreksi Rekam Medis |
+| Records officer | Salinan · Pasien · Audit · SATUSEHAT | Salinan Rekam Medis |
 | FO/cashier | Hari Ini · Jadwal · Kasir · Pesan | Hari Ini |
 | Central CS | Pesan · Lead · Jadwal · Tindak Lanjut | Ringkasan CS |
 | BC | Pasienku · Pendampingan · Tindak Lanjut · Pesan | Pasienku |
@@ -338,19 +344,22 @@ Branch roles never see branches outside their scope; tenant-wide roles start on 
 
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
+| Beranda | Yang perlu ditangani hari ini per peran (pengajuan demo, persetujuan, undangan Owner, tagihan, penyiapan terhenti, pengumuman, akses tim) dengan satu tombol per hal; klinik yang disiapkan, klinik yang perlu dicek dan sebabnya, tagihan jatuh tempo, sesi dukungan berjalan, yang terakhir dilakukan. Tanpa nominal, tanpa data pasien atau orang klinik | All vendor roles | UX-40 | R1 |
 | Klinik | Daftar klinik: status siklus, biaya bulanan, cabang, tanggal mulai beroperasi, status bayar, kesehatan | All vendor roles | UX-40 | R1 |
-| Detail Klinik | ▸ Ringkasan · Cabang · Onboarding · Integrasi · Tagihan · Sesi Dukungan · Audit (vendor actions only); aksi: Ajukan Penangguhan / Aktifkan Kembali / Ajukan Klinik Keluar (pengaju: vendor finance atau support; penyetuju: platform owner, orang berbeda), alasan wajib, pemberitahuan owner | Vendor roles per IAM-10 | UX-40 | R1 |
+| Detail Klinik | ▸ Ringkasan · Cabang · Penyiapan · Integrasi · Tagihan · Sesi Dukungan · Aktivitas (vendor actions only); aksi: Ajukan Penangguhan / Aktifkan Kembali / Ajukan Klinik Keluar (pengaju: vendor finance atau support; penyetuju: platform owner, orang berbeda), alasan wajib, pemberitahuan owner | Vendor roles per IAM-10 | UX-40 | R1 |
+| Penyiapan Klinik | Ceklis per klinik & cabang sampai mulai beroperasi | Onboarding, platform owner | UX-41 | R1 |
 | Pengajuan Demo | Pengajuan dari formulir Ajukan Demo di situs KlinikMu: daftar per status (Baru, Dihubungi, Demo, Penawaran, Ditolak, Bergabung), kontak, ubah status dengan catatan, riwayat | Platform owner, onboarding | — | R1 |
-| Onboarding | Ceklis per klinik & cabang sampai mulai beroperasi | Onboarding, platform owner | UX-41 | R1 |
+| Tagihan Server | Versi biaya (ajukan → setujui, bulan berlaku), tagihan (tagihan pertama diterbitkan orang, berikutnya otomatis; jatuh tempo, prorata), transfer bank (catat → konfirmasi orang lain), bukti potong PPh 23, nomor faktur pajak, percobaan bayar AutoLaris (status, Advice), nota kredit/pembebasan (ajukan → setujui); Pajak & Rekening: status PKP, cara hitung PPN, PPh 23, rekening, status lunas AutoLaris, QRIS/VA (ajukan → setujui) | Vendor finance (ajukan), platform owner (setujui), vendor auditor (read) | UX-43 | R1 |
+| Gangguan & Pengumuman | Gangguan, pemeliharaan dan pengumuman untuk klinik: tulis, terbitkan, perbarui, selesaikan; tampil di aplikasi klinik yang dituju | All vendor roles | UX-45 | R1 |
+| Kesehatan Sistem | Uptime, worker, backlog, backup, error rate | Platform owner, support | UX-45 | R1 |
 | Integrasi | Status WABA, SATUSEHAT (kode), webhook pembayaran | Support | UX-42 | R1 |
-| Tagihan Server | Versi biaya (ajukan → setujui, bulan berlaku), tagihan (terbit, jatuh tempo, prorata), percobaan bayar AutoLaris (status, Advice), nota kredit/pembebasan (ajukan → setujui) | Vendor finance (ajukan), platform owner (setujui), vendor auditor (read) | UX-43 | R1 |
-| Sesi Dukungan | Ajukan sesi (klinik, tujuan, jenis objek, durasi ≤ 2 jam); ruang lingkup data klinis/pribadi menunggu persetujuan owner; aktif & riwayat; perpanjang sekali; data yang dibaca tercatat | Support, onboarding | UX-44 | R1 |
-| Kesehatan Platform | Uptime, worker, backlog, backup, error rate | Platform owner, support | UX-45 | R1 |
-| Tim Vendor | Staf vendor, peran, TOTP | Platform owner | UX-46 | R1 |
-| Audit Vendor | Semua aksi vendor | Platform owner, vendor auditor | UX-47 | R1 |
-| Profil Vendor | Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum | Platform owner | UX-34 | R1 |
+| Sesi Dukungan | Ajukan sesi (klinik, tujuan, jenis objek, durasi ≤ 2 jam); ruang lingkup data klinis/pribadi menunggu persetujuan owner; aktif & riwayat; perpanjang sekali; data yang dibaca tercatat | Support, onboarding; platform owner, vendor auditor (read) | UX-44 | R1 |
+| Pemulihan Akses | Klinik yang meminta pemulihan akses, pengajuan (ajukan → setujui oleh orang lain), pemulihan yang sudah dipakai dan perlu ditinjau | Platform owner, onboarding, support | UX-44 | R1 |
+| Tim | Staf vendor, peran, TOTP | Platform owner | UX-46 | R1 |
+| Catatan Aktivitas | Semua aksi vendor | Platform owner, vendor auditor | UX-47 | R1 |
+| Profil Perusahaan | Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum | Platform owner | UX-34 | R1 |
+| Dokumen Situs Klinik | Templat halaman legal situs, pesan sistem | Platform owner | UX-54 (vendor scope) | R1 |
 | Fitur Khusus Klinik | Fitur khusus tender per klinik (ADR-7; sesuai DEC-132: tabel terpisah `platform_feature_flags` / `tenant_feature_flags`; hanya baca di Rilis 1 — katalog kosong, "Penulisan ditutup pada Rilis 1") | Platform owner | UX-40 ▸ Flag | R1 |
-| Templat Global | Templat halaman legal situs, pesan sistem | Platform owner | UX-54 (vendor scope) | R1 |
 
 ## 4. Public site per tenant (patient)
 

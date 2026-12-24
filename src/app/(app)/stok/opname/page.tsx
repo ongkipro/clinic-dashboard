@@ -34,11 +34,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <>
     <ListPage as="section" title="Hitung Stok" subtitle="Cocokkan jumlah barang di rak dengan catatan." {...otherPages(d.stock.role, "opname", d.branch.id)}
-      actionSlot={start && <StartCountForm ctx={d.ctx} items={stocked.map((i) => ({ id: i.id, name: i.name }))} depots={d.depots} />}
+      actionSlot={start && <StartCountForm ctx={d.ctx} items={stocked.map((i) => ({ id: i.id, name: i.name, barcode: d.codes[i.id] }))} depots={d.depots} />}
       branch={<BranchSelect ctx={d.ctx} branches={d.stock.branches} active={d.branch.id} path="/stok/opname" />}
       toolbar={d.stock.can_count && !start && <p className={muted}>Belum ada item yang punya stok di cabang ini, jadi belum ada yang bisa dihitung.</p>}
       side={due ? { from: "t4", below: true, content: due } : undefined}
-      state={d.counts.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: start ? "Belum ada hitungan. Mulai dengan Hitung Stok." : "Belum ada hitungan di cabang ini." } : { kind: "rows" }}>
+      state={d.counts.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: start ? "Belum ada hitungan. Tekan Hitung Stok untuk memulai." : "Belum ada hitungan di cabang ini." } : { kind: "rows" }}>
       <DataTable caption="Hitungan" rows={d.counts} rowKey={(c) => c.id} columns={[
         { id: "mulai", label: "Mulai dihitung", cell: (c) => <ItemCell href={`/stok/opname/${c.id}`} name={`Hitung ${when(c.started_at)}`} code={c.blind ? "Tanpa melihat angka sistem" : undefined} /> },
         { id: "status", label: "Status", cell: (c) => {
@@ -47,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           return <Badged badge={<StatusBadge tone={COUNT_STATE[c.state].tone}>{COUNT_STATE[c.state].label}</StatusBadge>}>{to && <Link href={to.href} className={link}>{to.label}</Link>}</Badged>;
         } },
         { id: "terhitung", label: "Batch terhitung", numeric: true, cell: (c) => `${c.counted} dari ${c.lines}` },
-        { id: "selisih", label: "Selisih", cell: (c) => (c.hidden && c.state !== "draft" ? "Disembunyikan" : c.exceeds === null ? "Belum dinilai" : c.exceeds ? "Di atas ambang" : "Dalam ambang"), off: (c) => c.exceeds === null },
+        { id: "selisih", label: "Selisih", cell: (c) => (c.hidden && c.state !== "draft" ? "Disembunyikan" : c.exceeds === null ? "Belum dinilai" : c.exceeds ? <span className="font-medium text-warning">Di atas ambang</span> : "Dalam ambang"), off: (c) => c.exceeds === null },
         { id: "oleh", label: "Dihitung oleh", cell: (c) => (c.started_by_name ? <PersonCell name={c.started_by_name} role={ROLE_LABEL[c.started_as]} detail={ROLE_LABEL[c.started_as]} /> : "Tidak diketahui"), off: (c) => !c.started_by_name },
       ]} />
       <p className={muted}>Hitungan yang sudah selesai tampil selama 60 hari.</p>

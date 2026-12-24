@@ -5,15 +5,13 @@
 // stays byte-identical; the added functions are the declared ones, granted to clinic_app only where the app calls
 // them; no existing policy changed or dropped; existing movements get value rows (uncosted) and their cost row.
 import { readFileSync, rmSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { join } from "node:path";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../../src/db/migrate";
 import { migrationsUpTo } from "./migrations-up-to";
 import { createHarness, type Harness } from "../rls/harness";
+import { capture, type Fn, policies, sha } from "./catalog";
 
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 let h: Harness;
 let before: Map<string, Fn>;
 let after: Map<string, Fn>;
@@ -21,25 +19,6 @@ let policiesBefore: Map<string, string>;
 let policiesAfter: Map<string, string>;
 let dirs: string[] = [];
 let seeded: { branch: string; item: string; movement: string };
-
-async function capture(db: pg.ClientBase): Promise<Map<string, Fn>> {
-  const r = await db.query<{ k: string; def: string; volatile: string; secdef: boolean; config: string[] | null; acl: string | null }>(
-    `select p.oid::regprocedure::text as k, pg_get_functiondef(p.oid) as def, p.provolatile as volatile, p.prosecdef as secdef,
-            p.proconfig as config, p.proacl::text as acl
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.prokind = 'f'
-        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')`,
-  );
-  return new Map(r.rows.map((x) => [x.k, { def: x.def, volatile: x.volatile, secdef: x.secdef, config: x.config?.join(";") ?? null, acl: x.acl }]));
-}
-async function policies(db: pg.ClientBase): Promise<Map<string, string>> {
-  const r = await db.query<{ k: string; v: string }>(
-    `select c.relname || '.' || p.polname as k, p.polcmd::text || ' ' || p.polroles::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as v
-       from pg_policy p join pg_class c on c.oid = p.polrelid`,
-  );
-  return new Map(r.rows.map((x) => [x.k, x.v]));
-}
-const sha = (s: string) => createHash("sha256").update(s.trimEnd()).digest("hex");
 
 beforeAll(async () => {
   const toBefore = migrationsUpTo("0079_materials");

@@ -66,7 +66,7 @@ const REPO = repo(ROOT);
 const OVERRIDES: ts.CompilerOptions = { noUncheckedIndexedAccess: true, noEmit: true, incremental: false };
 
 /** The GET forms of src, per file in source order: the names of the fields each one puts in the address. A component tag is
- *  listed as <Tag>: <FormDateRangePicker> sends dari and sampai (src/components/ui/form-date.tsx), <HiddenContext> the booking's
+ *  listed as <Tag>: <FormDateRangePicker> sends dari and sampai (src/components/ui/form-date-range.tsx), <HiddenContext> the booking's
  *  layanan, cabang, dokter, mulai, intent and sumber (booking/view.tsx); <FilterFields>, <Button>, <PrimaryAction>, <Link> and <Search> (an icon)
  *  send none. */
 const GET_FORMS: Record<string, string[]> = {
@@ -77,16 +77,16 @@ const GET_FORMS: Record<string, string[]> = {
   "src/app/(app)/kasir/product-search.tsx": ["<Button> <Search> cabang cari"], // a product's name or code
   "src/app/(app)/keuangan/biaya/@daftar/page.tsx": ["<FilterFields> <FormDateRangePicker> cabang dana kategori"],
   "src/app/(app)/keuangan/buku-besar/mulai/page.tsx": ["<Button> bulan"],
-  "src/app/(app)/keuangan/buku-besar/page.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
+  "src/app/(app)/keuangan/buku-besar/page.tsx": ["<FilterFields> <FormDateRangePicker> bagian cabang"],
   "src/app/(app)/keuangan/kas-kecil/page.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
-  "src/app/(app)/keuangan/tutup-bulan/page.tsx": ["<FilterFields> bulan"],
+  "src/app/(app)/keuangan/tutup-bulan/page.tsx": ["bulan"],
   "src/app/(app)/keuangan/kewajiban/page.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
   "src/app/(app)/keuangan/mutasi/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
   "src/app/(app)/keuangan/pajak/page.tsx": ["<Button> masa"],
   "src/app/(app)/keuangan/period-bar.tsx": ["<FormDateRangePicker> cabang"], // the branch the page already shows, kept
-  "src/app/(app)/keuangan/rekon/bank/page.tsx": ["<FilterFields> bulan"],
+  "src/app/(app)/keuangan/rekon/bank/page.tsx": ["bulan"],
   "src/app/(app)/laporan/_components/report-filter.tsx": ["<Button> <FormDateRangePicker> cabang"], // every report, Atribusi and Laporan Audit
-  "src/app/(app)/lead/@daftar/page.tsx": ["<FilterFields> lingkup tahap", "<FilterFields> <LinkTabs> <SuccessNotice> alasan lingkup segmen tampilan"], // a stage, a view, whose work and a reason, all codes
+  "src/app/(app)/lead/@daftar/page.tsx": ["<FilterFields> lingkup tahap", "<FilterFields> <SecondTrack> <SuccessNotice> alasan lingkup segmen tampilan"], // a stage, a view, whose work and a reason, all codes
   "src/app/(app)/otomasi/page.tsx": ["<FilterFields> bagian skenario status"], // the page part, a scenario and a state, all codes
   "src/app/(app)/pembelian/po/@daftar/page.tsx": ["<FilterFields> cabang cari status"], // the search and the branch the page already shows, and a state
   "src/app/(app)/persetujuan/@daftar/page.tsx": ["<FilterFields> jenis"], // an approval type
@@ -100,7 +100,7 @@ const GET_FORMS: Record<string, string[]> = {
     "cabang dokter langkah layanan sumber tanggal",
     "<HiddenContext> <PrimaryAction> langkah mulai tanggal",
   ],
-  "src/app/vendor/audit/page.tsx": ["<Link> dari hasil peran sampai tenant"],
+  "src/app/vendor/audit/page.tsx": ["<Link> dari hasil lihat peran sampai tenant"],
   "src/components/templates/templates.tsx": ["{k} {p.search.name}"], // ListPage's search
 };
 
@@ -258,10 +258,14 @@ function getForms(found: ReturnType<typeof scanRepo>) {
 
 /** Every tag of src with a form="…" attribute (it joins a form elsewhere in the page), per file: its field, or <Tag>. */
 const LINKED: Record<string, string[]> = {
+  // Janji Baru: which free control is used, in a card of its own (the booking form, action={act})
+  "src/app/(app)/jadwal/baru/control.tsx": ["control", "control"],
+  // Hitung Stok: the rows of the table belong to one form (action={act})
+  "src/app/(app)/stok/forms.tsx": ["{`t:${line}`}", "{`w:${line}`}", "{`c:${line}`}", "{`m:${line}`}", "{`n:${line}`}"],
   // Janji Baru: the patient (searched or picked) and the service stand in their own cards; a slot radio there and in Ubah Jadwal (action={act})
-  "src/app/(app)/jadwal/janji-forms.tsx": ["start", "patient", "patient", "version", "<Slots>", "<Slots>"],
-  // the version of the text the SOAP form or the letter draft shows, for its sign form (StepUpSign, action={act}); the SOAP form's second submit (action={act})
-  "src/app/(app)/pemeriksaan/forms.tsx": ["shown", "<Button>"],
+  "src/app/(app)/jadwal/janji-forms.tsx": ["start", "patient", "patient", "<ControlChoices>", "version", "<Slots>", "<Slots>"],
+  // the version of the text the SOAP form or the letter draft shows, for its sign form (StepUpSign, action={act}); the SOAP form's further submits (action={act})
+  "src/app/(app)/pemeriksaan/forms.tsx": ["shown", "<Button>", "<Button>"],
   // form="": the PDF of a handed-over copy belongs to no form and is never sent; the browser reads its SHA-256 (pdf-hash.ts)
   "src/app/(app)/privasi/permintaan/forms.tsx": ["<FileInput>"],
 };
@@ -269,6 +273,8 @@ const LINKED: Record<string, string[]> = {
 /** Every `search={…}` a page hands to ListPage, a GET whose text lands in the address, with what that text is (HYG-AUDIT-106). A patient
  *  search is a Server Action form instead: Daftar Pasien, the top search, Paket & Saldo (kasir/paket-saldo/search.tsx). */
 const LIST_SEARCHES: Record<string, string> = {
+  "src/app/(app)/jadwal/dokter/page.tsx": "a doctor's display name, no patient",
+  "src/app/(app)/katalog/promo/page.tsx": "a promo code or a catalog item's name",
   "src/app/(app)/katalog/harga/page.tsx": "a catalog item's name or code",
   "src/app/(app)/katalog/harga-cabang/page.tsx": "a catalog item's name or code",
   "src/app/(app)/katalog/page.tsx": "a catalog item's name or code",

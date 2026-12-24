@@ -20,10 +20,10 @@ import { when } from "../labels";
 import { loadPorts } from "./data";
 import { CHANNEL_LABEL, ENV_LABEL, portStatus, PROVIDER_LABEL } from "./model";
 
-export const metadata: Metadata = { title: "Pembayaran Online — Kasir" };
+export const metadata: Metadata = { title: "Pembayaran Online · Kasir" };
 const note = "m-0 max-w-[70ch] text-sm text-muted-foreground";
 // A real provider is connected by the application team (its own task, never from this page); only the simulation is switched on here.
-const WHO = "Penyedia pembayaran dihubungkan oleh penyedia aplikasi atas permintaan Owner, bukan dari halaman ini.";
+const WHO = "Penyedia pembayaran dihubungkan oleh KlinikMu atas permintaan Owner, bukan dari halaman ini.";
 const STILL = "Pembayaran tunai, EDC, dan transfer tetap jalan di Kasir.";
 const Facts = ({ rows }: { rows: [string, string][] }) => (
   <dl className="m-0 grid min-w-0 divide-y divide-border text-sm">
@@ -51,7 +51,7 @@ async function Body() {
           <p className={note}>{WHO}</p>
           {st.canEnableMock
             ? <Link href="/simulasi" className={`${buttonVariants({ variant: "outline" })} mt-1 no-underline`}>Coba di Simulasi Pembayaran</Link>
-            : <p className={note}>Simulasi tidak tersedia di aplikasi yang dipakai klinik.</p>}
+            : <p className={note}>Simulasi tidak tersedia di aplikasi ini.</p>}
         </div>
       ) : (
         <p className={note}>{`${WHO} ${STILL}`}</p>

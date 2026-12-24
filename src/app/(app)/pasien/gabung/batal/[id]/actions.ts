@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../../../db/rls/context";
 import { CommandError } from "../../../../../../lib/command";
+import { str, UUID } from "../../../../../../lib/form";
+import { unsure } from "../../../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../../../modules/org/context/store";
 import { MergeError, mergeView, type MergeView, unmergeWithMoney } from "../../../../../../modules/patients/merge/merge";
@@ -15,24 +17,21 @@ import { checkReason } from "../../model";
 import { type Answers, answersOf, choicesOf, outcomeText, rowKey, seenOf, unanswered } from "./model";
 
 export type UndoState = { error?: string; ok?: string; n?: number; reason?: string; answers?: Answers; outcome?: MergeView["outcome"]; seen?: string };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Perekam Medis yang dapat membatalkan penggabungan.",
   ERR_NOT_FOUND: "Penggabungan tidak ditemukan. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Daftar kunjungan sudah berubah. Periksa setiap baris lagi, lalu hitung ulang.",
   ERR_VERSION_CONFLICT: "Penggabungan ini sudah dibatalkan. Muat ulang halaman.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengoreksi rekam data.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
 };
 const MONEY_CHANGED = "Uang pasien berubah sejak halaman ini dibuka. Daftarnya sudah diperbarui: periksa lagi, lalu hitung ulang.";
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const message = (e: unknown) => {
   if (e instanceof MergeError && e.reason === "money_changed") return MONEY_CHANGED;
   if (e instanceof MergeError && e.reason === "shortage_waiting") return "Kekurangan dari pemisahan sebelumnya masih menunggu keputusan Owner. Minta Owner memutuskannya dulu, lalu hitung ulang.";
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("gabung/batal: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("gabung/batal", e);
 };
 
 export async function undoAction(prev: UndoState, f: FormData): Promise<UndoState> {

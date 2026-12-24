@@ -84,8 +84,8 @@ describe("Akses KlinikMu actions refuse a stale context and malformed input befo
       expect(io.poolCalls).toBe(0);
       // Malformed id or decision: refused before the context check reaches the database.
       const bad = { ...fields, ...(fields.session ? { session: "x" } : { request: "x" }) };
-      expect(await run(form(bad, OWNER_A))).toMatchObject({ error: "Pilihan tidak valid." });
-      if (fields.decision) expect(await run(form({ ...fields, decision: "maybe" }, OWNER_A))).toMatchObject({ error: "Pilihan tidak valid." });
+      expect(await run(form(bad, OWNER_A))).toMatchObject({ error: "Pilihan ini tidak dikenali. Muat ulang halaman, lalu pilih lagi." });
+      if (fields.decision) expect(await run(form({ ...fields, decision: "maybe" }, OWNER_A))).toMatchObject({ error: "Pilihan ini tidak dikenali. Muat ulang halaman, lalu pilih lagi." });
       expect(io.poolCalls).toBe(0);
       // Control: the rendered context is current, so the action goes on to the database.
       io.poolCalls = 0;

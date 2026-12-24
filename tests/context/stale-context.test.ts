@@ -97,7 +97,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["pengaturan saveAction", (f) => pengaturan.saveAction({}, f), () => ({ key: "SET-38", branch: BRANCH_1, reason: "Uji konteks", v: "25" })],
   ["pengaturan withdrawAction", (f) => pengaturan.withdrawAction({}, f), () => ({ approval: U(41), group: "jadwal" })],
   ["kepatuhan uploadAction", (f) => kepatuhan.uploadAction({}, f), () => ({ key: "izin_klinik", file: new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" }), expert: "Dr. Uji", date: today })],
-  ["kepatuhan decideAction", (f) => kepatuhan.decideAction({}, f), () => ({ key: "izin_klinik", item: U(42), file: U(43), decision: "approved" })],
+  ["kepatuhan decideAction", (f) => kepatuhan.decideAction({}, f), () => ({ key: "izin_klinik", item: U(42), file: U(43), decision: "approved", seen: "0" })],
   ["dokumen recordPaperAction", (f) => dokumen.recordPaperAction({}, f), () => ({ key: U(941), branch: BRANCH_1, kind: "akreditasi", issuer: "Lembaga Uji", document_date: today, valid_until: today, file: new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" }) })],
   ["persetujuan decideAction", (f) => persetujuan.decideAction({}, f), () => ({ id: U(44), decision: "approve" })],
   ["staff inviteAction", (f) => staff.inviteAction({}, f), () => ({ email: "baru@klinik-sintetis.test", name: "Staf Baru", roles: "nurse", branches: BRANCH_1 })],

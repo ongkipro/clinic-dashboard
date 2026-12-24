@@ -38,7 +38,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const tz = p.branch.timezone;
   const rows = waitlistGroups(p.rows).flatMap((g) => g.rows); // the patients of one service stand together
   const search = SEARCHERS.includes(p.role);
-  const service = (r: WaitlistRow) => p.services[r.item_id] ?? "Layanan tidak aktif";
+  const service = (r: WaitlistRow) => p.services[r.item_id] ?? "Layanan nonaktif";
   const offer = (r: WaitlistRow) => r.offered_starts_at ? `Slot ${at(r.offered_starts_at, tz)}` : "";
   const state = (r: WaitlistRow) => <StatusBadge tone={r.state === "offered" ? "warning" : "neutral"}>{r.state === "offered" ? "Ditawari slot" : "Menunggu"}</StatusBadge>;
   const actions = (r: WaitlistRow) => (
@@ -56,7 +56,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <ListPage
       {...HEAD}
-      toolbar={!search && <p className="m-0 text-sm text-muted-foreground">Pasien dimasukkan dari Buat Janji di Kalender, saat slotnya penuh.</p>}
+      toolbar={!search && <p className="m-0 text-sm text-muted-foreground">Untuk menambah pasien: buka Kalender, tekan Buat Janji, lalu pilih Masukkan ke Daftar Tunggu saat slotnya penuh.</p>}
       actionSlot={search ? <WaitlistAdd ctx={p.ctx} branch={p.branch.id} services={p.bookable} /> : undefined}
       secondary={search ? [] : [{ label: "Buka Kalender", href: `/jadwal?cabang=${p.branch.id}`, icon: <CalendarDays /> }]}
       tabs={segments({ active: "tunggu", role: p.role, cabang: p.branch.id, waitlist: true })}

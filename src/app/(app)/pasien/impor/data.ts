@@ -9,7 +9,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { envOf, KIND_LABEL, OBLIGATION_LABEL, realPatientGateStatus, type Obligation, type StorageKind } from "../../../../modules/platform/residency";
 
 const BLOCKER_COPY: Record<string, string> = {
-  residency_opinion_missing: "Opini hukum residensi data belum dicatat oleh pemilik platform.",
+  residency_opinion_missing: "Opini hukum residensi data belum dicatat oleh KlinikMu.",
   residency_opinion_negative: "Opini hukum residensi data bernilai negatif; lokasi server Indonesia diperlukan.",
   residency_opinion_inconclusive: "Opini hukum residensi data belum konklusif.",
   residency_attestation_missing: "Atestasi lokasi server produksi belum tercatat.",
@@ -21,7 +21,7 @@ const BLOCKER_COPY: Record<string, string> = {
 // real_patient_gate (0133) answers prefixed codes: "obligation:<name>", "residency:<code>", "vendor:<code>[:<kind>]". Each becomes the
 // plain sentence the owner can act on; an unknown code still says what kind of prerequisite it is (never a raw code).
 const GATE_COPY: Record<string, string> = {
-  "residency:unattested": "Lokasi penyimpanan data produksi belum terverifikasi untuk rilis yang berjalan (diurus tim KlinikMu).",
+  "residency:unattested": "Tempat penyimpanan data pasien belum dipastikan (diurus tim KlinikMu).",
   "residency:opinion_unapproved": "Pendapat hukum lokasi data belum disetujui di Kepatuhan & Pendapat Ahli.",
   "vendor:profile_missing": "Profil badan hukum KlinikMu belum lengkap (diurus tim KlinikMu).",
   "vendor:residency_opinion_required": "Pendapat hukum lokasi data belum ada, padahal sebagian data disimpan di luar Indonesia (diurus tim KlinikMu).",

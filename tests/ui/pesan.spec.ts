@@ -1,6 +1,6 @@
 // T-090 browser evidence (Pesan, UX-17, PR-28) at 390/820/1180/1440 and 200 % text: the Kemang FO sees the open conversations of Kemang and
 // the brand-wide one (never Bintaro's), opens a thread whose 24 h window is open and replies (the mock port; Terkirim), opens one whose window
-// closed 26 h ago and gets "Jendela 24 jam habis — pilih template" with only approved templates and sends one; the filters Belum Ditugaskan /
+// closed 26 h ago and gets "hanya menerima templat" with only approved templates and sends one; the filters Belum Ditugaskan /
 // Milikku / Selesai (filtered-empty with its clear link); Ambil assigns to oneself; central CS routes the brand-wide conversation to Bintaro;
 // the owner reads without a composer; marketing manages templates (a clinical draft refused, a neutral one saved) and has no thread; the
 // auditor reads Templat and Nomor only; Nomor shows the WABA, the verification, the budget and the numbers without any token or PIN.
@@ -136,7 +136,7 @@ try {
   const l0 = await main(fo.p);
   flow.push(["the Kemang FO sees Kemang's open conversations and the unrouted brand-wide one, not the closed one",
     /Sari Sintetis/.test(l0) && /Mega Sintetis/.test(l0) && /Lia Sintetis/.test(l0) && /Belum diarahkan ke cabang/.test(l0) && !/Ika Sintetis/.test(l0)
-      && /Menunggu balasan/.test(l0) && /Hanya templat/.test(l0) && /Jendela 24 jam terbuka/.test(l0) && !/slot facial/.test(l0)]);
+      && /Pasien menunggu/.test(l0) && /Hanya templat/.test(l0) && /Bisa dibalas tanpa templat/.test(l0) && !/slot facial/.test(l0)]);
   await layouts(fo.p, "/pesan", "list");
   await fo.p.goto(`${BASE}/pesan?filter=closed`);
   await fo.p.getByRole("list", { name: "Percakapan" }).waitFor();
@@ -148,7 +148,7 @@ try {
   await fo.p.goto(`${BASE}/pesan/${C.open}`);
   await fo.p.getByRole("form", { name: "Balas pesan" }).waitFor();
   const t0 = await main(fo.p);
-  flow.push(["the open thread shows the message, the window time left and the composer", /slot facial jam 10/.test(t0) && /Jendela layanan 24 jam: sisa/.test(t0)]);
+  flow.push(["the open thread shows the message, the window time left and the composer", /slot facial jam 10/.test(t0) && /Masih bisa dibalas tanpa templat selama/.test(t0)]);
   await layouts(fo.p, `/pesan/${C.open}`, "thread-open");
   // a quick-reply shortcut fills the reply (DEC-102 (6))
   await fo.p.getByRole("group", { name: "Balasan cepat" }).getByRole("button", { name: "Sapaan" }).click();
@@ -166,7 +166,7 @@ try {
   await fo.p.getByRole("list", { name: "Percakapan" }).waitFor();
   flow.push(["Milikku now lists the taken conversation", /Sari Sintetis/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}/pesan/${C.closedWindow}`);
-  await fo.p.getByText("Jendela 24 jam habis. Pilih templat.").waitFor();
+  await fo.p.getByText("Pesan terakhir pasien sudah lewat 24 jam, jadi WhatsApp hanya menerima templat. Pilih templat.").waitFor();
   // Pilih Templat is a FormCombobox (a4593751, DEC-135), not a native <select>: open it and read its options (W20 round 3; the
   // old `locator("option")` count read 0 under the button). 3 approved templates besides the placeholder, never the unapproved one.
   await fo.p.getByLabel("Pilih Templat").click();

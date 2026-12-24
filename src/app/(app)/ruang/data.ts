@@ -2,7 +2,7 @@
 // active branch (with what each start still waits for and the allergy notes) and one visit's treatment view (items, blockers, eligible staff,
 // executions, materials).
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type Caution, cautionValues, patientCautions } from "../../../modules/clinical/intake/intake";
 import { type VialNotice, vialNotice } from "../../../modules/inventory/vials/vials";
@@ -25,7 +25,6 @@ async function context() {
 }
 
 // A second reader of a page, under a savepoint: null when it refuses or fails, and the page still shows. The page says what is missing.
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function optional<T>(db: Db, reader: string, fn: () => Promise<T>): Promise<T | null> {
   await db.query("savepoint room_optional");
   try {

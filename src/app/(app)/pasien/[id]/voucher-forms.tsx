@@ -44,7 +44,7 @@ export function GiveVoucher({ ctx, patient, d }: { ctx: RenderedContext; patient
                 </FormSelect>
               )}
             </Field>
-            <Field label="Belanja minimum (Rp)" optional help="Total tagihan sebelum diskon, tanpa obat.">{(c) => <FormInput {...c} name="min_spend" lock="rupiah" defaultValue={v.min_spend ?? ""} placeholder="Contoh: 500.000" />}</Field>
+            <Field label="Tagihan minimum (Rp)" optional help="Total tagihan sebelum diskon, tanpa obat.">{(c) => <FormInput {...c} name="min_spend" lock="rupiah" defaultValue={v.min_spend ?? ""} placeholder="Contoh: 500.000" />}</Field>
           </div>
           <Field label="Keterangan" optional help="Wajib untuk Lainnya. Jangan tulis tindakan, keluhan, atau hasil pemeriksaan.">{(c) => <FormInput {...c} name="note" maxLength={200} defaultValue={v.note ?? ""} placeholder="Contoh: jadwal mundur dari klinik" />}</Field>
           {d.branches.length > 1 && (

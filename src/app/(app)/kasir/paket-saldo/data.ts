@@ -1,19 +1,21 @@
 // Paket & Saldo data (UX-13; T-076). The database decides who reads: owner, finance and the auditor tenant-wide (masked
 // for the auditor), manager and FO/cashier at their active branch; admin pusat only Isi Paket.
+import { payoutOptions } from "../../../../modules/cashier/refunds/refunds";
 import { vatPaidPart } from "../../../../modules/tax/balance-vat";
 import "server-only";
 import { intervalDays } from "../../../../modules/treatment/intervals";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { patientBalance, type PatientBalance } from "../../../../modules/balance/balance";
 import { openingDeposits, type OpeningDeposit } from "../../../../modules/cashier/deposits/deposits";
 import { promoOffers } from "../../../../modules/promo/offers";
+import { PAYERS } from "../labels";
 import { kasirBranchStaff, kasirPatientSaleOptions, type BranchStaff, type PatientSaleOptions } from "../../../../modules/cashier/kasir/kasir";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
 import {
   packageContents, patientPackages, sessionSubstitutions, type PackageContents, type PatientPackages, type SessionSubstitution,
 } from "../../../../modules/packages/packages";
-import { expiringPackages, packageExtension } from "../../../../modules/packages/extension";
+import { expiringPackages, unscheduledPackages, packageExtension } from "../../../../modules/packages/extension";
 import { instalmentSchedules, type InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -22,7 +24,6 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
 const MATCHERS = new Set(["owner", "manager", "fo_cashier"]); // import_opening_deposit_match
 export const EDITORS = new Set(["owner", "admin_pusat"]);
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; editor?: boolean; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 
@@ -32,7 +33,7 @@ async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch:
   const c = rc.kind === "ok" ? rc.active.context : null;
   // editor: a role that may open Isi Paket (owner, admin pusat) though it may not read here (HYG-AUDIT-39 W7).
   if (!c || !allowed.has(c.actingRole)) return { kind: "forbidden", editor: !!c && EDITORS.has(c.actingRole), role: c?.actingRole };
-  if ((c.actingRole === "manager" || c.actingRole === "fo_cashier") && !c.activeBranchId) return { kind: "no-branch" };
+  if (["manager", "fo_cashier", "bc"].includes(c.actingRole) && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null)) }));
   } catch (e) {
@@ -82,7 +83,13 @@ export async function loadPatient(id: string) {
     const vatPaid = p.patient ? await vatPaidPart(db, p.patient.id) : 0;
     const taxed = live.length === 0 ? [] : (await db.query<{ id: string }>(`select k.id from packages k join invoice_lines l on l.tenant_id = k.tenant_id and l.id = k.invoice_line_id
         where k.id = any($1::uuid[]) and l.vat_amount > 0 and not feature_gate_open('balance_vat_kept')`, [live])).rows.map((r) => r.id);
-    return { vatPaid, taxed, p, b, schedules, deposits, opening, packages, offers, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
+    // 0358: the part of the balance that goes back through a paylater provider; only the roles that ask for a payout see it
+    const paylater = p.patient && Number(b?.balance ?? 0) > 0 && PAYERS.has(role) ? ((await payoutOptions(db, p.patient.id)).paylater ?? 0) : 0;
+    // the receipt of each Isi Saldo: to print it again, or to correct its method
+    const paid = b.entries.flatMap((e) => (e.kind === "top_up" && e.source_id ? [e.source_id] : []));
+    const receipts = paid.length === 0 ? {} : Object.fromEntries((await db.query<{ id: string; receipt_id: string }>(
+      `select id, receipt_id from balance_top_ups where id = any($1::uuid[])`, [paid])).rows.map((r) => [r.id, r.receipt_id])) as Record<string, string>;
+    return { receipts, paylater, vatPaid, taxed, p, b, schedules, deposits, opening, packages, offers, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
   });
 }
 // The package items of the tenant with their active version (Isi Paket picks one) and the services to put in; also the named version while it
@@ -104,4 +111,7 @@ export async function loadExtension(patient: string, pkg: string) {
   if (!UUID.test(patient) || !UUID.test(pkg)) return { kind: "not-found" as const };
   return frame(READERS, async (db) => ({ x: await packageExtension(db, pkg) }));
 }
+/** Who reads Belum Dijadwalkan (package_unscheduled). */
+export const PLANNERS = new Set(["owner", "manager", "fo_cashier", "central_cs", "bc"]);
+export const loadUnscheduled = () => frame(PLANNERS, (db) => unscheduledPackages(db));
 export const loadExpiring = () => frame(EXTENDERS, (db) => expiringPackages(db));

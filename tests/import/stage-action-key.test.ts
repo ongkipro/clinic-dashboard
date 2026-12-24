@@ -60,7 +60,7 @@ describe("stageImportBatchAction key rule (HYG-AUDIT-5 F3)", () => {
     const s2 = await stageImportBatchAction(s1, form(key));
     expect(stage.mock.calls[1][1].commandKey).toBe(key.toLowerCase());
     expect(s2.n).toBe(5);
-    expect(s2.ok).toMatch(/sudah tersimpan sebelumnya; tidak ada batch baru/);
+    expect(s2.ok).toMatch(/sudah tersimpan sebelumnya, jadi tidak ada batch baru/);
 
     // A fresh stage is a known answer too.
     stage.mockResolvedValueOnce(ok);

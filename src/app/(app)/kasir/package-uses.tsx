@@ -17,7 +17,7 @@ export function PackageUses({ ctx, uses }: { ctx: RenderedContext; uses: Package
           <li key={u.service} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
             <ItemCell name={u.name} code={u.kind === "sell" ? `Termasuk ${u.package}, yang dipilih pasien dan belum dijual` : u.need > 0 ? `Ada di ${u.package}. Perlu bayar ${rp(u.need)} lagi untuk membuka sesinya` : `Ada di ${u.package} milik pasien`} />
             {u.kind === "sell" ? <Link href={u.href} aria-label={`Jual Paket ${u.package}`} className={`${buttonVariants()} no-underline`}>Jual Paket</Link>
-              : u.need === 0 ? <ReserveForm ctx={ctx} pkg={u.pkg} visits={[u.visit]} services={[{ id: u.service, name: u.name }]} blocked={null} prominent />
+              : u.need === 0 ? <ReserveForm ctx={ctx} pkg={u.pkg} reserved={u.reserved} visits={[u.visit]} services={[{ id: u.service, name: u.name }]} blocked={null} prominent />
               : u.invoice && <Link href={`/kasir/${u.invoice}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Bayar Cicilan</Link>}
           </li>
         ))}

@@ -42,6 +42,7 @@ const S: { type: string; roles: Role[]; amount?: number; s: ApprovalSubject }[] 
   { type: "record_late_correction", roles: ["records_officer", "facility_head"], s: { kind: "letter_correction", letter_id: ID } },
   { type: "merge_shortage", roles: ["owner"], amount: 150_000, s: { kind: "patient_merge_shortage", patient_id: ID, patient: "Sari", mrn: "RM-2", used_by: "Rani", used_by_mrn: "RM-1", amount: 150_000, moved: 250_000, undone_at: "2026-12-20T03:00:00Z" } },
   { type: "supplier_write_off", roles: ["owner"], amount: 100_000, s: { kind: "supplier_write_off_request", return_id: ID, supplier: "PT Farma", amount: 100_000, returned_at: at, name: "Serum", unit: "btl", quantity: 10, uncosted: true, request_state: "pending", credited: false } },
+  { type: "payment_method_correction", roles: ["owner", "manager"], amount: 300_000, s: { kind: "payment_method_correction", receipt_id: ID, number: "KW-1", shift_id: ID, received_at: at, amount: 300_000, from: "qris_manual", to: "cash", reference: null, cashier: "Dewi", request_state: "pending" } },
   { type: "petty_cash_variance", roles: ["owner", "manager"], amount: 30_000, s: { kind: "petty_cash_count", branch_id: ID, branch: "Kemang", counted: 650_000, book: 680_000, counted_at: at, threshold: 50_000, counter: "Dewi" } },
   { type: "handover_settlement", roles: ["owner"], amount: 50_000, s: { kind: "handover_settlement", name: "Serum", quantity: 0.5, handed_at: at, cost: 50_000, request_state: "pending" } },
 ];
@@ -94,7 +95,7 @@ describe("rank 12: every approval type shows its record in the clinic's own word
     expect(titles).toEqual({
       purchase_order_request: "PO-202612-0001 ke PT Farma", goods_receipt_review: "dari PT Farma", stock_count: "Serum dan 1 batch lain", stock_disposal: "Serum, 2 btl", transfer_decision: "Serum, 2 btl", invoice: "tagihan INV-1", invoice_line: "Facial, tagihan INV-1",
       refund: "Facial, tagihan INV-1", receivable: "sejak 1 Des 2026", cash_shift_count: "shift, 1 Des 2026", payout_batch: "November 2026", commission_sale_attribution: "tagihan INV-1",
-      guiding_bc_assignment: "BC Pembimbing menjadi Rina", commission_performer_correction: "pelaksana Facial", letter_correction: "surat dokter", patient_merge_shortage: "Sari", supplier_write_off_request: "retur ke PT Farma", handover_settlement: "Serum, 0,5 unit", petty_cash_count: "Kemang, 1 Des 2026",
+      guiding_bc_assignment: "BC Pembimbing menjadi Rina", commission_performer_correction: "pelaksana Facial", letter_correction: "surat dokter", patient_merge_shortage: "Sari", supplier_write_off_request: "retur ke PT Farma", handover_settlement: "Serum, 0,5 unit", payment_method_correction: "struk KW-1", petty_cash_count: "Kemang, 1 Des 2026",
     });
     expect(subjectTitle({ kind: "setting_version", key: "SET-999", branch_id: null, value: 1, before: null })).toBeNull();
     for (const x of S) expect(subjectTitle(x.s) ?? "", x.type).not.toMatch(/\b[a-z]+_[a-z_]+\b|SET-\d|[0-9a-f]{8}-/);

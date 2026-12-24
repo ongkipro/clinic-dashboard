@@ -4,8 +4,10 @@
 // and never shown back). Each refuses a form rendered in another context first (HYG-009 B2-1); the database decides authority and scope.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { satusehatSending } from "../../../lib/sending";
 import { LookupInputError } from "../../../modules/integrations/satusehat/practitioner-lookup";
 import { linkPractitioner, requestPractitionerLookup, resend, RESEND_REASONS, resolveIdentity, revokeCredentials, setCodeMap, setContextRoom, setCredentials }
@@ -13,29 +15,26 @@ import { linkPractitioner, requestPractitionerLookup, resend, RESEND_REASONS, re
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { nAfter } from "../kasir/retry";
 
 // values: what was typed, by field name, so a refused form keeps it (never the NIK or the client secret: each action names its fields).
 export type SatusehatState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; fields?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IHS = /^[A-Za-z0-9-]{3,64}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat melakukan aksi ini.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah diproses. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: SatusehatState, s: SatusehatState): SatusehatState => ({ ...s, n: (p.n ?? 0) + 1 });
 const typed = (f: FormData, ...names: string[]) => Object.fromEntries(names.map((k) => [k, str(f, k)]));
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("satusehat: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("satusehat", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // go: /satusehat?ok=<code>[&cabang=<branch>] after the command committed (outside the catch); the page shows the notice from a fixed map.
 async function run<R>(p: SatusehatState, f: FormData, fn: (db: Db) => Promise<R>, ok: string, values?: Record<string, string>): Promise<SatusehatState> {
   const rc = await requestContext();
@@ -45,7 +44,7 @@ async function run<R>(p: SatusehatState, f: FormData, fn: (db: Db) => Promise<R>
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db));
   } catch (e) {
-    return next(p, { error: message(e), values });
+    return { error: message(e), values, n: nAfter(p, e) };
   }
   revalidatePath("/satusehat");
   const cabang = str(f, "cabang");
@@ -66,7 +65,7 @@ export async function resolveAction(p: SatusehatState, f: FormData): Promise<Sat
   if (!UUID.test(patient) || (mode !== "resolve" && mode !== "unresolvable")) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const values = typed(f, "ihs", "evidence");
   if (mode === "resolve" && !IHS.test(ihs)) return next(p, { error: "Isi nomor IHS pasien.", values });
-  if (evidence.length < 3) return next(p, { error: "Tulis dasar keputusan (minimal 3 karakter).", values });
+  if (evidence.length < 3) return next(p, { error: "Tulis dasar keputusan (minimal 3 huruf).", values });
   return run(p, f, (db) => resolveIdentity(db, patient, mode === "resolve" ? ihs : null, evidence), mode === "resolve" ? "identitas" : "tidak-terselesaikan", values);
 }
 export async function roomAction(p: SatusehatState, f: FormData): Promise<SatusehatState> {
@@ -113,7 +112,7 @@ export async function codeMapAction(p: SatusehatState, f: FormData): Promise<Sat
   const code = str(f, "code");
   const display = str(f, "display");
   if (!UUID.test(key) || !UUID.test(item)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!/^[0-9]{2}(\.[0-9]{1,2})?$/.test(code)) return next(p, { error: "Kode ICD-9 CM berbentuk 2 angka, boleh diikuti titik dan 1–2 angka.", values: typed(f, "code", "display") });
+  if (!/^[0-9]{2}(\.[0-9]{1,2})?$/.test(code)) return next(p, { error: "Kode ICD-9 CM berbentuk 2 angka, boleh diikuti titik dan 1 atau 2 angka. Contoh: 86.3.", values: typed(f, "code", "display") });
   if (display.length < 2) return next(p, { error: "Tulis nama tindakan ICD-9 CM.", values: typed(f, "code", "display") });
   return run(p, f, (db) => setCodeMap(db, key, { itemId: item, code, display }), "peta", typed(f, "code", "display"));
 }

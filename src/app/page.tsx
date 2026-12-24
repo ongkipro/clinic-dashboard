@@ -10,10 +10,11 @@ import { Suspense } from "react";
 import { loadShell } from "../components/shell/data";
 import { landingFor } from "../components/shell/nav";
 import { LoadingList } from "../components/ui/states";
+import { APP_ICONS } from "../lib/icons";
 import { NoRole } from "./(auth)/no-role";
 
 export const instant = false;
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { robots: { index: false, follow: false }, ...APP_ICONS };
 
 async function HomeGate() {
   await connection();

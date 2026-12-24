@@ -14,7 +14,7 @@ export const STATUS_FILTERS = [
   { id: "datang", label: "Datang", states: ["arrived"] },
   { id: "tidak-datang", label: "Tidak Datang", states: ["no_show"] },
   { id: "batal", label: "Dibatalkan", states: ["cancelled"] },
-  { id: "dijadwal-ulang", label: "Dijadwal Ulang", states: ["rescheduled"] },
+  { id: "dijadwal-ulang", label: "Dipindah", states: ["rescheduled"] },
 ] as const satisfies readonly { id: string; label: string; states: readonly AppointmentState[] | null }[];
 export type StatusId = (typeof STATUS_FILTERS)[number]["id"];
 export const parseStatus = (v: unknown): StatusId => (STATUS_FILTERS.find((f) => f.id === v)?.id ?? "semua");
@@ -27,6 +27,14 @@ export function filterReservations(rows: readonly CalendarRow[], status: StatusI
 }
 export const countByStatus = (rows: readonly CalendarRow[]) =>
   Object.fromEntries(STATUS_FILTERS.map((f) => [f.id, filterReservations(rows, f.id).length])) as Record<StatusId, number>;
+
+// Besok: who still has to be called about their appointment of that day, then those who said yes; each by time. What was cancelled, moved or already came is left out.
+export const callQueue = (rows: readonly CalendarRow[]) => [
+  ...rows.filter((r) => r.state === "held" || r.state === "booked").sort(byStart), ...rows.filter((r) => r.state === "confirmed").sort(byStart),
+];
+// The message to copy: clinic, day and time; never the treatment and no name, for it may reach another person's phone.
+export const callMessage = (branch: string, day: string, clock: string) =>
+  `Halo, kami dari ${branch}. Kami ingin memastikan janji Anda pada ${day} jam ${clock}. Mohon balas pesan ini bila Anda jadi datang, atau bila perlu pindah jadwal. Terima kasih.`;
 
 // Booking Online Masuk: online bookings not yet confirmed (held: waiting for the DP; booked: waiting for confirmation), soonest first.
 export const ONLINE_WAITING: readonly AppointmentState[] = ["held", "booked"];

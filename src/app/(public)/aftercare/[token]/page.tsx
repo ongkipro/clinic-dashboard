@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense, type CSSProperties } from "react";
+import { EdgePage } from "../../../../components/edge-page";
 import { aftercarePage } from "../../../../modules/crm/aftercare/aftercare";
 import { appPool } from "../../../../modules/org/context/store";
 import { Instructions, OtpFlow } from "./forms";
@@ -24,25 +25,14 @@ const warningIcon = <TriangleAlert aria-hidden className="mt-1 size-4 shrink-0" 
 // visit_date is a calendar day at the branch (YYYY-MM-DD); read and written in UTC so the day never shifts.
 const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC" });
 
-function Blocked({ name, body }: { name: string; body: string }) {
-  return (
-    <main className={shell}>
-      <div className={panel}>
-        <h1 className={title}>{name}</h1>
-        <p role="alert" className={warning}>{warningIcon}{body}</p>
-      </div>
-    </main>
-  );
-}
-
 async function Content({ params }: { params: Promise<{ token: string }> }) {
   await connection();
   const { token } = await params;
   const session = (await cookies()).get(SESSION_COOKIE)?.value ?? null;
   const p = await aftercarePage(await appPool(), token, session);
-  if (p.state === "not_found") return <Blocked name="Panduan Perawatan" body="Tautan ini tidak dikenali. Buka kembali tautan dari pesan WhatsApp klinik." />;
+  if (p.state === "not_found") return <EdgePage title="Panduan Perawatan">Tautan ini tidak dikenali. Buka kembali tautan dari pesan WhatsApp klinik.</EdgePage>;
   const accent = p.accent && /^#[0-9A-Fa-f]{6}$/.test(p.accent) ? ({ "--tint": p.accent } as CSSProperties) : undefined;
-  if (p.state === "link_expired") return <Blocked name={p.clinic_name} body="Tautan ini sudah kedaluwarsa. Hubungi klinik dengan membalas pesan WhatsApp yang berisi tautan ini." />;
+  if (p.state === "link_expired") return <EdgePage title={p.clinic_name} accent={p.accent}>Tautan ini sudah kedaluwarsa. Hubungi klinik dengan membalas pesan WhatsApp yang berisi tautan ini.</EdgePage>;
   return (
     <main className={shell} style={accent}>
       <div className={panel}>

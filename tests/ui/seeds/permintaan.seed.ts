@@ -19,16 +19,7 @@ import { signRecord } from "../../../src/modules/clinical/records/records";
 import { createRequest } from "../../../src/modules/clinical/requests/requests";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { createHarness, testPool } from "../../rls/harness";
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
+import { png } from "../../support/png";
 
 it("seeds the T-056 browser check", { timeout: 300_000 }, async () => {
   process.env.DEPLOY_ENV = "local";

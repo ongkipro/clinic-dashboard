@@ -14,11 +14,7 @@ import { hasExif, sniff } from "../clinical/media/image";
 export const PUBLIC_MEDIA_MAX_BYTES = 5_242_880;
 export type PublicMediaKind = "hero" | "logo";
 
-export class PublicMediaError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class PublicMediaError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT"]);
 const KEY = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/public-media\/[0-9a-f]{64}$/;

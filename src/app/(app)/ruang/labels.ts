@@ -3,7 +3,7 @@ import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 
 export const READERS = new Set(["doctor", "nurse", "therapist"]);
 // The state of a page of one branch while the header names none (also Pendampingan and Permintaan Klinis).
-export const NO_BRANCH = { kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" } as const;
+export const NO_BRANCH = { kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" } as const;
 export const STAGE_LABEL: Record<Stage, string> = { preparation: "Persiapan", anesthesia: "Anestesi Topikal", procedure: "Tindakan", recovery: "Pemulihan" };
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   completed: "Selesai sesuai rencana",

@@ -13,6 +13,7 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ADVICE, ADVICE_BASIS, ADVICE_HEAD, ISOTRETINOIN } from "../../../../modules/treatment/advice";
 import { type AdoptInput, type ClinicalValues, HOLD_AFTER_DAYS, KIT_PROPOSAL, lineDays, momentsOf, PAIR_LINES, PAIRS_SOURCE, pairsFrom, PROPOSAL, type RescueInput, type RescueKind, type Sort, sortsOf, type ValueService } from "../../../../modules/treatment/starting-values";
@@ -26,17 +27,13 @@ const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const wide = "col-span-full";
 const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const plus = (iso: string, days: number) => new Date(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 type Row = { on: boolean; sort: Sort | ""; days: string; telepon: string; kontrol: string };
 const list = (n: readonly number[]) => n.join(", ");
 const proposed = (sort: Sort): Pick<Row, "days" | "telepon" | "kontrol"> => ({ days: PROPOSAL[sort].minDays?.toString() ?? "", telepon: list(PROPOSAL[sort].telepon), kontrol: list(PROPOSAL[sort].kontrol) });
 function first(s: ValueService): Row {
   const sorts = sortsOf(s.category, s.devices);
-  const sort = s.sort ?? (sorts.length === 1 ? sorts[0] : "");
+  const sort = s.sort && sorts.includes(s.sort) ? s.sort : sorts.length === 1 ? sorts[0] : ""; // a device added since makes a confirmed facial an RF or HIFU
   if (s.rule) {
     const of = (by: "telepon" | "kontrol") => list(s.rule!.moments.filter((m) => m.by === by).map((m) => m.day));
     return { on: false, sort, days: s.rule.min_days?.toString() ?? "", telepon: of("telepon"), kontrol: of("kontrol") };
@@ -66,9 +63,13 @@ function wrong(r: Row): string | null {
   return t.length + k.length > 3 ? "Telepon dan kontrol bersama paling banyak tiga." : null;
 }
 
+const proposalText = (p: (typeof PROPOSAL)[Sort]) => [p.minDays === null ? "tanpa jarak minimal" : `jarak ${p.minDays} hari`, ...(p.telepon.length ? [`telepon hari ke-${list(p.telepon)}`] : []), ...(p.kontrol.length ? [`kontrol hari ke-${list(p.kontrol)}`] : [])].join(", ");
+
 function ServiceValues({ s, r, set }: { s: ValueService; r: Row; set: (r: Row) => void }) {
   const sorts = sortsOf(s.category, s.devices);
   const bad = wrong(r);
+  // a service with numbers of its own keeps them; where the proposal says something else the doctor sees it and takes it with one press
+  const other = s.rule && r.sort && !same(r, proposed(r.sort)) ? PROPOSAL[r.sort] : null;
   const cell = (key: "days" | "telepon" | "kontrol", label: string, example: string) => (
     <Field label={label}>{(c) => <input {...c} value={r[key]} onChange={(e) => set({ ...r, on: true, [key]: e.target.value })} inputMode={key === "days" ? "numeric" : "text"} maxLength={key === "days" ? 3 : 14} placeholder={example} className={FIELD_INPUT} aria-label={`${label}, ${s.name}`} />}</Field>
   );
@@ -95,6 +96,13 @@ function ServiceValues({ s, r, set }: { s: ValueService; r: Row; set: (r: Row) =
         <div className={cn(wide, "grid min-w-0 gap-0.5")}>
           {bad && <p role="alert" className="m-0 text-xs font-medium text-destructive">{bad}</p>}
           {r.sort && <p className={FIELD_HINT}>{PROPOSAL[r.sort].usual}</p>}
+          {other && (other.minDays !== null || momentsOf(other).length > 0) && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <p className={FIELD_HINT}>{`Usulan sekarang: ${proposalText(other)}.`}</p>
+              <Button type="button" variant="outline" size="sm" aria-label={`Pakai usulan untuk ${s.name}`} onClick={() => set({ ...r, on: true, ...proposed(r.sort as Sort) })}>Pakai Usulan</Button>
+            </div>
+          )}
+          {!s.rule && !r.sort && <p className={FIELD_HINT}>Belum dikonfirmasi. Pilih jenisnya supaya usulan angkanya muncul.</p>}
           {s.rule && <p className={FIELD_HINT}>{`Dikonfirmasi ${s.rule.confirmed_by}, ${date(s.rule.confirmed_at)}${s.rule.here ? "" : ", belum dipakai di cabang ini"}.${s.sort ? "" : " Centang supaya jarak antar tindakan juga berlaku."}`}</p>}
         </div>
       </div>
@@ -121,7 +129,7 @@ export function ValuesForm({ ctx, v }: { ctx: RenderedContext; v: ClinicalValues
       <FormNotice answer={done} />
       <p className={muted}>Peringatan jarak dan Telepon Pasien memakai angka ini mulai sekarang. Tindakan yang sudah selesai tidak berubah.</p>
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button asChild><Link href="/layanan" className="no-underline">Kembali ke Master Layanan</Link></Button>
+        <Button asChild><Link href="/layanan" className="no-underline">Buka Master Layanan</Link></Button>
         <Button type="button" variant="outline" onClick={() => setRead(n)}>Lihat Angka</Button>
       </div>
     </FormSection>
@@ -169,15 +177,16 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
         </p>
       )}
       {v.licensed && elsewhere > 0 && <TakeOver ctx={ctx} seen={v.seen} sent={over} />}
-      <form action={act} aria-label="Konfirmasi angka awal klinis" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <form action={act} onReset={(e) => e.preventDefault()} aria-label="Konfirmasi angka awal klinis" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
         <input type="hidden" name="values" value={JSON.stringify(values)} />
         <FormColumns side={<>
           <FormGuide title="Cara angka ini dipakai" items={[
             "Angka di sini usulan dari hasil riset. Baru berlaku setelah Anda konfirmasi, di cabang ini saja.",
-            "Terlalu cepat dari jarak minimal hanya memberi peringatan dan meminta alasan. Tindakan tetap bisa dikerjakan.",
+            "Bila pasien datang sebelum jarak minimal, muncul peringatan dan alasan diminta. Tindakan tetap bisa dikerjakan.",
             "Telepon muncul di Telepon Pasien. Kontrol memberi pasien kontrol gratis.",
             "Bila manual alat atau brosur produk menyebut angka lain, pakai angka itu.",
+            "RF dan HIFU dikenali dari alat yang diisi di layanannya. Tanpa itu, jarak antar tindakan dan pertanyaan implan tidak berlaku.",
             "Angka satu layanan bisa diubah kapan saja di Master Layanan, bagian Jarak Perawatan. Catatan lama tidak berubah.",
           ]} />
           {v.adopted && <FormSection title="Konfirmasi terakhir" stacked><p className={muted}>{`${v.adopted.by}, ${date(v.adopted.at)}.`}</p></FormSection>}
@@ -189,7 +198,7 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
             </>}
           </FormSection>
         </>}>
-          <FormSection title="Jarak dan tindak lanjut" description={v.services.length ? `${on.length} dari ${v.services.length} layanan dicentang. Kosongkan bila tidak perlu.` : undefined} stacked>
+          <FormSection title="Jarak dan tindak lanjut" description={v.services.length ? `${on.length} dari ${v.services.length} layanan dicentang. Kosongkan yang tidak perlu.` : undefined} stacked>
             {v.services.length === 0 ? <p className={muted}>Belum ada layanan aktif di Master Layanan.</p>
               : <ul className="m-0 grid min-w-0 list-none gap-4 p-0">{v.services.map((x) => <ServiceValues key={x.item_id} s={x} r={rows[x.item_id]} set={(r) => setRows({ ...rows, [x.item_id]: r })} />)}</ul>}
             {own.length > 0 && <Field label="Sumber angka yang Anda ubah" help={`Untuk ${own.map((x) => x.name).join(", ")}. Manual alat, brosur produk, atau pedoman yang Anda pakai.`}>{(c) => <input {...c} required minLength={3} maxLength={300} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Contoh: Manual alat laser, halaman 24" className={FIELD_INPUT} />}</Field>}
@@ -229,8 +238,8 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
           <FormSection title="Kit darurat" description="Daftar isi yang dicocokkan setiap kali kit diperiksa di Logbook." stacked>
             <label className={tick}><input type="checkbox" checked={useKit} onChange={(e) => setUseKit(e.target.checked)} className={box} /><span className="min-w-0">{v.kit ? "Ganti daftar isi kit" : "Pakai daftar ini"}</span></label>
             {useKit ? <>
-              <Field label="Tempat kit disimpan">{(c) => <input {...c} required minLength={2} maxLength={120} value={kit.place} onChange={(e) => setKit({ ...kit, place: e.target.value })} className={FIELD_INPUT} />}</Field>
-              <Field label="Isi kit" help="Usulan dari daftar obat darurat klinik di Kemenkes dan pedoman anafilaksis. Sesuaikan dengan tindakan di klinik Anda.">{(c) => <textarea {...c} required minLength={3} maxLength={2000} rows={15} value={kit.contents} onChange={(e) => setKit({ ...kit, contents: e.target.value })} className={FIELD_TEXTAREA} />}</Field>
+              <Field label="Tempat kit disimpan">{(c) => <input {...c} required minLength={2} maxLength={120} placeholder="Contoh: Ruang tindakan 1, lemari kiri" value={kit.place} onChange={(e) => setKit({ ...kit, place: e.target.value })} className={FIELD_INPUT} />}</Field>
+              <Field label="Isi kit" help="Usulan dari daftar obat darurat klinik di Kemenkes dan pedoman anafilaksis. Sesuaikan dengan tindakan di klinik Anda.">{(c) => <textarea {...c} required minLength={3} maxLength={2000} rows={15} placeholder="Satu barang per baris, dengan jumlahnya" value={kit.contents} onChange={(e) => setKit({ ...kit, contents: e.target.value })} className={FIELD_TEXTAREA} />}</Field>
             </> : v.kit && <p className={cn(muted, "whitespace-pre-line")}>{`${v.kit.place}\n${v.kit.contents}`}</p>}
           </FormSection>
           {filler && (
@@ -255,7 +264,7 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
               <label className={tick}><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} className={box} /><span className="min-w-0">Tindakan menunggu sampai suratnya dicatat</span></label>
               {hold && <Field label="Mulai tanggal" help="Dokter selalu bisa mengerjakannya sendiri.">{(c) => <FormDatePicker {...c} name="hold_from" required min={v.today} value={holdFrom} onValueChange={setHoldFrom} />}</Field>}
             </>}
-            <p className={FIELD_HINT}>Bila peeling, microneedling, laser, dan IPL hanya boleh dikerjakan dokter, atur di Master Layanan, bagian Staf & Delegasi tiap layanan.</p>
+            <p className={FIELD_HINT}>Aturan membolehkan perawat mengerjakan peeling, microneedling, laser, dan IPL dengan surat pelimpahan, sedangkan pernyataan Kemenkes Mei 2026 menyebut tenaga medis. Bila klinik memilih hanya dokter, atur di bagian Staf & Delegasi tiap layanan di <Link href="/layanan" prefetch={false}>Master Layanan</Link>.</p>
           </FormSection>
           <FormSection title="Konfirmasi" stacked>
             <label className={tick}><input type="checkbox" name="agree" required className={box} /><span className="min-w-0">Saya sebagai dokter penanggung jawab sudah membaca angka ini dan memakainya di klinik saya.</span></label>

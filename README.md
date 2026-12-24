@@ -21,7 +21,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 | `DESIGN.md`, `design/brief.md` | Hybrid shadcn/ui Admin design direction (owner 2026-11-28, `DEC-136`): tokens, the form primitives of `DEC-135` (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
 | `AGENTS.md` | Rules for AI coding agents |
 | `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in [`clinic-dashboard-docs/spec/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/spec) |
-| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `demo/` (staging demo seed and reset, `deploy/staging/README.md`); `gen-tasks.py` generated the first `TASKS.md` (2026-11-02) and is retired: `TASKS.md` has been edited by hand since 2026-11-10 (hygiene tables, owner amendments), so running the generator would delete them — edit `TASKS.md` directly |
+| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `demo/` (staging demo seed and reset, `deploy/staging/README.md`) |
 | `RELEASE.md`, `OBSERVABILITY.md`, `BUILD-LOG.md`, `.delivery/` | Release boundary, post-deploy probes, durable notes, run ledger |
 
 ## Quickstart

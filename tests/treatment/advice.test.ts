@@ -21,6 +21,8 @@ describe("pregnant, breast feeding, isotretinoin", () => {
     for (const [t, want] of [["Hamil 12 minggu", ["pregnant"]], ["sedang menyusui", ["nursing"]], ["Ya", ["pregnant", "nursing"]], ["tidak hamil, sedang menyusui", ["nursing"]], ["Hamil dan masih menyusui anak pertama", ["pregnant", "nursing"]]] as const) expect(conditionsOf(t), t).toEqual(want);
   });
   it("the doctor's own answer comes before the intake", () => {
+    for (const t of ["tidak hamil, tidak menyusui", "tidak hamil atau menyusui", "Tidak sedang hamil. Tidak menyusui."]) expect(conditionsOf(t), t).toEqual([]);
+    expect(conditionsOf("belum hamil")).toEqual(["nursing"]); expect(conditionsOf("ya, tidak menyusui")).toEqual(["pregnant"]);
     expect(saidConditions(said(["Hamil"]), no)).toEqual(["pregnant"]);
     expect(saidConditions(said(["Tidak"]), no)).toEqual([]);
     expect(saidConditions(said([]), no)).toEqual([]);
@@ -72,6 +74,6 @@ describe("starting texts", () => {
 });
 
 it("a cosmetic number is known however it is typed, a medicine or device number never is one", () => {
-  for (const n of ["NA18240100001", "na 18240100001", " NE-18.24", "NC18"]) expect(COSMETIC_NUMBER.test(n), n).toBe(true);
-  for (const n of ["DKL0000000001A1", "AKL 21501", "AKD123", "NARKOTIKA", "SD123", ""]) expect(COSMETIC_NUMBER.test(n), n).toBe(false);
+  for (const n of ["NA18240100001", "na 18240100001", " NE-18.24", "NC18", "BPOM NA18240100001", "POM RI NA 18240100001", "NA/18240100001"]) expect(COSMETIC_NUMBER.test(n), n).toBe(true);
+  for (const n of ["DKL0000000001A1", "AKL 21501", "AKD123", "NARKOTIKA", "BPOM DKL0000000001A1", "SD123", ""]) expect(COSMETIC_NUMBER.test(n), n).toBe(false);
 });

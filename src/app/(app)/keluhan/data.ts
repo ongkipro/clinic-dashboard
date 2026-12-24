@@ -3,7 +3,7 @@
 // reports; the therapist and others get the permission state.
 import "server-only";
 import { cache } from "react";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   type ComplaintDetail, type ComplaintKind, type ComplaintList, type FlagOptions, flagOptions, getComplaint, listComplaints,
@@ -17,7 +17,6 @@ import { FLAGGERS, NEW_DATE, READERS, ROOM_ROLES, type TriageTargets } from "./l
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // The database clock (the same clock that sets `overdue`): "time since report" and "time left" never read Date.now in render.
 const dbNow = async (db: Db) => Number((await db.query(`select extract(epoch from clock_timestamp()) * 1000 as ms`)).rows[0].ms);
 

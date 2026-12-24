@@ -60,7 +60,7 @@ describe("GAP-17 setup completeness (pure)", () => {
     const items = setupItems(complete({ servicesWithoutStaff: 2, careTextPublished: false, shiftsPlanned: false, branch: branchFacts({ credentials: [] }) }));
     expect(items.map((i) => [i.key, i.href])).toEqual([["pelaksana", "/layanan"], ["teks-persetujuan", "/privasi"], ["jadwal", "/jadwal-staf"], ["a-kredensial", "/staf?segmen=kredensial"]]);
     expect(items[0].text).toBe("2 layanan belum punya staf yang boleh mengerjakannya");
-    expect(items[3].text).toContain("STR dan SIP cabang ini yang sudah diperiksa: Dokter A.");
+    expect(items[3].text).toContain("STR dan SIP yang sudah diperiksa untuk cabang ini: Dokter A.");
   });
   it("a branch whose treatments use material but has no room depot is told so, under the services row of the preparation list (d-start)", () => {
     const items = setupItems(complete({ branchesWithoutRoomDepot: ["a"] }));

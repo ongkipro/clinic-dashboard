@@ -91,6 +91,20 @@ export const dataClearingRules = pgTable(
   (t) => [unique("data_clearing_rules_kind_starts_key").on(t.kind, t.startsOn)],
 ).enableRLS();
 
+// 0355: the fingerprint of each file of a record copy the app rendered; insert only, written by record_copy_file_note.
+export const recordCopyFiles = pgTable(
+  "record_copy_files",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    copyRequestId: uuid("copy_request_id").notNull(),
+    sha256: text("sha256").notNull(),
+    notedBy: uuid("noted_by").notNull(),
+    notedAt: timestamp("noted_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [index("record_copy_files_copy_idx").on(t.tenantId, t.copyRequestId, t.notedAt), check("record_copy_files_check", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`)],
+).enableRLS();
+
 export const recordCopyTasks = pgTable(
   "record_copy_tasks",
   {

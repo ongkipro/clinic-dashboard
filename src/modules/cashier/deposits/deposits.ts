@@ -4,30 +4,17 @@
 // explicitly), moved to balance or forfeited by the patient's change (appointment cancel, reschedule, no-show), moved to balance
 // by a clinic cancellation, or refunded for a clinic cause (scenario 17).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { bindResidencyContext } from "../../platform/residency";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-export class DepositError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class DepositError extends CommandError {}
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_NOT_AVAILABLE",
   "ERR_GATE_CLOSED", "ERR_BALANCE_INSUFFICIENT",
 ]);
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new DepositError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export const { call } = refusals(DepositError, KNOWN);
 async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   await bindResidencyContext(db);

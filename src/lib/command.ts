@@ -36,10 +36,10 @@ const HTTP: Record<string, number> = {
   ERR_RATE_LIMITED: 429,
 };
 
-// TD-51: a stable machine code; the UI maps it to its Indonesian message.
+// TD-51: a stable machine code; the UI maps it to its Indonesian message, by the optional reason where one code has several.
 export class CommandError extends Error {
   readonly http: number;
-  constructor(readonly code: ErrorCode) {
+  constructor(readonly code: ErrorCode, readonly reason?: string) {
     super(code);
     if (!/^ERR_[A-Z_]{2,60}$/.test(code)) throw new TypeError(`invalid error code ${code}`);
     this.http = HTTP[code] ?? 422;
@@ -73,6 +73,12 @@ export const fingerprint = (command: string, body: unknown) =>
 export type CommandOutcome<T> =
   | { ok: true; result: T; replayed: boolean }
   | { ok: false; error: CommandError; replayed: boolean };
+
+// The clinic's staff_access lock, held to the end of the transaction, for a command that reads first and decides on what it read: since 0365 the
+// readers take no lock, so two such commands would read the same state. Every database writer takes the same lock.
+export async function lockClinic(db: pg.ClientBase): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || public.app_tenant_id()::text, 0))`);
+}
 
 export async function runCommand<T extends Json>(
   db: pg.ClientBase,

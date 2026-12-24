@@ -39,7 +39,7 @@ export function rowDay(r: Pick<MergeRow, "day" | "timezone">): string {
 const MOVED: [("package" | "booking_deposit" | "receivable" | "refund"), string][] = [["package", "paket"], ["booking_deposit", "DP"], ["receivable", "piutang"], ["refund", "refund yang menunggu"]];
 /** The computed result beside the buttons: on a tablet or phone its card stands below them. */
 export function outcomeText(o: NonNullable<MergeView["outcome"]>, survivor: string, merged: string): string {
-  return `Saldo ${rp(o.moved)} kembali ke ${merged}. ${o.short ? `Kekurangan ${rp(o.short)} untuk ${o.short_person === "merged" ? merged : survivor}, diputuskan owner.` : "Tidak ada kekurangan."}`;
+  return `Saldo ${rp(o.moved)} kembali ke ${merged}. ${o.short ? `Kekurangan ${rp(o.short)} untuk ${o.short_person === "merged" ? merged : survivor}, diputuskan Owner.` : "Tidak ada kekurangan."}`;
 }
 /** What still carries the kept name and belongs to the front desk: "1 kunjungan yang masih berjalan dan 2 janji yang akan datang"; null when nothing does. */
 export function openText(v: { open_visits: number; appointments: number }): string | null {

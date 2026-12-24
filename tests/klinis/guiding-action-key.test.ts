@@ -9,7 +9,7 @@ import { CommissionError } from "../../src/modules/commission/commission";
 const assign = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({
     kind: "ok",

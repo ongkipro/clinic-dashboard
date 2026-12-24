@@ -40,6 +40,7 @@ import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
 import { emptyReaders, expectReadersUnchanged } from "./reader-rewrite";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -76,15 +77,6 @@ const wib = (ms = 0) => new Date(Date.now() + ms).toLocaleDateString("en-CA", { 
 const today = () => wib();
 const tomorrowWib = () => wib(86_400_000);
 const monthStart = () => `${today().slice(0, 8)}01`;
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Buku Rahasia"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(

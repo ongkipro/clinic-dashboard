@@ -85,7 +85,7 @@ describe("Detail Kepatuhan", () => {
   });
   it("a vendor obligation asks nothing of the clinic", async () => {
     const h = text(await detail(row({ scope: "vendor", area: "legal", gates: [], mayAct: false, mayRead: false })));
-    expect(h).toContain("Penyedia aplikasi yang melengkapinya; klinik tidak perlu melakukan apa pun.");
+    expect(h).toContain("KlinikMu yang melengkapinya; klinik tidak perlu melakukan apa pun.");
     expect(h).not.toMatch(/hanya dapat dilihat|Unggah/);
   });
   it("shows the validity in force once and the checksum only under Detail teknis", async () => {
@@ -123,7 +123,7 @@ describe("Detail Kepatuhan", () => {
 describe("Kepatuhan list", () => {
   it("missing evidence warns for the clinic's own obligations only; filters carry counts", async () => {
     const h = await list([row(), filed("approved", { obligationKey: "dpia", label: "DPIA", validUntil: "2028-12-23" }), row({ obligationKey: "vendor_pse", scope: "vendor", label: "Pendaftaran PSE", area: "legal", gates: [] })]);
-    const [clinic, vendor] = h.split(">Kewajiban penyedia aplikasi</h2>");
+    const [clinic, vendor] = h.split(">Kewajiban KlinikMu</h2>");
     expect(clinic).toMatch(/data-tone="warning"[^>]*>(?:(?!<\/span>).)*<\/svg><span[^>]*>Belum ada bukti/);
     expect(vendor).toMatch(/data-tone="neutral"/);
     expect(vendor).not.toMatch(/data-tone="warning"/);

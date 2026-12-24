@@ -4,58 +4,35 @@
 // lead shows the conversation's sealed name (`message.contact`). No plaintext contact reaches SQL, a log or an event.
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
-import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
+import { decryptField, encryptField, newWrappedDek, type TenantKeys } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
-import type { LEAD_LOST_REASONS, LEAD_SOURCES, LEAD_STAGES, CAMPAIGN_CHANNELS } from "../schema";
+import type { LEAD_CONTACT_RESULTS, LEAD_LOST_REASONS, LEAD_SOURCES, LEAD_STAGES, CAMPAIGN_CHANNELS } from "../schema";
+import { refusals } from "../../refusals";
 
 export type LeadStage = (typeof LEAD_STAGES)[number];
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 export type LostReason = (typeof LEAD_LOST_REASONS)[number];
+export type ContactResult = (typeof LEAD_CONTACT_RESULTS)[number];
 export type CampaignChannel = (typeof CAMPAIGN_CHANNELS)[number];
 
-export class LeadError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class LeadError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new LeadError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+const { call } = refusals(LeadError, KNOWN);
 const P_LEAD = "lead.contact";
 const P_CONV = "message.contact";
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
 const tenantOf = async (db: pg.ClientBase) => (await db.query(`select app_tenant_id() t`)).rows[0].t as string;
 async function keys(db: pg.ClientBase, create: boolean): Promise<TenantKeys | null> {
   const tenantId = await tenantOf(db);
-  const existing = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows);
+  const existing = await tenantKeys(db, tenantId);
   if (existing || !create) return existing;
-  return keysOf(tenantId, (await call(() => db.query(`select version, wrapped from inbox_data_key_ensure($1)`, [newWrappedDek(ring(), tenantId, 1).wrapped]))).rows);
+  return keysOf(tenantId, (await call(() => db.query(`select version, wrapped from inbox_data_key_ensure($1)`, [newWrappedDek(requireKekRing(), tenantId, 1).wrapped]))).rows);
 }
 const dekRef = (sealed: string) => `dek:v${sealed.split(".")[1]}`;
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export type NewLead = { source: LeadSource; conversationId?: string; patientId?: string; branchId?: string; campaignId?: string; contactName?: string; contactPhone?: string };
+export type NewLead = { source: LeadSource; conversationId?: string; patientId?: string; branchId?: string; campaignId?: string; contactName?: string; contactPhone?: string; /** refuse when this number already has an open lead the actor reads */ onePerNumber?: boolean };
 export async function createLead(db: pg.ClientBase, key: string, n: NewLead) {
   await assertProductionGoLive(db);
   const p: Record<string, Json> = { source: n.source };
@@ -67,14 +44,18 @@ export async function createLead(db: pg.ClientBase, key: string, n: NewLead) {
   const name = n.contactName?.trim();
   if (name) {
     if (name.length < 2 || name.length > 120) throw new LeadError("ERR_INVALID_INPUT", "contact_name");
-    const s = encryptField(ring(), (await keys(db, true))!, P_LEAD, name);
+    const s = encryptField(requireKekRing(), (await keys(db, true))!, P_LEAD, name);
     Object.assign(p, { contact_name_enc: s, contact_name_dek_ref: dekRef(s) });
   }
   // the fingerprint never carries the ciphertext (a fresh IV per attempt) nor the name: a digest
   const body: Record<string, Json> = { ...p, contact_name_enc: null, contact_name_dek_ref: null, name_digest: name ? digest(name) : null };
+  if (n.onePerNumber && n.contactPhone) await db.query(`select pg_advisory_xact_lock(hashtextextended('lead_number:' || app_tenant_id()::text || $1, 0))`, [n.contactPhone]);
   const out = await call(() => runCommand<string>(db, { command: "lead_create", key, body },
     async (c) => (await c.query(`select lead_create($1, $2::jsonb) r`, [key, JSON.stringify(p)])).rows[0].r as string));
   if (!out.ok) throw out.error;
+  // Two people who write down the same caller at once made two leads. The lock lines them up; the refusal rolls this lead back.
+  // lazy: leadList reads the 200 open leads last changed; a reader by number when a clinic keeps more open.
+  if (n.onePerNumber && n.contactPhone && !out.replayed && (await leadList(db, "open", "all")).leads.some((l) => l.id !== out.result && l.contact_phone === n.contactPhone)) throw new LeadError("ERR_VERSION_CONFLICT", "open_lead_same_number");
   return { leadId: out.result, replayed: out.replayed };
 }
 
@@ -111,6 +92,18 @@ export async function setLeadStage(db: pg.ClientBase, key: string, leadId: strin
   return { stage: out.result as LeadStage, replayed: out.replayed };
 }
 
+/** Catat Kontak (0366): what came of a contact and the day to reach the person again (none takes the day away). A new lead becomes Dihubungi. */
+export async function recordLeadContact(db: pg.ClientBase, key: string, leadId: string, c: { result: ContactResult; nextOn?: string; note?: string }) {
+  await assertProductionGoLive(db);
+  const note = c.note?.trim();
+  const p: Record<string, Json> = { result: c.result, ...(c.nextOn ? { next_on: c.nextOn } : {}), ...(note ? { note } : {}) };
+  const body: Record<string, Json> = { lead_id: leadId, ...p, note: note ? digest(note) : null };
+  const out = await call(() => runCommand<string>(db, { command: "lead_contact_record", key, body },
+    async (cl) => (await cl.query(`select lead_contact_record($1, $2, $3::jsonb) r`, [key, leadId, JSON.stringify(p)])).rows[0].r as string));
+  if (!out.ok) throw out.error;
+  return { contactId: out.result, replayed: out.replayed };
+}
+
 export async function saveCampaign(db: pg.ClientBase, key: string, c: { id?: string; name?: string; code?: string; channel?: CampaignChannel; active?: boolean }) {
   await assertProductionGoLive(db);
   const p: Record<string, Json> = {};
@@ -129,14 +122,16 @@ export type LeadRow = {
   lost_note: string | null; marketing_consent: boolean; consent_masked: boolean; first_response_at: string | null; contacted_at: string | null;
   booked_at: string | null; arrived_at: string | null; converted_at: string | null; lost_at: string | null; created_at: string;
   appointment_id: string | null; visit_id: string | null; converted_invoice_id: string | null; sla_minutes: number; response_minutes: number | null; sla_overdue: boolean;
+  contact_next_on: string | null; contact_due: "late" | "today" | null; last_contact: { result: ContactResult; at: string } | null;
 };
 export type LeadDetail = LeadRow & { next_appointment_id: string | null; next_visit_id: string | null; next_invoice_id: string | null;
+  contacts: { result: ContactResult; next_on: string | null; note: string | null; actor_name: string | null; at: string }[];
   events: { kind: string; from_stage: LeadStage | null; to_stage: LeadStage; reason: LostReason | null; actor_name: string | null; at: string }[] };
 type Raw = Omit<LeadRow, "contact_name"> & { contact_name_enc: string | null; contact_name_source: "lead" | "conversation" | null };
 function open(k: TenantKeys | null, r: Raw): string | null {
   if (!k || !r.contact_name_enc) return null;
   try {
-    return decryptField(ring(), k, r.contact_name_source === "conversation" ? P_CONV : P_LEAD, r.contact_name_enc);
+    return decryptField(requireKekRing(), k, r.contact_name_source === "conversation" ? P_CONV : P_LEAD, r.contact_name_enc);
   } catch {
     return null;
   }
@@ -147,7 +142,7 @@ const strip = <T extends Raw>(k: TenantKeys | null, r: T) => {
   void _s;
   return { ...rest, contact_name: open(k, r) };
 };
-export type LeadList = { role: string; can_write: boolean; now: string; sla_minutes: number; counts: Partial<Record<LeadStage, number>>; leads: LeadRow[] };
+export type LeadList = { role: string; can_write: boolean; now: string; sla_minutes: number; counts: Partial<Record<LeadStage, number>>; calls: { today: number; late: number }; leads: LeadRow[] };
 export async function leadList(db: pg.ClientBase, stage = "open", scope = "all"): Promise<LeadList> {
   const r = await call(async () => (await db.query(`select lead_list($1, $2) r`, [stage, scope])).rows[0].r) as Omit<LeadList, "leads"> & { leads: Raw[] };
   const k = r.leads.some((x) => x.contact_name_enc) ? await keys(db, false) : null;
@@ -168,5 +163,9 @@ export const leadAppointment = async (db: pg.ClientBase, appointmentId: string) 
     select id, starts_at, 0 as later from c where state in ('held','booked','confirmed','arrived')
     union all select a.id, a.starts_at, 1 from appointments a join appointments o on o.tenant_id = a.tenant_id and o.patient_id = a.patient_id and a.created_at > o.created_at
      where o.id = $1 and a.state in ('held','booked','confirmed','arrived')) x order by later, starts_at limit 1`, [appointmentId])).rows[0] as { id: string; starts_at: Date } | undefined) ?? null;
+/** Rekap Hari Ini (0366): counts of today per person, no lead names. CS and BC their own row, a manager the own branch, the owner all. */
+export type LeadRecap = { role: string; day: string; branch_name: string | null; people: { staff_id: string; name: string; created: number; contacted: number; answered: number;
+  no_answer: number; call_again: number; booked: number; arrived: number; converted: number; lost: number }[] };
+export const leadRecap = (db: pg.ClientBase) => call(async () => (await db.query(`select lead_day_recap() r`)).rows[0].r as LeadRecap);
 export type CampaignList = { role: string; can_manage: boolean; campaigns: { id: string; name: string; code: string; channel: CampaignChannel; active: boolean; leads: number }[] };
 export const campaignList = (db: pg.ClientBase) => call(async () => (await db.query(`select campaigns_list() r`)).rows[0].r as CampaignList);

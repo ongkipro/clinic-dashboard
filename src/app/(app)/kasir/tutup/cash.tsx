@@ -9,14 +9,11 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { rp } from "../labels";
 import { countAction, handOverAction, type ShiftState } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 
 export function HandOverForm({ ctx, shift, counted, second, receivers }: { ctx: RenderedContext; shift: string; counted: number; second: boolean; receivers: { id: string; name: string }[] }) {

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Button } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
-import { FormTimePicker } from "../../../../components/ui/form-date";
+import { FormTimePicker } from "../../../../components/ui/form-time";
 import { DAYS } from "./labels";
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0]; // the posted number stays the database's (0 = Minggu)

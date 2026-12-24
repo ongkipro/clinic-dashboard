@@ -5,6 +5,8 @@ import { type ApprovalSubject, rupiah } from "../../../modules/approvals/inbox";
 import { groupOf, SETTING_BY_KEY } from "../../../modules/settings/registry";
 import { accessFor } from "../../../modules/settings/settings";
 import { formatValue, type Value } from "../../../modules/settings/spec";
+import type { TenderMethod } from "../../../modules/cashier/kasir/kasir";
+import { TENDER, when as at } from "../kasir/labels";
 import { plain } from "../pengaturan/wording";
 import { causeLabel, KIND } from "../piutang/refund-model";
 import { UNFIT_LABEL } from "../stok/labels";
@@ -67,6 +69,7 @@ export function subjectTitle(s: ApprovalSubject): string | null {
     case "letter_correction": return "surat dokter";
     case "patient_merge_shortage": return s.patient;
     case "supplier_write_off_request": return `retur ke ${s.supplier}`;
+    case "payment_method_correction": return `struk ${s.number}`;
     case "petty_cash_count": return `${s.branch}, ${date(s.counted_at)}`;
     case "handover_settlement": return `${s.name}, ${qf.format(s.quantity)} unit`;
   }
@@ -171,7 +174,7 @@ export function subjectView(s: ApprovalSubject, a: { role: Role; state: State; a
       if (open) v.changes = [{ label: s.type === "balance" ? "Saldo pasien" : "Uang pasien di item ini", before: rupiah(s.held), after: rupiah(s.held - amount) }];
       v.impact = [s.destination === "balance" ? `Bila disetujui, ${rupiah(amount)} langsung masuk saldo pasien.`
         : `Bila disetujui, ${rupiah(amount)} boleh dikembalikan ke pasien. Uang keluar saat pembayarannya dicatat.`,
-      ...(s.money != null && s.cash != null ? [s.cash === 0 ? "Dibayar lewat transfer, sesuai cara pasien membayar." : s.cash >= s.money ? "Dibayar tunai, sesuai cara pasien membayar."
+      ...(s.money != null && s.cash != null ? [s.by_paylater ? "Kembali lewat penyedia paylater, bukan tunai atau transfer." : s.cash === 0 ? "Dibayar lewat transfer, sesuai cara pasien membayar." : s.cash >= s.money ? "Dibayar tunai, sesuai cara pasien membayar."
         : `Dibayar ${rupiah(s.cash)} tunai dan ${rupiah(s.money - s.cash)} lewat transfer.`] : [])];
       v.link = { href: `/piutang/refund/${s.refund_id}`, label: "Buka refund" };
       return v;
@@ -189,6 +192,16 @@ export function subjectView(s: ApprovalSubject, a: { role: Role; state: State; a
       v.impact = [d === 0 ? "Hitungan pertama berbeda, hitungan ulang sama dengan sistem. Bila disetujui, shift ditutup. Bila ditolak, kasir menghitung ulang."
         : `Selisih ${signed(d)} (${d < 0 ? "uang kurang" : "uang lebih"}). Bila disetujui, shift ditutup dan selisih dicatat sebagai ${d < 0 ? "biaya cabang" : "pendapatan lain"}. Bila ditolak, kasir menghitung ulang, atau cukup menjelaskan bila uangnya sudah dibagi.`];
       v.link = { href: `/kasir/tutup/${s.shift_id}`, label: "Buka shift kasir" };
+      return v;
+    }
+    case "payment_method_correction": {
+      const [from, to] = [TENDER[s.from as TenderMethod] ?? s.from, TENDER[s.to as TenderMethod] ?? s.to];
+      v.facts = [{ label: "Nomor struk", value: s.number }, { label: "Kasir", value: s.cashier ?? "Staf" }, { label: "Diterima", value: at(s.received_at) },
+        ...(s.reference ? [{ label: "Nomor referensi", value: s.reference }] : [])];
+      v.changes = [{ label: "Metode pembayaran", before: from, after: to, heads: ["Tercatat", "Seharusnya"] }];
+      v.impact = [`Periksa dulu ${s.to === "cash" ? "uang tunainya di laci" : `buktinya di ${s.to === "edc" ? "mesin EDC" : s.to === "transfer" ? "rekening klinik" : "aplikasi QRIS klinik"}`}. Bila disetujui, ${rupiah(s.amount)} pindah dari ${from} ke ${to} di hitungan kasir, setoran, dan buku besar. Jumlahnya tidak berubah.`,
+        "Bila ditolak, metodenya tetap seperti tercatat."];
+      v.link = { href: `/kasir/struk/${s.receipt_id}`, label: "Buka struk" };
       return v;
     }
     case "petty_cash_count": {

@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Ringkasan Cabang" };
 // The role routing (owner, admin_pusat) runs first, before the tenant transaction. It is a streamed (client) redirect: the (app) layout's
 // Suspense has already committed the response (Next 16 streaming contract). cabangBody still applies every gate itself.
 async function Body({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const rc = await requestContext({ activity: false }); // the layout and the body record the activity
+  const rc = await requestContext(); // the same call as the layout and the body: one session check a render
   if (rc.kind === "redirect") redirect(rc.to);
   const to = rc.kind === "ok" ? ROUTE_FOR[rc.active.context.actingRole] : undefined;
   if (to) redirect(to);

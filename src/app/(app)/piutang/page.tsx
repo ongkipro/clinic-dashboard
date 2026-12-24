@@ -24,7 +24,7 @@ async function Ages({ searchParams }: Props) {
       <PiutangFigures rows={d.d.receivables} />
       <SectionCard id="umur-piutang" title="Umur piutang">
         <PaneList label="Umur piutang" items={[
-          { key: "semua", href: bucketHref({}), title: "Semua terbuka", note: of(open), current: chosen === "semua" },
+          { key: "semua", href: bucketHref({}), title: "Semua yang belum lunas", note: of(open), current: chosen === "semua" },
           ...BUCKETS.map((b) => ({ key: b, href: bucketHref({ umur: b }), title: `${b} hari`, note: of(open.filter((r) => r.bucket === b)), current: chosen === b })),
         ]} />
       </SectionCard>

@@ -5,8 +5,8 @@
 // lives in the patient's WhatsApp message and URL, the session token in an httpOnly cookie.
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import type pg from "pg";
-import { decryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { decryptField } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing } from "../../../lib/keys/runtime";
 import { mockInboxPort } from "../../messaging/inbox/mock";
 import type { InboxPort } from "../../messaging/inbox/port";
 
@@ -39,19 +39,6 @@ export async function aftercarePage(pool: pg.Pool | pg.ClientBase, token: string
   return r.rows[0].r;
 }
 
-// the same minimal key opening as the outbound dispatcher (src/modules/messaging/outbound/outbound.ts keysOf / ring, not exported)
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((x) => ({ tenantId, version: x.version, wrapped: x.wrapped }));
-  const cur = rows.find((x) => x.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
-function ring(): KekRing {
-  const k = kekRing();
-  if (!k) throw new EncryptionUnavailableError();
-  return k;
-}
-
 export type OtpRefusal = "not_found" | "link_expired" | "otp_locked" | "rate_limited" | "number_not_sending" | "send_failed";
 type Route = { ok: true; tenant_id: string; meta_waba_id: string; phone_number_id: string; to: string; template_name: string; template_language: string;
   encrypted_token: string | null; keys: { version: number; wrapped: string; is_current: boolean }[] } | { ok: false; reason: OtpRefusal };
@@ -67,7 +54,7 @@ export async function sendAftercareOtp(pool: pg.Pool | pg.ClientBase, token: str
   try {
     const keys = keysOf(r.tenant_id, r.keys);
     if (!keys || !r.encrypted_token) return { ok: false, reason: "number_not_sending" };
-    const accessToken = decryptField(ring(), keys, "waba.token", r.encrypted_token);
+    const accessToken = decryptField(requireKekRing(), keys, "waba.token", r.encrypted_token);
     await (o.port ?? mockInboxPort()).sendMessage({ kind: "template", metaWabaId: r.meta_waba_id, phoneNumberId: r.phone_number_id, to: r.to,
       templateName: r.template_name, language: r.template_language, params: [code], accessToken });
   } catch (e) {

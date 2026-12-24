@@ -1,4 +1,4 @@
-// Laporan › Kamus KPI (UX-59, PR-95, 19 §2.13): K1–K27 with definition, branch attribution, source records, version, estimate
+// Laporan › Kamus KPI (UX-59, PR-95, 19 §2.13): K1–K29 with definition, branch attribution, source records, version, estimate
 // markers, the setting that versions a definition, and the reports that use each KPI. Read only; every dashboard role (nav row
 // "kamus-kpi"). Each entry has the anchor `#k<n>` the report definition links open (Scenario PR-95). Server component; no page.tsx
 // yet (T-116 wiring adds it with its isolation-surface entry). Filter by report via `?laporan=<id>`; `#k21` jumps to churn.
@@ -13,16 +13,15 @@ import { anchor, DEFINED_ON, DICTIONARY, DICTIONARY_ROUTE, type KpiEntry, REPORT
 
 export type KamusState = { kind: "loading" } | { kind: "permission" } | { kind: "ok"; role: string; report?: ReportId; q?: string };
 export const parseReport = (v: unknown): ReportId | undefined => (typeof v === "string" && Object.hasOwn(REPORTS, v) ? (v as ReportId) : undefined);
-export const MARKER_LABEL = { estimasi: "Estimasi" } as const;
+export const MARKER_LABEL = { estimasi: "Estimasi", draf: "Rancangan" } as const;
 
 const matches = (k: KpiEntry, q: string) => [k.id, k.label, k.definition].some((x) => x.toLowerCase().includes(q.toLowerCase()));
 
-// One entry: its name, opened on demand (the 27 definitions at once were ten screens long on a phone).
+// One entry: its name and what it counts; the rest opens on demand (all the definitions at once were ten screens long on a phone).
 const since = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 function Entry({ k, open, role }: { k: KpiEntry; open: boolean; role: string }) {
   const used = reportsOf(k.id);
   const facts: [string, React.ReactNode][] = [
-    ["Cara menghitung", k.definition],
     ["Dihitung di", k.attribution],
     ["Sumber data", k.sources],
     ...(k.versionedBy ? [["Ikut pengaturan", "Kunjungan kedua dan pasien tidak kembali. Bila batas harinya diubah, cara menghitung angka ini ikut berubah."] as [string, string]] : []),
@@ -38,7 +37,7 @@ function Entry({ k, open, role }: { k: KpiEntry; open: boolean; role: string }) 
   ];
   return (
     <article id={anchor(k.id)} aria-label={k.label} data-kpi={k.id} className="min-w-0 scroll-mt-20 px-4 py-1">
-      <Disclosure summary={<h2 className="m-0 inline text-sm font-medium">{k.label}</h2>} tone="heading" open={open}>
+      <Disclosure summary={<><h2 className="m-0 text-sm font-medium">{k.label}</h2><span className="block text-xs font-normal leading-relaxed text-muted-foreground">{k.definition}</span></>} tone="heading" open={open}>
         <div className="@container grid min-w-0 gap-3 pb-3 pl-[1.375rem] text-sm">
           {k.markers.length > 0 && (
             <ul aria-label={`Catatan ${k.label}`} className="m-0 grid list-none gap-2 p-0">
@@ -90,7 +89,7 @@ export function KamusKpiView({ state }: { state: KamusState }) {
         {/* a single match is what was looked for: show it open */}
         {shown.map((k) => <Entry key={k.id} k={k} role={role} open={shown.length === 1} />)}
       </div>
-      <p className="m-0 max-w-[80ch] text-xs leading-relaxed text-muted-foreground">Uang dalam rupiah bulat; periode mengikuti hari setempat tiap cabang; rupiah dan jumlah untuk semua cabang adalah penjumlahan tiap cabang. {`Ditetapkan ${since(DEFINED_ON)}. Perubahan dibuat sebagai versi baru dengan tanggal.`}</p>
+      <p className="m-0 max-w-[80ch] text-xs leading-relaxed text-muted-foreground">Uang dalam rupiah bulat; periode mengikuti hari setempat tiap cabang; rupiah dan jumlah untuk semua cabang adalah penjumlahan tiap cabang. {`Ditetapkan ${since(DEFINED_ON)}, kecuali yang bertanda Rancangan. Perubahan dibuat sebagai versi baru dengan tanggal.`}</p>
     </ListPage>
   );
 }

@@ -38,6 +38,7 @@ import { closeVisit } from "../../src/modules/visits/visits";
 import { cashRefundHold } from "../../src/app/(app)/piutang/refund-limit";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -75,15 +76,6 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jak
 // HYG-016: tomorrow in the clinic's zone. day(1) is tomorrow in UTC, which between 00:00 and 07:00 WIB is today in
 // WIB: scenario 16 then set PKP from the date of its own just-issued invoice and was refused (pkp_effective_from).
 const tomorrowWib = () => new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Paket"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -308,15 +300,28 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     // A returned execution is still the package's: it cannot be moved to balance (r3 1), even when the visit also has a
     // fully paid ordinary line of the same service.
     expect(await why(as(FO, (db) => interruptedToBalance(db, key(), m.e)))).toBe("ERR_VERSION_CONFLICT:not_movable");
-    // A medical stop of a package session on a visit (still open) that also has a fully paid ordinary facial line.
-    const w = await visitWith(pid, A.b1, [facialV, facialV]);
-    const { invoiceId: oi } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: w.v }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), oi, [{ itemId: facial, quantity: 1 }]));
-    await pay(FO, oi, 600_000);
-    await as(FO, (db) => reserveSession(db, key(), pkg, w.v));
-    const ew = await start(w.v, w.items[0]);
-    await finish(ew.executionId, "medical_stop");
-    expect(await why(as(FO, (db) => interruptedToBalance(db, key(), ew.executionId)))).toBe("ERR_VERSION_CONFLICT:not_movable");
+    // A medical stop of a package session on a visit (still open) that also has a fully paid ordinary facial line: the session is not movable, whichever
+    // came first. Paid before the start, the paid unit is used first (0348) and its value may be moved; the session pays the other facial.
+    for (const paidFirst of [false, true]) {
+      const w = await visitWith(pid, A.b1, [facialV, facialV]);
+      const bill = async () => {
+        const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: w.v }));
+        await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
+        await pay(FO, invoiceId, 600_000);
+      };
+      if (paidFirst) await bill();
+      await as(FO, (db) => reserveSession(db, key(), pkg, w.v));
+      if (paidFirst) {
+        const own = await start(w.v, w.items[0]);
+        await finish(own.executionId, "medical_stop");
+        expect((await sessions(pkg)).filter((s) => s.state === "reserved")).toHaveLength(1); // still there for the other facial
+        expect(await why(as(FO, (db) => interruptedToBalance(db, key(), own.executionId)))).toBe("ok");
+      }
+      const ew = await start(w.v, w.items[1]);
+      if (!paidFirst) await bill();
+      await finish(ew.executionId, "medical_stop");
+      expect(await why(as(FO, (db) => interruptedToBalance(db, key(), ew.executionId))), String(paidFirst)).toBe("ERR_VERSION_CONFLICT:not_movable");
+    }
     void c; void p;
   });
 

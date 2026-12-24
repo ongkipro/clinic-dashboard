@@ -28,6 +28,12 @@ export const STATE_TONE: Record<DemoState, "warning" | "neutral" | "locked" | "s
   jadi_tenant: "success",
 };
 
+// "0812 3456 7890", "62812…" or "+62812…" as the database keeps it; anything else stays as written and is refused there.
+export const waNumber = (v: string): string => {
+  const d = v.replace(/[\s().-]/g, "");
+  return /^(\+?62|0)8\d+$/.test(d) ? `+62${d.replace(/^(\+?62|0)/, "")}` : d;
+};
+
 export const isDemoState = (v: unknown): v is DemoState => typeof v === "string" && (DEMO_STATES as readonly string[]).includes(v);
 
 // What vendor_console_demo_application_clear (0228) leaves in place of the number: no real number, so it marks a cleared application.
@@ -36,6 +42,7 @@ export const CLEARED_WHATSAPP = "+6280000000000";
 // ACCESS-14: an application is kept 12 months after its last change, then cleared (0334, data_clearing_rules). Told by hand 3x24 hours before.
 export const KEEP_MONTHS = 12;
 export const TOLD_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", phone: "Telepon", unreachable: "Tidak bisa dihubungi" };
+export const CONSENT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", phone: "Telepon", email: "Email", meeting: "Bertemu langsung" };
 export function pastKeep(changedAt: string, now: Date): boolean {
   const d = new Date(changedAt);
   d.setUTCMonth(d.getUTCMonth() + KEEP_MONTHS);
@@ -43,4 +50,4 @@ export function pastKeep(changedAt: string, now: Date): boolean {
 }
 
 // Where an application came from (site_demo_applications.source; the site form writes `situs`).
-export const SOURCE_LABEL: Record<string, string> = { situs: "Formulir Ajukan Demo di situs KlinikMu" };
+export const SOURCE_LABEL: Record<string, string> = { situs: "Formulir Ajukan Demo di situs KlinikMu", konsol: "Ditulis tim KlinikMu" };

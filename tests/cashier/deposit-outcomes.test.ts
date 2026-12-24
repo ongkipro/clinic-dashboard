@@ -11,6 +11,7 @@ import { applyDeposit, attachOpeningDeposit, cancelAppointmentByClinic, receiveD
 import {
   chooseDeposit, closeVisited, correctForfeit, depositDesk, type DeskGroup, settleDeposit, stopOfVisit, stopVisit, undoCorrection, withdrawStop,
 } from "../../src/modules/cashier/deposits/outcomes";
+import { noRoomToday } from "../../src/modules/cashier/deposits/holds";
 import { issueKasirInvoice, type KasirLine, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { payRefund } from "../../src/modules/cashier/receivables/receivables";
 import { requestPayout } from "../../src/modules/cashier/refunds/refunds";
@@ -403,6 +404,36 @@ describe("the clinic is the cause, whoever presses the button (P28, question 52;
     expect([said[b.apt], said[ok.apt]]).toEqual(["waiting", "forfeited"]);
     for (const id of [b.apt, ok.apt]) await w.as(w.FO, (db) => markNoShow(db, key(), id));
     expect([(await dep(b.d)).state, (await claim(b.d)).state, (await dep(ok.d)).state]).toEqual(["held", "waiting", "forfeited"]);
+  });
+  it("the performer lost the branch before the appointment and left the clinic after it: still the clinic, not a forfeit (0390)", async () => {
+    const b = await lost("left"), kept = await lost("left");
+    for (const x of [b, kept]) {
+      await past(x.apt);
+      await q(`update memberships set effective_from = now() - interval '9 days', effective_to = now() - interval '1 hour' where id = (select membership_id from staff where id = $1)`, [x.x.staffId]);
+    }
+    await q(`delete from staff_branches where staff_role_id in (select id from staff_roles where staff_id = $1)`, [b.x.staffId]);
+    const said = await w.as(w.FO, (db) => noShowResults(db, w.A.b1, dayAt(-1), dayAt(1)));
+    expect([said[b.apt], said[kept.apt]]).toEqual(["waiting", "forfeited"]); // the other one was there at the appointment
+    await w.as(w.FO, (db) => markNoShow(db, key(), b.apt));
+    expect([(await dep(b.d)).state, (await claim(b.d)).state]).toEqual(["held", "waiting"]);
+  });
+  it("closed as came and not served, by front office or by the manager as a no-show: the patient chooses here too, and the figures count the clinic (0390)", async () => {
+    for (const [p, out] of [[w.FO, "balance"], [w.MGR, "forfeit"]] as const) {
+      const b = await lost("left");
+      await guardOff("appointments", () => q(`update appointments set starts_at = now() - interval '1 minute', ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
+      await seen(await w.visit(b.pid, w.A.b1), w.A.b1);
+      const k = key();
+      for (let i = 0; i < 2; i++) expect(await w.as(p, (db) => closeVisited(db, k, b.apt, out, "Pasien dilayani dokter lain")), p.role).toEqual({ appointment_id: b.apt, deposit: "waiting" });
+      expect([(await dep(b.d)).state, await claim(b.d), await w.balance(b.pid)], p.role).toMatchObject(["held", { state: "waiting", cause: "clinic" }, 0]);
+      expect((await q(`select state, cancel_cause from appointments where id = $1`, [b.apt]))[0]).toEqual({ state: "cancelled", cancel_cause: "clinic" });
+      await w.as(w.FO, (db) => chooseDeposit(db, key(), b.d, "money"));
+    }
+  });
+  it("late, and no time left because the performer is not there: it is not closed as her lateness (0390)", async () => {
+    const b = await lost("left");
+    await guardOff("appointments", () => q(`update appointments set starts_at = now() - interval '1 minute', ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
+    expect(await why(w.as(w.FO, (db) => noRoomToday(db, key(), b.apt)))).toBe("ERR_VERSION_CONFLICT:clinic_cause");
+    expect([(await dep(b.d)).state, await apState(b.apt), await w.balance(b.pid)]).toMatchObject(["held", { state: "booked" }, 0]);
   });
   it("the list of results: another branch, another clinic and a role that changes no appointment read nothing", async () => {
     for (const p of [w.FO2, w.BMGR, BFO]) expect(await why(w.as(p, (db) => noShowResults(db, w.A.b1, dayAt(), dayAt())))).toMatch(/^ERR_NOT_FOUND/);

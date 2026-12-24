@@ -16,7 +16,7 @@ import { NoticeForm, PapersForm } from "../../forms";
 import { DISPOSAL_STATE } from "../../model";
 
 const TITLE = "Berita Acara Pemusnahan";
-export const metadata: Metadata = { title: "Berita Acara Pemusnahan — Stok" };
+export const metadata: Metadata = { title: "Berita Acara Pemusnahan · Stok" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -32,8 +32,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     ["Jumlah", `${qty(r.quantity, r.unit)}, nilai sekitar Rp${new Intl.NumberFormat("id-ID").format(r.value)}`],
     ["Sebab", UNFIT_LABEL[r.cause] ?? "Lainnya"],
     ["Diajukan", `${when(r.requested_at)}${r.requested_by ? ` oleh ${r.requested_by}` : ""}`],
-    ["Dilaksanakan", done && r.closed_at ? when(r.closed_at) : "Belum dilaksanakan"],
     ["Persetujuan", r.approved_by ? `${r.approved_by}, ${when(r.approved_at!)}` : r.level === "none" ? "Tidak perlu, sesuai batas nilai" : "Belum ada"],
+    ["Dilaksanakan", done && r.closed_at ? when(r.closed_at) : "Belum dilaksanakan"],
     ["Label dan kemasan", p?.packaging_destroyed ? "Sudah dirusak" : "Belum tercatat"],
     ["Dilaporkan ke", r.notice ? `${r.notice.reported_to}, ${date(r.notice.reported_on)}${r.notice.report_no ? `, nomor ${r.notice.report_no}` : ""}` : "Belum tercatat"],
     ["Pengolah limbah", p?.handler_name ? `${p.handler_name}, nomor serah terima ${p.handover_no}` : "Belum tercatat"],

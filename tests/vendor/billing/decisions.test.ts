@@ -164,14 +164,38 @@ describe("V2–V5: a billing value needs two vendor people", () => {
     if (!r.ok) throw new Error(r.code);
     expect(await decideDecision(vendor, c(PO), r.data.id, true, "")).toMatchObject({ ok: false, reason: "settlement_rule_first" });
     await decided(ask({ kind: "settlement_rule", payload: { meaning: "settled", status: SETTLED_STATUS }, evidence: "SURAT-AUTOLARIS-UJI" }));
-    const twice = await requestDecision(vendor, c(FIN), ask({ kind: "settlement_rule", payload: { meaning: "failed", status: SETTLED_STATUS } }));
-    expect(twice.ok && await decideDecision(vendor, c(PO), twice.data.id, true, "")).toMatchObject({ ok: false, reason: "status_has_other_meaning" });
-    expect(twice.ok && (await cancelDecision(vendor, c(FIN), twice.data.id)).ok).toBe(true);
+    // a wrong meaning is corrected by two people, and a status can be taken out of use
+    const meanings = async () => (await h.admin.query(`select meaning from autolaris_settlement_rules where status = $1 and confirmed`, [SETTLED_STATUS])).rows.map((x) => x.meaning);
+    await decided(ask({ kind: "settlement_rule", payload: { meaning: "failed", status: SETTLED_STATUS } }));
+    expect(await meanings()).toEqual(["failed"]);
+    await decided(ask({ kind: "settlement_rule", payload: { meaning: "none", status: SETTLED_STATUS } }));
+    expect(await meanings()).toEqual([]);
+    await decided(ask({ kind: "settlement_rule", payload: { meaning: "settled", status: SETTLED_STATUS }, evidence: "SURAT-AUTOLARIS-UJI" }));
     expect((await decideDecision(vendor, c(PO), r.data.id, true, "")).ok).toBe(true);
+    // never the last settled status while clinics can pay through the provider
+    for (const meaning of ["failed", "none"]) {
+      const last = await requestDecision(vendor, c(FIN), ask({ kind: "settlement_rule", payload: { meaning, status: SETTLED_STATUS } }));
+      expect(last.ok && await decideDecision(vendor, c(PO), last.data.id, true, "")).toMatchObject({ ok: false, reason: "close_payments_first" });
+      expect(last.ok && (await cancelDecision(vendor, c(FIN), last.data.id)).ok).toBe(true);
+    }
+    expect(await meanings()).toEqual(["settled"]);
     expect((await h.admin.query(`select channel_fee_bearer b, fee_bearer_ref e from vendor_billing_policy`)).rows[0]).toEqual({ b: "vendor", e: "SURAT-AUTOLARIS-UJI" });
     await decided(ask({ kind: "fee_bearer", payload: { bearer: "none" } }));
     expect((await h.admin.query(`select channel_fee_bearer b, fee_bearer_ref e from vendor_billing_policy`)).rows[0]).toEqual({ b: null, e: null });
     await decided(ask({ kind: "fee_bearer", payload: { bearer: "vendor" }, evidence: "SURAT-AUTOLARIS-UJI" }));
+  });
+});
+
+describe("dates of a decision", () => {
+  it("a word that PostgreSQL reads as a date and a letter that ends before it starts are refused", async () => {
+    const bad = (d: Partial<DecisionInput> & { kind: string; payload: object }) => requestDecision(vendor, c(FIN), ask({ evidence: "SURAT-UJI-TANGGAL", ...TAX, ...d }));
+    for (const d of [
+      { kind: "income_tax", payload: { rate_bp: 0, valid_until: "infinity" }, effectiveFrom: TODAY },
+      { kind: "income_tax", payload: { rate_bp: 0, valid_until: "tomorrow" }, effectiveFrom: TODAY },
+      { kind: "income_tax", payload: { rate_bp: 50, valid_until: plus(TODAY, -1) }, effectiveFrom: TODAY },
+      { kind: "tax_status", payload: { is_pkp: true, from: "infinity" } },
+      { kind: "tax_status", payload: { is_pkp: true, from: "tomorrow" } },
+    ]) expect(await bad(d), JSON.stringify(d)).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
   });
 });
 
@@ -202,6 +226,9 @@ describe("V4: VAT", () => {
     expect(await recordTaxInvoice(vendor, c(FIN), ib, "04002500000000001", TODAY)).toMatchObject({ ok: false, reason: "number_used" });
     expect((await recordTaxInvoice(vendor, c(FIN), ia, "04002500000000002", TODAY)).ok).toBe(true);
     expect((await h.admin.query(`select count(*)::int c from vendor_tax_invoices where invoice_id = $1`, [ia])).rows[0].c).toBe(2);
+    // the first number was typed on the wrong bill: corrected there, it is free for the right one, and the new one is taken
+    expect(await recordTaxInvoice(vendor, c(FIN), ib, "04002500000000002", TODAY)).toMatchObject({ ok: false, reason: "number_used" });
+    expect((await recordTaxInvoice(vendor, c(FIN), ib, "04002500000000001", TODAY)).ok).toBe(true);
     const v = (await view(a)).invoices[0];
     expect([v.tax_invoice, v.vat_status]).toEqual([{ number: "04002500000000002", date: TODAY }, "pkp"]);
     expect((await view(plain)).invoices[0]).toMatchObject({ tax_invoice: null, vat_status: "non_pkp", vat: 0 });
@@ -264,6 +291,7 @@ describe("V2: a bank transfer is confirmed by another person", () => {
     const r = await recordTransfer(vendor, c(PO2), t); // holds both roles
     if (!r.ok) throw new Error(r.code);
     expect(await recordTransfer(vendor, c(PO2), t)).toMatchObject({ ok: true, data: { id: r.data.id, replayed: true } }); // double submit
+    expect(await recordTransfer(vendor, c(PO2), { ...t, receivedOn: plus(TODAY, -1) })).toMatchObject({ ok: false, reason: "key_reused" });
     expect(await recordTransfer(vendor, c(FIN), { ...t, key: crypto.randomUUID(), reference: "ft26120001a" })).toMatchObject({ ok: false, reason: "reference_used" });
     expect((await invoices(cl.tenantId))[0].state).toBe("issued");
     expect((await view(cl)).invoices[0].transfers).toEqual([{ received_on: TODAY, amount: total }]);
@@ -322,6 +350,13 @@ describe("V2: a bank transfer is confirmed by another person", () => {
     expect((await bayar(app, unbound, ctx, port, { key: crypto.randomUUID(), invoiceId: inv, channel: "VABNI", payer: PAYER })).state).toBe("pending");
     const d = await billingDetail(vendor, c(AUD), cl.tenantId);
     expect(d.ok && d.data.invoices[0].attempts.map((a) => a.channel_cost)).toEqual([3000, 3000]);
+  });
+  it("a double click on Bayar makes one attempt and both clicks get it", async () => {
+    const ctx = await resolveContext(app, cl.ownerAcc, { tenantId: cl.tenantId, actingRole: "owner" });
+    const o = { key: crypto.randomUUID(), invoiceId: inv, channel: "VABNI", payer: PAYER };
+    const both = await Promise.all([bayar(app, unbound, ctx, mockAutolarisPort(), o), bayar(app, unbound, ctx, mockAutolarisPort(), o)]);
+    expect(both.map((x) => x.replayed).sort()).toEqual([false, true]);
+    expect(both[0].attemptId).toBe(both[1].attemptId);
   });
   it("the clinic sees the vendor's account only after two people approved it", async () => {
     expect((await view(cl)).bank_account).toBeNull();
@@ -417,6 +452,88 @@ describe("V3: the clinic withholds PPh 23", () => {
     expect((await decideSlip(vendor, c(FIN), s.id, true, "")).ok).toBe(true);
     expect((await view(cl)).credit_balance).toBe(held);
   });
+  it("one transfer for two bills that both withhold: each bill gets its part, no reminder is left; an accepted slip that is not needed pays the other open bill", async () => {
+    const { cl, inv, total, held } = await bill();
+    const next = `${plus(`${TODAY.slice(0, 7)}-28`, 5).slice(0, 7)}-01`;
+    await dailyTenant(exec, cl.tenantId, WIB(next));
+    const b = (await invoices(cl.tenantId))[1];
+    const heldB = Math.round(b.amount_rupiah * 0.02);
+    await choose(cl, inv);
+    await choose(cl, b.id);
+    await paidBy(inv, total - held + b.total_rupiah - heldB);
+    expect(await billView(cl, inv)).toMatchObject({ state: "issued", outstanding: held, payable: 0 });
+    expect(await billView(cl, b.id)).toMatchObject({ state: "issued", outstanding: heldB, payable: 0 });
+    expect(await credits(cl.tenantId)).toEqual([{ kind: "overpayment", a: b.total_rupiah - heldB, r: 0 }]);
+    expect(await dailyTenant(exec, cl.tenantId, WIB(plus(b.due, 1)))).toMatchObject({ reminded: 0 });
+    // the first bill's slip pays the first bill only: nothing is left for the second one
+    const s = await slip(cl, inv, held);
+    expect((await decideSlip(vendor, c(FIN), s.id, true, "")).ok).toBe(true);
+    expect((await invoices(cl.tenantId)).map((i) => i.state)).toEqual(["paid", "issued"]);
+  });
+  it("a slip for a bill that was paid in full pays the other open bill, never the part that waits for its own slip", async () => {
+    const { cl, inv, total, held } = await bill();
+    await paidBy(inv, total);
+    const next = `${plus(`${TODAY.slice(0, 7)}-28`, 5).slice(0, 7)}-01`;
+    await dailyTenant(exec, cl.tenantId, WIB(next));
+    const b = (await invoices(cl.tenantId))[1];
+    await choose(cl, inv);
+    await choose(cl, b.id);
+    const before = await billView(cl, b.id);
+    const s = await slip(cl, inv, held);
+    expect((await decideSlip(vendor, c(FIN), s.id, true, "")).ok).toBe(true);
+    expect((await billView(cl, b.id)).payable).toBe(before.payable - Math.min(held, before.payable));
+    expect((await view(cl)).credit_balance).toBe(Math.max(0, held - before.payable));
+  });
+  it("the slip that never came: later money does not move its date; the same credit pays the rest that is asked again", async () => {
+    const { cl, inv, total, held } = await bill();
+    await choose(cl, inv);
+    // the whole amount although the clinic withholds: the withheld part waits for its slip, the surplus is a credit
+    await paidBy(inv, total);
+    expect(await billView(cl, inv)).toMatchObject({ state: "issued", outstanding: held, payable: 0 });
+    expect(await credits(cl.tenantId)).toEqual([{ kind: "overpayment", a: held, r: held }]);
+    const ends = async () => (await h.admin.query(`select to_char(ends_on, 'YYYY-MM-DD') e, lapsed from vendor_withholding_now($1, $2)`, [inv, plus(TODAY, 75)])).rows[0];
+    const before = await ends();
+    expect(before.lapsed).toBe(true);
+    await h.admin.query(`select vendor_billing_spread($1, $2)`, [cl.tenantId, plus(TODAY, 75)]);
+    expect(await billView(cl, inv)).toMatchObject({ state: "paid", outstanding: 0 });
+    expect(await credits(cl.tenantId)).toEqual([{ kind: "overpayment", a: held, r: 0 }]);
+    // a part of it paid after the date: the rest stays asked
+    const two = await bill();
+    await choose(two.cl, two.inv);
+    await paidBy(two.inv, two.total - two.held, plus(TODAY, -100));
+    expect((await billView(two.cl, two.inv)).payable).toBe(two.held);
+    await paidBy(two.inv, 5);
+    expect(await billView(two.cl, two.inv)).toMatchObject({ outstanding: two.held - 5, payable: two.held - 5, withholding: { lapsed: true } });
+  });
+  it("a waived bill was never paid: its slip makes no credit, neither sent after the waiver nor before it", async () => {
+    const waive = async (inv: string) => { // the state a full waiver leaves (vendor_billing_apply_waiver is tested in billing.test.ts)
+      await h.admin.query(`update vendor_invoices set state = 'waived', closed_at = clock_timestamp() where id = $1`, [inv]);
+    };
+    const after = await bill();
+    await choose(after.cl, after.inv);
+    await waive(after.inv);
+    expect(await code(slip(after.cl, after.inv, after.held))).toBe("ERR_VERSION_CONFLICT:invoice_closed");
+    const before = await bill();
+    await choose(before.cl, before.inv);
+    const s = await slip(before.cl, before.inv, before.held);
+    await waive(before.inv);
+    expect(await decideSlip(vendor, c(FIN), s.id, true, "")).toMatchObject({ ok: false, reason: "invoice_closed" });
+    expect((await decideSlip(vendor, c(FIN), s.id, false, "Tagihan sudah dibebaskan")).ok).toBe(true);
+    expect(await credits(before.cl.tenantId)).toEqual([]);
+  });
+  it("taken back: a waiting credit pays the part at once; the same key with another amount or date is refused", async () => {
+    const { cl, inv, total, held } = await bill();
+    await choose(cl, inv);
+    await paidBy(inv, total);
+    expect((await view(cl)).credit_balance).toBe(held);
+    await as(cl, "finAcc", "finance", (db) => cancelWithholding(db, inv));
+    expect(await billView(cl, inv)).toMatchObject({ state: "paid", outstanding: 0 });
+    expect((await view(cl)).credit_balance).toBe(0);
+    await choose(cl, inv);
+    const key = crypto.randomUUID();
+    await slip(cl, inv, held - 1, { key, number: "BP-ULANG-1" });
+    expect(await code(slip(cl, inv, held, { key, number: "BP-ULANG-1" }))).toBe("ERR_IDEMPOTENCY_CONFLICT:key_reused");
+  });
   it("the choice can be taken back before a slip; the rate follows the vendor's letter and ends with it", async () => {
     const { cl, inv, total, amount } = await bill();
     await choose(cl, inv);
@@ -426,5 +543,9 @@ describe("V3: the clinic withholds PPh 23", () => {
     expect(await choose(cl, inv)).toMatchObject({ amount: Math.round(amount * 0.005) });
     const on = async (d: string) => (await h.admin.query(`select rate_bp from vendor_income_tax_on($1)`, [d])).rows[0].rate_bp;
     expect([await on("2025-12-31"), await on(TODAY), await on(plus(TODAY, 1))]).toEqual([null, 50, 200]);
+    // chosen after the payment: the rate of the day it was paid (2% yesterday), not today's letter
+    const paid = await bill();
+    await paidBy(paid.inv, paid.total, plus(TODAY, -1));
+    expect(await choose(paid.cl, paid.inv)).toMatchObject({ amount: paid.held });
   });
 });

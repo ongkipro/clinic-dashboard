@@ -122,7 +122,7 @@ try {
   await o.getByRole("heading", { level: 1, name: "Antrean" }).waitFor(); await loaded(o);
   const ownerText = await main(o).innerText();
   flow.push(["owner: no Pendaftaran Pasien link, the FO/CS Pusat copy instead",
-    (await regLink(o).count()) === 0 && ownerText.includes("Pasien baru didaftarkan oleh FO atau CS Pusat")]);
+    (await regLink(o).count()) === 0 && ownerText.includes("Pasien baru didaftarkan oleh front office atau CS pusat")]);
   flow.push(["owner: today's number is on the board with the patient name", ownerText.includes(seed.number) && ownerText.includes(seed.patientName)]);
   flow.push(["owner: Layar TV section shown", (await o.getByRole("heading", { level: 2, name: "Layar TV" }).count()) === 1]);
   await layouts(o, "/antrean", "owner");

@@ -66,7 +66,7 @@ async function run() {
   // Every required field except Pekerjaan.
   async function fill(form: P, name: string, phone: string, nik: string) {
     for (const [label, value] of [["Nama lengkap", name], ["Tanggal lahir", "1990-01-01"], ["Jenis kelamin", "female"], ["Nomor HP (WhatsApp)", phone],
-      ["NIK (16 digit)", nik], ["Agama", "islam"], ["Pendidikan", "s1"], ["Status perkawinan", "kawin"]] as const) {
+      ["NIK (16 angka)", nik], ["Agama", "islam"], ["Pendidikan", "s1"], ["Status perkawinan", "kawin"]] as const) {
       const el = form.getByLabel(label, { exact: true });
       const select = await el.evaluate((e: Element) => e.tagName === "SELECT" || e.getAttribute("role") === "combobox");
       if (select) await pickOption(el, value);

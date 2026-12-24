@@ -6,8 +6,10 @@
 import { parseWhole } from "../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { whatsappSending } from "../../../lib/sending";
 import { releaseAddition } from "../../../modules/cashier/additions/additions";
 import { chargeConsultationFee, exemptConsultationFee, type Exemption } from "../../../modules/cashier/consultation/consultation";
@@ -16,6 +18,7 @@ import { receiveDeposit, refundDepositForClinic } from "../../../modules/cashier
 import {
   cancelChargeOnce, issueKasirInvoice, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid, TENDER_METHODS, type KasirLine, type Tender, type TenderMethod,
 } from "../../../modules/cashier/kasir/kasir";
+import { patientPackages } from "../../../modules/packages/packages";
 import { declineProduct, withdrawDecline } from "../../../modules/pharmacy/product-bill";
 import { attributeSale } from "../../../modules/commission/commission";
 import { sendWhatsappBill } from "../../../modules/messaging/outbound/outbound";
@@ -31,29 +34,29 @@ import { rp } from "./labels";
 import { known } from "./retry";
 
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
-export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; fields?: Record<string, string> };
+export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; fields?: Record<string, string>; bill?: string };
 export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
 const QRIS_REF = /^[A-Za-z0-9][A-Za-z0-9_./-]{5,59}$/; // the 0161 payments_qris_manual_check format
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi kasir ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini di Kasir. Minta kasir atau manajer cabang.",
   ERR_NOT_FOUND: "Tagihan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Tagihan sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Kasir klinik sedang tidak dapat dipakai.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  ERR_GATE_CLOSED: "PPN belum dapat dihitung: aturan PPN belum disetujui. Owner atau Finance menyelesaikannya di Kepatuhan.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
+  ERR_GATE_CLOSED: "PPN belum bisa dihitung karena aturannya belum disetujui. Minta Owner atau Keuangan menyelesaikannya di Kepatuhan.",
   ERR_NOT_AVAILABLE: "Metode bayar ini belum tersedia.",
   ERR_BALANCE_INSUFFICIENT: "Saldo pasien tidak cukup untuk jumlah ini.",
-  ERR_MIN_DP_NOT_MET: "Pembayaran pertama paket belum mencapai DP minimal.",
+  ERR_MIN_DP_NOT_MET: "Pembayaran pertama paket belum mencapai DP minimal yang tertulis di atas.",
 };
 const REASON: Record<string, string> = {
   overpayment: "Jumlah melebihi sisa tagihan.",
   deposit_vat: "Klinik PKP belum boleh menerima DP untuk layanan yang kena PPN. Aturan PPN atas DP belum disetujui di Kepatuhan. Terima pembayarannya setelah layanan ditagih.", // 0256
-  void_pending: "Tagihan sedang diajukan void. Tunggu keputusan di Persetujuan.",
-  invoice_paid: "Sudah ada pembayaran. Gunakan refund.",
+  "an approval for this subject is already pending or granted": "Ini sudah diajukan. Tunggu keputusannya di Persetujuan.",
+  void_pending: "Void tagihan ini sedang diajukan. Tunggu keputusannya di Persetujuan.",
+  invoice_paid: "Tagihan ini sudah punya pembayaran. Ajukan refund.",
   visit_already_invoiced: "Kunjungan ini sudah punya tagihan. Tagihan berikutnya hanya untuk produk dan obat.",
   // P03: a product or medicine of the visit (0232)
   product_already_invoiced: "Produk atau obat ini sudah ditagih. Muat ulang halaman.",
@@ -63,14 +66,14 @@ const REASON: Record<string, string> = {
   product_cancelled: "Item ini sudah dibatalkan apoteker atau ditanggung klinik. Muat ulang halaman.",
   product_waiting: "Jumlahnya lebih banyak dari yang dipilih pasien atau yang belum ditagih. Kurangi jumlahnya. Tambahannya dijual di Jual Cepat.",
   needs_prescription: "Produk ini perlu resep dokter, jadi tidak dijual di sini.", // P17
-  product_incomplete: "Golongan atau nomor izin edar produk ini belum lengkap. Minta apoteker melengkapinya di Golongan Produk.",
+  product_incomplete: "Golongan atau nomor izin edar produk ini belum lengkap atau sudah berakhir. Minta apoteker melengkapinya di Golongan Produk.",
   medicine_free: "Obat tidak boleh digratiskan. Kurangi diskonnya. Obat untuk menangani keluhan digratiskan oleh apoteker di halaman penyerahan obat.",
   product_item_or_quantity: "Obat resep ditagih dengan jumlah di resep. Muat ulang halaman.",
   "product not found": "Produk atau obat ini tidak ditemukan di kunjungan ini. Muat ulang halaman.",
   visit_closed: "Kunjungan sudah ditutup.",
-  session_reserved: "Tindakan ini memakai sesi paket. Lepas pesanan sesi dulu jika pasien ingin membayar.",
+  session_reserved: "Tindakan ini memakai sesi paket. Lepas sesinya dulu jika pasien ingin membayar.",
   counter_products_only: "Jual Cepat hanya untuk produk.",
-  special_item: "Produk ini tidak dijual bebas (daftar khusus apotek).",
+  special_item: "Produk ini ada di daftar khusus apotek, jadi tidak dijual bebas.",
   product_without_stock_item: "Produk ini belum punya item stok. Apoteker dapat menambahkannya di Stok.",
   payment_port: "QRIS dan Link Bayar belum bisa dipakai: pembayaran online belum diaktifkan.",
   balance: "Pasien ini belum punya saldo.",
@@ -80,7 +83,7 @@ const REASON: Record<string, string> = {
   not_paid_in_cash: "DP ini tidak dibayar tunai. Kembalikan lewat transfer.",
   not_paid_by_card: "DP ini tidak dibayar dengan EDC. Pilih Tunai atau Transfer.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
-  qris_reference: "Isi nomor referensi QRIS (RRN atau ID transaksi dari aplikasi bank/e-wallet), 6–60 huruf atau angka.",
+  qris_reference: "Isi nomor referensi QRIS (RRN atau ID transaksi dari aplikasi bank/e-wallet), 6 sampai 60 huruf atau angka.",
   qris_reference_used: "Nomor referensi QRIS ini sudah tercatat untuk pembayaran lain. Periksa lagi di aplikasi bank/e-wallet.",
   // q-market-3, 4 (tender_details)
   card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
@@ -88,14 +91,14 @@ const REASON: Record<string, string> = {
   paylater_reference: "Isi nomor referensi dari aplikasi penyedia paylater, 4 sampai 60 huruf atau angka.",
   paylater_reference_used: "Nomor referensi paylater ini sudah tercatat untuk pembayaran lain. Periksa lagi di aplikasi penyedianya.",
   patient_merged: "Pasien ini sudah digabung. Pilih rekam utama.",
-  reason: "Tulis alasan void (3–500 karakter).",
+  reason: "Tulis alasan void (3 sampai 500 huruf).",
   discount: "Diskon melebihi harga.",
   selection_item_or_quantity: "Produk pilihan pasien ditagih dengan jumlah yang dipilih. Muat ulang halaman.",
   selection_already_invoiced: "Produk pilihan ini sudah ditagih. Muat ulang halaman.",
   selection_link: "Produk pilihan hanya ditagih di tagihan kunjungan.",
   selection_link_repeated: "Produk pilihan yang sama tercantum dua kali. Muat ulang halaman.",
   "selection item not found": "Produk pilihan tidak ditemukan di kunjungan ini. Muat ulang halaman.",
-  "only the owner may decide this void": "Hanya owner yang dapat memutuskan void ini.",
+  "only the owner may decide this void": "Hanya Owner yang dapat memutuskan void ini.",
   "charge pending": "Tagihan QRIS/VA/Link sudah berubah. Muat ulang halaman.",
   mock_in_production: "Simulasi tidak tersedia di produksi.",
   // E1-05 Tindakan Tambahan (T-074)
@@ -106,27 +109,29 @@ const REASON: Record<string, string> = {
   "an addition is billed once": "Tindakan tambahan yang sama tercantum dua kali. Muat ulang halaman.",
   "addition not found": "Tindakan tambahan tidak ditemukan di kunjungan ini. Muat ulang halaman.",
   addition_already_released: "Tindakan tambahan ini sudah diizinkan mulai.",
-  consent_not_active: "Persetujuan tindakan pasien belum aktif untuk rencana ini.",
+  consent_not_active: "Persetujuan pasien untuk tindakan ini belum ada atau sudah tidak berlaku.",
   plan_not_active: "Rencana perawatan sudah tidak aktif.",
-  collector: "Pilih penanggung jawab penagihan (FO/kasir atau manajer cabang ini).",
+  collector: "Pilih siapa yang akan menagih: kasir atau manajer cabang ini.",
   unbilled_addition: "Ada tindakan tambahan yang sudah dikerjakan tetapi belum ditagih. Buat tagihannya di bagian Tindakan Tambahan.",
   // E1-01 paket (T-076)
   package_invoice: "Paket dijual sendiri: satu paket, jumlah 1, atas nama pasien, tanpa kunjungan.",
+  bill_moved: "Tagihan ini baru saja dibayar di layar lain, jadi pembayaran ini belum dicatat. Cocokkan struk dan sisanya dulu sebelum menerima lagi.",
+  package_unpaid_twin: "Paket ini sudah ditagih untuk pasien yang sama dan belum dibayar. Terima pembayarannya di tagihan itu, atau ajukan void dulu.",
   package_empty: "Paket ini belum punya isi. Owner atau admin pusat dapat melengkapinya di Isi Paket.",
   package_service_price: "Harga layanan di paket ini belum lengkap di cabang ini.",
-  min_dp: "Pembayaran pertama paket belum mencapai DP minimal.",
+  min_dp: "Pembayaran pertama paket belum mencapai DP minimal yang tertulis di atas.",
   // E1-02 diskon manual (T-080) dan kode promo (T-081)
   discount_pending: "Diskon menunggu persetujuan. Baris itu belum bisa dibayar.",
   // P06: every discount by hand says why (0259)
   listed_price: "Harga lama itu tidak berlaku lagi untuk item ini. Muat ulang halaman, lalu pilih harga yang tersedia.",
   listed_price_alone: "Harga lama di daftar tidak bisa digabung dengan diskon atau kode promo.",
   discount_reason: "Pilih alasan diskon.",
-  discount_note: "Tulis catatan singkat untuk alasan lain (3–200 karakter).",
+  discount_note: "Tulis catatan singkat untuk alasan lain (3 sampai 200 huruf).",
   discount_original: "Pilih tindakan yang diulang. Diskonnya paling banyak sebesar yang dibayar pasien untuk tindakan itu.",
   discount_reason_full: "Alasan ini tidak bisa menggratiskan seluruh harga. Kurangi diskonnya, atau pilih Touch-up, Hadiah, atau Staf atau keluarga.",
   "original line not found": "Tindakan yang diulang tidak ditemukan. Muat ulang halaman.",
   promo: "Kode promo tidak dikenal.",
-  promo_and_discount: "Satu baris hanya boleh diskon manual atau kode promo, tidak keduanya.",
+  promo_and_discount: "Pilih satu untuk tiap baris: diskon atau kode promo.",
   promo_inactive: "Kode promo tidak aktif.",
   promo_outside_period: "Kode promo di luar masa berlakunya.",
   promo_exhausted: "Kuota kode promo sudah habis, atau vouchernya sudah dipakai.",
@@ -136,27 +141,27 @@ const REASON: Record<string, string> = {
   promo_item: "Kode promo tidak berlaku untuk item ini.",
   "promo item or branch": "Kode promo tidak berlaku untuk item atau cabang ini.",
   promo_patient_limit: "Pasien ini sudah memakai kode promo ini sebanyak batasnya.",
-  promo_terms: "Syarat kode promo belum terpenuhi.",
+  promo_terms: "Tagihan ini belum memenuhi syarat kode promo.",
   // q-market-2 (0327)
-  promo_min_spend: "Belanja di tagihan ini belum mencapai minimum kode promo. Obat tidak ikut dihitung.",
+  promo_min_spend: "Tagihan ini belum mencapai minimum kode promo. Obat tidak ikut dihitung.",
   promo_birthday: "Kode ini hanya untuk pasien yang berulang tahun bulan ini.",
   promo_birthday_unknown: "Kode ulang tahun butuh pasien dengan tanggal lahir. Pilih pasiennya, atau lengkapi tanggal lahir di Data Pasien.",
-  promo_payment: "Kode promo di tagihan ini minta cara bayar tertentu dalam satu pembayaran. Pakai cara itu, atau lepas kodenya dulu.",
+  promo_payment: "Kode promo di tagihan ini hanya berlaku untuk cara bayar tertentu, dalam satu pembayaran. Pakai cara itu, atau lepas kodenya dulu.",
   promo_not_on_line: "Kode ini sudah tidak ada di tagihan. Muat ulang halaman.",
   promo_paid: "Kode tidak bisa dilepas karena tagihan sudah punya pembayaran atau QRIS/VA/Link yang menunggu.",
   "invoice line not found": "Item tagihan tidak ditemukan di cabang ini. Muat ulang halaman.",
-  "promo codes are not available now": "Kode promo sedang tidak dapat dipakai.",
+  "promo codes are not available now": "Kode promo sedang tidak bisa dipakai. Lanjutkan tanpa kode.",
   // E1-10 DP booking (T-077)
-  deposit_off: "DP booking tidak aktif untuk layanan atau cabang ini.",
+  deposit_off: "Layanan ini tidak memakai DP di cabang ini.",
   deposit_not_asked: "Janji ini tidak perlu DP. Pasien cukup datang.", deposit_over_limit: "DP layanan ini di atas batas yang ditetapkan klinik. Minta Owner memeriksa Syarat DP.",
   deposit_exists: "Janji ini sudah punya DP.",
-  clinic_cause: "Refund DP karena kendala klinik hanya oleh manajer cabang atau owner.",
+  clinic_cause: "Refund DP karena kendala klinik hanya oleh manajer cabang atau Owner.",
   deposit_decided: "DP ini sudah diputuskan (dipakai, dipindah, hangus, atau dikembalikan). Muat ulang halaman.",
   not_scheduled: "Janji ini tidak lagi terjadwal.",
-  hold_expired: "Waktu tahan janji sudah habis. Buat janji baru.",
+  hold_expired: "Batas waktu menahan slot sudah lewat. Buat janji baru.",
   cash_tendered: "Uang diterima kurang dari jumlah DP.",
-  deposit: "Periksa metode dan rincian DP.",
-  refund: "Pilih metode refund dan tulis alasan (3–500 karakter).",
+  deposit: "Periksa lagi cara bayar dan rincian DP.",
+  refund: "Pilih cara mengembalikan DP dan tulis alasannya, 3 sampai 500 huruf.",
   "appointment not found": "Janji tidak ditemukan di cabang ini. Muat ulang halaman.",
   "deposit not found": "DP tidak ditemukan di cabang ini. Muat ulang halaman.",
   // E1-08 biaya konsultasi (T-079)
@@ -168,22 +173,21 @@ const REASON: Record<string, string> = {
   no_control: "Tidak ada jadwal kontrol gratis yang berlaku untuk kunjungan ini.",
   control: "Pilih jadwal kontrol gratis yang berlaku.",
   complaint_used: "Keluhan ini sudah dipakai untuk membebaskan biaya konsultasi.",
-  "complaint not found": "Keluhan tidak ditemukan. Periksa kembali.",
+  "complaint not found": "Keluhan tidak ditemukan. Muat ulang halaman, lalu pilih lagi.",
   "control not found": "Jadwal kontrol tidak ditemukan.",
   // E1-17 atribusi BC (T-087)
   not_a_bc: "Pilih staf BC.",
   attribution: "Pilih BC Closing atau BC Pembimbing.",
-  fill_reason: "Tulis alasan BC baru diisi sekarang (3–500 karakter).",
+  fill_reason: "Tulis alasan BC baru diisi sekarang (3 sampai 500 huruf).",
   attribution_request: "Perubahan ini perlu persetujuan. Minta kasir, manajer, atau Keuangan mengajukannya.",
   attribution_pending: "BC tagihan ini sedang menunggu persetujuan. Tunggu keputusannya di Persetujuan, lalu ubah lagi bila perlu.",
-  invoice_not_issued: "Atribusi hanya untuk tagihan yang sudah diterbitkan.",
+  invoice_not_issued: "BC diisi setelah tagihan diterbitkan.",
   "invoice not found": "Tagihan tidak ditemukan di cabang ini. Muat ulang halaman.",
   // E1-04 Kirim Tagihan WhatsApp (T-094)
   nothing_unpaid: "Tidak ada tagihan kunjungan yang belum dibayar.",
   bill_template_missing: "Templat WhatsApp tagihan belum disetujui. Owner, Admin Pusat, atau Marketing dapat menyiapkannya di halaman Templat WhatsApp.",
   "the tenant cannot send a bill now": "Klinik sedang tidak dapat mengirim pesan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, n: (p.n ?? 0) + 1 });
@@ -191,15 +195,13 @@ const next = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, 
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? REASON[r.replace(/^.*: /, "")] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("kasir: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("kasir", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: KasirFormState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => KasirFormState): Promise<KasirFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
@@ -230,7 +232,7 @@ const PROMO = /^[A-Z0-9-]{3,32}$/;
 function whyOf(f: FormData, i: number): DiscountWhy | string {
   const reason = str(f, `why:${i}`), note = str(f, `note:${i}`), orig = str(f, `orig:${i}`);
   if (!isReason(reason)) return REASON.discount_reason;
-  if ((reason === "lain" || note) && (note.length < 3 || note.length > 200)) return reason === "lain" ? REASON.discount_note : "Catatan diskon 3–200 karakter, atau kosongkan.";
+  if ((reason === "lain" || note) && (note.length < 3 || note.length > 200)) return reason === "lain" ? REASON.discount_note : "Catatan diskon 3 sampai 200 huruf, atau kosongkan.";
   if (reason === "touch_up" && !UUID.test(orig)) return REASON.discount_original;
   return { reason, ...(note ? { note } : {}), ...(reason === "touch_up" ? { originalLineId: orig } : {}), ...(str(f, `fee:${i}`) === "1" ? { waiveFee: true } : {}) };
 }
@@ -248,7 +250,7 @@ function lines(f: FormData): KasirLine[] | string | null {
     const promo = str(f, `promo:${i}`).toUpperCase();
     if (!UUID.test(item) || !/^\d{1,5}$/.test(q) || Number(q) < 1 || (sel && !UUID.test(sel)) || (plan && !UUID.test(plan)) || (rx && !UUID.test(rx))) return null;
     if (disc && !MONEY.test(disc)) return "Isi diskon dalam rupiah.";
-    if (promo && !PROMO.test(promo)) return "Kode promo 3–32 huruf besar, angka, atau tanda hubung.";
+    if (promo && !PROMO.test(promo)) return "Kode promo terdiri dari 3 sampai 32 huruf besar, angka, atau tanda hubung.";
     if (promo && Number(disc || 0) > 0) return REASON.promo_and_discount;
     const why = Number(disc || 0) > 0 ? whyOf(f, i) : undefined;
     if (typeof why === "string") return why;
@@ -267,7 +269,7 @@ function lines(f: FormData): KasirLine[] | string | null {
 export async function issueAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const ls = lines(f);
   if (typeof ls === "string") return stay(p, { error: ls });
-  if (!ls) return stay(p, { error: "Pilih item dan jumlah (bilangan bulat ≥ 1)." });
+  if (!ls) return stay(p, { error: "Pilih item dan isi jumlahnya, paling sedikit 1." });
   const visit = str(f, "visit");
   const patient = str(f, "patient");
   const pkg = str(f, "sale") === "package";
@@ -277,12 +279,22 @@ export async function issueAction(p: KasirFormState, f: FormData): Promise<Kasir
   if (patient && !UUID.test(patient)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (pkg && (visit || !patient || ls.length !== 1 || ls[0].quantity !== 1)) return stay(p, { error: REASON.package_invoice });
   if (closing && (!pkg || !UUID.test(closing))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, async (db, key) => {
+  const s = await run(p, f, async (db, key) => {
     const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter, closingBcId: closing || null });
     const r = await issueKasirInvoice(db, `${key}:i`, invoiceId, ls);
     if (closing) await attributeSale(db, `${key}:a`, r.invoice_id, { closingBcId: closing });
     return r;
   }, (r) => redirect(`/kasir/${r.invoice_id}`)); // one path (N01): the bill opens, ready to pay; its waiting discounts are named there
+  // Two people sold the same package at once (0360): the refusal leads to the bill that waits for its payment.
+  return pkg && s.error === REASON.package_unpaid_twin ? { ...s, bill: await unpaidBill(patient, ls[0].itemId) } : s;
+}
+async function unpaidBill(patient: string, item: string): Promise<string | undefined> {
+  const rc = await requestContext();
+  if (rc.kind !== "ok") return undefined;
+  return withTenantContext(await appPool(), rc.active.context, async (db) => {
+    const open = (await patientPackages(db, patient)).packages.filter((x) => x.state === "active" && x.paid === 0).map((x) => x.id);
+    return (await db.query(`select invoice_id from packages where id = any($1) and item_id = $2 and invoice_id is not null limit 1`, [open, item])).rows[0]?.invoice_id as string | undefined;
+  }).catch(() => undefined); // the refusal stands without its link
 }
 
 // ── Tidak Diambil / Jadi Diambil (P03): one waiting product or medicine of the visit; the pharmacist takes it off the queue ───────
@@ -339,8 +351,11 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
     tenders.push(t);
   }
   if (!tenders.length) return stay(p, { error: "Pilih metode bayar." });
-  if (tenders.filter((t) => t.method === "cash").length > 1) return stay(p, { error: "Tunai cukup satu baris." });
-  return run(p, f, (db, key) => withTakenFloat(db, () => receivePayment(db, key, invoice, tenders)), ({ r, taken }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken }));
+  if (tenders.filter((t) => t.method === "cash").length > 1) return stay(p, { error: "Isi tunai cukup di satu baris." });
+  const seen = str(f, "left");
+  const s = await run(p, f, (db, key) => withTakenFloat(db, () => receivePayment(db, key, invoice, tenders, MONEY.test(seen) ? Number(seen) : undefined)), ({ r, taken }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken }));
+  if (s.error === REASON.bill_moved) revalidatePath(`/kasir/${invoice}`); // the page shows what the other payment left
+  return s;
 }
 
 // ── Lepas Kode (q-market-2) ──
@@ -362,7 +377,7 @@ export async function voidAction(p: KasirFormState, f: FormData): Promise<KasirF
 // ── Pembayaran Online (T-073): create a QRIS/VA/Link charge, Cek Status, Batalkan ───────────────────────────────────
 const SETTLED: Record<string, string> = {
   applied: "Pembayaran online diterima.",
-  flagged: "Pembayaran online diterima tetapi perlu ditinjau (masuk saldo pasien setelah saldo aktif).",
+  flagged: "Pembayaran online diterima, tetapi perlu ditinjau. Lihat catatannya di tagihan ini.",
   duplicate: "Belum ada perubahan status pembayaran.",
   rejected_amount: "Jumlah dari penyedia pembayaran tidak sama dengan tagihan. Ditolak dan dicatat.",
 };
@@ -428,7 +443,7 @@ export async function exemptConsultationAction(p: KasirFormState, f: FormData): 
   const waiver = str(f, "waiver");
   const ref = str(f, "ref");
   if (!UUID.test(visit) || (waiver !== "control" && waiver !== "complaint")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!UUID.test(ref)) return stay(p, { error: waiver === "control" ? REASON.control : "Isi nomor keluhan kontrol gratis." });
+  if (!UUID.test(ref)) return stay(p, { error: waiver === "control" ? REASON.control : "Pilih keluhan yang memberi kontrol gratis." });
   const x: Exemption = waiver === "control" ? { waiver, controlId: ref } : { waiver, complaintTaskId: ref };
   return run(p, f, (db, key) => exemptConsultationFee(db, key, visit, x), () => ({ ok: "Biaya konsultasi dibebaskan." }));
 }
@@ -487,11 +502,11 @@ export async function attributeAction(p: KasirFormState, f: FormData): Promise<K
   const reason = str(f, "reason");
   if (!UUID.test(invoice) || (closing && !UUID.test(closing)) || (guiding && !UUID.test(guiding))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (!closing && !guiding) return stay(p, { error: REASON.attribution });
-  if (reason && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan koreksi (3–500 karakter)." });
+  if (reason && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan koreksi (3 sampai 500 huruf)." });
   const out = await run(p, f, (db, key) => attributeSale(db, key, invoice, { closingBcId: closing || null, guidingBcId: guiding || null, reason: reason || null }),
-    (r) => ({ ok: r.state === "pending_approval" ? "Diajukan. BC tercatat setelah disetujui di Persetujuan." : "Atribusi BC disimpan." }));
+    (r) => ({ ok: r.state === "pending_approval" ? "Diajukan. BC tercatat setelah disetujui di Persetujuan." : "BC disimpan." }));
   // replacing a set BC without a reason: the server's 'reason' refusal, said for this form (not the void copy)
-  return out.error === REASON.reason ? { ...out, error: "Tulis alasannya (3–500 karakter). Perubahan ini menunggu persetujuan." } : out;
+  return out.error === REASON.reason ? { ...out, error: "Tulis alasannya (3 sampai 500 huruf). Perubahan ini menunggu persetujuan." } : out;
 }
 
 // E1-04 Kirim Tagihan WhatsApp (PR-15, UX-12/UX-14): queues the visit's unpaid bill as the approved utility template (ids only;

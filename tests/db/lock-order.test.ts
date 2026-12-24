@@ -299,10 +299,10 @@ describe("the order in every function body", () => {
     for (const f of OWN_TRANSACTION) expect([...after.keys()].some((k) => k.startsWith(`${f}(`)), f).toBe(true);
   });
 
-  it("src takes no audit lock of its own, and staff_access only in verifyStepUp", () => {
+  it("src takes no audit lock of its own, and staff_access only in verifyStepUp and lockClinic", () => {
     const src = join(import.meta.dirname, "../../src");
     const hits = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f))
       .flatMap((f) => readFileSync(join(src, f), "utf8").split("\n").filter((l) => /advisory_xact_lock/.test(l) && /'(audit|staff_access):/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map((l) => `${f}: ${/'(audit|staff_access)/.exec(l)![1]}`));
-    expect(hits).toEqual(["auth/server.ts: staff_access"]);
+    expect(hits.sort()).toEqual(["auth/server.ts: staff_access", "lib/command.ts: staff_access"]);
   });
 });

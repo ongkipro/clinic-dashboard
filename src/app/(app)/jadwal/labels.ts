@@ -10,8 +10,10 @@ export const STATE: Record<string, { label: string; tone: StatusTone }> = {
   no_show: { label: "Tidak Datang", tone: "danger" },
   // locked (purple lock) is the signed-record / closed-period token: a cancelled or moved booking is neither
   cancelled: { label: "Dibatalkan", tone: "danger" },
-  rescheduled: { label: "Dijadwal Ulang", tone: "neutral" },
+  rescheduled: { label: "Dipindah", tone: "neutral" },
 };
+// Still to come although its time is over (or the later time a late patient gave): the list says so instead of the state it had before.
+export const overdue = (a: { state: string; startsAt: Date; expectedAt?: Date | null }, now: number) => (a.state === "booked" || a.state === "confirmed") && Math.max(a.startsAt.getTime(), a.expectedAt?.getTime() ?? 0) < now;
 export const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 export const CHANNEL: Record<string, string> = { walk_in: "Datang langsung", phone: "Telepon", whatsapp: "WhatsApp", staff: "Staf" };
 export const time = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);

@@ -3,7 +3,7 @@
 // text). The main KPI row IS the to-do list of these roles, so there is no attention strip that would repeat it. Each figure links only
 // to a page that exists; one whose source page is not built has no link.
 import { KpiCard, KpiGrid } from "../../../../components/dashboard/kpi-card";
-import { DashboardCell, DashboardGrid, DashboardHeader, DashboardPage, fillRows, type Span } from "../../../../components/dashboard/page";
+import { DashboardCell, DashboardGrid, DashboardHeader, DashboardPage } from "../../../../components/dashboard/page";
 import { HomeLists } from "../../../../components/dashboard/rows-card";
 import { CardNote, SectionCard } from "../../../../components/dashboard/section-card";
 import { TableCard } from "../../../../components/dashboard/table-card";
@@ -11,7 +11,7 @@ import type { ApotekHome, AuditHome, KlinisHome, MarketingHome, PembelianHome, R
 import { SOURCE, STAGE } from "../../lead/labels";
 import { apotekLists, klinisLists, pembelianLists } from "./lists";
 import { MARKETING } from "./marketing-cells";
-import { CardRows, Facts, WorkGrid } from "./parts";
+import { Facts, WorkGrid } from "./parts";
 import type { ApotekWaiting, KlinisWaiting, PembelianWaiting } from "./waiting";
 
 const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
@@ -21,53 +21,34 @@ const dayLong = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "fu
 // A count as a card's value; when it is zero, its words for the quiet line under the cards (parts.tsx WorkGrid).
 const zero = (x: number, idle: string) => (x === 0 ? { idle } : {});
 const n = (x: number, idle: string) => ({ value: count(x), ...zero(x, idle) });
-const ROWS = 5; // rows of a list shown before "Tampilkan n lainnya"
-// The first rows behind the figures stand under them; without any row the figures are alone.
-const some = (lists: ReturnType<typeof apotekLists>) => lists.some((l) => l && l.rows.length > 0);
 
 function Klinis({ d, w }: { d: KlinisHome; w: KlinisWaiting }) {
   // D-47 interim: the reader returns the correction id and the credential's display name only (no approval_id / staff_id: a
   // migration), so each row opens its filtered list — the late-correction approvals, the Kredensial segment — not a generic page
   const koreksi = "/persetujuan?jenis=record_late_correction";
   const kredensial = "/staf?segmen=kredensial";
-  // An empty list is the 0 already in its count card, so it gets no card of its own. From t5 the figures stand beside the lists, or
-  // over them when permits or devices bring lists too.
-  const both = d.corrections_pending.length > 0 && d.credentials_expiring.length > 0;
-  const more = klinisLists(w);
-  const over = some(more);
-  const list: { span: Span } = { span: both ? { t2: 6, t3: 6, t5: over ? 6 : 4 } : { t3: 12, t5: 6 } };
-  const cells = fillRows([
-    { key: "angka", span: { t3: 12, t5: over ? 12 : both ? 4 : 6 } as Span, figures: true, body: (
+  // An empty list is the 0 already in its count card, so it gets no card of its own; the others share their rows under the figures.
+  const lists = [
+    { id: "rk-koreksi", title: "Koreksi menunggu", href: koreksi, rows: d.corrections_pending.map((c) => ({ key: c.id, href: koreksi, person: true, title: c.requested_by, subtitle: `Diajukan ${date(c.requested_at)}` })) },
+    { id: "rk-str", title: "STR/SIP hampir habis", href: kredensial, rows: d.credentials_expiring.map((c) => ({ key: c.id, href: kredensial, person: true, title: c.staff, subtitle: `${c.kind.toUpperCase()} · habis ${date(c.expires_on)}` })) },
+    ...klinisLists(w),
+  ];
+  return (
+    <>
+      <DashboardHeader title="Ringkasan Klinis" scope={dayLong(d.today)} />
       <WorkGrid label="Perlu ditangani" cards={[
         { id: "keluhan", label: "Keluhan klinis terbuka", ...n(d.complaints_open, "keluhan klinis"), basis: "Belum selesai", href: "/keluhan" },
         // No late correction comes any more (0169), so the card counts everything this person decides in Persetujuan.
         w.approvals ? { id: "setuju", label: "Persetujuan menunggu", ...n(w.approvals.length + d.corrections_pending.length, "persetujuan"), basis: "Menunggu keputusan Anda", href: "/persetujuan" }
           : { id: "koreksi", label: "Koreksi menunggu", ...n(d.corrections_pending.length, "koreksi"), basis: "Menunggu persetujuan", href: koreksi },
         { id: "kredensial", label: "STR/SIP hampir habis", ...n(d.credentials_expiring.length, "STR/SIP hampir habis"), basis: "Habis dalam 60 hari", href: kredensial },
-        { id: "satusehat", label: "SATUSEHAT ditolak", ...n(d.satusehat_rejected, "kiriman SATUSEHAT ditolak"), basis: "Gagal atau pengecualian", href: "/satusehat" },
+        { id: "satusehat", label: "SATUSEHAT ditolak", ...n(d.satusehat_rejected, "kiriman SATUSEHAT ditolak"), basis: "Ditolak atau perlu ditangani", href: "/satusehat" },
+        ...(w.unsigned ? [{ id: "tanda-tangan", label: "Pemeriksaan belum ditandatangani", ...n(w.unsigned.n, "pemeriksaan belum ditandatangani"), basis: "Dari hari sebelumnya", href: w.unsigned.href }] : []),
         ...(w.permits ? [{ id: "tanpa-izin", label: "Staf tanpa izin lengkap", ...n(w.permits.n, "staf tanpa izin lengkap"), basis: "STR atau SIP belum berlaku", href: w.permits.href }] : []),
         ...(w.devices ? [{ id: "alat", label: "Jadwal alat terlewat", ...n(w.devices.n, "jadwal alat"), basis: "Kalibrasi atau perawatan", href: w.devices.href }] : []),
         { id: "insiden", label: "Insiden terbuka", ...n(d.incidents_open, "insiden"), basis: "Belum ditutup", href: "/keluhan/insiden" },
       ]} />
-    ) },
-    { key: "koreksi", ...list, body: d.corrections_pending.length > 0 && (
-      <SectionCard id="rk-koreksi" title="Koreksi menunggu">
-        <CardRows label="Koreksi menunggu" limit={ROWS}
-          rows={d.corrections_pending.map((c) => ({ key: c.id, href: koreksi, person: true, title: c.requested_by, subtitle: `Diajukan ${date(c.requested_at)}` }))} />
-      </SectionCard>
-    ) },
-    { key: "str", ...list, body: d.credentials_expiring.length > 0 && (
-      <SectionCard id="rk-str" title="STR/SIP hampir habis">
-        <CardRows label="STR/SIP hampir habis" limit={ROWS}
-          rows={d.credentials_expiring.map((c) => ({ key: c.id, href: kredensial, person: true, title: c.staff, subtitle: `${c.kind.toUpperCase()} · habis ${date(c.expires_on)}` }))} />
-      </SectionCard>
-    ) },
-  ].filter((c) => c.body));
-  return (
-    <>
-      <DashboardHeader title="Ringkasan Klinis" scope={dayLong(d.today)} />
-      <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
-      <HomeLists lists={more} />
+      <HomeLists lists={lists} />
     </>
   );
 }
@@ -101,12 +82,12 @@ function Marketing({ d }: { d: MarketingHome }) {
           <SectionCard id="rm-respons" title="Respons lead" description={`${window} · lead pada jam buka cabang`} link={{ label: "Lihat laporan", href: "/laporan/marketing" }}>
             {d.k14.leads === 0 ? <CardNote>Belum ada lead pada jam buka di periode ini.</CardNote> : (
               <Facts items={[
-                { label: "Median respons", value: d.k14.median_minutes === null ? "Belum ada jawaban" : `${count(d.k14.median_minutes)} menit`, note: `${count(d.k14.answered)} dari ${count(d.k14.leads)} lead dijawab` },
+                { label: "Waktu balas (nilai tengah)", value: d.k14.median_minutes === null ? "Belum ada jawaban" : `${count(d.k14.median_minutes)} menit`, note: `${count(d.k14.answered)} dari ${count(d.k14.leads)} lead dijawab` },
                 { label: "Dijawab ≤ 15 menit", value: count(d.k14.within_15m), note: `dari ${count(d.k14.leads)} lead` },
                 // r4 (re-review 3dcdb005 #3): each lead is judged by the SLA in effect when it entered; the label names those thresholds,
                 // never today's setting
-                { label: "Dijawab sesuai SLA saat lead masuk", value: count(d.k14.within_sla),
-                  note: d.k14.sla_mix.map((m) => `SLA ${m.minutes} menit: ${count(m.within)} dari ${count(m.leads)}`).join(" · ") },
+                { label: "Dijawab dalam batas waktu saat lead masuk", value: count(d.k14.within_sla),
+                  note: d.k14.sla_mix.map((m) => `Batas ${m.minutes} menit: ${count(m.within)} dari ${count(m.leads)}`).join(" · ") },
               ]} />
             )}
           </SectionCard>
@@ -147,8 +128,9 @@ function Apotek({ d, w }: { d: ApotekHome; w: ApotekWaiting }) {
         { id: "recall", label: "Penarikan Batch", ...n(d.batches_held.recalled, "penarikan batch"), basis: "Batch ditarik", href: "/stok/batch" },
         ...(w.incoming ? [{ id: "transfer", label: "Transfer masuk", ...n(w.incoming.n, "transfer masuk"), basis: "Dalam perjalanan ke cabang ini", href: w.incoming.href }] : []),
         ...(w.counts ? [{ id: "hitungan", label: "Hitungan jatuh tempo", ...n(w.counts.n, "hitungan stok"), basis: "Item yang perlu dihitung", href: w.counts.href }] : []),
-        // a temperature outside its limits needs somebody although every place was recorded: the card stays
-        ...(w.cold ? [{ id: "suhu", label: "Suhu belum dicatat", ...(w.cold.out > 0 ? { value: count(w.cold.missing), note: `${count(w.cold.out)} tempat di luar batas suhu hari ini` } : n(w.cold.missing, "catatan suhu")), basis: "Tempat simpan, hari ini", href: "/logbook?tab=temperature" }] : []),
+        // a reading outside its limits is a fault of its own, not a remark under the places nobody has read yet
+        ...(w.cold && w.cold.out > 0 ? [{ id: "suhu-luar", label: "Suhu di luar batas", value: count(w.cold.out), basis: "Tempat simpan, hari ini. Periksa isinya", href: "/logbook?tab=temperature" }] : []),
+        ...(w.cold ? [{ id: "suhu", label: "Suhu belum dicatat", ...n(w.cold.missing, "catatan suhu"), basis: "Tempat simpan, hari ini", href: "/logbook?tab=temperature" }] : []),
         { id: "karantina", label: "Karantina", ...n(d.batches_held.quarantined, "karantina"), basis: "Karantina atau suhu menyimpang", href: "/stok/batch" },
       ]} />
       <HomeLists lists={lists} />

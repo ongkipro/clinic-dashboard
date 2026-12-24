@@ -1,20 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildDateRangePresets,
-  formatDateId,
-  formatDateTimeId,
-  formatMonthId,
-  parseIsoDate,
-  parseIsoDateTime,
-  parseIsoMonth,
-  parseIsoTime,
-  parseUserDateInput,
-  parseUserDateTimeInput,
-  parseUserMonthInput,
-  parseUserTimeInput,
-  sanitizeTimeDraft,
-  shiftIsoDays,
-} from "../../src/components/ui/form-date";
+import { buildDateRangePresets } from "../../src/components/ui/form-date-range";
+import { formatDateId, parseIsoDate, parseUserDateInput, shiftIsoDays } from "../../src/components/ui/form-date";
+import { formatDateTimeId, parseIsoDateTime, parseIsoTime, parseUserDateTimeInput, parseUserTimeInput, sanitizeTimeDraft } from "../../src/components/ui/form-time";
+import { formatMonthId, parseIsoMonth, parseUserMonthInput } from "../../src/components/ui/form-month";
 
 describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () => {
   it("parses valid calendar dates and rejects impossible calendar days", () => {

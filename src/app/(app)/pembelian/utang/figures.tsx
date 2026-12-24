@@ -13,10 +13,10 @@ export function PayableFigures({ ov: o }: { ov: Payables }) {
   const nearest = open.map((i) => i.due_date).sort()[0];
   return (
     <KpiRow items={[
-      { label: "Belum dibayar", value: rp(totalOpen), basis: nearest ? `${open.length} faktur, jatuh tempo terdekat ${date(nearest)}` : "Tidak ada faktur terbuka" },
+      { label: "Belum dibayar", value: rp(totalOpen), basis: nearest ? `${open.length} faktur, jatuh tempo terdekat ${date(nearest)}` : "Tidak ada faktur yang belum lunas" },
       { label: "Lewat jatuh tempo", value: rp(sum(late, (i) => i.outstanding)), basis: late.length ? `${late.length} faktur, dahulukan pembayarannya` : "Tidak ada" },
       { label: "Belum difakturkan", value: rp(sum(o.uninvoiced, (u) => u.grni)), basis: o.uninvoiced.length ? `${o.uninvoiced.length} barang menunggu faktur pemasok` : "Tidak ada barang yang menunggu faktur" },
-      { label: "Kredit tersedia", value: rp(sum(credits, (c) => c.available)), basis: credits.length ? `${credits.length} nota kredit untuk memotong faktur` : "Tidak ada nota kredit" },
+      { label: "Sisa nota kredit", value: rp(sum(credits, (c) => c.available)), basis: credits.length ? `${credits.length} nota kredit bisa memotong faktur` : "Tidak ada yang tersisa" },
     ]} />
   );
 }

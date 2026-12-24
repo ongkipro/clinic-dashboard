@@ -3,7 +3,7 @@
 // auditor's copy has the patient masked. The screen reads the stored body (receiptLines: the same display rules as the
 // PDF); an amount at the end of a line goes to a right-aligned money column.
 import type { Metadata } from "next";
-import { FileText, ReceiptText } from "lucide-react";
+import { FileText, PencilLine, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FormSection } from "../../../../../components/templates/form-page";
@@ -15,9 +15,10 @@ import { NotOkState, pair } from "../../frame";
 import { PAYERS, rp, TENDER, when } from "../../labels";
 import { VisitNextCard } from "../../visit-next-card";
 import { receiptLines } from "../body";
+import { correctionLines, tenderName } from "../correction";
 import { PrinterHelp, PrintOnce, PrintReceipt } from "./print";
 
-export const metadata: Metadata = { title: "Struk — Kasir" };
+export const metadata: Metadata = { title: "Struk · Kasir" };
 // "<label>  Rp585.000" or "Total dibayar Rp333.000": a line with exactly one amount, at its end (a methods line
 // "Tunai Rp200.000, EDC Rp133.000" stays as text).
 const MONEY_TAIL = /^(.*?)\s+(Rp[\d.]+)$/;
@@ -32,7 +33,7 @@ async function Body({ params, searchParams }: Props) {
   const d = await loadReceipt(receiptId);
   if (d.kind !== "ok") return <NotOkState d={d} title="Struk" missing="Struk tidak ditemukan di cabang ini." />;
   const r = d.r;
-  const lines = receiptLines(r.body);
+  const lines = [...receiptLines(r.body), ...correctionLines(r)];
   const owes = PAYERS.has(d.role) && d.owes > 0 && !!r.invoice_id;
   const change = r.payments.reduce((t, x) => t + (x.change ?? 0), 0);
   return (
@@ -71,11 +72,12 @@ async function Body({ params, searchParams }: Props) {
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 print:hidden">
         <FormSection title="Pembayaran" stacked>
           <dl className="m-0 grid min-w-0 gap-2 text-sm tabular-nums">
-            {r.payments.map((x) => <div key={x.seq} className={pair}><dt className="text-muted-foreground">{TENDER[x.method]}</dt><dd className="m-0 font-medium">{rp(x.amount)}</dd></div>)}
+            {r.payments.map((x) => <div key={x.seq} className={pair}><dt className="text-muted-foreground">{TENDER[x.method]}{x.first_method && ` (dikoreksi dari ${tenderName(x.first_method)})`}</dt><dd className="m-0 font-medium">{rp(x.amount)}</dd></div>)}
             {change > 0 && <div className={pair}><dt className="text-muted-foreground">Kembalian</dt><dd className="m-0 font-medium">{rp(change)}</dd></div>}
             {owes && <div className={`${pair} border-t border-border pt-3`}><dt className="font-medium">Sisa tagihan</dt><dd className="m-0 text-lg font-bold">{rp(d.owes)}</dd></div>}
           </dl>
           {r.invoice_id && <Link href={`/kasir/${r.invoice_id}`} className={`${buttonVariants({ variant: owes ? "default" : "outline" })} justify-self-start no-underline`}>{owes ? `Terima Sisa ${rp(d.owes)}` : <><ReceiptText aria-hidden="true" />Lihat Tagihan</>}</Link>}
+          {d.role !== "auditor" && !r.is_simulated && <Link href={`/kasir/struk/${r.id}/koreksi`} prefetch={false} className={`${buttonVariants({ variant: "ghost", size: "sm" })} justify-self-start no-underline`}><PencilLine aria-hidden="true" />Salah Metode?</Link>}
         </FormSection>
         {PAYERS.has(d.role) && d.next && <VisitNextCard ctx={d.ctx} next={d.next} />}
         <PrinterHelp />

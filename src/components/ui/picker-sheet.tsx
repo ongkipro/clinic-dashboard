@@ -61,7 +61,7 @@ export function PickerSheet({ slot, open, onOpenChange, title, description, clos
           onClick={(e) => e.stopPropagation()}
           onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
-            "overlay-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col rounded-t-[var(--radius-sheet)] border-t border-transparent bg-[var(--bg-grouped)] text-foreground shadow-lg outline-none pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+            "overlay-bottom fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90dvh] w-full max-w-[40rem] flex-col rounded-t-[var(--radius-sheet)] border-t border-transparent bg-[var(--bg-grouped)] text-foreground shadow-lg outline-none pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             className,
           )}
         >

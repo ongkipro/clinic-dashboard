@@ -57,10 +57,11 @@ export function stepLabel(step: VisitStep, state: StepState): string {
 }
 
 // The one step to name: the blocked one, else the one in progress, else the first not
-// started, else the visit is done.
+// started after the last finished one (a step that was passed over is not where the patient is), else the visit is done.
 export function currentStep(states: States): { step: VisitStep; state: StepState } | null {
   for (const want of ["terblokir", "berjalan", "belum"] as const) {
-    const step = VISIT_STEPS.find((s) => (states[s] ?? "belum") === want);
+    const from = want === "belum" ? VISIT_STEPS.findLastIndex((s) => states[s] === "selesai") : 0;
+    const step = VISIT_STEPS.find((s, i) => i >= from && (states[s] ?? "belum") === want);
     if (step) return { step, state: want };
   }
   return null;

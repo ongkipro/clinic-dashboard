@@ -7,16 +7,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
 import { workerPool } from "../../../../modules/payments/worker-pool";
 import { bayar, cancelWithholding, chooseWithholding, sendSlip } from "../../../../modules/vendor/billing/billing";
 import { billingPort } from "../../../../modules/vendor/billing/server-port";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import type pg from "pg";
+import { nAfter } from "../../kasir/retry";
 
 // channel: the method the refused form chose; the remounted form shows it again.
 export type BayarState = { error?: string; n?: number; channel?: string };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   fee_policy_pending: "Pembayaran belum tersedia. Hubungi KlinikMu.",
   fee_policy_unsupported: "Pembayaran belum tersedia.",
@@ -29,8 +30,8 @@ const CODE: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner dan Keuangan yang bisa membayar atau mengubah tagihan server.",
   ERR_NOT_FOUND: "Tagihan tidak ditemukan. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali pilihan metode bayar.",
+  ERR_IDEMPOTENCY_CONFLICT: "Pembayaran ini sudah pernah dikirim dengan metode lain. Muat ulang halaman untuk melihat statusnya.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: BayarState, s: BayarState): BayarState => ({ ...s, n: (p.n ?? 0) + 1 });
 
 export async function bayarAction(p: BayarState, f: FormData): Promise<BayarState> {
@@ -56,10 +57,10 @@ export async function bayarAction(p: BayarState, f: FormData): Promise<BayarStat
   } catch (e) {
     if (e instanceof CommandError) {
       const reason = (e as { reason?: string }).reason;
-      return next(p, { channel, error: (reason && COPY[reason]) || CODE[e.code] || CODE.ERR_FORBIDDEN });
+      return { channel, error: (reason && COPY[reason]) || CODE[e.code] || CODE.ERR_FORBIDDEN, n: nAfter(p, e) };
     }
     console.error("tagihan-server: bayar failed", { error: e instanceof Error ? e.name : "unknown" });
-    return next(p, { channel, error: "Pembayaran belum pasti dibuat. Muat ulang untuk melihat statusnya." });
+    return { channel, error: "Pembayaran belum pasti dibuat. Tekan sekali lagi, atau muat ulang untuk melihat statusnya.", n: nAfter(p, e) }; // the same key asks for the same payment
   }
   revalidatePath("/saya/tagihan-server");
   redirect(`/saya/tagihan-server?ok=${state === "pending" ? "dibuat" : state === "failed" ? "gagal" : "menunggu"}`);
@@ -93,11 +94,11 @@ async function potong(p: PotongState, f: FormData, ok: string, fn: (db: pg.Clien
   } catch (e) {
     if (e instanceof CommandError) {
       const reason = (e as { reason?: string }).reason;
-      return { error: (reason && POTONG[reason]) || POTONG_CODE[e.code] || POTONG_CODE.ERR_VERSION_CONFLICT, values, n };
+      return { error: (reason && POTONG[reason]) || POTONG_CODE[e.code] || POTONG_CODE.ERR_VERSION_CONFLICT, values, n: nAfter(p, e) };
     }
     // unknown outcome: n stays, so the same key is sent again and nothing is recorded twice
     console.error("tagihan-server: potong failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Belum pasti tersimpan. Tekan sekali lagi atau muat ulang halaman.", values, n: p.n };
+    return { error: "Belum pasti tersimpan. Tekan sekali lagi atau muat ulang halaman.", values, n: nAfter(p, e) };
   }
   revalidatePath("/saya/tagihan-server");
   return { ok, n };

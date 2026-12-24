@@ -14,6 +14,7 @@ import { appPool, requestContext } from "../context/store";
 import { assignRole, decideRoleRequest } from "../roles/roles";
 import { endMembershipOn, leftNow, type ReleaseKind, releaseLeft, replaceStaff, withdrawEnd } from "./leaving";
 import { cancelInvite, invite, listStaff } from "./staff";
+import { unsure } from "../../../lib/unsure";
 
 export type ActionState = { error?: string; ok?: string; link?: string; n?: number };
 
@@ -21,12 +22,12 @@ export type ActionState = { error?: string; ok?: string; link?: string; n?: numb
 const ROLE_CONFLICT = "Peran Perekam Medis tidak dapat digabung dengan BC, FO/Kasir atau CS Pusat. Pilih orang lain, atau cabut dulu peran yang satunya.";
 
 const MESSAGES: Record<string, string> = {
-  ERR_FORBIDDEN: "Anda tidak punya akses untuk tindakan ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah data staf ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_IDEMPOTENCY_CONFLICT: "Undangan untuk email ini masih menunggu.",
   ERR_ROLE_CONFLICT: ROLE_CONFLICT,
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah data staf.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
 };
 
 async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<T>, say?: Record<string, string>): Promise<T | ActionState> {
@@ -59,7 +60,7 @@ export async function inviteAction(_p: ActionState, f: FormData): Promise<Action
   const r = await inContext(f, (db) => invite(db, { email, name, roles, branchIds }), {
     ERR_IDEMPOTENCY_CONFLICT: "Undangan untuk email ini masih menunggu. Kalau tautannya hilang, batalkan di tab Undangan lalu buat lagi.",
     ERR_VERSION_CONFLICT: "Email ini sudah terdaftar sebagai staf klinik ini, termasuk yang sudah berhenti. Ubah perannya di halaman staf itu, atau pakai email lain.",
-  });
+  }).catch((e): ActionState => ({ error: unsure("staf", e, "Undangan belum pasti dibuat. Lihat tab Undangan sebelum mengirim lagi.") }));
   if ("error" in r) return r as ActionState;
   revalidatePath("/staf");
   const origin = process.env.APP_URL ?? "";
@@ -111,7 +112,7 @@ export async function revokeSessionAction(p: ActionState, f: FormData): Promise<
   if (r) return r;
   revalidatePath("/pengguna-akses");
   revalidatePath(`/staf/${staffId}`); // the detail lists the session as "dicabut"
-  return { ok: session ? "Sesi dicabut. Perangkat itu keluar pada permintaan berikutnya." : "Semua sesi dicabut.", n: (p.n ?? 0) + 1 };
+  return { ok: session ? "Sesi dicabut. Perangkat itu keluar begitu halaman berikutnya dibuka." : "Semua sesi dicabut.", n: (p.n ?? 0) + 1 };
 }
 
 // HYG-AUDIT-117: ending access is never held up by open work (IAM-16), but the answer names what is left in that person's name, by the list
@@ -222,7 +223,7 @@ async function roleCall<T>(fn: () => Promise<T>): Promise<T | ActionState> {
     if (/\bleave_planned\b/.test((e as { message?: string }).message ?? "")) return { error: "Staf ini punya hari kerja terakhir yang sudah direncanakan. Batalkan dulu, baru beri peran Owner atau Admin Pusat." };
     const msg = ROLE_SQLSTATE[(e as { code?: string }).code ?? ""];
     if (msg) return { error: msg };
-    throw e;
+    return { error: unsure("staf", e) };
   }
 }
 

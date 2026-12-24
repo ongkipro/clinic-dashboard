@@ -12,7 +12,7 @@ import { loadPo } from "../../../data";
 import { Main, NotOkState } from "../../../frame";
 import { canSee, date, qty, rp } from "../../../labels";
 
-export const metadata: Metadata = { title: "Cetak PO — Pembelian" };
+export const metadata: Metadata = { title: "Cetak PO · Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

@@ -14,7 +14,7 @@ export type Amount = { state: "value"; rp: number } | { state: "unavailable"; re
 export type Rows<T> = { state: "value"; rows: T[]; incomplete?: string; note?: string } | { state: "unavailable"; reason: string };
 
 // Follow-up reasons the BC queue can hold (FOLLOWUP_RULES); the word, never the clinical source.
-export type FollowupReason = "control_due" | "package_stage" | "package_expiry" | "instalment_locked" | "receivable" | "plan_unselected" | "no_show" | "dormant" | "reschedule_request" | "survey_low" | "recall";
+export type FollowupReason = "control_due" | "package_stage" | "package_expiry" | "instalment_locked" | "receivable" | "plan_unselected" | "no_show" | "dormant" | "reschedule_request" | "survey_low" | "recall" | "product_refill";
 export type ContactRow = { id: string; patient: string; mrn: string; reason: FollowupReason; dueOn: string; overdue: boolean; href: string | null };
 // A patient who came today and nobody has started with; `minutes` = whole minutes since check-in at the moment the page was read.
 export type ArrivedRow = { visitId: string; patient: string; mrn: string; arrived: string; minutes: number; href: string | null };
@@ -53,7 +53,7 @@ export type PasienkuProps = { staff: string; branch: string; state: ScreenState<
 export const REASON: Record<FollowupReason, string> = {
   control_due: "Jadwal kontrol", package_stage: "Lanjut sesi paket", package_expiry: "Paket hampir kedaluwarsa", instalment_locked: "Cicilan tertahan",
   receivable: "Sisa tagihan", plan_unselected: "Rencana belum dipilih", no_show: "Tidak datang", dormant: "Lama tidak datang",
-  reschedule_request: "Minta ubah jadwal", survey_low: "Nilai survei rendah", recall: "Waktunya perawatan ulang",
+  reschedule_request: "Minta ubah jadwal", survey_low: "Nilai survei rendah", recall: "Waktunya perawatan ulang", product_refill: "Produk hampir habis",
 };
 export const UNAVAILABLE = "Belum tersedia";
 

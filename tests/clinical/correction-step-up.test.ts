@@ -237,8 +237,8 @@ describe("HYG-AUDIT-55: after 2x24 h only a signed addendum", () => {
     expect(r.current.assessment).toBe("Akne ringan");
     // Input bounds before any step-up is asked.
     io.asked = [];
-    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { body: "ab" }))).toMatchObject({ error: "Tulis isi adendum (3–2000 huruf)." });
-    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { reason: "ab" }))).toMatchObject({ error: "Tulis alasannya (3–500 huruf)." });
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { body: "ab" }))).toMatchObject({ error: "Tulis isi adendum, 3 sampai 2.000 huruf." });
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { reason: "ab" }))).toMatchObject({ error: "Tulis alasannya, 3 sampai 500 huruf." });
     expect(io.asked).toEqual([]);
   });
 

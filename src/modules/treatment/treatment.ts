@@ -4,36 +4,16 @@
 // mapped outside it (a refusal rolls the attempt back whole). Results hold ids only; readers return names and the
 // treatment names, no clinical text.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, type Json } from "../../lib/command";
 import type { MaterialRequest } from "../inventory/materials/materials";
-import { assertProductionGoLive } from "../vendor/profile/profile";
 import type { EXECUTION_OUTCOMES, EXECUTION_STAGES, EXECUTION_STATES } from "./schema";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT",
   "ERR_START_BLOCKED", "ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class TreatmentError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new TreatmentError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class TreatmentError extends CommandError {}
+export const { call, command } = refusals(TreatmentError, KNOWN);
 
 export type ExecutionState = (typeof EXECUTION_STATES)[number];
 export type Stage = (typeof EXECUTION_STAGES)[number];

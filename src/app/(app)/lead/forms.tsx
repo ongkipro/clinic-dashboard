@@ -18,14 +18,15 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Contact } from "../jadwal/janji";
 import { ComplaintLink, type LowSurvey } from "./complaint-link";
 import { InviterField } from "../../../components/patients/inviter-field";
-import { campaignAction, createLeadAction, followupAction, followupPhoneAction, leadReferralAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, type PhoneState, stageAction, surveyAction } from "./actions";
-import { CHANNEL, DONE_OUTCOME, LOST, SOURCE } from "./labels";
+import { campaignAction, createLeadAction, followupAction, followupPhoneAction, leadContactAction, leadReferralAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, type PhoneState, stageAction, surveyAction } from "./actions";
+import { CHANNEL, CONTACT_RESULT, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 import { formatPhone } from "../../../lib/phone";
 
 const input = FIELD_INPUT;
@@ -38,10 +39,6 @@ export function closeRowForm(e: React.MouseEvent<HTMLElement>, close: () => void
   row?.querySelector<HTMLElement>("button:enabled")?.focus();
 }
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // The key of a form that unmounts when its sheet closes: held by the form's component, a new one after every answer that moved n, so a sheet
 // opened again after a lost answer sends the same key.
 function useKey(n = 0) {
@@ -118,6 +115,12 @@ export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campa
             <span>Orangnya sendiri yang menghubungi klinik lagi</span>
           </label>
         )}
+        {v.twin && (
+          <label className="flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
+            <input type="checkbox" name="other_person" className="mt-0.5 size-4 shrink-0 accent-primary" />
+            <span>Ini orang lain yang memakai nomor yang sama</span>
+          </label>
+        )}
         <LeadSourceFields v={v} />
         {campaigns.length > 0 && (
           <Field label="Kampanye (opsional)">{(fc) => (
@@ -181,6 +184,31 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker, held }: {
         </form>
       </Disclosure>
     </div>
+  );
+}
+
+// Catat Kontak (0366): what came of it; the day is asked when somebody has to reach the person again. An answer without a day needs nothing more.
+export function ContactForm({ ctx, lead, today, tomorrow, max }: { ctx: RenderedContext; lead: string; today: string; tomorrow: string; max: string }) {
+  const [s, act] = useActionState<LeadState, FormData>(leadContactAction, {});
+  const v = s.error ? s.values : undefined;
+  const [result, setResult] = useState("tidak_merespons");
+  return (
+    <form action={act} key={s.n ?? 0} aria-label="Catat kontak" className="grid w-full max-w-md min-w-0 gap-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} />
+      <Field label="Hasil">{(c) => (
+        <FormSelect {...c} name="result" required value={result} onChange={(e) => setResult(e.target.value)}>
+          {Object.entries(CONTACT_RESULT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </FormSelect>
+      )}</Field>
+      <Field key={result === "dijawab" ? "a" : "b"} label={result === "minta_dihubungi_lagi" ? "Hubungi lagi tanggal" : "Hubungi lagi tanggal (opsional)"}>{(c) => (
+        <FormDatePicker {...c} name="next_on" required={result === "minta_dihubungi_lagi"} min={today} max={max} defaultValue={v?.next_on ?? (result === "dijawab" ? "" : tomorrow)} />
+      )}</Field>
+      <Field label="Catatan (opsional)" help="Jangan tulis keluhan atau diagnosis.">{(c) => (
+        <input {...c} name="note" maxLength={200} defaultValue={v?.note ?? ""} placeholder="Contoh: hubungi setelah jam 5 sore" className={input} />
+      )}</Field>
+      <FormNotice answer={s} />
+      <SubmitButton variant="outline" className="justify-self-start">Simpan Kontak</SubmitButton>
+    </form>
   );
 }
 

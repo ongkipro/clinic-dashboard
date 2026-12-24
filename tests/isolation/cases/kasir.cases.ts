@@ -3,7 +3,6 @@
 // open visit; then runs as the caller's own FO/cashier and owner: B's rows are absent from the lists or not found;
 // every write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
 import { billPrint } from "../../../src/app/(app)/kasir/bill-print";
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { kasirAdditionQueue, releaseAddition } from "../../../src/modules/cashier/additions/additions";
@@ -29,8 +28,10 @@ import { stepUpForTests } from "../../support/step-up";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { cancelCharge, createCharge, enableMockPort, pollCharge } from "../../../src/modules/payments/payments";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { png } from "../../support/png";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 5)]]) });
@@ -60,12 +61,7 @@ const staffIdOf = async (env: IsolationEnv, tenantId: string, branchId: string, 
   await member(env, tenantId, branchId, role);
   return staffOf.get(`${tenantId}:${role}`)!;
 };
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;
@@ -115,15 +111,6 @@ async function victim(env: IsolationEnv): Promise<Seed> {
 const BILL_TEMPLATES = [...RECORDED_TEMPLATES,
   { name: "tagihan_kunjungan", language: "id", category: "utility" as const, status: "approved" as const,
     body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Rincian: {{5}}", paramCount: 5 }];
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 let waSeq = 0;
 // The tenant's live WABA: reuse another case file's (aftercare/pesan keep state on it); connect one only when none is live.
 async function waba(env: IsolationEnv, t: string, b: string) {

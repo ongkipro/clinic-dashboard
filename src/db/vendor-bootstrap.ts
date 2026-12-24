@@ -74,8 +74,8 @@ export async function bootstrapFirstPlatformOwner(databaseUrl: string, input: Bo
 }
 
 const MESSAGES: Record<string, string> = {
-  already_bootstrapped: "Tim Vendor sudah ada. Pemilik Platform mengundang anggota baru dari Konsol Vendor › Tim Vendor.",
-  account_exists: "Email ini sudah punya akun. Pakai email lain, atau undang orang ini dari Konsol Vendor › Tim Vendor.",
+  already_bootstrapped: "Tim KlinikMu sudah ada. Pemilik Platform mengundang anggota baru dari Konsol Pengelola › Tim.",
+  account_exists: "Email ini sudah punya akun. Pakai email lain, atau undang orang ini dari Konsol Pengelola › Tim.",
   dual_identity_not_approved: "Akun ini terhubung ke klinik. Pakai email lain.",
   ERR_INVALID_INPUT: "Isian tidak valid: nama 2–120 karakter, label 2–80 karakter, CIDR paling luas /16 (IPv4) atau /32 (IPv6).",
 };

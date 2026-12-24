@@ -55,7 +55,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 </div>
               )}
               <p className="m-0 text-sm font-medium">{a.text}</p>
-              <p className={muted}>Dihitung dari pembayaran penjualan yang Anda tutup, tanpa PPN, dikurangi pengembalian dana pada periode ini.</p>
+              <p className={muted}>Dihitung dari pembayaran penjualan yang Anda tutup, tanpa PPN, dikurangi refund pada periode ini.</p>
             </CardContent>
           </Card>
           <Card role="region" aria-labelledby="target-rincian" className="gap-0 py-0">

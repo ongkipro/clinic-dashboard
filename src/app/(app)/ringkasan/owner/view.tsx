@@ -22,7 +22,6 @@ import { TableCard } from "../../../../components/dashboard/table-card";
 import { TrendChart } from "../../../../components/dashboard/trend-chart";
 import { BackLink, ListPage } from "../../../../components/templates/templates";
 import { TabMenu } from "../../../../components/dashboard/tab-menu";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { Skeleton } from "../../../../components/ui/skeleton";
 import {
   type Amount, amountShown, ATTENTION_LABEL, type Attention, type BranchDetailProps, type Contribution, count, delta, K7_NOTE, K9_WINDOWS, LEAGUE_KEYS, LEAGUE_LABEL,
@@ -93,7 +92,7 @@ function Trend({ weeks }: { weeks: OwnerSummaryData["trend"] }) {
   return (
     <ChartCard id="tren" title={finding} description="Per minggu, dalam rupiah" series={SERIES}
       values={{ of: "minggu ini", by: { k1: money(weeks[weeks.length - 1].k1), k2: money(weeks[weeks.length - 1].k2) } }}
-      note={negative ? "Garis dasar grafik adalah Rp0. Minggu di bawah garis dasar berarti pengembalian melebihi uang yang masuk pada minggu itu." : undefined}
+      note={negative ? "Di bawah garis Rp0 berarti uang yang dikembalikan lebih besar dari uang yang masuk pada minggu itu." : undefined}
       table={{
         caption: "Uang masuk dan layanan selesai per minggu",
         columns: [{ id: "minggu", label: "Minggu" }, { id: "k1", label: "Uang masuk", numeric: true }, { id: "k2", label: "Layanan selesai", numeric: true }],
@@ -105,9 +104,9 @@ function Trend({ weeks }: { weeks: OwnerSummaryData["trend"] }) {
   );
 }
 
-function League({ rows, href }: { rows: LeagueRow[]; href: string }) {
+function League({ rows, href, period }: { rows: LeagueRow[]; href: string; period: string }) {
   return (
-    <TableCard id="liga" title="Cabang" link={{ label: "Buka Cabang", href }} caption="Cabang menurut uang masuk" from="22em" empty="Belum ada cabang aktif."
+    <TableCard id="liga" title="Cabang" description={period} link={{ label: "Bandingkan Cabang", href }} caption="Cabang menurut uang masuk" from="22em" empty="Belum ada cabang aktif."
       columns={[{ id: "nama", label: "Cabang" }, { id: "k1", label: "Uang masuk", numeric: true, mark: 1 }, { id: "k2", label: "Layanan selesai", numeric: true, mark: 2 }]}
       rows={sortLeague(rows, "k1").map((r) => ({ key: r.branchId, href: r.href, cells: { nama: r.name, k1: moneyWithReason(r.k1), k2: moneyWithReason(r.k2) } }))} />
   );
@@ -131,13 +130,13 @@ function perBranchAndWeek(k: "k1" | "k2", weeks: OwnerSummaryData["trend"], leag
 const BUCKETS = [["d0_30", "0–30 hari"], ["d31_60", "31–60 hari"], ["d61_90", "61–90 hari"], ["d90", "Lebih dari 90 hari"]] as const;
 
 // Funnel lead by source (PR-33a "channel funnel"): the sources are those of the SAME scope as the total row above them (clinic, or this branch).
-function Funnel({ f }: { f: Extract<OwnerSummaryData["funnel"], { state: "value" }> }) {
+function Funnel({ f, period }: { f: Extract<OwnerSummaryData["funnel"], { state: "value" }>; period: string }) {
   const cells = (label: string, r: { lead: number; booked: number; arrived: number; paid: number }) =>
     ({ sumber: label, lead: count(r.lead), booking: count(r.booked), datang: count(r.arrived), bayar: count(r.paid) });
   const sources = f.sources.state === "rows" ? f.sources.rows : null;
   return (
-    <TableCard id="funnel" title="Funnel lead" description="Dari lead sampai bayar, per sumber" link={f.href ? { label: "Lihat lead", href: f.href } : undefined}
-      caption="Funnel lead per sumber" from="22em" dense empty="Belum ada lead pada periode ini."
+    <TableCard id="funnel" title="Lead sampai bayar" description={`${period}, per sumber`} link={f.href ? { label: "Lihat lead", href: f.href } : undefined}
+      caption="Lead sampai bayar per sumber" from="22em" dense empty="Belum ada lead pada periode ini."
       columns={[{ id: "sumber", label: "Sumber" }, { id: "lead", label: "Lead", numeric: true }, { id: "booking", label: "Booking", numeric: true }, { id: "datang", label: "Datang", numeric: true }, { id: "bayar", label: "Bayar", numeric: true }]}
       rows={sources?.length === 0 ? [] : [{ key: "semua", cells: cells("Semua sumber", f) }, ...(sources ?? []).map((r) => ({ key: r.source, cells: cells(r.label, r) }))]}>
       {f.sources.state === "unavailable" && <p className={muted}>{`Per sumber: ${UNAVAILABLE}. ${f.sources.reason}`}</p>}
@@ -167,15 +166,15 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
   const unknownAge = aging.find((b) => b.a.state !== "value")?.a;
   const missing: Missing[] = [
     ...(unknownAge?.state === "unavailable" ? [{ label: "Umur piutang", reason: unknownAge.reason }] : []),
-    ...(d.mix.state === "unavailable" ? [{ label: "Mix perawatan", reason: d.mix.reason }] : []),
-    ...(d.funnel.state === "unavailable" ? [{ label: "Funnel lead", reason: d.funnel.reason }] : []),
+    ...(d.funnel.state === "unavailable" ? [{ label: "Lead sampai bayar", reason: d.funnel.reason }] : []),
     ...more.missing,
   ];
 
   const ages = <BarList label="Umur piutang" aging subject={FIGURE_SUBJECT.k4} items={aging.map(({ key, label, a }) => ({ key, label, value: money(a), amount: amountOf(a) }))} />;
-  const agingCard = !unknownAge && <SectionCard id="umur" title="Umur piutang">{ages}</SectionCard>;
+  const owing = aging.some(({ a }) => amountOf(a) !== 0);
+  const agingCard = !unknownAge && <SectionCard id="umur" title="Umur piutang" description="Posisi hari ini">{owing ? ages : <CardNote>Tidak ada piutang yang belum lunas.</CardNote>}</SectionCard>;
   const trendOf = (k: "k1" | "k2") => <FigureTrend id={k} values={d.trend.map((w) => amountOf(w[k]))} />;
-  const funnelCard = d.funnel.state === "value" && <Funnel f={d.funnel} />;
+  const funnelCard = d.funnel.state === "value" && <Funnel f={d.funnel} period={period.label} />;
   const mixCard = d.mix.state === "rows" && (
     <SectionCard id="mix" title="Mix perawatan" description="Layanan selesai per kategori">
       {d.mix.rows.length === 0 ? <CardNote>Belum ada layanan selesai pada periode ini.</CardNote> : (
@@ -183,10 +182,11 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
       )}
     </SectionCard>
   );
-  const leagueCard = league && leagueHref && <League rows={league} href={leagueHref} />;
+  const leagueCard = league && leagueHref && <League rows={league} href={leagueHref} period={period.label} />;
   const figures = (
     // an odd last card fills its row while the grid is two across
-    <div className={"grid min-w-0 @min-[20em]:@max-[40em]:[&_section:last-child:nth-child(odd)]:col-span-2"}>
+    // beside the funnel (a half, wider than a phone) they stand under each other, so neither is a tall empty card
+    <div className="grid min-w-0 @min-[20em]:@max-[28em]:[&_section:last-child:nth-child(odd)]:col-span-2 @min-[28em]:@max-[40em]:[&_[role=group]]:grid-cols-1">
       <KpiGrid label="Angka lain" cols={more.cards.length as 2 | 3 | 4}>{more.cards.map((k) => <KpiCard key={k.id} {...k} />)}</KpiGrid>
     </div>
   );
@@ -208,15 +208,15 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
         <KpiCard id="k1" label="Uang masuk" basis={period.label} href={d.k1.href} {...shown(d.k1.amount)} delta={compared(d.k1, period)} trend={trendOf("k1")} detail={perBranchAndWeek("k1", d.trend, league, period)} />
         <KpiCard id="k2" label="Layanan selesai" basis={period.label} href={d.k2.href} {...shown(d.k2.amount)} delta={compared(d.k2, period)} trend={trendOf("k2")} detail={perBranchAndWeek("k2", d.trend, league, period)} />
         {/* K10 counts visits: over a day that is the people who came, over a week somebody may count twice */}
-        <KpiCard id="k10" label={period.whole ? "Pasien hari ini" : "Kunjungan pasien"} basis={period.label}
+        <KpiCard id="k10" label={period.whole ? "Pasien datang" : "Kunjungan pasien"} basis={period.label}
           {...(d.k10.state === "value" ? { value: count(d.k10.newPatients + d.k10.returning), note: `${count(d.k10.newPatients)} baru, ${count(d.k10.returning)} kembali` } : { unavailable: d.k10.reason })} />
         <KpiCard id="k20" label="Rata-rata per tagihan" basis={`${period.label}, dari penjualan`}
           {...(d.k20.state === "unavailable" ? { unavailable: d.k20.reason } : d.k20.average === null ? { value: "Belum ada tagihan" } : { value: rp(d.k20.average), note: `${count(d.k20.invoices)} tagihan` })} />
       </KpiGrid>
       <KpiGrid label="Posisi dan penjualan" cols={4}>
         <KpiCard id="k4" label="Piutang" basis="Posisi hari ini" href={d.k4.href} {...shown(d.k4.amount)} note={`Lebih dari 90 hari: ${money(d.k4.aging.d90)}`}
-          trend={!unknownAge && <FigureShares values={aging.map(({ a }) => amountOf(a) ?? 0)} />} detail={!unknownAge && <DetailPart title="Umur piutang">{ages}</DetailPart>} />
-        <KpiCard id="k5" label="Kewajiban prabayar" basis="Posisi hari ini" href={d.k5.href} {...shown(d.k5.amount)} note={`Paket kedaluwarsa ≤ 30 hari: ${money(d.k5.packageExpiry30)}`} />
+          trend={!unknownAge && owing && <FigureShares values={aging.map(({ a }) => amountOf(a) ?? 0)} />} detail={!unknownAge && <DetailPart title="Umur piutang">{ages}</DetailPart>} />
+        <KpiCard id="k5" label="Kewajiban prabayar" basis="Posisi hari ini" href={d.k5.href} {...shown(d.k5.amount)} note={`Paket yang habis dalam 30 hari: ${money(d.k5.packageExpiry30)}`} />
         <KpiCard id="k3" label="Penjualan" basis={period.label} href={d.k3.href} {...shown(d.k3.amount)} delta={compared(d.k3, period)} />
         <KpiCard id="k17" label="Komisi terutang" basis="Posisi hari ini" href={d.k17.href} {...shown(d.k17.amount)} note={d.k17.staffDebt ? `Piutang staf: ${money({ state: "value", rp: d.k17.staffDebt })}` : undefined} />
       </KpiGrid>
@@ -224,7 +224,7 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
       <BranchTargetCard data={target} one={one} />
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
       <div className="grid min-w-0 gap-1 @t3/page:grid-cols-2 @t3/page:gap-x-4">
-        <p className={muted}>{`Dasar periode: ${period.basis.charAt(0).toLowerCase()}${period.basis.slice(1)}. Layanan selesai menurut cabang pelaksana, penjualan menurut cabang penjual, keduanya tanpa PPN.`}{period.comparison && <span className="hidden max-[699px]:inline">{` ${period.comparison}.`}</span>}</p>
+        <p className={muted}>{`Periode dihitung dari ${period.basis.charAt(0).toLowerCase()}${period.basis.slice(1)}. Layanan selesai masuk ke cabang yang melayani, penjualan ke cabang yang menjual, keduanya tanpa PPN.`}{period.comparison && <span className="hidden max-[699px]:inline">{` ${period.comparison}.`}</span>}</p>
         <UnavailableLine items={missing} />
       </div>
     </>
@@ -272,7 +272,7 @@ function LeagueFigure({ s, note }: { s: Shown; note: string | null }) {
   );
 }
 // K12 leaves out what the clinic cancelled itself; the count stands with the rate in every card, zero included.
-const leagueNote = (r: LeagueRow, k: LeagueKey) => (k === "k12" && r.k12Clinic !== undefined ? `Dibatalkan klinik: ${count(r.k12Clinic)} janji` : null);
+const leagueNote = (r: LeagueRow, k: LeagueKey) => (k === "k17" ? "Posisi hari ini, termasuk bulan sebelumnya" : k === "k12" && r.k12Clinic !== undefined ? `Dibatalkan klinik: ${count(r.k12Clinic)} janji` : null);
 
 // "x dari y (p %)" for one K9 window, as a count and as a value; a zero denominator has no share and says so.
 const share = (r: Ratio, fmt: (n: number) => string, noData: string): Shown => {
@@ -327,8 +327,7 @@ export function LeagueLoading() {
       <div role="status" aria-busy="true" aria-label={`Memuat ${title}`} className="grid min-w-0 gap-4">
         <div aria-hidden="true" className="invisible grid min-w-0 gap-1.5">
           <p className="m-0 text-xs font-medium">{SORT}</p>
-          <span className="hidden h-(--target) @t2/page:@max-t3/page:block" />
-          <LinkTabs label="Urutkan" variant="pills" as="div" items={LEAGUE_KEYS.map((k) => ({ label: LEAGUE_LABEL[k], href: "#" }))} className="@t2/page:@max-t3/page:hidden" />
+          <span className="block h-(--target)" />
         </div>
         <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", ACROSS[2])}>
           {[0, 1].map((i) => <Skeleton key={i} className="min-h-[36rem] w-full rounded-[var(--radius-group)]" />)}
@@ -351,9 +350,8 @@ export function BranchLeague(p: LeagueProps & { filters?: Filter[] }) {
       <DashboardHeader title={title} scope={scopeLine(p.scope.label, p.period.basis)} tabs={p.filters && { label: "Periode", items: p.filters }} />
       <div className="grid min-w-0 gap-1.5">
         <p aria-hidden="true" className="m-0 text-xs font-medium text-muted-foreground">{SORT}</p>
-        {/* on an upright tablet ten chips take three rows: there one button names the choice and holds the rest */}
-        <TabMenu label="Urutkan" items={sorts} className="hidden justify-self-start @t2/page:@max-t3/page:inline-flex" />
-        <LinkTabs label="Urutkan" ariaCurrent="true" variant="pills" as="div" items={sorts} className="@t2/page:@max-t3/page:hidden" />
+        {/* ten chips to order two to five cards took two rows: one button names the choice and holds the rest */}
+        <TabMenu label="Urutkan" items={sorts} className="justify-self-start" />
       </div>
       {/* Ten KPI columns never fit one row (≈ 1470 px at 100 %, wider with enlarged text): one card per branch at every width, the sorted KPI first and the rest listed, so
           nothing needs a horizontal scroll (WCAG 1.4.10; Panel 2, 2026-11-19).

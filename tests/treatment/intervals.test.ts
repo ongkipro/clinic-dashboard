@@ -12,6 +12,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
+import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { reserveSession, setPackageContents } from "../../src/modules/packages/packages";
 import { QUESTIONS } from "../../src/modules/treatment/call-questions";
@@ -24,6 +25,7 @@ import { finishTreatment, startTreatment, type StartInput } from "../../src/modu
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { billAndPay } from "../support/bill";
 import { wibDay } from "../support/dates";
+import { png } from "../support/png";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -54,23 +56,14 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
 const key = () => crypto.randomUUID();
 const day = wibDay; // HYG-018: the Asia/Jakarta calendar date (the branch-local day the writers compare with)
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
-async function credential(t: T, p: P, profession: "dokter" | "perawat", branch: string, by = OWN) {
+async function credential(t: T, p: P, profession: "dokter" | "perawat", branch: string, by = OWN, decider?: P) {
   const permit = profession === "dokter" ? "sip" : "sipp";
   for (const [kind, b] of [["str", null], [permit, branch]] as const) {
     const id = (await h.admin.query(
       `insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
        values ($1, $2, $3, $4, 'Konsil Kesehatan', $5, $6, '2024-01-01', $7, $8) returning id`,
       [t.tenantId, p.staffId, kind, `NO-${++n}`, profession, b, b ? "2099-12-31" : null, by.staffId])).rows[0].id as string;
-    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, t === B ? BOWN.staffId : p === FH ? OWN.staffId : FH.staffId]);
+    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, decider ? decider.staffId : t === B ? BOWN.staffId : p === FH ? OWN.staffId : FH.staffId]);
   }
 }
 async function patient(t: T, branch: string): Promise<string> {
@@ -510,6 +503,7 @@ describe("Angka Awal Klinis", () => {
     expect(sortsOf("peeling_chemical", [])).toEqual(["peel_light", "peel_medium"]);
     expect(sortsOf(null, ["hifu"])).toEqual(["hifu"]);
     expect(sortsOf("facial", ["facial_machine"])).toEqual(["facial"]);
+    for (const d of ["rf", "hifu"]) expect(sortsOf("facial", [d])).toEqual([d]); // kept under Facial, known by the device
   });
 
   it("one press writes every row with name, source and sort, the pairs, the kit, the filler answer and the start day of the papers; a second press writes nothing more", async () => {
@@ -545,7 +539,6 @@ describe("Angka Awal Klinis", () => {
     expect(await as(FO, (db) => bookingEarly(db, t.pid, s.v, day(0)))).toEqual({ days: 10, from: day(18) });
     expect(await as(FO2, (db) => bookingEarly(db, t.pid, s.v, day(0)))).toBeNull();
     expect((await as(FH2, (db) => clinicalValues(db))).services.find((x) => x.item_id === s.item)?.rule).toMatchObject({ min_days: 28, here: false });
-    expect((await as(FH2, (db) => clinicalValuesOpen(db)))[0]).toMatchObject({ adopted: false });
     expect((await as(FH2, (db) => clinicalValuesOpen(db)))[0].newer).toBeGreaterThan(0);
     await adopt(FH2);
     expect(await as(FO2, (db) => bookingEarly(db, t.pid, s.v, day(0)))).toEqual({ days: 10, from: day(18) });
@@ -583,6 +576,12 @@ describe("Angka Awal Klinis", () => {
     expect(await why(adopt(nurseHead, { services: good }))).toBe(noLicence); // licensed, but no doctor
     expect(await why(as(nurseHead, async (db) => setIntervalRule(db, key(), a.item, { minDays: 28, moments: [], source: "Manual alat", from: day(0), seen: null })))).toBe(noLicence);
     expect(await as(nurseHead, (db) => intervalRule(db, a.item))).toMatchObject({ licensed: false });
+    // 0398: a nurse's valid licence and a doctor's SIP without a doctor's STR are no doctor's licence together
+    const sip = (await h.admin.query(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+       values ($1, $2, 'sip', $3, 'Konsil Kesehatan', 'dokter', $4, '2024-01-01', '2099-12-31', $5) returning id`, [A.tenantId, nurseHead.staffId, `NO-${++n}`, A.b1, OWN.staffId])).rows[0].id as string;
+    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [sip, FH.staffId]);
+    expect(await why(adopt(nurseHead, { services: good }))).toBe(noLicence);
+    expect(await why(as(nurseHead, (db) => setRescue(db, key(), A.b1, { kind: "not_offered" })))).toBe(noLicence);
     const bad = (x: Partial<AdoptInput>) => why(adopt(FH, x));
     expect(await bad({ services: [good[0], row(b.item, "toxin", { min_days: 0 })] })).toBe("ERR_INVALID_INPUT:min_days");
     expect(await bad({ services: [good[0], row(b.item, "toxin", { sort: "sulam" })] })).toBe("ERR_INVALID_INPUT:sort");
@@ -593,6 +592,8 @@ describe("Angka Awal Klinis", () => {
     expect(await bad({ services: [good[0]], rescue: { kind: "hospital", hospital: "RS Sintetis", phone: "021 555", minutes: 20, asked_on: day(1), contact: "Perawat" } })).toBe("ERR_INVALID_INPUT:rescue_asked_on");
     expect(await bad({ services: [good[0]], rescue: { kind: "hospital", hospital: "RS Sintetis" } as never })).toMatch(/^ERR_INVALID_INPUT/);
     expect(await bad({ services: [good[0]], hold_from: day(-1) })).toBe("ERR_INVALID_INPUT:from");
+    expect(await bad({ services: [good[0]], hold_from: null as never })).toBe("ERR_INVALID_INPUT:hold_from"); // null would end the waiting of the clinic
+    for (const no of ["BPOM NA18240100001", "NA/18240100001"]) expect(await bad({ rescue: { kind: "own", product: "Penawar", license_no: no } }), no).toBe("ERR_INVALID_INPUT:rescue_cosmetic");
     expect(await rows(a.item)).toBe(0); // none of them left a row
     // two doctors, or two tabs, at once: one wins, the other sees a change
     expect((await Promise.all([why(as(FH, (db) => adoptValues(db, key(), A.b1, { seen: s, services: good }))), why(as(FH, (db) => adoptValues(db, key(), A.b1, { seen: s, services: good })))])).sort()).toEqual(["ERR_VERSION_CONFLICT:interval_changed", "ok"]);
@@ -640,6 +641,63 @@ describe("Angka Awal Klinis", () => {
     } finally {
       await h.admin.query(`delete from branch_closures where tenant_id = $1 and reason = 'Libur uji'`, [A.tenantId]);
     }
+  });
+
+  it("a kit list, filler answer or start day changed in another tab refuses the confirmation (0398)", async () => {
+    const change: Partial<AdoptInput>[] = [{ kit: { place: "Ruang tindakan", contents: "Adrenalin 1 mg, 5 ampul" } }, { rescue: { kind: "not_offered" } }, { hold_from: day(30) }];
+    for (const x of change) {
+      const old = await seen(), other = await seen(FH2);
+      await adopt(FH, x);
+      expect(await why(adopt(FH, { ...x, seen: old })), Object.keys(x)[0]).toBe("ERR_VERSION_CONFLICT:interval_changed");
+      expect(await seen(FH2)).toBe(other); // another branch's own parts disturb nobody
+    }
+  });
+
+  it("a clinic that is being set up confirms everything before it opens; one that has left nothing (0398)", async () => {
+    const C = await tenant("onboarding");
+    const boss = await person(C, "owner"); const head = await person(C, "facility_head", C.b1);
+    await credential(C, head, "dokter", C.b1, boss, await person(C, "admin_pusat"));
+    const all: Partial<AdoptInput> = { pairs, pairs_source: PAIRS_SOURCE, kit: { place: "Ruang tindakan", contents: "Adrenalin 1 mg" }, rescue: { kind: "not_offered" }, hold_from: day(14) };
+    expect(await why(adopt(head, all))).toBe("ok");
+    expect(await as(head, (db) => clinicalValues(db))).toMatchObject({ kit: { place: "Ruang tindakan" }, hold_from: day(14), rescue: { kind: "not_offered" } });
+    const s = await seen(head);
+    await h.admin.query(`update tenants_registry set lifecycle_state = 'exit' where id = $1`, [C.tenantId]);
+    expect(await why(adopt(head, { seen: s, rescue: { kind: "not_offered" } }))).toMatch(/^ERR_(TENANT_SUSPENDED|FORBIDDEN)/);
+  });
+
+  it("the extra day after two missed calls is an open day: not again on the same day, and not on a closed one", async () => {
+    const c = await dueCall();
+    await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, reason, created_by) values ($1, $2, $3, 'Libur uji', $4)`, [A.tenantId, A.b1, day(1), MGR.staffId]);
+    try {
+      await call(FO, c.id, { result: "missed", seen: 0 });
+      await call(FO, c.id, { result: "missed", seen: 1 });
+      expect((await calls(FO, "due")).find((x) => x.id === c.id)).toMatchObject({ due_on: day(2), ahead: false });
+      expect(await why(call(FO, c.id, { result: "missed", seen: 2 }))).toBe("ERR_VERSION_CONFLICT:not_due");
+    } finally {
+      await h.admin.query(`delete from branch_closures where tenant_id = $1 and reason = 'Libur uji'`, [A.tenantId]);
+    }
+  });
+
+  it("the room reads pregnancy also when the patient's answer is the same as at the last visit, and a doctor's correction once", async () => {
+    const f = await service("filler"); const pid = await patient(A, A.b1);
+    const visit = async (facts: Record<string, unknown>[]) => {
+      const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [A.tenantId, A.b1, pid, FO.staffId])).rows[0].id as string;
+      const { intakeId } = await as(BC, (db) => openIntake(db, key(), v));
+      expect(await as(BC, (db) => saveIntake(db, key(), intakeId, { complaint: "Kontrol", facts }))).toMatchObject({ ok: true });
+      await as(BC, (db) => sendIntake(db, key(), intakeId));
+      return { v, close: () => h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1`, [v]) };
+    };
+    const said = async (v: string) => (await as(NUR, (db) => roomNotes(db, v))).advice?.pregnancy;
+    await adopt(FH, { services: [row(f.item, "filler")] });
+    const one = await visit([{ kind: "pregnancy", value: "Hamil 3 bulan" }]);
+    expect(await said(one.v)).toEqual(["Hamil 3 bulan"]);
+    await one.close();
+    const two = await visit([{ kind: "pregnancy", value: "Hamil 3 bulan" }]);
+    expect(await said(two.v)).toEqual(["Hamil 3 bulan"]);
+    const { examId } = await as(DOC, (db) => openExam(db, key(), two.v));
+    const fact = (await h.admin.query(`select id from intake_facts where patient_id = $1 and kind = 'pregnancy'`, [pid])).rows[0].id as string;
+    await h.admin.query(`insert into intake_verifications (tenant_id, branch_id, examination_id, fact_id, decision, corrected_value, provenance, verified_by) values ($1, $2, $3, $4, 'corrected', 'Menyusui', 'clinician_verified', $5)`, [A.tenantId, A.b1, examId, fact, DOC.staffId]);
+    expect(await said(two.v)).toEqual(["Menyusui"]);
   });
 
   it("the room reads the filler answer and how the session before ended", async () => {

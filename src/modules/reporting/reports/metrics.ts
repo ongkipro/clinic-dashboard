@@ -18,7 +18,7 @@ export const noData: Metric = { kind: "unavailable", reason: "no_data" };
 export const UNAVAILABLE_COPY: Record<Unavailable, string> = {
   reader_pending: "Belum tersedia",
   no_data: "Belum ada data",
-  invalid: "Data tidak valid",
+  invalid: "Data belum bisa dibaca",
   forbidden: "Tidak tersedia untuk peran ini",
   incomplete: "Belum lengkap",
   period_unsupported: "Hanya per bulan penuh",

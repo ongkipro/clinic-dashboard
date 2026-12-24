@@ -13,7 +13,7 @@ import { rp } from "../../labels";
 
 export const metadata: Metadata = { title: "Batalkan Item" };
 const BLOCKED: Record<string, string> = {
-  invoice_not_issued: "Tagihan tidak aktif", invoice_without_patient: "Penjualan tanpa nama pasien", consultation_line: "Biaya konsultasi tidak dibatalkan di sini",
+  invoice_not_issued: "Tagihan ini sudah tidak berlaku", invoice_without_patient: "Penjualan tanpa nama pasien", consultation_line: "Biaya konsultasi tidak dibatalkan di sini",
   package_line: "Paket: batalkan di Paket & Saldo", line_on_receivable: "Sudah menjadi piutang", discount_pending: "Diskon masih menunggu persetujuan",
   void_pending: "Pembatalan tagihan sedang diajukan", charge_pending: "Ada pembayaran online yang belum selesai", refund_pending: "Refund item ini belum selesai",
   line_paid: "Sudah lunas. Gunakan Ajukan Refund", delivered: "Sudah diberikan ke pasien", treatment_running: "Tindakan sedang berjalan",

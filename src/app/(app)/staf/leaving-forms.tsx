@@ -13,6 +13,7 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type ActionState, endMembershipAction, endMembershipOnAction, releaseLeftAction, replaceStaffAction, withdrawEndAction } from "../../../modules/org/staff/actions";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -26,10 +27,6 @@ function useSaid(run: Run) {
     if (r.ok) announce(r.ok);
     return r;
   }, {});
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 // `left`: one line per branch of what stays in this person's name. It informs, it never holds the end of access back (ACCESS-26).

@@ -95,7 +95,7 @@ describe("Tanam benang (CLINICAL-32)", () => {
   it("the service form names the confirmation of the health office for this category only", async () => {
     const { ServiceForm } = await import("../../src/app/(app)/layanan/forms");
     const of = (category: string) => text(renderToStaticMarkup(createElement(ServiceForm, { ctx: ctx as never, itemId: null, staff: [], cancelHref: "/layanan", baseline: { clinical: {}, eligibility: [], recipe: [] } as never,
-      initial: { category, indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "", commission_scope: [], resources: [], eligibility: [], recipe: [] } as never })));
+      initial: { category, indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "", before_text: "", before_days: "", commission_scope: [], resources: [], eligibility: [], recipe: [] } as never })));
     expect(of("threads")).toContain("minta konfirmasi tertulis dinas kesehatan");
     expect(of("facial")).not.toContain("dinas kesehatan");
   });

@@ -68,6 +68,7 @@ async function run() {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE}/saya`); // the switch ends on the page before Ganti Cabang
     await page.goto(`${BASE}/saya/cabang`);
     flow.push(["start", await activeLine()]);
     await page.getByRole("button", { name: /^Cabang Senopati/ }).click();

@@ -1,14 +1,22 @@
 "use client";
 import { LogIn } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { callAuth } from "../client";
 import { PasswordInput } from "../password-input";
+import { goOn, type NextStep, readWanted } from "./way";
 import s from "../auth.module.css";
 
-// Destinations and API base are props so the vendor console (SEC-21) reuses the form.
-export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?: string; home?: string; verify?: string }) {
+// Destinations and API base are props so the vendor console (SEC-21) reuses the form. `next` (clinic app only: the vendor host takes no Server
+// Action) names the page after the sign-in; `home` is the way without an answer. `onDone` (the cover over an open page): the page stays, and
+// the caller goes on. `help`: where a person reads how to get in again.
+export function SignInForm({ base, home = "/", verify = "/verifikasi", help = "/masuk/bantuan", next, onDone }: { base?: string; home?: string; verify?: string; help?: string; next?: NextStep; onDone?: (owesCode: boolean) => void }) {
   const [error, setError] = useState<string>();
+  const [wrong, setWrong] = useState(0); // refused in a row: from the third time the way to help is said
   const [busy, setBusy] = useState(false);
+  const password = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (next) readWanted();
+  }, [next]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,17 +32,33 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
       },
       base,
     );
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
-    window.location.replace(r.data.twoFactorRedirect ? verify : home);
+    if (!r.ok) {
+      setBusy(false);
+      setError(r.message);
+      if (r.code === "INVALID_EMAIL_OR_PASSWORD" || r.code === "LOGIN_TEMPORARILY_LOCKED") setWrong((n) => n + 1);
+      if (r.code === "INVALID_EMAIL_OR_PASSWORD" && password.current) {
+        password.current.value = "";
+        password.current.focus();
+      }
+      return;
+    }
+    const owesCode = Boolean(r.data.twoFactorRedirect);
+    if (onDone) return onDone(owesCode);
+    if (owesCode) return window.location.replace(verify);
+    await goOn(next, home);
   }
 
   return (
     <form method="post" className={s.group} onSubmit={onSubmit} noValidate={false}>
       {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
+        <div className={s.error} role="alert">
+          <p className={s.errorText}>{error}</p>
+          {wrong >= 3 && (
+            <a className={s.errorLink} href={help}>
+              Masih belum bisa? Lihat cara memulihkan akses.
+            </a>
+          )}
+        </div>
       )}
       <div className={s.field}>
         <label className={s.label} htmlFor="email">
@@ -46,8 +70,11 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
           name="email"
           type="email"
           autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           placeholder="Masukkan email"
           required
+          autoFocus
         />
       </div>
       <div className={s.field}>
@@ -57,7 +84,7 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
         {/* No minLength here: a short password must reach the one uniform server answer
             ("Email atau kata sandi salah."), not the browser's own untranslated bubble.
             The length rule stays on the create-password forms. */}
-        <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
+        <PasswordInput ref={password} id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
       </div>
       <button className={s.primary} type="submit" aria-disabled={busy}>
         <LogIn aria-hidden="true" />

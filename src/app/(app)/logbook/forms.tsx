@@ -128,7 +128,7 @@ export function DeviceEntryForm({ today, devices, fix, ...p }: Common & { device
             {Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </FormSelect>
         )}</Field>
-        <Field label="Teknisi atau vendor">{(c) => <input {...c} name="performer_name" required minLength={2} maxLength={120} defaultValue={typed("performer_name", fix?.performer_name)} placeholder="Masukkan nama teknisi atau vendor" className={input} />}</Field>
+        <Field label="Teknisi atau perusahaan servis">{(c) => <input {...c} name="performer_name" required minLength={2} maxLength={120} defaultValue={typed("performer_name", fix?.performer_name)} placeholder="Tulis nama teknisi atau perusahaan servis" className={input} />}</Field>
         <Field label="Nomor sertifikat (opsional)">{(c) => <input {...c} name="certificate_no" maxLength={80} defaultValue={typed("certificate_no", fix?.certificate_no)} placeholder="Contoh: KAL-2026-001" className={input} />}</Field>
       </div>
     )}</EntrySheet>

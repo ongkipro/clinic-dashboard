@@ -19,7 +19,7 @@ export function NotOkState({ d, title, page = "/kasir", roles, missing = "Tagiha
   if (d.kind === "forbidden") return <PermissionState title={title} object={object} page={page} roles={roles} role={d.role} />;
   const back = page === "/kasir/paket-saldo" ? { action: "Buka Paket & Saldo", actionHref: page } : { action: "Buka Kasir", actionHref: "/kasir" };
   if (d.kind === "not-found") return <ListPage as="section" title={title} state={{ kind: "empty", message: missing, ...back }} />;
-  return <ListPage as="section" title={title} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  return <ListPage as="section" title={title} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
 }
 /** A tenant-wide role reads a bill of any branch, but a request for it is made in that branch (approval_request). */
 export const BranchFirst = ({ branch, what }: { branch: string; what: string }) => (

@@ -10,7 +10,7 @@ describe("Log Audit words", () => {
     expect(rowTitle(row({ reasonCode: "lead_contacted" }))).toBe("Lead diubah");
     expect(rowTitle(row({ objectKind: "setting_version" }))).toBe("Pengaturan diubah");
     expect(rowTitle(row({ reasonCode: "invoice_issued", objectKind: "invoice" }))).toBe("Tagihan diterbitkan");
-    expect(rowTitle(row({ action: "break_glass", reasonCode: "record_viewed" }))).toBe("Akses darurat (break-glass)");
+    expect(rowTitle(row({ action: "break_glass", reasonCode: "record_viewed" }))).toBe("Akses darurat ke rekam medis");
   });
   it("what the vendor's team did reads as their action, in the clinic's words", () => {
     const v = row({ action: "approval", objectKind: "billing_read", actingRole: "vendor:platform_owner" });

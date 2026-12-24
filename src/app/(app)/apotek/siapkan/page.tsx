@@ -94,7 +94,7 @@ async function Body() {
           </ul>
         </Section>
       )}
-      {(rows.length > 0 || bare.length > 0) && <Section id="pasien-hari-ini" title="Pasien hari ini" description={`${rows.length} pasien perlu disiapkan`}>
+      {(rows.length > 0 || bare.length > 0) && <Section id="pasien-hari-ini" title="Pasien hari ini" description={`Bahan atau obat untuk ${rows.length} pasien`}>
       {/* From t5 two patients beside each other, each in its own box and the two of a row equally high, an odd last one over the row; a button never stands a screen away from its item. */}
       {rows.length > 0 && <ul aria-label="Pasien" className={cn("m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0", rows.length > 1 && "@t5/page:grid-cols-2 @t5/page:[&>:last-child:nth-child(odd)]:col-span-full @t5/page:gap-4 @t5/page:divide-y-0 @t5/page:border-0")}>
         {rows.map((p) => (
@@ -118,13 +118,13 @@ async function Body() {
                   <ul className="m-0 grid min-w-0 list-disc gap-1 pl-5 text-sm">
                     {t.lines.map((x) => (
                       <li key={x.row_index} className="[overflow-wrap:anywhere]">
-                        {x.item ? `${x.item.name}: ${amount(Number(x.quantity), x.item.unit)}` : `${x.material} (${amount(Number(x.recipe_qty), x.recipe_unit)}), belum dipetakan`}
+                        {x.item ? `${x.item.name}: ${amount(Number(x.quantity), x.item.unit)}` : `${x.material} (${amount(Number(x.recipe_qty), x.recipe_unit)}), belum dihubungkan ke stok`}
                       </li>
                     ))}
                   </ul>
                 )}
                 {t.room_depot && t.lines.length > 0 && <p className={muted}>{`Ke ${t.room_depot.name}`}</p>}
-                {t.request?.state === "open" && <p className={muted}>Permintaan bahan dibuat; keluarkan di Permintaan bahan di atas.</p>}
+                {t.request?.state === "open" && <p className={muted}>Bahan ini sudah diminta. Keluarkan di bagian Permintaan bahan di atas.</p>}
                 </div>
                 <div className="grid min-w-0 content-start gap-2 empty:hidden">
                 {!t.request && t.blocker === "recipe_unmapped" && t.lines.filter((x) => !x.item).map((x) => (
@@ -155,7 +155,7 @@ async function Body() {
         ))}
       </ul>}
       {bare.length > 0 && (
-        <Section id="tanpa-bahan" title="Tidak perlu bahan" className="@container" description="Bila sebenarnya perlu, minta Admin Pusat menambah resep bahannya di Master Layanan.">
+        <Section id="tanpa-bahan" title="Tindakan tanpa daftar bahan" className="@container" description="Tidak ada bahan yang disiapkan. Bila sebenarnya perlu, minta Admin Pusat menambah daftar bahannya di Master Layanan.">
           <ul className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-2 p-0 text-sm @min-[40em]:grid-cols-2 @min-[80em]:grid-cols-4">
             {bare.map((t) => <li key={t.selection_item_id} className="grid min-w-0 gap-0.5"><span className="[overflow-wrap:anywhere]">{t.name}</span><span className={muted}>{t.patient.name}</span></li>)}
           </ul>

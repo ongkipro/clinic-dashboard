@@ -44,7 +44,7 @@ export const UNAVAILABLE_COPY: Record<Unavailable, string> = {
   reader_pending: "Belum tersedia",
   no_roster: "Tidak ada jadwal",
   no_target: "Target belum diatur",
-  invalid: "Data tidak valid",
+  invalid: "Data belum bisa dibaca",
 };
 const nf = new Intl.NumberFormat("id-ID");
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
@@ -164,7 +164,7 @@ export function projectSummary(raw: unknown, branch: Branch, now?: BranchToday):
       tomorrow: addDay(today),
       waitMinutes: wait,
       chase: [ // each label is read after its count in the strip: "3 tagihan belum dibayar"
-        ...listed("unpaid_bills", "tagihan belum dibayar", now?.openBills),
+        ...listed("unpaid_bills", "tagihan belum dibayar (semua hari)", now?.openBills),
         ...listed("unpaid_additions", "tindakan tambahan belum ditagih", now?.unbilledAdditions),
         ...listed("receivables_due", "piutang pasien belum lunas", now?.openReceivables), // a receivable has no due date
         { key: "no_shows", label: "tidak datang, perlu dijadwalkan ulang", metric: count(c.no_shows_to_rebook), href: d.noShows },

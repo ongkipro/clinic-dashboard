@@ -2,7 +2,7 @@
 // the same branch rule as /jadwal (T-045): Owner, Admin Pusat and Central CS pick any branch, every other booking role its own. The
 // database decides what each role reads (appointments_window, waitlist_list); a refusal on another tenant's branch is not-found.
 import "server-only";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { lapsedHolds } from "../../../../modules/cashier/deposits/holds";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
@@ -18,7 +18,6 @@ export const CALENDAR_READERS = ["owner", "admin_pusat", "manager", "fo_cashier"
 export const WAITLIST_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs"];
 const WIDE = ["owner", "admin_pusat", "central_cs"];
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Frame = { ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; today: string; others: boolean }; // others: the person has more branches than this page offers
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
 
@@ -29,7 +28,7 @@ export const addDays = (d: string, n: number) => {
 };
 
 // `activeOnly`: a reader that answers for the active branch alone (waitlist_list, 0114): another branch in the address does not count then.
-async function frame<T>(readers: readonly string[], cabang: string | undefined, fn: (db: Db, f: Frame) => Promise<T>, activeOnly = false): Promise<NotOk | ({ kind: "ok" } & Frame & T)> {
+export async function frame<T>(readers: readonly string[], cabang: string | undefined, fn: (db: Db, f: Frame) => Promise<T>, activeOnly = false): Promise<NotOk | ({ kind: "ok" } & Frame & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   if (rc.kind === "blocked") return { kind: "forbidden" };

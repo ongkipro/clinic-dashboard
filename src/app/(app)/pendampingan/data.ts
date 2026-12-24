@@ -1,7 +1,7 @@
 // Pendampingan data (UX-7, 19:86, PR-9; T-051): the BC's queue at the active branch and one visit's flow
 // page. The BC role only (07:44, nav "BC"); the database decides (pendampingan_visits / pendampingan_visit).
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { planOptions, type Plan } from "../../../modules/clinical/exam/exam";
 import { type Caution, patientCautions, type Queue, queue, type VisitIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { getBranch } from "../../../modules/org/branches/branches";
@@ -40,7 +40,6 @@ export type VisitData =
 // A package item of the active plans (N01): offered while the visit is open and the doctor is done, also after the items were sent to the cashier.
 export type OfferedPackage = { id: string; name: string; plan: string; price: number | null; services: string[] };
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
 // yet on an open visit (plan_options, the BC projection: titles, items, prices; no clinical content). Under a
 // savepoint, as other optional page reads: a refusal leaves the page readable and the panel says so (null).

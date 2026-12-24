@@ -1,14 +1,18 @@
 // Jadwal Saya (Saya › Jadwal Saya, 19:229; HYG-NAV-1): the caller's own shifts and leave for the next 14 days and, for performers, their
-// own appointments at the active branch. Read only; schedules are set in Jadwal Praktik (UX-33).
+// own appointments at the active branch; schedules are set in Jadwal Praktik (UX-33). Under them Ajukan Cuti atau Izin with the requests that still wait (0384).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { JadwalKosongScene } from "../../../../components/art/scenes";
-import { ListPage } from "../../../../components/templates/templates";
+import { ListPage, RowList } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { loadJadwalSaya } from "./data";
+import { FormSection } from "../../../../components/templates/form-page";
+import { WorkRow } from "../../../../components/templates/rows";
+import { aboutOf, titleOf, when } from "../permintaan/labels";
+import { type JadwalSaya, loadJadwalSaya } from "./data";
+import { LeaveRequestForm, WithdrawLeave } from "./forms";
 import { LEAVE } from "./model";
 
 export const metadata: Metadata = { title: "Jadwal Saya" };
@@ -21,6 +25,24 @@ const hm = (t: string) => t.slice(0, 5).replace(":", ".");
 const label = "m-0 text-xs font-medium text-muted-foreground";
 const time = (d: Date) => new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }).format(d);
 
+function Ajukan({ r }: { r: Extract<JadwalSaya, { kind: "ok" }> }) {
+  if (r.workAt.length === 0) return null;
+  return (
+    <FormSection id="ajukan" stacked title="Ajukan cuti atau izin" description="Dijawab manajer cabang. Jawabannya muncul di Notifikasi dan Permintaan Saya."
+      action={<Link href="/saya/permintaan" className="inline-flex min-h-[var(--target)] items-center text-sm font-medium text-primary no-underline hover:underline">Lihat jawaban sebelumnya</Link>}>
+      {r.asked.length > 0 && (
+        <RowList label="Pengajuan yang menunggu jawaban">
+          {r.asked.map((q) => (
+            <WorkRow key={q.id} name={`${titleOf(q)} · ${aboutOf(q)}`} badge={<StatusBadge tone="warning">Menunggu</StatusBadge>} detail={[q.branchName, q.reason, `diajukan ${when(q.requestedAt)}`].filter(Boolean).join(" · ")}
+              more={<WithdrawLeave ctx={r.ctx} id={q.id} label={`${titleOf(q)} ${aboutOf(q)} ${q.branchName ?? ""}`} />} />
+          ))}
+        </RowList>
+      )}
+      <LeaveRequestForm ctx={r.ctx} branches={r.workAt} active={r.activeBranchId} today={r.from} />
+    </FormSection>
+  );
+}
+
 async function Body() {
   const r = await loadJadwalSaya();
   if (r.kind === "redirect") redirect(r.to);
@@ -28,12 +50,12 @@ async function Body() {
   const busy = r.days.filter((d) => d.shifts.length || d.leave || d.appointments.length);
   if (busy.length === 0) {
     return (
-      <ListPage as="section" title={TITLE} subtitle={SUB} state={{ kind: "empty", art: <JadwalKosongScene />, message: "Belum ada jadwal untuk 14 hari ke depan. Hubungi manajer cabang jika seharusnya ada." }} />
+      <><ListPage as="section" title={TITLE} subtitle={SUB} primaryAction={{ label: "Ajukan Cuti atau Izin", href: "#ajukan" }} state={{ kind: "empty", art: <JadwalKosongScene />, message: "Belum ada jadwal untuk 14 hari ke depan. Hubungi manajer cabang jika seharusnya ada." }} /><Ajukan r={r} /></>
     );
   }
   const elsewhere = r.appointmentsShown && busy.some((d) => d.shifts.some((s) => s.branch !== r.activeBranch));
   return (
-    <ListPage as="section" title={TITLE} subtitle={SUB} state={{ kind: "rows" }}
+    <><ListPage as="section" title={TITLE} subtitle={SUB} primaryAction={{ label: "Ajukan Cuti atau Izin", href: "#ajukan" }} state={{ kind: "rows" }}
       // Appointments are read at the active branch only; a shift elsewhere may still be booked.
       toolbar={elsewhere && (
         <p className={muted}>{`Janji yang tampil hanya di ${r.activeBranch ?? "cabang aktif"}. Untuk janji di cabang lain, `}<Link href="/saya/cabang" className="font-medium text-primary underline-offset-2 hover:underline">ganti cabang</Link>.</p>
@@ -70,7 +92,7 @@ async function Body() {
           </li>
         ))}
       </ol>
-    </ListPage>
+    </ListPage><Ajukan r={r} /></>
   );
 }
 

@@ -213,7 +213,7 @@ try {
   const gel = fin2.getByLabel(/Gel Pendingin \(dikeluarkan/);
   await gel.fill("1,2,3");
   await fin2.getByRole("button", { name: "Simpan Hasil" }).click();
-  await fin2.getByRole("alert").filter({ hasText: "Jumlah bahan tidak valid." }).waitFor();
+  await fin2.getByRole("alert").filter({ hasText: "Jumlah bahan belum benar." }).waitFor();
   const stopKept = await fin2.getByLabel(/Dihentikan atas pilihan pasien/).isChecked() && !(await fin2.getByLabel(/Selesai sesuai rencana/).isChecked());
   const noteKept = (await fin2.getByLabel("Catatan tindakan").inputValue()) === "Pipi kanan, satu lapis";
   const typedKept = (await fin2.getByLabel("Alasan penghentian").inputValue()) === "Pasien memilih berhenti" && (await gel.inputValue()) === "1,2,3";

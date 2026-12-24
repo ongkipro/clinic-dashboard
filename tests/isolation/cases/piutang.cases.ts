@@ -3,18 +3,19 @@
 // (seeded on the owner pool: its real path needs a performed addition); then runs as the caller's own FO/cashier and owner:
 // B's rows are absent from the lists or not found; every write on B's rows is refused. As B's staff (positive control)
 // everything succeeds. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { decideApproval } from "../../../src/modules/approvals/approvals";
+import { cancelApproval, decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { correctionSheet, correctMethod } from "../../../src/modules/cashier/corrections/corrections";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import {
   collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner,
 } from "../../../src/modules/cashier/receivables/receivables";
 import { payoutOptions, refundDetail, requestPayout, takeOffLine, withdrawRefund } from "../../../src/modules/cashier/refunds/refunds";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -36,16 +37,11 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;
-type Seed = { name: string; patient: string; invoice2: string; line2: string; cashRefund2: string; invoice: string; line: string; cashRefund: string; paidRefund: string; receivable: string; receivable2: string; visit: string; visit2: string };
+type Seed = { name: string; patient: string; invoice2: string; line2: string; cashRefund2: string; invoice: string; line: string; cashRefund: string; paidRefund: string; receivable: string; receivable2: string; visit: string; visit2: string; slip: { id: string; receipt_id: string }; correction: string };
 const latest = new Map<string, Seed>();
 const items = new Map<string, string>();
 async function victim(env: IsolationEnv): Promise<Seed> {
@@ -82,6 +78,17 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const { invoiceId: invoice2 } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { counter: true, patientId: patient }));
   await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoice2, [{ itemId: item!, quantity: 2 }]));
   const line2 = (await env.owner.query(`select id from invoice_lines where invoice_id = $1`, [invoice2])).rows[0].id as string;
+  // 0356: a paid sale of B whose method may be corrected, one of them asked already
+  const paySale = async () => {
+    const { invoiceId } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { counter: true, patientId: patient }));
+    await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoiceId, [{ itemId: item!, quantity: 1 }]));
+    await as(env, t, b, "fo_cashier", (db) => receivePayment(db, k(), invoiceId, [{ method: "cash", amount: 10_000, cashTendered: 10_000 }]));
+    return (await env.owner.query(`select id, receipt_id from payments where invoice_id = $1`, [invoiceId])).rows[0] as { id: string; receipt_id: string };
+  };
+  const slip = await paySale();
+  const asked = await paySale();
+  await as(env, t, b, "fo_cashier", (db) => correctMethod(db, k(), asked.id, { method: "transfer", reason: "Salah tekan B" }));
+  const correction = (await as(env, t, b, "fo_cashier", (db) => correctionSheet(db, asked.receipt_id))).payments[0].corrections[0].approval_id;
   // An open receivable of B on a visit (the owner pool; guards allow the insert shapes).
   const fo = (await env.owner.query(`select s.id from staff s join staff_roles r on r.staff_id = s.id where s.tenant_id = $1 and r.role = 'fo_cashier' limit 1`, [t])).rows[0].id;
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
@@ -118,8 +125,8 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   } finally {
     await env.owner.query(`alter table dispensings enable always trigger dispensings_guard`);
   }
-  for (const x of [name, invoice, invoice2, line, line2, cash.refund_id, cash2.refund_id, paid.refund_id, receivable, receivable2, visit, visit2]) env.victimSecret(x);
-  const r = { name, patient, invoice, line, line2, invoice2, cashRefund: cash.refund_id, cashRefund2: cash2.refund_id, paidRefund: paid.refund_id, receivable, receivable2, visit, visit2 };
+  for (const x of [name, invoice, invoice2, line, line2, cash.refund_id, cash2.refund_id, paid.refund_id, receivable, receivable2, visit, visit2, slip.id, asked.id, correction]) env.victimSecret(x);
+  const r = { name, patient, invoice, line, line2, invoice2, cashRefund: cash.refund_id, cashRefund2: cash2.refund_id, paidRefund: paid.refund_id, receivable, receivable2, visit, visit2, slip, correction };
   latest.set(t, r);
   return r;
 }
@@ -136,11 +143,13 @@ export default defineCases(
   // the list beside a record (parallel slot) reads the same as the page
   ...["/piutang", "/piutang/@daftar", "/piutang/@daftar#default"].map((id) => route(id, "filtered", marker, (env) => asMine(env, "owner", (db) => piutang(db as never, null).then(ok)))),
   route("/piutang/[receivableId]", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => piutang(db as never, null).then((d) => pick(d.receivables, v.receivable)))),
-  route("/piutang/refund/baru", "filtered", marker, (env) => asMine(env, "fo_cashier", (db) => refundPicks(db as never).then(ok))),
-  route("/piutang/refund/[refundId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => refundDetail(db as never, v.cashRefund).then(ok, missing))),
+  route("/piutang/refund/baru", "filtered", marker, async (env, v) => ok({
+    newest: await asMine(env, "fo_cashier", (db) => refundPicks(db as never)), found: await asMine(env, "fo_cashier", (db) => refundPicks(db as never, v.name)) })),
+  route("/piutang/refund/[refundId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => refundDetail(db as never, v.cashRefund)).then(ok, missing)),
+  route("/kasir/struk/[receiptId]/koreksi", "not-found", (env) => latest.get(env.victim.tenantId)?.slip.id ?? "", (env, v) => asMine(env, "fo_cashier", (db) => correctionSheet(db as never, v.slip.receipt_id)).then(ok, missing)),
   // 0249: Batalkan Item and Cairkan Saldo
-  route("/kasir/[invoiceId]/batalkan-item", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => refundOptions(db as never, v.invoice2).then(ok, missing))),
-  route("/kasir/paket-saldo/[patientId]/cairkan", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => payoutOptions(db as never, v.patient).then(ok, missing))),
+  route("/kasir/[invoiceId]/batalkan-item", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => refundOptions(db as never, v.invoice2)).then(ok, missing)),
+  route("/kasir/paket-saldo/[patientId]/cairkan", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => payoutOptions(db as never, v.patient)).then(ok, missing)),
   {
     kind: "action",
     id: "app/(app)/piutang/actions",
@@ -161,7 +170,21 @@ export default defineCases(
         writeOffRequest: await outcome(asMine(env, "fo_cashier", (db) => requestWriteOff(db as never, k(), v.receivable, "Coba lintas"))),
         writeOff: await outcome(asMine(env, "owner", (db) => writeOffAsOwner(db as never, k(), v.receivable2, "Coba hapus buku lintas"))),
       };
-      const read = await asMine(env, "owner", (db) => piutang(db as never, null).then((d) => d.receivables.find((x) => x.id === v.receivable)?.patient.name ?? null, () => null));
+      const read = await asMine(env, "owner", (db) => piutang(db as never, null).then((d) => d.receivables.find((x) => x.id === v.receivable)?.patient.name ?? null)).catch(() => null);
+      return { attempts, body: { ...attempts, read } };
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/kasir/struk/[receiptId]/koreksi/actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.slip.id ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const attempts = {
+        correct: await outcome(asMine(env, "fo_cashier", (db) => correctMethod(db as never, crypto.randomUUID(), v.slip.id, { method: "transfer", reason: "Coba lintas" }))),
+        withdraw: await outcome(asMine(env, "fo_cashier", (db) => cancelApproval(db as never, v.correction))),
+      };
+      const read = await asMine(env, "fo_cashier", (db) => correctionSheet(db as never, v.slip.receipt_id)).then((x) => x.payments[0]?.id ?? null, () => null);
       return { attempts, body: { ...attempts, read } };
     },
   },

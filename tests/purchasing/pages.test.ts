@@ -194,7 +194,7 @@ describe("a medicine order in a branch where the rules hold", () => {
   it("Terima Stok on the item page is the same receipt: purchasing only prepares medicine, the pharmacist is sent to the check; other goods can be corrected", async () => {
     const x = { item: obat, branch: A.b2, reason: "penerimaan", supplier: PBF, batch_no: "ST-1", expiry: day(400), quantity: "2", unit_cost: "5000" };
     expect((await act(PUR, stok.receiveAction, x)).ok).toContain("Apoteker mengonfirmasinya");
-    expect((await act(PH2, stok.receiveAction, x)).error).toContain("Terima lewat Pembelian, Terima Barang");
+    expect((await act(PH2, stok.receiveAction, x)).error).toContain("Catat di Pembelian › Terima Barang");
     const got = await act(PH, stok.receiveAction, { ...x, item: kasa, branch: A.b1, supplier: SUP, batch_no: "ST-2" });
     expect(got.ok).toBe("Stok diterima.");
     const id = (await h.admin.query(`select r.source_id from supplier_receipts r join stock_batches b on b.id = r.batch_id where b.batch_no = 'ST-2'`)).rows[0].source_id as string;
@@ -243,11 +243,11 @@ describe("Catat Faktur", () => {
   });
   it("goods without an order at the limit: the invoice page says it waits for the owner and offers no payment", async () => {
     const got = await act(PH, beli.receiveAction, { supplier: SUP, "item:0": kasa, "batch:0": "KF-9", "expiry:0": day(400), "qty:0": "100", "cost:0": "100000" });
-    expect(await show(PH, "terimaRinci", { id: got.id! })).toContain("Menunggu persetujuan pemilik");
+    expect(await show(PH, "terimaRinci", { id: got.id! })).toContain("Menunggu persetujuan Owner");
     const row = (await h.admin.query(`select id from supplier_receipts where source_id = $1`, [got.id])).rows[0].id as string;
     const inv = await act(PUR, beli.invoiceAction, { supplier: SUP, branch: A.b1, number: "F-901", date: day(0), receipt: row, [`amount:${row}`]: "10000000" });
     const d = await show(FIN, "utangRinci", { id: inv.id! });
-    expect(d).toContain("menunggu persetujuan pemilik");
+    expect(d).toContain("menunggu persetujuan Owner");
     expect(d).not.toContain("Bayar Faktur");
     const approval = (await h.admin.query(`select approval_id from goods_receipt_reviews where source_id = $1`, [got.id])).rows[0].approval_id as string;
     expect(await show(OWN, "persetujuan", { id: approval })).toContain("PT Umum Uji");
@@ -390,8 +390,8 @@ describe("Ubah PO, low stock, all branches, papers", () => {
     expect((await move(main, shelf, [[other, "5"], [other, "4"]])).error).toBeTruthy(); // 9 of 8 over two rows
     expect([await lying(main), await lying(shelf)]).toEqual([[8], [2]]);
     expect((await move(shelf, main, [[batch, "1"], [other, "1"]])).error).toBe("Stok tidak cukup di depot asal.");
-    expect((await move(main, shelf, [[other, "5"]])).ok).toBe("Stok dipindahkan antar depot.");
-    expect((await move(shelf, main, [[batch, "1"], [other, "2"]])).ok).toBe("2 barang dipindahkan antar depot.");
+    expect((await move(main, shelf, [[other, "5"]])).ok).toBe("Stok dipindahkan.");
+    expect((await move(shelf, main, [[batch, "1"], [other, "2"]])).ok).toBe("2 barang dipindahkan.");
     expect([await lying(main), await lying(shelf)]).toEqual([[1, 5], [1, 3]]);
     expect((await move(main, shelf, [[batch, "1"]])).error).toBeUndefined();
     const give = (qty: string) => act(PH, beli.returnAction, { supplier: SUP, batch: `${batch}:${shelf}`, qty, reason: "damaged", note: "Dari rak" });

@@ -185,7 +185,7 @@ describe("T-094 Scenario PR-4 (consent withdrawal)", () => {
     const consentId = (await h.admin.query(`select id from consents where patient_id = $1 and purpose = 'marketing_wa' and withdrawn_at is null`, [pt])).rows[0].id as string;
     expect((await as(FO, (db) => withdrawConsent(db, key(), { consentId, channel: "in_person", reason: "Tidak ingin promosi" }))).ok).toBe(true);
     const port = mockInboxPort();
-    expect(await runOutboundDispatch(worker, { port, now: noonWib(2) })).toEqual({ sent: 1, failed: 0 });
+    expect(await runOutboundDispatch(worker, { port, now: noonWib(3) })).toEqual({ sent: 1, failed: 0 });
     expect(await ob(promo)).toMatchObject({ state: "skipped", skip_reason: "consent_withdrawn", provider_message_id: null });
     expect((await ob(care)).state).toBe("sent");
     expect(port.sent.filter((x) => x.kind === "template")).toHaveLength(1);

@@ -20,7 +20,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadLogbook(typeof q.cabang === "string" ? q.cabang : undefined, "temperature");
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "logbook", page: "/logbook", role: d.role }} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const back = { label: "Suhu Penyimpanan", href: `/logbook?tab=temperature${d.wide ? `&cabang=${d.branch.id}` : ""}` };
   const places = d.ov.places.filter((x) => x.active);
   if (places.length === 0) return <ListPage as="section" title={TITLE} back={back} state={{ kind: "empty", message: "Belum ada tempat penyimpanan. Apoteker atau Penanggung Jawab Klinik menambahkannya lebih dulu." }} />;

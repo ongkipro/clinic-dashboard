@@ -11,10 +11,13 @@ import { FormSection } from "../../../components/templates/form-page";
 import { ItemCell } from "../../../components/templates/person";
 import { Row, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { LinkTabs } from "../../../components/ui/link-tabs";
+import { CopyText } from "../../../components/ui/copy-text";
+import { SecondTrack } from "../../../components/templates/own-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { checklist, checkTreatment, type SiteAdminView } from "../../../modules/public-site";
+import { CHANNEL_LABEL, LINK_CHANNELS } from "../../../modules/crm/sources/labels";
+import { channelLink } from "../../(public)/[slug]/booking/model";
 import { loadSitus } from "./data";
 import { when } from "./dokter/labels";
 import { PublishControls, SiteSettingsForm } from "./forms";
@@ -59,7 +62,7 @@ function Treatments({ d: { view, canEdit }, status }: { d: SitusOk; status: SP[s
   return (
     <FormSection title="Perawatan" description={`${rows.length} perawatan. Pilih satu untuk ${canEdit ? "mengisi" : "meninjau"} teksnya di situs.`} stacked>
       {(states.length > 1 || chosen) && (
-        <LinkTabs label="Status teks" ariaCurrent="true" as="div" items={[{ label: "Semua", href: base, active: !chosen, count: rows.length }, ...states]} />
+        <SecondTrack label="Status teks" short="Status" items={[{ label: "Semua", href: base, active: !chosen, count: rows.length }, ...states]} />
       )}
       {shown.length === 0 ? <EmptyState message="Tidak ada perawatan dengan status ini." /> : (
         // A table where the box is wide enough, else one short row per treatment (a card each would make a long phone page).
@@ -153,7 +156,30 @@ function Publishing({ d: { ctx, view, role, canEdit } }: { d: SitusOk }) {
         <PublishControls ctx={ctx} state={view.site?.state ?? "draft"} slug={view.site?.slug ?? null} blocked={blocked.length > 0} offline={offline(view)}
           last={view.recentVersions[0] ? when(view.recentVersions[0].publishedAt) : null} />
       )}
+      {canEdit && <ChannelLinks slug={view.site?.state === "published" && !offline(view) ? view.site.slug : null} />}
     </>
+  );
+}
+
+// One booking link per channel (x-b-growth): a patient who books through it is counted under that source in Laporan Atribusi. The link holds the channel only.
+function ChannelLinks({ slug }: { slug: string | null }) {
+  const host = process.env.BOOKING_HOST?.trim();
+  return (
+    <FormSection title="Tautan booking per saluran" description="Pasang di profil atau iklan saluran itu. Pasien baru dari tautan ini terhitung sendiri di Laporan Atribusi.">
+      {!slug || !host ? <p className="m-0 text-sm text-muted-foreground">{slug ? "Alamat situs klinik belum dipasang. Hubungi KlinikMu." : "Tautan muncul setelah situs terbit dan bisa dibuka calon pasien."}</p> : (
+        <ul aria-label="Tautan booking per saluran" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+          {LINK_CHANNELS.map((c) => (
+            <li key={c} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+              <span className="grid min-w-0 flex-[1_1_16rem] gap-0.5 text-sm">
+                <span className="font-medium">{CHANNEL_LABEL[c]}</span>
+                <span className="text-muted-foreground [overflow-wrap:anywhere]">{channelLink(host, slug, c)}</span>
+              </span>
+              <CopyText text={channelLink(host, slug, c)} name={`Tautan ${CHANNEL_LABEL[c]}`} label="Salin Tautan" size="sm" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </FormSection>
   );
 }
 

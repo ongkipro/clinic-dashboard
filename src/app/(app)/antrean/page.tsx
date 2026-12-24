@@ -27,14 +27,14 @@ export const metadata: Metadata = { title: "Antrean" };
 type Q = { cabang?: string; aksi?: string };
 const way = "inline-flex min-h-[var(--target)] items-center font-medium text-primary underline-offset-2 hover:underline focus-visible:underline";
 const muted = "m-0 text-xs text-muted-foreground";
-const HEAD = { title: "Antrean", subtitle: "Nomor antrean hari ini: panggil pasien ke ruangnya." };
+const HEAD = { title: "Antrean", subtitle: "Panggil pasien ke ruangnya dan catat yang datang tanpa janji." };
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
   const p = await loadAntrean(q);
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <ListPage {...HEAD} state={{ kind: "permission", object: "antrean", page: "/antrean", role: p.role }} />;
-  if (p.kind === "no-branch") return <ListPage {...HEAD} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka antreannya.", action: "Pilih Cabang", actionHref: "/saya/cabang", art: <PilihCabangScene /> }} />;
+  if (p.kind === "no-branch") return <ListPage {...HEAD} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka antreannya.", action: "Pilih Cabang", actionHref: "/saya/cabang", art: <PilihCabangScene /> }} />;
   const tz = p.board.timezone;
   const zone = ZONE[tz] ?? "";
   const named = p.pickBranch ? p.branch.id : null;
@@ -43,10 +43,15 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const opened = q.aksi === "datang";
   const by = (s: ReturnType<typeof listOf>) => p.board.tickets.filter((t) => list(t) === s);
   const why = (t: Ticket) => fact(t)?.service ?? PURPOSE[fact(t)?.purpose ?? ""];
+  // Whose care has begun is not in the room she was called to any more: the row says since when instead.
+  const said = (t: Ticket) => {
+    const since = list(t) === "dilayani" ? fact(t)?.servedAt : null;
+    return since ? [`dilayani sejak ${time(since, tz)}\u00a0${zone}`] : t.roomName ? [t.roomName, ...(t.calledAt ? [`${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [];
+  };
   const row = (t: Ticket) => (
     // the state is the heading above the list
     <WorkRow key={t.id} work={t.id} person name={t.patientName} lead={<span className="text-xl font-bold leading-7">{t.number}</span>}
-      detail={[t.patientMrn, t.kind === "walk_in" ? "tanpa janji" : "dengan janji", ...(why(t) ? [why(t)] : []), ...(t.roomName ? [t.roomName, ...(t.calledAt ? [`${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [])].join(" · ")}
+      detail={[t.patientMrn, t.kind === "walk_in" ? "tanpa janji" : "dengan janji", ...(why(t) ? [why(t)] : []), ...said(t)].join(" · ")}
       more={<TicketActions ctx={p.ctx} ticket={t.id} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state} />}
       badge={fact(t) && <ArrivalBadges patientId={t.patientId} name={t.patientName} missing={p.facts?.missing[t.patientId]} pack={fact(t)!.package} openPack={p.openPack} />} />
   );
@@ -58,7 +63,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <FormSection id="datang" title="Pasien Datang tanpa janji" stacked
         description={REGISTRARS.includes(p.role)
           ? "Cari pasiennya, atau isi empat data untuk pasien baru. Pasien dengan janji dicatat datang di Hari Ini."
-          : "Pasien baru didaftarkan oleh FO atau CS Pusat. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor."}>
+          : "Pasien baru didaftarkan oleh front office atau CS pusat. Pasien dengan janji dicatat datang di Hari Ini."}>
         {/* the key: the header's link mounts the search again, with the cursor in it */}
         <WalkIn key={opened ? "datang" : ""} ctx={p.ctx} branch={named} focus={opened} register={REGISTRARS.includes(p.role) ? p.branch.id : null} />
         {/* the two other ways in, quieter than the search above them */}
@@ -90,7 +95,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           action={{ label: "Pasien Datang tanpa janji", href: `/antrean?${named ? `cabang=${named}&` : ""}aksi=datang#datang`, icon: <UserPlus /> }} />
         <Announcement quiet />
         <div className="min-w-0 empty:hidden"><BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/antrean" /></div>
-        {!p.facts && p.board.tickets.length > 0 && <p role="status" className={muted}>Kelengkapan data, paket, dan status pelayanan belum bisa dimuat. Muat ulang halaman.</p>}
+        {!p.facts && p.board.tickets.length > 0 && <p role="status" className={muted}>Tanda data belum lengkap, paket, dan status pelayanan belum bisa dimuat. Muat ulang halaman.</p>}
         <Board key={p.branch.id} groups={groups} rows={Object.fromEntries(p.board.tickets.map((t) => [t.id, row(t)]))} first={opened ? walkIn : undefined} forms={opened ? displays || null : <>{walkIn}{displays}</>}
           finished={by("selesai").map((t) => <WorkRow key={t.id} person name={t.patientName} lead={t.number} detail={t.patientMrn} />)}
           empty={<Empty art={<HariTenangScene />} message={groups.selesai.length === 0 ? "Belum ada nomor antrean hari ini." : "Tidak ada yang menunggu. Semua nomor hari ini sudah selesai."} />} />

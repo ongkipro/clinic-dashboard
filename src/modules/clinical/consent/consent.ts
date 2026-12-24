@@ -5,30 +5,17 @@
 import type { GuardianPaper } from "./guardian-text";
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { sniff } from "../media/image";
 import type { GUARDIAN_RELATIONS } from "../../patients/schema";
 import type { CONSENT_SIGNERS, CONSENT_STATES, DOSE_UNITS, REVIEW_DECISIONS } from "../schema";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class ConsentError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-export async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new ConsentError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class ConsentError extends CommandError {}
+export const { call } = refusals(ConsentError, KNOWN);
 export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, fn: (c: pg.ClientBase) => Promise<T>) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, fn));
@@ -66,6 +53,7 @@ export async function consentText(db: pg.ClientBase, visitId: string, planId: st
 // ── Capture (UX-39) ──────────────────────────────────────────────────────────────────────────────
 export type CaptureInput = {
   visitId: string; planId: string; signer: Signer; guardianName?: string; guardianRelation?: GuardianRelation;
+  guardianText?: string; // the paragraph shown to the guardian of a minor, "" when none was; the database refuses another one
   expectedHash: string; signature: Buffer;
 };
 // The signature must be a PNG of at least 320 × 160 px and at most 200 KB. The command record holds its sha256.
@@ -77,6 +65,7 @@ export async function captureConsent(db: pg.ClientBase, key: string, i: CaptureI
   if (i.signer === "guardian") {
     p.guardian_name = i.guardianName ?? "";
     p.guardian_relation = i.guardianRelation ?? "";
+    if (i.guardianText !== undefined) p.guardian_text = i.guardianText;
   }
   const sigHash = createHash("sha256").update(i.signature).digest("hex");
   const out = await command<string>(db, "procedure_consent_capture", key, { visit_id: i.visitId, plan_id: i.planId, consent: p, signature_sha256: sigHash }, async (c) =>

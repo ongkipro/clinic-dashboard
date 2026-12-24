@@ -68,6 +68,7 @@ export const invoices = pgTable(
     unique("invoices_number_key").on(t.tenantId, t.number),
     foreignKey({ name: "invoices_void_approval_fk", columns: [t.tenantId, t.voidApprovalId], foreignColumns: [approvals.tenantId, approvals.id] }).onDelete("restrict"),
     index("invoices_branch_idx").on(t.tenantId, t.branchId, t.state, t.issuedAt),
+    index("invoices_patient_idx").on(t.tenantId, t.patientId, t.issuedAt), // 0364
     index("invoices_visit_idx").on(t.tenantId, t.visitId), // 0186 (HYG-AUDIT-108): the sub-ledger joins a delivery to its visit's invoices
     check("invoices_check", sql`${t.state} in (${inList(PATIENT_INVOICE_STATES)}) and ${KEY(t.commandKey)}
       and ${t.soldBranchId} = ${t.branchId}
@@ -1108,5 +1109,53 @@ export const cashShiftCountLines = pgTable(
     unique("cash_shift_count_lines_method_key").on(t.tenantId, t.countId, t.method),
     check("cash_shift_count_lines_check", sql`${t.method} in (${inList(PATIENT_PAYMENT_METHODS)}) and ${t.payments} >= 0 and ${t.received} >= 0 and ${t.paidOut} >= 0
       and (${t.method} = 'cash' or ${t.paidOut} = 0) and ((${t.method} = 'cash') = (${t.counted} is not null))`),
+  ],
+);
+
+// 0356: the right method of a payment recorded with a wrong one; the payment stays. View payments_now (SQL only) reads the approved one.
+export const METHOD_CORRECTION_STATES = ["pending", "approved", "rejected", "cancelled", "replaced"] as const;
+export const paymentMethodCorrections = pgTable(
+  "payment_method_corrections",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    paymentId: uuid("payment_id").notNull(),
+    receiptId: uuid("receipt_id").notNull(),
+    shiftId: uuid("shift_id").notNull(), // the shift of the payment
+    methodFrom: text("method_from").notNull(),
+    methodTo: text("method_to").notNull(),
+    details: jsonb("details"),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    state: text("state", { enum: METHOD_CORRECTION_STATES }).notNull().default("pending"),
+    approvalId: uuid("approval_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_method_corrections_payment_fk", columns: [t.tenantId, t.branchId, t.paymentId], foreignColumns: [payments.tenantId, payments.branchId, payments.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_method_corrections_receipt_fk", columns: [t.tenantId, t.branchId, t.receiptId], foreignColumns: [receipts.tenantId, receipts.branchId, receipts.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_method_corrections_shift_fk", columns: [t.tenantId, t.branchId, t.shiftId], foreignColumns: [cashShifts.tenantId, cashShifts.branchId, cashShifts.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_method_corrections_approval_fk", columns: [t.tenantId, t.approvalId], foreignColumns: [approvals.tenantId, approvals.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_method_corrections_requested_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("payment_method_corrections_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("payment_method_corrections_command_key").on(t.tenantId, t.commandKey),
+    unique("payment_method_corrections_approval_key").on(t.tenantId, t.approvalId),
+    uniqueIndex("payment_method_corrections_live_key").on(t.tenantId, t.paymentId).where(sql`${t.state} = 'approved'`),
+    uniqueIndex("payment_method_corrections_pending_key").on(t.tenantId, t.paymentId).where(sql`${t.state} = 'pending'`),
+    uniqueIndex("payment_method_corrections_qris_key").on(t.tenantId, sql`upper(${t.details} ->> 'reference')`).where(sql`${t.methodTo} = 'qris_manual' and ${t.state} in ('pending','approved')`),
+    index("payment_method_corrections_shift_idx").on(t.tenantId, t.shiftId),
+    index("payment_method_corrections_receipt_idx").on(t.tenantId, t.receiptId),
+    check("payment_method_corrections_check", sql`${t.methodFrom} in ('cash','edc','transfer','qris_manual') and ${t.methodTo} in ('cash','edc','transfer','qris_manual')
+      and ${t.methodFrom} <> ${t.methodTo} and ${t.amount} between 1 and 1000000000000 and length(${t.reason}) between 3 and 500
+      and ${t.state} in ('pending','approved','rejected','cancelled','replaced') and (${t.state} = 'pending') = (${t.decidedAt} is null)
+      and ${t.requestedAs} in ('owner','manager','fo_cashier','finance') and (${t.details} is null or jsonb_typeof(${t.details}) = 'object')
+      and (${t.methodTo} <> 'qris_manual' or coalesce(${t.details} ->> 'reference', '') ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{5,59}$')
+      and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
   ],
 );

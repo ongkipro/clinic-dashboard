@@ -12,6 +12,7 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { useTrackUnsaved } from "../../../../components/ui/unsaved";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { DoctorConsentRecord } from "../../../../modules/public-site";
 import { ConfirmSubmit } from "../../kasir/confirm";
@@ -27,10 +28,6 @@ function Refusal({ s }: { s: DoctorConsentState }) {
       {s.violations && <ul className="m-0 list-disc pl-5 font-normal">{s.violations.map((v, i) => <li key={i}>{v}</li>)}</ul>}
     </FormNotice>
   );
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {

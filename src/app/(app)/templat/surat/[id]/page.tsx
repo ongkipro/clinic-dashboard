@@ -33,7 +33,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       avatar
       title={l.patient_name}
       back={{ label: "Surat", href: "/templat/surat" }}
-      status={signed ? { tone: "locked", label: `Tertanda · versi ${l.versions[0]?.version ?? 1}` } : { tone: "draft", label: "Draf" }}
+      status={signed ? { tone: "locked", label: `Ditandatangani · versi ${l.versions[0]?.version ?? 1}` } : { tone: "draft", label: "Draf" }}
       subtitle={`${l.patient_mrn} · ${LETTER_TYPE_LABEL[l.letter_type]}`}
       secondary={signed ? [{ label: "Unduh PDF", href: `/templat/surat/${l.id}/pdf`, icon: <Download />, download: true }] : undefined}
       facts={[

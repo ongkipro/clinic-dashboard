@@ -76,13 +76,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               { id: "bulan", label: "Bulan", cell: (b) => <ItemCell name={month(b.period)} href={`/komisi/batch/${b.id}`} /> },
               { id: "tutup", label: "Tanggal tutup", cell: (b) => closes(b.period_end) },
               { id: "penerima", label: "Penerima", numeric: true, off: pending, cell: (b) => (pending(b) ? "Masih berubah" : b.recipients) },
-              { id: "nilai", label: "Dibayarkan", numeric: true, off: pending, cell: (b) => (pending(b) ? "Angka sementara di dalam batch" : rp(Number(b.net_payable))) },
+              { id: "nilai", label: "Dibayarkan", numeric: true, off: pending, cell: (b) => (pending(b) ? "Belum pasti, lihat batch" : rp(Number(b.net_payable))) },
               { id: "bayar", label: "Tanggal bayar", off: (b) => !b.paid_at && !b.pay_on, cell: (b) => (b.paid_at ? day(b.paid_at) : b.pay_on ? `${day(b.pay_on)}${overdue(b) ? " (sudah lewat)" : ""}` : "Belum ditentukan") },
               { id: "pengaju", label: "Diajukan oleh", off: (b) => !b.submitted_by, cell: (b) => b.submitted_by ?? "Belum diajukan" },
               { id: "status", label: "Status", cell: (b) => <StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge> },
             ]} row={(b) => (
               <WorkRow key={b.id} href={`/komisi/batch/${b.id}`} name={month(b.period)} badge={<StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge>}
-                detail={[`Tutup ${closes(b.period_end)}`, pending(b) ? "angka sementara di dalam batch" : `${b.recipients} penerima · ${rp(Number(b.net_payable))}`, b.pay_on && b.state !== "paid" && `bayar ${day(b.pay_on)}${overdue(b) ? ", sudah lewat" : ""}`, b.submitted_by && `diajukan ${b.submitted_by}`].filter(Boolean).join(" · ")} />
+                detail={[`Tutup ${closes(b.period_end)}`, pending(b) ? "jumlahnya belum pasti" : `${b.recipients} penerima · ${rp(Number(b.net_payable))}`, b.pay_on && b.state !== "paid" && `bayar ${day(b.pay_on)}${overdue(b) ? ", sudah lewat" : ""}`, b.submitted_by && `diajukan ${b.submitted_by}`].filter(Boolean).join(" · ")} />
             )} />
           ) : (
             // the card is the box of this state

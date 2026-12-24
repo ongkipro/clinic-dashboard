@@ -223,7 +223,7 @@ describe("GAP-07 catalog import: roles (IAM-11) and tenant isolation", () => {
     const f = csv("produk,ST-1,Produk Stale,barang kena pajak,Barang,1000,,");
     expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID(), synthetic: "on" }, true))).toMatchObject({ error: STALE_CONTEXT });
     expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: "bukan-kunci", synthetic: "on" }))).toMatchObject({ error: expect.stringMatching(/kedaluwarsa/) });
-    expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/sintetis/) });
+    expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/data contoh/) });
     expect(await versionsOf("ST-1")).toEqual([]);
   });
 

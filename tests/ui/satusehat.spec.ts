@@ -158,8 +158,8 @@ try {
   await list(doc.p, "Kunjungan saya").waitFor();
   const d0 = await main(doc.p);
   const mine = await list(doc.p, "Kunjungan saya").locator(":scope > li").count();
-  flow.push(["doctor: his two visits named by patient, with per-type states and the rejected code (Kunjungan: Dikonfirmasi on the confirmed one), no counts, no exceptions, no other doctor's visits",
-    mine === 2 && /Kunjungan: Dikonfirmasi/.test(d0) && /Kunjungan: Ditolak \(kode invalid\)/.test(d0) && /Siti Rahma\s+\d/.test(d0) && /Dewi Lestari\s+\d/.test(d0) && !/Ringkasan|Perlu Ditangani/.test(d0) && !leak(await doc.p.content())]);
+  flow.push(["doctor: his two visits named by patient, with per-type states and the rejected code (Kunjungan: Diterima on the confirmed one), no counts, no exceptions, no other doctor's visits",
+    mine === 2 && /Kunjungan: Diterima/.test(d0) && /Kunjungan: Ditolak \(kode invalid\)/.test(d0) && /Siti Rahma\s+\d/.test(d0) && /Dewi Lestari\s+\d/.test(d0) && !/Ringkasan|Perlu Ditangani/.test(d0) && !leak(await doc.p.content())]);
   await layouts(doc.p, "/satusehat", "dokter");
   await doc.c.close();
 
@@ -218,7 +218,7 @@ try {
   await fh.p.getByText("Nomor IHS tenaga kesehatan disimpan.").first().waitFor();
   flow.push(["success: practitioner IHS entered by hand", /IHS N10000009/.test(await rowOf(fh.p, "Tenaga kesehatan", "Ners Dita").innerText())]);
   await rowOf(fh.p, "Layanan", "LSR-01").getByText("Isi kode").click();
-  const svc = fh.p.getByRole("form", { name: /^Pemetaan ICD-9 CM untuk/ });
+  const svc = fh.p.getByRole("form", { name: /^Kode ICD-9 CM untuk/ });
   await svc.getByLabel("Kode ICD-9 CM", { exact: true }).fill("99.29");
   await svc.getByLabel("Nama tindakan ICD-9 CM", { exact: true }).fill("Injeksi terapi lain");
   await svc.getByRole("button", { name: "Simpan Kode" }).click();
@@ -241,7 +241,7 @@ try {
   const focused = await fh.p.evaluate(() => (document.activeElement?.textContent ?? "").trim());
   await fh.p.keyboard.press("Enter");
   await fh.p.waitForURL(/\/satusehat\?ok=dikirim-ulang/);
-  await fh.p.getByText("Item dimasukkan lagi ke antrean.").first().waitFor();
+  await fh.p.getByText("Data masuk antrean kirim lagi.").first().waitFor();
   const after = list(fh.p, "Data yang perlu ditangani");
   flow.push(["keyboard: reason by arrow keys, Tab reaches Kirim Ulang, Enter re-queues; the rejected card leaves the list",
     focused === "Kirim Ulang" && (await after.locator("li").filter({ hasText: "Siti Rahma" }).count()) === 0]);
@@ -266,7 +266,7 @@ try {
   await own.p.waitForURL(new RegExp(`cabang=${seed.branches.b2}`));
   await own.p.getByText("Kredensial cabang belum aktif.").waitFor();
   const bl = await main(own.p);
-  flow.push(["blocked: Bintaro shows Kredensial cabang belum aktif with the way out; with nothing held it names no Kirim Ulang", /Isi kredensial di bawah\. Data kunjungan belum bisa dikirim/.test(bl) && !/Kirim Ulang/.test(bl)]);
+  flow.push(["blocked: Bintaro shows Kredensial cabang belum aktif with the way out; with nothing held it names no Kirim Ulang", /Isi kredensial dari portal SATUSEHAT di bawah\. Data kunjungan belum bisa dikirim/.test(bl) && !/Kirim Ulang/.test(bl)]);
   flow.push(["empty: Bintaro has nothing rejected or held", /Tidak ada data yang ditolak atau ditahan/.test(await main(own.p))]);
   const cf = own.p.getByRole("form", { name: "Kredensial cabang" });
   await cf.getByLabel("ID organisasi").fill("99999999");

@@ -78,10 +78,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
             </div>
             {/* Review r1 P1-3: the notice follows a complete set (STR + permit of one profession, verified, in force). */}
             {d.staff.active && lacking.length > 0 && (
-              <BlockedState reason={`Izin belum lengkap untuk ${lacking.join(" dan ")}`} unblock="Tindakan klinis di sebuah cabang butuh STR dan SIP cabang itu yang terverifikasi dan masih berlaku" />
+              <BlockedState reason={`Izin belum lengkap untuk ${lacking.join(" dan ")}`} unblock="Tindakan klinis di sebuah cabang butuh STR dan izin praktik di cabang itu (SIP, SIPP, atau SIPA) yang terverifikasi dan masih berlaku" />
             )}
             {d.credentials.length === 0 ? (
-              <p className="m-0 text-sm text-muted-foreground">Belum ada kredensial yang dicatat.</p>
+              <p className="m-0 text-sm text-muted-foreground">Belum ada STR atau SIP yang dicatat.</p>
             ) : (
               <ul className="m-0 grid list-none divide-y divide-border p-0">
                 {d.credentials.map((c) => {
@@ -147,7 +147,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <span className="text-xs text-muted-foreground">Terakhir aktif {fmt.format(s.lastActiveAt)}{s.revoked ? " · dicabut" : ""}</span>
       </span>
       {/* the words of the quiet button end with the card, not its padding */}
-      {manage && !s.revoked && <div className="min-w-0 [&>form>button[data-variant=ghost]]:-me-4 [&>form>button[data-variant=ghost]]:whitespace-nowrap"><RevokeSession quiet staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ask={`Cabut sesi ${device(s.userAgent)}? ${d.staff.name} keluar dari perangkat itu pada permintaan berikutnya.`} ctx={d.ctx} /></div>}
+      {manage && !s.revoked && <div className="min-w-0 [&>form>button[data-variant=ghost]]:-me-4 [&>form>button[data-variant=ghost]]:whitespace-nowrap"><RevokeSession quiet staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ask={`Cabut sesi ${device(s.userAgent)}? ${d.staff.name} keluar dari perangkat itu begitu halaman berikutnya dibuka.`} ctx={d.ctx} /></div>}
     </li>
   );
   // effective_to is the end of the last working day, so the moment before it names the day.

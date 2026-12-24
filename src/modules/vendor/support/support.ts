@@ -5,23 +5,9 @@
 // policies admit rows only for that backend and transaction, in the session's tenant and
 // declared tables, while it is active.
 import type pg from "pg";
-import type { ConsoleCall, Result } from "../tenants/tenants";
+import { call, type ConsoleCall } from "../tenants/tenants";
 import { countEachTenant, type Queryable } from "../../../lib/each-tenant";
 import { call as orgCall } from "../../org/access/access";
-import { type RefusalSubject, withAuthorityRecheck } from "../authority";
-
-async function call<T>(db: pg.Pool, sql: string, args: unknown[], subject: RefusalSubject = { object: null }): Promise<Result<T>> {
-  // HYG-008b: the entry point re-reads its caller's authority after its last wait; a refusal
-  // there rolls the statement back and is logged in its own transaction, attributed to `subject`
-  // (withAuthorityRecheck). Calls that are not console entry points never raise it.
-  const fn = /select (vendor_console_[a-z_]+)\(/.exec(sql)?.[1];
-  const once = async () => {
-    const r = (await db.query<{ r: { ok: boolean; code?: string; reason?: string } & T }>(sql, args)).rows[0].r;
-    return r.ok ? ({ ok: true, data: r } as const) : ({ ok: false, code: r.code ?? "ERR_FORBIDDEN", reason: r.reason } as const);
-  };
-  if (!fn) return once();
-  return withAuthorityRecheck(db, { token: String(args[0]), ip: String(args[1]) }, fn, subject, once);
-}
 
 export type OpenInput = { tenantId: string | null; purpose: string; scope: string[]; minutes: number };
 export function openSession(db: pg.Pool, c: ConsoleCall, i: OpenInput) {
@@ -39,6 +25,7 @@ export type SessionRow = {
   state: "pending_approval" | "active" | "expired" | "ended"; requested_at: string; ends_at: string | null; extended: boolean; end_reason: string | null;
   mine: boolean; // the caller opened it (G-03: only the opener may extend or end it)
   tenant_name: string | null; // the session banner (UI-17)
+  activated_at: string | null; ended_at: string | null; records_read: number; // 0405: a count, never which records
 };
 export type SupportKind = { table: string; class: "config" | "personal" | "clinical" | "money_total" };
 export function listSessions(db: pg.Pool, c: ConsoleCall, tenantId: string | null) {

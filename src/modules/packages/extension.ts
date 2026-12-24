@@ -43,3 +43,10 @@ export type ExpiringPackage = {
 // Owner (every branch) and manager (own branch): unused sessions, last day at most 14 days away.
 export const expiringPackages = (db: pg.ClientBase) =>
   call(async () => (await db.query(`select package_expiring() as r`)).rows[0].r as { days: number; rows: ExpiringPackage[] });
+// Belum Dijadwalkan: a session left, none reserved and no appointment to come. `due_on`: from when the next session is due (package_due_on).
+export type UnscheduledPackage = {
+  id: string; patient: { id: string; name: string | null; mrn: string } | null; branch_id: string; branch: string; name: string; left: number;
+  last_on: string | null; last_day: string; due_on: string; due: boolean; not_started: boolean;
+};
+export const unscheduledPackages = (db: pg.ClientBase) =>
+  call(async () => (await db.query(`select package_unscheduled() as r`)).rows[0].r as { total: number; due: number; rows: UnscheduledPackage[] });

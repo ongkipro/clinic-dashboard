@@ -5,11 +5,14 @@
 // after every answer: n) and lets the database decide authority and the facts behind each step (DEC-104, DEC-105).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
+import { known } from "../kasir/retry";
 import { CommandError } from "../../../lib/command";
+import { keep, str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { type DoneOutcome, followupPhone, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
 import { recordSurvey, type SurveyScore } from "../../../modules/crm/surveys/surveys";
-import { type CampaignChannel, createLead, type LeadSource, type LostReason, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
+import { type CampaignChannel, type ContactResult, createLead, type LeadSource, type LostReason, recordLeadContact, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
 import { recordReferral, REFERRAL_REFUSAL } from "../../../modules/crm/referrals/referrals";
 import { askedToBeRemoved } from "../../../modules/privacy/contacts/contacts";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -18,62 +21,64 @@ import { normalisePhone } from "../../../modules/patients/patients";
 import { searchPatients } from "../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { REASON as RULE } from "../pasienku/model";
-import { DONE_OUTCOME, FU_VIEWS, SCOPE_FILTERS } from "./labels";
+import { CONTACT_RESULT, DONE_OUTCOME, FU_VIEWS, SCOPE_FILTERS } from "./labels";
 
 export type LeadState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCES = ["walk_in", "phone", "instagram", "tiktok", "website", "referral", "ads", "other"];
 const REASONS = ["harga", "jadwal", "lokasi", "tidak_merespons", "memilih_klinik_lain", "tidak_cocok", "duplikat", "lainnya"];
 const CHANNELS = ["whatsapp", "instagram", "tiktok", "website", "referral", "ads", "event", "other"];
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melakukan aksi ini.",
   ERR_NOT_FOUND: "Lead tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah lead.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Akses klinik sedang dibatasi, jadi lead belum bisa diubah. Tanyakan ke Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
   ...REFERRAL_REFUSAL,
-  payment_required: "Belum ada pembayaran untuk konversi.",
+  payment_required: "Pasien ini belum membayar, jadi lead belum bisa ditandai bayar.",
   appointment_required: "Belum ada janji temu untuk pasien ini. Buat janji di Jadwal lebih dulu.",
   visit_required: "Pasien belum datang untuk janji ini.",
   match_patient_first: "Cocokkan lead dengan pasien lebih dulu.",
-  stage_order: "Tahap ini tidak bisa dilompati.",
+  stage_order: "Tahap lead berurutan. Selesaikan tahap sebelumnya dulu.",
   open_lead_exists: "Sudah ada lead terbuka untuk pasien atau percakapan ini.",
   lead_closed: "Lead ini sudah selesai.",
   already_routed: "Lead ini sudah diarahkan ke cabang.",
-  lost_reason: "Pilih alasan; untuk Lainnya tulis catatan (minimal 3 karakter).",
+  lost_reason: "Pilih alasan; untuk Lainnya tulis catatan (minimal 3 huruf).",
   campaign_code_taken: "Kode kampanye sudah dipakai.",
   "branch not found": "Cabang tidak ditemukan.",
   "patient not found": "Pasien tidak ditemukan.",
   "campaign not found": "Kampanye tidak ditemukan atau tidak aktif.",
-  contact_name: "Nama kontak 2–120 karakter.",
+  contact_name: "Isi nama kontak, 2 sampai 120 huruf.",
+  open_lead_same_number: "Nomor ini sudah ada di lead yang masih terbuka. Buka lead itu di daftar, atau centang pilihan orang lain di formulir ini.",
   asked_removed: "Pemilik nomor ini pernah meminta datanya dihapus. Simpan hanya kalau orangnya sendiri yang menghubungi klinik lagi.",
   contact_cleared: "Data orang ini sudah dihapus, jadi lead ini tidak dapat diubah.",
+  // lead_contact_record (0366)
+  contact_result: "Pilih hasil kontak.",
+  contact_next_on: "Pilih tanggal dari hari ini sampai 90 hari ke depan.",
+  contact_note: "Tulis catatan 3 sampai 200 huruf, atau kosongkan.",
+  contact_stage: "Lead ini sudah booking atau selesai, jadi kontaknya tidak dicatat di sini lagi.",
   // followup_update (0108)
   "follow-up not found": "Tindak lanjut tidak ditemukan. Muat ulang halaman.",
   followup_closed: "Tindak lanjut ini sudah ditutup. Muat ulang halaman.",
-  outcome: "Pilih hasil; untuk Lainnya tulis catatan (minimal 3 karakter).",
-  note: "Tulis alasan (minimal 3 karakter).",
+  outcome: "Pilih hasil; untuk Lainnya tulis catatan (minimal 3 huruf).",
+  note: "Tulis alasan (minimal 3 huruf).",
   due_on: "Pilih tanggal setelah jatuh tempo, paling lambat 90 hari dari hari ini.",
   "staff not found": "Staf tidak ditemukan atau tidak melayani antrean ini.",
   // survey_record (0113)
   "visit not found": "Kunjungan tidak ditemukan di cabang Anda. Muat ulang halaman.",
   visit_open: "Kunjungan ini belum ditutup; survei dicatat setelah kunjungan selesai.",
   visit_surveyed: "Kunjungan ini sudah punya survei.",
-  survey: "Pilih kunjungan dan skor 1–5.",
+  survey: "Pilih kunjungan dan skor 1 sampai 5.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const next = (p: LeadState, s: LeadState): LeadState => ({ ...s, n: (p.n ?? 0) + 1 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("lead: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("lead", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: LeadState, f: FormData, fn: (db: Db, key: string) => Promise<R>, ok: string, keyed: boolean, path: string, go?: (r: R) => string): Promise<LeadState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -86,7 +91,7 @@ async function run<R>(p: LeadState, f: FormData, fn: (db: Db, key: string) => Pr
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir rule).
-    if (!(e instanceof CommandError) && !(e instanceof GoLiveBlockedError)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
@@ -110,11 +115,11 @@ export async function createLeadAction(p: LeadState, f: FormData): Promise<LeadS
   const s = await run(p, f, async (db, key) => {
     // Who asked to be removed is not approached again: only a person who came back by themselves is written down (ACCESS-13; the lawyer confirms the mark)
     if (phone && f.get("came_back") !== "on" && (await askedToBeRemoved(db, phone))) throw Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "asked_removed" });
-    const lead = await createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined });
+    const lead = await createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined, onePerNumber: f.get("other_person") !== "on" });
     if (inviter) await recordReferral(db, `${key}:ajak`, { leadId: lead.leadId }, { inviterId: inviter, mayKnow: f.get("inviter_may_know") === "on" });
     return lead;
   }, "", true, "/lead", (r) => `/lead/${r.leadId}?ok=created`);
-  return s.error === REASON.asked_removed ? { ...s, values: { ...s.values, removed: "1" } } : s;
+  return s.error === REASON.asked_removed ? { ...s, values: { ...s.values, removed: "1" } } : s.error === REASON.open_lead_same_number ? { ...s, values: { ...s.values, twin: "1" } } : s;
 }
 // Diajak oleh on a lead that is open already (q-market-7): choose, change or take the name off.
 export async function leadReferralAction(p: LeadState, f: FormData): Promise<LeadState> {
@@ -135,6 +140,18 @@ export async function stageAction(p: LeadState, f: FormData): Promise<LeadState>
   }
   if (!["contacted", "booked", "arrived", "converted", "new"].includes(to)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => setLeadStage(db, key, lead, { to } as never), "", true, `/lead/${lead}`, () => `/lead/${lead}?ok=${to}`);
+}
+// Catat Kontak (0366): the result, the day to reach the person again and a short note.
+export async function leadContactAction(p: LeadState, f: FormData): Promise<LeadState> {
+  const lead = str(f, "lead");
+  const result = str(f, "result");
+  const nextOn = str(f, "next_on");
+  const note = str(f, "note");
+  if (!UUID.test(lead)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  if (!Object.hasOwn(CONTACT_RESULT, result)) return next(p, { error: REASON.contact_result, values: keep(f) });
+  if ((nextOn && !DATE.test(nextOn)) || (!nextOn && result === "minta_dihubungi_lagi")) return next(p, { error: REASON.contact_next_on, values: keep(f) });
+  if (note && (note.length < 3 || note.length > 200)) return next(p, { error: REASON.contact_note, values: keep(f) });
+  return run(p, f, (db, key) => recordLeadContact(db, key, lead, { result: result as ContactResult, nextOn: nextOn || undefined, note: note || undefined }), "", true, `/lead/${lead}`, () => `/lead/${lead}?ok=kontak`);
 }
 export async function leadUpdateAction(p: LeadState, f: FormData): Promise<LeadState> {
   const lead = str(f, "lead");
@@ -161,7 +178,7 @@ export async function matchSearchAction(p: MatchFindState, f: FormData): Promise
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
   const q = str(f, "q");
-  if (q.length < 2 || q.length > 80) return { error: "Ketik 2–80 huruf nama, No. RM atau nomor HP.", q, n };
+  if (q.length < 2 || q.length > 80) return { error: "Ketik nama, No. RM, atau nomor HP, 2 sampai 80 huruf.", q, n };
   try {
     const page = await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q));
     if (!page.ok) return { error: "Terlalu banyak pencarian. Coba lagi sebentar lagi.", q, n };
@@ -174,7 +191,6 @@ export async function matchSearchAction(p: MatchFindState, f: FormData): Promise
 // Tindak Lanjut (T-093): Selesai (an outcome), Tunda (a later date), Lewati (a reason), Ambil / Lepas. Keyed; the database decides who works
 // which queue (BC its own, manager its branch, central CS the tenant) and the dates (DEC-105). The list it returns to keeps its view and scope.
 const OUTCOMES = Object.keys(DONE_OUTCOME);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export async function followupAction(p: LeadState, f: FormData): Promise<LeadState> {
   const id = str(f, "followup");
   const action = str(f, "action");
@@ -233,7 +249,7 @@ export async function campaignAction(p: LeadState, f: FormData): Promise<LeadSta
   const name = str(f, "name");
   const code = str(f, "code").toLowerCase();
   const channel = str(f, "channel");
-  if (name.length < 2 || name.length > 120) return next(p, { error: "Nama kampanye 2–120 karakter.", values: keep(f) });
+  if (name.length < 2 || name.length > 120) return next(p, { error: "Isi nama kampanye, 2 sampai 120 huruf.", values: keep(f) });
   if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(code)) return next(p, { error: "Kode: huruf kecil, angka, garis bawah atau tanda hubung.", values: keep(f) });
   if (!CHANNELS.includes(channel)) return next(p, { error: "Pilih kanal.", values: keep(f) });
   const s = await run(p, f, (db, key) => saveCampaign(db, key, { name, code, channel: channel as CampaignChannel }), "Kampanye disimpan.", true, "/lead");

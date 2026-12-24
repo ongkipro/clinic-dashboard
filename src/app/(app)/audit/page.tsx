@@ -16,7 +16,7 @@ import { ItemCell, PersonCell } from "../../../components/templates/person";
 import { TableOrRows } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { FormDateRangePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
@@ -168,7 +168,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
     {d.chainBrokenAt !== null && (
       <p role="alert" className="m-0 flex items-start gap-2 rounded-lg border border-destructive/30 bg-danger-soft px-3 py-2 text-sm font-medium text-destructive">
         <OctagonAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span>Rantai log rusak mulai entri #{d.chainBrokenAt}. Hubungi penanggung jawab keamanan.</span>
+        <span>Log audit tidak utuh mulai catatan #{d.chainBrokenAt}. Segera beri tahu Owner dan hubungi KlinikMu.</span>
       </p>
     )}
     <ListPage
@@ -219,21 +219,21 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
       }
       state={
         d.rows.length > 0 ? { kind: "rows" }
-        : q.sebelum ? { kind: "empty", message: "Tidak ada entri yang lebih lama untuk filter ini.", action: "Kembali ke Terbaru", actionHref: href(q, { sebelum: undefined }) }
-        : filtered ? { kind: "filtered-empty", message: "Tidak ada entri log untuk filter ini.", clearHref: "/audit" }
-        : { kind: "empty", message: "Belum ada entri log audit." }
+        : q.sebelum ? { kind: "empty", message: "Tidak ada catatan yang lebih lama untuk filter ini.", action: "Kembali ke Terbaru", actionHref: href(q, { sebelum: undefined }) }
+        : filtered ? { kind: "filtered-empty", message: "Tidak ada catatan untuk filter ini.", clearHref: "/audit" }
+        : { kind: "empty", message: "Belum ada catatan di log audit." }
       }
     >
       {d.chainBrokenAt === null && (
         <p role="status" className="m-0 flex items-start gap-1.5 text-xs text-muted-foreground">
           <CheckCircle2 aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
-          <span>Rantai log utuh. Tidak ada entri yang berubah sejak dicatat · diperiksa {when(new Date())}</span>
+          <span>Log utuh: tidak ada catatan yang berubah sejak disimpan · diperiksa {when(new Date())}</span>
         </p>
       )}
       {masked && <p className={muted}>Tampilan auditor: alasan dan rujukan objek disembunyikan.</p>}
-      <TableOrRows label="Entri log audit" columns={COLUMNS.filter((c) => c.id !== "alasan" || d.rows.some((r) => r.reason)) as typeof COLUMNS} rows={entries} rowKey={(e) => e.r.id} row={(e) => <CompactEntry key={e.r.id} {...e} />} />
+      <TableOrRows label="Catatan log audit" columns={COLUMNS.filter((c) => c.id !== "alasan" || d.rows.some((r) => r.reason)) as typeof COLUMNS} rows={entries} rowKey={(e) => e.r.id} row={(e) => <CompactEntry key={e.r.id} {...e} />} />
       <Pager
-        text={q.sebelum ? `${d.rows.length} entri sebelum #${q.sebelum}` : `${d.rows.length} entri terbaru${entries.length < d.rows.length ? ` dalam ${entries.length} baris` : ""}`}
+        text={q.sebelum ? `${d.rows.length} catatan sebelum #${q.sebelum}` : `${d.rows.length} catatan terbaru${entries.length < d.rows.length ? `, digabung dalam ${entries.length} baris` : ""}`}
         newestHref={q.sebelum ? href(q, { sebelum: undefined }) : undefined}
         olderHref={d.rows.length === PAGE && last ? href(q, { sebelum: String(last.seq) }) : undefined}
       />

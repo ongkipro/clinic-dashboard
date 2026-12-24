@@ -6,12 +6,15 @@
 // (DEC-099). Setujui Batch happens in Persetujuan (commission_batch; the approver is never the requester).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { keep, str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import {
   type ContributionType, correctPerformer, createRule, DEBT_METHODS, type DebtMethod, decideRuleVersion, decideStaffDebt, markBatchPaid, newRuleVersion, openBatch, type RuleValue, type Simulation,
   CommissionError, correctTax, listRules, sameScope, sendBatch, simulateRule, TAX_METHODS, type TaxMethod,
 } from "../../../modules/commission/commission";
+import { rolePays } from "../../../modules/commission/kinds";
 import { isCalendarDate } from "../../../modules/accounting/ledger/ledger";
 import { CATEGORIES as SERVICE_CATEGORIES } from "../../../modules/catalog/service/floor";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -21,7 +24,6 @@ import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 
 export type KomisiState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string; sim?: Simulation };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer", "assistant"];
 // The service categories a rule may scope (the pure copy of SERVICE_CATEGORIES, kept equal by tests/catalog/service.test.ts).
@@ -31,10 +33,11 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah konfigurasi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka, sedang ditangguhkan, atau sudah berhenti. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
+  "an approval for this subject is already pending or granted": "Ini sudah diajukan. Tunggu keputusannya di Persetujuan.",
   period_open: "Bulan ini belum selesai. Batch diajukan setelah tanggal tutup.",
   earlier_batch_open: "Batch bulan sebelumnya belum diajukan atau disetujui.",
   later_batch_exists: "Batch bulan sesudahnya sudah diajukan dan memuat komisi bulan ini.",
@@ -52,7 +55,7 @@ const REASON: Record<string, string> = {
   tax_base: "Jasa dokter yang dibayar pasien tidak boleh lebih kecil dari komisinya.",
   tax_right: "Pajak yang benar harus berbeda dari yang tercatat dan tidak melebihi jumlah bruto orang itu.",
   tax_method: "Pilih penyelesaian selisihnya.",
-  tax_reason: "Tulis alasan (3–300 karakter).",
+  tax_reason: "Tulis alasan (3 sampai 300 huruf).",
   tax_changed: "Pajak orang ini baru saja dikoreksi. Periksa angka terbaru, lalu isi lagi.",
   tax_not_paid: "Batch ini belum dibayar. Pajaknya diisi saat pembayaran dicatat.",
   tax_never: "Batch ini dibayar sebelum pajak dicatat di aplikasi, jadi tidak ada pajak yang dapat dikoreksi.",
@@ -67,34 +70,30 @@ const REASON: Record<string, string> = {
   above_debt: "Jumlahnya melebihi sisa utang. Muat ulang untuk melihat sisa terbaru.",
   rest_open: "Diterima dan dihapuskan harus sama dengan sisa utang. Sisa hanya boleh ditunda bila staf ini masih bisa mendapat komisi dari tagihan yang dicicil.",
   batch_waiting: "Batch komisi staf ini belum dibayar. Putuskan setelah batch itu dibayar atau ditolak.",
-  decision: "Tulis alasan (3–500 karakter).",
+  decision: "Tulis alasan (3 sampai 500 huruf).",
   record_differs: "Rekam medis menyebut pelaksana lain. Muat ulang halaman.",
   pending: "Permintaan untuk tindakan ini sudah menunggu persetujuan.",
   same_performer: "Komisi tindakan ini sudah tercatat untuk staf itu.",
   not_counted: "Tindakan ini tidak dihitung, jadi tidak ada komisi yang dipindahkan.",
-  reason: "Tulis alasan (3–500 karakter).",
+  reason: "Tulis alasan (3 sampai 500 huruf).",
   rule: "Periksa jenis, nilai dan tanggal berlaku aturan.",
   simulation: "Pilih item dan isi harga.",
   "item not found": "Item tidak ditemukan atau belum aktif.",
   "staff not found": "Staf tidak ditemukan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" and "Rp" are refused, never 1250 or 0
 const next = (p: KomisiState, s: KomisiState): KomisiState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
 // after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: KomisiState, s: KomisiState): KomisiState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("komisi: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("komisi", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: KomisiState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => KomisiState, keyed = true): Promise<KomisiState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -178,7 +177,7 @@ export async function decideDebtAction(p: KomisiState, f: FormData): Promise<Kom
   if (collected > 0 && !(DEBT_METHODS as readonly string[]).includes(method)) return stay(p, { error: REASON.debt_method, values: keep(f) });
   if (collected > 0 && !isCalendarDate(receivedOn)) return stay(p, { error: "Isi tanggal terima.", values: keep(f) });
   if (collected > 0 && !reference) return stay(p, { error: REASON.debt_reference, values: keep(f) });
-  if ((waived > 0 || reason) && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan (3–500 karakter).", values: keep(f) });
+  if ((waived > 0 || reason) && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan (3 sampai 500 huruf).", values: keep(f) });
   return run(p, f, (db, key) => decideStaffDebt(db, key, id, { collected, waived, method: method as DebtMethod, receivedOn, reference, reason }), () => ({ go: `/komisi/piutang/${id}?diputuskan=1` }));
 }
 
@@ -220,7 +219,8 @@ export async function createRuleAction(p: KomisiState, f: FormData): Promise<Kom
   const priority = str(f, "priority");
   const bad = (error: string) => stay(p, { error, values: keep(f) });
   if (!TYPES.includes(type)) return bad("Pilih jenis kontribusi.");
-  if (name.length < 2 || name.length > 80) return bad("Tulis nama aturan (2–80 karakter).");
+  if (name.length < 2 || name.length > 80) return bad("Tulis nama aturan (2 sampai 80 huruf).");
+  if (!rolePays(type, role)) return bad("Pelaksana dan asisten adalah dokter, perawat, atau terapis. Pilih salah satunya atau Semua peran.");
   if ((staff && !UUID.test(staff)) || (item && !UUID.test(item))) return bad(COPY.ERR_INVALID_INPUT);
   // A rule scopes an item or a category, never both (DEC-099 (1) precedence item > category > rule-wide; SQL check).
   if (category && !CATEGORIES.includes(category)) return bad("Pilih kategori layanan.");

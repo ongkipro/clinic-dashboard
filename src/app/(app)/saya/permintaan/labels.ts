@@ -6,6 +6,7 @@ import { APPROVAL_TYPES, rupiah } from "../../../../modules/approvals/inbox";
 import type { OwnRequest, OwnState } from "../../../../modules/approvals/own-requests";
 import { SETTING_BY_KEY, shown } from "../../../../modules/settings/registry";
 import { READERS as KASIR_READERS } from "../../kasir/labels";
+import { dayLabel, LEAVE_LABEL } from "../../jadwal-staf/labels";
 import { KIND_LABEL, READERS as CLINICAL_READERS } from "../../permintaan/labels";
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -24,6 +25,7 @@ export function titleOf(r: OwnRequest): string {
   if (r.source === "approval") return APPROVAL_TYPES[r.kind]?.label ?? "Permintaan persetujuan"; // a type newer than this build still reads
   if (r.source === "clinical_request") return KIND_LABEL[r.kind] ?? "Permintaan klinis";
   if (r.source === "role_request") return "Pemberian peran";
+  if (r.source === "leave_request") return LEAVE_LABEL[r.kind] ?? "Cuti atau izin";
   return "Tukar sesi paket";
 }
 // What was asked for, where the proposer chose it from a list; null when the title says it all.
@@ -33,6 +35,7 @@ export function aboutOf(r: OwnRequest): string | null {
   if (a?.item) return a.item;
   if (a?.invoice) return `Tagihan ${a.invoice}`;
   if (a?.role) return `${roleName(a.role)}${a.person ? ` untuk ${a.person}` : ""}`;
+  if (a?.leave_from && a.leave_to) return a.leave_from === a.leave_to ? dayLabel(a.leave_from) : `${dayLabel(a.leave_from)} – ${dayLabel(a.leave_to)}`;
   if (a?.from && a.to) return `${a.from} menjadi ${a.to}`;
   return null;
 }
@@ -44,7 +47,7 @@ export function amountOf(r: OwnRequest): string | null {
 // Who decides, for a request that still waits.
 export function waitsFor(r: OwnRequest): string {
   if (r.state === "confirming") return "Menunggu penerima peran menerimanya.";
-  const roles = r.source === "approval" ? (APPROVAL_TYPES[r.kind]?.approverRoles ?? []) : r.source === "role_request" ? ["owner"] : ["doctor", "facility_head"];
+  const roles = r.source === "approval" ? (APPROVAL_TYPES[r.kind]?.approverRoles ?? []) : r.source === "role_request" ? ["owner"] : r.source === "leave_request" ? ["manager", "owner", "admin_pusat"] : ["doctor", "facility_head"];
   return roles.length ? `Menunggu keputusan ${roles.map(roleName).join(" atau ")}.` : "Menunggu keputusan.";
 }
 // The outcome in one line; the decider's reason is its own line.
@@ -68,6 +71,7 @@ export function reasonNote(r: OwnRequest, v: { role: string; branchId?: string |
 export function openTarget(r: OwnRequest, v: { role: string; branchId?: string | null }): { label: string; href: string } | null {
   if (r.source === "clinical_request" && CLINICAL_READERS.has(v.role) && v.branchId === r.branchId) return { label: "Buka Permintaan Klinis", href: `/permintaan/${r.id}` };
   if (r.source === "package_substitution" && r.about?.patient_id && KASIR_READERS.has(v.role)) return { label: "Buka Paket & Saldo", href: `/kasir/paket-saldo/${r.about.patient_id}` };
+  if (r.source === "leave_request") return { label: "Buka Jadwal Saya", href: "/saya/jadwal" };
   // Kasir and Piutang read the active branch only, or every branch for a role without one.
   if (KASIR_READERS.has(v.role) && (!v.branchId || v.branchId === r.branchId)) {
     if (r.about?.invoice_id) return { label: "Buka Tagihan", href: `/kasir/${r.about.invoice_id}` };

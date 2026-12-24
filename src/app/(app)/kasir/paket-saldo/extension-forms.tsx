@@ -11,6 +11,7 @@ import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PackageExtensionPage } from "../../../../modules/packages/extension";
 import { useKept } from "../kept";
@@ -18,10 +19,6 @@ import { day, rp } from "../labels";
 import type { PaketState } from "./actions";
 import { extendAction, restoreAction } from "./extension-actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 type Kept = ReturnType<typeof useKept>;
 const Reason = ({ kept, placeholder }: { kept: Kept; placeholder: string }) => (
   <Field label="Alasan" help="Tersimpan di riwayat paket. Jangan tulis keluhan atau diagnosis.">

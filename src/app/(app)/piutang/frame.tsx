@@ -13,7 +13,7 @@ export function NotOkState({ d, title }: { d: NotOk; title: string }) {
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <PermissionState title={title} object="piutang dan refund" page="/piutang" role={d.role} />;
   if (d.kind === "not-found") return <ListPage as="section" title={title} state={{ kind: "empty", message: "Data tidak ditemukan di cabang ini.", action: "Buka Piutang & Refund", actionHref: "/piutang" }} />;
-  return <ListPage as="section" title={title} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  return <ListPage as="section" title={title} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
 }
 export const RECEIVABLE_STATE: Record<string, [string, "warning" | "success" | "neutral"]> = {
   open: ["Terbuka", "warning"], collected: ["Lunas", "success"], written_off: ["Dihapus buku", "neutral"],

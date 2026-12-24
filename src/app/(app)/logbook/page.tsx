@@ -4,7 +4,7 @@
 // branch, the pharmacist for kit and temperatures; the facility head, owner, admin pusat and auditor read (a tenant-wide reader picks the branch).
 import type { Metadata } from "next";
 import { cn } from "cn";
-import { CalendarX2 } from "lucide-react";
+import { CalendarX2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -60,7 +60,7 @@ const COLUMNS: Record<Seg, DataColumn<Entry>[]> = {
   calibration: [{ id: "isi", label: "Alat", fill: true, cell: (e) => <Line e={e} /> }, result],
   b3_waste: [
     { id: "isi", label: "Limbah", fill: true, cell: (e) => <span className="grid min-w-0 gap-1"><Line e={e} />{(e.kind === "waste_stored" || e.corrected || e.corrects) && <Marks e={e} />}</span> },
-    { id: "pengangkut", label: "Pengangkut", off: (e) => e.kind === "waste_stored", cell: (e) => e.kind === "waste_stored" ? "Belum diangkut dalam catatan ini" : <ItemCell name={e.handler_name!} code={manifest(e)} /> },
+    { id: "pengangkut", label: "Pengangkut", off: (e) => e.kind === "waste_stored", cell: (e) => e.kind === "waste_stored" ? (e.handed_over ? "Tertulis di catatan serah" : "Belum diangkut") : <ItemCell name={e.handler_name!} code={manifest(e)} /> },
   ],
   emergency_kit: [{ id: "isi", label: "Kejadian", fill: true, cell: (e) => <Line e={e} /> }, result],
   temperature: [{ id: "isi", label: "Tempat dan suhu", fill: true, cell: (e) => <Line e={e} /> }, result],
@@ -88,7 +88,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadLogbook(cabang, seg, at);
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "logbook", page: "/logbook", role: d.role }} />;
-  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const o = d.ov;
   const bq = d.wide ? `&cabang=${d.branch.id}` : "";
   const pageHref = (n: number) => `/logbook?tab=${seg}${bq}${n > 1 ? `&hal=${n}` : ""}`;
@@ -142,9 +142,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     : seg === "temperature" ? o.places.some((x) => x.active) && <TemperatureForm {...form} places={o.places} />
     : seg === "sterilization" ? <SterilizationForm {...form} devices={active} rooms={o.rooms} />
     : seg === "b3_waste" ? <><StoredWasteForm {...form} /><WasteForm {...form} stored={o.stored} /></>
-    : active.length > 0 ? <DeviceEntryForm {...form} devices={active} /> : undefined;
+    : active.length > 0 ? <><Link href="/logbook/alat/lapor" className={OUT}><TriangleAlert aria-hidden="true" />Laporkan Alat Bermasalah</Link><DeviceEntryForm {...form} devices={active} /></> : undefined;
   return (
-    <ListPage as="section" title={TITLE} subtitle={`${ABOUT[seg]}${o.can_write || opens || o.can_place ? "" : " Logbook hanya dapat dibaca oleh peran ini."}`} actionSlot={action && <div className="flex min-w-0 flex-wrap gap-2">{action}</div>}
+    <ListPage as="section" title={TITLE} subtitle={`${ABOUT[seg]}${o.can_write || opens || o.can_place ? "" : " Peran Anda hanya dapat membaca logbook."}`} actionSlot={action && <div className="flex min-w-0 flex-wrap gap-2">{action}</div>}
       tabsLabel="Jenis catatan" tabs={SEG.map((s) => ({ label: s.label, href: `/logbook?tab=${s.key}${bq}`, active: s.key === seg }))}
       branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/logbook" keep={{ tab: seg }} />}
       toolbar={overdue.length > 0 && (

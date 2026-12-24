@@ -31,7 +31,9 @@ const money = (n: number) => <span className="whitespace-nowrap font-medium">{rp
 export const openColumns = (pays: boolean): [DataColumn<Row>, ...DataColumn<Row>[]] => [
   PATIENT,
   NUMBER,
-  { id: "jumlah", label: "Sisa", numeric: true, cell: (r) => money(r.outstanding) },
+  { id: "jumlah", label: "Sisa", numeric: true, cell: (r) => (
+    <span className="inline-grid justify-items-end">{money(r.outstanding)}{r.outstanding < r.total && <span className="whitespace-nowrap text-xs text-muted-foreground">{`dari ${rp(r.total)}`}</span>}</span>
+  ) },
   STATUS,
   ...(pays ? [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Row) => (r.void_pending ? "Menunggu keputusan" : (
     <Link href={`/kasir/${r.id}`} aria-label={`Terima Pembayaran ${r.number ?? ""} ${r.patient?.name ?? "Penjualan langsung"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}><span>Terima<span className="@min-[28rem]:@max-[42rem]:hidden"> Pembayaran</span></span></Link>

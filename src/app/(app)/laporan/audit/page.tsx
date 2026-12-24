@@ -52,6 +52,8 @@ async function Body({
   const writeOffSum = d.totals.writeOffTotal;
   const cashVarSum = d.totals.cashVarianceTotal;
 
+  // the amount holds paid refunds only, so the count says how many of them are
+  const asked = (payout: boolean) => { const all = d.refunds.filter((r) => r.payout === payout), paid = all.filter((r) => r.state === "paid").length; return `${jumlah(d.refunds, (r) => r.payout === payout)}${paid < all.length ? `, ${paid} dibayar` : ""}`; };
   const internal = `/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}`;
   const side = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 @t3/page:p-6";
   return (
@@ -77,13 +79,13 @@ async function Body({
           rows={[
             { kategori: "Diskon manual", jumlah: String(d.manualDiscounts.length), nilai: rp(discountSum) },
             { kategori: "Tagihan dibatalkan", jumlah: jumlah(d.voids), nilai: rp(voidSum) },
-            { kategori: "Refund", jumlah: jumlah(d.refunds, (r) => !r.payout), nilai: rp(refundSum) },
-            ...(d.refunds.some((r) => r.payout) || d.totals.payoutTotal !== 0 ? [{ kategori: "Saldo dicairkan", jumlah: jumlah(d.refunds, (r) => r.payout), nilai: rp(d.totals.payoutTotal) }] : []),
+            { kategori: "Refund", jumlah: asked(false), nilai: rp(refundSum) },
+            ...(d.refunds.some((r) => r.payout) || d.totals.payoutTotal !== 0 ? [{ kategori: "Saldo dicairkan", jumlah: asked(true), nilai: rp(d.totals.payoutTotal) }] : []),
             { kategori: "Hapus buku piutang", jumlah: jumlah(d.writeOffs), nilai: rp(writeOffSum) },
             { kategori: "Selisih kas shift", jumlah: jumlah(d.cashVariances, (c) => !c.replaced), nilai: rp(cashVarSum) },
           ]}
         />
-        <p className="m-0 text-xs leading-relaxed text-muted-foreground">Jumlah diskon dan refund termasuk yang ditolak atau belum disetujui. Nilainya hanya dari diskon pada tagihan yang berlaku dan refund yang sudah dibayar.</p>
+        <p className="m-0 text-xs leading-relaxed text-muted-foreground">Jumlah diskon, refund, dan pencairan saldo termasuk yang ditolak atau belum disetujui. Nilainya hanya dari diskon pada tagihan yang berlaku dan uang yang sudah dibayar.</p>
       </section>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:@max-t4/page:grid-cols-2">
         <section aria-labelledby="h-selisih-stok" className={side}>

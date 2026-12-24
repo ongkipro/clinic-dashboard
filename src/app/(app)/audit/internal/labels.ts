@@ -3,11 +3,6 @@ import { ROLE_LABEL } from "../../../../components/shell/nav";
 
 export const AUDIT_INTERNAL_TITLE = "Audit Internal";
 
-// What the page cannot show yet, said once at its end (UnavailableLine): no panel, no number, no "nothing found".
-export const UNAVAILABLE = [
-  { label: "daftar persetujuan" },
-  { label: "ekspor" },
-] as const;
 export const STOCK_COUNT_DAYS = 60; // stock_count_list (0077)
 export const STOCK_COUNT_WINDOW_NOTE = `Hitung stok ${STOCK_COUNT_DAYS} hari terakhir`;
 

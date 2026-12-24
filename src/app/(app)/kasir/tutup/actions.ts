@@ -5,8 +5,10 @@
 import { parseWhole } from "../../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { keep, str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { handOver } from "../../../../modules/accounting/cash/cash";
 import { openShift, submitShiftCount } from "../../../../modules/cashier/shifts/shifts";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
@@ -15,21 +17,21 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../retry";
 
 export type ShiftState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string }; // go: a server redirect
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini di Shift Kasir.",
   ERR_NOT_FOUND: "Shift tidak ditemukan. Muat ulang halaman.",
-  ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Kasir klinik sedang tidak dapat dipakai.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang halaman, lalu ulangi.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
 };
 const REASON: Record<string, string> = {
   shift_open: "Kasir Anda di cabang ini sudah terbuka.",
+  correction_pending: "Ada koreksi metode pembayaran yang belum diputuskan. Tunggu keputusannya atau tarik pengajuannya di struk, lalu hitung uangnya.",
   shift_pending: "Hitungan sedang menunggu persetujuan.",
   shift_counted: "Uang di laci sudah dihitung. Muat ulang halaman untuk melihat hasilnya.",
   shift_closed: "Shift sudah ditutup. Pembayaran baru masuk ke shift berikutnya.",
-  reason: "Tulis alasan selisih (3–500 karakter).",
+  reason: "Tulis alasan selisih (3 sampai 500 huruf).",
   counted_cash: "Isi jumlah uang tunai di laci.",
   opening_float: "Isi modal awal (Rp0 atau lebih).",
   "branch not found": "Pilih cabang.",
@@ -44,28 +46,24 @@ const REASON: Record<string, string> = {
   second_count_differs: "Hitungan Anda berbeda dengan hitungan pertama. Hitung bersama kasir, lalu coba lagi.",
   above_count: "Uang untuk bank dan kas kecil melebihi uang yang dihitung.",
   received_by: "Pilih siapa yang menerima uangnya.",
-  amounts: "Isi jumlah dalam rupiah penuh.",
-  note: "Tulis catatan 3 sampai 300 karakter.",
+  amounts: "Isi jumlah dalam rupiah, tanpa sen.",
+  note: "Tulis catatan 3 sampai 300 huruf.",
   "only the cashier or a manager of the branch counts this shift": "Hanya kasir shift ini atau manajer cabang yang dapat menghitung.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const v = parseWhole(s.trim().replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; };
 const next = (p: ShiftState, s: ShiftState): ShiftState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: ShiftState, s: ShiftState): ShiftState => ({ ...s, n: p.n ?? 0 });
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     return REASON[r] ?? REASON[r.split(" ")[0]] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("tutup-kasir: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("tutup-kasir", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => ShiftState): Promise<ShiftState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);

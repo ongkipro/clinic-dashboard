@@ -17,7 +17,7 @@ export async function noteAction(p: PaperState, f: FormData): Promise<PaperState
   const proof = await roomProof(str(f, "totp_code"), true);
   if (!proof) return stay(p, STEP_UP);
   return runPaper(p, f, change ? (change.kind === "correction" ? "Koreksi ditandatangani." : "Adendum ditandatangani.") : "Catatan ditandatangani dan terkunci.", { path, reasons },
-    (db, key) => signNote(db, key, execution, body, proof, change, seen));
+    (db, key) => signNote(db, key, execution, body, proof, change, seen, Number(str(f, "points")) || undefined));
 }
 
 export async function visitRoomAction(p: PaperState, f: FormData): Promise<PaperState> {

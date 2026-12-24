@@ -14,7 +14,7 @@ import { CorrectForfeit, UndoCorrection } from "./forms";
 import { FORFEIT, GROUPS } from "./model";
 import { DepositRow } from "./rows";
 
-export const metadata: Metadata = { title: "DP Perlu Diputuskan — Kasir" };
+export const metadata: Metadata = { title: "DP Perlu Diputuskan · Kasir" };
 const TITLE = "DP Perlu Diputuskan";
 const list = "m-0 grid min-w-0 list-none divide-y divide-border p-0";
 const line = "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0";

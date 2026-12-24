@@ -2,6 +2,7 @@
 // expiry, device lines and the signed note with its corrections. One view for the checklist, the patient's profile and the examination sheet.
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { TreatmentNote, TreatmentRecord } from "../../../modules/treatment/record";
+import { PointsView } from "../pemeriksaan/point-map";
 import { OUTCOME_LABEL } from "./labels";
 import { materialText, moment, NOTE_KIND, NOTE_ROLE, period } from "./record-text";
 
@@ -20,8 +21,8 @@ function Note({ n, tz }: { n: TreatmentNote; tz: string }) {
   );
 }
 
-/** `devices`: the room gives its own device lines, with their buttons, in the place of the plain list. */
-export function RecordView({ r, devices }: { r: TreatmentRecord; devices?: React.ReactNode }) {
+/** `devices`, `points`: the room gives its own device lines and points, with their buttons, in the place of the plain ones. */
+export function RecordView({ r, devices, points }: { r: TreatmentRecord; devices?: React.ReactNode; points?: React.ReactNode }) {
   const tz = r.timezone;
   const facts: [string, string | null][] = [
     ["Hasil", `${OUTCOME_LABEL[r.outcome]}${r.stop_reason ? `. ${r.stop_reason}` : ""}`], ["Pelaksana", r.performer], ["Asisten", r.assistant], ["Dokter supervisi", r.supervisor],
@@ -34,6 +35,13 @@ export function RecordView({ r, devices }: { r: TreatmentRecord; devices?: React
       </dl>
       {r.performer_change && <p className={muted}>{`Pelaksana dikoreksi dari ${r.performer_change.from}, ditandatangani ${r.performer_change.signed_by} (${NOTE_ROLE[r.performer_change.signed_as]}) ${moment(r.performer_change.signed_at, tz)}. Alasan: ${r.performer_change.reason}`}</p>}
       {r.assistant_change && <p className={muted}>{`Asisten dikoreksi, sebelumnya ${r.assistant_change.from ?? "tidak ada"}, ditandatangani ${r.assistant_change.signed_by} (${NOTE_ROLE[r.assistant_change.signed_as]}) ${moment(r.assistant_change.signed_at, tz)}. Alasan: ${r.assistant_change.reason}`}</p>}
+      {points !== undefined ? points : r.points && r.points.points.length > 0 && (
+        <div className="grid min-w-0 gap-2">
+          <h3 className={H3}>Titik dan dosis yang dikerjakan</h3>
+          <PointsView points={r.points.points} label="Titik yang dikerjakan" />
+          {r.points.reason && <p className={muted}>{`Dikoreksi ${r.points.saved_by} ${moment(r.points.saved_at, tz)}. Alasan: ${r.points.reason}`}</p>}
+        </div>
+      )}
       <div className="grid min-w-0 gap-1">
         <h3 className={H3}>Bahan yang dipakai</h3>
         {r.materials.length === 0 ? <p className={muted}>Tidak ada bahan yang dicatat.</p> : <ul aria-label={`Bahan ${r.name}`} className={list}>{r.materials.map((m, i) => <li key={i}>{materialText(m)}</li>)}</ul>}

@@ -69,7 +69,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const dp = o.held ? ` ${sum} tetap ditahan.` : "";
   const others = (
     <FormSection title="Pilihan lain">
-      <FormRow label="Lepas slot" help="Ruang dan jam tenaga bisa dipakai pasien lain. Janji dan DP tetap.">
+      <FormRow label="Lepas slot" help="Ruang dan jam petugas bisa dipakai pasien lain. Janji dan DP tetap.">
         {!o.reserved ? <p className={line}>Slot janji ini sudah dilepas.</p> : a.now.getTime() >= o.releaseFrom.getTime() ? <ReleaseForm ctx={ctx} id={a.id} /> : <p className={line}>{`Bisa dilepas mulai ${time(o.releaseFrom, tz)} ${zone}.`}</p>}
       </FormRow>
       <FormRow label="Pindah hari" help="Aturan DP untuk perubahan jadwal ditampilkan dulu."><Link href={`${back}?aksi=ubah`} className={outline}>Ubah Jadwal</Link></FormRow>
@@ -83,7 +83,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           {o.times.length > 0 ? <ArriveLateForm ctx={ctx} id={a.id} times={o.times.map((t) => ({ value: t.toISOString(), label: `${time(t, tz)} ${zone}` }))} /> : (
             <>
               <p role="status" className={line}>{`Tidak ada jam kosong lagi hari ini dengan ${a.performerName}.`}</p>
-              {o.held
+              {a.deposit?.resultNow === "waiting"
+                ? <><p className={line}>Klinik yang mengganti petugas atau petugasnya tidak ada, jadi DP tidak hangus. Pilih jam lain dengan petugas lain, atau batalkan janjinya. Setelah itu pasien memilih saldo atau uang kembali.</p>
+                  <div className="flex min-w-0 flex-wrap gap-2"><Link href={`${back}?aksi=ubah`} className={outline}>Ubah Jadwal</Link><Link href={`${back}?aksi=batal`} className={outline}>Batalkan</Link></div></>
+                : o.held
                 ? <><p className={line}>{`Janji bisa ditutup sekarang. ${sum} masuk saldo pasien, tidak hangus.`}</p><NoRoomForm ctx={ctx} id={a.id} /></>
                 : <p className={line}>Tawarkan hari lain lewat Ubah Jadwal.</p>}
             </>

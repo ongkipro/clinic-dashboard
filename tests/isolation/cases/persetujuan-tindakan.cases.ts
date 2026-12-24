@@ -4,7 +4,6 @@
 // B's doctor, then runs as a doctor of the caller's own branch: B's list, page, gate and signature are not found;
 // every write on B's visit, consent or examination is refused. As B's doctor (positive control) everything
 // succeeds. Synthetic data on a local database (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import {
@@ -14,8 +13,10 @@ import { confirmExplanation, consentRules, setConsentRule, signWithdrawal, visit
 import { consentDocument, endRefusal, refusalParts, refuseTreatment, visitConsents } from "../../../src/modules/clinical/consent/refusal";
 import { refusalText } from "../../../src/modules/clinical/consent/refusal-text";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { png } from "../../support/png";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -37,27 +38,13 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asDoctor = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "doctor", fn);
 const staffIdOf = async (env: IsolationEnv, tenantId: string, branchId: string) =>
   (await env.owner.query(`select s.id from staff s join memberships m on m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`,
     [await member(env, tenantId, branchId, "doctor"), tenantId])).rows[0].id as string;
 
 // A PNG header large enough for the pad's minimum (the database checks the signature bytes and IHDR).
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 
 let runs = 0;
 const versions = new Map<string, string>();

@@ -21,6 +21,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { Section } from "../pemeriksaan/section";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 
@@ -30,10 +31,6 @@ function ConsentLink({ s, consent }: { s: RequestFormState; consent: boolean }) 
   return consent && s.consentOpened
     ? <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}><FileSignature aria-hidden="true" />Buka Persetujuan Tindakan</Link>
     : null;
-}
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
 }
 
 // Setujui / Tolak. `prominent`: the detail's primary Setujui; in the list it is an outline button and Tolak a quiet one. Kept mounted once decided.

@@ -10,7 +10,7 @@ import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { VialNotice } from "../../../../modules/inventory/vials/vials";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { stay } from "../../pembelian/forms";
+import { stay } from "../../pembelian/form-parts";
 import { type RoomFormState, vialReasonAction } from "../actions";
 import { CLINICAL_CONTROL } from "../labels";
 

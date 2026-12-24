@@ -10,13 +10,10 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type PharmacyFormState, releaseAction, settleDeclineAction } from "./actions";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 export function SettleDeclineForm({ ctx, dispensing, units, total, unit, prescribed }: { ctx: RenderedContext; dispensing: string; units: number; total: number; unit: string; prescribed: boolean }) {
   const [s, act] = useActionState<PharmacyFormState, FormData>(settleDeclineAction, {});
   const [tell, setTell] = useState(false);

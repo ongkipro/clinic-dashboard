@@ -64,7 +64,7 @@ describe("Scenario PR-34 reconciliation: a payment recorded without its ledger p
   });
   it("the view shows the reference first, the signed difference, and links to the payment", () => {
     const out = html(props(r));
-    expect(text(out)).toContain("KW-0001 · Belum diposting ke buku besar · +Rp350.000");
+    expect(text(out)).toContain("KW-0001 · Belum masuk buku besar · +Rp350.000");
     expect(out).toContain('href="/kasir/struk/p1"');
     expect(out).toMatch(/data-verdict="ada_selisih"/);
     expect(out).toMatch(/data-row="2026-11-02:branch-a" data-status="selisih"/);
@@ -252,8 +252,8 @@ describe("clean days and view layout", () => {
   });
   it("the period bar (UX4C-06): Bulan lalu is the whole last calendar month, keeps the branch, and shows the month it opens", () => {
     const out = html(props(r, { scope: { ...scope, branch: B, today: "2026-12-23" } }));
-    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-11-01&amp;sampai=2026-11-30&amp;cabang=branch-b"[^>]*>Bulan lalu</);
-    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-12-01&amp;sampai=2026-12-23&amp;cabang=branch-b"[^>]*>Bulan ini</);
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-11-01&amp;sampai=2026-11-30&amp;cabang=branch-b"[^>]*>(?:<span[^>]*>)?Bulan lalu</);
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-12-01&amp;sampai=2026-12-23&amp;cabang=branch-b"[^>]*>(?:<span[^>]*>)?Bulan ini</);
     expect(out).toContain('<input type="hidden" name="cabang" value="branch-b"/>');
     const f = rekonFilters({ dari: "2026-11-01", sampai: "2026-11-30" }, new Date("2026-12-23T03:00:00Z"));
     expect(periodLabel(f)).toBe("1 November 2026 – 30 November 2026");
@@ -261,7 +261,7 @@ describe("clean days and view layout", () => {
   it("a reference without a page renders as text, not a dead link", () => {
     const x = reconcile(input({ facts: [fact("k2", exe("s9"), "2026-11-01", A, 1)] }));
     const out = html(props(x));
-    expect(out).toMatch(/data-ref="s9"/);
+    expect(text(out)).toMatch(/s9 .*Rincian|Rincian.* s9 /);
     expect(out).not.toContain("href=\"undefined\"");
   });
 });
@@ -338,7 +338,7 @@ describe("an unavailable metric produces no item (slice 2 defect, reproduced fir
     }));
     expect(r.items.map((i) => [i.kind, i.metric, i.ref.id, i.branchId])).toEqual([["missing", "k2", "s2", B], ["missing", "k1", "p1", A]]); // larger difference first
     expect(r.verdict).toBe("tidak_lengkap");
-    expect(text(html(props(r)))).not.toContain("Sesi s1 · Belum diposting");
+    expect(text(html(props(r)))).not.toContain("Sesi s1 · Belum masuk");
   });
 });
 
@@ -658,7 +658,7 @@ describe("recon_report on PostgreSQL (PR-34; owner, finance, auditor; tenant-sco
     expect(x.props.scope.branches.map((b) => b.id).sort()).toEqual([A.b1, A.b2].sort());
     const out = text(html(x.props));
     expect(out).toContain(lost.number);
-    expect(out).toContain("Belum diposting ke buku besar");
+    expect(out).toContain("Belum masuk buku besar");
     expect(html(x.props)).toContain(`href="/kasir/struk/${receipt}"`);
   });
 

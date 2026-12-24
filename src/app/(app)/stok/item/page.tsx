@@ -14,7 +14,7 @@ import { loadItems } from "../data";
 import { branchQ, NotOkState, otherPages, wideRole } from "../frame";
 import { KIND_LABEL, ORDERERS, qty } from "../labels";
 
-export const metadata: Metadata = { title: "Master Item — Stok" };
+export const metadata: Metadata = { title: "Master Item · Stok" };
 
 type Item = Awaited<ReturnType<typeof loadItems>> extends infer D ? (D extends { items: (infer I)[] } ? I : never) : never;
 // Audit V5 P1: an active item with nothing fit to use is "Habis" and needs attention even without a minimum.
@@ -44,7 +44,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const filter = FILTERS.find((f) => f.key === q.tampil) ?? FILTERS[0];
   // NAV-4 search (audit E2-14): name or code, case-insensitive, server-side; the flag filter and branch are kept.
   const cari = typeof q.cari === "string" ? q.cari.trim() : "";
-  const found = d.items.filter((i) => !cari || `${i.name} ${i.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id")));
+  const found = d.items.filter((i) => !cari || `${i.name} ${i.code} ${d.codes[i.id] ?? ""}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id")));
   const rows = found.filter(filter.has);
   const branch = wide ? d.branch.id : "";
   const at = (tampil: string, cari: string) => branchHref("/stok/item", branch, { tampil, cari });
@@ -57,7 +57,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       // GAP-07: opening stock from a spreadsheet (the stock receivers).
       {...otherPages(d.stock.role, "item", d.branch.id, d.stock.can_receive && ["pharmacist", "purchasing"].includes(d.stock.role) ? [{ label: "Impor Stok Awal", href: "/stok/impor", icon: <Upload /> }] : [])}
       branch={<BranchSelect ctx={d.ctx} branches={d.stock.branches} active={d.branch.id} path="/stok/item" keep={{ tampil: filter.key, cari }} />}
-      search={d.items.length > 0 ? { name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: "/stok/item",
+      search={d.items.length > 0 ? { name: "cari", label: "Cari nama, kode, atau barcode", value: cari || undefined, action: "/stok/item",
         keep: { ...(filter.key ? { tampil: filter.key } : {}), ...(branch ? { cabang: branch } : {}) } } : undefined}
       filters={d.items.length > 0 ? FILTERS.map((f) => ({ label: f.label, href: at(f.key, cari), active: f === filter, count: found.filter(f.has).length })) : undefined}
       state={d.items.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: d.stock.can_edit_items ? "Belum ada item di Master Item. Tambahkan dari katalog bahan atau produk." : "Belum ada item di Master Item." }

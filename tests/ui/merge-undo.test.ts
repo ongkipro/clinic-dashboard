@@ -9,7 +9,7 @@ const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}
 const T = U(1);
 const io = vi.hoisted(() => ({ view: null as unknown, calls: [] as string[], refresh: [] as string[], fail: null as Error | null }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, useRouter: () => ({}), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, useRouter: () => ({}), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { io.refresh.push(p); } }));
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => ({}),
   requestContext: async () => ({ kind: "ok", active: { context: { tenantId: T, actingRole: "records_officer", staffId: U(2), activeBranchId: "b1" } } }) }));
@@ -67,7 +67,7 @@ describe("the action never does what was not shown", () => {
     const who = { [`who:visit:${U(7)}`]: "merged" };
     const first = await send({ do: "batal", ...who });
     expect(first).toMatchObject({ outcome, seen: `visit:${U(7)}=merged` });
-    expect(first.ok).toBe("Hasilnya sudah dihitung. Saldo Rp250.000 kembali ke Sari Uji. Kekurangan Rp150.000 untuk Sari Uji, diputuskan owner. Bila sudah benar, tekan Batalkan Penggabungan sekali lagi.");
+    expect(first.ok).toBe("Hasilnya sudah dihitung. Saldo Rp250.000 kembali ke Sari Uji. Kekurangan Rp150.000 untuk Sari Uji, diputuskan Owner. Bila sudah benar, tekan Batalkan Penggabungan sekali lagi.");
     expect(io.calls).toEqual(["view 1"]);
     expect((await send({ do: "batal", ...who, seen: first.seen! })).error).toBe(`redirect /pasien/gabung/batal/${U(5)}?ok=1`);
     expect(io.calls).toEqual(["view 1", "undo"]);

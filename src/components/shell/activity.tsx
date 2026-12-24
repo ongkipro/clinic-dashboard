@@ -6,31 +6,37 @@
 //    has no body and says nothing about what was typed or where.
 // 2. The page covers itself when the limit has passed since the last report the server took (lock-cover.tsx), and locks the session. That is
 //    never later than the limit after the last input, and never later than the server's own lock, so a press can not lose a form to it.
-// Tabs of one browser share the session, so they share the time of the last report too.
+// Tabs of one browser share the session, so they share the time of the last report too, with the member of staff it stands for: when somebody
+// else signs in, a page drawn for the person before is loaded again. A lock found by one tab is asked for by the others.
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ACTIVITY_REPORT_MS } from "../../auth/policy";
+import { idle } from "./idle-left";
 import { rememberPage } from "./last-page";
 import { LockCover } from "./lock-cover";
 
 // `input` covers dictation, handwriting and keyboards that send no keydown. Pointer movement alone is not input, and
 // neither is a key that stays down: an object left on a key repeats keydown, and input in a text field, without end.
-const INPUT = ["keydown", "keyup", "input", "pointerdown", "wheel"] as const;
+const INPUT = ["keydown", "keyup", "input", "pointerdown", "click", "wheel"] as const; // click: voice control and screen readers send nothing else
 const OPTS = { capture: true } as const; // capture: a dialog that stops propagation still counts
 const ADDRESS = "/api/v1/activity";
-const SHARED = "shell.active"; // the time of the last report, for the other tabs
+const SHARED = "shell.active"; // the last report, for the other tabs: "<staff id> <time>"
+// this browser's session was locked or ended at this time
+const LOCKED = "shell.locked";
+export const sayLocked = () => write(LOCKED, String(Date.now()));
 
-const shared = (): number => {
+const shared = (): { staff: string; at: number } | null => {
   try {
-    return Number(localStorage.getItem(SHARED)) || 0;
+    const [staff, at] = (localStorage.getItem(SHARED) ?? "").split(" ");
+    return Number(at) > 0 ? { staff, at: Number(at) } : null;
   } catch {
-    return 0;
+    return null;
   }
 };
-const share = (at: number) => {
+const write = (key: string, value: string) => {
   try {
-    localStorage.setItem(SHARED, String(at));
+    localStorage.setItem(key, value);
   } catch {
     // no storage: every tab counts for itself
   }
@@ -38,42 +44,102 @@ const share = (at: number) => {
 
 /** Whether nobody has been here for `limit`. A clock that was set back counts by its distance, never as "still here". */
 export const isIdle = (now: number, last: number, limit: number) => Math.abs(now - last) >= limit;
+/** The newer of this tab's report and that of the other tabs. One from the future (the clock was set back) says nothing: it would count as
+ *  "just now" at every look, and the page would stay open until the clock has caught up. The same holds for a time of this tab. */
+export const lastReport = (now: number, mine: number, others: number) => (others > now ? mine : mine > now ? others : Math.max(mine, others));
 
 export function ActivityReport({ staffId, name, clinic, limitMs }: { staffId: string; name: string; clinic: string; limitMs: number }) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const cover = useRef<{ root: HTMLElement; lift: () => void } | null>(null);
-  const base = useRef(0);
+  const base = useRef(0); // the last report by the wall clock, as on the server
+  const since = useRef(0); // the same by the clock of the page, which nobody sets back (it may stand still while the device sleeps)
+  const locking = useRef<Promise<unknown>>(Promise.resolve());
+  const opening = useRef(false); // a password is on its way: no lock may be sent now, it would arrive after it
+  const ready = useCallback((on: boolean) => {
+    opening.current = on;
+    return locking.current;
+  }, []);
+  const seen = useCallback((at: number) => {
+    base.current = at;
+    since.current = performance.now() - Math.max(0, Date.now() - at);
+  }, []);
   const path = usePathname();
-  useEffect(rememberPage, [path]);
+  useEffect(() => rememberPage(staffId), [path, staffId]);
 
   const lift = useCallback(() => {
     const was = cover.current;
     if (!was) return;
     cover.current = null;
-    base.current = Date.now();
-    share(base.current);
+    seen(Date.now());
+    write(SHARED, `${staffId} ${base.current}`);
     setRoot(null);
     was.lift();
-  }, []);
+  }, [seen, staffId]);
 
   useEffect(() => {
     let last = 0;
-    let held = false; // the latest key event is an auto-repeat; its input event follows it, any other event ends it
+    let told = false; // the server knows that this page is covered
+    let sending = false;
+    let gone = false; // signed out: a late answer must not cover the sign-in page
+    let held = false; // the latest key event is an auto-repeat; its input or click event follows it, any other event ends it
     // The page that mounts this was just answered by the server, which counted it.
-    if (!base.current) share((base.current = Date.now()));
-    const lock = () => {
-      if (cover.current) return;
-      rememberPage();
+    if (!base.current) {
+      seen(Date.now());
+      write(SHARED, `${staffId} ${base.current}`);
+    }
+    // Again with every look until it is answered: without it a reload would show the page until the server's own limit.
+    const tell = () => {
+      if (told || sending || opening.current) return;
+      sending = true;
+      locking.current = fetch(ADDRESS, { method: "DELETE", cache: "no-store", keepalive: true, signal: AbortSignal.timeout(5_000) })
+        .then((r) => {
+          told = r.ok;
+          if (told) sayLocked();
+        }, () => undefined)
+        .finally(() => {
+          sending = false;
+        });
+    };
+    // known: the server said so itself, so it is not told
+    const lock = (known = false) => {
+      if (cover.current || gone) return;
+      rememberPage(staffId);
       cover.current = coverPage();
       setRoot(cover.current.root);
-      fetch(ADDRESS, { method: "DELETE", cache: "no-store", keepalive: true }).catch(() => undefined);
+      told = known;
+      tell();
+    };
+    // May this page stay, or open again? Asked when another tab was unlocked, was locked, or belongs to somebody else by now.
+    let asking = false;
+    const ask = (open: boolean) => {
+      if (asking && !open) return;
+      asking = true;
+      fetch(`${ADDRESS}?staf=${staffId}`, { cache: "no-store" }).then(
+        (r) => {
+          if (r.status === 409) window.location.reload();
+          else if (r.status === 401) lock(true);
+          else if (r.status === 204 && cover.current) {
+            if (open) lift();
+          } else if (r.status === 204) write(SHARED, `${staffId} ${base.current}`); // still the same person: the stamp was an old one
+        },
+        () => undefined,
+      ).finally(() => {
+        asking = false;
+      });
     };
     const due = () => {
-      base.current = Math.max(base.current, Math.min(shared(), Date.now()));
-      return isIdle(Date.now(), base.current, limitMs);
+      const now = Date.now();
+      const other = shared();
+      const at = other?.staff === staffId ? lastReport(now, base.current, other.at) : base.current;
+      if (at !== base.current) seen(at);
+      return isIdle(now, base.current, limitMs) || performance.now() - since.current >= limitMs;
     };
+    idle.left = () => (cover.current || due() ? 0 : limitMs - Math.max(Math.abs(Date.now() - base.current), performance.now() - since.current));
     const look = () => {
-      if (!cover.current && due()) lock();
+      if (cover.current) return tell();
+      if (due()) return lock();
+      if ((shared()?.staff ?? staffId) !== staffId) ask(false); // somebody else signed in, and the event did not reach this tab
+      rememberPage(staffId); // also when only the filter in the address changed
     };
     const report = (e: Event) => {
       if (cover.current) {
@@ -82,7 +148,7 @@ export function ActivityReport({ staffId, name, clinic, limitMs }: { staffId: st
         return;
       }
       if (!e.isTrusted) return; // only the browser's own events, never one a script dispatched
-      if (e.type !== "input") held = e instanceof KeyboardEvent && e.repeat;
+      if (e.type !== "input" && e.type !== "click") held = e instanceof KeyboardEvent && e.repeat;
       // Wall clock, as on the server: performance.now() may stand still while the device sleeps. abs(): a clock set back.
       const now = Date.now();
       if (due()) {
@@ -97,24 +163,18 @@ export function ActivityReport({ staffId, name, clinic, limitMs }: { staffId: st
       // the last report stays the old one, as on the server.
       fetch(ADDRESS, { method: "POST", cache: "no-store", keepalive: true }).then(
         (r) => {
-          if (r.status === 401) return lock();
-          if (!r.ok) return;
-          base.current = Math.max(base.current, now);
-          share(base.current);
+          if (r.status === 401) return lock(true);
+          if (!r.ok || cover.current) return;
+          if (now > base.current || base.current > Date.now()) seen(now);
+          write(SHARED, `${staffId} ${base.current}`);
         },
         () => undefined,
       );
     };
-    // Unlocked in another tab: open here too, if it is still the same person.
+    // Unlocked in another tab: open here too, if it is still the same person. Somebody else: this page is not theirs, covered or not.
     const elsewhere = (e: StorageEvent) => {
-      if (e.key !== SHARED || !cover.current) return;
-      fetch(`${ADDRESS}?staf=${staffId}`, { cache: "no-store" }).then(
-        (r) => {
-          if (r.status === 204) lift();
-          else if (r.status === 409) window.location.reload();
-        },
-        () => undefined,
-      );
+      if (e.key === LOCKED && !cover.current) ask(false);
+      else if (e.key === SHARED && (cover.current || shared()?.staff !== staffId)) ask(true);
     };
     const beat = setInterval(look, 1_000);
     for (const e of INPUT) window.addEventListener(e, report, e === "wheel" ? { capture: true, passive: true } : OPTS);
@@ -122,20 +182,22 @@ export function ActivityReport({ staffId, name, clinic, limitMs }: { staffId: st
     window.addEventListener("pageshow", look);
     window.addEventListener("storage", elsewhere);
     return () => {
+      gone = true;
+      idle.left = () => Infinity;
       clearInterval(beat);
       for (const e of INPUT) window.removeEventListener(e, report, OPTS);
       document.removeEventListener("visibilitychange", look);
       window.removeEventListener("pageshow", look);
       window.removeEventListener("storage", elsewhere);
     };
-  }, [limitMs, staffId, lift]);
+  }, [limitMs, staffId, lift, seen]);
   // The layout goes (signed out, or the server's own lock page): nothing may stay covered.
   useEffect(() => () => {
     cover.current?.lift();
     cover.current = null;
   }, []);
 
-  return root && createPortal(<LockCover staffId={staffId} name={name} clinic={clinic} minutes={Math.round(limitMs / 60_000)} onOpen={lift} />, root);
+  return root && createPortal(<LockCover staffId={staffId} name={name} clinic={clinic} minutes={Math.round(limitMs / 60_000)} ready={ready} onOpen={lift} />, root);
 }
 
 // Everything in the document but the cover: not drawn (html[data-screen-locked] in styles/layer.css), not reachable and not read aloud

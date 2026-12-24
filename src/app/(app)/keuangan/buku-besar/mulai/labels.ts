@@ -9,7 +9,7 @@ export const BLOCK: Record<StartBlock, string> = {
   lists_differ: "Stok atau pemasok di jurnal belum sama dengan daftarnya. Selesaikan selisihnya dulu.",
   map_unsigned: "Pemetaan akun belum disetujui penanggung jawab keuangan klinik.",
   no_opening: "Saldo awal untuk bulan itu belum disiapkan.",
-  opening_changed: "Angka di daftar berubah sejak saldo awal disimpan. Finance menyimpan ulang, lalu saldo awal disetujui lagi.",
+  opening_changed: "Angka di daftar berubah sejak saldo awal disimpan. Keuangan menyimpan ulang, lalu saldo awal disetujui lagi.",
   opening_unsigned: "Saldo awal belum disetujui penanggung jawab keuangan klinik.",
 };
 export type Step = { id: string; label: string; done: boolean; detail: string; href?: string };
@@ -21,7 +21,7 @@ export function steps(s: Pick<LedgerStart, "block" | "map_signed" | "opening_sig
   return [
     { id: "peta", label: "Pemetaan akun disetujui", done: s.map_signed, detail: s.map_signed ? "Sudah disetujui." : "Baca dan tanda tangani usulannya di Kepatuhan.", href: "/kepatuhan/posting_map_signoff" },
     { id: "data", label: "Jurnal lengkap dan sama dengan daftar", done: data === null && s.waiting === 0 && s.differences.length === 0, detail: data ? BLOCK[data] : "Tidak ada jurnal yang menunggu dan tidak ada selisih." },
-    { id: "saldo", label: "Saldo awal disiapkan Finance", done: prepared, detail: prepared ? "Sudah disimpan." : s.block === "opening_changed" ? BLOCK.opening_changed : "Finance mengisi saldo kas dan bank di halaman ini, lalu menyimpannya." },
+    { id: "saldo", label: "Saldo awal disiapkan Keuangan", done: prepared, detail: prepared ? "Sudah disimpan." : s.block === "opening_changed" ? BLOCK.opening_changed : "Keuangan mengisi saldo kas dan bank di halaman ini, lalu menyimpannya." },
     { id: "akuntan", label: "Saldo awal disetujui", done: prepared && s.opening_signed, detail: prepared && s.opening_signed ? "Sudah disetujui." : "Tanda tangani angka yang disimpan di Kepatuhan.", href: "/kepatuhan/ledger_opening_signoff" },
     { id: "mulai", label: "Owner memulai buku resmi", done: false, detail: "Sekali saja, dan tidak dapat dibatalkan." },
   ];

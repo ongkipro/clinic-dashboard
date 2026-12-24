@@ -6,6 +6,7 @@ import type pg from "pg";
 import { type StepUp, verifyStepUp } from "../../auth/server";
 import type { Json } from "../../lib/command";
 import { command, read, SafetyError } from "../safety/safety";
+import type { DonePoints } from "./points";
 import type { Outcome } from "./treatment";
 
 export type NoteKind = "original" | "correction" | "addendum";
@@ -18,6 +19,7 @@ export type TreatmentRecord = {
   room: string | null; performer: string; assistant: string | null; supervisor: string | null;
   materials: UsedMaterial[];
   devices: { device: string; area: string; settings: string }[]; notes: TreatmentNote[];
+  points?: DonePoints; // the points and doses really given, newest version
   asked?: boolean; // false: finished before notes were asked for (0242 treatment_notes_from)
   performer_change?: { from: string; reason: string; signed_by: string; signed_as: "doctor" | "nurse" | "therapist"; signed_at: string }; // the last signed correction of who did it (0255)
   assistant_change?: { from: string | null; reason: string; signed_by: string; signed_as: "doctor" | "nurse" | "therapist"; signed_at: string }; // and of who assisted (0347)
@@ -43,10 +45,11 @@ export async function keepNote(db: pg.ClientBase, key: string, executionId: stri
   const out = await command<NoteResult>(db, "treatment_note_keep", key, { execution_id: executionId, note: p }, `select treatment_note_write($1, $2::jsonb) as r`, [executionId, JSON.stringify(p)]);
   return { ...out.result, replayed: out.replayed };
 }
-/** `change`: a signed note is never edited; a correction or an addendum is a new signed version. `version` is the newest one the screen showed. `seen` as in keepNote. */
-export async function signNote(db: pg.ClientBase, key: string, executionId: string, body: string, stepUp: StepUp, change?: { kind: "correction" | "addendum"; version: number; reason: string }, seen?: string) {
+/** `change`: a signed note is never edited; a correction or an addendum is a new signed version. `version` is the newest one the screen showed. `seen` as in keepNote.
+ *  `points`: the version of the points the screen showed; the signature covers them. */
+export async function signNote(db: pg.ClientBase, key: string, executionId: string, body: string, stepUp: StepUp, change?: { kind: "correction" | "addendum"; version: number; reason: string }, seen?: string, points?: number) {
   if (!(await verifyStepUp(db, stepUp))) throw new SafetyError("ERR_FORBIDDEN", "step_up_required");
-  const p: Record<string, Json> = { body, sign: true, ...change, ...(seen ? { seen } : {}) };
+  const p: Record<string, Json> = { body, sign: true, ...change, ...(seen ? { seen } : {}), ...(points ? { points } : {}) };
   const out = await command<NoteResult>(db, "treatment_note_sign", key, { execution_id: executionId, note: p }, `select treatment_note_write($1, $2::jsonb) as r`, [executionId, JSON.stringify(p)]);
   return { ...out.result, replayed: out.replayed };
 }

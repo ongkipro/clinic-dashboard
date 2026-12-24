@@ -29,7 +29,8 @@ import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { enableMockPort } from "../../src/modules/payments/payments";
 import { addPrescriptionItem, confirmSelection, createPrescription, handOver, prepareDispensing, signPrescription, type SelectionItem } from "../../src/modules/pharmacy/pharmacy";
-import { collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
+import { correctionSheet, correctMethod } from "../../src/modules/cashier/corrections/corrections";
+import { collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { blockersOf, finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
@@ -39,7 +40,9 @@ import { unitLimit } from "../../src/app/(app)/piutang/refund-limit";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 import { shownSubject } from "../support/approval-subject";
+import { png } from "../support/png";
 import { stepUpForTests } from "../support/step-up";
+import { meet } from "../support/held";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -74,15 +77,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, branch: string) {
   for (const [kind, b] of [["str", null], ["sip", branch]] as const) {
     const id = (await h.admin.query(
@@ -239,6 +233,17 @@ describe("money scenario 15 and PR-21: a product refund", () => {
     expect(await code(as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1, reason: "Lagi" })))).toBe("ERR_VERSION_CONFLICT");
   });
 
+  it("0393: the bill to refund is found by number, name or No. RM, however old; another branch or clinic finds nothing", async () => {
+    const s = await counterSale(1);
+    const p = (await h.admin.query<{ mrn: string; name: string; number: string }>(
+      `select p.mrn, p.full_name as name, i.number from invoices i join patients p on p.id = i.patient_id where i.id = $1`, [s.invoiceId])).rows[0];
+    const find = async (who: P, q: string | null) => (await as(who, (db) => refundPicks(db, q))).map((x) => x.id);
+    for (const q of [p.number.toLowerCase(), p.mrn, ` ${p.name.toUpperCase()} `, null]) expect(await find(FO, q)).toContain(s.invoiceId);
+    expect(await find(FO, "%")).toEqual([]); // a sign is a sign, not a pattern
+    for (const who of [FOB2, BFO]) expect(await find(who, p.number)).not.toContain(s.invoiceId);
+    expect(await code(as(FO, (db) => refundPicks(db, "x".repeat(101))))).toBe("ERR_INVALID_INPUT");
+  });
+
   it("15b: the cash exception: requested → approved by the owner (maker-checker) → paid at the drawer: from_refund then cash_refund", async () => {
     const s = await counterSale(1);
     const r = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 333_000, destination: "cash", reason: "Pasien minta tunai", returnedQuantity: 1 }));
@@ -292,6 +297,17 @@ describe("money scenario 15 and PR-21: a product refund", () => {
     const r3 = await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1_000, destination: "cash", reason: "Coba tarik" }));
     await as(FO, (db) => cancelApproval(db, r3.approval_id!));
     expect((await refundRow(r3.refund_id)).failure_code).toBe("cancelled");
+  });
+
+  it("the same refund from two open pages is recorded once: the page posts what it showed as refundable", async () => {
+    const s = await counterSale(1);
+    const ask = (k: string, seen: number) => as(FO, (db) => requestRefund(db, k, s.line, { amount: 50_000, reason: "Potongan setelah layanan" }, { invoiceId: s.invoiceId, room: seen }));
+    const k = key();
+    await ask(k, 333_000);
+    const two = await meet(h.admin, A.tenantId, () => [1, 2].map(() => why(ask(key(), 283_000))));
+    expect(two.sort()).toEqual(["ERR_VERSION_CONFLICT:refund_moved", "ok"]);
+    expect(await why(ask(k, 333_000))).toBe("ok"); // a resend of the first
+    expect((await as(FO, (db) => refundOptions(db, s.invoiceId))).lines[0].room).toBe(233_000);
   });
 
   it("refusals: above paid, unpaid line, the owner's cash request, a counter sale without a patient, returned quantity above handed; roles and branches", async () => {
@@ -464,6 +480,25 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
     expect(al).toEqual([{ a: 150_000, v: 0, invoice_id: null }, { a: 250_000, v: 0, invoice_id: null }]);
     expect(await code(as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "cash", amount: 1, cashTendered: 1 })))).toBe("ERR_VERSION_CONFLICT");
     expect(await events("receivable", rc.receivable_id)).toEqual(["ReceivableCreated", "ReceivableCollected", "ReceivableCollected"]);
+  });
+
+  it("0356: a piutang collected in cash that was really a transfer: the method is corrected, the piutang stays collected", async () => {
+    const s = await visitReady({ name: "Pasien Piutang Koreksi" });
+    const { itemId } = await addition(s);
+    await release(FO, itemId, MGR.staffId);
+    await finish((await start(s.v, itemId)).executionId);
+    await billAddition(s, itemId);
+    const rc = await as(FO, (db) => convertToReceivable(db, key(), s.v));
+    const c = await as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "cash", amount: 400_000, cashTendered: 400_000 }));
+    const p = (await as(FO, (db) => correctionSheet(db, c.receipt_id))).payments[0];
+    expect([p.method, p.mine, p.blocked]).toEqual(["cash", true, null]);
+    const drawer = async () => Number((await h.admin.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [A.tenantId, p.shift_id])).rows[0].expected);
+    const before = await drawer();
+    const { correctionId } = await as(FO, (db) => correctMethod(db, key(), p.id, { method: "transfer", details: { reference: "TRF-PIU-1" }, reason: "Salah tekan metode" }));
+    const approval = (await h.admin.query(`select approval_id from payment_method_corrections where id = $1`, [correctionId])).rows[0].approval_id as string;
+    await as(MGR, (db) => decideApproval(db, approval, true));
+    expect(await drawer()).toBe(before - 400_000);
+    expect((await h.admin.query(`select state, collected_amount::int c from receivables where id = $1`, [rc.receivable_id])).rows[0]).toEqual({ state: "collected", c: 400_000 });
   });
 
   it("a bill of two released additions, one performed: that one becomes a receivable, the rest stays open with nothing received", async () => {

@@ -37,19 +37,19 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     control_validity_days: s(a.controlValidityDays), booking_dp_enabled: a.bookingDpEnabled, booking_dp_amount: s(a.bookingDpAmount), booking_dp_new_only: a.bookingDpNewOnly, min_dp_pct: s(a.minDpPct),
     installments_allowed: a.installmentsAllowed, validity_days: s(a.validityDays), commission_scope: a.commissionScope,
     indications: a.indications ?? "", contraindications: a.contraindications ?? "", consent_template: a.consentTemplate ?? "", delegation: a.delegation ?? "",
-    aftercare_text: a.aftercareText ?? "", category: a.category ?? "", prep_min: s(a.prepMin), treatment_min: s(a.treatmentMin), buffer_min: s(a.bufferMin), recall_after_days: s(a.recallAfterDays),
+    aftercare_text: a.aftercareText ?? "", before_text: a.beforeText ?? "", before_days: s(a.beforeDays), category: a.category ?? "", prep_min: s(a.prepMin), treatment_min: s(a.treatmentMin), buffer_min: s(a.bufferMin), recall_after_days: s(a.recallAfterDays),
     online_bookable: a.onlineBookable, resources: a.rows.resources.map((r) => `${r.kind}:${r.code}`), eligibility: a.rows.eligibility, recipe: recipe(a),
   };
   const baseline: Baseline = active
-    ? { clinical: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation, aftercare_text: initial.aftercare_text }, eligibility: active.rows.eligibility, recipe: recipe(active) }
-    : { clinical: { indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "" }, eligibility: [], recipe: [] };
+    ? { clinical: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation, aftercare_text: initial.aftercare_text, before_text: initial.before_text, before_days: initial.before_days }, eligibility: active.rows.eligibility, recipe: recipe(active) }
+    : { clinical: { indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "", before_text: "", before_days: "" }, eligibility: [], recipe: [] };
   // Named rows for staff the viewer cannot read (a manager and other-branch staff, 0151); the server keeps the kept ones (0154).
   const hidden = a.rows.eligibility.filter((e) => e.staffId && !p.staffNames[e.staffId]);
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title={`Ubah ${a.name}`} back={{ label: a.name, href: `/layanan/${p.item.id}` }}
         subtitle="Perubahan berlaku untuk booking dan transaksi berikutnya. Yang sudah ada tetap memakai harga dan data lama." />
-      <ServiceForm ctx={p.ctx} itemId={p.item.id} pkp={p.pkp} cancelHref={`/layanan/${p.item.id}`} initial={initial} baseline={baseline} staff={p.staff ?? []}
+      <ServiceForm ctx={p.ctx} itemId={p.item.id} seen={p.versions[0]?.version} pkp={p.pkp} cancelHref={`/layanan/${p.item.id}`} initial={initial} baseline={baseline} staff={p.staff ?? []}
         hidden={hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!))} dropped={hidden.length - hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!)).length} />
     </main>
   );

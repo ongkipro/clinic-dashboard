@@ -3,35 +3,16 @@
 import { rmSync } from "node:fs";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../../src/db/migrate";
 import * as tables from "../../src/modules/inventory/transfers/schema";
 import { createHarness, type Harness } from "../rls/harness";
 import { migrationsUpTo } from "./migrations-up-to";
+import { capture, type Fn, policies } from "./catalog";
 
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 let h: Harness;
 let step: { fns: Map<string, Fn>; pol: Map<string, string> }[];
 let dirs: string[] = [];
-
-async function capture(db: pg.ClientBase): Promise<Map<string, Fn>> {
-  const r = await db.query<{ k: string; def: string; volatile: string; secdef: boolean; config: string[] | null; acl: string | null }>(
-    `select p.oid::regprocedure::text as k, pg_get_functiondef(p.oid) as def, p.provolatile as volatile, p.prosecdef as secdef,
-            p.proconfig as config, p.proacl::text as acl
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.prokind = 'f'
-        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')`,
-  );
-  return new Map(r.rows.map((x) => [x.k, { def: x.def, volatile: x.volatile, secdef: x.secdef, config: x.config?.join(";") ?? null, acl: x.acl }]));
-}
-async function policies(db: pg.ClientBase): Promise<Map<string, string>> {
-  const r = await db.query<{ k: string; v: string }>(
-    `select c.relname || '.' || p.polname as k, p.polcmd::text || ' ' || p.polroles::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as v
-       from pg_policy p join pg_class c on c.oid = p.polrelid`,
-  );
-  return new Map(r.rows.map((x) => [x.k, x.v]));
-}
 
 beforeAll(async () => {
   dirs = ["0246_promo_rules_repairs", "0247_transfer_differences", "0250_refund_approval_subject", "0251_transfer_difference_repairs"].map(migrationsUpTo);

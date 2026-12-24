@@ -309,19 +309,33 @@ describe("history and privileges", () => {
       "vendor_authority_refused(text, text, text, text, uuid, uuid, text)",
       // T-103 (Panel 2 2026-11-17, exact): the support note and the four billing console entry points.
       "vendor_billing_attempt_note(text, text, uuid, text, text)",
+      // 0400: a platform owner confirms that a member still needs the access.
+      "vendor_console_access_review(text, text, uuid, text[])",
       // T-129 + HYG-024 (0140): vendor console readers, rate-limited audit export, and legal template writer.
       "vendor_console_actions_export(text, text, uuid, timestamp with time zone, timestamp with time zone)",
-      "vendor_console_actions_list(text, text, uuid, timestamp with time zone, timestamp with time zone, integer)",
+      "vendor_console_actions_list(text, text, uuid, timestamp with time zone, timestamp with time zone, integer, boolean)",
       "vendor_console_billing(text, text, uuid)",
       "vendor_console_billing_cancel(text, text, uuid)",
       "vendor_console_billing_decide(text, text, uuid, boolean, text)",
       "vendor_console_billing_issue(text, text, uuid)",
       "vendor_console_billing_request(text, text, uuid, text, jsonb, text)",
+      // 0331 (DECIDED-q-vendor V2-V5): billing values, bank transfers, tax invoice numbers and PPh 23 slips.
+      "vendor_console_billing_settings(text, text)",
       "vendor_console_checklist(text, text, uuid)",
       "vendor_console_checklist_set(text, text, uuid, uuid, text, text, text, uuid)",
+      "vendor_console_clinic_contact_set(text, text, uuid, text, text, text, text)",
+      "vendor_console_clinic_note_add(text, text, uuid, text, text)",
+      "vendor_console_clinic_note_withdraw(text, text, uuid)",
+      "vendor_console_closure_request(text, text, uuid, text, text, text, date)",
+      "vendor_console_decision_cancel(text, text, uuid)",
+      "vendor_console_decision_decide(text, text, uuid, boolean, text)",
+      "vendor_console_decision_request(text, text, text, jsonb, text, text, date, date, text)",
       // HYG-AUDIT-94 (0185): Pengajuan Demo (platform_owner, onboarding): the list, one application, and its state change or note.
       "vendor_console_demo_application(text, text, uuid)",
+      "vendor_console_demo_application_add(text, text, text, text, text, text, text, text, text, text, text, text, text, date, date, text)",
       "vendor_console_demo_application_clear(text, text, uuid, text)",
+      "vendor_console_demo_application_follow(text, text, uuid, date, uuid)",
+      "vendor_console_demo_application_join(text, text, uuid, uuid)",
       "vendor_console_demo_application_set(text, text, uuid, text, text, text)", "vendor_console_demo_application_told(text, text, uuid, text, text, text)",
       "vendor_console_demo_applications(text, text, text)",
       // HYG-AUDIT-2 (0146): vendor-level evidence (A-19).
@@ -330,6 +344,7 @@ describe("history and privileges", () => {
       "vendor_console_flags(text, text)",
       // T-118 (Panel 2 pre-approved): the Kesehatan Platform reader (platform_owner, support; read-only).
       "vendor_console_health(text, text)",
+      "vendor_console_home(text, text)",
       "vendor_console_integrations(text, text, uuid)",
       "vendor_console_ip_allowed(text)",
       // HYG-AUDIT-2 (0146): DEC-042 console IP enforcement switch (A-01).
@@ -342,7 +357,14 @@ describe("history and privileges", () => {
       "vendor_console_lifecycle_list(text, text, uuid)",
       "vendor_console_lifecycle_request(text, text, uuid, text, text)",
       "vendor_console_me(text, text)",
+      // 0399: Gangguan & Pengumuman.
+      "vendor_console_notice(text, text, uuid)",
+      "vendor_console_notice_incident(text, text, uuid, integer, boolean, timestamp with time zone, timestamp with time zone, text, text)",
+      "vendor_console_notice_save(text, text, uuid, text, integer, text, text, text, text, uuid[], text[], timestamp with time zone, timestamp with time zone)",
+      "vendor_console_notice_update(text, text, uuid, integer, text, text, timestamp with time zone)",
+      "vendor_console_notices(text, text)",
       "vendor_console_onboarding_access(text, text, uuid, text)",
+      "vendor_console_onboarding_facts(text, text, uuid)",
       // 0241: vendor_console_onboarding_invite is closed; the clinic invites its own staff (owner question 35; tests/vendor/onboarding.test.ts).
       "vendor_console_owner_invite(text, text, uuid, text, text)",
       "vendor_console_owner_invite_approve(text, text, uuid, text)",
@@ -351,6 +373,9 @@ describe("history and privileges", () => {
       // HYG-AUDIT-2 (0146): Profil Vendor writers (G-28).
       "vendor_console_profile_save(text, text, jsonb, jsonb, text)",
       "vendor_console_residency_opinion_set(text, text, text, date, text, text, text)",
+      "vendor_console_shell(text, text)",
+      "vendor_console_slip_decide(text, text, uuid, boolean, text)",
+      "vendor_console_slip_file(text, text, uuid)",
       "vendor_console_staff_invite(text, text, text, text, text[], text)",
       "vendor_console_staff_invite_cancel(text, text, uuid)",
       "vendor_console_staff_list(text, text)",
@@ -362,12 +387,15 @@ describe("history and privileges", () => {
       "vendor_console_support_list(text, text, uuid)",
       "vendor_console_support_open(text, text, uuid, text, text[], integer)",
       "vendor_console_support_ticket(text, text, uuid, integer, bigint)",
+      "vendor_console_tax_invoice_record(text, text, uuid, text, date)",
       "vendor_console_template_save(text, text, text, text, boolean)",
       "vendor_console_templates_list(text, text)",
       "vendor_console_tenant_advance(text, text, uuid, text, text)",
       "vendor_console_tenant_create(text, text, text, text, text, text, text, text, text)",
       "vendor_console_tenant_detail(text, text, uuid)",
       "vendor_console_tenants(text, text)",
+      "vendor_console_transfer_decide(text, text, uuid, boolean, text)",
+      "vendor_console_transfer_record(text, text, uuid, text, date, integer, text, text)",
       // HYG-AUDIT-62 round 3 (0176, SEC-16): the console account's own password change, logged only with a fresh replacement
       // session and a fresh password update, once per session (tests/vendor/password-audit.test.ts).
       "vendor_password_changed_log(text, text)",

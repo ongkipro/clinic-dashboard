@@ -17,7 +17,7 @@ export async function generateMetadata({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published") return NEUTRAL_NOT_FOUND_META;
   return {
-    title: `Syarat & Ketentuan — ${resolved.dto.brand}`,
+    title: `Syarat & Ketentuan · ${resolved.dto.brand}`,
     description: `Syarat dan ketentuan layanan informasi daring ${resolved.dto.brand}.`,
     referrer: "no-referrer",
   };

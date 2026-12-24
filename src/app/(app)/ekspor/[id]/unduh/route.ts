@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: RouteContext<"/ekspor/[id]/unduh">
   try {
     fd = await req.formData();
   } catch {
-    return errorResponse(400, "ERR_INVALID_INPUT", "Isian formulir tidak sah.");
+    return errorResponse(400, "ERR_INVALID_INPUT", "Isian formulir belum benar. Muat ulang halaman, lalu coba lagi.");
   }
 
   if (staleContext(fd, rc.active.context)) {

@@ -1,16 +1,13 @@
 "use client";
 // Jadikan Lead in the side panel of a conversation without an open lead (PLAN 4).
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { RefusalAlert } from "../../../components/ui/refusal-alert";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { chatLeadAction, type ChatLeadState } from "./lead-action";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 export function ChatLeadForm({ ctx, conversation }: { ctx: RenderedContext; conversation: string }) {
   const [s, act, pending] = useActionState<ChatLeadState, FormData>(chatLeadAction, {});
   return (

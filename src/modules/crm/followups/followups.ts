@@ -4,9 +4,10 @@
 // codes only: no plan item, service or condition names (W-10).
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import type { FOLLOWUP_DONE_OUTCOMES, FOLLOWUP_QUEUES, FOLLOWUP_RULES, FOLLOWUP_SOURCES, FOLLOWUP_STATES } from "../schema";
+import { refusals } from "../../refusals";
 
 export type FollowupRule = (typeof FOLLOWUP_RULES)[number];
 export type FollowupSource = (typeof FOLLOWUP_SOURCES)[number];
@@ -14,23 +15,9 @@ export type FollowupState = (typeof FOLLOWUP_STATES)[number];
 export type FollowupQueue = (typeof FOLLOWUP_QUEUES)[number];
 export type DoneOutcome = (typeof FOLLOWUP_DONE_OUTCOMES)[number];
 
-export class FollowupError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
+export class FollowupError extends CommandError {}
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new FollowupError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+const { call } = refusals(FollowupError, KNOWN);
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export type FollowupUpdate =
@@ -60,7 +47,7 @@ export async function updateFollowup(db: pg.ClientBase, key: string, followupId:
 export type FollowupRow = {
   id: string; branch_id: string; branch_name: string | null; rule_code: FollowupRule; source_kind: FollowupSource; source_id: string | null;
   step: string; role_queue: FollowupQueue; assignee_staff_id: string | null; assignee_name: string | null; patient_id: string | null;
-  patient_name: string | null; patient_mrn: string | null; consent_masked: boolean; promo_blocked: boolean; original_due_on: string;
+  patient_name: string | null; patient_mrn: string | null; consent_masked: boolean; promo_blocked: boolean; refill: { product: string | null; handed_on: string | null; ends_on: string | null } | null; original_due_on: string;
   due_on: string; snooze_count: number; due_today: boolean; overdue: boolean; state: FollowupState; outcome: string | null;
   outcome_note: string | null; closed_at: string | null; created_at: string;
 };
@@ -72,5 +59,8 @@ export const followupList = (db: pg.ClientBase, filter: FollowupFilter = "open",
 /** N1: Central CS and BC see the number of the patient of one own, open task; every showing is in the audit log. Null: no number on record. */
 export const followupPhone = (db: pg.ClientBase, followupId: string) =>
   call(async () => (await db.query(`select followup_phone_show($1) r`, [followupId])).rows[0].r as string | null);
+/** At the counter: the products of this patient that are about to run out (open refill tasks, only with consent to promotion). */
+export const refillDue = (db: pg.ClientBase, patientId: string) =>
+  call(async () => (await db.query(`select product_refill_due($1) r`, [patientId])).rows[0].r as { product: string; ends_on: string }[]);
 export const followupGet = (db: pg.ClientBase, followupId: string) =>
   call(async () => (await db.query(`select followup_get($1) r`, [followupId])).rows[0].r as { role: string; can_write: boolean; followup: FollowupRow });

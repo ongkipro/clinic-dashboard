@@ -1,0 +1,48 @@
+// Kartu Alat data (/logbook/alat; migration 0367). The readers of the logbook; the database decides again. A branch role reads its active branch, a clinic-wide
+// reader picks one (?cabang=).
+import "server-only";
+import { withTenantContext } from "../../../../db/rls/context";
+import { CommandError } from "../../../../lib/command";
+import { listBranches } from "../../../../modules/org/branches/branches";
+import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
+import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { deviceCard, deviceCards, type DeviceList, type DevicePage } from "../../../../modules/safety/devices";
+import { READERS, WIDE } from "../labels";
+
+export const REPORTERS = new Set(["doctor", "nurse", "therapist", "manager"]);
+type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function reader() {
+  const rc = await requestContext();
+  if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
+  const c = rc.kind === "ok" ? rc.active.context : null;
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
+  if (!WIDE.has(c.actingRole) && !c.activeBranchId) return { kind: "no-branch" as const };
+  return { kind: "ok" as const, c, wide: WIDE.has(c.actingRole) };
+}
+
+type Named = { id: string; name: string };
+export async function loadDevices(cabang?: string): Promise<NotOk | { kind: "ok"; ctx: RenderedContext; wide: boolean; branch: Named; branches: Named[]; d: DeviceList }> {
+  const r = await reader();
+  if (r.kind !== "ok") return r;
+  return withTenantContext(await appPool(), r.c, async (db) => {
+    const all = (await listBranches(db)).map((b) => ({ id: b.id, name: b.name }));
+    const branches = r.wide ? all : all.filter((b) => b.id === r.c.activeBranchId);
+    const branch = branches.find((b) => b.id === cabang) ?? branches[0];
+    if (!branch) return { kind: "no-branch" as const };
+    return { kind: "ok" as const, ctx: renderedContext(r.c), wide: r.wide, branch, branches, d: await deviceCards(db, branch.id) };
+  });
+}
+
+export async function loadDevice(id: string): Promise<NotOk | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; wide: boolean; d: DevicePage }> {
+  const r = await reader();
+  if (r.kind !== "ok") return r;
+  if (!UUID.test(id)) return { kind: "not-found" };
+  try {
+    return await withTenantContext(await appPool(), r.c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(r.c), wide: r.wide, d: await deviceCard(db, id) }));
+  } catch (e) {
+    if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
+    throw e;
+  }
+}

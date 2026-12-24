@@ -85,7 +85,7 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
       as="section"
       title={row.label}
       avatar={<ShieldCheck />}
-      subtitle={`${AREA_LABEL[row.area]} · ${row.scope === "vendor" ? "kewajiban penyedia aplikasi" : "kewajiban klinik"}`}
+      subtitle={`${AREA_LABEL[row.area]} · ${row.scope === "vendor" ? "kewajiban KlinikMu" : "kewajiban klinik"}`}
       status={badge(row)}
       meta={valid ?? undefined}
       sections={row.scope === "tenant" && row.mayRead ? [
@@ -171,7 +171,7 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
       ] : [{
         id: "berkas",
         label: "Bukti",
-        content: <p className={muted}>{row.scope === "vendor" ? "Bukti ini diurus penyedia aplikasi. Klinik hanya melihat statusnya." : `Berkas bukti dan keputusannya hanya dapat dilihat oleh ${readers(row.area)}.`}</p>,
+        content: <p className={muted}>{row.scope === "vendor" ? "Bukti ini diurus KlinikMu. Klinik hanya melihat statusnya." : `Berkas bukti dan keputusannya hanya dapat dilihat oleh ${readers(row.area)}.`}</p>,
       }]}
     >
       {/* why this evidence matters and what is next: a card of its own, 16 px under the head as between the cards */}

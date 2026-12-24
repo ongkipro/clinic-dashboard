@@ -111,7 +111,7 @@ describe("the DP terms are switched on by the owner (DEPOSIT-15, 0332)", () => {
       expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), { kind: "withdrawn", approvedOn: dayAt(), responsible: "Pemilik Sintetis" })))).toBe("ERR_VERSION_CONFLICT:not_approved");
       // the variant that costs the patient money: the clinic's own adviser and the warning, both
       const lose = { forfeits: true, lawyer: "Penasihat Sintetis", warned: true };
-      for (const over of [{ ...lose, warned: false }, { ...lose, lawyer: "" }, { ...lose, lawyer: undefined }]) expect(await code(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer(over as never))))).toBe("ERR_INVALID_INPUT");
+      for (const over of [{ ...lose, warned: false }, { ...lose, lawyer: "" }, { ...lose, lawyer: undefined }, { ...lose, lawyer: "\t\t\t" }, { ...lose, lawyer: "---" }, { ...lose, lawyer: 12345 }]) expect(await code(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer(over as never))))).toBe("ERR_INVALID_INPUT");
       expect(await code(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ responsible: "  " } as never))))).toBe("ERR_INVALID_INPUT");
       const k = key();
       const first = await w.as(w.OWN, (db) => recordDepositLegal(db, k, answer({ maxAmount: DP - 1 } as never)));
@@ -452,9 +452,17 @@ describe("the promo box of the online booking (0345)", () => {
     expect((await q(`select count(*)::int c from consents where patient_id = $1`, [yes]))[0].c).toBe(0); // nothing was agreed yet
     expect(await wish(w.FO, yes)).toBeNull(); // another clinic
     expect(await wish(w.BOWN, yes)).toBeNull(); // a role that records no consent
-    const text = (await q(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as) values ($1, 'marketing_wa', 1, 'Teks sintetis untuk pesan promo klinik ini.', now(), $2, 'owner') returning id`, [w.B.tenantId, w.BOWN.staffId]))[0].id as string;
+    const text = (await q(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_at, created_by, created_as) values ($1, 'marketing_wa', 1, 'Teks sintetis untuk pesan promo klinik ini.', now(), now(), $2, 'owner') returning id`, [w.B.tenantId, w.BOWN.staffId]))[0].id as string;
     await w.as(BFO, (db) => db.query(`select consent_grant($1, 'marketing_wa', $2, 'in_person')`, [yes, text]));
     expect(await wish(BFO, yes)).toBeNull();
+    // a second record of the same person, merged into the first: what the first agreed counts for both (0411)
+    const twice = await book("Mau Promo Ganda Sintetis", "+628111000554", true);
+    expect(await wish(BFO, twice)).not.toBeNull();
+    const guards = (await q(`select tgname from pg_trigger where tgrelid = 'patient_merges'::regclass and not tgisinternal`)).map((r) => r.tgname as string);
+    await q(`alter table patient_merges disable trigger user`);
+    await q(`insert into patient_merges (tenant_id, survivor_id, merged_id, reason, merged_by, merged_as) values ($1, $2, $3, 'Data ganda sintetis', $4, 'records_officer')`, [w.B.tenantId, yes, twice, w.BOWN.staffId]);
+    for (const g of guards) await q(`alter table patient_merges enable always trigger ${g}`);
+    expect([await wish(BFO, yes), await wish(BFO, twice)]).toEqual([null, null]);
   });
 });
 

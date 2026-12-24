@@ -27,7 +27,7 @@ async function Body({ params, searchParams }: Props) {
     return (
       <>
         <PageTitle title="Tambah Kredensial" back={back} />
-        <BlockedState reason={!d.clinical ? "Staf ini tidak memegang peran klinis" : !d.staff.active ? "Keanggotaan staf ini sudah berakhir" : "Anda tidak dapat mencatat kredensial"}
+        <BlockedState reason={!d.clinical ? "Staf ini tidak memegang peran klinis" : !d.staff.active ? "Keanggotaan staf ini sudah berakhir" : "Anda tidak dapat mencatat izin staf"}
           unblock={!d.clinical ? "Beri peran klinis di halaman staf lebih dulu" : !d.staff.active ? "Undang staf ini lagi lebih dulu" : "Minta Owner atau Admin Pusat mencatatnya"} link={open} />
       </>
     );
@@ -54,7 +54,7 @@ async function Body({ params, searchParams }: Props) {
     return (
       <>
         <PageTitle title="Perpanjang Kredensial" back={back} />
-        <BlockedState reason="Izin lama ini tidak bisa diperpanjang lagi" unblock="Izin ini sudah punya pengganti atau sudah ditolak. Buka daftar kredensial staf untuk melihat yang terbaru" link={open} />
+        <BlockedState reason="Izin lama ini tidak bisa diperpanjang lagi" unblock="Izin ini sudah punya pengganti atau sudah ditolak. Buka halaman staf untuk melihat yang terbaru" link={open} />
       </>
     );
   }

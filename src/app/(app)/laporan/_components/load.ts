@@ -7,6 +7,7 @@ import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
+import { mayOpen } from "../../../../lib/may-open";
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
 import { kpi, type K18Extra } from "../../../../modules/reporting/dashboards/dashboards";
 import { REPORTS, type ReportId } from "../../../../modules/reporting/reports/dictionary";
@@ -81,7 +82,7 @@ async function breakdowns(db: pg.ClientBase, report: ReportId, kpis: { id: strin
       rows: ids.map((id) => ({ cabang: branch(id), k3: k3 ? rpOf(sum(k3.by_branch[id])) : "—", k1: k1 ? rpOf(sum(k1.by_branch[id])) : "—", k2: k2 ? rpOf(sum(k2.by_branch[id])) : "—" })),
       total: { k3: k3 ? kpiValue("K3") : "—", k1: k1 ? kpiValue("K1") : "—", k2: k2 ? kpiValue("K2") : "—" } });
     }
-    const methods = Object.entries(k1?.by_dim ?? {}).filter(([, a]) => Number(a) !== 0).sort(([a], [b]) => a.localeCompare(b));
+    const methods = Object.entries(k1?.by_dim ?? {}).filter(([, a]) => Number(a) !== 0).sort((a, b) => Number(b[1]) - Number(a[1])); // the largest first, so refunds (negative) stand last
     if (methods.length > 0) {
       out.push({ caption: "Uang masuk per metode", columns: [{ id: "metode", label: "Metode" }, { id: "nilai", label: "Nilai", numeric: true }],
         rows: methods.map(([m, a]) => ({ metode: METHOD[m] ?? m, nilai: rpOf(a) })), total: { nilai: kpiValue("K1") } });
@@ -132,7 +133,7 @@ export function sortable(t: ReportTableData, key: string, urut: string | undefin
 // Drill-downs under a report to the pages that list what is counted (R2 068 P1): every Laporan Stok reader (PH PU AU) passes the Stok
 // page guard (stok/labels.ts READERS).
 const LINKS: Partial<Record<ReportId, { label: string; href: string }[]>> = {
-  stok: [{ label: "Lihat item di bawah minimum", href: "/stok/item?tampil=rendah" }, { label: "Lihat batch kedaluwarsa dekat", href: "/stok/batch" }],
+  stok: [{ label: "Lihat item di bawah minimum", href: "/stok/item?tampil=rendah" }, { label: "Lihat batch kedaluwarsa dekat", href: "/stok/batch" }, { label: "Lihat hitungan stok", href: "/stok/opname" }],
 };
 
 export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, q: Query, now: Date = new Date()): Promise<Page> {
@@ -148,17 +149,18 @@ export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, 
     // the branch menu is for tenant-wide roles; a branch role sees its own branch only (the readers bind it)
     if (TENANT_WIDE.includes(role)) base.filter.branches = all;
     const r = await loadReport(db, report, { from: f.from, to: f.to, branchId: f.branch });
-    const more = await breakdowns(db, report, r.kpis, { from: f.from, to: f.to, branchId: f.branch }, new Map(all.map((b) => [b.id, b.name])));
+    const more = [...r.tables.slice(1).map((t): ReportTableData => ({ caption: t.caption, columns: t.columns, rows: t.rows, note: t.note })), // Operasional: K29 under K23
+      ...await breakdowns(db, report, r.kpis, { from: f.from, to: f.to, branchId: f.branch }, new Map(all.map((b) => [b.id, b.name])))];
     await db.query("release savepoint report_page");
     const sorted = (t: ReportTableData, key: string) => sortable(t, key, q.urut, (urut) => href(path, { ...keep, cabang: f.branch, urut }));
     const main = r.tables[0];
-    const data: ReportTableData | undefined = main && { caption: main.caption, columns: main.columns, rows: main.rows };
+    const data: ReportTableData | undefined = main && { caption: main.caption, columns: main.columns, rows: main.rows, note: main.note };
     // K22 is the ten highest LTVs: another order of those ten would read as the lowest of the clinic
     const table = data && main.kpi !== "K22" ? sorted(data, "utama") : data;
     const exportHref = EXPORTERS.includes(role) && readersOf(report).includes(role) ? href(exportPath(report), { ...keep, cabang: f.branch }) : undefined;
-    const props: ReportProps = { ...base, kpis: r.kpis, table, more: more.map((t, i) => sorted(t, `rincian${i + 1}`)), links: LINKS[report], generatedAt: now.toISOString(), exportHref };
+    const props: ReportProps = { ...base, kpis: r.kpis, table, more: more.map((t, i) => sorted(t, `rincian${i + 1}`)), links: LINKS[report]?.filter((l) => mayOpen(role, l.href)), generatedAt: now.toISOString(), exportHref };
     const state = reportState({ allowed: !r.allForbidden, ok: true, filtered: f.branch !== null, kpis: r.kpis,
-      rows: r.tables.reduce((s, t) => s + t.rows.length, 0) + more.reduce((s, t) => s + t.rows.length, 0), retryHref, object: REPORTS[report].title.toLowerCase() });
+      rows: (main?.rows.length ?? 0) + more.reduce((s, t) => s + t.rows.length, 0), retryHref, object: REPORTS[report].title.toLowerCase() });
     return { kind: "ok", props, state };
   } catch (e) {
     await db.query("rollback to savepoint report_page");

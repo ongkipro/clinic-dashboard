@@ -25,6 +25,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SURFACE_CARD } from "../../../components/ui/form-styles";
 import { LoadingList } from "../../../components/ui/states";
+import { Key } from "../../../components/ui/form-key";
 import type { DepositResult } from "../../../modules/scheduling/appointments/appointments";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -32,7 +33,7 @@ import { dpBack } from "../kasir/labels";
 import { CallerForm, typedPatient } from "./baru/caller-form";
 import { ControlChoices } from "./baru/control";
 import { EarlyNotice } from "./baru/early";
-import { cancelAction, confirmAction, createAction, type JadwalState, noShowAction, rescheduleAction, slotsAction, type SlotState, waitlistAddAction } from "./actions";
+import { cancelAction, confirmAction, createAction, type JadwalState, noShowAction, rescheduleAction, unansweredAction, slotsAction, type SlotState, waitlistAddAction } from "./actions";
 import { FindPatient, type Patient, patientLine } from "./forms";
 import { permitInvalidText, permitText } from "./janji-text";
 import { CHANNEL, dateText, dayTitle } from "./labels";
@@ -41,10 +42,6 @@ type Performer = { id: string; name: string };
 type Action = (prev: JadwalState, f: FormData) => Promise<JadwalState>;
 const link = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 // The action's state and the form's props. `n` counts the known answers.
 function useSend(action: Action) {
   const [s, act, pending] = useActionState<JadwalState, FormData>(action, {});
@@ -61,33 +58,36 @@ export function PermitWarning({ name, date, invalid = false }: { name: string; d
   return (
     <div role="status" data-slot="permit-warning" className="grid min-w-0 gap-1 rounded-lg border border-warning/30 bg-warning-soft/55 p-3 text-sm">
       <p className="m-0 font-medium [overflow-wrap:anywhere]">{invalid ? permitInvalidText(name) : permitText(name, dateText(date))}</p>
-      <p className="m-0 text-[var(--label-2)]">{invalid ? "Pilih tenaga lain, atau minta Owner atau Admin Pusat memeriksanya di menu Staf." : "Pilih tenaga lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf."}</p>
+      <p className="m-0 text-[var(--label-2)]">{invalid ? "Pilih petugas lain, atau minta Owner atau Admin Pusat memeriksanya di menu Staf." : "Pilih petugas lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf."}</p>
     </div>
   );
 }
 
 // The bookable slots of a service on a date; the radios belong to the form `form` and post its `start`. `asked` ties an answer to its question, so a late answer for another date is never shown.
 // `answers`: the known answers of that form; after each one the slots are read again, so one that somebody else just took leaves the list.
-function Slots({ form, ctx, branch, tz, version, staff, date, performers, value, onPick, onDate, error, onFull, answers }: {
-  form: string; ctx: RenderedContext; branch: string; tz: string; version: string; staff: string; date: string; performers: Performer[]; value: string; onPick: (v: string) => void;
-  onDate: (d: string) => void; error?: string; onFull?: React.ReactNode; answers: number;
+function Slots({ form, moving = "", ctx, branch, tz, version, staff, date, performers, value, onPick, onDate, error, onFull, answers, from }: {
+  form: string; /** the appointment that is moved: its own time is free */ moving?: string; ctx: RenderedContext; branch: string; tz: string; version: string; staff: string; date: string; performers: Performer[]; value: string; onPick: (v: string) => void;
+  onDate: (d: string) => void; error?: string; onFull?: React.ReactNode; answers: number; from?: string; // the slots before this time wait behind a button
 }) {
   const [s, act, pending] = useActionState<SlotState, FormData>(slotsAction, {});
   const [again, setAgain] = useState(0);
+  const [early, setEarly] = useState(false);
   const asked = version && date ? [version, staff, date].join("|") : "";
   const { t, r, b } = ctx;
   useEffect(() => {
     if (!asked) return;
     const f = new FormData();
-    for (const [k, v] of Object.entries({ ctx_t: t, ctx_r: r, ctx_b: b, branch, version, date, staff, tz })) f.set(k, v);
+    for (const [k, v] of Object.entries({ ctx_t: t, ctx_r: r, ctx_b: b, branch, version, date, staff, tz, moving })) f.set(k, v);
     startTransition(() => act(f));
-  }, [asked, again, answers, act, t, r, b, branch, version, date, staff, tz]);
+  }, [asked, again, answers, act, t, r, b, branch, version, date, staff, tz, moving]);
   const id = useId();
-  if (!asked) return <p className={FIELD_HINT}>Pilih layanan dan tanggal untuk melihat slot yang kosong.</p>;
+  if (!asked) return <p className={FIELD_HINT}>{version ? "Pilih tanggal untuk melihat jam yang kosong." : date ? `Pilih layanan untuk melihat jam yang kosong pada ${dayTitle(date)}.` : "Pilih layanan dan tanggal untuk melihat jam yang kosong."}</p>;
   if (pending || (!s.error && s.asked !== asked)) return <LoadingList rows={2} label="Memuat slot" />;
   const reload = <div><Button type="button" variant="outline" size="sm" onClick={() => { onPick(""); setAgain((x) => x + 1); }}>Muat Ulang Slot</Button></div>;
   if (s.error) return <div className="grid min-w-0 gap-2"><FormNotice answer={s} />{reload}</div>;
-  const slots = s.slots ?? [];
+  const all = s.slots ?? [];
+  const later = from && !early ? all.filter((x) => x.start >= from) : all;
+  const slots = later.length > 0 ? later : all;
   if (slots.length === 0) {
     return (
       <div className="grid min-w-0 gap-2" data-slot="slots-full">
@@ -123,7 +123,8 @@ function Slots({ form, ctx, branch, tz, version, staff, date, performers, value,
         </div>
       </fieldset>
       {error && !picked && <p id={`${id}-e`} className="m-0 text-xs font-medium text-destructive">{error}</p>}
-      {picked?.permit && <PermitWarning invalid={picked.permit === "not_valid"} name={performers.find((p) => p.id === picked.staffId)?.name ?? "tenaga ini"} date={date} />}
+      {picked?.permit && <PermitWarning invalid={picked.permit === "not_valid"} name={performers.find((p) => p.id === picked.staffId)?.name ?? "petugas ini"} date={date} />}
+      {slots.length < all.length && <div><Button type="button" variant="outline" size="sm" onClick={() => setEarly(true)}>Tampilkan Jam Sebelumnya</Button></div>}
       {reload}
     </div>
   );
@@ -143,9 +144,9 @@ function WaitlistOffer({ ctx, branch, patient, item }: { ctx: RenderedContext; b
   );
 }
 
-export function BookForm({ ctx, branch, tz, date, today, services, performers, performer = "", patient, canSearch, register, back, control }: {
+export function BookForm({ ctx, branch, tz, date, today, services, performers, performer = "", patient, canSearch, register, back, control, after }: {
   ctx: RenderedContext; branch: string; tz: string; date: string; today: string; services: { versionId: string; itemId: string; name: string }[]; performers: Performer[]; performer?: string; // chosen on Jadwal Dokter
-  patient: Patient | null; canSearch: boolean; register: boolean; back: string; control?: string; // the request of Permintaan Kontrol this booking is for
+  patient: Patient | null; canSearch: boolean; register: boolean; back: string; after?: { day: string; from: string }; control?: string; // the request of Permintaan Kontrol this booking is for
 }) {
   const [picked, setPicked] = useState<Patient | null>(patient);
   const [typed, setTyped] = useState(""); // the search, for a caller who is not found
@@ -201,7 +202,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
               </FormSelect>
             )}
           </Field>
-          <Field label="Catatan" optional help="Untuk petugas jadwal. Jangan tulis keluhan atau diagnosis.">{(c) => <input {...c} className={FIELD_INPUT} name="note" maxLength={500} placeholder="Contoh: minta ditelepon dulu" />}</Field>
+          <Field label="Catatan" optional help="Hanya untuk mengatur jadwal. Jangan tulis keluhan atau diagnosis.">{(c) => <input {...c} className={FIELD_INPUT} name="note" maxLength={500} placeholder="Contoh: minta ditelepon dulu" />}</Field>
           <FormNotice answer={s} />
         </FormSection>
       </form>
@@ -220,7 +221,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
           )}
         </Field>
         {performers.length > 0 && (
-          <Field label="Tenaga">
+          <Field label="Petugas">
             {(c) => (
               <FormSelect {...c} value={staff} onChange={(x) => change(setStaff)(x.target.value)}>
                 <option value="">Siapa saja yang tersedia</option>
@@ -230,12 +231,12 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
           </Field>
         )}
         <Field label="Tanggal">{(c) => <FormDatePicker {...c} min={today} value={day} onChange={(x) => change(setDay)(x.target.value)} />}</Field>
-        {picked && version && day && <EarlyNotice ctx={ctx} patient={picked.id} version={version} date={day} />}
+        {picked && version && day && <EarlyNotice ctx={ctx} patient={picked.id} version={version} date={day} today={today} />}
         <FormRow label="Jam">
           {/* the id: "Pilih slot." in the refusal leads here while no slot is listed yet */}
           <div id="start" tabIndex={-1} className="min-w-0 scroll-mt-20 rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
             <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={version} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)}
-              answers={n} error={e.start} onFull={picked && item ? <WaitlistOffer ctx={ctx} branch={branch} patient={picked} item={item} /> : undefined} />
+              from={day === after?.day ? after.from : undefined} answers={n} error={e.start} onFull={picked && item ? <WaitlistOffer ctx={ctx} branch={branch} patient={picked} item={item} /> : undefined} />
           </div>
         </FormRow>
       </FormSection>
@@ -255,13 +256,25 @@ export function ConfirmForm({ ctx, id }: { ctx: RenderedContext; id: string }) {
 }
 
 // Konfirmasi on a row of Booking Online Masuk: the row leaves the list, so the page says what happened.
-export function RowConfirm({ ctx, id, branch, label }: { ctx: RenderedContext; id: string; branch: string; label: string }) {
+// `day`: the list Besok of that day, to go back to; without it Booking Online Masuk.
+export function RowConfirm({ ctx, id, branch, label, day }: { ctx: RenderedContext; id: string; branch: string; label: string; day?: string }) {
   const { s, pending, n, act, onSubmit } = useSend(confirmAction);
   return (
     <form action={act} onSubmit={onSubmit} aria-label={`Konfirmasi ${label}`} className="grid min-w-0 justify-items-end gap-1">
-      <ContextFields ctx={ctx} /><Key key={n} /><input type="hidden" name="id" value={id} /><input type="hidden" name="cabang" value={branch} /><input type="hidden" name="page" value="online" />
+      <ContextFields ctx={ctx} /><Key key={n} /><input type="hidden" name="id" value={id} /><input type="hidden" name="cabang" value={branch} /><input type="hidden" name="page" value={day ? "besok" : "online"} />{day && <input type="hidden" name="dari" value={day} />}
       <Button type="submit" variant="secondary" size="sm" aria-disabled={pending}>Konfirmasi<span className="sr-only">{` ${label}`}</span></Button>
       <FormNotice answer={s} />
+    </form>
+  );
+}
+// Tidak Diangkat: a call before the appointment that nobody answered. `seen`: the calls this row shows.
+export function RowUnanswered({ ctx, id, label, seen }: { ctx: RenderedContext; id: string; label: string; seen: number }) {
+  const { s, pending, n, act, onSubmit } = useSend(unansweredAction);
+  return (
+    <form action={act} onSubmit={onSubmit} aria-label={`Tidak diangkat ${label}`} className="grid min-w-0 justify-items-end gap-1">
+      <ContextFields ctx={ctx} /><Key key={n} /><input type="hidden" name="id" value={id} /><input type="hidden" name="seen" value={seen} />
+      <Button type="submit" variant="outline" size="sm" aria-disabled={pending}>Tidak Diangkat<span className="sr-only">{` ${label}`}</span></Button>
+      {s.error ? <FormNotice answer={s} /> : <span role="status" className="sr-only">{s.ok}</span>}
     </form>
   );
 }
@@ -280,7 +293,8 @@ export function RowChanges({ ctx, id, state, label, noShowReady, noShowLabel, as
   const of = <span className="sr-only">{` ${label}`}</span>;
   return (
     <div className="grid min-w-0 justify-items-end gap-2">
-      <div className="flex min-w-0 items-center justify-end gap-2">
+      {/* its own width: in a table the column makes room for it, and it never lies over the state beside it */}
+      <div className="flex w-max items-center justify-end gap-2">
         {state === "booked" ? (
           <form action={c.act} onSubmit={c.onSubmit} aria-label={`Konfirmasi ${label}`}>
             <ContextFields ctx={ctx} /><Key key={c.n} /><input type="hidden" name="id" value={id} />
@@ -289,7 +303,7 @@ export function RowChanges({ ctx, id, state, label, noShowReady, noShowLabel, as
         ) : children}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={more} variant="ghost" size="icon-sm" aria-label={`Tindakan lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
+            <Button ref={more} variant="ghost" size="icon-sm" aria-label={`Aksi lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-48 max-w-[min(20rem,calc(100vw-2rem))]">
             {/* a confirmed row has Buka beside this menu */}
@@ -352,7 +366,7 @@ export function MoveForm({ ctx, id, branch, tz, versionId, performerId, performe
   const change = (set: (v: string) => void) => (v: string) => { set(v); setStart(""); };
   return (
     <FormSection id="ubah" title="Ubah Jadwal" description="Pilih tanggal dan jam yang baru.">
-      <Field label="Tenaga">
+      <Field label="Petugas">
         {(c) => (
           <FormSelect {...c} value={staff} onChange={(x) => change(setStaff)(x.target.value)}>
             {performers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -362,7 +376,7 @@ export function MoveForm({ ctx, id, branch, tz, versionId, performerId, performe
       </Field>
       <Field label="Tanggal baru">{(c) => <FormDatePicker {...c} min={today} value={day} onChange={(x) => change(setDay)(x.target.value)} />}</Field>
       <FormRow label="Jam baru">
-        <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={versionId} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)} answers={n} error={s.fields?.start} />
+        <Slots form={form} moving={id} ctx={ctx} branch={branch} tz={tz} version={versionId} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)} answers={n} error={s.fields?.start} />
       </FormRow>
       <form id={form} action={act} onSubmit={onSubmit} aria-label="Ubah jadwal" className="grid min-w-0 gap-4">
         <ContextFields ctx={ctx} /><Key key={n} /><input type="hidden" name="id" value={id} /><input type="hidden" name="page" value="1" />

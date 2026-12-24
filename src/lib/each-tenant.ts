@@ -4,6 +4,7 @@
 // and the rest go on; at the end a TenantJobError tells the runner. An error that is not one clinic's (the connection or the server is gone)
 // stops the loop at once.
 import type pg from "pg";
+import { collided } from "../db/rls/context";
 
 export type Queryable = Pick<pg.Pool | pg.ClientBase, "query">;
 
@@ -24,7 +25,8 @@ export async function eachTenant(db: Queryable, job: string, one: (tenantId: str
   const failed: { tenantId: string; code: string }[] = [];
   for (const { tenant_id: tenantId } of rows) {
     try {
-      await one(tenantId);
+      // a scan that met someone's save (a deadlock) is stored nowhere: once more now, not at the next interval
+      await one(tenantId).catch((e) => { if (collided(e)) return one(tenantId); throw e; });
     } catch (e) {
       const code = (e as { code?: unknown } | null)?.code;
       if (!oneClinics(code)) throw e;

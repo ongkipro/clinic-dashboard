@@ -4,7 +4,6 @@
 // nurse of the caller's own branch: B's visit is absent from the list and not found; every write on B's visit or
 // execution is refused. As B's staff (positive control) everything succeeds. HYG-AUDIT-22: each run also seeds an open
 // room request by B's nurse on the first item, which A's nurse cannot cancel (Batalkan Permintaan Bahan). Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
@@ -14,15 +13,18 @@ import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { cancelRequest, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { correctPerformer, performerTasks } from "../../../src/modules/commission/commission";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { competenceOverview, delegationOverview, recordCompetence, recordDelegation, recordDeviceLine, revokeDelegation, roomNotes, setDelegationHold, setPracticePlaces } from "../../../src/modules/safety/delegation";
 import { read as readOne } from "../../../src/modules/safety/safety";
 import { askControl, closeControl, controlRequests, keepNote, notesDue, patientTreatments, setVisitRoom, signNote, visitRecord } from "../../../src/modules/treatment/record";
+import { marksFromSession, pointSessions, savePoints, treatmentPoints } from "../../../src/modules/treatment/points";
 import { correctRecordPerformer, performerChoices } from "../../../src/modules/treatment/performer";
 import { finishTreatment, getTreatment, pauseTreatment, roomList, startTreatment, treatmentWaits } from "../../../src/modules/treatment/treatment";
 import { defineCases, type IsolationEnv } from "../case";
 import { billAndPay } from "../../support/bill";
 import { stepUpForTests } from "../../support/step-up";
+import { png } from "../../support/png";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -46,12 +48,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, staffId);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "nurse", fn);
 
 // A verified STR + SIP for B's doctor so the start gate passes for the positive control.
@@ -63,16 +60,6 @@ async function credential(env: IsolationEnv, t: string, b: string, staff: string
       [t, staff, kind, `RG-${crypto.randomUUID().slice(0, 8)}`, br, br ? "2099-12-31" : null, by])).rows[0].id as string;
     await env.owner.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, verifier]);
   }
-}
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
 }
 
 let runs = 0;
@@ -317,6 +304,35 @@ export default defineCases(
       const read = await mineAs(env, "fo_cashier", (db) => controlRequests(db as never, env.victim.branchId).then((x) => x.requests.map((r) => r.patient_name), () => null));
       const attempts = { close: await outcome(mineAs(env, "fo_cashier", (db) => closeControl(db as never, crypto.randomUUID(), f.control, "booked"))) };
       return { attempts, body: { ...attempts, read } };
+    },
+  },
+  // Points and doses really given: read and saved by B's performer, not by anyone of A.
+  {
+    kind: "action", id: "app/(app)/ruang/points-actions", marker,
+    async run(env) {
+      const f = await finished(env);
+      const own = <T>(fn: (db: never) => Promise<T>) => mineAs(env, "doctor", fn);
+      const read = await own((db) => treatmentPoints(db as never, f.visit)).then((x) => x.items.map((i) => i.execution_id), () => null);
+      const attempts = { save: await outcome(own((db) => savePoints(db as never, crypto.randomUUID(), f.execution, [{ template: "face_front", x: 1, y: 1, label: "Coba lintas", dose_micro: 1_000_000, dose_unit: "ml" }], 0))) };
+      return { attempts, body: { ...attempts, read, name: read && (await own((db) => visitRecord(db as never, f.visit)).then((x) => x.patient, () => null)) } };
+    },
+  },
+  // Sesi lalu into an open draft: B's earlier points and B's draft, for A's doctor neither is found.
+  {
+    kind: "action", id: "app/(app)/pemeriksaan/session-actions", marker,
+    async run(env) {
+      const f = await finished(env);
+      const [t, b] = [env.victim.tenantId, env.victim.branchId];
+      const doc = <T>(fn: (db: never) => Promise<T>) => as(env, t, b, "doctor", fn);
+      await doc((db) => savePoints(db as never, crypto.randomUUID(), f.execution, [{ template: "face_front", x: 1, y: 1, label: "Titik rahasia", dose_micro: 1_000_000, dose_unit: "ml" }], 0));
+      await env.owner.query(`update visits set closed_at = clock_timestamp(), closed_by = checked_in_by where id = $1`, [f.visit]);
+      const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, f.patient, staffOf.get(`${t}:doctor`)!])).rows[0].id as string;
+      const { examId } = await doc((db) => openExam(db, crypto.randomUUID(), visit));
+      for (const x of [visit, examId]) env.victimSecret(x);
+      const own = <T>(fn: (db: never) => Promise<T>) => mineAs(env, "doctor", fn);
+      const read = await own((db) => pointSessions(db as never, visit)).then((x) => x.map((r) => r.execution_id), () => null);
+      const attempts = { use: await outcome(own((db) => marksFromSession(db as never, crypto.randomUUID(), examId, f.execution))) };
+      return { attempts, body: { ...attempts, read, name: read && (await own((db) => visitRecord(db as never, f.visit)).then((x) => x.patient, () => null)) } };
     },
   },
   // 0280: Janji Baru reads the open requests of one patient, and the saved appointment settles the ticked ones.

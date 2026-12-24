@@ -1,9 +1,9 @@
-// Konsol Vendor › Kesehatan Platform view (UX-45, PR-62; Hybrid shadcn/ui Admin Console).
+// Konsol Pengelola › Kesehatan Sistem view (UX-45, PR-62; Hybrid shadcn/ui Admin Console).
 import { Archive, Building2, Check, Cpu, DatabaseBackup, TriangleAlert, Webhook } from "lucide-react";
 import Link from "next/link";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
-import { Attention, ListEmpty, PermissionState } from "../_lib/shell";
+import { Attention, ListEmpty, PageHead, PermissionState } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import {
   duration, filterHref, type Filter, type Health, needsAttention, NOT_MEASURED_COPY, opsReasons, PROVIDER_LABEL, PROVIDERS, type ProviderRow,
@@ -49,15 +49,15 @@ function Summary({ h, attention, filtered }: { h: Health; attention: number; fil
           <li className={s.kpiCard} data-metric="clinics">
             <p className={s.kpiLabel}>Klinik dipantau <Building2 aria-hidden="true" /></p>
             <p className={s.kpiValue}>{showCount({ kind: "count", value: h.tenants.length })}</p>
-            <p className={s.kpiSub}>{PROVIDERS.length} penyedia per klinik</p>
+            <p className={s.kpiSub}>{PROVIDERS.length} layanan tiap klinik</p>
           </li>
           <li className={s.kpiCard} data-metric="over_limit">
             <p className={s.kpiLabel}>Lewat batas <TriangleAlert aria-hidden="true" /></p>
             <p className={s.kpiValue}>{showCount({ kind: "count", value: over })}</p>
-            <p className={s.kpiSub}>dari {showCount({ kind: "count", value: lines.length })} baris di bawah</p>
+            <p className={s.kpiSub}>dari {showCount({ kind: "count", value: lines.length })} layanan yang dipantau</p>
           </li>
           <li className={s.kpiCard} data-metric="unrouted">
-            <p className={s.kpiLabel}>Webhook Meta tanpa tujuan <Webhook aria-hidden="true" /></p>
+            <p className={s.kpiLabel}>Pesan masuk tanpa tujuan <Webhook aria-hidden="true" /></p>
             <p className={s.kpiValue}>{showCount(h.platform.unrouted)}</p>
             <p className={s.kpiSub}>24 jam terakhir</p>
           </li>
@@ -68,7 +68,7 @@ function Summary({ h, attention, filtered }: { h: Health; attention: number; fil
               <Badge tone={h.ops.worker.check.status === "ok" ? "ok" : "alert"} />
               <p className={s.kpiSub}>
                 {h.ops.worker.check.reasons.length > 0 && `${opsReasons(h.ops.worker.check).join(". ")}. `}
-                Tanda terakhir {when(h.ops.worker.snap.lastBeatAt)}. Antrean event {showCount({ kind: "count", value: h.ops.worker.outbox.pending })}
+                Tanda terakhir {when(h.ops.worker.snap.lastBeatAt)}. Pekerjaan menunggu {showCount({ kind: "count", value: h.ops.worker.outbox.pending })}
                 {h.ops.worker.outbox.oldestPendingSeconds !== null && `, tertua ${duration(h.ops.worker.outbox.oldestPendingSeconds)}`}
                 {h.ops.worker.outbox.deadLetter > 0 && `, ${showCount({ kind: "count", value: h.ops.worker.outbox.deadLetter })} gagal, percobaan habis`}.
               </p>
@@ -81,7 +81,7 @@ function Summary({ h, attention, filtered }: { h: Health; attention: number; fil
               {h.ops.backup.check.status === "degraded" && <StatusBadge tone="danger">Perlu dicek</StatusBadge>}
               <p className={s.kpiSub}>
                 Terakhir {when(h.ops.backup.snap.lastAt)}.{" "}
-                {h.ops.backup.check.status === "off" ? "Batas umur backup belum diatur." : h.ops.backup.check.status === "ok" ? "Dalam batas." : `${opsReasons(h.ops.backup.check).join(". ")}.`}
+                {h.ops.backup.check.status === "off" ? "Batas umur cadangan belum diatur." : h.ops.backup.check.status === "ok" ? "Dalam batas." : `${opsReasons(h.ops.backup.check).join(". ")}.`}
               </p>
             </li>
           )}
@@ -130,14 +130,14 @@ function Unmeasured({ h }: { h: Health }) {
 // The head of the list card: title, the one switch at the right, then the provider tabs.
 function ListHead({ f }: { f: Filter }) {
   const items = [
-    { label: "Semua penyedia", href: filterHref({ ...f, provider: null }), active: f.provider === null },
+    { label: "Semua layanan", href: filterHref({ ...f, provider: null }), active: f.provider === null },
     ...PROVIDERS.map((p) => ({ label: PROVIDER_LABEL[p], href: filterHref({ ...f, provider: p }), active: f.provider === p })),
   ];
   return (
     <>
       <div className={s.sectionHead}>
-        <h2 id="per-klinik" className={s.sectionTitle}>Per klinik dan penyedia</h2>
-        <Link
+        <h2 id="per-klinik" className={s.sectionTitle}>{f.provider ? PROVIDER_LABEL[f.provider] : "Yang perlu dicek"}</h2>
+        {(f.provider !== null || f.attention) && <Link
           prefetch={false}
           href={filterHref({ ...f, attention: !f.attention })}
           aria-current={f.attention ? "true" : undefined}
@@ -145,11 +145,11 @@ function ListHead({ f }: { f: Filter }) {
         >
           {f.attention && <Check aria-hidden="true" className="size-4" />}
           Hanya yang perlu dicek
-        </Link>
+        </Link>}
       </div>
       <nav aria-label="Saring" className="grid min-w-0">
         {/* Compact: one scrolling row instead of three wrapped rows inside the track. */}
-        <LinkTabs label="Penyedia" items={items} ariaCurrent="page" className="max-[1100px]:w-full max-[1100px]:flex-nowrap max-[1100px]:overflow-x-auto max-[1100px]:*:shrink-0" />
+        <LinkTabs label="Layanan" items={items} ariaCurrent="page" className="max-[1100px]:w-full max-[1100px]:flex-nowrap max-[1100px]:overflow-x-auto max-[1100px]:*:shrink-0" />
       </nav>
     </>
   );
@@ -157,16 +157,26 @@ function ListHead({ f }: { f: Filter }) {
 
 const NUM = `${s.num} whitespace-nowrap [overflow-wrap:normal]!`;
 function Rows({ rows, f, h }: { rows: TenantHealth[]; f: Filter; h: Health }) {
-  const lines = linesOf(rows, workerSeen(h));
+  // Without a filter the list holds only what needs a look; the whole picture is the small table below (Overview).
+  const lines = linesOf(rows, workerSeen(h)).filter((l) => f.provider !== null || l.st.tone === "alert" || l.st.tone === "warning");
+  if (lines.length === 0) {
+    return (
+      <section className={s.section} aria-labelledby="per-klinik">
+        <ListHead f={f} />
+        <p className={s.boxText}>Tidak ada yang perlu dicek sekarang.</p>
+        <Freshness at={h.at} />
+      </section>
+    );
+  }
   return (
     <section className={s.section} aria-labelledby="per-klinik">
       <ListHead f={f} />
-      <div className={s.tableWrap} role="region" aria-label="Kesehatan per klinik dan penyedia" tabIndex={0}>
+      <div className={s.tableWrap} role="region" aria-label="Kesehatan tiap layanan" tabIndex={0}>
         <table className={`${s.table} [&_:is(th,td)]:px-2.5!`}>
-          <caption className="sr-only">Kesehatan per klinik dan penyedia</caption>
+          <caption className="sr-only">Kesehatan tiap layanan</caption>
           <thead>
             <tr>
-              <th scope="col">Penyedia dan klinik</th>
+              <th scope="col">Layanan dan klinik</th>
               <th scope="col">Status</th>
               <th scope="col" className={NUM}>Antrean</th>
               <th scope="col" className={NUM}>Gagal 1 jam</th>
@@ -200,7 +210,7 @@ function Rows({ rows, f, h }: { rows: TenantHealth[]; f: Filter; h: Health }) {
           </tbody>
         </table>
       </div>
-      <ul className={s.cards} aria-label="Kesehatan per klinik dan penyedia">
+      <ul className={s.cards} aria-label="Kesehatan tiap layanan">
         {lines.map(({ t, p, st }) => (
           <li key={`${t.id}:${p.provider}`} className={s.card}>
             <div className={s.rowHead}>
@@ -229,14 +239,57 @@ function Rows({ rows, f, h }: { rows: TenantHealth[]; f: Filter; h: Health }) {
   );
 }
 
+// One line per clinic, one badge per service: the whole picture without a row for every quiet service.
+function Overview({ h }: { h: Health }) {
+  const seen = workerSeen(h);
+  // a quiet service is plain text: the badges that remain are the ones to read
+  const badge = (p: ProviderRow) => {
+    const { tone } = statusOf(p, seen);
+    return tone === "idle" || tone === "none" ? <span className={s.boxMuted}>{TONE[tone].label}</span> : <Badge tone={tone} />;
+  };
+  return (
+    <section className={s.section} aria-labelledby="semua-klinik">
+      <h2 id="semua-klinik" className={s.sectionTitle}>Semua klinik</h2>
+      <div className={s.tableWrap} role="region" aria-label="Status layanan tiap klinik" tabIndex={0}>
+        <table className={`${s.table} [&_:is(th,td)]:px-2.5!`}>
+          <caption className="sr-only">Status layanan tiap klinik</caption>
+          <thead>
+            <tr><th scope="col">Klinik</th>{PROVIDERS.map((p) => <th key={p} scope="col">{PROVIDER_LABEL[p]}</th>)}</tr>
+          </thead>
+          <tbody>
+            {h.tenants.map((t) => (
+              <tr key={t.id}>
+                <th scope="row">{t.name ?? NO_NAME}</th>
+                {t.providers.map((p) => (
+                  <td key={p.provider} data-service={p.provider}>
+                    {badge(p)}
+                    {p.lastActivity && <p className={s.help}>{when(p.lastActivity)}</p>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className={s.cards} aria-label="Status layanan tiap klinik">
+        {h.tenants.map((t) => (
+          <li key={t.id} className={s.card}>
+            <p className={s.cardTitle}>{t.name ?? NO_NAME}</p>
+            <dl className={s.pairs}>
+              {t.providers.map((p) => <div key={p.provider}><dt>{PROVIDER_LABEL[p.provider]}</dt><dd>{badge(p)}</dd></div>)}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function HealthView({ state }: { state: ViewState }) {
   const head = (
-    <div className={s.head}>
-      <h1 className={s.title}>Kesehatan Platform</h1>
-      <p className={s.lead}>Antrean, kegagalan, dan aktivitas per klinik dan penyedia. Tanpa data pasien atau isi pesan.</p>
-    </div>
+    <PageHead href="/vendor/kesehatan" lead="Apa yang macet atau gagal, di klinik mana, dan sejak kapan. Tanpa data pasien atau isi pesan." />
   );
-  if (state.kind === "permission") return <PermissionState title="Kesehatan Platform" href="/vendor/kesehatan" />;
+  if (state.kind === "permission") return <PermissionState title="Kesehatan Sistem" href="/vendor/kesehatan" />;
   if (state.kind === "error") {
     return (
       <div className={s.page}>
@@ -261,6 +314,7 @@ export function HealthView({ state }: { state: ViewState }) {
         </section>
       )}
       {state.kind === "ok" && <Rows rows={state.rows} f={state.filter} h={state.health} />}
+      {state.kind === "ok" && state.filter.provider === null && !state.filter.attention && <Overview h={state.health} />}
       <Unmeasured h={state.health} />
     </div>
   );

@@ -92,10 +92,11 @@ export async function enteredOpen(db: pg.ClientBase, leads: readonly Pick<LeadRo
 }
 
 // The waiting list (pure): opening-hours entrants only, minutes since entry at the reader's `now`, overdue = the reader's own flag.
-export function waitingOf(open: readonly LeadRow[], now: string | null, opened: Set<string> | "forbidden"): Pick<CsSummaryData, "waiting" | "waitingUnavailable"> {
+export function waitingOf(open: readonly LeadRow[], now: string | null, opened: Set<string> | "forbidden"): Pick<CsSummaryData, "waiting" | "waitingUnavailable" | "afterHours"> {
   if (now === null || opened === "forbidden") return { waiting: [], waitingUnavailable: FORBIDDEN };
   const t = Date.parse(now);
   return {
+    afterHours: open.filter((l) => l.sla_overdue && !opened.has(l.id)).length,
     waiting: open.filter((l) => opened.has(l.id)).map((l) => ({
       id: l.id, contact: l.contact_name ?? "Kontak tanpa nama", source: l.source, branch: l.branch_name, assigned: l.assignee_staff_id !== null,
       waitingMinutes: Math.max(0, Math.floor((t - Date.parse(l.created_at)) / 60_000)), overdue: l.sla_overdue, href: `/lead/${l.id}`,

@@ -2,7 +2,7 @@
 // finance and auditor tenant-wide (a branch picked with ?cabang=, else the header's, else the first by name); the auditor reads masked.
 import "server-only";
 import { waitingPickups } from "../../../modules/pharmacy/pickups";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { kasirAdditionQueue, visitAdditions, type AdditionQueueRow, type VisitAdditions } from "../../../modules/cashier/additions/additions";
 import { touchUpOptions, type TouchUpOption } from "../../../modules/cashier/discounts/free-work";
@@ -26,7 +26,6 @@ import { packageUses, type PackageUse } from "./package-use";
 import { packageSale, saleVisitNext, visitNext } from "./visit-next";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 type Base = { ctx: RenderedContext; role: string; branches: { id: string; name: string }[] };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
@@ -106,8 +105,11 @@ export async function loadInvoice(id: string) {
       .map((x) => [x.id as string, `Harga lama di daftar, bukan ${rp(Number(x.system_price))} · ${x.note as string}`]));
     // the refunds asked for on this bill, a refused one not
     const refunds = (await db.query<{ id: string; state: string; amount: number }>(`select id, state, amount::float8 as amount from refunds where invoice_id = $1 and state <> 'failed' order by requested_at`, [inv.id])).rows;
+    // SET-9: what the first payment of a package has to be at least; nothing once something was paid
+    const minDp = !inv.visit_id && !inv.counter && inv.state === "issued" && inv.outstanding === inv.total
+      ? Number((await db.query(`select min_dp from packages where invoice_id = $1 and state = 'active'`, [inv.id])).rows[0]?.min_dp ?? 0) : 0;
     const due = inv.state === "issued" && inv.outstanding > 0 && inv.lines.some((l) => l.promo_code) ? await promoBillTerms(db, inv.id) : [];
-    return { inv, why, listed, due, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, stopped, back, taken, refunds, atDesk };
+    return { inv, why, listed, due, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, stopped, back, taken, refunds, atDesk };
   });
 }
 export async function loadBillPrint(id: string) {

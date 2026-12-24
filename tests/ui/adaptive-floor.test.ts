@@ -71,7 +71,7 @@ describe("Hari Ini", () => {
   const owing = (i: number) => visit(i, { payment: "in_progress" });
   const arrival = (i: number) => ({ id: `a${i}`, state: "confirmed", startsAt: at(i < 2 ? "10:30" : "16:00"), checkInFrom: at(i < 2 ? "08:30" : "14:00"), patientId: `q${i}`, patientName: NAMES[(i + 4) % 8], patientMrn: `RM-00001${i}`, serviceName: "Facial Glow Signature" });
   const day = (visits: Visit[], arrivals: number, undone: string[] = [], choosing: string[] = []) => {
-    io.board = { kind: "ok", ctx, branches: [kemang], branch: kemang, openPack: true, facts: { visits: {}, missing: {} }, late: {}, sales: {}, undone, choosing,
+    io.board = { kind: "ok", ctx, branches: [kemang], branch: kemang, openPack: true, facts: { visits: {}, missing: {} }, same: { joinable: [], joined: [] }, late: {}, sales: {}, undone, choosing,
       numbers: Object.fromEntries(visits.map((v, i) => [v.id, { number: `A00${i + 1}`, list: "menunggu" }])),
       board: { now: at("10:00"), timezone: "Asia/Jakarta", today: "2026-12-24", visits, arrivals: Array.from({ length: arrivals }, (_, i) => arrival(i)) } };
     return page(HariIniPage as never);
@@ -94,6 +94,19 @@ describe("Hari Ini", () => {
     expect(await board(["v1"])).not.toContain(">Tutup Kunjungan</button>");
     expect(await board([])).toContain(">Tutup Kunjungan</button>");
   });
+  it("an appointment whose time is over says so, with the way to call her or mark her; one still to come does not", async () => {
+    await day([], 0);
+    (io.board as { board: { arrivals: unknown[] } }).board.arrivals = [{ ...arrival(0), startsAt: at("08:45") }, arrival(1)];
+    const out = words(await page(HariIniPage as never));
+    expect(out.match(/Lewat jamnya/g)).toHaveLength(1);
+    expect(out).toContain("2 belum datang, 1 lewat jamnya");
+    expect(out.match(/Hubungi atau tandai tidak datang/g)).toHaveLength(1);
+  });
+  it("the open visits stand in the order the patients came", async () => {
+    const early = { ...visit(5), checkedInAt: at("07:10"), patientName: "Awal Sintetis" } as Visit, late = { ...visit(1), checkedInAt: at("09:10"), patientName: "Akhir Sintetis" } as Visit;
+    const out = words(await day([late, early], 0));
+    expect(out.indexOf("Awal Sintetis")).toBeLessThan(out.indexOf("Akhir Sintetis"));
+  });
   it("who pays and who comes share the first row on a tablet; on a wide screen they stand at the left of the open visits", async () => {
     const out = await day([owing(0), owing(1), visit(2), visit(3), visit(4), closed], 4);
     expect(spansOf(out)).toEqual([[12, 12, 12, 4, 4], [12, 12, 12, 8, 8], [12, 12, 12, 12, 12]]);
@@ -114,8 +127,19 @@ describe("Antrean", () => {
   };
   it("waiting, called and the forms: two columns with the forms under them, three on a wide screen; finished numbers last", async () => {
     const out = await queue(["waiting", "waiting", "waiting", "called", "skipped", "done"]);
-    expect(spansOf(out)).toEqual([[12, 7, 7, 5, 5], [12, 5, 5, 4, 4], [12, 12, 12, 3, 3], [12, 12, 12, 12, 12]]);
+    expect(spansOf(out)).toEqual([[12, 6, 6, 5, 5], [12, 6, 6, 4, 4], [12, 12, 12, 3, 3], [12, 12, 12, 12, 12]]);
     inOrder(out, ["menunggu", "dipanggil", "dilewati", "datang", "layar", "selesai"]);
+  });
+  it("who is being served stands alone at the right; what the desk does stands at the left, so no half is empty", async () => {
+    queue(["waiting", "called", "called", "called"]);
+    const q = io.queue as { facts: { visits: Record<string, unknown> }; board: { tickets: { roomName: string | null }[] } };
+    q.board.tickets[2].roomName = "Ruang Lama";
+    for (const v of ["v3", "v4"]) q.facts.visits[v] = { patientId: "p3", purpose: null, service: null, servedAt: at("09:50"), package: null };
+    const out = await page(AntreanPage as never);
+    fills(out, 2);
+    inOrder(out, ["menunggu", "dipanggil", "datang", "dilayani"]);
+    expect(out).toContain("dilayani sejak 09.50"); // and no longer in the room she was called to
+    expect(out).not.toContain("Ruang Lama");
   });
   it.each([["nobody", [], 2], ["one list", ["waiting"], 2], ["only called", ["called"], 2], ["all finished", ["done"], 3]] as const)("the walk-in form stands beside the list: %s", async (_, states, cells) => {
     for (const role of ["manager", "fo_cashier"]) {
@@ -171,7 +195,7 @@ describe("Pasienku", () => {
     dormant: { state: "unavailable", reason: "-" }, k9: { state: "unavailable", reason: "-" }, commission: { amount: { state: "value", rp: 459_750 }, href: "/saya/komisi" },
     target: { period: "Desember 2026", closing: { state: "value", rp: 9_195_000 }, target: { state: "value", rp: 25_000_000 }, plansActual: 4, plansTarget: 15, href: "/saya/target" }, ...over,
   } as PasienkuData } }));
-  it.each([["nothing left", 0, 0, 0, 2], ["one short list", 0, 2, 0, 3], ["one long list", 0, 6, 0, 2], ["two alike", 5, 6, 0, 3], ["long beside short", 0, 6, 1, 3], ["three alike", 4, 5, 4, 4], ["short, then two alike", 1, 6, 6, 4]] as const)("fills its rows: %s", (_, a, c, w, cells) => {
+  it.each([["nothing left", 0, 0, 0, 2], ["one short list", 0, 2, 0, 3], ["one long list", 0, 6, 0, 2], ["two alike", 5, 6, 0, 3], ["long beside short", 0, 6, 1, 4], ["three alike", 4, 5, 4, 4], ["short, then two alike", 1, 6, 6, 4]] as const)("fills its rows: %s", (_, a, c, w, cells) => {
     fills(bc(a, c, w), cells);
   });
   it("the target stands in the row of the last lists, after them; the loading page has the shape of two lists", () => {
@@ -188,9 +212,8 @@ describe("Ringkasan Klinis", () => {
     corrections_pending: Array.from({ length: corrections }, (_, i) => ({ id: `k${i}`, requested_at: "2026-12-20", requested_by: NAMES[i] })),
     credentials_expiring: Array.from({ length: credentials }, (_, i) => ({ id: `s${i}`, staff: NAMES[i], kind: "str", expires_on: "2027-01-20" })),
   } as unknown as KlinisHome }));
-  it("figures over two lists, and the three in one row on a wide screen", () => {
-    expect(spansOf(fh(3, 4))).toEqual([[12, 12, 12, 4, 4], [6, 6, 6, 4, 4], [6, 6, 6, 4, 4]]);
-    fills(fh(2, 0), 2); fills(fh(0, 0), 1);
+  it("the lists share their row under the figures; one alone is as wide as the page, none leaves the figures alone", () => {
+    fills(fh(3, 4), 2); fills(fh(2, 0), 1); expect(spansOf(fh(0, 0))).toEqual([]);
   });
 });
 

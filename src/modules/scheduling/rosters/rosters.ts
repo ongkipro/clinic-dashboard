@@ -1,5 +1,6 @@
 // Staff schedules (PR-48, UX-33; T-043, DEC-053). Every call runs inside withTenantContext. Writes go
-// through roster_set_week / leave_add / leave_cancel / leave_return (migrations 0060, 0341); booking (T-044) reads through
+// through roster_set_week / leave_add / leave_cancel / leave_return (migrations 0060, 0341) and the leave_request_* functions (0384: a leave asked by the
+// person, decided by the manager of the branch, Owner or Admin Pusat, never by themselves); booking (T-044) reads through
 // staff_available and roster_window. Dates are branch-local "YYYY-MM-DD", times "HH:MM" ("24:00" allowed).
 import type pg from "pg";
 import { CommandError, type ErrorCode } from "../../../lib/command";
@@ -7,11 +8,7 @@ import { CommandError, type ErrorCode } from "../../../lib/command";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT"]);
 
-export class RosterError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class RosterError extends CommandError {}
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -47,6 +44,35 @@ export async function cancelLeave(db: pg.ClientBase, id: string, reason: string)
 // Back at work before the leave ends (0341): from today the person can be planned again; the days already taken stay.
 export async function returnFromLeave(db: pg.ClientBase, id: string): Promise<void> {
   await call(() => db.query(`select leave_return($1)`, [id]));
+}
+
+export type LeaveRequest = {
+  id: string; staffId: string; name: string; role: string; kind: LeaveKind; from: string; to: string; note: string | null; requestedAt: Date;
+  appointments: number; // live appointments of this person at the branch in those days: leave_add refuses while there are any
+  own: boolean; past: boolean;
+};
+/** Asks for one branch, for oneself (0384). The same days asked twice are refused, so a second press makes no second request. */
+export async function sendLeaveRequest(db: pg.ClientBase, i: { branchId: string; kind: LeaveKind; from: string; to: string; note?: string | null }): Promise<string> {
+  const r = await call(() => db.query(`select leave_request_send($1, $2, $3::date, $4::date, $5) as id`, [i.branchId, i.kind, i.from, i.to, i.note ?? null]));
+  return r.rows[0].id as string;
+}
+export async function withdrawLeaveRequest(db: pg.ClientBase, id: string): Promise<void> {
+  await call(() => db.query(`select leave_request_withdraw($1)`, [id]));
+}
+/** Approving records the leave through leave_add and returns its id; declining needs a reason. */
+export async function decideLeaveRequest(db: pg.ClientBase, id: string, approve: boolean, reason?: string | null): Promise<string | null> {
+  const r = await call(() => db.query(`select leave_request_decide($1, $2, $3) as id`, [id, approve, reason ?? null]));
+  return (r.rows[0].id as string | null) ?? null;
+}
+export async function openLeaveRequests(db: pg.ClientBase, branchId: string): Promise<LeaveRequest[]> {
+  const r = await call(() => db.query(`select * from leave_request_list($1)`, [branchId]));
+  return r.rows.map((x) => ({ id: x.id, staffId: x.staff_id, name: x.staff_name, role: x.requested_as, kind: x.kind, from: x.from_date, to: x.to_date, note: x.note,
+    requestedAt: x.requested_at, appointments: x.appointments, own: x.own, past: x.past }));
+}
+/** The branches where the signed-in person works, for the request. */
+export async function myWorkBranches(db: pg.ClientBase): Promise<{ id: string; name: string }[]> {
+  return (await db.query<{ id: string; name: string }>(`select distinct b.id, b.name from staff_branches sb join branches b on b.tenant_id = sb.tenant_id and b.id = sb.branch_id
+    where sb.staff_id = app_staff_id() order by b.name`)).rows;
 }
 
 /** The other branches where this person works: a leave counts at its own branch only (PR-48). */

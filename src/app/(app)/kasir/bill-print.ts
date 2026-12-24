@@ -1,10 +1,9 @@
 // Cetak Tagihan (N01): the bill as kasir_invoice_get gives it (the Kasir readers, the auditor masked), with the clinic's heading. Opening the page is written
 // to the audit log in the same transaction (a document with a patient's name leaves the screen), so a failed log shows no document.
-import type { withTenantContext } from "../../../db/rls/context";
+import type { Db } from "../../../db/rls/context";
 import { record } from "../../../modules/audit/audit";
 import { kasirInvoice, type KasirInvoice } from "../../../modules/cashier/kasir/kasir";
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // `tax`: a PKP prints the registered address and NPWP of the PT (T6, PER-11/PJ/2025 Pasal 52); null for a bill issued without PKP.
 export type BillPrint = { inv: KasirInvoice; open: boolean; clinic: string; address: string | null; tax?: { npwp: string | null; address: string | null } | null; packages?: string[]; tz: string; by: string };
 

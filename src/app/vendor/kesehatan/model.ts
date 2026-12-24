@@ -17,7 +17,7 @@ export const OBS4 = { backlogSeconds: 15 * 60, satusehatFailureRate: 0.05, heart
 export const PROVIDERS = ["outbox", "whatsapp", "satusehat", "payment_webhook", "meta_webhook"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const PROVIDER_LABEL: Record<Provider, string> = {
-  outbox: "Antrean event", whatsapp: "WhatsApp keluar", satusehat: "SATUSEHAT", payment_webhook: "Webhook pembayaran", meta_webhook: "Webhook Meta",
+  outbox: "Pekerjaan latar", whatsapp: "WhatsApp keluar", satusehat: "SATUSEHAT", payment_webhook: "Kabar pembayaran", meta_webhook: "WhatsApp masuk",
 };
 
 export const NOT_MEASURED = ["uptime", "worker_heartbeat", "backup_age", "error_rate"] as const;
@@ -25,8 +25,8 @@ export type NotMeasuredKey = (typeof NOT_MEASURED)[number];
 export const NOT_MEASURED_COPY: Record<NotMeasuredKey, { label: string; why: string }> = {
   uptime: { label: "Ketersediaan aplikasi", why: "Pemeriksaan otomatis belum dipasang" },
   worker_heartbeat: { label: "Proses latar belakang", why: "Belum ada tanda proses berjalan" },
-  backup_age: { label: "Umur backup", why: "Catatan backup belum tersedia" },
-  error_rate: { label: "Tingkat error aplikasi", why: "Penghitung error aplikasi belum ada" },
+  backup_age: { label: "Umur cadangan data", why: "Catatan cadangan belum tersedia" },
+  error_rate: { label: "Kesalahan aplikasi", why: "Penghitung kesalahan belum dipasang" },
 };
 
 const CODE = /^[A-Za-z][A-Za-z0-9_.]{1,48}$/;
@@ -153,9 +153,9 @@ export const needsAttention = (t: TenantHealth) => t.providers.some(rowNeedsAtte
 // GAP-04 reason codes (src/lib/observability/ops.ts) in the console's words.
 export const OPS_REASON: Record<string, string> = {
   worker_never_seen: "Belum ada tanda proses berjalan", worker_stale: "Tanda terakhir lewat batas", worker_job_errors: "Ada pekerjaan yang gagal",
-  outbox_backlog: "Antrean event tertua lewat batas", outbox_dead_letter: "Ada event yang gagal, percobaan habis",
-  backup_missing: "Belum ada catatan backup", backup_stale: "Backup terakhir lewat batas", wal_archive_failing: "Arsip database sedang gagal",
-  wal_gap_possible: "Arsip database mungkin tidak lengkap, perlu backup baru",
+  outbox_backlog: "Pekerjaan tertua menunggu lewat batas", outbox_dead_letter: "Ada pekerjaan yang gagal, percobaan habis",
+  backup_missing: "Belum ada catatan cadangan", backup_stale: "Cadangan terakhir lewat batas", wal_archive_failing: "Arsip database sedang gagal",
+  wal_gap_possible: "Arsip database mungkin tidak lengkap, perlu cadangan baru",
 };
 export const opsReasons = (c: Check) => c.reasons.map((r) => OPS_REASON[r] ?? OTHER);
 

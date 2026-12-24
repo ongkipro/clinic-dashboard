@@ -10,10 +10,11 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../kasir/confirm";
 import { type BuyFormState, creditRefundAction, writeOffAction } from "../actions";
-import { GRID, Key, ONE, stay } from "../forms";
+import { GRID, ONE, stay } from "../form-parts";
 import { rp } from "../labels";
 
 export function WriteOffForm({ ctx, ret, label, amount, owner }: { ctx: RenderedContext; ret: string; label: string; amount: number; owner: boolean }) {

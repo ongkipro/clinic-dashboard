@@ -15,7 +15,7 @@ import { ServiceForm } from "../forms";
 export const metadata: Metadata = { title: "Tambah Layanan" };
 // PROVISIONAL (P21): how long the free control of a new service can be planned; the editor changes it per service.
 const CONTROL_DAYS = 30;
-const EMPTY = { indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "" };
+const EMPTY = { indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "", before_text: "", before_days: "" };
 
 async function Body() {
   const p = await loadNew();

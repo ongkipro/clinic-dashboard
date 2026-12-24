@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { MockUnavailableError, SIGNATURE_HEADER } from "../../../modules/payments/mock";
@@ -14,7 +16,6 @@ import { enableMockPort, receiveMockWebhook, simulate, type SimAction } from "..
 import { workerPool } from "../../../modules/payments/worker-pool";
 
 export type SimFormState = { error?: string; ok?: string; n?: number };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS: SimAction[] = ["paid", "expired", "failed", "resend"];
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat memakai simulasi.",
@@ -27,13 +28,11 @@ const OUTCOME: Record<string, string> = {
   applied: "Webhook diterima dan diterapkan.", flagged: "Webhook diterima; pembayaran ditandai untuk ditinjau.", duplicate: "Webhook ganda diabaikan (tidak ada pembayaran kedua).",
   rejected_amount: "Jumlah tidak cocok: ditolak.", dropped_tenant_mismatch: "Klinik penerima tidak cocok: diabaikan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: SimFormState, s: SimFormState): SimFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
   if (e instanceof MockUnavailableError) return "Kunci server belum terpasang: simulasi pembayaran tidak dapat dipakai.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("simulasi: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("simulasi", e);
 };
 
 export async function enableAction(p: SimFormState, f: FormData): Promise<SimFormState> {

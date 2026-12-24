@@ -1,7 +1,7 @@
 // Pemeriksaan data (UX-8, 19:85–90, PR-10; T-052): the doctor's queue at the active branch and one visit's
 // sheet. The clinical readers (doctor, facility head, records officer) only; the database decides.
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { consentPage } from "../../../modules/clinical/consent/consent";
 import { examQueue, examSheet, type HandOverOptions, handOverOptions, type Queue, type Sheet } from "../../../modules/clinical/exam/exam";
@@ -13,6 +13,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { credentialValid } from "../../../modules/org/licences/licences";
 import { type PackageLeft, type SessionsLeft, sessionsLeftOrNull } from "../../../modules/packages/sessions-left";
 import { getPrescription, type Prescription } from "../../../modules/pharmacy/pharmacy";
+import { type SentBack, sentBack } from "../../../modules/pharmacy/pickups";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { isNegated } from "./labels";
 
@@ -86,11 +87,10 @@ export type SheetData =
       prescriptions: SheetRx[] | null; selection: string | null; late: boolean; packages: PackageLeft[] | null; role: string; handOver: HandOverOptions | null; unlicensed: boolean };
 // The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
 // `released`: its medicines that may already go out before they are paid (P03), so the button is not offered twice.
-export type SheetRx = Prescription & { mine: boolean; released: string[]; stopped: Record<string, string> }; // `stopped`: why the pharmacist did not hand a medicine over, by dispensing
+export type SheetRx = Prescription & { mine: boolean; released: string[]; stopped: Record<string, string>; sentBack: Record<string, SentBack> }; // `stopped`: why the pharmacist did not hand a medicine over, by dispensing; `sentBack`: what the patient said at the rest or a repeat, by item
 
 // Under a savepoint, as other optional page reads do (`modules/org/staff/staff.ts`): a refusal must not abort the
 // sheet's transaction.
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function planConsents(db: Db, visitId: string): Promise<PlanConsents> {
   await db.query("savepoint sheet_consents");
   try {
@@ -127,7 +127,7 @@ async function visitPrescriptions(db: Db, visitId: string, staffId: string): Pro
     const rows = (await db.query<{ id: string; prescriber_staff_id: string }>(
       `select id, prescriber_staff_id from prescriptions where visit_id = $1 order by created_at, id`, [visitId])).rows;
     const out: SheetRx[] = [];
-    for (const r of rows) out.push({ ...(await getPrescription(db, r.id)), mine: r.prescriber_staff_id === staffId, released: [], stopped: {} });
+    for (const r of rows) out.push({ ...(await getPrescription(db, r.id)), mine: r.prescriber_staff_id === staffId, released: [], stopped: {}, sentBack: {} });
     const waiting = out.flatMap((r) => r.items.flatMap((i) => (i.dispensing ? [i.dispensing.id] : [])));
     if (waiting.length > 0 && (await db.query<{ t: string | null }>(`select to_regclass('public.dispensing_releases') as t`)).rows[0].t) { // before 0232 there is none
       const freed = (await db.query<{ id: string }>(`select dispensing_id as id from dispensing_releases where dispensing_id = any($1::uuid[])`, [waiting])).rows.map((x) => x.id);
@@ -137,6 +137,8 @@ async function visitPrescriptions(db: Db, visitId: string, staffId: string): Pro
       const why = Object.fromEntries((await db.query<{ id: string; why: string }>(`select id, cancel_reason as why from dispensings where id = any($1::uuid[]) and state = 'cancelled' and cancel_reason is not null`, [waiting])).rows.map((x) => [x.id, x.why]));
       for (const r of out) r.stopped = why;
     }
+    const back = await sentBack(db, out.flatMap((r) => r.items.map((i) => i.id)));
+    for (const r of out) r.sentBack = back;
     await db.query("release savepoint sheet_rx");
     return out;
   } catch (e) {

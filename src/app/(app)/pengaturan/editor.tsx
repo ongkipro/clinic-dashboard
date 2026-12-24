@@ -13,7 +13,8 @@ import { type SaveState, saveAction, taxProfileAction, withdrawAction } from "./
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
-import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormTimePicker } from "../../../components/ui/form-time";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Field } from "../../../components/ui/field";

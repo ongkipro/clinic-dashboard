@@ -5,8 +5,10 @@
 // of the doctor's own consent.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { DoctorListingError, endDoctorConsent, MAX_DOCTOR_PHOTO_BYTES, recordDoctorConsent, RULE_LABEL, validateDoctorPublicCopy } from "../../../../modules/public-site";
@@ -16,30 +18,27 @@ import { DOCTOR_CONSENT_WRITERS } from "./data";
 
 export type DoctorConsentState = { error?: string; violations?: string[]; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak dapat mencatat persetujuan untuk dokter ini.",
   ERR_NOT_FOUND: "Dokter atau persetujuannya tidak ditemukan. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   ERR_CONFLICT: "Alamat halaman ini sudah dipakai dokter lain. Pilih alamat lain.",
   ERR_VERSION_CONFLICT: "Persetujuan dokter ini sudah berubah. Muat ulang halaman lalu periksa lagi.",
-  ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_IDEMPOTENCY_CONFLICT: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
-  invalid_public_slug: "Alamat halaman harus 2–60 huruf kecil, angka, atau tanda hubung, dan bukan kata sistem.",
-  invalid_display_name: "Nama di situs harus 2–120 karakter.",
-  invalid_title: "Gelar tambahan paling banyak 120 karakter.",
-  invalid_schedule_summary: "Jadwal praktik harus 2–240 karakter.",
+  invalid_public_slug: "Alamat halaman harus 2 sampai 60 huruf kecil, angka, atau tanda hubung, dan bukan kata yang dipakai sistem.",
+  invalid_display_name: "Nama di situs harus 2 sampai 120 huruf.",
+  invalid_title: "Gelar tambahan paling banyak 120 huruf.",
+  invalid_schedule_summary: "Jadwal praktik harus 2 sampai 240 huruf.",
   too_many_focus_areas: "Fokus layanan paling banyak 12 baris.",
-  invalid_focus_area: "Setiap fokus layanan harus 2–100 karakter.",
+  invalid_focus_area: "Setiap fokus layanan harus 2 sampai 100 huruf.",
   invalid_photo_asset: "Foto tidak dapat dipakai. Pilih gambar JPEG, PNG, atau WebP lain.",
   public_site_required_for_photo: "Foto baru bisa disimpan setelah Situs Klinik diatur. Simpan dulu tanpa foto.",
-  acknowledgement: "Tulis bukti persetujuan dokter (3–120 karakter).",
+  acknowledgement: "Tulis bukti persetujuan dokter (3 sampai 120 huruf).",
   forbidden_promotional_copy: "Teks tidak boleh berisi promosi, harga, testimoni, atau kata superlatif (Permenkes 1787/2010).",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 type Write = (db: Db, key: string) => Promise<unknown>;
 // Session, context and role come first; `prepare` then reads the form and answers the write, or the refusal to show.
 async function run(p: DoctorConsentState, f: FormData, prepare: (staffId: string, asDoctor: boolean) => Write | DoctorConsentState | Promise<Write | DoctorConsentState>, done: string): Promise<DoctorConsentState> {
@@ -61,8 +60,7 @@ async function run(p: DoctorConsentState, f: FormData, prepare: (staffId: string
   } catch (e) {
     const n = nAfter(p, e);
     if (e instanceof CommandError) return { error: REASON[(e instanceof DoctorListingError && e.reason) || ""] ?? COPY[e.code] ?? COPY.ERR_INVALID_INPUT, n };
-    console.error("situs/dokter: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Belum pasti tersimpan. Muat ulang halaman untuk memeriksa status.", n };
+    return { error: unsure("situs/dokter", e, "Belum pasti tersimpan. Muat ulang halaman untuk melihat keadaannya."), n };
   }
   revalidatePath("/situs/dokter", "layout");
   redirect(`/situs/dokter/${staffId}?ok=${done}`);

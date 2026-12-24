@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
 import { cancelApproval } from "../../../modules/approvals/approvals";
 import { CatalogError, type CatalogFields, publish } from "../../../modules/catalog/catalog";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -15,10 +16,10 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { clinicIsPkp, joinBasis } from "../../../modules/tax/start";
 import { QTY_HINT, parseWholeId, qtyField } from "../../../modules/import/sheet";
 import { DP_TOO_HIGH, type FieldRefusal as Refused, outsideLimits } from "../katalog/limits";
+import { unsure } from "../../../lib/unsure";
 
 export type LayananState = { error?: string; ok?: string; fields?: Record<string, string>; values?: Record<string, string> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAX = ["exempt_medical", "taxable_service", "taxable_goods", "non_object"] as const;
 const SCOPES = ["guiding_bc", "closing_bc", "new_patient", "performer"] as const;
 const MODES = ["performs", "supervised", "assists"];
@@ -27,14 +28,14 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Layanan tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Kode sudah dipakai atau data sudah berubah. Muat ulang halaman.",
   catalog_review_pending: "Perubahan layanan ini masih menunggu review. Tunggu keputusannya atau tarik ajuannya dulu.",
-  delegation_floor: "Staf & Delegasi melebihi batas hukum untuk kategori ini, atau staf yang dipilih bukan tenaga klinis aktif.",
+  delegation_floor: "Pilihan di Staf & Delegasi melewati batas hukum kategori ini, atau stafnya bukan tenaga klinis aktif. Pilih staf lain.",
   category_required: "Pilih kategori layanan sebelum mengatur staf yang boleh.",
-  other_branch_eligibility: "Kategori ini tidak cocok untuk staf cabang lain yang sudah ditetapkan, atau staf yang dipilih bukan staf cabang Anda. Minta Owner atau Admin Pusat mengubahnya.",
+  other_branch_eligibility: "Kategori ini tidak cocok dengan staf cabang lain yang sudah ditetapkan, atau Anda memilih staf cabang lain. Minta Owner atau Admin Pusat mengubahnya.",
   dp_not_below_price: DP_TOO_HIGH,
-  ERR_INVALID_INPUT: "Periksa kembali isian: ada nilai yang tidak valid.",
+  changed_since: "Layanan ini berubah setelah Anda membukanya, jadi isian ini belum disimpan. Buka halamannya di tab lain untuk melihat isinya sekarang.",
+  ERR_INVALID_INPUT: "Periksa lagi isiannya: ada nilai yang belum benar.",
 };
 
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah, count or minutes by the one number rule (DEC-192: "." groups thousands, so "1.5" and "1.00" are refused), empty = null.
 function whole(f: FormData, k: string): number | null | "bad" {
   const s = str(f, k);
@@ -43,8 +44,8 @@ function whole(f: FormData, k: string): number | null | "bad" {
 }
 
 const NUMBERS = {
-  normal_price: "Harga normal", control_count: "Kontrol gratis", control_validity_days: "Berlaku kontrol", booking_dp_amount: "Nominal DP booking", min_dp_pct: "DP minimal",
-  validity_days: "Masa berlaku", prep_min: "Persiapan", treatment_min: "Tindakan", buffer_min: "Jeda", recall_after_days: "Pengingat perawatan ulang",
+  normal_price: "Harga normal", control_count: "Kontrol gratis", control_validity_days: "Masa berlaku kontrol", booking_dp_amount: "Nominal DP booking", min_dp_pct: "DP minimal",
+  validity_days: "Masa berlaku", prep_min: "Persiapan", treatment_min: "Tindakan", buffer_min: "Jeda", recall_after_days: "Pengingat perawatan ulang", before_days: "Petunjuk sebelum tindakan",
 };
 const refused = (field: string, error: string, atField = "Wajib diisi."): Refused => ({ error, fields: { [field]: atField } });
 
@@ -104,6 +105,8 @@ function fieldsOf(f: FormData): CatalogFields | Refused {
     buffer_min: n.buffer_min!,
     online_bookable: f.get("online_bookable") === "1",
     aftercare_text: str(f, "aftercare_text") || null,
+    before_text: str(f, "before_text") || null,
+    before_days: n.before_days,
     recall_after_days: n.recall_after_days,
     resources: f.getAll("resource").filter((x): x is string => typeof x === "string" && /^(room|device):[a-z_]{2,32}$/.test(x))
       .map((x) => ({ kind: x.split(":")[0] as "room" | "device", code: x.split(":")[1] })),
@@ -125,6 +128,7 @@ export async function publishServiceAction(_p: LayananState, f: FormData): Promi
   const reason = str(f, "reason");
   if (itemId && !UUID.test(itemId)) return { error: COPY.ERR_NOT_FOUND, values: keep(f) };
   if (!itemId && !/^[A-Za-z0-9][A-Za-z0-9-]{1,31}$/.test(code)) return { ...refused("code", "Isi kode layanan (huruf, angka, tanda hubung).", "Huruf, angka, tanda hubung; minimal 2."), values: keep(f) };
+  if (itemId && !/^\d{1,9}$/.test(str(f, "seen"))) return { error: "Formulir kedaluwarsa. Muat ulang halaman.", values: keep(f) }; // which version it was drawn from
   if (reason.length < 3 || [...reason].length > 500) return { ...refused("reason", "Tulis alasan perubahan, 3 sampai 500 huruf.", "3 sampai 500 huruf."), values: keep(f) };
   const fields = fieldsOf(f);
   if ("error" in fields) return { error: fields.error, fields: fields.fields, values: keep(f) };
@@ -136,7 +140,7 @@ export async function publishServiceAction(_p: LayananState, f: FormData): Promi
   try {
     result = await withTenantContext(await appPool(), rc.active.context, async (db) => {
       if (fields.tax_category === "exempt_medical" && str(f, "tax_by").length < 3 && await clinicIsPkp(db)) return null;
-      return publish(db, itemId ? { itemId } : { kind: "service", code }, fields, reason);
+      return publish(db, itemId ? { itemId } : { kind: "service", code }, fields, reason, itemId ? Number(str(f, "seen")) : undefined);
     });
   } catch (e) {
     if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_INVALID_INPUT, fields: e.reason === "category_required" ? { category: "Wajib dipilih." } : e.reason === "dp_not_below_price" ? { booking_dp_amount: "Terlalu besar." } : undefined, values: keep(f) };
@@ -167,10 +171,10 @@ export async function withdrawServiceAction(_p: LayananState, f: FormData): Prom
     await withTenantContext(await appPool(), rc.active.context, (db) => cancelApproval(db, approval));
   } catch (e) {
     if (e instanceof CommandError) return { error: e.code === "ERR_NOT_FOUND" ? "Ajuan ini sudah diputuskan atau bukan milik Anda. Muat ulang halaman." : COPY.ERR_FORBIDDEN };
-    throw e;
+    return { error: unsure("layanan", e) };
   }
   revalidatePath("/layanan");
   revalidatePath(`/layanan/${itemId}`);
   revalidatePath("/katalog");
-  return { ok: "Ajuan ditarik. Versi aktif tidak berubah." };
+  return { ok: "Ajuan ditarik. Data yang sekarang tetap berlaku." };
 }

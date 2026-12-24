@@ -7,23 +7,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../components/art/scenes";
+import { PintuKhususScene } from "../_lib/scene";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { formatPhone } from "../../../lib/phone";
 import { blockerLabel } from "../../../modules/vendor/checklist/labels";
 import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import { EvidenceList, IpAllowlistEditor, IpEnforcementForm, ProfileForm, ResidencyForm, StorageForm } from "./profile-forms";
 import { SETTINGS_HREF } from "../tagihan/pengaturan/labels";
 import s from "../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Profil Vendor" };
+export const metadata: Metadata = { title: "Profil Perusahaan" };
 
 const HREF = "/vendor/profil";
-const TITLE = "Profil Vendor";
-const LEAD = "Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum, dan syarat mulai beroperasi.";
+const TITLE = "Profil Perusahaan";
+const LEAD = "Data badan usaha KlinikMu, bukti kepatuhan, lokasi data, dan jaringan yang boleh membuka konsol ini.";
 
 // vendor_profile.storage_locations[].kind (the five kinds vendor_go_live_blockers() requires).
 const STORAGE_KIND: Record<string, string> = {
@@ -42,7 +42,7 @@ const BLOCKER: Record<string, string> = {
   residency_opinion_required: "Pendapat hukum lokasi data belum dicatat",
   residency_opinion_negative: "Pendapat hukum lokasi data negatif",
   residency_opinion_inconclusive: "Pendapat hukum lokasi data tidak tegas",
-  vendor_staff_maker_checker: "Tim Vendor belum punya Pemilik Platform dan Keuangan Vendor yang aktif dengan autentikator (dua orang berbeda)",
+  vendor_staff_maker_checker: "Tim belum punya Pemilik Platform dan Keuangan yang aktif dengan autentikator (dua orang berbeda)",
 };
 const blocker = (b: string) => {
   const [kind, key = ""] = b.split(":");
@@ -70,7 +70,7 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" 
 const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? DATE.format(new Date(`${v.slice(0, 10)}T00:00:00Z`)) : "—");
 // HYG-AUDIT-50: the notice each profile-forms.tsx write leads to, shown after its reload (a notice set before reloading was never seen).
 const PROFILE_DONE: Record<string, string> = {
-  profil: "Profil vendor tersimpan.",
+  profil: "Profil perusahaan tersimpan.",
   jaringan: "Pengaturan tersimpan.",
   rentang: "Rentang alamat ditambahkan.",
   rentang_hapus: "Rentang alamat dihapus.",
@@ -104,10 +104,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     res = { ok: false as const, code: "ERR_INTERNAL", reason: "read_error" };
   }
   const head = (
-    <div className={s.head}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>{LEAD}</p>
-    </div>
+    <PageHead href={HREF} title={TITLE} lead={LEAD} />
   );
   if (!res.ok) {
     if (res.reason === "role_not_held") return denied();
@@ -115,7 +112,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Profil vendor belum dapat dimuat.</p>
+          <p className={s.boxText}>Profil perusahaan belum dapat dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Coba Lagi
           </Link>
@@ -156,7 +153,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       <div className={s.sectionHead}>
         <h2 id="identitas" className={s.sectionTitle}>Identitas</h2>
         <Link prefetch={false} href={tabHref("identitas", "profil")} className={s.primary}>
-          Ubah Profil
+          Ubah Identitas
         </Link>
       </div>
       <dl className={s.facts}>
@@ -175,9 +172,9 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
   );
   const compliance = (
     <section className={s.section} aria-labelledby="kepatuhan">
-      <h2 id="kepatuhan" className={s.sectionTitle}>Kepatuhan Vendor</h2>
+      <h2 id="kepatuhan" className={s.sectionTitle}>Bukti Kepatuhan</h2>
       <p className={s.boxMuted}>
-        Bukti berlaku setelah disetujui Pemilik Platform lain. Data pasien nyata baru bisa dibuka setelah templat perjanjian pengolahan data disetujui.
+        Bukti berlaku setelah disetujui Pemilik Platform lain. Data pasien nyata baru bisa dibuka setelah contoh perjanjian pengolahan data disetujui.
       </p>
       <EvidenceList items={items} />
     </section>
@@ -234,7 +231,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     <div className={s.page}>
       {head}
       {done && <p className={s.notice} role="status">{done}</p>}
-      <LinkTabs as="nav" label="Bagian Profil Vendor" items={TABS.map((x) => ({ label: x.label, href: tabHref(x.key), active: x.key === tab }))} />
+      <LinkTabs as="nav" label="Bagian profil perusahaan" items={TABS.map((x) => ({ label: x.label, href: tabHref(x.key), active: x.key === tab }))} />
       <div className={s.columns}>
       <div className={s.stack}>{body}</div>
       <div className={s.side}>
@@ -242,7 +239,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
         <div className={s.sectionHead}>
           <h2 id="gerbang" className={s.sectionTitle}>Syarat Mulai Beroperasi</h2>
           <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>
-            Buka Onboarding
+            Buka Penyiapan
           </Link>
         </div>
         {/* Two separate answers: vendor_go_live_blockers() never looks at the evidence, so its green line must not stand for it. */}

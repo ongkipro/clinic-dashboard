@@ -19,15 +19,15 @@ const muted = "m-0 text-sm text-muted-foreground";
 export const loadRecord = (visit: string) => own("record", (db) => visitRecord(db, visit));
 
 const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-export function FinishedRecord({ record, item, ctx, fallback, devices, controls = [], factor = true }: { factor?: boolean; record: VisitRecord | null; controls?: string[]; item: string; ctx: RenderedContext; fallback: string; devices: React.ReactNode }) {
+export function FinishedRecord({ record, item, ctx, fallback, devices, controls = [], factor = true, points }: { points?: React.ReactNode; factor?: boolean; record: VisitRecord | null; controls?: string[]; item: string; ctx: RenderedContext; fallback: string; devices: React.ReactNode }) {
   const r: RoomRecord | undefined = record?.items.find((x) => x.plan_item_id === item);
-  if (!record || !r) return <><p className={muted}>{fallback}</p><p className={muted}>Catatan tindakan belum dapat ditampilkan. Muat ulang halaman.</p>{devices}</>;
+  if (!record || !r) return <><p className={muted}>{fallback}</p><p className={muted}>Catatan tindakan belum dapat ditampilkan. Muat ulang halaman.</p>{points}{devices}</>;
   return (
     // What was done and its note at the left; what the patient takes home and comes back for at the right, under it on a narrow card.
     <div className="@container min-w-0">
     <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 @min-[52em]:grid-cols-[minmax(0,1fr)_22em] ${ROOM_BUTTONS}`}>
       <div className="grid min-w-0 content-start gap-4">
-      <RecordView r={r} devices={devices} />
+      <RecordView r={r} devices={devices} points={points} />
       <NoteForm ctx={ctx} r={r} factor={factor} />
       <PerformerChange ctx={ctx} visit={r.visit_id} execution={r.execution_id} name={r.name} />
       </div>

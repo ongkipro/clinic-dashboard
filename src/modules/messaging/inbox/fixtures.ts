@@ -5,7 +5,7 @@ import type { RemoteTemplate } from "./port";
 export const RECORDED_TEMPLATES: RemoteTemplate[] = [
   { name: "pengingat_janji", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, mengingatkan janji Anda pada {{2}}.", paramCount: 2 },
   { name: "konfirmasi_booking", language: "id", category: "utility", status: "approved", body: "Booking Anda pada {{1}} sudah kami terima.", paramCount: 1 },
-  { name: "promo_bulan_ini", language: "id", category: "marketing", status: "approved", body: "Ada penawaran baru bulan ini di {{1}}.", paramCount: 1 },
+  { name: "promo_bulan_ini", language: "id", category: "marketing", status: "approved", body: "Ada layanan dan jadwal dokter baru bulan ini di {{1}}. Balas BERHENTI bila tidak ingin menerima pesan promo.", paramCount: 1 },
   { name: "sapaan_baru", language: "id", category: "utility", status: "pending", body: "Terima kasih telah menghubungi kami.", paramCount: 0 },
 ];
 

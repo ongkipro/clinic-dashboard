@@ -241,13 +241,13 @@ try {
   await lsign.waitFor();
   const reloaded = (await lb.inputValue()).includes("dari tab lain.");
   await lsign.click(); // inside the 5-minute step-up window: no new code
-  await doc.p.getByText(/Tertanda · versi 1/).first().waitFor();
+  await doc.p.getByText(/Ditandatangani · versi 1/).first().waitFor();
   check("HYG-AUDIT-90: a letter made stale by a second tab cannot be signed; after a reload the newer text is shown and signs", reloaded, { reloaded });
   await layouts(doc.p, `/templat/surat/${seed.letters.draft}`, "draf");
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await doc.p.getByRole("heading", { name: "Dewi Tertanda", level: 1 }).waitFor();
   const sg = await main(doc.p);
-  flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Tertanda · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
+  flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Ditandatangani · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
   await layouts(doc.p, `/templat/surat/${seed.letters.signed}`, "tertanda");
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
   await cb.fill((await cb.inputValue()).replace("memerlukan istirahat", "memerlukan istirahat tiga hari"));
@@ -273,7 +273,7 @@ try {
   flow.push(["PDF: an attachment that is a PDF", pdf.status === 200 && pdf.type === "application/pdf" && pdf.head === "%PDF-"]);
   await doc.p.goto(`${BASE}/templat/surat`);
   await doc.p.getByRole("heading", { name: "Surat", level: 1 }).waitFor();
-  flow.push(["Surat list: the doctor's letters with their state", /Dewi Tertanda\s+Tertanda[\s\S]*sudah dikoreksi/.test(await main(doc.p)) && (await main(doc.p)).includes("Draf")]);
+  flow.push(["Surat list: the doctor's letters with their state", /Dewi Tertanda\s+Ditandatangani[\s\S]*sudah dikoreksi/.test(await main(doc.p)) && (await main(doc.p)).includes("Draf")]);
   await layouts(doc.p, "/templat/surat", "surat");
   await doc.c.close();
 

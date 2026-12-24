@@ -14,13 +14,14 @@ import { boundsText, fromForm, type Value } from "../../../modules/settings/spec
 import { setTaxProfile, TaxError } from "../../../modules/tax/tax";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { plain, refusal } from "./wording";
+import { unsure } from "../../../lib/unsure";
 
 export type SaveState = { error?: string; ok?: string; values?: Record<string, string[]> };
 
 const MESSAGES: Record<string, string> = {
   ERR_SETTING_NOT_ALLOWED: "Pengaturan ini tidak tersedia.",
   ERR_SETTING_OUT_OF_BOUNDS: "Nilai di luar batas yang diizinkan.",
-  ERR_FORBIDDEN: "Anda tidak punya akses untuk mengubah pengaturan ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah pengaturan ini.",
   ERR_NOT_FOUND: "Cabang tidak ditemukan.",
   ERR_NOT_AVAILABLE: "DP belum bisa dinyalakan. Owner mengaktifkan dulu teksnya di halaman Syarat DP.", // SET-10 (0277)
   ERR_IDEMPOTENCY_CONFLICT: "Usulan untuk pengaturan ini masih menunggu persetujuan.",
@@ -44,11 +45,11 @@ export async function saveAction(_p: SaveState, f: FormData): Promise<SaveState>
   if (branch && !UUID.test(branch)) return { error: MESSAGES.ERR_NOT_FOUND };
   const restore = f.get("intent") === "restore";
   const reason = String(f.get("reason") ?? "").trim();
-  if (reason.length < 3 || reason.length > 500) return { error: "Tulis alasan perubahan (3–500 karakter).", values: echo(f) };
+  if (reason.length < 3 || reason.length > 500) return { error: "Tulis alasan perubahan (3 sampai 500 huruf).", values: echo(f) };
   const date = restore ? "" : String(f.get("effective") ?? "");
   let effectiveFrom: Date | undefined;
   if (date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Tanggal berlaku tidak valid.", values: echo(f) };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Tanggal berlaku belum benar.", values: echo(f) };
     effectiveFrom = new Date(`${date}T00:00:00${JAKARTA_OFFSET}`);
     const today = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })}T00:00:00${JAKARTA_OFFSET}`);
     if (Number.isNaN(effectiveFrom.getTime()) || effectiveFrom < today) return { error: "Tanggal berlaku tidak boleh di masa lalu.", values: echo(f) };
@@ -96,7 +97,7 @@ export async function withdrawAction(_p: SaveState, f: FormData): Promise<SaveSt
     await withTenantContext(await appPool(), rc.active.context, (db) => cancelDraft(db, approval));
   } catch (e) {
     if (e instanceof CommandError) return { error: "Usulan tidak ditemukan." };
-    throw e;
+    return { error: unsure("pengaturan", e) };
   }
   if (/^[a-z]+$/.test(group)) revalidatePath(`/pengaturan/${group}`);
   return { ok: "Usulan ditarik." };
@@ -129,7 +130,7 @@ export async function taxProfileAction(_p: SaveState, f: FormData): Promise<Save
   if (npwp && !/^[0-9]{15,16}$/.test(npwp)) return { error: "NPWP terdiri dari 15 atau 16 angka.", values: echo(f) };
   if (pkp && !npwp) return { error: TAX_REASON.npwp_required, values: echo(f) };
   if (pkp && !/^\d{4}-\d{2}-\d{2}$/.test(from)) return { error: "Pilih tanggal mulai berlaku PKP.", values: echo(f) };
-  if (reason.length < 3 || reason.length > 500) return { error: "Tulis alasan perubahan (3–500 karakter).", values: echo(f) };
+  if (reason.length < 3 || reason.length > 500) return { error: "Tulis alasan perubahan (3 sampai 500 huruf).", values: echo(f) };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: TAX_CODE.ERR_FORBIDDEN };
@@ -140,7 +141,7 @@ export async function taxProfileAction(_p: SaveState, f: FormData): Promise<Save
       setTaxProfile(db, key, { isPkp: pkp, pkpEffectiveFrom: pkp ? from : null, npwp: npwp || null, taxAddress: address || null, reason }),
     );
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", values: echo(f) };
+    if (e instanceof GoLiveBlockedError) return { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", values: echo(f) };
     if (e instanceof TaxError) {
       const why = (e.reason ?? "").trim();
       return { error: TAX_REASON[why] ?? TAX_CODE[e.code] ?? (e.code === "ERR_GATE_CLOSED" ? TAX_REASON.vat_on_invoices : "Profil pajak belum tersimpan. Coba lagi."), values: echo(f) };

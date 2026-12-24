@@ -28,7 +28,7 @@ import { VisitNextCard } from "../visit-next-card";
 
 const REFUND_STEP: Record<string, string> = { requested: "Menunggu persetujuan", approved: "Disetujui, belum dibayarkan", paid: "Sudah dibayarkan" };
 
-export const metadata: Metadata = { title: "Tagihan — Kasir" };
+export const metadata: Metadata = { title: "Tagihan · Kasir" };
 type Line = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["inv"]["lines"][number] & { taken?: number; why?: string; listed?: string; atDesk?: boolean };
 const bcName = (b: { name: string } | null | undefined) => (b ? nameParts(b.name)[0] : "Belum ditentukan");
 const HANDOVER: Record<string, string> = { handed: "Sudah diserahkan", cancelled: "Penyerahan dibatalkan" };
@@ -141,10 +141,10 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               </dl>
             </FormSection>
             {i.state === "void" ? <BlockedState reason="Tagihan dibatalkan" unblock="Buat tagihan baru bila perlu" />
-              : i.void?.state === "pending" ? <BlockedState reason="Void sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau owner memutuskan di Persetujuan"} />
+              : i.void?.state === "pending" ? <BlockedState reason="Void sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau Owner memutuskan di Persetujuan"} />
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).
               : i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending")
-                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} due={d.due} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} />
+                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} due={d.due} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} />
               : null}
             {coded.length > 0 && (
               <FormSection title="Kode promo" description="Pasien tidak jadi memakai promo? Lepas kodenya sebelum menerima pembayaran." stacked>
@@ -198,7 +198,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               </FormSection>
             )}
             {d.attribution && (
-              <FormSection title="Atribusi BC" description="Staf yang membantu penjualan ini, untuk hitungan komisi." stacked>
+              <FormSection title="BC Penjualan Ini" description="Beauty Consultant (BC) yang membantu penjualan ini. Dipakai untuk menghitung komisi." stacked>
                 {/* The form names both BCs in its fields; the plain facts stand where they cannot. */}
                 {(!edits || fillOnly || !named) && (
                   <dl className="m-0 grid min-w-0 gap-2 text-sm">
@@ -210,7 +210,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
                   : PAYERS.has(d.role) && (elsewhere ? <BranchFirst branch={i.branch.name} what="mengubah BC" />
                     : attributable ? <AttributionForm ctx={d.ctx} invoice={i.id} bcs={d.bcs} closing={d.attribution.closing?.id ?? null} guiding={d.attribution.guiding?.id ?? null} paid={paid > 0} fillOnly={fillOnly} />
                     : null)}
-                {fillOnly && !d.attribution.pending && (d.attribution.closing || d.attribution.guiding) && <p className={muted}>BC yang sudah tercatat diganti atas pengajuan kasir, manajer, atau finance. Anda yang menyetujui.</p>}
+                {fillOnly && !d.attribution.pending && (d.attribution.closing || d.attribution.guiding) && <p className={muted}>BC yang sudah tercatat diganti atas pengajuan kasir, manajer, atau Keuangan. Anda yang menyetujui.</p>}
                 {PAYERS.has(d.role) && d.bcs.length === 0 && <p className={muted}>Belum ada staf BC di cabang ini.</p>}
               </FormSection>
             )}

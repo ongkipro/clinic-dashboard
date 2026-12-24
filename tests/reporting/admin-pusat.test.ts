@@ -74,7 +74,7 @@ describe("Scenario PR-33g Admin Pusat setup view", () => {
     const b = model.assemble(r).branches.find((x) => x.id === "b")!;
     expect(b.issues.map((i) => i.key)).toEqual(["jam", "ruang", "harga", "kredensial", "izin"]);
     expect(b.issues.find((i) => i.key === "harga")!.text).toBe("1 layanan belum punya harga aktif");
-    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP cabang ini yang sudah diperiksa: Dokter A. Tanpa itu tindakan tidak bisa dimulai atas nama mereka");
+    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: Dokter A. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini");
     expect(model.assemble(raw({ services: { a: ["s1"] }, staff: [] })).branches.find((x) => x.id === "b")!.issues.map((i) => i.key)).toEqual(["jam", "layanan", "staf"]);
   });
 
@@ -109,7 +109,7 @@ describe("PR-63 Admin Pusat boundary", () => {
     expect(text(html({ state: { kind: "ready", data: d } }))).toContain("Menunggu Owner (1)");
   });
 
-  it("own drafts go to Menunggu Owner or Konfigurasi tertunda by their first approver", () => {
+  it("own drafts go to Menunggu Owner or Yang masih ditunggu by their first approver", () => {
     const d = model.assemble(raw({ invitationsPending: 2, approvalsPending: [
       { id: "x", type: "setting_change_owner", typeLabel: "Perubahan pengaturan", waitingFor: model.waitingFor(APPROVAL_TYPES.setting_change_owner.approverRoles) },
       { id: "y", type: "catalog_clinical_review", typeLabel: "Review klinis katalog", waitingFor: model.waitingFor(APPROVAL_TYPES.catalog_clinical_review.approverRoles) },
@@ -192,7 +192,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     const pending = (key: string) => [{ key, title: key, subtitle: "Menunggu", href: "/staf" }];
     const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: pending("undangan"), waitingOwner: pending("peran") } } });
     expect(out).toContain("@container");
-    expect(out).toMatch(/data-span="12 12 12 4 4" class="[^"]*@t2\/page:@max-t5\/page:grid-cols-2/); // Konfigurasi tertunda beside Menunggu Owner, on a wide page both at the right of the branches
+    expect(out).toMatch(/data-span="12 12 12 4 4" class="[^"]*@t2\/page:@max-t5\/page:grid-cols-2/); // Yang masih ditunggu beside Menunggu Owner, on a wide page both at the right of the branches
     expect(text(out)).toContain("Cabang belum lengkap 1 dari 2");
     expect(text(out)).toContain("Hal belum lengkap 1");
     const order = ['data-metric="cabang"', "data-branch=", 'id="konfigurasi"', 'id="menunggu-owner"'].map((x) => out.indexOf(x));
@@ -202,7 +202,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
   });
   it("an empty list is the 0 of its count card, never an empty card that repeats it", () => {
     const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: [], waitingOwner: [] } } });
-    expect(text(out)).toContain("Konfigurasi tertunda 0");
+    expect(text(out)).toContain("Yang masih ditunggu 0");
     expect(text(out)).toContain("Menunggu Owner 0");
     expect(out).not.toContain('id="konfigurasi"');
     expect(out).not.toContain('id="menunggu-owner"');
@@ -350,7 +350,7 @@ describe("T-115 route mount: page and error boundary (no database)", () => {
     const out = renderToStaticMarkup(el.props.fallback as never);
     expect(out).toContain('aria-busy="true"');
     expect(text(out)).toContain("Ringkasan");
-    expect(out).not.toMatch(/Jam buka belum diisi|Menunggu Owner|Konfigurasi tertunda/);
+    expect(out).not.toMatch(/Jam buka belum diisi|Menunggu Owner|Yang masih ditunggu/);
   });
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/admin-pusat/error");

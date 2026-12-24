@@ -1,6 +1,6 @@
 "use client";
-// Profil Pasien forms (UX-29, PR-49, T-040): Catat Persetujuan (the current text is shown before it is
-// recorded), Tarik Persetujuan (channel and reason), Ubah Data and Salinan Rekam Medis (HYG-AUDIT-22). Every write form posts its rendered context
+// Profil Pasien forms (UX-29, PR-49, T-040): Tarik Persetujuan (channel and reason), Ubah Data and Salinan Rekam Medis (HYG-AUDIT-22); Catat
+// Persetujuan is in consent-form.tsx. Every write form posts its rendered context
 // (HYG-009 B2-1) and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key).
 import { Download, PencilLine } from "lucide-react";
 import { useActionState, useState } from "react";
@@ -11,79 +11,23 @@ import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { NO_OCCUPATION } from "../../../../modules/patients/empty";
 import type { PatientEdit } from "../../../../modules/patients/patients";
-import { type ConsentState, correctNikAction, type EditState, grantAction, replaceGuidingAction, updateAction, withdrawAction } from "./actions";
+import { type ConsentState, correctNikAction, type EditState, replaceGuidingAction, updateAction, withdrawAction } from "./actions";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import type { Texts } from "./data";
 import { useFocusBack } from "../_components/focus";
-import { answers, CHANNEL, EDUCATION, MARITAL, PURPOSE, RELIGION, SEX } from "./labels";
+import { answers, EDUCATION, MARITAL, RELIGION, SEX } from "./labels";
 import { PersonName } from "../../../../components/templates/person";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Key } from "../../../../components/ui/form-key";
+import { Channel } from "./consent-form";
 
 const input = FIELD_INPUT;
 const box = "grid w-full min-w-0 gap-4 rounded-[var(--radius-group)] border border-border p-4"; // a form opened in its card
 const boxTitle = "m-0 text-sm font-semibold text-foreground";
 const hintCls = "m-0 max-w-[70ch] text-xs text-muted-foreground";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
-function Channel({ value }: { value?: string }) {
-  return (
-    <Field label="Saluran">
-      {(c) => (
-        <FormSelect {...c} name="channel" defaultValue={value ?? "in_person"}>
-          {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </FormSelect>
-      )}
-    </Field>
-  );
-}
-
-// Catat Persetujuan: the purposes not active now; the text in force is shown and posted with the grant.
-// `only` with `path`: one purpose asked for on the page that needs it (the photo card of a visit), so nobody leaves that page.
-export function GrantConsent({ ctx, patient, texts, active, only, path }: { ctx: RenderedContext; patient: string; texts: Texts; active: string[]; only?: string; path?: string }) {
-  const [s, act, pending] = useActionState<ConsentState, FormData>(grantAction, {});
-  // Purposes whose text is published first (they can be recorded now); an unpublished one stays listed, marked, and last.
-  const open = Object.keys(PURPOSE).filter((p) => !active.includes(p) && (!only || p === only)).sort((a, b) => Number(!texts[a]) - Number(!texts[b]));
-  const at = useFocusBack(s.n ?? 0);
-  const [picked, setPurpose] = useState(s.values?.purpose ?? open[0] ?? "");
-  if (open.length === 0) return <><p className={hintCls}>Semua jenis persetujuan sudah aktif.</p><FormNotice answer={s} /></>;
-  // A purpose just recorded leaves the list: fall back to the first open one, so the text shown is
-  // always the selected purpose's (found in the browser check).
-  const purpose = open.includes(picked) ? picked : open[0];
-  const text = texts[purpose] ?? null;
-  return (
-    <form action={act} key={`g${s.n ?? 0}`} ref={at} tabIndex={-1} aria-label="Catat persetujuan" className="grid min-w-0 gap-4">
-      <ContextFields ctx={ctx} /><Key />
-      <input type="hidden" name="patient" value={patient} />
-      <input type="hidden" name="text" value={text?.id ?? ""} />
-      {path && <input type="hidden" name="path" value={path} />}
-      {only ? <input type="hidden" name="purpose" value={purpose} /> : <Field label="Jenis persetujuan">
-        {(c) => (
-          <FormSelect {...c} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
-            {open.map((p) => <option key={p} value={p}>{texts[p] ? PURPOSE[p] : `${PURPOSE[p]} (teks belum terbit)`}</option>)}
-          </FormSelect>
-        )}
-      </Field>}
-      {text ? (
-        <figure className="m-0 grid min-w-0 gap-1">
-          <figcaption className={hintCls}>Teks yang ditunjukkan ke pasien</figcaption>
-          <blockquote className="m-0 whitespace-pre-wrap rounded-md bg-muted p-3 text-sm [overflow-wrap:anywhere]">{text.body}</blockquote>
-        </figure>
-      ) : (
-        <p className={hintCls}>Teks persetujuan ini belum diterbitkan. Owner menerbitkannya di Privasi.</p>
-      )}
-      <Channel value={s.values?.channel} />
-      <FormNotice answer={s} />
-      <FormFoot><Button type="submit" variant="outline" aria-disabled={pending || !text} disabled={!text}>Catat Persetujuan</Button></FormFoot>
-    </form>
-  );
-}
 
 // Tarik Persetujuan for one active row (never the care notice; the database refuses it too).
 export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: RenderedContext; patient: string; consent: string; label: string }) {
@@ -144,7 +88,7 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="before" value={JSON.stringify(before)} />
       <h3 className={boxTitle}>Ubah data pasien</h3>
-      <p className={hintCls}>NIK dicatat lewat Lengkapi NIK atau dikoreksi lewat Koreksi NIK; nomor identitas lain dan wali tidak diubah di sini. Setiap perubahan dicatat dengan nama Anda, waktu dan alasannya.</p>
+      <p className={hintCls}>NIK diisi lewat Lengkapi NIK atau Koreksi NIK. Nomor identitas lain dan wali tidak diubah di sini. Perubahan dicatat dengan nama Anda, waktu, dan alasannya.</p>
       <Field label="Nama lengkap">{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
       <div className="grid min-w-0 items-start gap-4 min-[700px]:grid-cols-2">
         <Field label="Tanggal lahir">{(c) => <FormDatePicker {...c} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
@@ -187,12 +131,12 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
         {(c) => (
           <FormSelect {...c} name="kind" defaultValue={v.kind ?? ""}>
             <option value="">Pilih jenis perubahan</option>
-            <option value="change">Data berubah (mis. nomor HP atau alamat baru)</option>
-            <option value="error_fix">Koreksi salah input</option>
+            <option value="change">Data berubah (misalnya nomor HP atau alamat baru)</option>
+            <option value="error_fix">Koreksi salah ketik</option>
           </FormSelect>
         )}
       </Field>
-      <p className={hintCls}>Data yang diinput lebih dari 2×24 jam lalu: nama, tanggal lahir dan jenis kelamin hanya diubah petugas rekam medis atau penanggung jawab klinik; koreksi salah input data lain juga. Nomor HP, alamat dan perubahan nyata lain tetap langsung.</p>
+      <p className={hintCls}>Bila data dicatat lebih dari 2×24 jam lalu, nama, tanggal lahir, jenis kelamin, dan semua koreksi salah ketik hanya diubah petugas rekam medis atau penanggung jawab klinik. Nomor HP, alamat, dan data lain yang memang berubah tetap bisa Anda ubah.</p>
       <Field label="Alasan perubahan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik nama" />}</Field>
       <FormNotice answer={s} />
       <FormFoot>
@@ -236,9 +180,9 @@ export function CorrectNik({ ctx, patient, complete = false }: { ctx: RenderedCo
       <input type="hidden" name="mode" value={complete ? "complete" : "correct"} />
       <h3 className={boxTitle}>{complete ? "Lengkapi NIK" : "Koreksi NIK"}</h3>
       <p className={hintCls}>{complete
-        ? "Pasien ini belum punya NIK tercatat. Salin dari KTP atau KK pasien (bayi: KK orang tua yang sudah mencantumkan bayi). NIK dipakai untuk pencocokan SATUSEHAT."
-        : "Untuk NIK yang salah input. NIK yang diinput lebih dari 2×24 jam lalu hanya dikoreksi petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). NIK lama tetap tersimpan terenkripsi di riwayat."}</p>
-      <Field label={complete ? "NIK pasien (16 digit)" : "NIK yang benar (16 digit)"}>
+        ? "Pasien ini belum punya NIK tercatat. Salin dari KTP atau KK pasien (bayi: KK orang tua yang sudah mencantumkan bayi). NIK dipakai untuk mencocokkan data pasien di SATUSEHAT."
+        : "Untuk NIK yang salah ketik. NIK yang dicatat lebih dari 2×24 jam lalu hanya dikoreksi petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). NIK lama tetap tersimpan terenkripsi di riwayat."}</p>
+      <Field label={complete ? "NIK pasien (16 angka)" : "NIK yang benar (16 angka)"}>
         {(c) => <FormInput {...c} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}
       </Field>
       <Field label={complete ? "Sumber NIK" : "Alasan koreksi"}>{(c) => <input {...c} className={input} name="reason" defaultValue={s.values?.reason ?? ""} maxLength={300} placeholder={complete ? "Contoh: KTP ditunjukkan saat kunjungan" : "Contoh: salah ketik NIK saat pendaftaran"} />}</Field>
@@ -365,7 +309,7 @@ export function GuidingReplace({ ctx, patient, plan, bcs }: {
     <div ref={at} className="grid min-w-0 gap-2">
       <span className="text-sm font-medium [overflow-wrap:anywhere]">{plan.title}</span>
       <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-        {plan.active ? <>BC Pembimbing: <PersonName name={plan.active.name} role="Beauty Consultant" /></> : "Belum ada BC Pembimbing. BC menetapkannya dari Pendampingan."}
+        {plan.active ? <>BC Pembimbing: <PersonName name={plan.active.name} role="Beauty Consultant" /></> : "Belum ada BC Pembimbing. BC memilihnya di halaman Pendampingan."}
       </p>
       {plan.pending && <p className="m-0 text-sm [overflow-wrap:anywhere]"><strong>Menunggu persetujuan:</strong> {`penggantian ke ${plan.pending.name}`}</p>}
       {plan.active && !plan.pending && choices.length === 0 && <p className={hintCls}>Tidak ada BC lain di cabang ini.</p>}
@@ -375,7 +319,7 @@ export function GuidingReplace({ ctx, patient, plan, bcs }: {
           <input type="hidden" name="key" value={key} />
           <input type="hidden" name="patient" value={patient} />
           <input type="hidden" name="plan" value={plan.plan_id} />
-          <p className={hintCls}>Penggantian berlaku setelah disetujui pemilik atau manajer lain di Persetujuan. Komisi BC Pembimbing mengikuti BC yang aktif.</p>
+          <p className={hintCls}>Penggantian berlaku setelah disetujui Owner atau manajer lain di Persetujuan. Komisinya mengikuti BC yang aktif.</p>
           <Field label="BC pengganti">
             {(c) => (
               <FormSelect {...c} name="staff" defaultValue={s.values?.staff ?? choices[0].id}>

@@ -76,6 +76,23 @@ afterAll(async () => {
   await h?.close();
 });
 
+// 24 Dec 2026: the form posts every field of the item, so the second of two people put the first one's price back without a word.
+describe("two people change one item at once", () => {
+  it("the second save is refused by what its form had seen, at the same time and later; without a form's number nothing changes", async () => {
+    const F: CatalogFields = { name: "Serum Dua Orang", tax_category: "taxable_goods", tax_basis: "Barang kena pajak", normal_price: 100_000 };
+    const v1 = await as(AP, (db) => publish(db, { kind: "product", code: "DUA-01" }, F, "Produk baru"));
+    const save = (p: P, price: number, seen?: number) => as(p, (db) => publish(db, { itemId: v1.itemId }, { ...F, normal_price: price }, "Ubah harga", seen));
+    const both = await Promise.all([code(save(AP, 110_000, 1)), code(save(MGR, 120_000, 1))]);
+    expect(both.sort()).toEqual(["ERR_VERSION_CONFLICT:changed_since", "ok"]);
+    const now = (await active(MGR, v1.itemId))!;
+    expect(now.version).toBe(2);
+    expect(await code(save(MGR, 130_000, 1))).toBe("ERR_VERSION_CONFLICT:changed_since"); // the same form sent again
+    expect((await versionsAs(MGR, v1.itemId)).length).toBe(2);
+    expect(await code(save(MGR, 130_000, 2))).toBe("ok");
+    expect(await code(save(MGR, 140_000))).toBe("ok"); // the price list and the import name no form
+  });
+});
+
 describe("scenario PR-41 clinical review before publish", () => {
   it("a manager edits a treatment's contraindications and publishes: the change waits for clinical-lead review and the previous version stays active", async () => {
     const v1 = await as(MGR, (db) => publish(db, { kind: "service", code: "FAC-01" }, FACIAL, "Layanan baru"));

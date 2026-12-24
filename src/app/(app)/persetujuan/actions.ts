@@ -33,6 +33,14 @@ const REASONS: Record<string, string> = {
   // 0255: the performer in the medical record changed again after the request
   record_differs: "Rekam medis sekarang menyebut pelaksana lain. Tolak permintaan ini, lalu minta pengajuan baru bila masih perlu.",
   "stock moved since the count started": "Stok sudah bergerak sejak hitungan dimulai, jadi hasil hitung tidak bisa dipakai. Tolak permintaan ini, lalu minta hitungan baru.",
+  // 0356: a payment method
+  correction_shift_not_open: "Shift kasirnya sudah dihitung, jadi metode tidak bisa dikoreksi lagi. Tolak permintaan ini.",
+  correction_refunded: "Pembayaran ini sudah direfund atau sedang diajukan refund, jadi metodenya tidak bisa dikoreksi. Tolak permintaan ini.",
+  correction_settled: "Pembayaran ini sudah masuk setoran yang dicatat Keuangan, jadi metodenya tidak bisa dikoreksi. Tolak permintaan ini.",
+  correction_drawer_short: "Uang di laci menurut sistem lebih kecil dari pembayaran ini. Tolak permintaan ini, lalu minta kasir memeriksa pengeluaran tunainya.",
+  correction_method: "Metode pembayaran ini sudah dikoreksi. Tolak permintaan ini.",
+  correction_method_disabled: "Metode yang diminta sudah dimatikan di Pengaturan. Tolak permintaan ini.",
+  correction_promo_method: "Tagihan ini memakai kode promo yang minta cara bayar tertentu. Tolak permintaan ini.",
   // 0256: the facts changed while the request waited
   already_billed: "Produk ini sudah ditagih sejak diajukan, jadi harga modalnya tercatat bersama tagihannya. Tolak permintaan ini.",
   "expectation received": "Nota kredit pemasok sudah datang sejak diajukan, jadi tagihannya tidak perlu dihapus. Tolak permintaan ini.",

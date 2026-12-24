@@ -1,0 +1,70 @@
+// The one frame of every way in, on both hosts (ACCOUNT-FLOWS.md 7): sign-in, code, authenticator, invitation, recovery, help. The drawing is
+// decoration and comes from the page: on the console always from vendor/_lib/scene.tsx (tests/vendor/scene-csp.test.ts).
+import { Flower2, Shield } from "lucide-react";
+import { PRODUCT } from "../../lib/product";
+import s from "./entry.module.css";
+
+export type EntrySurface = "app" | "vendor";
+const WORDS = {
+  app: { Icon: Flower2, sub: null, line: "Selamat datang di klinik Anda.", more: "Jadwal, pasien, kasir, dan stok dalam satu tempat." },
+  vendor: { Icon: Shield, sub: "Konsol Pengelola", line: "Konsol Pengelola", more: `Untuk tim ${PRODUCT}.` },
+} as const;
+
+/** `title` and `lead` stand above the children; a step whose title changes in the browser leaves them out and renders EntryHead itself.
+ *  `aside` replaces the two lines under the drawing (from 1024 px). `footer`: the quiet links under a hairline. `wide`: for reading. */
+export function EntryFrame({ surface = "app", scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
+  const { Icon, sub, line, more } = WORDS[surface];
+  return (
+    <main className={s.frame}>
+      <div className={s.side}>
+        <p className={s.mark}>
+          <span className={s.markIcon}>
+            <Icon aria-hidden="true" strokeWidth={2} />
+          </span>
+          <span>
+            {PRODUCT}
+            {sub && <small>{sub}</small>}
+          </span>
+        </p>
+        <div className={s.scene}>{scene}</div>
+        <div className={s.words}>
+          {aside ?? (
+            <>
+              <p className={s.line}>{line}</p>
+              <p>{more}</p>
+            </>
+          )}
+        </div>
+      </div>
+      <div className={s.panel}>
+        <div className={wide ? `${s.column} ${s.wide}` : s.column}>
+          {title && <EntryHead title={title} lead={lead} />}
+          {children}
+          {footer && <div className={s.foot}>{footer}</div>}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export function EntryHead({ title, lead }: { title: string; lead?: React.ReactNode }) {
+  return (
+    <div className={s.head}>
+      <h1 className={s.title}>{title}</h1>
+      {lead && <p className={s.lead}>{lead}</p>}
+    </div>
+  );
+}
+
+/** Where the person is in a way of several steps. `at` counts from 0. */
+export function EntrySteps({ steps, at }: { steps: readonly string[]; at: number }) {
+  return (
+    <ol className={s.steps} aria-label={`Langkah ${at + 1} dari ${steps.length}`}>
+      {steps.map((step, i) => (
+        <li key={step} data-done={i < at || undefined} aria-current={i === at ? "step" : undefined}>
+          {step}
+        </li>
+      ))}
+    </ol>
+  );
+}

@@ -62,6 +62,31 @@ export const visits = pgTable(
   ],
 );
 
+// Every further appointment of the same patient, branch and day served in one visit (0368): insert only, written by visit_join_appointment.
+export const visitJoinedAppointments = pgTable(
+  "visit_joined_appointments",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    visitId: uuid("visit_id").notNull(),
+    appointmentId: uuid("appointment_id").notNull(),
+    joinedBy: uuid("joined_by").notNull(),
+    joinedAs: text("joined_as", { enum: ["owner", "admin_pusat", "manager", "fo_cashier"] }).notNull(),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_appointment_fk", columns: [t.tenantId, t.branchId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.branchId, appointments.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_joined_by_fk", columns: [t.tenantId, t.joinedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("visit_joined_appointments_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("visit_joined_appointments_appointment_key").on(t.tenantId, t.appointmentId),
+    index("visit_joined_appointments_visit_idx").on(t.tenantId, t.visitId),
+    check("visit_joined_appointments_as_check", sql`${t.joinedAs} in ('owner','admin_pusat','manager','fo_cashier')`),
+  ],
+);
+
 // Queue numbers (PR-71, DATA-52; T-048). One ticket per visit, numbered per branch per branch-local day;
 // written only by the queue definers (migration 0064); never deleted; nothing changes once done.
 export const QUEUE_STATES = ["waiting", "called", "skipped", "done"] as const;

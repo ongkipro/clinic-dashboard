@@ -2,7 +2,7 @@
 // (after 48 hours the facility head) checks patient and completeness, then the officer records the hand-over. The officer sees no record.
 import type pg from "pg";
 import { CommandError, type ErrorCode, runCommand } from "../../lib/command";
-import { type CopyData, copyLines } from "../clinical/records/records";
+import { type CopyData, copyLines, noteCopyFile } from "../clinical/records/records";
 import { renderPdf } from "../clinical/records/pdf";
 import { PrivacyError } from "./privacy";
 
@@ -22,6 +22,7 @@ export type CopyTaskFor = {
   branches: { id: string; name: string }[];
   old_copies: string[]; // made before 0239: may be handed over without a checked task
   task: { id: string; branch_id: string; branch_name: string; sent_at: string; approved_at: string | null; approved_by: string | null; copy_request_id: string | null;
+    file_known?: boolean; // the app noted the fingerprint of the checked file (0355): nobody picks a file at the hand-over
     again: boolean } | null; // the checked copy is not complete any more and was not handed over (0319)
   ready?: { ready_on: string; branch_name: string; set_at: string } | null; // "Salinan siap tanggal", the last one set (0343)
 };
@@ -42,7 +43,7 @@ async function command(db: pg.ClientBase, name: string, key: string, a: string, 
 }
 // The copy of a task for whoever checks it: the same file again, audited, no newer copy (record_copy_data decides branch, role and whether it is still complete).
 export const openTaskCopy = (db: pg.ClientBase, copy: string) =>
-  call(async () => renderPdf(copyLines((await db.query(`select record_copy_data($1) as r`, [copy])).rows[0].r as CopyData)));
+  call(async () => noteCopyFile(db, copy, renderPdf(copyLines((await db.query(`select record_copy_data($1) as r`, [copy])).rows[0].r as CopyData))));
 
 export const sendCopyTask = (db: pg.ClientBase, key: string, request: string, branch: string) =>
   command(db, "privacy.copy_task_send", key, request, branch, `select record_copy_task_send($1, $2) as r`);

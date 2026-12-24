@@ -138,7 +138,7 @@ try {
   const fo = await open("fo", "203.0.113.221");
   await fo.p.goto(`${BASE}/kasir/paket-saldo`);
   await fo.p.getByRole("heading", { name: "Paket & Saldo", level: 1 }).waitFor();
-  flow.push(["the search asks for a patient first", /Cari pasien untuk melihat paket dan saldonya/.test(await main(fo.p))]);
+  flow.push(["the search asks for a patient first", /Cari pasien dulu untuk membuka paket dan saldonya/.test(await main(fo.p))]);
   await layouts(fo.p, "/kasir/paket-saldo", "cari");
   // UX4D-02: a cut list says so; a complete one does not.
   const entries = async (id: string) => {
@@ -174,7 +174,7 @@ try {
   await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().waitFor();
   flow.push(["found by No. RM; the address stays /kasir/paket-saldo", fo.p.url() === `${BASE}/kasir/paket-saldo`]);
   await fo.p.goto(`${BASE}/kasir/paket-saldo?cari=${encodeURIComponent("Kata Lama")}`);
-  await fo.p.getByText(/Cari pasien untuk melihat paket dan saldonya/).waitFor();
+  await fo.p.getByText(/Cari pasien dulu untuk membuka paket dan saldonya/).waitFor();
   flow.push(["an old link with cari searches nothing", (await fo.p.getByLabel("Cari pasien (nama atau No. RM)").inputValue()) === ""]);
   // Sent before the page's scripts load (they never do here): the browser posts the form itself. Its answer is recorded as seen.
   const early = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": "203.0.113.221" }, storageState: await fo.c.storageState() });

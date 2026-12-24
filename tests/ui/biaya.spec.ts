@@ -266,7 +266,7 @@ try {
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByLabel("Alasan").fill("ab");
   await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000" }).click();
   await fin.p.getByRole("button", { name: "Ya, Batalkan Biaya Rp430.000" }).click();
-  await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByRole("alert").filter({ hasText: "Tulis alasan (3–300 karakter)." }).waitFor();
+  await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByRole("alert").filter({ hasText: "Tulis alasan (3 sampai 300 huruf)." }).waitFor();
   await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000", exact: true }).waitFor();
   let focused = false; // the focus moves in an effect after the question closes
   for (let i = 0; i < 20 && !focused; i++) {

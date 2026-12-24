@@ -124,6 +124,75 @@ describe("F1b: new backup codes need the device", () => {
   });
 });
 
+describe("a lost phone: one unused recovery code stands in for the six digits (ACCOUNT-FLOWS F2)", () => {
+  it("installs a new authenticator with the password and a recovery code; the old one is dead", async () => {
+    const u = await staff(["nurse"]);
+    const { secret, backup } = await enrolled(u.email);
+    const c = await challenge(u.email); // no phone: in with one code
+    expect((await c.post("/two-factor/verify-backup-code", { code: backup[0] })).status).toBe(200);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: backup[1] })).status).toBe(200);
+    expect((await env.auth.checkSession(c.headers(), { activity: false })).gate).toBe("enrol_totp");
+    const again = await c.post("/two-factor/enable", { password: PASSPHRASE });
+    const fresh = secretFromUri(String(again.json.totpURI));
+    expect(fresh).not.toBe(secret);
+    expect((await c.post("/two-factor/verify-totp", { code: totp(fresh) })).status).toBe(200);
+    expect((await env.auth.checkSession(c.headers(), { activity: false })).gate).toBe("ok");
+    const d = await challenge(u.email);
+    expect((await d.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(401);
+    expect((await d.post("/two-factor/verify-backup-code", { code: backup[2] })).status).toBe(401);
+  });
+
+  it("a used, unknown or missing code is refused and counted; the authenticator stays", async () => {
+    const u = await staff(["nurse"]);
+    const { c, backup } = await enrolled(u.email);
+    expect((await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: backup[0] })).status).toBe(200); // makes ten new ones
+    const used = await c.post("/two-factor/disable", { password: PASSPHRASE, code: backup[0] });
+    expect(used.status).toBe(401);
+    expect(used.json.code).toBe("INVALID_BACKUP_CODE");
+    expect((await row(u.id)).n).toBe(1);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: "aaaaa" })).json.code).toBe("INVALID_CODE");
+    expect((await env.h.admin.query(`select two_factor_enabled on_ from auth_user where id = $1`, [u.id])).rows[0].on_).toBe(true);
+  });
+
+  it("a wrong password does not use the code up", async () => {
+    const u = await staff(["nurse"]);
+    const { c, backup } = await enrolled(u.email);
+    const before = await rate2Rows(u.email);
+    const r = await c.post("/two-factor/disable", { password: "salah sekali kata sandinya", code: backup[0] });
+    expect([r.status, r.json.code]).toEqual([400, "INVALID_PASSWORD"]);
+    expect(await rate2Rows(u.email)).toBe(before + 1);
+    expect((await row(u.id)).n).toBe(0);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: backup[0] })).status).toBe(200);
+  });
+
+  it("five wrong recovery codes lock it as five wrong digits do, for the right code too", async () => {
+    const u = await staff(["nurse"]);
+    const { c, backup } = await enrolled(u.email);
+    // The password is right each time and only the code is wrong: the RATE-2 claims would lock first, so they are cleared between tries.
+    for (let i = 0; i < 5; i++) {
+      expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: `aaaaa-0000${i}` })).status).toBe(401);
+      await env.h.admin.query(`delete from auth_login_failure where email = $1`, [u.email]);
+    }
+    const r = await c.post("/two-factor/disable", { password: PASSPHRASE, code: backup[0] });
+    expect([r.status, r.json.code]).toEqual([429, TWO_FACTOR_LOCKED_CODE]);
+  });
+
+  it("one code used twice at the same moment works once", async () => {
+    const u = await staff(["nurse"]);
+    const { c, backup } = await enrolled(u.email);
+    const both = await Promise.all([1, 2].map(() => c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: backup[0] })));
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+  });
+
+  it("a step-up (signing, export) never takes a recovery code", async () => {
+    const u = await staff(["nurse"]);
+    const { c, backup } = await enrolled(u.email);
+    expect(await env.auth.stepUp(c.headers(), backup[0])).toBeNull();
+    const d = await challenge(u.email);
+    expect((await d.post("/two-factor/verify-backup-code", { code: backup[0] })).status).toBe(200); // it was not used up either
+  });
+});
+
 describe("F2: one per-account budget for codes, at sign-in and from an open session", () => {
   it("sign-in: 5 wrong codes lock the account; a correct code is refused; after 15 minutes it works", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -266,7 +335,7 @@ describe("F2: one per-account budget for codes, at sign-in and from an open sess
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({ code: TWO_FACTOR_LOCKED_CODE, message: "x" }), { status: 429 })) as typeof fetch;
     try {
-      expect(await callAuth("/two-factor/verify-totp", { code: "000000" })).toEqual({ ok: false, message: "Akun dikunci sementara. Coba lagi dalam 15 menit." });
+      expect(await callAuth("/two-factor/verify-totp", { code: "000000" })).toEqual({ ok: false, code: "ACCOUNT_TEMPORARILY_LOCKED", message: "Akun dikunci sementara. Coba lagi dalam 15 menit." });
     } finally {
       globalThis.fetch = realFetch;
     }

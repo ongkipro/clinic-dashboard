@@ -304,7 +304,7 @@
 
     /* The one thing that turns without end, while a save runs. */
     .work { animation: layer-turn 0.8s linear infinite; }
-    .knob { transition: transform 0.3s var(--spring-snap), width var(--t-menu-out); }
+    .knob { transition: transform 0.2s var(--spring-snap), width var(--t-menu-out); }
     [role="switch"]:active:not(:disabled) > .knob { width: calc(var(--knob) + 4px); }
     [role="switch"]:active:not(:disabled) > .knob[data-state="checked"] { transform: translateX(calc(var(--way) - 4px)); }
     .tick, :is(input[type="checkbox"], input[type="radio"])::before { transition: opacity var(--t-hover), scale 0.18s var(--spring); }

@@ -14,7 +14,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Pemeriksaan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: STALE_VERSION,
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   stale_version: "Dokter pemeriksanya sudah berganti sejak halaman ini dibuka. Muat ulang halaman.",
   examination_signed: "Pemeriksaan ini sudah ditandatangani, jadi tidak dapat dipindahkan.",
@@ -29,6 +29,7 @@ const COPY: Record<string, string> = {
   step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku.",
   second_factor_required: "Pasang autentikator di Profil & Keamanan lebih dulu.",
   own_draft: "Ini pemeriksaan Anda sendiri. Lengkapi dan tanda tangani sebagai Dokter.",
+  answers_changed: "Jawaban ini sudah diubah sejak halaman ini dibuka. Muat ulang halaman, lalu periksa lagi.",
   allergy: "Tulis nama alerginya di keterangan, 2 sampai 200 huruf.",
 };
 function show(visit: string) {
@@ -85,7 +86,12 @@ export async function answersAction(p: Answer, f: FormData): Promise<Answer> {
     answers[q] = { a: a as keyof typeof ANSWER_LABEL, ...(note ? { note } : {}), ...(last ? { last } : {}) };
   }
   if (Object.keys(answers).length === 0) return refuse(p, "Belum ada jawaban yang dipilih.");
-  const r = await act(p, f, () => "Jawaban tersimpan.", { ...COPY, last: "Tanggal terakhir minum isotretinoin tidak boleh setelah hari ini." }, (db, key) => saveAnswers(db, key, exam, answers));
+  let shown: SafetyAnswers | null = null;
+  try {
+    shown = JSON.parse(text(f, "shown")) as SafetyAnswers;
+  } catch { /* refused below */ }
+  if (!shown || typeof shown !== "object" || Array.isArray(shown)) return refuse(p, COPY.answers_changed);
+  const r = await act(p, f, () => "Jawaban tersimpan.", { ...COPY, last: "Tanggal terakhir minum isotretinoin tidak boleh setelah hari ini." }, (db, key) => saveAnswers(db, key, exam, answers, shown));
   if (r.ok) show(visit);
   return r;
 }

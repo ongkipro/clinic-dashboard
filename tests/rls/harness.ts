@@ -2,9 +2,11 @@
 // carries a random suffix and is dropped in teardown. The migrations create the shared
 // `clinic_app` group role if missing and never alter it, so running this against the
 // local cluster does not change roles used by other databases.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import pg from "pg";
-import { LOCAL_DATABASE_URL, runMigrations } from "../../src/db/migrate";
+import { LOCAL_DATABASE_URL, MIGRATIONS_FOLDER, runMigrations } from "../../src/db/migrate";
 
 const adminUrl = process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL;
 const host = new URL(adminUrl).hostname;
@@ -199,8 +201,8 @@ export async function withDatabaseDdlLock<T>(
 
 // The only two places a test creates or drops a database (a structural test enforces it).
 // ddl-wrapper:begin
-export function createTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions = {}): Promise<unknown> {
-  return withDatabaseDdlLock(server, "exclusive", () => server.query(`CREATE DATABASE ${name}`), opts);
+export function createTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions & { template?: string } = {}): Promise<unknown> {
+  return withDatabaseDdlLock(server, "exclusive", () => server.query(`CREATE DATABASE ${name}${opts.template ? ` TEMPLATE ${opts.template}` : ""}`), opts);
 }
 export function dropTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions = {}): Promise<unknown> {
   return withDatabaseDdlLock(server, "shared", () => server.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`), opts);
@@ -267,6 +269,48 @@ export async function sweepStaleDatabases(
   }
 }
 
+// One migrated database per UTC day and content of drizzle/ (tpl_<yyyymmdd>_<hash>); every harness without its own
+// migrate step is a copy of it, so a test file does not replay the whole chain. The day is in the name because a
+// migration may write the current date.
+const templateDay = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+function templateNow(): string {
+  const hash = createHash("sha256").update(readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json")));
+  for (const f of readdirSync(MIGRATIONS_FOLDER).filter((x) => x.endsWith(".sql")).sort()) hash.update(f).update(readFileSync(join(MIGRATIONS_FOLDER, f)));
+  return `tpl_${templateDay()}_${hash.digest("hex").slice(0, 16)}`;
+}
+
+async function migratedTemplate(server: pg.Client, ddl: DdlLockOptions, migrateKey: string): Promise<string> {
+  for (;;) {
+    const name = templateNow();
+    const ready = async () => (await server.query(`select 1 from pg_database where datname = $1`, [name])).rowCount === 1;
+    if (await ready()) return name;
+    await server.query("select pg_advisory_lock($1)", [migrateKey]);
+    try {
+      if (await ready()) return name;
+      // Yesterday's may still be copied by a run that started before midnight; older ones have no user.
+      const old = await server.query<{ d: string }>(
+        `select datname as d from pg_database where datname ~ '^tpl_[0-9]{8}_[0-9a-f]{16}(_b)?$' and substr(datname, 5, 8) < $1`, [templateDay(1)]);
+      for (const { d } of old.rows) await dropTestDatabase(server, d, ddl);
+      const build = `${name}_b`;
+      await dropTestDatabase(server, build, ddl);
+      await createTestDatabase(server, build, ddl);
+      const u = new URL(adminUrl);
+      u.pathname = `/${build}`;
+      try {
+        await runMigrations(u.toString());
+        if (templateNow() === name) {
+          await server.query(`ALTER DATABASE ${build} RENAME TO ${name}`); // complete only under its final name
+          return name;
+        }
+      } finally {
+        await dropTestDatabase(server, build, ddl); // gone after the rename; left by a failure or files edited meanwhile
+      }
+    } finally {
+      await server.query("select pg_advisory_unlock($1)", [migrateKey]).catch(() => {}); // an ended connection released it
+    }
+  }
+}
+
 // Test-only knobs for createHarness (tests/rls/harness-lock.test.ts).
 export type HarnessOptions = Omit<DdlLockOptions, "onLockWait"> & {
   migrate?: (url: string) => Promise<void>;
@@ -302,14 +346,20 @@ export async function createHarness(opts: HarnessOptions = {}): Promise<Harness>
     // Each run holds a session advisory lock keyed on its database name for its whole lifetime.
     await server.query(`select pg_advisory_lock(${lockKey(dbName)})`);
     await sweepStaleDatabases(server, { ...ddl, pattern: opts.stalePattern });
-    await createTestDatabase(server, dbName, { ...ddl, onLockWait: (ms) => (createLockWait = ms) });
-    created = true;
     const mk = (opts.migrateLockKey ?? MIGRATE_LOCK_KEY).toString();
-    await server.query("select pg_advisory_lock($1)", [mk]);
-    try {
-      await (opts.migrate ?? runMigrations)(urlFor());
-    } finally {
-      await server.query("select pg_advisory_unlock($1)", [mk]).catch(() => {}); // an ended connection released it
+    const template = opts.migrate ? undefined : await migratedTemplate(server, ddl, mk);
+    await createTestDatabase(server, dbName, { ...ddl, template, onLockWait: (ms) => (createLockWait = ms) });
+    created = true;
+    if (opts.migrate) {
+      await server.query("select pg_advisory_lock($1)", [mk]);
+      try {
+        await opts.migrate(urlFor());
+      } finally {
+        await server.query("select pg_advisory_unlock($1)", [mk]).catch(() => {}); // an ended connection released it
+      }
+    } else {
+      // A copy does not take the database's own grants: repeat the one of 0003_rls_foundation.
+      await server.query(`REVOKE CONNECT, TEMPORARY ON DATABASE ${dbName} FROM PUBLIC`);
     }
     await admin.connect();
     if (opts.platformEnv !== null) {

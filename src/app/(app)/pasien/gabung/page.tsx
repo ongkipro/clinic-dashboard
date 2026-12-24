@@ -7,6 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PersonCell } from "../../../../components/templates/person";
+import { FormGuide } from "../../../../components/templates/form-page";
 import { WorkRow } from "../../../../components/templates/rows";
 import { ListPage, PageTitle, RowList } from "../../../../components/templates/templates";
 import { Button } from "../../../../components/ui/button";
@@ -60,7 +61,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const same = p.a && p.b && p.a.id === p.b.id;
   const merged = p.a?.mergedInto || p.b?.mergedInto;
   // The one next step; two cases that stop the merge say their reason instead.
-  const next = !p.a && !p.b ? "Mulai dengan mencari Pasien A. Untuk membatalkan penggabungan lama, cari salah satu pasiennya; riwayatnya tampil di bawah." : !p.a ? "Berikutnya: cari Pasien A." : !p.b ? "Berikutnya: cari Pasien B."
+  const next = !p.a && !p.b ? "Mulai dengan mencari kedua data." : !p.a ? "Berikutnya: cari Pasien A." : !p.b ? "Berikutnya: cari Pasien B."
     : same || merged ? null : "Berikutnya: bandingkan keduanya, pilih data yang dipertahankan, lalu tulis alasannya.";
   return (
     <Main>
@@ -73,6 +74,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         <Card key={`a${p.a?.id}`} title="Pasien A" side={p.a} find={<Find ctx={p.ctx} side="a" other={p.b?.id ?? null} />} />
         <Card key={`b${p.b?.id}`} title="Pasien B" side={p.b} find={<Find ctx={p.ctx} side="b" other={p.a?.id ?? null} />} />
       </div></div>
+      {!p.a && !p.b && (
+        <FormGuide title="Cara menggabungkan" items={["Cari kedua data milik orang yang sama. Urutan A dan B bebas.", "Bandingkan tanggal lahir, nomor HP, dan kunjungannya.", "Pilih data yang dipertahankan, lalu tulis alasannya. Data yang lain ikut pindah ke sana.", "Salah gabung? Cari salah satu pasiennya, lalu tekan Batalkan di riwayat."]} />
+      )}
       {same && <p role="alert" className="m-0 text-sm font-medium text-destructive">Pasien A dan B sama. Pilih dua data yang berbeda.</p>}
       {!same && merged && p.a && p.b && <p role="status" className={muted}>Salah satu data sudah digabung. Batalkan penggabungannya dulu bila perlu.</p>}
       {p.a && p.b && !same && !merged && <MergeForm ctx={p.ctx} a={{ id: p.a.id, label: label(p.a), detail: `Kunjungan: ${visits(p.a).toLowerCase()}` }} b={{ id: p.b.id, label: label(p.b), detail: `Kunjungan: ${visits(p.b).toLowerCase()}` }} />}

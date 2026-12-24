@@ -1,6 +1,6 @@
 "use client";
 // The owner's decision on what a person who left still owes: received and waived together are the whole debt; less only while they can still earn.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../../../components/context-fields";
 import { FormFoot, FormSection } from "../../../../../components/templates/form-page";
 import { Field } from "../../../../../components/ui/field";
@@ -9,6 +9,7 @@ import { FormInput } from "../../../../../components/ui/form-input";
 import { FormNotice } from "../../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../../components/ui/form-select";
 import { FIELD_TEXTAREA } from "../../../../../components/ui/form-styles";
+import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../../kasir/confirm";
 import { decideDebtAction, type KomisiState } from "../../actions";
@@ -16,7 +17,6 @@ import { rp } from "../../labels";
 import { DEBT_METHOD } from "../../piutang";
 
 const amount = (s: FormDataEntryValue | null | undefined) => Number(String(s ?? "").replace(/\D/g, "") || 0);
-const Key = () => { const [k] = useState(() => crypto.randomUUID()); return <input type="hidden" name="key" value={k} />; };
 
 export function DebtForm({ ctx, id, staff, owed, since, today, later }: { ctx: RenderedContext; id: string; staff: string; owed: number; since: string; today: string; later: boolean }) {
   const [s, act, pending] = useActionState<KomisiState, FormData>(decideDebtAction, {});

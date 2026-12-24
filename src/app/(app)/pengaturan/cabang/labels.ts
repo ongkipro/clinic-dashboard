@@ -19,4 +19,22 @@ export const TABS = [
   { id: "izin", label: "Izin", sections: ["izin"] },
   { id: "riwayat", label: "Riwayat", sections: ["riwayat"] },
 ] as const;
+/** A section as it was drawn, sent back with the form (`seen`): a save over somebody else's change is refused (actions.ts, unchanged). */
+export const drawnProfile = (b: Record<string, unknown>, section: string) => {
+  const of: Record<string, string[]> = {
+    identitas: ["name", "timezone", "address"], kontak: ["whatsappNumber"], lokasi: ["mapUrl"], situs: ["publishFrom", "publishUntil"],
+    izin: ["licenceNumber", "nib", "facilityCode", "satusehatOrgId", "responsibleStaffId"],
+  };
+  return JSON.stringify((of[section] ?? []).map((k) => b[k] ?? null));
+};
 export type TabId = (typeof TABS)[number]["id"];
+
+// Permenkes 11/2025: a clinic's outpatient service is open at least 8 hours a day. A plain warning on Jam Buka; nothing is refused.
+const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+export const MIN_OPEN_HOURS = 8;
+export function shortDays(weekly: readonly { weekday: number; opens: string; closes: string }[]): number[] {
+  return [1, 2, 3, 4, 5, 6, 0].filter((d) => {
+    const open = weekly.filter((h) => h.weekday === d);
+    return open.length > 0 && open.reduce((s, h) => s + mins(h.closes) - mins(h.opens), 0) < MIN_OPEN_HOURS * 60;
+  });
+}

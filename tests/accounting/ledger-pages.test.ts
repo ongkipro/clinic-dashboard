@@ -186,7 +186,7 @@ describe("Produk Belum Ditagih and Pajak through their forms", () => {
   });
   it("turnover from before the software: finance only, once per click, and the page counts it; a bill that does not exist gets no tax invoice", async () => {
     const t = { amount: "1.200.000.000", source: "Laporan penjualan sistem lama" };
-    for (const p of [OWN, AUD]) expect((await act(p, pajak.turnoverAction, t)).error, p.role).toBe("Hanya Finance yang dapat mencatat ini.");
+    for (const p of [OWN, AUD]) expect((await act(p, pajak.turnoverAction, t)).error, p.role).toBe("Hanya Keuangan yang dapat mencatat ini.");
     const k = key();
     for (let i = 0; i < 2; i++) expect((await act(FIN, pajak.turnoverAction, { ...t, key: k })).ok).toBe("Omzet sebelum aplikasi disimpan.");
     expect((await h.admin.query(`select count(*)::int c from tax_turnover_openings where tenant_id = $1`, [A.tenantId])).rows[0].c).toBe(1);

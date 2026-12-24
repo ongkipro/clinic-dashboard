@@ -38,7 +38,7 @@ export const RESTRICTION_PURPOSES = ["marketing_wa", "publication"] as const;
 export type RestrictionPurpose = (typeof RESTRICTION_PURPOSES)[number];
 export const RESTRICTION_PURPOSE_LABEL: Record<RestrictionPurpose, string> = {
   marketing_wa: "Promosi WhatsApp",
-  publication: "Publikasi / testimoni",
+  publication: "Publikasi foto",
 };
 
 export const CHANNELS = ["in_person", "paper", "whatsapp", "phone", "email"] as const;
@@ -331,8 +331,6 @@ export function canClose(r: Request, o: CloseInput): Check {
   return yes;
 }
 
-const ORDER: State[] = ["received", "in_progress", "closed"];
-export const canMove = (from: State, to: State) => from !== "closed" && ORDER.indexOf(to) > ORDER.indexOf(from);
 
 export const REFUSAL_COPY: Record<Refusal, string> = {
   identity_unverified: "Identitas pemohon belum diverifikasi",

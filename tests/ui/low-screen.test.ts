@@ -45,4 +45,11 @@ describe("tabs that do not fit", () => {
     expect(out).toContain('aria-label="Status: Semua"');
     expect(html(h(SecondTrack, { label: "x", items: [] }))).toBe("");
   });
+  // A choice in the body of a page is SecondTrack, which looks at the title above it. The tabs of one record, a branch picker of a page without
+  // sisters, and pills, which wrap, draw LinkTabs themselves: read this file's first lines before adding one here.
+  it("no other page draws a track of its own", () => {
+    const own = ["layanan/[id]/page.tsx", "lead/[id]/janji/page.tsx", "pasien/[id]/page.tsx", "pengaturan/cabang/[id]/page.tsx", "pengaturan/group-view.tsx", "pengguna-akses/page.tsx", "ringkasan/owner/view.tsx", "staf/[id]/pekerjaan/page.tsx"];
+    const root = "src/app/(app)/";
+    expect(files(root).filter((f) => /<LinkTabs\b/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length)).filter((f) => !own.includes(f))).toEqual([]);
+  });
 });

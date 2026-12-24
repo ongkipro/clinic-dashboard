@@ -2,7 +2,7 @@
 // tenant-wide, the auditor masked; manager and FO/cashier at their active branch). Admin pusat has no access (PR-63).
 import "server-only";
 import { cache } from "react";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { piutang, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
 import { payoutOptions, refundDetail } from "../../../modules/cashier/refunds/refunds";
@@ -13,7 +13,6 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 

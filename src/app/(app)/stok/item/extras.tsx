@@ -3,6 +3,7 @@
 // vial. Taking a mark away asks why (STOCK-12): the item is then counted less often and its disposal needs less approval.
 import { useState } from "react";
 import { Field } from "../../../../components/ui/field";
+import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
@@ -10,9 +11,28 @@ import { formatQtyId } from "../../../../modules/import/sheet";
 import type { PatientUse } from "../../../../modules/inventory/stock";
 import { PATIENT_USE_LABEL } from "../labels";
 
-export type ItemExtra = { toxin?: boolean; patient_use?: PatientUse | null; purchase_unit?: string | null; pack_size?: number | null };
+export type ItemExtra = { toxin?: boolean; patient_use?: PatientUse | null; purchase_unit?: string | null; pack_size?: number | null;
+  registration_until?: string | null; registration_checked_on?: string | null; barcode?: string | null };
 type Typed = Record<string, string> | undefined;
 const CHECK = "flex min-h-[var(--target)] items-center gap-3 text-sm";
+
+/** 0388: until when the number on the pack holds, when somebody last looked it up, and the code a scanner reads. */
+export function ItemNumber({ value: v, typed }: { value?: ItemExtra; typed?: Typed }) {
+  return (
+    <>
+      <Field label="Izin edar berlaku sampai" optional help="Diingatkan 90 dan 30 hari sebelumnya. Notifikasi kosmetik berlaku paling lama 3 tahun.">{(c) => (
+        <FormDatePicker {...c} name="registration_until" defaultValue={typed?.registration_until ?? v?.registration_until ?? ""} />
+      )}</Field>
+      <Field label="Terakhir dicek di cekbpom" optional help="Nomor dan masa berlakunya dapat dilihat di cekbpom.pom.go.id.">{(c) => (
+        <FormDatePicker {...c} name="registration_checked_on" defaultValue={typed?.registration_checked_on ?? v?.registration_checked_on ?? ""} />
+      )}</Field>
+      <Field label="Barcode" optional help="Pindai kemasannya di sini, atau ketik angkanya.">{(c) => (
+        <FormInput {...c} lock="uppercaseCode" name="barcode" maxLength={48} defaultValue={typed?.barcode ?? v?.barcode ?? ""} placeholder="Contoh: 8991234567890"
+          onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+      )}</Field>
+    </>
+  );
+}
 
 export function ItemPack({ value: v, typed }: { value?: ItemExtra; typed?: Typed }) {
   return (

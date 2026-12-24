@@ -12,6 +12,7 @@ import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { useUnsaved, useUnsavedWhile } from "../../../../components/ui/unsaved";
+import { Key } from "../../../../components/ui/form-key";
 import type { SafetyAnswers, SafetyQuestion } from "../../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../kasir/confirm";
@@ -26,15 +27,11 @@ const keepTyped = (e: React.FormEvent) => e.preventDefault(); // React resets a 
 function Hidden({ ctx, visit, exam }: Ids) {
   return (<><ContextFields ctx={ctx} /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="exam" value={exam} /></>);
 }
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export type Move = "give" | "take" | "end";
 const COPY: Record<Move, { title: string; about: string; reason: string }> = {
   give: { title: "Pindahkan ke dokter lain", reason: "Alasan dipindahkan",
-    about: "Isi yang sudah tersimpan disimpan sebagai salinan atas nama dokter pertama dan tidak bisa diubah. Dokter penggantinya memeriksa pasien kembali, mulai dari lembar kosong." },
+    about: "Isi yang sudah tersimpan tetap atas nama dokter pertama dan terkunci. Dokter pengganti memeriksa pasien kembali dari lembar kosong." },
   take: { title: "Ambil alih pemeriksaan", reason: "Alasan diambil alih",
     about: "Hanya bila dokter pertama dan penanggung jawab klinik tidak bisa dihubungi. Keduanya langsung diberi tahu. Anda memeriksa pasien kembali dan menulis temuan sendiri." },
   end: { title: "Tutup sebagai tidak diselesaikan", reason: "Catatan penanggung jawab",
@@ -74,7 +71,7 @@ export function MoveExam({ from, fromName, patient, move, doctors, ...ids }: Ids
                 <input id={`${id}-k`} name="contact_note" required minLength={3} maxLength={300} placeholder="Contoh: ditelepon 2 kali, tidak diangkat" className={FIELD_INPUT} />
               </div>
             )}
-            {move === "end" && <TotpField id={id} hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir." />}
+            {move === "end" && <TotpField id={id} hint="6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir." />}
             <ConfirmSubmit label={move === "give" ? "Pindahkan" : move === "take" ? "Ambil Alih" : "Tutup Pemeriksaan"} variant={move === "end" ? "destructive" : "default"} pending={pending}
               ask={(f) => {
                 if (move === "end") return `Tutup pemeriksaan ${patient} oleh ${fromName} sebagai tidak diselesaikan? Ini tidak bisa dibatalkan.`;
@@ -98,12 +95,14 @@ export function SafetyForm({ questions, stored, allergies = [], today, ...ids }:
   const id = useId();
   const [noted, setNoted] = useState(false);
   const [seen, setSeen] = useState(s.n ?? 0);
-  if ((s.n ?? 0) !== seen) { setSeen(s.n ?? 0); if (s.ok) setNoted(false); }
+  const [base, setBase] = useState(stored); // what these fields were filled from: a refresh that brings another tab's answers must not count as seen
+  if ((s.n ?? 0) !== seen) { setSeen(s.n ?? 0); if (s.ok) { setNoted(false); setBase(stored); } }
   // Compared with what is stored, so a question that a new plan item adds is open, not unsaved. Tanda Tangani waits: an answer that was ticked but not saved would be missing from the signed record.
   useUnsavedWhile(safetyFormId(ids.exam), noted || questions.some((q) => !!a[q] && a[q] !== stored[q]?.a), "Jawaban pertanyaan keselamatan belum disimpan. Tetap pindah halaman?");
   return (
     <form id={safetyFormId(ids.exam)} action={act} onReset={keepTyped} aria-label="Pertanyaan keselamatan" className="@container grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={s.n ?? 0} />
+      <input type="hidden" name="shown" value={JSON.stringify(base)} />
       {questions.map((q) => (
         <div key={q} role="group" aria-labelledby={`${id}-${q}`} className="grid min-w-0 items-center gap-x-4 gap-y-1.5 border-t border-border pt-3 first-of-type:border-t-0 first-of-type:pt-0 @min-[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <span className="grid min-w-0 gap-0.5">

@@ -1,13 +1,14 @@
 "use client";
 // Batalkan Penggabungan (P19): whose each visit or payment is, the computed result, the reason and the button. The result shown belongs to the
 // answers it was computed for (`seen`), so the button never does something the officer has not read.
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../../../../components/context-fields";
 import { FormColumns, FormFoot, FormRow, FormSection } from "../../../../../../components/templates/form-page";
 import { Button } from "../../../../../../components/ui/button";
 import { Field } from "../../../../../../components/ui/field";
 import { FormNotice } from "../../../../../../components/ui/form-notice";
 import { FIELD_TEXTAREA } from "../../../../../../components/ui/form-styles";
+import { Key } from "../../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../../modules/org/context/context";
 import type { MergeView } from "../../../../../../modules/patients/merge/merge";
 import { useFocusBack } from "../../../_components/focus";
@@ -16,10 +17,6 @@ import { undoAction, type UndoState } from "./actions";
 import { itemName, ROW_NAME, rowDay, rowKey, rp, seenOf } from "./model";
 
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 function Outcome({ o, survivor, merged }: { o: NonNullable<MergeView["outcome"]>; survivor: string; merged: string }) {
   const short = o.short_person === "merged" ? merged : survivor;
@@ -48,7 +45,7 @@ export function UndoForm({ ctx, v }: { ctx: RenderedContext; v: MergeView }) {
       <FormColumns side={
         <FormSection title="Hasilnya nanti" description={outcome ? "Dihitung dari jawaban terakhir yang dikirim." : "Jawab setiap baris, lalu tekan Hitung."} stacked>
           {outcome && <Outcome o={outcome} survivor={v.survivor.name} merged={v.merged.name} />}
-          {outcome && outcome.short > 0 && <p className={muted}>Kekurangan dikirim ke owner untuk diputuskan. Pembatalan tidak menunggu keputusan itu.</p>}
+          {outcome && outcome.short > 0 && <p className={muted}>Kekurangan dikirim ke Owner untuk diputuskan. Pembatalan tidak menunggu keputusan itu.</p>}
           {v.rows!.some((r) => r.items.some((i) => i.kind === "reserved")) && <p className={muted}>Sesi yang disiapkan untuk orang yang bukan pemilik paketnya kembali ke paket itu.</p>}
           {settled.length > 0 && <p className={muted}>{`${settled.length} catatan lain sudah jelas pemiliknya dan ikut dihitung.`}</p>}
         </FormSection>

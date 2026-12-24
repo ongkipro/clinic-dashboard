@@ -1,12 +1,15 @@
 // 0352 (DECIDED-q-tax.md T5, T6, T10, T14, questions 49 and 53): the words of a PKP on a receipt, what was given away in a month, turnover of last year,
 // how old the balances are, the debts written off in a year, and the written agreement for a deduction.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FreeGiven } from "../../src/app/(app)/keuangan/pajak/lists";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { balanceAge } from "../../src/modules/balance/age";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { deductionOf, setDeduction, setEmployment, withoutAgreement } from "../../src/modules/commission/employment";
-import { saveTemplate } from "../../src/modules/documents/documents";
+import { getTemplate, saveTemplate } from "../../src/modules/documents/documents";
 import { setPackageContents, topUpBalance } from "../../src/modules/packages/packages";
 import { badDebts, freeClass, freeList, missingOf } from "../../src/modules/tax/lists";
 import { joinBasis, splitBasis, taxSuggestion } from "../../src/modules/tax/start";
@@ -34,7 +37,7 @@ const item = async (kind: string, c: string, tax: string, price: number) => {
   return v.itemId;
 };
 // rows the cashier would write over weeks: past dates are put in place directly, with the guards of these tables off for that one transaction
-const GUARDED = ["invoices", "balance_entries", "receivables", "write_offs"];
+const GUARDED = ["invoices", "balance_entries", "receivables", "write_offs", "line_discount_reasons", "consultation_fees", "stock_items", "stock_samples"];
 async function direct(f: (q: (s: string, v?: unknown[]) => Promise<{ rows: { id: string }[] }>) => Promise<void>) {
   await w.h.admin.query("begin");
   try {
@@ -68,10 +71,19 @@ describe("T6: words on the bill", () => {
     const b = await bill([{ itemId: cream, quantity: 1 }], 222_000);
     expect(b.text).not.toContain("PPN");
     expect(b.text.endsWith("Terima kasih")).toBe(true);
+    // 0407: the word before the field goes too when the line holds another field, and the preview is the receipt this clinic gets
+    const { templateId } = await w.as(w.OWN, (db) => saveTemplate(db, key(), null, { kind: "receipt", name: "Struk sebaris", paper: "80mm",
+      body: "{{klinik.nama}}\n{{cabang.alamat}}\nNPWP {{klinik.npwp}} · Alamat PT {{klinik.alamat_pajak}}\nStruk {{struk.nomor}} {{tanggal}}\n{{struk.baris}}\nTotal {{struk.total}} · PPN {{struk.ppn}}\nTerima kasih" }));
+    const c = await bill([{ itemId: cream, quantity: 1 }], 222_000);
+    expect(c.text).not.toMatch(/PPN|Alamat PT/);
+    expect(c.text).toMatch(/\nTotal Rp222\.000\nTerima kasih$/);
+    expect((await w.as(w.OWN, (db) => getTemplate(db, templateId))).versions[0].preview).not.toMatch(/PPN|Alamat PT/);
+    await w.h.admin.query(`update document_templates set state = 'retired', retired_at = now(), retired_by = $2, retired_as = 'owner' where id = $1`, [templateId, w.OWN.staffId]);
   });
 
   it("the profile keeps the registered address of the PT with every change; too short an address is refused", async () => {
     expect(await why(w.as(w.OWN, (db) => setTaxProfile(db, key(), { isPkp: false, npwp: "012345678901234", taxAddress: "Jl. A", reason: "Uji" })))).toMatch(/^ERR_INVALID_INPUT/);
+    expect(await why(w.as(w.OWN, (db) => setTaxProfile(db, key(), { isPkp: false, npwp: "012345678901234", taxAddress: "Jl.          1", reason: "Uji" })))).toMatch(/^ERR_INVALID_INPUT/); // short once the spaces are one
     expect(await code(w.as(w.FIN, (db) => setTaxProfile(db, key(), { isPkp: false, taxAddress: ADDRESS, reason: "Uji" })))).toBe("ERR_FORBIDDEN");
     const k = key();
     const input = { isPkp: false, npwp: "012345678901234", taxAddress: `  ${ADDRESS}\n`, reason: "Pengisian awal" };
@@ -107,7 +119,7 @@ describe("T6: words on the bill", () => {
     const only = (await bill([{ itemId: medical, quantity: 1 }], 500_000)).text;
     expect(only).toContain("Pembayaran di muka untuk Item TL-MD × 1  Rp500.000\nPPN dibebaskan (PP 49/2022)");
     expect(only).not.toMatch(/Harga termasuk|Tanpa PPN/);
-    await w.h.admin.query(`update document_templates set state = 'retired', retired_at = now(), retired_by = $2, retired_as = 'owner' where tenant_id = $1`, [w.A.tenantId, w.OWN.staffId]);
+    await w.h.admin.query(`update document_templates set state = 'retired', retired_at = now(), retired_by = $2, retired_as = 'owner' where tenant_id = $1 and state <> 'retired'`, [w.A.tenantId, w.OWN.staffId]);
     const standard = (await bill([{ itemId: cream, quantity: 1 }], 222_000)).text;
     expect(standard).toContain(`Alamat PT ${ADDRESS}`);
     expect(standard).toContain("\nHarga termasuk PPN Rp22.000\n");
@@ -133,6 +145,39 @@ describe("T14: given away by a PKP", () => {
     expect(await w.as(BOWN, (db) => freeList(db, m))).toEqual([]);
     for (const p of [w.FO, w.MGR, ADM]) expect(await code(w.as(p, (db) => freeList(db, m)))).toBe("ERR_FORBIDDEN");
     expect(await code(w.as(w.FIN, (db) => freeList(db, "2026-13")))).toBe("ERR_INVALID_INPUT");
+  });
+  it("0363: a tester used, and a consultation fee given away with a gift, stand in the list; a fee free because of a purchase does not", async () => {
+    const m = dayAt().slice(0, 7);
+    const before = await w.as(w.FIN, (db) => freeList(db, m));
+    const visit = async (waiver: string, waives: boolean) => {
+      const { invoiceId, pid } = await bill([{ itemId: cream, quantity: 1, discount: 222_000, why: { reason: "hadiah", note: "Undangan" } }], 0);
+      let id = "";
+      await direct(async (q) => { // the visit itself is not needed
+        const v = (await q(`update invoices set visit_id = uuid_generate_v7() where id = $1 returning visit_id id, tenant_id, branch_id`, [invoiceId])).rows[0] as { id: string; tenant_id?: string; branch_id?: string };
+        await q(`update line_discount_reasons set waives_fee = $2 where invoice_line_id in (select id from invoice_lines where invoice_id = $1)`, [invoiceId, waives]);
+        id = (await q(`insert into consultation_fees (tenant_id, branch_id, visit_id, patient_id, state, waiver, fee_amount, decided_by, decided_as, command_key)
+          values ($1, $2, $3, $4, 'waived', $5, $6, $7, 'fo_cashier', $8) returning id`, [v.tenant_id, v.branch_id, v.id, pid, waiver, waiver === "purchase" ? 150_000 : null, w.FO.staffId, key()])).rows[0].id;
+      });
+      return { id, invoiceId };
+    };
+    const gift = await visit("free_work", true);
+    const bought = await visit("purchase", false);
+    let tester = "";
+    await direct(async (q) => {
+      const stock = (await q(`insert into stock_items (tenant_id, catalog_item_id, unit, created_by, updated_by) values ($1, $2, 'ml', $3, $3) returning id`, [w.A.tenantId, cream, w.OWN.staffId])).rows[0].id;
+      tester = (await q(`insert into stock_samples (tenant_id, branch_id, item_id, batch_id, depot_id, quantity, used_by, command_key, recorded_by, recorded_as)
+        values ($1, $2, $3, uuid_generate_v7(), uuid_generate_v7(), 0.5, $4, $5, $4, 'pharmacist') returning id`, [w.A.tenantId, w.A.b1, stock, w.FO.staffId, key()])).rows[0].id;
+    });
+    const rows = await w.as(w.FIN, (db) => freeList(db, m));
+    expect(rows.length).toBe(before.length + 4); // the two gifts themselves, the fee and the tester
+    expect(rows.find((r) => r.id === gift.id)).toMatchObject({ item: "Biaya konsultasi", reason: "hadiah", quantity: 1, invoice_id: gift.invoiceId, cost: null });
+    expect(rows.some((r) => r.id === bought.id)).toBe(false);
+    expect(rows.find((r) => r.id === tester)).toMatchObject({ item: "Item TL-CR", reason: "sampel", quantity: 0.5, unit: "ml", price: null, invoice_id: null });
+    expect(freeClass("sampel")).toBe("gift");
+    const page = renderToStaticMarkup(createElement(FreeGiven, { rows, period: m }));
+    expect(page).toContain("Item TL-CR 0,5 ml");
+    expect(page).toContain("Tester atau sampel");
+    expect(await w.as(BOWN, (db) => freeList(db, m))).toEqual([]);
   });
 });
 

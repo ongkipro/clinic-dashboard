@@ -11,11 +11,12 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadCount } from "../../data";
 import { approvalLink, muted, NotOkState, Two } from "../../frame";
+import { CountFind } from "../find";
 import { FoundForm, NoteForm } from "../forms";
 import { CancelCountForm, CountLineFields, SubmitCountForm } from "../../forms";
 import { COUNT_APPROVERS, COUNT_STATE, date, qty, WAIT_LABEL, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Hitungan — Stok" };
+export const metadata: Metadata = { title: "Hitungan · Stok" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,6 +42,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         { id: "baris", label: "Batch", content: c.can_count ? (
           <>
           {d.recalled.length > 0 && <p className={cn(muted, "mb-4")}>{`Batch yang ditarik tidak ikut dihitung: ${d.recalled.join(", ")}. Simpan terpisah sampai dimusnahkan.`}</p>}
+          <div className="mb-4"><CountFind lines={c.lines.map((l) => ({ line: l.id, name: l.name, barcode: d.codes[l.item_id] }))} /></div>
           <ul aria-label="Batch dihitung" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {c.lines.map((l) => (
               <li key={l.id} className="grid min-w-0 items-center gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0 min-[820px]:grid-cols-2">
@@ -52,7 +54,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 <CountLineFields line={l.id} counted={l.counted_qty} unit={l.unit} label={place(l)} reason={c.blind ? undefined : { value: l.note }} />
               </li>
             ))}
-            <li className="py-4 last:pb-0"><FoundForm ctx={d.ctx} count={c.id} items={d.items} depots={d.depots} pharmacist={d.stock.role === "pharmacist"} /></li>
+            <li className="py-4 last:pb-0"><FoundForm ctx={d.ctx} count={c.id} items={d.items.map((i) => ({ ...i, barcode: d.codes[i.id] }))} depots={d.depots} pharmacist={d.stock.role === "pharmacist"} /></li>
           </ul>
           </>
         ) : (

@@ -12,7 +12,7 @@ import { loadJadwal, WRITERS } from "../data";
 import { BookForm } from "../janji-forms";
 
 export const metadata: Metadata = { title: "Janji Baru" };
-type Q = { cabang?: string; tanggal?: string; pasien?: string; kontrol?: string; dokter?: string };
+type Q = { cabang?: string; tanggal?: string; pasien?: string; kontrol?: string; dokter?: string; setelah?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REGISTER = ["fo_cashier", "central_cs"]; // the roles with Pasien Baru (nav quick actions)
 
@@ -24,13 +24,15 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   if (p.kind === "forbidden" || (p.kind === "ok" && !p.write)) return <ListPage as="section" title="Janji Baru" state={{ kind: "permission", object: "pembuatan janji", roles: WRITERS as Role[], role: p.role }} />;
   if (p.kind === "no-branch") return <ListPage as="section" title="Janji Baru" state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
   const day = p.day < p.today ? p.today : p.day;
+  // Tambah Janji untuk Pasien Ini: the slots from the end of the first appointment, on its own day.
+  const after = typeof q.setelah === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(q.setelah) ? { day, from: q.setelah } : undefined;
   const back = `/jadwal?${new URLSearchParams({ cabang: p.branch.id, tanggal: day })}`;
   return (
     <>
       <PageTitle title="Janji Baru" subtitle={`Buat janji pasien di ${p.branch.name}.`} back={{ href: back, label: "Jadwal" }} />
       <div className="min-w-0 empty:hidden"><BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/baru" keep={{ tanggal: day, pasien: p.patient?.id }} /></div>
       <BookForm key={`${p.branch.id}|${p.patient?.id ?? ""}`} control={typeof q.kontrol === "string" && UUID.test(q.kontrol) ? q.kontrol : undefined} ctx={p.ctx} branch={p.branch.id} tz={p.branch.timezone} date={day} today={p.today} services={p.services} performers={p.cal.performers} performer={p.cal.performers.find((x) => x.id === q.dokter)?.id} canSearch={p.search}
-        register={REGISTER.includes(p.role)} back={back}
+        after={after} register={REGISTER.includes(p.role)} back={back}
         patient={p.patient && { id: p.patient.id, mrn: p.patient.mrn, fullName: p.patient.fullName, birthYear: p.patient.birthYear, maskedPhone: p.patient.maskedPhone }} />
     </>
   );

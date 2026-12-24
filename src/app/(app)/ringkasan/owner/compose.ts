@@ -13,17 +13,17 @@ const value = (rp: number): Amount => ({ state: "value", rp });
 
 // A money KPI's reader total: null total = the reader answered with no rows = a real Rp0 for a flow KPI (K1/K2/K3/K6/K7).
 // (K4, K5 and K17 have their own completeness rules.) A non-integer proves nothing.
-export const flow = (p: KpiPayload | null): Amount => (p === null ? unavailable("Pembacaan belum tersedia") : p.total === null ? value(0) : isInt(p.total) ? value(p.total) : unavailable("Nilai tidak valid"));
+export const flow = (p: KpiPayload | null): Amount => (p === null ? unavailable("Pembacaan belum tersedia") : p.total === null ? value(0) : isInt(p.total) ? value(p.total) : unavailable("Data belum bisa dibaca"));
 export const flowAt = (p: KpiPayload | null, branchId: string): Amount => {
   if (p === null) return unavailable("Pembacaan belum tersedia");
   const d = p.by_branch?.[branchId];
   if (!d) return value(0); // no row at this branch in the period
   const parts = Object.values(d);
-  return parts.every(isInt) ? value(parts.reduce((s, x) => s + x, 0)) : unavailable("Nilai tidak valid");
+  return parts.every(isInt) ? value(parts.reduce((s, x) => s + x, 0)) : unavailable("Data belum bisa dibaca");
 };
 
 // ── ratio KPIs by branch (numerator / denominator from the reader's dims) ────────────────────────────────────────────────────────────────
-const ratio = (num: unknown, den: unknown): Ratio => (isInt(num) && isInt(den) && num >= 0 && den >= 0 ? { state: "value", num, den } : { state: "unavailable", reason: "Nilai tidak valid" });
+const ratio = (num: unknown, den: unknown): Ratio => (isInt(num) && isInt(den) && num >= 0 && den >= 0 ? { state: "value", num, den } : { state: "unavailable", reason: "Data belum bisa dibaca" });
 const at = (p: KpiPayload | null, b: string, dim: string) => p?.by_branch?.[b]?.[dim] ?? 0;
 
 // K8 consultation → purchase; K16 attachment of products; K12 failed ÷ booked; K11 second visit ÷ new — all `by_dim` counts at the visit / booking branch.
@@ -53,7 +53,7 @@ export function k9Detail(p: KpiPayload | null, b: string): K9Detail {
 export function k10(p: KpiPayload | null, b: string): LeagueRow["k10"] {
   if (!p) return { state: "unavailable", reason: "Pembacaan belum tersedia" };
   const n = at(p, b, "new"), r = at(p, b, "returning");
-  return isInt(n) && isInt(r) ? { state: "value", newPatients: n, returning: r } : { state: "unavailable", reason: "Nilai tidak valid" };
+  return isInt(n) && isInt(r) ? { state: "value", newPatients: n, returning: r } : { state: "unavailable", reason: "Data belum bisa dibaca" };
 }
 
 // K7 Kontribusi per branch with its provenance (T-107): `estimasi` and `uncosted` are COUNTS (flags), never money. The reader's dims carry no
@@ -62,7 +62,7 @@ export function k7(p: KpiPayload | null, b: string): LeagueRow["k7"] {
   if (!p) return { amount: unavailable("Pembacaan belum tersedia") };
   const d = p.by_branch?.[b] ?? {};
   const money = Object.entries(d).filter(([k]) => k !== "estimasi" && k !== "uncosted").map(([, v]) => v);
-  if (!money.every(isInt)) return { amount: unavailable("Nilai tidak valid") };
+  if (!money.every(isInt)) return { amount: unavailable("Data belum bisa dibaca") };
   const note = (d.uncosted ?? 0) > 0 ? ("biaya_belum_lengkap" as const) : (d.estimasi ?? 0) > 0 ? ("estimasi" as const) : undefined;
   return { amount: value(money.reduce((s, x) => s + x, 0)), ...(note ? { note } : {}) };
 }
@@ -127,10 +127,10 @@ const scoped = (p: KpiPayload | null, branchId: string | null): Amount => (branc
 function k5(p: KpiPayload | null, branchId: string | null): { amount: Amount; expiry: Amount } {
   if (!p) return { amount: unavailable("Pembacaan belum tersedia"), expiry: unavailable("Pembacaan belum tersedia") };
   const d = branchId ? p.by_branch?.[branchId] ?? {} : p.by_dim;
-  if ((d.incomplete ?? 0) > 0) return { amount: unavailable("Riwayat sebelum cutover PPN belum lengkap"), expiry: unavailable("Riwayat sebelum cutover PPN belum lengkap") };
+  if ((d.incomplete ?? 0) > 0) return { amount: unavailable("Riwayat PPN sebelum memakai aplikasi belum lengkap"), expiry: unavailable("Riwayat PPN sebelum memakai aplikasi belum lengkap") };
   const LEDGERS = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"];
   const parts = LEDGERS.map((k) => d[k] ?? 0);
-  if (!parts.every(isInt)) return { amount: unavailable("Nilai tidak valid"), expiry: unavailable("Nilai tidak valid") };
+  if (!parts.every(isInt)) return { amount: unavailable("Data belum bisa dibaca"), expiry: unavailable("Data belum bisa dibaca") };
   return { amount: value(parts.reduce((s, x) => s + x, 0)), expiry: value(d.packages_expiring_30 ?? 0) };
 }
 
@@ -147,7 +147,7 @@ const withHref = <T extends object>(o: T, href: string | undefined): T & { href?
 function k10Of(p: KpiPayload | null, branchId: string | null): LeagueRow["k10"] {
   if (branchId || !p) return k10(p, branchId ?? "");
   const n = p.by_dim.new ?? 0, r = p.by_dim.returning ?? 0;
-  return isInt(n) && isInt(r) ? { state: "value", newPatients: n, returning: r } : { state: "unavailable", reason: "Nilai tidak valid" };
+  return isInt(n) && isInt(r) ? { state: "value", newPatients: n, returning: r } : { state: "unavailable", reason: "Data belum bisa dibaca" };
 }
 
 export function ownerSummary(i: SummaryInputs): OwnerSummaryData {
@@ -198,13 +198,13 @@ export function sourcesOf(p: K13Payload, total: readonly number[]): FunnelSource
   const rows: { source: string; label: string; lead: number; booked: number; arrived: number; paid: number }[] = [];
   const sum = [0, 0, 0, 0];
   for (const [source, d] of Object.entries(g)) {
-    if (!d || typeof d !== "object" || Object.keys(d).some((k) => !(FUNNEL_DIMS as readonly string[]).includes(k))) return bySourceUnavailable("Rincian per sumber belum dikenali");
+    if (!d || typeof d !== "object" || Object.keys(d).some((k) => !(FUNNEL_DIMS as readonly string[]).includes(k))) return bySourceUnavailable("Data belum bisa dibaca");
     const v = FUNNEL_DIMS.map((k) => d[k] ?? 0);
-    if (!v.every((n) => isInt(n) && n >= 0)) return bySourceUnavailable("Nilai tidak valid");
+    if (!v.every((n) => isInt(n) && n >= 0)) return bySourceUnavailable("Data belum bisa dibaca");
     v.forEach((n, i) => { sum[i] += n; });
     rows.push({ source, label: SOURCE[source] ?? source, lead: v[0], booked: v[1], arrived: v[2], paid: v[3] });
   }
-  if (sum.some((n, i) => n !== total[i])) return bySourceUnavailable("Rincian per sumber tidak cocok dengan total funnel");
+  if (sum.some((n, i) => n !== total[i])) return bySourceUnavailable("Jumlah per sumber tidak sama dengan totalnya");
   rows.sort((a, b) => b.lead - a.lead || a.label.localeCompare(b.label, "id"));
   return { state: "rows", rows };
 }
@@ -212,8 +212,8 @@ export function sourcesOf(p: K13Payload, total: readonly number[]): FunnelSource
 // One scope per answer. A branch view must be fed the answer the reader gave FOR THAT BRANCH (`p_branch`, validated against the branches the context lists); the clinic view the
 // answer it gave for no branch. Anything else — notably the clinic's answer picked apart for one branch — is refused, never reused.
 function funnelOf(p: K13Payload, branchId: string | null, href: string | undefined): OwnerSummaryData["funnel"] {
-  if ((p.branch_id ?? null) !== branchId) return withHref({ state: "unavailable" as const, reason: "Funnel belum dibaca untuk cakupan ini" }, href);
+  if ((p.branch_id ?? null) !== branchId) return withHref({ state: "unavailable" as const, reason: "Angka untuk cabang ini belum bisa dibaca" }, href);
   const v = FUNNEL_DIMS.map((k) => p.by_dim[k] ?? 0);
-  if (!v.every((n) => isInt(n) && n >= 0)) return withHref({ state: "unavailable" as const, reason: "Nilai tidak valid" }, href);
+  if (!v.every((n) => isInt(n) && n >= 0)) return withHref({ state: "unavailable" as const, reason: "Data belum bisa dibaca" }, href);
   return withHref({ state: "value" as const, lead: v[0], booked: v[1], arrived: v[2], paid: v[3], sources: sourcesOf(p, v) }, href);
 }

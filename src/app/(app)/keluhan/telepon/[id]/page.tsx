@@ -15,7 +15,7 @@ import { when } from "../../labels";
 import { Emergency } from "../../triage";
 import { loadCall } from "../data";
 import { AnswerForm, DecideForm, MissedForm, SentForm } from "../forms";
-import { AHEAD, DECIDERS, neutralMessage, opening, phoneText, STATE } from "../labels";
+import { AHEAD, callState, DECIDERS, neutralMessage, opening, phoneText, STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Telepon Pasien" };
 const TITLE = "Telepon Pasien";
@@ -35,8 +35,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const yes = c.answers ? QUESTIONS.filter((q) => c.answers![q.code]) : [];
   return (
     <>
-      <PageTitle avatar title={c.patient_name} subtitle={`${c.patient_mrn} · Tindak lanjut pasca kunjungan ${day(c.treated_on)}`} back={{ label: TITLE, href: "/keluhan/telepon" }} status={STATE[c.state]}
-        facts={[["Telepon", c.phone ? phoneText(c.phone) : "Belum ada nomor"], ["Ditelepon", day(c.due_on)], ...(c.treatments ? [["Tindakan", c.treatments] as [string, string]] : []), ...(c.doctor ? [["Dokter", c.doctor] as [string, string]] : [])]}
+      <PageTitle avatar title={c.patient_name} subtitle={`${c.patient_mrn} · Tindak lanjut pasca kunjungan ${day(c.treated_on)}`} back={{ label: TITLE, href: "/keluhan/telepon" }} status={callState(c, d.today)}
+        facts={[["Telepon", c.phone ? phoneText(c.phone) : "Belum ada nomor"], ["Jadwal telepon", day(c.due_on)], ...(c.treatments ? [["Tindakan", c.treatments] as [string, string]] : []), ...(c.doctor ? [["Dokter", c.doctor] as [string, string]] : [])]}
         secondary={[{ label: "Data Pasien", href: `/pasien/${c.patient_id}`, icon: <UserRound /> }]}
         actionSlot={!closed && c.phone && <Button asChild variant="outline"><a href={`tel:${c.phone}`} className="no-underline"><Phone aria-hidden="true" />Telepon</a></Button>} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">

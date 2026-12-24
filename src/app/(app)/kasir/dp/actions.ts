@@ -12,12 +12,12 @@ const REASONS: Record<string, string> = {
   nothing_left: "Saldo dari DP ini sudah terpakai, jadi tidak ada uang yang bisa dikembalikan.", patient_chooses: "Pasien harus memilih dulu: saldo atau uang kembali.",
   owner_payout: "Pengembalian uang diajukan staf lain, lalu Owner menyetujui.", held_for_refund: "Saldo ini sedang ditahan untuk pengembalian uang.",
   account: "Isi bank, nama pemilik dan nomor rekening (5 sampai 30 angka), atau kosongkan ketiganya.",
-  manager_settles: "Hanya manajer cabang atau owner yang dapat memutuskan DP ini.", opening_kept: "DP dari data awal tidak bisa hangus. Pindahkan ke saldo.",
+  manager_settles: "Hanya manajer cabang atau Owner yang dapat memutuskan DP ini.", opening_kept: "DP dari data awal tidak bisa hangus. Pindahkan ke saldo.",
   not_arrived: "Pasien belum datang untuk janji ini.", visit_open: "Kunjungan masih terbuka. Pindahkan DP ke saldo, atau tutup kunjungannya dulu.",
   discount_pending: "Diskon di tagihan ini masih menunggu persetujuan. DP diputuskan sendiri setelah itu.", patient_was_seen: "Pasien sudah dilayani pada kunjungan itu, jadi DP tidak bisa hangus.",
-  deposit_on_bill: "DP sudah dipakai di tagihan. Ajukan refund dari tagihannya.", clinic_cause: "Kendala klinik hanya dicatat manajer cabang atau owner.",
+  deposit_on_bill: "DP sudah dipakai di tagihan. Ajukan refund dari tagihannya.", clinic_cause: "Kendala klinik hanya dicatat manajer cabang atau Owner.",
   stop_not_open: "Alasannya sudah dipastikan atau catatannya sudah ditarik. Muat ulang halaman.",
-  own_forfeit: "Anda sendiri yang menandainya. Minta manajer lain atau owner yang mengoreksi.", emergency_owner: "Pasien ini sudah pernah dibantu karena keadaan darurat dalam 12 bulan terakhir. Hanya Owner yang dapat mengulang.",
+  own_forfeit: "Anda sendiri yang menandainya. Minta manajer lain atau Owner yang mengoreksi.", emergency_owner: "Pasien ini sudah pernah dibantu karena keadaan darurat dalam 12 bulan terakhir. Hanya Owner yang dapat mengulang.",
   already_corrected: "DP ini sudah pernah dikoreksi. Muat ulang halaman.", already_reversed: "Koreksi ini sudah ditarik. Muat ulang halaman.", not_forfeited: "DP ini tidak hangus. Muat ulang halaman.",
   no_forfeit: "Syarat DP ini tidak punya aturan hangus. Pindahkan DP ke saldo pasien.",
   reason: "Tulis alasannya, minimal 3 huruf.", "deposit not found": "DP tidak ditemukan di cabang ini. Muat ulang halaman.",
@@ -52,7 +52,7 @@ export async function moneyBackAction(p: PaperState, f: FormData): Promise<Paper
   const a: PayoutAccount = { bank: str(f, "acc_bank"), holder: str(f, "acc_holder"), number: str(f, "acc_number").replace(/[\s-]/g, "") };
   const some = a.bank || a.holder || a.number;
   if (some && (a.bank.length < 2 || a.holder.length < 2 || !/^\d{5,30}$/.test(a.number))) return stay(p, REASONS.account);
-  return send(p, f, "Pengembalian uang diajukan. Menunggu persetujuan manajer cabang atau owner.", (db, key) => chooseDeposit(db, key, id, "money", some ? a : undefined));
+  return send(p, f, "Pengembalian uang diajukan. Menunggu persetujuan manajer cabang atau Owner.", (db, key) => chooseDeposit(db, key, id, "money", some ? a : undefined));
 }
 export async function stopAction(p: PaperState, f: FormData): Promise<PaperState> {
   const visit = str(f, "visit"), cause = str(f, "cause");

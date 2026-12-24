@@ -11,6 +11,8 @@ import { getAuth } from "../../../auth/instance";
 import { cancelRecovery, issueRecovery, newRecoveryToken, RECOVERY_MINUTES, recoveryPath } from "../../../auth/recovery";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError, runCommand } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { known, nAfter } from "../kasir/retry";
@@ -29,9 +31,7 @@ const MESSAGES: Record<string, string> = {
 };
 const UNKNOWN = "Perubahan belum pasti tersimpan. Coba lagi, atau muat ulang untuk melihat keadaannya.";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 async function keyed<T extends { [k: string]: string }>(
   p: RecoveryState, f: FormData, command: string, body: { [k: string]: string }, work: (db: pg.ClientBase) => Promise<T>,
@@ -52,8 +52,7 @@ async function keyed<T extends { [k: string]: string }>(
     return { result: out.result, replayed: out.replayed };
   } catch (e) {
     if (known(e)) return next({ error: MESSAGES[(e as CommandError).code] ?? MESSAGES.ERR_FORBIDDEN });
-    if (!(e instanceof CommandError)) console.error("staf: recovery action failed", { command, error: e instanceof Error ? e.name : "unknown" });
-    return { state: { error: e instanceof CommandError ? MESSAGES[e.code] : UNKNOWN, n: nAfter(p, e) } };
+    return { state: { error: e instanceof CommandError ? MESSAGES[e.code] : unsure(`staf ${command}`, e, UNKNOWN), n: nAfter(p, e) } };
   }
 }
 
@@ -63,7 +62,7 @@ export async function issueRecoveryAction(p: RecoveryState, f: FormData): Promis
   const note = str(f, "note");
   if (!UUID.test(staffId)) return next({ error: MESSAGES.ERR_NOT_FOUND });
   if (f.get("identity_checked") !== "ya") return next({ error: "Centang dulu bahwa Anda sudah memeriksa identitas orangnya secara langsung." });
-  if (note.length < 10 || note.length > 300) return next({ error: "Tulis catatan pemeriksaan identitas (10–300 karakter)." });
+  if (note.length < 10 || note.length > 300) return next({ error: "Tulis catatan pemeriksaan identitas (10 sampai 300 huruf)." });
   const code = str(f, "totp_code").replace(/\s/g, "");
   const token = newRecoveryToken();
   let proof: unknown = null;

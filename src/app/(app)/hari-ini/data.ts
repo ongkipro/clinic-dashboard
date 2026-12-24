@@ -12,7 +12,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { listOf, queueBoard, type Ticket } from "../../../modules/visits/queue/queue";
 import { waitingForChoice } from "../../../modules/pharmacy/choices";
-import { type ArrivalFacts, arrivalFactsOrNull, closingOpen, type Today, today } from "../../../modules/visits/visits";
+import { type ArrivalFacts, arrivalFactsOrNull, closingOpen, type SameDayFacts, sameDay, type Today, today } from "../../../modules/visits/visits";
 import { READERS as KASIR_READERS } from "../kasir/labels";
 import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
 import { packageSale } from "../kasir/visit-next";
@@ -23,7 +23,7 @@ export type HariIniData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, { number: string; list: string }>; facts: ArrivalFacts | null; late: Record<string, Date>; sales: Record<string, string>; undone: string[]; choosing: string[]; openPack: boolean };
+  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, { number: string; list: string }>; facts: ArrivalFacts | null; same: SameDayFacts; late: Record<string, Date>; sales: Record<string, string>; undone: string[]; choosing: string[]; openPack: boolean };
 
 export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> {
   const rc = await requestContext();
@@ -50,6 +50,7 @@ export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> 
       if (!(e instanceof CommandError)) console.error("hari-ini: queue reader failed", { error: e instanceof Error ? e.name : "unknown" });
     }
     const facts = await arrivalFactsOrNull(db, branch.id);
+    const same = await sameDay(db, branch.id); // the appointments of patients who are here already, and what was joined (0368)
     // with the list of Antrean each number stands in, for the link of Panggil
     const numbers = Object.fromEntries(tickets.map((t) => [t.visitId, { number: t.number, list: listOf(t, facts?.visits[t.visitId]?.servedAt) }]));
     // Chosen with the BC and not sold yet: the visit's link to Jual Paket. Optional as the numbers above.
@@ -90,6 +91,6 @@ export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> 
       }
     }
     const late = await lateArrivals(db, board.arrivals.map((a) => a.id));
-    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers, facts, late, sales, undone, choosing, openPack: PACKAGE_READERS.has(c.actingRole) };
+    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers, facts, same, late, sales, undone, choosing, openPack: PACKAGE_READERS.has(c.actingRole) };
   });
 }

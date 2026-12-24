@@ -10,6 +10,7 @@ import { BlockedState, LoadingList } from "../../../../../../components/ui/state
 import { buttonVariants } from "../../../../../../components/ui/button";
 import { NoBranch } from "../../../../ruang/no-branch";
 import { amount } from "../../../../ruang/sisa/labels";
+import { AllergyPanel } from "../../../allergy";
 import { Compounded } from "../../../compounded";
 import { BLOCKER_LABEL, date } from "../../../labels";
 import { loadCompounding } from "../../../rx-data";
@@ -27,6 +28,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (r.kind === "no-branch") return <NoBranch title={TITLE} />;
   if (r.kind === "not-found") notFound();
   const { d, o } = r;
+  const making = !d.compounding && d.blocker === "not_compounded";
   return (
     <DetailPage as="section" title={TITLE} subtitle={`${d.item.name}, ${amount(Number(d.quantity), d.item.unit)}, untuk ${d.patient.name}`} back={back}
       facts={[["Aturan pakai", d.prescription?.signa ?? "Tidak tercatat"], ["Dokter", d.prescription?.prescriber ?? "Tidak tercatat"], ["Lama pakai", d.supply_days ? `${d.supply_days} hari` : "Belum diisi"], ["Diserahkan paling lama", `${o.wait_days} hari setelah dibuat`]]}
@@ -42,7 +44,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </div>
         )
         : d.blocker !== "not_compounded" ? <BlockedState reason={d.blocker ? BLOCKER_LABEL[d.blocker] : "Racikan ini tidak perlu dibuat sekarang"} unblock="Racikan dibuat setelah resep ditandatangani dan tagihannya dibayar" />
-        : <CompoundForm ctx={r.ctx} dispensing={d.id} today={o.today} days={o.supply_days} forms={o.forms} batches={o.batches.map((b) => ({ value: `${b.batch_id}:${b.depot_id}`, label: `${b.item.name}, batch ${b.batch_no}, ${b.depot} (${amount(Number(b.held), b.item.unit)}, kedaluwarsa ${date(b.expiry)})` }))} /> }]} />
+        : <CompoundForm ctx={r.ctx} allergies={d.cautions.map((c) => c.value)} dispensing={d.id} today={o.today} days={o.supply_days} forms={o.forms} batches={o.batches.map((b) => ({ value: `${b.batch_id}:${b.depot_id}`, label: `${b.item.name}, batch ${b.batch_no}, ${b.depot} (${amount(Number(b.held), b.item.unit)}, kedaluwarsa ${date(b.expiry)})` }))} /> }]}>
+      {making && <AllergyPanel item={d.item.name} cautions={d.cautions} open history={d.allergy_history} />}
+    </DetailPage>
   );
 }
 

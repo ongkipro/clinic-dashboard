@@ -14,10 +14,13 @@ export type DemoApplicationRow = {
   state: DemoState; state_changed_at: string;
   // 0334: told_at: the notice of the coming clearing after the last status; tell_after: cleared, and the number is kept only to say so
   cleared_at: string | null; told_at: string | null; tell_after: boolean;
+  // 0405: the next date, who holds it (a member of tim KlinikMu), and the clinic it became
+  follow_up_on: string | null; assigned_to: string | null; tenant_id: string | null;
 };
 export type DemoApplicationList = { rows: DemoApplicationRow[]; counts: Record<DemoState, number> };
 export type DemoApplication = DemoApplicationRow & {
   source: string; whatsapp: string; email: string | null; current_system: string | null; notes: string | null; consent_at: string; privacy_version: string; told_channel: string | null;
+  assigned_id: string | null; consent_channel: string | null;
 };
 export type DemoEvent = { at: string; staff: string; from: DemoState; to: DemoState; note: string | null };
 
@@ -26,7 +29,7 @@ export function demoApplications(db: pg.Pool, c: ConsoleCall, state: DemoState |
 }
 
 export function demoApplication(db: pg.Pool, c: ConsoleCall, id: string | null) {
-  return call<{ application: DemoApplication; events: DemoEvent[] }>(db, `select vendor_console_demo_application($1, $2, $3) as r`, [c.token, c.ip, id], { object: id });
+  return call<{ application: DemoApplication; events: DemoEvent[]; staff: { id: string; name: string }[] }>(db, `select vendor_console_demo_application($1, $2, $3) as r`, [c.token, c.ip, id], { object: id });
 }
 
 // `expected`: the state the editor showed (a change by someone else in between is refused as stale_state).
@@ -43,6 +46,22 @@ export function clearDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | n
 // 0334: the applicant was told by hand, `before` (the daily job clears 3x24 hours later) or `after` the clearing (the number goes now).
 export function tellDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, phase: string, channel: string, expected: string) {
   return call(db, `select vendor_console_demo_application_told($1, $2, $3, $4, $5, $6) as r`, [c.token, c.ip, id, phase, channel, expected], { object: id });
+}
+
+// 0405: a clinic that asked by phone, WhatsApp, email or in person, entered by hand with how and when it agreed to be contacted.
+export type DemoByHand = {
+  clinic: string; city: string; branches: string; name: string; role: string; whatsapp: string; email: string; system: string; notes: string;
+  channel: string; agreedOn: string | null; followUpOn: string | null;
+};
+export function addDemoApplication(db: pg.Pool, c: ConsoleCall, key: string, a: DemoByHand, privacyVersion: string) {
+  return call<{ id: string }>(db, `select vendor_console_demo_application_add($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) as r`,
+    [c.token, c.ip, key, a.clinic, a.city, a.branches, a.name, a.role, a.whatsapp, a.email, a.system, a.notes, a.channel, a.agreedOn, a.followUpOn, privacyVersion], { object: null });
+}
+export function followDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, followUpOn: string | null, assignedTo: string | null) {
+  return call<object>(db, `select vendor_console_demo_application_follow($1, $2, $3, $4, $5) as r`, [c.token, c.ip, id, followUpOn, assignedTo], { object: id });
+}
+export function joinDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, tenantId: string | null) {
+  return call<object>(db, `select vendor_console_demo_application_join($1, $2, $3, $4) as r`, [c.token, c.ip, id, tenantId], { tenant: tenantId });
 }
 
 // The daily job (0264, 0334): empties applications past their period whose applicant was told 3x24 hours before. Answers how many.

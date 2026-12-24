@@ -3,8 +3,10 @@
 // rules as actions.ts: the form's own context, its idempotency key kept after an unknown outcome, the database decides role, branch and rounds.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { qtyField } from "../../../modules/import/sheet";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -20,7 +22,6 @@ import { RX_REASON } from "./rx-reasons";
 // `values`: what was typed, given back with a refusal.
 export type RxFormState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const COPY: Record<string, string> = {
@@ -28,25 +29,22 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Aksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_STOCK_INSUFFICIENT: "Stok bahan di depot itu tidak cukup.",
-  ERR_STOCK_UNFIT: "Batch kedaluwarsa, ditahan, atau ditarik.",
+  ERR_STOCK_UNFIT: "Batch ini kedaluwarsa, ditahan, atau ditarik. Pilih batch lain.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const typed = (f: FormData) => Object.fromEntries([...f].filter(([k, v]) => typeof v === "string" && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const next = (p: RxFormState, s: RxFormState): RxFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const stay = (p: RxFormState, f: FormData, error: string): RxFormState => ({ error, values: typed(f), n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) {
     const why = (e as { reason?: string }).reason ?? "";
     return RX_REASON[why] ?? (BLOCKER_LABEL as Record<string, string>)[why] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
-  console.error("apotek: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("apotek", e);
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<T>(p: RxFormState, f: FormData, fn: (db: Db, key: string) => Promise<T>, said: (r: T) => string): Promise<RxFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: typed(f) });
@@ -102,7 +100,7 @@ export async function pickupAction(p: RxFormState, f: FormData): Promise<RxFormS
   const changed = Object.fromEntries(said.map(([k, v]) => [k, v === "ya"])) as { allergy: boolean; pregnancy: boolean; side_effects: boolean };
   const early = str(f, "early_reason");
   return run(p, f, (db, key) => requestPickup(db, key, item, { quantity: Number(quantity), changed, earlyReason: early || null }), (r) =>
-    r.state === "doctor" ? "Belum bisa diberikan. Arahkan pasien ke dokter. Dokter menulis resep baru bila perlu." : "Diminta. Kasir membuat tagihannya di Jual Cepat, lalu obat ini muncul di Siapkan.");
+    r.state === "doctor" ? "Belum bisa diberikan. Arahkan pasien ke dokter. Dokter mendapat pemberitahuan dan menulis resep baru bila perlu." : "Diminta. Kasir membuat tagihannya di Jual Cepat, lalu obat ini muncul di Siapkan.");
 }
 
 export async function cancelPickupAction(p: RxFormState, f: FormData): Promise<RxFormState> {

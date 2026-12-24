@@ -2,7 +2,9 @@
 // finance, purchasing and auditor name a branch (tenant-wide); manager and pharmacist read their active branch.
 import "server-only";
 import { refillDays } from "../../../modules/inventory/refill";
-import { withTenantContext } from "../../../db/rls/context";
+import { outOptions } from "../../../modules/inventory/outs";
+import { itemCodes } from "../../../modules/inventory/registration";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   batchWatch, disposalView, getCount, getItem, itemOptions, listCounts, listItems, stockCard, stockContext, type CardRow, type CountDetail, type CountRow,
@@ -28,7 +30,6 @@ import { READERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Frame = { ctx: RenderedContext; stock: StockContext; branch: { id: string; name: string } };
 export type Recalls = Record<string, RecallTrace>;
 
@@ -81,7 +82,7 @@ export const homeRole = async () => {
   return { kind: "ok" as const, role: rc.kind === "ok" ? rc.active.context.actingRole : null };
 };
 
-export const loadItems = (cabang?: string) => frame(cabang, async (db, f) => ({ items: (await listItems(db, f.branch.id)) as ItemRow[] }));
+export const loadItems = (cabang?: string) => frame(cabang, async (db, f) => ({ items: (await listItems(db, f.branch.id)) as ItemRow[], codes: (await itemCodes(db)).barcode }));
 
 export async function loadItem(id: string, cabang?: string, lacak?: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
@@ -91,7 +92,10 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       const card = (await stockCard(db, id, f.branch.id, 20)) as CardRow[];
       // PR-16 item class (audit E2-08): stock_item_get does not return it; the column is readable under the stock_items
       // policy (0077 grant, RLS stock_item_readable), so it is read directly instead of changing the reader.
-      const cls = (await db.query<{ material_class: string }>(`select material_class from stock_items where id = $1`, [id])).rows[0]?.material_class ?? "standard";
+      const cols = (await db.query<{ material_class: string; registration_until: string | null; registration_checked_on: string | null; registration_days: number | null; barcode: string | null }>(
+        `select material_class, registration_until::text, registration_checked_on::text, registration_until - (now() at time zone 'Asia/Jakarta')::date as registration_days, barcode from stock_items where id = $1`, [id])).rows[0];
+      const cls = cols?.material_class ?? "standard";
+      const number = { registration_until: cols?.registration_until ?? null, registration_checked_on: cols?.registration_checked_on ?? null, registration_days: cols?.registration_days ?? null, barcode: cols?.barcode ?? null }; // 0388
       // DEC-145 (4): Terima Stok › Penerimaan names its supplier (active suppliers; suppliers_read admits the receivers).
       const suppliers = f.stock.can_receive
         ? (await db.query<{ id: string; name: string }>(`select id, name from suppliers where active order by name, id`)).rows
@@ -117,7 +121,7 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       const profile = await itemProfile(db, item); // P17
       const ordered = (await onOrder(db, f.branch.id)).filter((o) => o.item_id === id);
       const injected = (await cosmeticInjected(db)).includes(id); // C11 (0344)
-      return { injected, ordered, profile, refill, releases, item, card, cls, suppliers, special, depots, pendingVials, own, decides, witnesses, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+      return { number, injected, ordered, profile, refill, releases, item, card, cls, suppliers, special, depots, pendingVials, own, decides, witnesses, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
     });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };
@@ -142,7 +146,8 @@ export async function loadCard(itemId: string | undefined, cabang?: string, dari
     const pick = items.find((i) => i.id === itemId) ?? items.find((i) => i.quantity > 0) ?? items[0] ?? null;
     const period = cardDates(dari, sampai);
     const card = pick ? await cardPeriod(db, pick.id, f.branch.id, period.from, period.to, CARD_LIMIT + 1) : { opening: null, closing: 0, rows: [] };
-    return { items, pick, period, ...card };
+    // 0388: the pharmacist may take goods out of the item on screen
+    return { items, codes: (await itemCodes(db)).barcode, out: pick ? await outOptions(db, pick.id) : null, pick, period, ...card };
   });
 }
 
@@ -156,7 +161,7 @@ export const loadCounts = (cabang?: string) =>
     const counts = (await listCounts(db, f.branch.id)) as CountRow[];
     return {
       counts, own: await ownAsked(db, counts.filter((c) => c.state === "pending_approval").map((c) => c.approval_id)),
-      items: (await listItems(db, f.branch.id)) as ItemRow[],
+      items: (await listItems(db, f.branch.id)) as ItemRow[], codes: (await itemCodes(db)).barcode,
       // STOCK-11, STOCK-12 (0217): what is due to be counted, and costly items nobody marked (the pharmacist sets the mark).
       due: f.stock.can_count ? (await countDue(db, f.branch.id)).items : [],
       costly: f.stock.role === "pharmacist" ? await unmarkedCostly(db) : null,
@@ -182,6 +187,7 @@ export async function loadCount(id: string) {
       count, own: await ownAsked(db, count.state === "pending_approval" ? [count.approval_id] : []),
       // stock_count_start leaves a recalled batch out: the counter finds it on the shelf and no line for it, so the page names it.
       recalled: mine ? (await batchWatch(db, count.branch_id)).batches.filter((b) => b.state === "recalled" && count.lines.some((l) => l.item_id === b.item_id)).map((b) => `${b.name} batch ${b.batch_no}`) : [],
+      codes: mine ? (await itemCodes(db)).barcode : {},
       // For Barang Temuan: the items and depots of the branch, while the count is open to this counter.
       items: mine ? ((await listItems(db, count.branch_id)) as ItemRow[]).filter((i) => i.active).map((i) => ({ id: i.id, name: i.name })) : [],
       depots: mine ? ((await listDepots(db, count.branch_id)) as DepotRow[]).filter((d) => d.active).map((d) => ({ id: d.id, name: d.name })) : [],
@@ -250,6 +256,9 @@ export async function loadRecalls(query = "", lacak?: string) {
   const text = query.trim().slice(0, 80);
   return withTenantContext(await appPool(), c, async (db) => {
     const list = await recallList(db, text);
-    return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, query: text, ...list, recalls: await recalls(db, c.actingRole, list.rows.map((r) => r.id), lacak) };
+    // the item page is where the pharmacist holds or recalls a batch
+    const items = c.actingRole === "pharmacist" && list.rows.length > 0
+      ? (await db.query<{ id: string; item_id: string }>(`select id, item_id from stock_batches where id = any($1::uuid[])`, [list.rows.map((r) => r.id)])).rows : [];
+    return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, query: text, itemOf: Object.fromEntries(items.map((x) => [x.id, x.item_id])) as Record<string, string>, ...list, recalls: await recalls(db, c.actingRole, list.rows.map((r) => r.id), lacak) };
   });
 }

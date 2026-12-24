@@ -40,7 +40,7 @@ describe("AllergyPanel", () => {
       expect(red(panel([value]))).toContain(`${value}</li>`);
     });
   it("a medicine named in the allergy is said beside it, only while it waits, and never as safe", () => {
-    const note = "Gel Klindamisin 1% cocok dengan alergi ini. Tanyakan ke dokter sebelum menyerahkan.";
+    const note = "Gel Klindamisin 1% mungkin memicu alergi ini. Tanyakan ke dokter sebelum menyerahkan.";
     expect(panel(["Klindamisin, bengkak dan gatal"], true, "Gel Klindamisin 1%")).toContain(note);
     expect(panel(["Klindamisin, bengkak dan gatal"], false, "Gel Klindamisin 1%")).not.toContain("cocok dengan");
     expect(panel(["Klindamisin, bengkak dan gatal"], true, "Serum")).not.toContain("cocok dengan");

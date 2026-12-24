@@ -8,11 +8,7 @@ import { assertProductionGoLive } from "../vendor/profile/profile";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_GATE_CLOSED"]);
 
-export class TaxError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class TaxError extends CommandError {}
 export async function call<T>(fn: () => Promise<T>, Err: new (c: ErrorCode, r?: string) => CommandError = TaxError): Promise<T> {
   try {
     return await fn();

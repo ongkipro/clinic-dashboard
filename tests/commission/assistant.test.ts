@@ -9,7 +9,7 @@ import { cautions } from "../../src/modules/commission/cautions";
 import { FIXED_ONLY } from "../../src/modules/commission/kinds";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
-import { correctRecordAssistant, performerChoices } from "../../src/modules/treatment/performer";
+import { correctRecordAssistant, correctRecordPerformer, performerChoices } from "../../src/modules/treatment/performer";
 import { visitRecord } from "../../src/modules/treatment/record";
 import { stepUpForTests } from "../support/step-up";
 import { code, key, type P, type PackageWorld, packageWorld, why } from "../packages/package-world";
@@ -97,6 +97,22 @@ describe("the assistant's commission (66)", () => {
     expect(await earned(e)).toEqual({ "performer:P": 50_000 });
     await fix(e, w.DOC, w.NUR, "Lupa dicatat");
     expect(await earned(e)).toEqual({ "performer:P": 50_000, "assistant:N": 15_000 });
+  });
+});
+
+describe("repairs of the outside review (0390)", () => {
+  it("the record names the assistant as the performer: until the performer's commission moves, another entry changes nothing", async () => {
+    const s = await bill();
+    const e = await treat(s, w.NUR);
+    const paid = { "performer:P": 50_000, "assistant:N": 15_000 };
+    expect(await earned(e)).toEqual(paid);
+    await w.as(w.DOC, (db) => correctRecordPerformer(db, key(), e, w.NUR.staffId, "Perawat yang mengerjakan", STEP));
+    await sql(`select commission_accrue_execution($1, $2)`, [w.A.tenantId, e]);
+    expect(await earned(e)).toEqual(paid);
+  });
+  it("the simulator pays one person once", async () => {
+    const sim = await w.as(w.FIN, (db) => simulateRule(db, { itemId: w.facial, price: 600_000, performerId: w.NUR.staffId, assistantId: w.NUR.staffId }));
+    expect(sim.contributions.map((c) => [c.type, c.amount])).toEqual([["performer", 50_000]]);
   });
 });
 

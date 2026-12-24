@@ -4,10 +4,11 @@ import { Suspense } from "react";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../../components/ui/states";
 import { loadSupplier } from "../../../data";
-import { Fresh, SupplierForm } from "../../../forms";
+import { SupplierForm } from "../../../forms";
+import { Fresh } from "../../../form-parts";
 import { Main, NotOkState } from "../../../frame";
 
-export const metadata: Metadata = { title: "Ubah Pemasok — Pembelian" };
+export const metadata: Metadata = { title: "Ubah Pemasok · Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

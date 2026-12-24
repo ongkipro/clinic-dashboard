@@ -55,6 +55,14 @@ describe("two people at one treatment", () => {
       expect(io.paths).toContain("/ruang");
     }
   });
+  it("the slower Mulai reads that it may have begun already, on a page drawn again; a missing readiness keeps its own words", async () => {
+    const start = () => room.startAction({}, form({ item: U(5), performer: U(6), identity: "on" }));
+    io.fail = new CommandError("ERR_VERSION_CONFLICT");
+    expect((await start()).error).toContain("mungkin sudah dimulai petugas lain");
+    expect(io.paths).toContain("/ruang");
+    io.fail = new CommandError("ERR_INVALID_INPUT");
+    expect((await start()).error).not.toContain("petugas lain");
+  });
   it("any other refusal keeps its own words", async () => {
     io.fail = new CommandError("ERR_FORBIDDEN");
     expect((await press("pause")).error).not.toContain("Petugas lain");
@@ -85,5 +93,29 @@ describe("a licence or a performer that is missing", () => {
   });
   it("a treatment nobody may perform says who sets that and where", () => {
     expect(text(h(StartForm, { ctx, visit: U(3), item: { id: U(5), name: "Peeling" }, performers: [], supervisors: [], assistants: [], rooms: [], requests: [], blockers: [], me: U(8) } as never))).toMatch(/Belum ada staf yang berwenang .* Minta Penanggung Jawab Klinik .* Staf &amp; Delegasi/);
+  });
+});
+
+describe("a call that is planned for another day is no work of today", () => {
+  it("reads Terjadwal until its day, or once the clinic is closed on that day, or after a missed call", async () => {
+    const { callState, waits } = await import("../../src/app/(app)/keluhan/telepon/labels");
+    const c = { state: "open" as const, missed: 0, due_on: "2026-12-27", ahead: false };
+    expect([waits(c, "2026-12-24"), callState(c, "2026-12-24").label]).toEqual([true, "Terjadwal"]);
+    for (const x of [{ ...c, due_on: "2026-12-24" }, { ...c, due_on: "2026-12-20" }, { ...c, ahead: true }, { ...c, missed: 1 }])
+      expect([waits(x, "2026-12-24"), callState(x, "2026-12-24").label]).toEqual([false, "Perlu ditelepon"]);
+    expect(callState({ ...c, state: "done" }, "2026-12-24").label).toBe("Terhubung");
+  });
+});
+
+describe("the step a row of Ruang names", () => {
+  const steps = (o: object) => ({ intake: "not_started", doctor: "done", selection: "done", consent: "done", payment: "done", preparation: "done", treatment: "not_started", dispensing: "not_started", ...o }) as never;
+  it("is never a step that was passed over: no Beauty Consultant spoke to this patient", async () => {
+    const { standsAt, track } = await import("../../src/app/(app)/ruang/track");
+    const at = (o: object) => standsAt({ steps: steps(o) }, track({ steps: steps(o), closed: false, blocker: null }).states);
+    expect(at({ treatment: "done" })).toBe("Selesai");
+    expect(at({ treatment: "done", dispensing: "in_progress" })).toBe("Serahkan");
+    expect(at({})).toBe("Tindakan");
+    expect(at({ payment: "not_started", preparation: "not_started", consent: "not_started" })).toBe("Persetujuan");
+    expect(at({ doctor: "not_started", selection: "not_started", consent: "not_started", payment: "not_started", preparation: "not_started" })).toBe("Pendampingan");
   });
 });

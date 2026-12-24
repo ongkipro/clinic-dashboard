@@ -11,6 +11,7 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { NoPurchaseReason, VisitChoices } from "../../../modules/pharmacy/choices";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -19,10 +20,6 @@ import { NO_PURCHASE_LABEL, NO_PURCHASE_ORDER } from "./choices-labels";
 
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const money = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 function useSaid(action: (p: ChoiceState, f: FormData) => Promise<ChoiceState>) {
   const announce = useAnnounce();
   return useActionState<ChoiceState, FormData>(async (p, f) => {

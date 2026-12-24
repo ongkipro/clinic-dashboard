@@ -6,18 +6,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { PintuKhususScene } from "../../../../components/art/scenes";
+import { PintuKhususScene } from "../../_lib/scene";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { checklist } from "../../../../modules/vendor/checklist/checklist";
-import { blockerLabel, checklistPlace } from "../../../../modules/vendor/checklist/labels";
+import { checklist, onboardingFacts } from "../../../../modules/vendor/checklist/checklist";
+import { blockerLabel } from "../../../../modules/vendor/checklist/labels";
+import { isOurs, orderedBlockers } from "../../../../modules/vendor/tenants/health";
+import { checklistPlace } from "../../../../modules/vendor/checklist/labels";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
 import { STATE, type State } from "../../tenant/tenant-list";
+import { Progress } from "../../tenant/[id]/next-step";
 import { ChecklistEditor, ChecklistTable, GoLive } from "./checklist-actions";
 import s from "../../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Ceklis Onboarding" };
+export const metadata: Metadata = { title: "Penyiapan Klinik" };
 
 const HREF = "/vendor/onboarding";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,7 +35,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   if (!mayOpen(gate.user.roles, HREF)) {
     return (
       <ConsoleShell user={gate.user} current={HREF}>
-        <PermissionState title="Onboarding" href={HREF} art={<PintuKhususScene />} />
+        <PermissionState title="Penyiapan Klinik" href={HREF} art={<PintuKhususScene />} />
       </ConsoleShell>
     );
   }
@@ -44,55 +47,65 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   const editable = t.state === "onboarding" && (roles.includes("onboarding") || roles.includes("platform_owner"));
   const state = STATE[t.state as State];
   const items = [...t.items].sort((a, b) => checklistPlace(a.item) - checklistPlace(b.item));
-  const blockers = [...t.blockers].sort((a, b) => checklistPlace(a) - checklistPlace(b));
+  const blockers = orderedBlockers(t.blockers);
+  // Counts beside each point (0402); without the clinic's permission, or once it is open, the checklist stands without them.
+  const f = editable ? await onboardingFacts(await vendorPool(), gate.caller, t.id) : null;
+  const facts = f?.ok ? f.data : null;
+  // The same count as the board and the clinic's record (vendor_clinic_stage): the points, the agreement and the clinic's own papers.
+  const total = facts ? t.items.length + Object.keys(facts.papers).length : null;
+  const closed = total === null ? 0 : total - t.blockers.filter((b) => !b.startsWith("vendor:")).length;
   const tenantItems = items.filter((i) => !i.branch_id);
   const branches = [...new Map(t.items.filter((i) => i.branch_id).map((i) => [i.branch_id!, i])).values()];
   const name = t.name ?? "Belum ada nama badan usaha";
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={name}>
       <div className={s.page}>
-        <div className={s.titleRow}>
-          <h1 className={s.title}>{name}</h1>
-          {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
-        </div>
+        <PageHead
+          href={HREF}
+          title={name}
+          badge={state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
+          lead={t.state === "onboarding" ? "Centang setiap bagian setelah diperiksa bersama Owner." : "Daftar penyiapan klinik ini."}
+        />
         <LinkTabs label="Data klinik" items={tenantViews(gate.user.roles, t.id, HREF)} as="nav" />
         {t.items.length === 0 ? (
           <ListEmpty
-            title="Ceklis onboarding belum ada."
+            title="Daftar penyiapan belum ada."
             action={
               <Link prefetch={false} className={s.plain} href={`/vendor/tenant/${t.id}`}>
                 Buka Ringkasan
               </Link>
             }
           >
-            Ceklis dibuat setelah Mulai Onboarding dipilih di Ringkasan klinik ini.
+            Daftar dibuat setelah Mulai Penyiapan dipilih di Ringkasan klinik ini.
           </ListEmpty>
         ) : (
           <div className={`${s.columns} ${s.sideFirst}`}>
             <div className={s.side}>
             <section className={s.section} aria-labelledby="golive">
               <h2 id="golive" className={s.sectionTitle}>
-                Aktivasi
+                Mulai Beroperasi
               </h2>
               {t.go_live_at ? (
                 <div className={s.box} role="status">
                   <p className={s.boxText}>
                     <strong>Aktif sejak {whenWib(t.go_live_at)}.</strong> Tanggal ini menjadi awal tagihan biaya server.
                   </p>
-                  <p className={s.boxMuted}>Ceklis terkunci setelah klinik aktif.</p>
+                  <p className={s.boxMuted}>Daftar penyiapan terkunci setelah klinik aktif.</p>
                 </div>
               ) : t.blockers.length > 0 ? (
                 <div className={s.box}>
+                  {total !== null && <Progress done={closed} total={total} label="Kemajuan penyiapan" />}
                   <p className={s.boxText}>
                     <strong>Belum bisa mulai beroperasi.</strong> Selesaikan dulu:
                   </p>
-                  <ul className="m-0 p-0" aria-label="Yang masih menghalangi klinik mulai beroperasi">
-                    {blockers.map((b) => (
-                      <li key={b} className={s.blockerRow}>
-                        {blockerLabel(b)}
-                      </li>
-                    ))}
-                  </ul>
+                  {[{ who: "Dikerjakan klinik", list: blockers.filter((b) => !isOurs(b)) }, { who: "Dikerjakan KlinikMu", list: blockers.filter(isOurs) }].filter((x) => x.list.length > 0).map((x) => (
+                    <div key={x.who} className="grid gap-1">
+                      <p className={s.boxMuted}>{x.who}</p>
+                      <ul className="m-0 p-0" aria-label={`Yang masih menghalangi, ${x.who.toLowerCase()}`}>
+                        {x.list.map((b) => <li key={b} className={s.blockerRow}>{blockerLabel(b)}</li>)}
+                      </ul>
+                    </div>
+                  ))}
                   {roles.includes("platform_owner") && t.state === "onboarding" && <GoLive tenantId={t.id} ready={false} />}
                 </div>
               ) : (
@@ -110,6 +123,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
             </section>
             </div>
             <div className={s.stack}>
+            {f && !facts && <p className={s.warnNotice}>Izin KlinikMu untuk membantu penyiapan klinik ini sudah berakhir, jadi isian klinik tidak ditampilkan. Periksa bersama Owner.</p>}
             {editable ? (
               <>
                 {branches.map((b) => (
@@ -117,20 +131,20 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
                     <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
                       Cabang · {b.branch_name ?? b.branch_code}
                     </h2>
-                    <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} label={`Ceklis cabang ${b.branch_name ?? b.branch_code}`} />
+                    <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} facts={facts} label={`Penyiapan cabang ${b.branch_name ?? b.branch_code}`} />
                   </section>
                 ))}
                 <section className={s.section} aria-labelledby="klinik">
                   <h2 id="klinik" className={s.sectionTitle}>
                     Seluruh klinik
                   </h2>
-                  <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} label="Ceklis seluruh klinik" />
+                  <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} facts={facts} label="Penyiapan seluruh klinik" />
                 </section>
               </>
             ) : (
               <section className={s.section} aria-labelledby="ceklis">
                 <h2 id="ceklis" className={s.sectionTitle}>
-                  Ceklis
+                  Daftar Penyiapan
                 </h2>
                 <ChecklistTable items={items} />
               </section>

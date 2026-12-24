@@ -15,7 +15,7 @@ import { branchQ, factLink, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, DIFFERENCE_KIND, qty, rp, SHORTAGE, transferBadge } from "../../labels";
 import { DecideForm, DisposeDamagedForm, MoveLossForm, ReleaseDamagedForm, RequestForm, WithdrawLoss } from "../case-forms";
 
-export const metadata: Metadata = { title: "Rincian Transfer — Pembelian" };
+export const metadata: Metadata = { title: "Rincian Transfer · Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const body = "m-0 text-sm text-foreground [overflow-wrap:anywhere]";
 

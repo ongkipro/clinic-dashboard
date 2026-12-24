@@ -17,7 +17,7 @@ export const RX_REASON: Record<string, string> = {
   copy_closed: "Sisa resep ini sudah ditutup karena pasien membeli di tempat lain.",
   all_taken: "Semua obat di resep ini sudah diambil. Pasien perlu resep baru dari dokter.",
   prescription_expired: "Resep ini sudah lewat masa berlakunya. Pasien perlu resep baru dari dokter.",
-  ask_doctor: "Ada perubahan pada pasien. Dokter perlu menulis resep baru.",
+  ask_doctor: "Pasien menyebut perubahan, misalnya alergi baru, hamil, atau keluhan. Dokter perlu menulis resep baru.",
   still_waiting: "Pengambilan sebelumnya belum selesai. Selesaikan atau batalkan dulu.",
   refund_first: "Obat ini sudah pernah dibayar dan belum diserahkan. Kasir mengembalikan uangnya dulu.",
   broken_quantity: "Sisa di resep ini bukan bilangan bulat, jadi tidak bisa ditagih terpisah.",
@@ -54,5 +54,5 @@ export const RX_REASON: Record<string, string> = {
   not_a_compounded_product: "Produk ini bukan racikan.",
   compounded_only_here: "Racikan tidak dibeli jadi. Racikan hanya dibuat di apotek sendiri untuk satu pasien.",
   needs_prescription: "Obat ini diserahkan dengan resep dokter klinik. Minta dokter menulis resepnya.",
-  product_incomplete: "Golongan atau nomor izin edar produk ini belum lengkap, jadi belum boleh dijual atau diserahkan.",
+  product_incomplete: "Golongan atau nomor izin edar produk ini belum lengkap atau sudah berakhir, jadi belum boleh dijual atau diserahkan.",
 };

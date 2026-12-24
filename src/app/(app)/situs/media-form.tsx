@@ -1,7 +1,7 @@
 "use client";
 // Foto Utama & Logo (HYG-AUDIT-10, PR-64, G-29; spec 17: tenant accent/logo/hero photo only). The file is re-encoded in the browser
 // (preparePhoto: EXIF orientation applied, ≤ 2048 px, WebP or JPEG, so no camera or location data leaves the device) and only the result is
-// sent; the server sniffs it again. Outline buttons: Terbitkan stays the one prominent action of the screen.
+// sent; the server sniffs it again. The upload button comes with the preview: before a file is chosen there is nothing to send. Outline buttons: Terbitkan stays the one prominent action of the screen.
 import { Upload } from "lucide-react";
 import { startTransition, useActionState, useEffect, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -87,10 +87,12 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
           // eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared image
           <img src={prep.url} alt={`Pratinjau ${c.title}`} className={kind === "logo" ? "h-12 w-auto max-w-[160px] object-contain" : "aspect-[3/2] w-full max-w-[20rem] rounded-[var(--radius-field)] object-cover"} />
         )}
-        <Button type="submit" variant="outline" aria-disabled={pending || busy} aria-busy={pending || undefined} className="justify-self-start max-md:w-full">
-          <Upload aria-hidden="true" />
-          {pending ? "Mengunggah…" : c.button}
-        </Button>
+        {prep && (
+          <Button type="submit" variant="outline" aria-disabled={pending || busy} aria-busy={pending || undefined} className="justify-self-start max-md:w-full">
+            <Upload aria-hidden="true" />
+            {pending ? "Mengunggah…" : c.button}
+          </Button>
+        )}
         <FormNotice answer={state} />
       </div>
     </form>

@@ -150,7 +150,7 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
   it("Stok awal: no supplier, its unit cost required, credited to opening balance equity", async () => {
     expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-0" })).toMatchObject({ error: "Isi harga satuan (rupiah, angka bulat)." });
     expect(await batches("AWAL-0")).toBe(0);
-    expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-1", unit_cost: "Rp 12.500" })).toMatchObject({ ok: "Stok awal diterima dengan nilainya." });
+    expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-1", unit_cost: "Rp 12.500" })).toMatchObject({ ok: "Stok awal dicatat." });
     expect(Number((await h.admin.query(`select c.unit_cost from stock_receipt_costs c join stock_movements m on m.source_kind = c.source_kind and m.source_id = c.source_id
       join stock_batches b on b.id = m.batch_id where b.batch_no = 'AWAL-1'`)).rows[0].unit_cost)).toBe(12_500);
     expect((await h.admin.query(`select count(*)::int c from supplier_receipts r join stock_batches b on b.id = r.batch_id where b.batch_no = 'AWAL-1'`)).rows[0].c).toBe(0);
@@ -164,7 +164,7 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
   it("Indonesian quantities: 1.000 = 1000, 1,5 = 1.5, 1.000,25 = 1000.25; 1.00 and 1,23456 refused with the format hint", async () => {
     const q = async (b: string) => Number((await h.admin.query(`select quantity from stock_batches where batch_no = $1`, [b])).rows[0].quantity);
     for (const [b, v, want] of [["QID-1", "1.000", 1000], ["QID-2", "1,5", 1.5], ["QID-3", "1.000,25", 1000.25]] as const) {
-      expect(await receive(PH, { reason: "stok_awal", batch_no: b, quantity: v, unit_cost: "100" }), v).toMatchObject({ ok: "Stok awal diterima dengan nilainya." });
+      expect(await receive(PH, { reason: "stok_awal", batch_no: b, quantity: v, unit_cost: "100" }), v).toMatchObject({ ok: "Stok awal dicatat." });
       expect(await q(b), v).toBe(want);
     }
     for (const [b, v] of [["QID-4", "1.00"], ["QID-5", "1,23456"]] as const) {
@@ -179,7 +179,7 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
     const k = crypto.randomUUID();
     expect(await receive(PH, { key: k, reason: "stok_awal", batch_no: "KEY-1", unit_cost: "1000" }, { prev: { n: 4 } })).toMatchObject({ ok: expect.any(String), n: 5 });
     expect(await receive(PH, { key: k, reason: "stok_awal", batch_no: "KEY-2", unit_cost: "1000" }, { prev: { n: 5 } }))
-      .toMatchObject({ error: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.", n: 5 });
+      .toMatchObject({ error: "Isian yang sekarang belum disimpan, karena formulir ini sudah terkirim dengan isi lain. Muat ulang halaman.", n: 5 });
     expect(await receive(PH, { reason: "penerimaan", batch_no: "KEY-3", supplier: BSUP, unit_cost: "1000" }, { prev: { n: 5 } })).toMatchObject({ n: 6 });
     expect(await batches("KEY-2")).toBe(0);
   });

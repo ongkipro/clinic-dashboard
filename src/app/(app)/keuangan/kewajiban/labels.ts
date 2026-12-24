@@ -21,8 +21,8 @@ export const TERM: Record<string, string> = {
   received: "Diterima", applied: "Diterapkan", moved: "Pindah ke saldo", forfeited: "Hangus", refunded: "Dikembalikan",
   created: "Piutang dibuat", collected: "Dilunasi", written_off: "Dihapusbukukan",
   taken_back: "Komisi dibayar lalu dibatalkan", recovered: "Dipotong dari komisi", waived: "Dihapuskan Owner", decided_before: "Diputuskan sebelum dicatat di sini", staff_debt_collected: "Pengembalian dari staf", commission_tax_corrected: "Selisih pajak komisi",
-  accrued: "Komisi timbul", adjusted: "Penyesuaian", paid: "Dibayar",
-  receipt: "Penerimaan", refund_dp: "Pengembalian DP", commission_paid: "Komisi dibayar", expense: "Biaya", expense_reversed: "Biaya dibatalkan",
+  accrued: "Komisi didapat", adjusted: "Penyesuaian", paid: "Dibayar",
+  receipt: "Penerimaan", method_corrected: "Metode pembayaran dikoreksi", refund_dp: "Pengembalian DP", commission_paid: "Komisi dibayar", expense: "Biaya", expense_reversed: "Biaya dibatalkan",
   supplier_payment: "Bayar pemasok", supplier_payment_reversed: "Bayar pemasok dibatalkan", cash_moved: "Uang dipindahkan", cash_difference: "Selisih kas shift", petty_difference: "Selisih kas kecil", gateway_settlement: "Setoran QRIS/EDC",
   payment_vat: "PPN atas pembayaran", dp_vat: "PPN atas DP", dp_reversal: "Pembalikan PPN DP", refund_reversal: "Pembalikan PPN refund",
   session_delivery: "PPN saat sesi diberikan", package_sync_reversal: "Pembalikan PPN paket", package_close_line: "Pembalikan PPN selisih (paket ditutup)",
@@ -43,7 +43,7 @@ const OWN: Partial<Record<AnyLedger, Record<string, string>>> = {
   commission_payable: { moved: "Dialihkan ke piutang staf" }, staff_receivable: { moved: "Koreksi saat batch dibayar", collected: "Diterima dari staf" },
 };
 export const termLabel = (t: string, l?: AnyLedger) => (l && OWN[l]?.[t]) ?? TERM[t] ?? (t.startsWith("vat_") ? `PPN: ${TERM[t.slice(4)] ?? t.slice(4)}` : t);
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "").replace("-", "−");
 export const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 export const instant = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 // Why an export brought the reader back here (kewajiban/ekspor/route.ts puts the code in ?ekspor=).

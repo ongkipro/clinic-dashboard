@@ -16,6 +16,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { reserveSession, setPackageContents } from "../../src/modules/packages/packages";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, testPool } from "../rls/harness";
+import { png } from "../support/png";
 import { stepUpForTests } from "../support/step-up";
 
 export type T = { tenantId: string; b1: string; b2: string; b3: string };
@@ -54,15 +55,6 @@ export async function packageWorld() {
   }
   const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
     withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
-  function png(): Buffer {
-    const b = Buffer.alloc(80);
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-    b.writeUInt32BE(13, 8);
-    b.write("IHDR", 12, "latin1");
-    b.writeUInt32BE(640, 16);
-    b.writeUInt32BE(240, 20);
-    return b;
-  }
   async function patient(t: T, branch: string, name = "Pasien Paket"): Promise<string> {
     const id = crypto.randomUUID().replace(/-/g, "");
     return (await h.admin.query(

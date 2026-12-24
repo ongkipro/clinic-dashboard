@@ -1,11 +1,10 @@
 // Catat Survei candidates (19:170; HYG-AUDIT-22). No `server-only`: tests/crm/survey-record.test.ts runs it against PostgreSQL.
-import type { withTenantContext } from "../../../../db/rls/context";
+import type { Db } from "../../../../db/rls/context";
 import type { SurveyVisit } from "../forms";
 
 // Closed visits of the last 14 days without a survey, newest first. visits, patients and surveys are read under the caller's RLS (the
 // manager: its branches), and, like survey_record (0113: a caller bound to an active branch records only there), only at the active
 // branch when one is bound, so the list never shows a visit survey_record would refuse as not found (review L1).
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export async function unsurveyed(db: Db): Promise<SurveyVisit[]> {
   const r = await db.query<{ id: string; closed_at: Date; branch: string; full_name: string; mrn: string }>(
     `select v.id, v.closed_at, b.name as branch, p.full_name, p.mrn

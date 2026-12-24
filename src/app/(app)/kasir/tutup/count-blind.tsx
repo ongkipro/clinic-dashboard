@@ -8,15 +8,11 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { rp } from "../labels";
 import { countAction, type ShiftState } from "./actions";
 import { signed } from "./labels";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 
 export function BlindCountForm({ ctx, shift }: { ctx: RenderedContext; shift: string }) {
   const [s, act] = useActionState<ShiftState, FormData>(countAction, {});
@@ -46,7 +42,7 @@ export function ReviewedCountForm({ ctx, shift, expected, threshold, undecided }
       <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Uang tunai di laci (Rp)</span>
         <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
       </label>
-      <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
+      <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai menurut sistem ${rp(expected)}` : signed(diff)}</p>
       <label htmlFor={`${id}-r`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Alasan selisih</span>
         <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis mengapa hitungan pertama berbeda" aria-describedby={`${id}-h`} className={`${FIELD_INPUT} py-2`} />
       </label>

@@ -1,7 +1,7 @@
 "use client";
 // What can happen next on a tenant (DEC-033, TEN-12): the first-owner invitation (approve
 // by another platform owner → the one-time link; cancel; a new one after expiry or
-// cancellation) and Mulai Onboarding once the Owner approved the processor agreement.
+// cancellation) and Mulai Penyiapan once the Owner approved the processor agreement.
 // Buttons appear only for roles that may use them; the database decides again.
 import { useState } from "react";
 import { ConfirmButton } from "../../_lib/confirm-button";
@@ -105,7 +105,7 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
         <div className={s.box}>
           <p className={s.boxText}>
             {p.agreement ? <strong>Owner sudah menyetujui Perjanjian Pengolahan Data.</strong> : <strong>Menunggu Owner mengunggah dan menyetujui Perjanjian Pengolahan Data.</strong>}{" "}
-            {p.agreement ? "Onboarding bisa dimulai." : "Onboarding dapat dimulai setelah itu."}
+            {p.agreement ? "Penyiapan bisa dimulai." : "Penyiapan bisa dimulai setelah itu."}
           </p>
           {maker && (
             <OnboardingStart tenantId={p.tenantId} enabled={p.agreement} busy={busy} run={run} />
@@ -153,7 +153,7 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
   if (!enabled) {
     return (
       <button type="button" className={s.primary} aria-disabled="true">
-        Mulai Onboarding
+        Mulai Penyiapan
       </button>
     );
   }
@@ -170,10 +170,10 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
         <label className={s.label} htmlFor="reason">
           Catatan
         </label>
-        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai onboarding" minLength={10} maxLength={500} required />
+        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai penyiapan" minLength={10} maxLength={500} required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
-        Mulai Onboarding
+        Mulai Penyiapan
       </button>
     </form>
   );

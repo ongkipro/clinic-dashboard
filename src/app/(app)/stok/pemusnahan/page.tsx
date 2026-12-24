@@ -16,11 +16,11 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { factLink } from "../../pembelian/frame";
 import { ApprovalLink, Badged, branchQ, link, muted, NotOkState, Section, Two } from "../frame";
 import { DisposeForm } from "../forms";
-import { date, UNFIT_LABEL, when } from "../labels";
+import { date, nearTone, UNFIT_LABEL, when } from "../labels";
 import { loadPemusnahan } from "./data";
 import { candidates, daysLabel, DISPOSAL_STATE, soon } from "./model";
 
-export const metadata: Metadata = { title: "Pemusnahan — Stok" };
+export const metadata: Metadata = { title: "Pemusnahan · Stok" };
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
@@ -36,8 +36,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const recorder = d.role === "pharmacist";
   const asked = (id: string | null) => <ApprovalLink id={id} own={d.own} decides={d.role === "owner"} />;
   const rules = d.thresholds && (
-    <Section id="ambang" title="Siapa yang menyetujui" className="gap-2">
-      <p className={muted}>Batch karantina, ditarik, atau suhu menyimpang selalu perlu persetujuan. Batch kedaluwarsa mulai {rp(d.thresholds.musnah_kedua_kejadian)} sekali musnah, atau {rp(d.thresholds.musnah_kedua_bulan)} dalam sebulan. Vial, toksin, barang bernilai tinggi, dan barang tanpa harga beli juga selalu perlu persetujuan. Mulai {rp(d.thresholds.musnah_owner)}, Owner yang menyetujui. Yang mengajukan tidak bisa menyetujui permintaannya sendiri.</p>
+    <Section id="ambang" title="Kapan perlu persetujuan" className="gap-2">
+      <p className={muted}>Batch yang ditahan (karantina), ditarik, atau suhunya menyimpang selalu perlu persetujuan. Batch kedaluwarsa perlu persetujuan mulai {rp(d.thresholds.musnah_kedua_kejadian)} sekali musnah, atau {rp(d.thresholds.musnah_kedua_bulan)} dalam sebulan. Vial, toksin, barang bernilai tinggi, dan barang tanpa harga beli juga selalu perlu persetujuan. Mulai {rp(d.thresholds.musnah_owner)}, Owner yang menyetujui. Yang mengajukan tidak bisa menyetujuinya sendiri.</p>
       <p className={muted}>{d.role === "owner" ? <>Batas ini diatur di <Link href="/pengaturan/uang" className={factLink}>Pengaturan › Uang & Kasir</Link>.</> : "Batas ini diatur Owner di Pengaturan › Uang & Kasir."}</p>
     </Section>
   );
@@ -70,7 +70,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <Section id="segera" title={`Segera kedaluwarsa (${later.length})`} description="Masih boleh dipakai. Dahulukan pemakaiannya.">
           <DataTable caption="Segera kedaluwarsa" from="32em" rows={later} rowKey={(b) => b.id} columns={[
             { id: "item", label: "Item", cell: (b) => item(b.item_id, b.name) },
-            { id: "sisa-hari", label: "Sisa waktu", cell: (b) => <StatusBadge tone="warning">{daysLabel(b)}</StatusBadge> },
+            { id: "sisa-hari", label: "Sisa waktu", cell: (b) => <StatusBadge tone={nearTone(b.days_left)}>{daysLabel(b)}</StatusBadge> },
             { id: "batch", label: "Batch", cell: (b) => b.batch_no },
             { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (b) => date(b.expiry) },
             { id: "sisa", label: "Sisa", numeric: true, cell: (b) => `${qf.format(b.quantity)} ${b.unit}` },

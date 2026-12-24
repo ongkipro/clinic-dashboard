@@ -12,11 +12,12 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   type BuyFormState, delegationAction, delegationRevokeAction, draftCloseAction, licenceAction, poSignAction, receiptAskAction, receiptReverseAction, rulesStartAction,
 } from "./actions";
-import { BranchField, FORM, FormEnd, GRID, Key, ONE, stay, useLeave } from "./forms";
+import { BranchField, FORM, FormEnd, GRID, ONE, stay, useLeave } from "./form-parts";
 import { LICENCE_KIND, withOk } from "./labels";
 
 type Act = (p: BuyFormState, f: FormData) => Promise<BuyFormState>;

@@ -11,8 +11,8 @@ import * as postings from "../../src/modules/accounting/postings/schema";
 import * as start from "../../src/modules/accounting/start/schema";
 import { createHarness, type Harness } from "../rls/harness";
 import { migrationsUpTo } from "./migrations-up-to";
+import { type Fn } from "./catalog";
 
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 let h: Harness;
 let step: { fns: Map<string, Fn>; pol: Map<string, string> }[];
 let dirs: string[] = [];

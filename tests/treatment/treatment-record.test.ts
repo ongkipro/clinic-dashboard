@@ -24,6 +24,7 @@ import { billAndPay } from "../support/bill";
 import { wibDay } from "../support/dates";
 import { stepUpForTests } from "../support/step-up";
 import { recordDeviceLine, roomNotes } from "../../src/modules/safety/delegation";
+import { closeDeviceReports, reportDevice } from "../../src/modules/safety/devices";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { read } from "../../src/modules/safety/safety";
 import { requestRecordCopy } from "../../src/modules/clinical/records/records";
@@ -34,6 +35,7 @@ import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { buildTenantExportFiles, requestTenantExport, type TenantSnapshot } from "../../src/modules/export/tenant.export";
 import { confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
 import { askControl, closeControl, controlRequests, keepNote, notesDue, patientTreatments, setVisitRoom, signNote, visitRecord } from "../../src/modules/treatment/record";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -64,15 +66,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
 const key = () => crypto.randomUUID();
 const day = wibDay; // HYG-018: the Asia/Jakarta calendar date (the branch-local day the writers compare with)
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, profession: "dokter" | "perawat", branch: string) {
   const permit = profession === "dokter" ? "sip" : "sipp";
   for (const [kind, b] of [["str", null], [permit, branch]] as const) {
@@ -355,7 +348,14 @@ describe("the room list", () => {
     const s = await ready([facial]);
     const notes = await as(NUR, (db) => roomNotes(db, s.v));
     expect(notes.devices.find((x) => x.id === d)).toMatchObject({ overdue: true, type: "ipl", due: [{ kind: "calibration", on: day(-3) }] });
+    // 0406: reported as unusable (0367), it says so in the room; a repair clears it, and the start is never held
+    const down = async () => (await as(NUR, (db) => roomNotes(db, s.v))).devices.find((x) => x.id === d)!.down;
+    expect(await down()).toBe(false);
+    const { reportId } = await as(NUR, (db) => reportDevice(db, key(), A.b1, { deviceId: d, usable: false, problem: "Layar mati" }));
+    expect(await down()).toBe(true);
     expect(await code(start(NUR, s.v, { planItemId: s.items[0] }))).toBe("ok");
+    await as(NUR, (db) => closeDeviceReports(db, key(), A.b1, { deviceId: d, seen: [reportId], repairedBy: "Teknisi Uji", adjusted: false }));
+    expect(await down()).toBe(false);
   });
 });
 
@@ -630,9 +630,9 @@ describe("the control appointment closes its request", () => {
     await as(RO, (db) => mergePatients(db, key(), kept, s.pid, "Orang yang sama, terdaftar dua kali"));
     expect((await as(FO, (db) => controlRequests(db, A.b1))).requests.filter((r) => ids.includes(r.id)).map((r) => r.patient_id)).toEqual([kept, kept]);
     const b = await make(FO, kept, ids, slot());
-    // the hour has passed
+    // the hour has passed, on another day than her visit (a patient who is here that day is no no-show, 0368)
     await h.admin.query(`alter table appointments disable trigger appointments_guard`);
-    await h.admin.query(`update appointments set starts_at = now() - interval '3 hours', ends_at = now() - interval '2 hours' where id = $1`, [b.appointmentId]);
+    await h.admin.query(`update appointments set starts_at = now() - interval '51 hours', ends_at = now() - interval '50 hours' where id = $1`, [b.appointmentId]);
     await h.admin.query(`alter table appointments enable always trigger appointments_guard`);
     const k = key();
     for (let i = 0; i < 2; i++) await as(FO, (db) => markNoShow(db, k, b.appointmentId));

@@ -177,7 +177,7 @@ async function run() {
     p.on("pageerror", (e) => errors.push(`vendor pageerror: ${e.message}`));
     await p.addInitScript(watchCsp);
     await signIn(p, email);
-    const nav = p.getByRole("navigation", { name: "Konsol Vendor" });
+    const nav = p.getByRole("navigation", { name: "Konsol Pengelola" });
     await nav.getByRole("link", { name: "Klinik" }).first().waitFor();
     return { c, p, nav };
   };

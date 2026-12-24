@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BranchSelect } from "../../../components/shell/branch-select";
+import { Pager, pageOf } from "../../../components/templates/data-table";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
@@ -39,6 +40,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const due = [...q.consultation_due.filter((r) => !r.waits), ...q.consultation_due.filter((r) => r.waits)]; // what can be billed now first
   const keep = wide(d.role) ? `?cabang=${q.branch.id}` : "";
   const pays = PAYERS.has(d.role);
+  const done = pageOf(q.recent, sp.hal, 10); // the work above stays in sight; the finished ones go by pages
   const who = (p: { name: string | null; mrn: string } | null) => ({ name: p ? p.name ?? "Pasien" : "Penjualan langsung", person: p !== null });
   const about = (p: { mrn: string } | null, ...rest: string[]) => [p?.mrn, ...rest].filter(Boolean).join(" · ");
   // what the search looks at: the name on the row and the record number
@@ -66,7 +68,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {/* A bill issued but not paid stands in Tagihan Terbuka only: after a lost answer or another cashier's turn this page would read as "nothing waiting". */}
       {q.open.length > 0 && (
         <ListCard title="Tagihan belum lunas" note={`${q.open.length} tagihan sudah terbit dan menunggu pembayaran.`}>
-          <Link href={`/kasir/terbuka${keep}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} justify-self-start no-underline`}>Buka Tagihan Terbuka</Link>
+          <Link href={`/kasir/terbuka${keep}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} justify-self-start no-underline`}>Lihat Tagihan Terbuka</Link>
         </ListCard>
       )}
       {/* P03: a product or medicine no bill has yet, also after the first bill was paid. The apotek hands it over once it is paid. */}
@@ -96,7 +98,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               const href = `/kasir/kunjungan/${r.visit_id}`;
               return (
                 <Found key={r.visit_id} of={key(r)}><WorkRow {...w} href={href} next={bill("Buat Tagihan", w.name, href)}
-                  detail={about(r.patient, `${r.unbilled} belum ditagih`, r.unreleased ? `${r.unreleased} belum diizinkan mulai` : "", `Datang ${arrived(r.checked_in_at, q.now)}`)}
+                  detail={about(r.patient, `${r.unbilled} belum ditagih`, r.unreleased ? `${r.unreleased} menunggu izin mulai` : "", `Datang ${arrived(r.checked_in_at, q.now)}`)}
                   badge={r.counted ? <StatusBadge tone="warning">Tambahan belum ditagih</StatusBadge> : undefined} /></Found>
               );
             })}
@@ -105,7 +107,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {/* N01: a package of the doctor's plan the patient takes. It has its own bill, so the row leads to Jual Paket with everything filled in. */}
       {packages.length > 0 && (
-        <Found of={packages.map(key)}><ListCard title="Paket dipilih" note="Paket yang dipilih pasien bersama BC. Paket dijual dengan tagihan sendiri.">
+        <Found of={packages.map(key)}><ListCard title="Paket dipilih" note="Paket yang dipilih pasien bersama Beauty Consultant (BC). Dijual dengan tagihan sendiri.">
           <RowList label="Paket dipilih">
             {packages.map((r) => {
               const w = who(r.patient);
@@ -132,8 +134,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </div>
       {/* kasir_queue 'recent': issued in the last two days and nothing left to pay (paid, or voided). */}
       {q.recent.length > 0 && (
-        <ListCard title="Lunas atau dibatalkan" note={`${q.recent.length} tagihan dalam 2 hari terakhir`}>
-          <InvoiceTable caption="Lunas atau dibatalkan, 2 hari terakhir" rows={q.recent} />
+        <ListCard title="Tagihan selesai" note={`${q.recent.length} tagihan lunas atau dibatalkan dalam 2 hari terakhir. Tekan nama untuk membuka tagihan dan struknya.`}>
+          <div className="grid min-w-0 gap-3">
+            <InvoiceTable caption="Tagihan selesai, 2 hari terakhir" rows={done.rows} />
+            {done.text && <Pager text={done.text} pages={{ current: done.current, count: done.count, href: (n) => `/kasir?${new URLSearchParams({ ...(wide(d.role) ? { cabang: q.branch.id } : {}), hal: String(n) })}` }} />}
+          </div>
         </ListCard>
       )}
       </div>

@@ -2,7 +2,7 @@
 import { cn } from "cn";
 import Link from "next/link";
 import { buttonVariants } from "../../../../components/ui/button";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { LIMIT_REACHED } from "../../keuangan/export-refusal";
 import { date, qty } from "../labels";
 

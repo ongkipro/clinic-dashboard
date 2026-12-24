@@ -28,7 +28,7 @@ export function BalanceSearch({ ctx }: { ctx: RenderedContext }) {
         </div>
       </form>
       <RefusalAlert state={s} />
-      {!s.hits && !s.error && <NoneYet message="Cari pasien untuk melihat paket dan saldonya, menjual paket, atau menerima DP booking." />}
+      {!s.hits && !s.error && <NoneYet message="Cari pasien dulu untuk membuka paket dan saldonya." />}
       {s.hits?.length === 0 && <NoneYet message="Tidak ada pasien yang cocok." />}
       {!!s.hits?.length && (
         <RowList label="Pasien">

@@ -1,12 +1,11 @@
 // What a visit still needs after its bill (N01, one path: Tagih, bill, receipt, Tutup Kunjungan). Read inside the page's own transaction, for the
 // roles that see Hari Ini (visits_today); for the others, and for a visit that is not on today's board, null: the pages then show no next step.
-import type { withTenantContext } from "../../../db/rls/context";
+import type { Db } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { visitAdditions, type VisitAdditions } from "../../../modules/cashier/additions/additions";
 import { type KasirQueue, kasirQueue, kasirVisitLines } from "../../../modules/cashier/kasir/kasir";
 import { arrivalFactsOrNull, type CloseBlocker, closeBlocker, today, type Visit } from "../../../modules/visits/visits";
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 const BOARD = new Set(["owner", "manager", "fo_cashier"]);
 export type VisitNextState = {
   id: string; patientId: string; label: string; step: "closed" | "choice" | "package" | "bill" | "product" | "treatment" | "blocked" | "close"; blocker: CloseBlocker | null;

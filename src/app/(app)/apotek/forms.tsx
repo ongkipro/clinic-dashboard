@@ -19,14 +19,11 @@ import { ReceiverFields, useTaker } from "./receiver";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
 type Depot = { id: string; name: string; kind: string };
 type Action = (p: PharmacyFormState, f: FormData) => Promise<PharmacyFormState>;
 // Without `said` the action's own words are read out: what left the shelf and from which batch (N08).
@@ -47,19 +44,19 @@ export function mapStart(material: string, recipe: { qty: number; unit: string }
   return { item: same?.stock_item_id ?? "", qty: same && plain(same.unit) === plain(recipe.unit) ? formatQtyId(recipe.qty) : "" };
 }
 export function MapForm({ ctx, version, row, material, recipe, items }: { ctx: RenderedContext; version: string; row: number; material: string; recipe: { qty: number; unit: string }; items: ItemRef[] }) {
-  const [s, act, pending] = useSaid(mapAction, `${material} sudah dipetakan.`);
+  const [s, act, pending] = useSaid(mapAction, `${material} sudah dihubungkan ke stok.`);
   const [open, setOpen] = useState(false);
   const [start] = useState(() => mapStart(material, recipe, items));
   const [item, setItem] = useState(start.item);
   const [qty, setQty] = useState(start.qty);
   const id = useId();
   if (s.ok) return null;
-  const opener = <Button type="button" variant="outline" className="justify-self-start" onClick={() => setOpen(true)}>{`Petakan ${material}…`}</Button>;
+  const opener = <Button type="button" variant="outline" className="justify-self-start" onClick={() => setOpen(true)}>{`Hubungkan ${material} ke Stok`}</Button>;
   if (!open && !s.error) return opener;
   // after a refusal Batal hides the form instead of dropping it: it keeps its key, so a retry replays (HYG-AUDIT-96)
   return (<>
     {!open && opener}
-    <form action={act} hidden={!open} key={`m${s.n ?? 0}`} aria-label={`Petakan ${material}`} className="@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+    <form action={act} hidden={!open} key={`m${s.n ?? 0}`} aria-label={`Hubungkan ${material} ke stok`} className="@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} /><input type="hidden" name="row" value={row} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 @min-[22em]:grid-cols-[minmax(0,1fr)_8rem]">
         <div className="grid min-w-0 content-start gap-1">
@@ -76,7 +73,7 @@ export function MapForm({ ctx, version, row, material, recipe, items }: { ctx: R
       </div>
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <SubmitButton variant="outline">Simpan Peta</SubmitButton>
+        <SubmitButton variant="outline">Simpan</SubmitButton>
         {!pending && <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Batal</Button>}
       </div>
     </form>

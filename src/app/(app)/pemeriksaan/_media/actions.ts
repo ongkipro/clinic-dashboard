@@ -5,8 +5,10 @@
 // so a retry replays the stored answer instead of adding the photo twice. Nothing clinical and no bytes are logged: errors carry names only.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { addMedia, compareMedia, type Comparison, type IntimateTerms, type PhotoAngle, type PhotoArea, removeMedia } from "../../../../modules/clinical/media/media";
 import { sniff } from "../../../../modules/clinical/media/image";
 import { MEDIA_MAX_BYTES, PHOTO_ANGLES, PHOTO_AREAS, THUMB_MAX_BYTES } from "../../../../modules/clinical/schema";
@@ -21,17 +23,16 @@ import { HOST_PATH, NO_CONSENT } from "./labels";
 export type MediaState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 export type CompareState = { error?: string; result?: Comparison; values?: Record<string, string> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah foto ini di cabang aktif.",
-  ERR_NOT_FOUND: "Foto atau kunjungan tidak ditemukan di cabang aktif. Muat ulang halaman.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah foto ini di cabang ini.",
+  ERR_NOT_FOUND: "Foto atau kunjungan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Kunjungan sudah selesai atau pemeriksaannya sudah ditandatangani; foto tidak dapat diubah.",
   ERR_INVALID_INPUT: "Foto tidak dapat dibaca. Ambil ulang fotonya (JPEG atau PNG, maksimal 5 MB).",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON_COPY: Record<string, string> = {
-  reason: "Tulis alasan menghapus (3–500 huruf).",
+  reason: "Tulis alasan menghapus, 3 sampai 500 huruf.",
   visit_closed: "Kunjungan sudah selesai; foto baru tidak dapat ditambahkan.",
   examination_signed: "Foto ini bagian dari pemeriksaan yang sudah ditandatangani dan tidak dapat dihapus.",
   // media_add (0164): the consent was withdrawn between the action's read and the insert, or the visit belongs to another patient.
@@ -41,21 +42,18 @@ const REASON_COPY: Record<string, string> = {
   intimate_doctor: "Foto area pribadi hanya atas permintaan dokter. Pemeriksaan dokter untuk kunjungan ini belum dimulai.",
   exif: "Foto masih membawa data kamera atau lokasi. Ambil ulang lewat tombol Ambil Foto di halaman ini.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const file = (f: FormData, k: string) => {
   const v = f.get(k);
   return v instanceof Blob && v.size > 0 ? v : null;
 };
 function message(e: unknown) {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON_COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("foto: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Kirim ulang untuk memastikan; foto tidak akan tercatat dua kali.";
+  return unsure("foto", e, "Perubahan belum pasti tersimpan. Kirim ulang untuk memastikan; foto tidak akan tercatat dua kali.");
 }
 // A refusal before any command (bad input, stale page) is a known answer: the form gets a fresh key.
 const refuse = (p: MediaState, error: string): MediaState => ({ error, n: (p.n ?? 0) + 1 });
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function write(p: MediaState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<string | null>): Promise<MediaState> {
   const key = str(f, "key");
   const path = str(f, "path");

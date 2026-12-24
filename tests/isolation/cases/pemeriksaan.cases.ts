@@ -8,7 +8,6 @@
 // correcting that signed record, adding a signed addendum to it (HYG-AUDIT-55) and signing B's draft. HYG-AUDIT-8 / W4 fix A (Resep, D-06): B's doctor also drafts a prescription with
 // one line on B's visit; the sheet route reads it (getPrescription, and the sheet's own prescriptions lookup), and the actions add
 // creating a Resep on B's visit, adding to and removing from B's draft, and signing it. Synthetic data on a local database (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
   addPlanItem, closePlan, createPlan, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact,
@@ -19,9 +18,10 @@ import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinica
 import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -44,12 +44,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asDoctor = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "doctor", fn);
 
 let runs = 0;

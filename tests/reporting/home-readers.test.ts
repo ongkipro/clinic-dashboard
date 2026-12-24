@@ -16,7 +16,7 @@ import { loadQueue } from "../../src/app/(app)/kasir/data";
 import { loadShift, loadShifts } from "../../src/app/(app)/kasir/tutup/data";
 import { loadList } from "../../src/app/(app)/keluhan/data";
 import { loadPiutang } from "../../src/app/(app)/piutang/data";
-import { NOT_WATCHED, readBranchToday } from "../../src/app/(app)/ringkasan/cabang/today";
+import { readBranchToday } from "../../src/app/(app)/ringkasan/cabang/today";
 import { readCsOpenWork } from "../../src/app/(app)/ringkasan/cs/open-work";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -42,6 +42,7 @@ import { addLeave, cancelLeave, setWeek } from "../../src/modules/scheduling/ros
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 let h: Harness; let app: pg.Pool; let owner: pg.Pool;
@@ -78,12 +79,6 @@ async function page<R>(p: P, load: () => Promise<R>): Promise<Extract<R, { kind:
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
 const day = (plus = 0, timeZone = "Asia/Jakarta") => new Date(Date.now() + plus * 86_400_000).toLocaleDateString("en-CA", { timeZone });
 const monday = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, name: string): Promise<string> {
   const x = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -292,11 +287,9 @@ describe("the manager's home: each number equals the page it opens", () => {
       expect(Object.keys(await fast(CS, (db) => readCsOpenWork(db)))).toEqual(["unconfirmed", "reportedOverdue"]);
     } finally { await c.query("rollback"); c.release(); }
   });
-  it("another branch or another clinic is not found; what has no source is one short line of words", async () => {
+  it("another branch or another clinic is not found", async () => {
     expect(await code(as(BMGR, (db) => readBranchToday(db, A.b1)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(MGR, (db) => readBranchToday(db, A.b2)))).toBe("ERR_NOT_FOUND");
-    expect(NOT_WATCHED.length).toBeGreaterThan(0);
-    for (const x of NOT_WATCHED) expect(x).toMatch(/^[a-z ]+$/);
   });
 });
 

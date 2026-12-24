@@ -76,7 +76,9 @@ import "../ui/layer-press";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AREA_ICON } from "../art/icons";
 import { PATIENT_SEARCHERS } from "../../modules/patients/search/roles";
+import { sayLocked } from "./activity";
 import type { MenuCounts } from "./counts";
+import { forgetPage } from "./last-page";
 import { MenuCount } from "./menu-count";
 import { areaOf, areaOfGroup, hasInbox, isShortMenu, isSummary, type MenuGroup, type MenuItem, menuFor, NAV, type NavPage, placeOf, type QuickAction, quickActionsFor, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "./nav";
 import { HIT, onHit, PatientHits, wantsPatients } from "./patient-hits";
@@ -633,11 +635,13 @@ function useSignOut(staffId?: string) {
       () => false,
     );
     if (!ok) return setState("failed");
+    sayLocked(); // the other tabs of this browser cover themselves
     if (staffId) {
       writeList(pinKey(staffId), null);
       writeList(recentKey(staffId), null);
       writeList(openKey(staffId), null);
     }
+    forgetPage(); // the next person at this desk starts at their own home
     router.replace("/masuk");
     router.refresh();
   };
@@ -659,7 +663,7 @@ export function SignOut({ staffId, className }: { staffId?: string; className?: 
       </button>
       {state === "failed" && (
         <p role="alert" className={s.signOutError}>
-          Gagal keluar. Periksa koneksi lalu coba lagi.
+          Belum bisa keluar. Periksa koneksi, lalu coba lagi.
         </p>
       )}
     </>
@@ -877,14 +881,14 @@ function UserMenu({ staffId, name, roleLabel, clinic, saya, side = "bottom", onN
             }}
           >
             <LogOut aria-hidden="true" />
-            {signOut.state === "failed" ? "Gagal keluar. Coba lagi" : "Keluar"}
+            {signOut.state === "failed" ? "Belum bisa keluar. Coba lagi" : "Keluar"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {/* Outside the menu (only menu items belong in role="menu"); announced once. */}
       {signOut.state === "failed" && (
         <p role="alert" className="sr-only">
-          Gagal keluar. Periksa koneksi lalu coba lagi.
+          Belum bisa keluar. Periksa koneksi, lalu coba lagi.
         </p>
       )}
     </>
@@ -1032,6 +1036,10 @@ function TopBar(
       <span className="sr-only" data-slot="active-context">
         {props.clinic} · {props.name} · Sebagai {props.roleLabel}
       </span>
+      {/* On paper this line stands for the menu and the top bar (globals.css): whose page it is and who printed it. */}
+      <p className="m-0 hidden" data-slot="paper-head">
+        {props.clinic} · {props.branches.find((b) => b.id === props.activeBranchId)?.name ?? (props.tenantWide ? "Semua Cabang" : (props.branches[0]?.name ?? ""))} · dicetak oleh {props.name}
+      </p>
       {props.activeCrumb && (
         <span className="sr-only" data-slot="shell-crumb">
           {props.activeCrumb.group ? `${props.activeCrumb.group} · ` : ""}

@@ -41,7 +41,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <FormColumns side={<FormGuide title="Aturan kontrol gratis" items={[
         "Ada bila layanannya memberi kontrol, atau dokter penanggung jawab sudah mengisi hari kontrol di layanan itu.",
         "Untuk paket, kontrolnya muncul setelah sesinya dikerjakan.",
-        "Tanggal kontrol dipilih di sini, jamnya lewat Buat Janji. Satu kontrol dipakai satu kali.",
+        "Setelah tanggalnya disimpan, tombol Buat Janji muncul untuk memilih jamnya. Satu kontrol dipakai satu kali.",
       ]} />}>
         <FormSection stacked title="Pasien"><PatientPick href="/jadwal/kontrol/gratis" /></FormSection>
       </FormColumns>
@@ -59,7 +59,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle avatar title={d.patient.name} subtitle={`${d.patient.mrn} · Kontrol gratis`} back={{ label: TITLE, href: "/jadwal/kontrol/gratis" }} secondary={[{ label: "Ganti Pasien", href: "/jadwal/kontrol/gratis", icon: <UserSearch /> }]} />
       <div data-slot="card-pairs" className={CARD_PAIRS}>
-        {d.lines.length === 0 && <BlockedState reason="Belum ada layanan dengan kontrol gratis" unblock="Kontrol gratis ada bila layanannya memberi kontrol, atau dokter penanggung jawab sudah mengisi hari kontrol di layanan itu. Untuk paket, kontrolnya muncul setelah sesinya dikerjakan" />}
+        {d.lines.length === 0 && <BlockedState reason="Belum ada layanan dengan kontrol gratis" unblock="Untuk paket, kontrol gratis muncul setelah sesinya dikerjakan" />}
         {d.lines.map((l) => {
           const over = l.until < d.today;
           const planned = new Set(l.controls.filter((x) => x.state !== "cancelled").map((x) => x.control_date));

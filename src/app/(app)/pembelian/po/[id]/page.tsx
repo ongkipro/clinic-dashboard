@@ -9,15 +9,14 @@ import { type DataColumn, DataTable } from "../../../../../components/templates/
 import { ItemCell } from "../../../../../components/templates/person";
 import { DetailPage } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
-import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadPo } from "../../data";
 import { PoCancel, PoClose, PoSend } from "../../forms";
-import { branchQ, factLink, FOOT_CARD, muted, NotOkState, Saved } from "../../frame";
+import { branchQ, card, Corrected, Counted, factLink, FOOT_CARD, muted, NotOkState, Saved } from "../../frame";
 import { MedicinePanel } from "./medicine";
 import { PoApprovalPanel, poActionState } from "./approval";
 import { canSee, date, openLines, poState, qty, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Order Pembelian (PO) — Pembelian" };
+export const metadata: Metadata = { title: "Order Pembelian (PO) · Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -64,12 +63,12 @@ async function Body({ params, searchParams }: Props) {
           ) },
           ...(po.receipts.length > 0 ? [{ id: "po-penerimaan", label: "Penerimaan", content: (
             <DataTable caption="Penerimaan PO" rows={po.receipts.flatMap((r) => r.lines.map((l) => ({ ...l, at: r.received_at, note: r.delivery_note, receipt: r.id, reversed: !!r.reversed })))} rowKey={(l) => l.receipt_id} columns={[
-              { id: "item", label: "Item", cell: (l) => <ItemCell name={l.item} badge={l.reversed && <StatusBadge tone="locked">Dikoreksi</StatusBadge>} /> },
+              { id: "item", label: "Item", cell: (l) => <ItemCell name={l.item} badge={l.reversed && <Corrected />} /> },
               { id: "tanggal", label: "Tanggal", cell: (l) => <Link href={`/pembelian/penerimaan/${l.receipt}`} className={`${factLink} whitespace-nowrap`}>{date(l.at)}</Link> },
               { id: "surat", label: "Surat jalan", cell: (l) => l.note ?? "Tidak ada", off: (l) => !l.note },
               { id: "batch", label: "Batch", cell: (l) => l.batch_no },
               { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (l) => date(l.expiry) },
-              { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => `${qty(l.quantity)} ${l.unit}` },
+              { id: "jumlah", label: "Jumlah", numeric: true, cell: (l) => <Counted not={l.reversed}>{`${qty(l.quantity)} ${l.unit}`}</Counted> },
             ]} />
           ) }] : []),
         ]}>
@@ -78,7 +77,12 @@ async function Body({ params, searchParams }: Props) {
           <Saved ok={po.state === "draft" || ok === "terima" ? ok : undefined} />
           {send && <p className={muted}>Cetak PO atau simpan sebagai PDF, kirim ke pemasok, lalu tekan Tandai Terkirim. Sistem tidak mengirimnya sendiri.</p>}
           {po.state === "sent" && d.p.can_po && <p className={muted}>PO ini tercatat sudah dikirim ke pemasok. Bila belum, cetak atau simpan sebagai PDF lalu kirim sendiri.</p>}
-          {mismatch.map((r) => <p key={r.id} className={muted}>{`Tidak cocok saat diterima ${date(r.received_at)}: ${r.checks!.mismatch}`}</p>)}
+          {mismatch.length > 0 && (
+            <section aria-label="Yang tidak cocok" className={card}>
+              <h2 className="m-0 text-base font-semibold text-foreground">Yang tidak cocok</h2>
+              {mismatch.map((r) => <p key={r.id} className="m-0 text-sm [overflow-wrap:anywhere]"><Link href={`/pembelian/penerimaan/${r.id}`} className={factLink}>{`Penerimaan ${date(r.received_at)}`}</Link>{`: ${r.checks!.mismatch}`}</p>)}
+            </section>
+          )}
           {po.closed_short_reason && <BlockedState reason={`PO ditutup sebelum lengkap: ${po.closed_short_reason}`} unblock="Buat PO baru bila barangnya masih perlu" />}
           {po.state === "cancelled" && <BlockedState reason={`PO dibatalkan: ${po.cancel_reason}`} unblock="Buat PO baru bila masih perlu" />}
           {d.facts.draft && <BlockedState reason="Penerimaan untuk PO ini sudah disiapkan" unblock="Apoteker memeriksa dan mengonfirmasinya dulu" />}

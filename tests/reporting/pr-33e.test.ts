@@ -116,13 +116,24 @@ describe("Perlu ditangani", () => {
 describe("K14 and K13", () => {
   const out = html(ready());
   it("K14 shows % within target, median and a finding-titled trend with a data table", () => {
-    expect(section(out, "kpi-k14")).toMatch(/Dibalas sesuai SLA 90% SLA 15 menit: 18 dari 20/);
+    expect(section(out, "kpi-k14")).toMatch(/Dibalas tepat waktu 90% Batas 15 menit: 18 dari 20/);
     expect(section(out, "kpi-k14-15")).toMatch(/Dibalas ≤ 15 menit 80% 16 dari 20 lead/);
-    expect(section(out, "kpi-k14-median")).toMatch(/Median respons 12 menit/);
+    expect(section(out, "kpi-k14-median")).toMatch(/Waktu balas \(nilai tengah\) 12 menit/);
     const k = card(out, "respons");
     expect(k).toContain("Target 90% tercapai di 1 dari 2 minggu");
-    expect(k).toContain("Lead dibalas sesuai SLA yang berlaku saat lead masuk, pada jam buka, per minggu");
+    expect(k).toContain("Lead dibalas dalam batas waktu yang berlaku saat lead masuk, pada jam buka, per minggu");
     expect(k).toMatch(/Tabel data .*M1 90% M2 70%/);
+  });
+  it("one threshold of 15 minutes gives one share, not the same figure twice", () => {
+    const share = { state: "value", num: 18, den: 20 } as const;
+    const o = html(ready(data({ k14: { ...data().k14, within: share, within15: share, slaMix: [{ minutes: 15, leads: 20, within: 18 }] } as never })));
+    expect(o).toContain('id="kpi-k14"');
+    expect(o).not.toContain('id="kpi-k14-15"');
+  });
+  it("late leads that came in while the branch was closed have a line of their own, so the owner's count and this one add up", () => {
+    const o = html(ready(data({ afterHours: 5 })));
+    expect(text(o)).toContain("5 lead masuk di luar jam buka, belum dibalas");
+    expect(text(html(ready(data({ afterHours: 0 }))))).not.toContain("di luar jam buka, belum dibalas");
   });
   it("K14 with no leads has no rate and no median", () => {
     const o = html(ready(data({ k14: { median: null, within: { state: "value", num: 0, den: 0 }, within15: { state: "value", num: 0, den: 0 }, slaMix: [], trend: [], href: "/lead" } })));
@@ -259,14 +270,14 @@ describe("K14 / K13 mapping (pure)", () => {
     const out = text(html(ready(data({ slaMinutes: 30, k14: k }))));
     const sec = section(html(ready(data({ slaMinutes: 30, k14: k }))), "kpi-k14");
     expect(section(html(ready(data({ slaMinutes: 30, k14: k }))), "kpi-k14-15")).toContain("Dibalas ≤ 15 menit 25%");
-    expect(sec).toContain("SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2");
+    expect(sec).toContain("Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2");
     expect(sec).not.toMatch(/dalam 30 menit/);
     expect(out).toContain("50%");
   });
   it("a refused K14 is 'Tidak tersedia untuk peran ini'; no leads is no rate, not 0 %", () => {
     expect(section(html(ready(data({ k14: k14From(null, "/lead") }))), "kpi-k14")).toContain(FORBIDDEN);
     const none = html(ready(data({ k14: k14From({ ...x, leads: 0, answered: 0, median_minutes: null, within_15m: 0, within_sla: 0, sla_mix: [] }, "/lead") })));
-    expect(section(none, "kpi-k14-median")).toContain("Median respons Belum tersedia");
+    expect(section(none, "kpi-k14-median")).toContain("Waktu balas (nilai tengah) Belum tersedia");
     expect(section(none, "kpi-k14")).not.toMatch(/\b0%/);
   });
   it("K13 rows from by_grp1; an unknown source is dropped, never relabelled", () => {
@@ -435,7 +446,7 @@ describe("readCsSummary on the real readers (PostgreSQL, synthetic; role and bra
     expect(d.waiting[0].waitingMinutes).toBeGreaterThan(30);
     expect(d.unassigned).toEqual({ state: "value", n: 1 }); // the open B lead has no assignee
     const sec = section(html({ scope: "Semua Cabang", state: { kind: "ready", data: d } }), "kpi-k14");
-    expect(sec).toContain("SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2");
+    expect(sec).toContain("Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2");
     expect(sec).not.toMatch(/dalam 30 menit/);
   });
   it("Scenario PR-33e on PostgreSQL: a lead unanswered for 20 minutes during opening hours is overdue against a 15-minute target; controls are not", async () => {

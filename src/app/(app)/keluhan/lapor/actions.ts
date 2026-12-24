@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { unsure } from "../../../../lib/unsure";
 import { flagComplaint, type ServiceCategory, type Triage } from "../../../../modules/clinical/complaints/complaints";
 import { flagMessage } from "../../../../modules/messaging/inbox/flag";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
@@ -17,7 +19,6 @@ import { CATEGORY_LABEL, TRIAGE } from "../labels";
 import { flagLowSurvey } from "./survey";
 
 export type LaporState = { error?: string; taskId?: string; n?: number; values?: { kind: string; triage: string; category: string; summary: string; branch: string; visit: string } };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASON: Record<string, string> = {
   triage_required: "Pilih triase.",
   already_flagged: "Keluhan ini sudah dilaporkan dan belum selesai ditangani.",
@@ -25,18 +26,17 @@ const REASON: Record<string, string> = {
   route_first: "Arahkan percakapan ke cabang lebih dulu.",
   match_patient_first: "Cocokkan percakapan dengan pasien lebih dulu.",
   "message not found": "Pesan tidak ditemukan. Muat ulang halaman.",
-  "role may not raise this complaint": "Peran ini tidak dapat melaporkan keluhan jenis ini.",
-  "complaint for another branch": "Keluhan hanya dapat dilaporkan untuk cabang aktif.",
+  "role may not raise this complaint": "Peran Anda tidak dapat melaporkan keluhan jenis ini.",
+  "complaint for another branch": "Keluhan hanya bisa dilaporkan untuk cabang yang sedang Anda pakai. Ganti cabang dulu.",
 };
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran ini tidak dapat melaporkan keluhan ini.",
+  ERR_FORBIDDEN: "Peran Anda tidak dapat melaporkan keluhan ini.",
   ERR_NOT_FOUND: "Pasien, kunjungan atau cabang tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat keluhan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Laporan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 export async function laporAction(p: LaporState, f: FormData): Promise<LaporState> {
   const n = p.n ?? 0;
@@ -71,10 +71,9 @@ export async function laporAction(p: LaporState, f: FormData): Promise<LaporStat
     revalidatePath("/keluhan", "layout");
     return { taskId: r.taskId, n: n + 1 };
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", n: nAfter(p, e), values };
+    if (e instanceof GoLiveBlockedError) return { error: "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n: nAfter(p, e), values };
     if (e instanceof CommandError) return { error: REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, n: nAfter(p, e), values };
     // the error's name only: its text may repeat the summary
-    console.error("keluhan-lapor: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Keluhan belum pasti tersimpan. Tekan Laporkan Keluhan lagi untuk memastikan.", n, values };
+    return { error: unsure("keluhan-lapor", e, "Keluhan belum pasti tersimpan. Tekan Laporkan Keluhan lagi untuk memastikan."), n, values };
   }
 }

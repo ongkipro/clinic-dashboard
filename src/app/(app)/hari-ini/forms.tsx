@@ -20,11 +20,7 @@ import type { ClosingOpen } from "../../../modules/visits/visits";
 import { checkInAction, closeVisitAction, closingOpenAction, type VisitState } from "./actions";
 import { ClosingNote } from "./closing-note";
 import { FormNotice } from "../../../components/ui/form-notice";
-
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
+import { Key } from "../../../components/ui/form-key";
 
 // The board is a server render: refresh it while it is visible (a check-in in another tab shows up without a reload).
 // Every refresh carries PASSIVE_COOKIE, so an unattended screen still idle-locks (IAM-7 120 s, SET-35); real input is
@@ -120,7 +116,7 @@ export function VisitMenu({ ctx, id, label, links, close }: { ctx: RenderedConte
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button ref={button} variant="ghost" size="icon-sm" aria-label={`Tindakan lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
+          <Button ref={button} variant="ghost" size="icon-sm" aria-label={`Aksi lain untuk ${label}`}><Ellipsis aria-hidden="true" /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-48 max-w-[min(20rem,calc(100vw-2rem))]">
           {links.map((l) => <DropdownMenuItem key={l.href} asChild><HeaderAnchor link={l} className="no-underline" /></DropdownMenuItem>)}

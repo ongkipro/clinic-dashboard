@@ -4,8 +4,9 @@
 // and stays after an unknown outcome or a refusal before the database call (kasir/retry.ts).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { choosePackage, recordNoPurchase, unchoosePackage, withdrawNoPurchase } from "../../../modules/pharmacy/choices";
@@ -14,13 +15,12 @@ import { nAfter } from "../kasir/retry";
 import { isReason } from "./choices-labels";
 
 export type ChoiceState = { error?: string; ok?: string; n?: number };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya BC cabang ini yang mencatat pilihan pasien.",
   ERR_NOT_FOUND: "Data tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Keadaan kunjungan sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau layanannya sedang dihentikan. Hubungi Owner.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
@@ -36,15 +36,13 @@ const REASON: Record<string, string> = {
   package_chosen: "Ada paket yang dipilih pasien. Batalkan pilihan paket dulu.",
   visit_billed: "Kunjungan ini sudah punya tagihan.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const stay = (p: ChoiceState, error: string): ChoiceState => ({ error, n: p.n ?? 0 });
 const message = (e: unknown) => {
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("pendampingan: choice failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 
 async function run(p: ChoiceState, f: FormData, fn: (db: Db, key: string, visit: string) => Promise<unknown>, ok: string): Promise<ChoiceState> {
   const key = str(f, "key");

@@ -2,7 +2,7 @@
 // (with Tarik Ajuan for its requester and a link to Persetujuan for reviewers), and the version
 // history. Clinical content only for the DEC-046 (2) roles; every member sees the commercial part.
 import type { Metadata } from "next";
-import { ListChecks, Pencil } from "lucide-react";
+import { Boxes, ListChecks, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -19,6 +19,7 @@ import { KIND_LABEL, rupiah, SCOPE_LABEL, TAX_LABEL } from "../labels";
 import { Facts, KIND_ICON, RefusedPage, VersionList } from "../page-parts";
 
 export const metadata: Metadata = { title: "Item Katalog" };
+const STOCK_ADDERS = new Set(["pharmacist", "purchasing", "admin_pusat"]); // stock_context can_edit_items
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 function Clinical({ v }: { v: VersionRow }) {
@@ -92,6 +93,17 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </>
         ) : <Facts rows={p.contents.rows.map((r) => [r.service ?? "Layanan", `${r.count} sesi`])} />}
         {fills && <Button asChild variant={empty ? "default" : "outline"} size="sm" className="justify-self-start"><Link href={`/kasir/paket-saldo/isi-paket?versi=${p.contents.versionId}`} className="no-underline"><ListChecks />{empty ? "Atur Isi Paket" : "Buka Isi Paket"}</Link></Button>}
+      </div>
+    ),
+  });
+  if (c && p.stocked !== undefined) sections.push({
+    id: "stok",
+    label: "Stok",
+    side: true,
+    content: p.stocked ? <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/stok/item/${p.stocked}`} className="no-underline"><Boxes />Lihat Stok</Link></Button> : (
+      <div className="grid min-w-0 gap-3">
+        <p className="m-0 text-sm text-muted-foreground">{`Stoknya belum dicatat, jadi belum bisa dipesan, diterima, atau diserahkan.${STOCK_ADDERS.has(p.role) ? "" : " Apoteker, Pembelian, atau Admin Pusat menambahkannya di Master Item."}`}</p>
+        {STOCK_ADDERS.has(p.role) && <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/stok/item/baru?katalog=${p.item.id}`} className="no-underline"><Boxes />Catat Stoknya</Link></Button>}
       </div>
     ),
   });

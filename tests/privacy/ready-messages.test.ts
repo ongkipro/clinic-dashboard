@@ -1,5 +1,7 @@
 // The ready messages (q-privacy-7, -8, -9, -12, -13, -14): what the clinic knows is filled in, what it does not know stays a visible blank, and no message
 // carries clinical content, a store word or a dash that reads like a machine. The breach letters print no draft mark.
+import { ACTIVITIES, contactKeep, PERIODS } from "../../src/app/(app)/privasi/kebijakan/text";
+import { RESTRICTION_PURPOSE_LABEL } from "../../src/modules/privacy/requests/requests";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -69,5 +71,17 @@ describe("the breach letters (C14a, C14b)", () => {
     const paper = html.slice(html.indexOf('data-print="a4"'));
     for (const x of ["Pada 24 Desember 2026 pukul 10.00 WIB kami mengetahui", "Yang dapat Anda lakukan", "Jangan memberikan kode OTP", "Petugas Pelindungan Data Klinik Sintetis"]) expect(paper).toContain(x);
     expect(paper).not.toMatch(/Draf|penasihat hukum|advokat|undefined/);
+  });
+});
+
+describe("the retention paper (/privasi/kebijakan)", () => {
+  const cells = (months: number | null) => [...PERIODS, ...ACTIVITIES].map((x) => contactKeep(x.keep, months));
+  it("prints the clinic's own period for people who are no patient, and promises no number without one", () => {
+    expect(cells(12).filter((c) => c.includes("12 bulan sejak kontak terakhir"))).toHaveLength(3);
+    expect(cells(null).filter((c) => c.includes("belum ditetapkan klinik"))).toHaveLength(3);
+    expect([...cells(12), ...cells(null)].join(" ")).not.toMatch(/24 bulan|sementara|[{}]/);
+  });
+  it("names no testimonials (Permenkes 1787/2010 Pasal 5)", () => {
+    expect([...PERIODS.map((p) => p.data), ...Object.values(RESTRICTION_PURPOSE_LABEL)].join(" ")).not.toMatch(/testimoni/i);
   });
 });

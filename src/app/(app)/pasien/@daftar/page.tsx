@@ -19,9 +19,9 @@ async function Body() {
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "daftar pasien", page: "/pasien" }} />;
   if (d.kind === "marketing") {
     return (
-      <ListPage as="section" title={TITLE} subtitle="Hanya pasien yang menyetujui pesan promo WhatsApp."
+      <ListPage as="section" title={TITLE} subtitle="Pasien yang setuju menerima pesan promo WhatsApp."
         primaryAction={{ label: "Buka Kampanye & Segmen", href: "/kampanye", icon: <Megaphone aria-hidden="true" /> }}
-        state={d.contacts.length === 0 ? { kind: "empty", message: "Belum ada pasien yang menyetujui pesan promo." } : { kind: "rows" }}>
+        state={d.contacts.length === 0 ? { kind: "empty", message: "Belum ada pasien yang setuju menerima pesan promo." } : { kind: "rows" }}>
         <DataTable caption="Kontak promo" rows={d.contacts} rowKey={(c) => c.id} from="32em" columns={[
           { id: "nama", label: "Pasien", cell: (c) => <PersonCell name={c.fullName} /> },
           { id: "hp", label: "Nomor HP", cell: (c) => <span className="tabular">{c.phone ?? "Tanpa nomor HP"}</span>, off: (c) => !c.phone },
@@ -32,7 +32,7 @@ async function Body() {
   const canCreate = ["fo_cashier", "central_cs"].includes(d.role);
   return (
     <PatientList ctx={d.ctx} branches={d.branches.map((b) => ({ id: b.id, name: b.name }))} segments={d.segments}
-      head={<PageTitle title={TITLE} subtitle={canCreate ? "Cari pasien lama, atau daftarkan pasien baru." : "Cari pasien, lalu buka datanya."}
+      head={<PageTitle title={TITLE} subtitle={canCreate ? "Cari pasien, atau daftarkan yang baru." : "Cari pasien, lalu buka datanya."}
         action={canCreate ? { label: "Daftarkan Pasien Baru", href: "/pasien/baru", icon: <UserPlus aria-hidden="true" /> } : undefined} />} />
   );
 }

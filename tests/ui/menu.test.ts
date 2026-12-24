@@ -162,6 +162,7 @@ const NEW: Record<string, [href: string, roles: string]> = {
   "angka-awal": ["/layanan/angka-awal", "FH"], // DECIDED-q-clinical C1 (0344)
   "promo-berlaku": ["/katalog/promo", "FO CS BC"], // q-market-2 (0327)
   laporan: ["/laporan", "O F M MK CS PH PU AU"],
+  "rekap-lead": ["/lead/rekap", "CS BC M O"], // FEATURES-20261224 Hubungi Lagi (0366)
   pengaturan: ["/pengaturan", "O AP M FH PH MK PU"],
   "pelaksana-komisi": ["/komisi/pelaksana", "F M"], // RULES-BUILD P10 (0255)
   "sisa-bahan": ["/ruang/sisa", "N T D"], // PLAN ranks 25 and 26 (0199)
@@ -181,6 +182,10 @@ const NEW: Record<string, [href: string, roles: string]> = {
   "calon-pasien": ["/privasi/calon-pasien", "O"], // ACCESS-12, -13, -30
   "kebijakan-data": ["/privasi/kebijakan", "O"], // ACCESS-15
   "laporan-gratis": ["/laporan/gratis", "O AU"], // RULES-BUILD P06 (0259)
+  "kartu-alat": ["/logbook/alat", "N M FH D T PH O AP AU"], // FEATURES-20261224 no. 5 (0367)
+  "mutu-layanan": ["/kepatuhan/mutu", "FH M O AP AU"], // NEEDS-20261224 (0397)
+  "rekap-dinas": ["/kepatuhan/rekap", "FH RO M O AP AU"], // NEEDS-20261224 (0397)
+  "biaya-rutin": ["/keuangan/biaya-rutin", "F M O AU"], // FEATURES-20261224 (0372)
   "kas-kecil": ["/keuangan/kas-kecil", "F M O AU"], // RULES-BUILD P13 (0273)
   "saldo-bank": ["/keuangan/rekon/bank", "F O AU"], // RULES-BUILD P13 (0273)
   "tutup-bulan": ["/keuangan/tutup-bulan", "F O"], // GAPS N10 point 4 (0286)
@@ -195,9 +200,9 @@ const SAME_PAGE: Record<string, string> = { "papan-klinik": "/hari-ini", "check-
 const TARGET: Record<Role, [number, string]> = {
   owner: [8, "Ringkasan · Persetujuan · Jadwal · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pesan · Lead · Pengingat & Aftercare · Kampanye & Promo · Situs Klinik · Ringkasan Keuangan · Piutang & Kewajiban · Buku Besar · Komisi · Laporan · Audit · Privasi & Data · Kepatuhan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
   admin_pusat: [6, "Ringkasan · Jadwal · Pasien · Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pengingat & Aftercare · Kampanye & Promo · Situs Klinik · Tagihan Server · Kepatuhan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
-  manager: [8, "Ringkasan · Persetujuan · Hari Ini · Jadwal · Antrean · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pembelian · Pesan · Lead · Tindak Lanjut · Pengingat & Aftercare · Biaya & Kas Kecil · Aturan Komisi · Laporan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
+  manager: [8, "Ringkasan · Persetujuan · Hari Ini · Jadwal · Antrean · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pembelian · Pesan · Lead · Tindak Lanjut · Pengingat & Aftercare · Biaya & Kas Kecil · Aturan Komisi · Laporan · Mutu Layanan · Rekap untuk Dinas · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
   facility_head: [6, "Ringkasan · Persetujuan · Pasien · Antrean Dokter · Pelimpahan Tindakan · Permintaan Klinis · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Penarikan Batch · Pengingat & Aftercare · Situs Klinik · Log Audit · Kepatuhan · SATUSEHAT · Staf · Pengaturan"],
-  records_officer: [1, "Persetujuan · Pasien · Surat · Insiden · Log Audit · SATUSEHAT"],
+  records_officer: [1, "Salinan Rekam Medis · Persetujuan · Pasien · Surat · Insiden · Log Audit · Rekap untuk Dinas · SATUSEHAT"],
   fo_cashier: [2, "Hari Ini · Jadwal · Booking Online Masuk · Antrean · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Harga & Promo · Pesan"],
   central_cs: [2, "Ringkasan · Jadwal · Booking Online Masuk · Pasien · Keluhan & Insiden · Harga & Promo · Pesan · Lead · Tindak Lanjut · Pengingat & Aftercare · Laporan"],
   bc: [2, "Pasienku · Jadwal · Pasien · Pendampingan · Keluhan & Insiden · Harga & Promo · Pesan · Lead · Tindak Lanjut"],

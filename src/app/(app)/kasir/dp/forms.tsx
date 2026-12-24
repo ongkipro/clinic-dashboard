@@ -33,7 +33,7 @@ export function Forfeit({ ctx, deposit, who, amount }: P) {
 export function MoneyBack({ ctx, deposit, who, amount }: P) {
   return (
     <PaperSheet ctx={ctx} action={moneyBackAction} label="Kembalikan Uang" name={`Kembalikan uang DP ${who}`} save="Ajukan Pengembalian" hidden={{ deposit }}
-      note={`${amount} ditahan lalu dibayar setelah disetujui manajer cabang atau owner, paling lambat hari ketujuh.`}>{(typed) => (
+      note={`${amount} ditahan lalu dibayar setelah disetujui manajer cabang atau Owner, paling lambat hari ketujuh.`}>{(typed) => (
       <>
         <Field label="Bank pasien" optional help="Isi ketiganya bila uang ditransfer. Kosongkan bila diambil tunai.">{(c) => <input {...c} name="acc_bank" maxLength={60} defaultValue={typed("acc_bank")} placeholder="Contoh: BCA" autoComplete="off" className={FIELD_INPUT} />}</Field>
         <Field label="Nama pemilik rekening" optional>{(c) => <input {...c} name="acc_holder" maxLength={100} defaultValue={typed("acc_holder")} placeholder="Nama sesuai rekening" autoComplete="off" className={FIELD_INPUT} />}</Field>

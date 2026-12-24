@@ -3,27 +3,14 @@
 // errors are mapped outside it (the T-038 lesson: a raised error rolls the claim back). No money moves
 // here: booking-DP effects (PR-22) arrive with the cashier (M4).
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, runCommand, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class AppointmentError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new AppointmentError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class AppointmentError extends CommandError {}
+const { call } = refusals(AppointmentError, KNOWN);
 
 export const APPOINTMENT_STATES = ["held", "booked", "confirmed", "arrived", "no_show", "cancelled", "rescheduled"] as const;
 export type AppointmentState = (typeof APPOINTMENT_STATES)[number];
@@ -67,6 +54,15 @@ async function command<T extends Json>(db: pg.ClientBase, command: string, key: 
 
 export const confirmAttendance = (db: pg.ClientBase, key: string, id: string) =>
   command<null>(db, "appointment.confirm", key, { id }, `select appointment_confirm($1) as r`, [id]);
+// Calls before the appointment that nobody answered (0385): written by hand, one row each. `seen`: how many the screen showed, so the same call from two
+// screens counts once.
+export type MissedCalls = { n: number; lastAt: Date; lastBy: string };
+export const noteUnanswered = (db: pg.ClientBase, key: string, id: string, seen: number) =>
+  command<number>(db, "appointment.call_unanswered", key, { id, seen }, `select appointment_call_note($1, $2) as r`, [id, seen]);
+export async function missedCalls(db: pg.ClientBase, branchId: string, date: string): Promise<Record<string, MissedCalls>> {
+  const r = (await call(() => db.query(`select appointment_call_list($1, $2::date) as r`, [branchId, date]))).rows[0].r as Record<string, { n: number; last_at: string; last_by: string }>;
+  return Object.fromEntries(Object.entries(r).map(([id, x]) => [id, { n: x.n, lastAt: new Date(x.last_at), lastBy: x.last_by }]));
+}
 export const cancelAppointment = (db: pg.ClientBase, key: string, id: string, reason: string) =>
   command<null>(db, "appointment.cancel", key, { id, reason }, `select appointment_cancel($1, $2) as r`, [id, reason]);
 export const markNoShow = (db: pg.ClientBase, key: string, id: string) =>

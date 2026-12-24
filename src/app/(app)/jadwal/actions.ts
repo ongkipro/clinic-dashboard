@@ -9,14 +9,17 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
+import { known } from "../kasir/retry";
 import { CommandError } from "../../../lib/command";
+import { keep, str, UUID } from "../../../lib/form";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { refundDepositForClinic } from "../../../modules/cashier/deposits/deposits";
 import { chooseDeposit } from "../../../modules/cashier/deposits/outcomes";
 import { findMatches, type Match } from "../../../modules/patients/patients";
 import {
-  calendar, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, DEPOSIT_RESULTS, markNoShow, permitsExpired, permitsNotValid, rescheduleByClinic, rescheduleShown,
+  calendar, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, DEPOSIT_RESULTS, markNoShow, noteUnanswered, permitsExpired, permitsNotValid, rescheduleByClinic, rescheduleShown,
 } from "../../../modules/scheduling/appointments/appointments";
 import { book, type BookingChannel, slots } from "../../../modules/scheduling/booking/booking";
 import { addToWaitlist, recordOfferOutcome, removeFromWaitlist } from "../../../modules/scheduling/waitlist/waitlist";
@@ -31,21 +34,22 @@ export type FindState = { error?: string; matches?: Match[]; q?: string; n?: num
 export type Slot = { value: string; start: string; label: string; staffId: string; staff: string; permit: "expired" | "not_valid" | null };
 export type SlotState = { error?: string; slots?: Slot[]; date?: string; asked?: string; next?: { date: string; label: string }[]; n?: number };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah janji ini.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah janji. Minta front office atau manajer cabang.",
   ERR_NOT_FOUND: "Janji, pasien atau layanan tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: klinik belum dibuka atau sedang ditangguhkan. Hubungi Owner.",
+  ERR_IDEMPOTENCY_CONFLICT: "Formulir ini sudah dikirim dengan isi lain. Muat ulang halaman, lalu periksa hasilnya.",
   slot_taken: "Slot itu baru saja terisi. Pilih slot lain.",
   service_gone: "Layanan ini tidak lagi ditawarkan di cabang ini. Batalkan janji ini, lalu buat janji baru untuk layanan lain.",
   patient_overlap: "Pasien sudah punya janji di jam yang sama.",
   before_no_show_time: "Belum bisa ditandai tidak datang: tunggu sampai lewat jam janji.",
-  not_scheduled: "Janji ini sudah tidak terjadwal.",
+  not_scheduled: "Janji ini sudah dipindah, dibatalkan, atau dicatat datang di layar lain. Muat ulang halaman.",
   not_booked: "Janji ini sudah dikonfirmasi atau tidak terjadwal.",
+  call_noted: "Panggilan ini baru saja dicatat di layar lain. Lihat jumlah terbarunya di baris ini.",
+  call_too_late: "Jam janji ini sudah lewat.",
   reason: "Tulis alasan pembatalan (minimal 3 huruf).",
   start: "Jam ini tidak bisa dipilih. Pilih jam lain.",
   same_slot: "Jadwalnya sama dengan yang sekarang.",
@@ -56,14 +60,14 @@ const COPY: Record<string, string> = {
   deposit_result_changed: "Hasil DP berubah sejak halaman ini dibuka. Baca hasil DP terbaru di halaman ini, lalu ulangi bila sudah sesuai.",
   // waitlist (0114)
   already_waiting: "Pasien ini sudah ada di daftar tunggu layanan ini.",
-  waitlist_closed: "Entri daftar tunggu ini sudah ditutup. Muat ulang halaman.",
-  not_offered: "Slot untuk entri ini sudah tidak ditawarkan. Muat ulang halaman.",
-  offer_changed: "Tawaran slot sudah berganti. Muat ulang halaman.",
+  waitlist_closed: "Pasien ini sudah tidak menunggu di daftar. Muat ulang halaman.",
+  not_offered: "Slot ini sudah tidak ditawarkan ke pasien. Muat ulang halaman.",
+  offer_changed: "Slot yang ditawarkan sudah berganti. Muat ulang halaman.",
   booked_appointment: "Buat janji untuk layanan ini di cabang ini dulu, lalu catat setuju.",
   // HYG-AUDIT-22 clinic-caused cancel (BILL-13)
   cause: "Pilih siapa yang membatalkan: pasien atau klinik.",
-  clinic_cause: "Pembatalan karena kendala klinik hanya oleh manajer cabang atau owner. Pilih Permintaan pasien, atau minta manajer.",
-  refund: "Pilih cara refund DP dan tulis alasan.",
+  clinic_cause: "Pembatalan karena kendala klinik hanya oleh manajer cabang atau Owner. Pilih Permintaan pasien, atau minta manajer.",
+  refund: "Pilih cara mengembalikan DP dan tulis alasannya.",
   // 0249: a DP goes back the way it came
   paid_from_balance: "DP ini dibayar dari saldo. Pilih Masuk saldo pasien.",
   opening_to_balance: "DP dari data awal masuk ke saldo dulu. Pilih Masuk saldo pasien.",
@@ -73,19 +77,17 @@ const COPY: Record<string, string> = {
   "deposit not found": "DP tidak ditemukan di cabang ini. Muat ulang halaman.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   // 0262: the patient was treated on another visit that day
-  visited_here: "Pasien ini dilayani di cabang ini pada hari yang sama, jadi DP tidak hangus. Buka janjinya, lalu pilih Datang, Layanan Tidak Dilakukan.",
+  visited_here: "Pasien ini dilayani di cabang ini pada hari yang sama, jadi DP tidak hangus. Buka janjinya, lalu pilih Gabungkan bila layanannya dikerjakan, atau Datang, Layanan Tidak Dilakukan.",
+  patient_is_here: "Pasien ini datang ke cabang ini hari ini, jadi janjinya bukan tidak datang. Buka janjinya, lalu pilih Gabungkan.",
   visited_elsewhere: "Pasien ini dilayani di cabang lain pada hari yang sama. Minta manajer cabang yang memutuskan.",
   move_reason: "Tulis alasan klinik mengubah jadwal (minimal 3 huruf).",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const done = <S extends { n?: number }>(prev: S, s: S): S => ({ ...s, n: (prev.n ?? 0) + 1 });
 const message = (e: unknown) => {
   // Production before the vendor go-live gate is clear (ARCH-10): a known refusal, not an unknown failure.
-  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("jadwal: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
+  return unsure("jadwal", e);
 };
 
 async function ctxOr<S extends { n?: number; error?: string }>(prev: S, f: FormData) {
@@ -105,7 +107,7 @@ async function write(prev: JadwalState, f: FormData, work: (db: Parameters<Param
     await withTenantContext(await appPool(), c.ctx, (db) => work(db, key));
   } catch (e) {
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir pattern).
-    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return { error: message(e), values: keep(f), n: prev.n ?? 0 };
+    if (!known(e)) return { error: message(e), values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
@@ -145,6 +147,7 @@ function finish(f: FormData, s: JadwalState, to: string, what: string): JadwalSt
   if (s.error === COPY.deposit_result_changed) revalidatePath(`/jadwal/${str(f, "id")}`);
   if (s.ok && str(f, "page") === "1") redirect(`/jadwal/${to}?hasil=${what}${parseAffectedFrom(str(f, "asal")) ? `&asal=${encodeURIComponent(str(f, "asal"))}` : ""}`);
   if (s.ok && str(f, "page") === "online") redirect(`/jadwal/online?${new URLSearchParams({ ...(UUID.test(str(f, "cabang")) ? { cabang: str(f, "cabang") } : {}), hasil: what })}`);
+  if (s.ok && str(f, "page") === "besok") redirect(`/jadwal/daftar?${new URLSearchParams({ ...(UUID.test(str(f, "cabang")) ? { cabang: str(f, "cabang") } : {}), hari: "besok", ...(DATE.test(str(f, "dari")) ? { dari: str(f, "dari") } : {}), hasil: what })}`);
   return s;
 }
 
@@ -159,15 +162,15 @@ const addDays = (d: string, n: number) => {
 export async function slotsAction(prev: SlotState, f: FormData): Promise<SlotState> {
   const c = await ctxOr(prev, f);
   if ("stop" in c) return c.stop!;
-  const branch = str(f, "branch"), version = str(f, "version"), date = str(f, "date"), staff = str(f, "staff");
-  if (!UUID.test(branch) || !UUID.test(version) || !DATE.test(date) || (staff && !UUID.test(staff))) return done(prev, { error: "Pilih layanan dan tanggal." });
+  const branch = str(f, "branch"), version = str(f, "version"), date = str(f, "date"), staff = str(f, "staff"), moving = str(f, "moving");
+  if (!UUID.test(branch) || !UUID.test(version) || !DATE.test(date) || (staff && !UUID.test(staff)) || (moving && !UUID.test(moving))) return done(prev, { error: "Pilih layanan dan tanggal." });
   const asked = [version, staff, date].join("|");
   const tz = str(f, "tz") || "Asia/Jakarta";
   const clock = new Intl.DateTimeFormat("id-ID", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
   const dayFmt = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   try {
     return await withTenantContext(await appPool(), c.ctx, async (db) => {
-      const ask = (d: string) => slots(db, { branchId: branch, versionId: version, date: d, staffId: staff || null });
+      const ask = (d: string) => slots(db, { branchId: branch, versionId: version, date: d, staffId: staff || null, moving: moving || undefined });
       const s = await ask(date);
       // performer names from the branch's calendar reader (the same projection the filter chips use); a slot whose performer is unnamed still shows
       const names = new Map<string, string>();
@@ -272,6 +275,14 @@ export async function cancelAction(prev: JadwalState, f: FormData): Promise<Jadw
   },
     "Janji dibatalkan oleh klinik. DP dikembalikan ke pasien."), id, "dibatalkan");
 }
+// Tidak Diangkat (0385): a call before the appointment that nobody answered. A refusal because somebody else changed the row shows the row as it is now.
+export async function unansweredAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
+  const id = str(f, "id"), seen = str(f, "seen");
+  if (!UUID.test(id) || !/^\d{1,4}$/.test(seen)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  const s = await write(prev, f, (db, key) => noteUnanswered(db, key, id, Number(seen)), "Dicatat tidak diangkat.", "/jadwal/daftar");
+  if (s.error === COPY.call_noted) revalidatePath("/jadwal/daftar");
+  return s;
+}
 export async function noShowAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
   const id = str(f, "id");
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
@@ -311,5 +322,5 @@ export async function waitlistOutcomeAction(prev: JadwalState, f: FormData): Pro
   if (!UUID.test(entry) || !UUID.test(offered)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   if (booked && !UUID.test(booked)) return done(prev, { error: COPY.booked_appointment });
   return write(prev, f, (db, key) => recordOfferOutcome(db, key, entry, offered, booked || null),
-    booked ? "Pasien setuju; entri ditutup dengan janjinya." : "Pasien menolak; entri kembali menunggu.", "/jadwal/tunggu");
+    booked ? "Pasien setuju. Janjinya tercatat dan pasien keluar dari daftar tunggu." : "Pasien menolak slot ini dan tetap menunggu di daftar.", "/jadwal/tunggu");
 }

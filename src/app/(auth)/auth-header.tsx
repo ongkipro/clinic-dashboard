@@ -7,7 +7,7 @@ import s from "./auth.module.css";
 
 const BRAND = {
   app: { Icon: Flower2, name: PRODUCT },
-  vendor: { Icon: Shield, name: "Konsol Vendor" },
+  vendor: { Icon: Shield, name: `${PRODUCT} Konsol Pengelola` },
 } as const;
 
 export function AuthHeader({ surface = "app", title, lead }: { surface?: keyof typeof BRAND; title: string; lead?: React.ReactNode }) {

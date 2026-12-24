@@ -100,7 +100,7 @@ export function SiteSettingsForm({
             <Check name="showDoctors" on={site?.showDoctors ?? false}>Tampilkan halaman Dokter (hanya dokter yang sudah setuju)</Check>
           </div>
         </FormRow>
-        <FormRow label="Harga dan gelar" help={counselGateOpen ? "Harga biasa boleh ditampilkan dengan yang termasuk di dalamnya. Gelar hanya sebagai keterangan di profil dokter, bukan di kalimat promosi." : "Bisa dinyalakan setelah Owner mengaktifkan isi situs di Kepatuhan."}>
+        <FormRow label="Harga dan gelar" help={counselGateOpen ? "Harga biasa boleh tampil bila disertai apa saja yang termasuk. Gelar hanya sebagai keterangan di profil dokter, bukan di kalimat promosi." : "Bisa dinyalakan setelah Owner mengaktifkan isi situs di Kepatuhan."}>
           <div role="group" aria-label="Harga dan gelar" className="-my-1.5 grid min-w-0">
             <Check name="tariffListAllowed" on={site?.tariffListAllowed ?? false} disabled={!counselGateOpen}>Tampilkan harga untuk perawatan yang ditandai</Check>
             <Check name="doctorTitlesAllowed" on={site?.doctorTitlesAllowed ?? false} disabled={!counselGateOpen}>Tampilkan gelar tambahan dokter</Check>
@@ -200,7 +200,7 @@ export function ServiceWebForm({ ctx, service, tariffAllowed }: { ctx: RenderedC
           <div className="-my-1.5 grid min-w-0">
             <Check name="published" on={wf?.published ?? false}>Tampilkan perawatan ini di situs</Check>
             <Check name="publishPrice" on={wf?.publishPrice ?? false}>Tampilkan harga</Check>
-            {!tariffAllowed && <p className={`${FIELD_HINT} pb-1.5`}>Harga tidak tampil sebelum izin harga dinyalakan di bagian Identitas.</p>}
+            {!tariffAllowed && <p className={`${FIELD_HINT} pb-1.5`}>Harga tampil setelah pilihan harga dinyalakan di bagian Identitas.</p>}
           </div>
           <Field label="Catatan harga" optional help="Contoh: Mulai dari Rp350.000 per sesi. Ikut tampil hanya bila harga ditampilkan.">
             {(c) => <input {...c} name="priceNote" maxLength={200} defaultValue={wf?.priceNote ?? ""} placeholder="Keterangan di samping harga" className={FIELD_INPUT} />}
@@ -222,7 +222,7 @@ export function ServiceWebForm({ ctx, service, tariffAllowed }: { ctx: RenderedC
         </FormSection>
 
         <FormSection title="Pemulihan dan sesi" stacked>
-          <Field label="Masa pemulihan" optional help="Contoh: Kemerahan ringan 1–2 hari">
+          <Field label="Masa pemulihan" optional help="Contoh: Kemerahan ringan 1 sampai 2 hari">
             {(c) => <input {...c} name="downtime" maxLength={200} defaultValue={wf?.downtime ?? ""} placeholder="Yang dirasakan" className={FIELD_INPUT} />}
           </Field>
           <div className={PAIR}>
@@ -306,7 +306,7 @@ export function ServiceReview({ ctx, service, webField: wf, reviewed, primary }:
         </dl>
       </div>
       <Disclosure summary="Detail teknis">
-        <p className={`${FIELD_HINT} pb-1`}>{`Versi katalog ${service.activeVersion}. Sidik teks ${wf.currentArtifactSha}.`}</p>
+        <p className={`${FIELD_HINT} pb-1`}>{`Versi katalog ${service.activeVersion}. Kode teks ${wf.currentArtifactSha}.`}</p>
       </Disclosure>
     </FormSection>
   );

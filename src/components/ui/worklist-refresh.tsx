@@ -1,8 +1,8 @@
 "use client";
 // A work list that keeps itself current (PLAN.md rank 7): re-renders the server page every 30 s while it is visible, and at once when a
 // screen that slept longer than that wakes up. A refresh only merges the new server answer, so text typed in a form of the list, the focus
-// and the scroll position stay. The same rules as Hari Ini's Refresh (hari-ini/forms.tsx): a round with no pointer or key input since the
-// previous one carries PASSIVE_COOKIE, so an unattended screen still locks (IAM-7, SET-35). The cookie is only for that one request: the first
+// and the scroll position stay. The same rules as Hari Ini's Refresh (hari-ini/forms.tsx): every round
+// carries PASSIVE_COOKIE, so a refresh is never activity and an unattended screen still locks (IAM-7, SET-35). The cookie is only for that one request: the first
 // input clears it (a click during the round counts as use), and it ends by itself after 5 s if the round never reports back.
 // Before each round the liveness address is asked first. A refresh whose request fails (no network, a gateway page during a restart) makes
 // the router load the whole page again, which would drop the typed text; such a round is skipped and the next one tries again.
@@ -11,8 +11,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
 import { PASSIVE_COOKIE } from "../../auth/policy";
+import { idle } from "../shell/idle-left";
 
 const INPUT = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+/** Covered, or so close to the limit that the answer would be the lock page. */
+const locks = () => "screenLocked" in document.documentElement.dataset || idle.left() < 10_000;
 const passive = (on: boolean) => {
   const secure = location.protocol === "https:" ? "; secure" : "";
   document.cookie = `${PASSIVE_COOKIE}=${on ? "1; max-age=5" : "; max-age=0"}; path=/; samesite=strict${secure}`;
@@ -40,13 +43,14 @@ export function WorklistRefresh({ every = 30_000 }: { every?: number }) {
     };
     const round = async () => {
       // under the lock cover (shell/activity.tsx) an answer of the server would be the lock page, and what was typed would be gone
-      if (document.visibilityState !== "visible" || asking || "screenLocked" in document.documentElement.dataset) return;
+      if (document.visibilityState !== "visible" || asking || locks()) return;
       asking = true;
       const up = await reachable();
       asking = false;
-      if (gone || !up) return;
+      if (gone || !up || locks()) return; // the lock may have come while it asked
       last = Date.now();
-      passive(!touched.current);
+      // Real input is reported by the shell itself (shell/activity.tsx).
+      passive(true);
       touched.current = false;
       start(() => router.refresh());
     };

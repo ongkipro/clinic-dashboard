@@ -33,7 +33,7 @@ export const REASON = {
   k4Incomplete: (n: number) => `${n} pembatalan tanpa tanggal, jadi umur piutang belum bisa dihitung`,
   k17Branch: "Komisi terutang di sini dihitung untuk seluruh klinik; lihat Semua Cabang",
   batchesBranch: "Batch komisi berlaku untuk semua cabang",
-  openingIncomplete: "Riwayat sebelum cutover belum lengkap",
+  openingIncomplete: "Riwayat sebelum memakai aplikasi belum lengkap",
 } as const;
 // built destinations only (Panel 2 slice-1 decision)
 export const HREF = {
