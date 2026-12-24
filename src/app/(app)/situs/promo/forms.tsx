@@ -9,6 +9,8 @@ import { Field } from "../../../../components/ui/field";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { useTrackUnsaved } from "../../../../components/ui/unsaved";
 import type { RenderedContext } from "../../../../modules/org/context/context";
+import type { PromoItem } from "../../../../modules/promo/offers";
+import type { PayWith } from "../../../../modules/promo/terms";
 import { createPromoAction, type PromoActionState, quotaPromoAction, togglePromoAction, versionPromoAction } from "./actions";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormDatePicker } from "../../../../components/ui/form-date";
@@ -17,21 +19,28 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 
 // A plain checkbox list: the existing select primitives take one value, a promo takes several items and branches.
 // The card around it shows the name and the hint; the legend is for a screen reader.
-function CheckList({ legend, name, options, checked = [] }: { legend: string; name: string; options: { id: string; label: string }[]; checked?: string[] }) {
+type Option = { id: string; label: string };
+// groups: the same list in named parts (the items: treatments, products, packages); an empty part is not shown.
+function CheckList({ legend, name, groups, checked = [] }: { legend: string; name: string; groups: { label?: string; options: Option[] }[]; checked?: string[] }) {
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <legend className="sr-only">{legend}</legend>
       <div className="grid max-h-72 min-w-0 auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-x-3 overflow-y-auto rounded-lg border border-border bg-background px-3 py-1">
-        {options.map((o) => (
+        {groups.filter((g) => g.options.length > 0).flatMap((g) => [
+          ...(g.label ? [<p key={g.label} className="col-span-full m-0 pt-2 text-xs font-medium text-muted-foreground">{g.label}</p>] : []),
+          ...g.options.map((o) => (
           <label key={o.id} className="flex min-h-[var(--target)] min-w-0 items-center gap-2.5 py-1 text-sm">
             <input type="checkbox" name={name} value={o.id} defaultChecked={checked.includes(o.id)} className="size-4 shrink-0 accent-[var(--tint)]" />
             <span className="[overflow-wrap:anywhere]">{o.label}</span>
           </label>
-        ))}
+          )),
+        ])}
       </div>
     </fieldset>
   );
 }
+
+const thousands = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -42,16 +51,18 @@ function Key() {
 export type PromoDefaults = {
   promoId: string; code: string; validFrom: string; validTo: string; discountKind: "percent" | "rupiah"; discountValue: number;
   itemIds: string[]; branchIds: string[]; perPatientLimit: number | null; maxDiscount: number | null;
+  minSpend: number | null; payMethod: PayWith | null; payBank: string | null; birthdayMonth: boolean;
 };
+const KINDS = [["service", "Layanan"], ["product", "Produk"], ["package", "Paket"]] as const;
 
 export function CreatePromoForm({
   ctx,
-  services,
+  items,
   branches,
   edit,
 }: {
   ctx: RenderedContext;
-  services: { id: string; name: string }[];
+  items: PromoItem[];
   branches: { id: string; name: string }[];
   edit?: PromoDefaults;
 }) {
@@ -65,25 +76,26 @@ export function CreatePromoForm({
   // React resets the form after every answer; the fields come back from the answer's values (refusal or unknown outcome) — review L3.
   const base: Record<string, string | undefined> = edit
     ? { validFrom: edit.validFrom.slice(0, 10), validTo: edit.validTo.slice(0, 10), discountKind: edit.discountKind, discountValue: String(edit.discountValue),
-        perPatientLimit: edit.perPatientLimit ? String(edit.perPatientLimit) : undefined }
+        perPatientLimit: edit.perPatientLimit ? String(edit.perPatientLimit) : undefined, maxDiscount: edit.maxDiscount ? thousands(edit.maxDiscount) : undefined,
+        minSpend: edit.minSpend ? thousands(edit.minSpend) : undefined, payMethod: edit.payMethod ?? "bebas", payBank: edit.payBank ?? undefined, birthdayMonth: edit.birthdayMonth ? "1" : undefined }
     : {};
   const v = (k: string) => (state.values ? state.values[k]?.[0] : base[k]);
   const listOf = (k: "itemIds" | "branchIds") => state.values?.[k] ?? edit?.[k];
   // Ubah Syarat (review m1): ids of the current terms that are not among the options are never dropped silently. A branch outside the
-  // list is kept as a hidden value (dropping the last one would widen the code to every branch); a service no longer offered is named
+  // list is kept as a hidden value (dropping the last one would widen the code to every branch); an item no longer offered, or a medicine, is named
   // before saving, because the new version leaves it out.
   const hiddenBranches = edit ? (listOf("branchIds") ?? []).filter((x) => !branches.some((b) => b.id === x)) : [];
-  const droppedItems = edit ? (listOf("itemIds") ?? []).filter((x) => !services.some((v) => v.id === x)).length : 0;
+  const droppedItems = edit ? (listOf("itemIds") ?? []).filter((x) => !items.some((v) => v.id === x)).length : 0;
   // The value field follows the unit: switching unit clears it, so 10 % never silently becomes Rp10.
   const [kind, setKind] = useState(() => v("discountKind") ?? "percent");
   const [valueKey, setValueKey] = useState(0);
+  const [pay, setPay] = useState(() => v("payMethod") ?? "bebas");
   const pair = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-start gap-4";
   return (
     <form ref={form} key={edit ? state.n ?? 0 : state.saved ?? 0} action={action} aria-label={edit ? `Ubah syarat ${edit.code}` : undefined} className="grid w-full min-w-0 gap-4">
       <ContextFields ctx={ctx} />
       <Key key={state.n ?? 0} />
       {edit && <input type="hidden" name="promoId" value={edit.promoId} />}
-      {edit?.maxDiscount != null && <input type="hidden" name="maxDiscount" value={edit.maxDiscount} />}
       {hiddenBranches.map((x) => <input key={x} type="hidden" name="branchIds" value={x} />)}
 
       <FormColumns side={(
@@ -99,7 +111,7 @@ export function CreatePromoForm({
             </Field>
           </FormSection>
           <FormSection title="Cabang Berlaku" description="Kosongkan bila berlaku di semua cabang." stacked>
-            <CheckList legend="Cabang Berlaku" name="branchIds" options={branches.map((b) => ({ id: b.id, label: b.name }))} checked={listOf("branchIds")} />
+            <CheckList legend="Cabang Berlaku" name="branchIds" groups={[{ options: branches.map((b) => ({ id: b.id, label: b.name })) }]} checked={listOf("branchIds")} />
           </FormSection>
         </>
       )}>
@@ -144,13 +156,41 @@ export function CreatePromoForm({
                 </span>
               )}
             </Field>
+            {kind === "percent" && (
+              <Field label="Potongan paling banyak (Rp)" help="Kosongkan bila tanpa batas.">
+                {(c) => <FormInput {...c} name="maxDiscount" lock="rupiah" defaultValue={v("maxDiscount")} placeholder="Contoh: 200.000" />}
+              </Field>
+            )}
           </div>
         </FormSection>
 
-        <FormSection title="Layanan Berlaku" description="Pilih satu atau lebih layanan." stacked>
-          <CheckList legend="Layanan Berlaku" name="itemIds" options={services.map((s) => ({ id: s.id, label: s.name }))} checked={listOf("itemIds")} />
+        <FormSection title="Syarat pemakaian" description="Semua boleh kosong. Kasir melihat syarat ini saat memilih kode." stacked>
+          <div className={pair}>
+            <Field label="Belanja minimum (Rp)" help="Total tagihan sebelum diskon, tanpa obat.">
+              {(c) => <FormInput {...c} name="minSpend" lock="rupiah" defaultValue={v("minSpend")} placeholder="Contoh: 1.000.000" />}
+            </Field>
+            <div className="grid min-w-0 content-start gap-2 text-sm">
+              <span id={`${id}-pw`} className="font-medium">Bayar dengan</span>
+              <FormSegmented name="payMethod" value={pay} onValueChange={setPay} aria-labelledby={`${id}-pw`}
+                options={[{ value: "bebas", label: "Bebas" }, { value: "edc", label: "EDC" }, { value: "qris", label: "QRIS" }]} />
+            </div>
+            {pay === "edc" && (
+              <Field label="Bank di EDC" help="Kosongkan bila semua bank boleh.">
+                {(c) => <FormInput {...c} name="payBank" lock="letters" maxLength={40} defaultValue={v("payBank")} placeholder="Contoh: CIMB" />}
+              </Field>
+            )}
+          </div>
+          {pay !== "bebas" && <p className="m-0 text-sm text-muted-foreground">Pasien membayarnya sekaligus dengan satu pembayaran. Uang kembali yang dibayar bank ke pemegang kartu bukan kode promo.</p>}
+          <label className="flex min-h-[var(--target)] min-w-0 items-center gap-2.5 text-sm">
+            <input type="checkbox" name="birthdayMonth" value="1" defaultChecked={v("birthdayMonth") === "1"} className="size-4 shrink-0 accent-[var(--tint)]" />
+            <span>Hanya di bulan ulang tahun pasien</span>
+          </label>
+        </FormSection>
+
+        <FormSection title="Berlaku untuk" description="Pilih satu atau lebih. Obat tidak ada di daftar ini karena tidak boleh dipromosikan." stacked>
+          <CheckList legend="Berlaku untuk" name="itemIds" groups={KINDS.map(([k, label]) => ({ label, options: items.filter((x) => x.kind === k).map((x) => ({ id: x.id, label: x.name })) }))} checked={listOf("itemIds")} />
           {droppedItems > 0 && (
-            <p role="note" className="m-0 text-sm text-[var(--warning)]">{`${droppedItems} layanan di syarat lama sudah tidak aktif dan akan dihapus dari syarat baru.`}</p>
+            <p role="note" className="m-0 text-sm text-[var(--warning)]">{`${droppedItems} item di syarat lama sudah tidak aktif atau termasuk obat, dan tidak ikut di syarat baru.`}</p>
           )}
         </FormSection>
       </FormColumns>

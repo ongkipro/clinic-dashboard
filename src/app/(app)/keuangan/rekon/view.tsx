@@ -132,16 +132,18 @@ export function Rekon(p: RekonProps) {
         </div>
         {counts.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{counts.map(([k, n]) => <li key={k} className="tabular">{`${n} · ${KIND[k]}`}</li>)}</ul>}
         {d.unavailable.map((u) => <p key={`${u.metric}-${u.branchId}`} className={muted}>{`${METRIC_LABEL[u.metric]}${u.branchId ? ` · ${name(u.branchId)}` : ""}: ${u.reason}`}</p>)}
-        <p className={muted}>Angka buku besar masih sementara sampai pemetaan akun disetujui akuntan.</p>
+        <p className={muted}>Angka buku besar masih sementara sampai pemetaan akun disetujui penanggung jawab keuangan klinik.</p>
       </section>
 
       <Items d={d} p={p} />
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:grid-cols-2">
+      {/* from t4 the day table is the page and the two short lists stand at its right; before that they stand above it, the long one in two columns */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,1fr)_minmax(20em,26em)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t4/page:col-start-2 @t4/page:row-start-1">
         <section aria-labelledby="kliring" className={panel}>
           <h2 id="kliring" className={h2}>Kliring antarcabang</h2>
           {d.clearing.length === 0 ? <p className={muted}>Tidak ada transaksi antarcabang.</p> : (
-            <ul className="m-0 grid list-none divide-y divide-border p-0">
+            <ul className="m-0 grid list-none divide-y divide-border p-0 @t2/page:@max-t4/page:grid-cols-2 @t2/page:@max-t4/page:gap-x-8 @t2/page:@max-t4/page:divide-y-0 @t2/page:@max-t4/page:[&>li]:py-2!">
               {d.clearing.map((c) => (
                 <li key={c.day} data-clearing={c.day} data-net={c.net} className="grid min-w-0 gap-1.5 py-3 first:pt-0 last:pb-0">
                   {/* the net is tenant-wide; only the selected branches' legs are listed (none: the difference sits at other branches) */}
@@ -176,7 +178,8 @@ export function Rekon(p: RekonProps) {
         </section>
       </div>
 
-      <Table d={d} p={p} />
+      <div className="min-w-0 @t4/page:col-start-1 @t4/page:row-start-1"><Table d={d} p={p} /></div>
+      </div>
     </ListPage>
   );
 }

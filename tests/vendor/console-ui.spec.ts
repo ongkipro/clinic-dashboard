@@ -169,7 +169,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
             ["/vendor/profil?bagian=lokasi", "Profil Vendor"],
             ["/vendor/profil?bagian=lokasi&ubah=lokasi", "Profil Vendor"],
             ["/vendor/profil?bagian=jaringan", "Profil Vendor"],
-            ["/vendor/flag", "Feature Flag Platform"],
+            ["/vendor/flag", "Fitur Khusus Klinik"],
             ["/vendor/audit", "Audit Vendor"],
             ["/vendor/templat", "Templat Global"],
           ] as const) {

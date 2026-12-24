@@ -46,10 +46,10 @@ function BranchCard({ b }: { b: BranchSetup }) {
 }
 
 // Across, by the number of branches and the room of the cell: the last row is always filled (a clinic has 1 to 5 branches; more simply
-// continue three across). One or two cards stop growing, so "Lengkapi" never stands far from what is missing.
+// continue three across), up to the frame.
 function branchCols(n: number) {
-  if (n === 1) return "max-w-[40em]";
-  if (n === 2) return "max-w-[80em] @min-[40em]:grid-cols-2";
+  if (n === 1) return "";
+  if (n === 2) return "@min-[40em]:grid-cols-2";
   if (n === 4) return "@min-[40em]:grid-cols-2 @min-[104em]:grid-cols-4";
   return cn("@min-[40em]:grid-cols-2 @max-[56em]:[&>li:last-child:nth-child(odd)]:col-span-2 @max-[40em]:[&>li:last-child:nth-child(odd)]:col-span-1",
     n === 5 ? "@min-[56em]:grid-cols-6 @min-[56em]:[&>li]:col-span-2 @min-[56em]:[&>li:nth-child(n+4)]:col-span-3" : "@min-[56em]:grid-cols-3");

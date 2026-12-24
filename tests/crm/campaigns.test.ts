@@ -1,5 +1,5 @@
 // T-100 Done-when: Scenario PR-94 "campaign sending gated" (02-PRD:880): a scheduled campaign to a segment of patients with marketing consent;
-// the Q-15 counsel evidence is not approved → sending is refused with "Pengiriman kampanye terkunci sampai bukti hukum disetujui" and the
+// the Q-15 counsel evidence is not approved → sending is refused with "Kampanye belum bisa dikirim sampai diaktifkan Owner" and the
 // segment remains editable. Segments respect marketing consent. Plus plan r3 (Sol 12e3c76b / cce6c6a6 / bebd571e / 90f4beda): the gate on
 // every path (generic enqueue refused, claim re-checks after revocation), the per-patient cap at send and at dispatch (worker gap, care vs
 // promo, deferral day, horizon), lifecycle capabilities and replays, legacy readers vs the workspace, the state machine, roles, tenants,
@@ -109,11 +109,11 @@ async function gCampaign(month: number) {
 const born = (month: number) => `1990-${String(month).padStart(2, "0")}-10`;
 const consent = async (t: T, fo: P, pt: string) => as(fo, (db) => grantConsent(db, key(), { patientId: pt, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
 const pdf = (s: string) => Buffer.from(`%PDF-1.7\n${s}\n%%EOF\n`);
-// The Q-15 counsel evidence (public_site_counsel) uploaded and approved by the owner, or revoked.
+// The owner's activation of the campaign rules (campaign_rules, 0333) uploaded and approved by the owner, or revoked.
 async function counsel(o: P, decision: "approved" | "revoked") {
-  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
+  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
     expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [o.tenantId])).rows[0].id as string;
+  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [o.tenantId])).rows[0].id as string;
   const file = (await h.admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
   await as(o, (db) => decideEvidence(db, item, file, decision, decision === "revoked" ? "Dicabut untuk uji" : undefined, decision === "approved" ? dayPlus(300) : undefined));
 }
@@ -177,8 +177,8 @@ describe("T-100 Scenario PR-94: campaign sending gated", () => {
     const w = await as(MKT, campaignWorkspace);
     expect(w.campaigns.find((x) => x.id === c)).toMatchObject({ send_state: "scheduled" });
     expect(w.gate).toEqual({ open: false, missing: [] }); // marketing: no evidence labels (cannot open Kepatuhan)
-    expect((await as(OWN, campaignWorkspace)).gate).toEqual({ open: false, missing: ["Pendapat hukum situs klinik (Permenkes 1787/2010)"] });
-    expect((await as(AP, campaignWorkspace))).toMatchObject({ can_manage: true, gate: { open: false, missing: ["Pendapat hukum situs klinik (Permenkes 1787/2010)"] } });
+    expect((await as(OWN, campaignWorkspace)).gate).toEqual({ open: false, missing: ["Isi dan aturan pesan kampanye"] });
+    expect((await as(AP, campaignWorkspace))).toMatchObject({ can_manage: true, gate: { open: false, missing: ["Isi dan aturan pesan kampanye"] } });
     expect(await code(as(AP, (db) => sendCampaign(db, key(), c)))).toBe("ERR_GATE_CLOSED"); // admin pusat may send — still gated
     // the segment remains editable while sending is locked
     await as(MKT, (db) => saveSegment(db, key(), { id: seg, name: "Segmen diubah", rules: { branch_id: A.b1, sex: "female" } }));
@@ -430,7 +430,7 @@ describe("T-100 review r1 (Sol 75a1a20a P1): cross-writer cap, deferral collisio
     const r = await as(GOWN, (db) => sendCampaign(db, key(), c));
     expect(r.queued).toBeGreaterThan(0);
     // the evidence expires (valid_until before today — not revoked: the item stays 'approved'); fixture write with the guard off
-    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [G.tenantId])).rows[0].id as string;
+    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [G.tenantId])).rows[0].id as string;
     const before = (await h.admin.query(`select valid_until::text v, state from evidence_items where id = $1`, [item])).rows[0];
     const fixture = async (sql: string, args: unknown[]) => {
       await h.admin.query(`alter table evidence_items disable trigger evidence_items_guard`);

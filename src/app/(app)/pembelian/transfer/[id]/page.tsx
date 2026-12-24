@@ -1,6 +1,6 @@
 // One transfer between branches (0247; LEDGER-10, STOCK-17): what was sent and what arrived good, what is missing or damaged and who decides it,
 // the damaged goods at the receiver, who bears a loss, and the written request for medicine. Money for cost readers only.
-import { Truck } from "lucide-react";
+import { PackageCheck, Truck } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DataTable } from "../../../../../components/templates/data-table";
@@ -15,7 +15,7 @@ import { branchQ, factLink, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, DIFFERENCE_KIND, qty, rp, SHORTAGE, transferBadge } from "../../labels";
 import { DecideForm, DisposeDamagedForm, MoveLossForm, ReleaseDamagedForm, RequestForm, WithdrawLoss } from "../case-forms";
 
-export const metadata: Metadata = { title: "Rincian Transfer — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Rincian Transfer — Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const body = "m-0 text-sm text-foreground [overflow-wrap:anywhere]";
 
@@ -49,7 +49,7 @@ async function Body({ params, searchParams }: Props) {
   return (
     <DetailPage as="section" title={`Transfer ke ${t.to_branch}`} subtitle={`Dari ${t.from_branch}`} avatar={<Truck />} status={transferBadge(t)}
       back={{ label: "Transfer Antar Cabang", href: `/pembelian/transfer${d.p.active_branch_id ? branchQ(d.p.role, d.p.active_branch_id) : ""}` }}
-      primaryAction={t.can_receive ? { label: "Terima Transfer", href: `/pembelian/transfer/${t.id}/terima` } : undefined} facts={facts.filter(([, v]) => v)}
+      primaryAction={t.can_receive ? { label: "Terima Transfer", href: `/pembelian/transfer/${t.id}/terima`, icon: <PackageCheck aria-hidden="true" /> } : undefined} facts={facts.filter(([, v]) => v)}
       sections={[
         { id: "transfer-barang", label: "Barang", content: (
           <DataTable caption="Barang dalam transfer" rows={t.lines} rowKey={(l) => l.id} columns={[
@@ -67,7 +67,7 @@ async function Body({ params, searchParams }: Props) {
           <div className="grid min-w-0 gap-4">
             {t.receipt?.reason && <p className={body}>{`Catatan penerima: ${t.receipt.reason}`}</p>}
             {parcel.length > 0 && <div className="flex min-w-0 flex-wrap gap-x-4">{parcel.flatMap((p) => files(p.subject_id))}</div>}
-            {t.can_decide === false && open && t.involved && (d.p.role === "manager" || d.p.role === "owner") && <BlockedState reason="Anda yang mengirim atau menerima transfer ini" unblock={d.p.role === "owner" ? "Manajer cabang pengirim yang memutuskan selisihnya" : "Manajer lain di cabang pengirim atau Owner yang memutuskan selisihnya"} />}
+            {t.can_decide === false && open && t.involved && (d.p.role === "manager" || d.p.role === "owner") && <BlockedState reason="Anda yang mengirim atau menerima transfer ini" unblock={d.p.role === "owner" ? (t.decided_by === "owner" ? "Owner lain yang memutuskan selisihnya" : "Manajer cabang pengirim mencatat keputusannya, lalu Anda menyetujuinya di Persetujuan") : "Manajer lain di cabang pengirim atau Owner yang memutuskan selisihnya"} />}
             <ul aria-label="Selisih transfer" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
               {t.differences.map((x) => {
                 const l = t.lines.find((y) => y.id === x.line_id) as Line;
@@ -97,7 +97,7 @@ async function Body({ params, searchParams }: Props) {
                         {t.can_move && r.bearer && r.lost > 0 && <MoveLossForm key={r.bearer} ctx={d.ctx} decision={r.id} bearer={r.bearer === "from" ? "to" : "from"} to={r.bearer === "from" ? t.to_branch : t.from_branch} />}
                       </div>
                     ))}
-                    {x.open > 0 && !x.waiting && (t.can_decide ? <DecideForm ctx={d.ctx} difference={x.id} kind={x.kind} open={x.open} unit={l.unit} from={t.from_branch} to={t.to_branch} />
+                    {x.open > 0 && !x.waiting && (t.can_decide ? <DecideForm ctx={d.ctx} difference={x.id} kind={x.kind} open={x.open} unit={l.unit} from={t.from_branch} to={t.to_branch} alone={t.alone} />
                       : <p className={muted}>{`${amount(l, x.open)} belum diputuskan. Yang memutuskan Manajer ${t.from_branch} atau Owner.`}</p>)}
                     {x.kind === "damaged" && x.open > 0 && t.can_handle && <ReleaseDamagedForm ctx={d.ctx} difference={x.id} open={x.open} unit={l.unit} />}
                   </li>

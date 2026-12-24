@@ -5,11 +5,14 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { coretaxStatus, exportCoretax, recordTaxDocument, removeTaxDocument } from "../../../src/modules/accounting/coretax/coretax";
 import { issueKasirInvoice, openKasirInvoice } from "../../../src/modules/cashier/kasir/kasir";
+import { writeOffAsOwner } from "../../../src/modules/cashier/receivables/receivables";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { decideEvidence, uploadEvidence } from "../../../src/modules/compliance/compliance";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { CommandError } from "../../../src/lib/command";
+import { balanceVat } from "../../../src/modules/tax/balance-vat";
+import { badDebts, freeList } from "../../../src/modules/tax/lists";
 import { recordTurnoverOpening } from "../../../src/modules/tax/tax";
 import { defineCases, type IsolationEnv } from "../case";
 
@@ -100,6 +103,7 @@ async function victim(env: IsolationEnv) {
   return r;
 }
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.number ?? "";
+const debtor = new Map<string, string>();
 const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
 
 export default defineCases(
@@ -112,7 +116,8 @@ export default defineCases(
         const finance = await asMine(env, "finance", (db) => coretaxStatus(db as never, month()));
         // the status carries counts and totals only: the positive control proves B's sale through B's own document
         const own = env.actor.tenantId === env.victim.tenantId ? await asMine(env, "finance", (db) => exportCoretax(db as never, { period: month(), kind: "retail" })) : null;
-        return ok({ owner, finance, own });
+        const free = await asMine(env, "finance", (db) => freeList(db as never, month())); // 0352: B's bills never stand in the caller's lists
+        return ok({ owner, finance, own, free, saldo: await asMine(env, "finance", (db) => balanceVat(db as never)) });
       });
     },
   },
@@ -130,6 +135,25 @@ export default defineCases(
         .query(`select tenant_id, period, doc_kind from coretax_exports`).then((r) => r.rows));
       return ok({ docs, log });
       });
+    },
+  },
+  {
+    // question 53 (0352): a debt of B's patient, written off by B's owner, is only in B's yearly list
+    kind: "route", id: "/keuangan/pajak/piutang#route", expect: "filtered", marker: (env) => debtor.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      const t = env.victim.tenantId, b = env.victim.branchId, name = `Penunggak Rahasia ${crypto.randomUUID()}`, x = crypto.randomUUID().replace(/-/g, "");
+      const by = (await env.owner.query(`select id from staff where tenant_id = $1 limit 1`, [t])).rows[0].id as string;
+      const patient = (await env.owner.query(`insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+        values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $3, '1990-01-01', 'female', 'nik', $4, $5, 'islam', 'Karyawan', 's1', 'kawin', $2, $6, 'fo_cashier') returning id`,
+        [t, b, name, `v1.1.${x}.${x}.${x}`, (x + x).slice(0, 43), by])).rows[0].id as string;
+      const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, by])).rows[0].id as string;
+      const debt = (await env.owner.query(`insert into receivables (tenant_id, branch_id, patient_id, visit_id, amount, command_key, created_by, created_as) values ($1, $2, $3, $6, 125000, $4, $5, 'fo_cashier') returning id`,
+        [t, b, patient, `iso-debt-${x}`, by, visit])).rows[0].id as string;
+      await as(env, t, "owner", (db) => writeOffAsOwner(db as never, crypto.randomUUID(), debt, "Pasien tidak dapat dihubungi lagi"));
+      for (const s of [name, patient, debt]) env.victimSecret(s);
+      debtor.set(t, name);
+      const year = Number(month().slice(0, 4));
+      return ok({ owner: await asMine(env, "owner", (db) => badDebts(db as never, year)), finance: await asMine(env, "finance", (db) => badDebts(db as never, year)) });
     },
   },
   {

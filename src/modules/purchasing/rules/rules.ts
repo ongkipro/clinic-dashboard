@@ -94,7 +94,7 @@ export async function purchasingPaper(db: pg.ClientBase, kind: "invoice" | "dele
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────
 export type ReceivingFacts = {
   rules_on: boolean; today: string; near_days: number; next: { starts_on: string; active: boolean } | null; can_start: boolean; can_end: boolean; confirmer: boolean; sipa: boolean;
-  medicine: string[]; cold: string[]; unlicensed: string[];
+  medicine: string[]; cold: string[]; unlicensed: string[]; never?: string[]; // never: a cosmetic number on something that is injected (C11, 0344)
 };
 export const receivingFacts = (db: pg.ClientBase, branchId: string | null) => read<ReceivingFacts>(db, `select receiving_facts($1) as r`, [branchId]);
 export type Letterhead = { clinic: string; branch: string; address: string | null; licence_number: string | null; printed_at: string };

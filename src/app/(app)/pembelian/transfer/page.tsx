@@ -20,7 +20,7 @@ import { listQ, Main, muted, NotOkState, Saved } from "../frame";
 import { Section } from "../../stok/frame";
 import { canSee, date, qty, SEGMENTS, TRANSFER_STATE, transferBlock } from "../labels";
 
-export const metadata: Metadata = { title: "Transfer Antar Cabang — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Transfer Antar Cabang — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

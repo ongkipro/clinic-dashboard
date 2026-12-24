@@ -123,7 +123,7 @@ async function run() {
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
     await page.waitForURL(`${VENDOR}/vendor/tenant`);
-    await page.getByRole("heading", { name: "Tenant" }).waitFor();
+    await page.getByRole("heading", { name: "Klinik" }).waitFor();
     await cspOf(page, "after-enrol");
 
     // Cookies: host-only __Host-vendor.*, Secure, SameSite=Strict, HttpOnly.
@@ -132,7 +132,7 @@ async function run() {
     flow.push(["vendor cookies are __Host- Secure SameSite=Strict HttpOnly", cookies.length > 0 && cookies.every((c) => c.name.startsWith("__Host-vendor.") && c.secure && c.sameSite === "Strict" && c.httpOnly && c.path === "/" && !c.domain.startsWith("."))]);
 
     // Tenant table: hostile name shown as text.
-    await layouts(page, [["/vendor/tenant", "Tenant", "tenant"]]);
+    await layouts(page, [["/vendor/tenant", "Klinik", "tenant"]]);
     await page.goto(`${VENDOR}/vendor/tenant`);
     const main = await page.locator("main").innerText();
     const injected = await page.evaluate(() => document.querySelectorAll("main img, main script, main iframe").length);

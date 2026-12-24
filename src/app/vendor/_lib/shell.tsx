@@ -34,8 +34,8 @@ export type VendorNavEntry = { href: string; label: string; icon: typeof Buildin
 // The menu has two labelled groups; every page from Kesehatan Platform down is about the platform itself.
 const PLATFORM = ["/vendor/kesehatan", "/vendor/tim", "/vendor/audit", "/vendor/profil", "/vendor/flag", "/vendor/templat"];
 export const VENDOR_NAV: readonly VendorNavEntry[] = [
-  { href: "/vendor/tenant", label: "Tenant", icon: Building2, roles: VENDOR_ROLES },
-  { href: "/vendor/tenant/[id]", label: "Detail Tenant", icon: Building2, roles: VENDOR_ROLES, menu: false },
+  { href: "/vendor/tenant", label: "Klinik", icon: Building2, roles: VENDOR_ROLES },
+  { href: "/vendor/tenant/[id]", label: "Detail Klinik", icon: Building2, roles: VENDOR_ROLES, menu: false },
   // HYG-AUDIT-94: the site's Ajukan Demo applications, for the two roles /kebijakan-privasi names (drizzle/0185).
   { href: "/vendor/pengajuan-demo", label: "Pengajuan Demo", icon: Inbox, roles: ["platform_owner", "onboarding"] },
   { href: "/vendor/onboarding", label: "Onboarding", icon: ClipboardCheck, roles: ["onboarding", "platform_owner"] },
@@ -46,7 +46,7 @@ export const VENDOR_NAV: readonly VendorNavEntry[] = [
   { href: "/vendor/tim", label: "Tim Vendor", icon: Users, roles: ["platform_owner"] },
   { href: "/vendor/audit", label: "Audit Vendor", icon: ScrollText, roles: ["platform_owner", "vendor_auditor"] },
   { href: "/vendor/profil", label: "Profil Vendor", icon: Landmark, roles: ["platform_owner"] },
-  { href: "/vendor/flag", label: "Feature Flag Platform", icon: Flag, roles: ["platform_owner"] },
+  { href: "/vendor/flag", label: "Fitur Khusus Klinik", icon: Flag, roles: ["platform_owner"] },
   { href: "/vendor/templat", label: "Templat Global", icon: FileText, roles: ["platform_owner"] },
 ];
 const ACCOUNT = { href: "/vendor/keamanan", label: "Keamanan Akun", icon: ShieldCheck };
@@ -127,7 +127,7 @@ function UserMenu({ user, place }: { user: ConsoleUser; place: "foot" | "bar" })
   );
 }
 
-// `leaf`: a detail page names its record. The header then shows one way back ("‹ Tenant"); the whole path stays readable for
+// `leaf`: a detail page names its record. The header then shows one way back ("‹ Klinik"); the whole path stays readable for
 // assistive technology, as the H1 below already says where the reader is.
 export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleUser; current: string; leaf?: string; children: React.ReactNode }) {
   const pages = navFor(user.roles);
@@ -226,7 +226,7 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
 }
 
 // Permission state (10 State Copy Patterns: "Anda tidak memiliki akses ke {objek}."), with a lock, the roles the page is for (from the
-// navigation table, so it never drifts) and a way back to Tenant, which every vendor role opens. `art`: a scene from the page itself,
+// navigation table, so it never drifts) and a way back to Klinik, which every vendor role opens. `art`: a scene from the page itself,
 // never on a money or audit page (DESIGN.md Illustration).
 const EITHER = new Intl.ListFormat("id", { type: "disjunction" });
 export function PermissionState({ title, href, art }: { title: string; href?: string; art?: React.ReactNode }) {
@@ -242,7 +242,7 @@ export function PermissionState({ title, href, art }: { title: string; href?: st
         </p>
         {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {EITHER.format(roles.map((r) => VENDOR_ROLE_LABEL[r]))}.</p>}
         <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-          Buka Tenant
+          Buka Klinik
         </Link>
       </div>
     </div>

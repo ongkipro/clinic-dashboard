@@ -12,7 +12,7 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import { FormNotice } from "../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, retireSpecialAction, setClassAction, specialAction, startCountAction, submitCountAction,
+  cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, saveItemAction, retireSpecialAction, setClassAction, specialAction, startCountAction, submitCountAction,
   type StockFormState,
 } from "./actions";
 import { CLASS_LABEL, STORAGE_LABEL } from "./labels";
@@ -29,8 +29,10 @@ import { ConfirmSubmit } from "../kasir/confirm";
 import { FormColumns, FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FORM, FormEnd, stay, useLeave } from "../pembelian/forms";
+import { COSMETIC_INJECTED, COSMETIC_NUMBER } from "../../../modules/inventory/cosmetic-number";
 import { formatQtyId } from "../../../modules/import/sheet";
 import { ItemMarks, ItemPack, type ItemExtra } from "./item/extras";
+import { LetterFields } from "./penarikan/letter";
 
 const GRID2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2";
 const CHECK = "flex min-h-[var(--target)] items-center gap-3 text-sm";
@@ -47,8 +49,8 @@ function Sheet({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export type ItemFormValue = {
-  id?: string; unit: string; vial_size: number | null; opened_use_hours: number | null; storage: string; registration_no: string | null; high_value: boolean; active: boolean;
-  material_class?: string;
+  id?: string; name?: string; unit: string; vial_size: number | null; opened_use_hours: number | null; storage: string; registration_no: string | null; high_value: boolean; active: boolean;
+  material_class?: string; opened_use_source?: string | null;
 } & ItemExtra;
 export function ItemForm({ ctx, options, value, unitLocked = false }: {
   ctx: RenderedContext; options?: { catalog_item_id: string; name: string; code: string }[]; value?: ItemFormValue; unitLocked?: boolean;
@@ -57,6 +59,12 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
   const v = value;
   const [catalog, setCatalog] = useState("");
   const [storage, setStorage] = useState(v?.storage ?? "ruang");
+  const [toxin, setToxin] = useState(v?.toxin ?? false);
+  const [number, setNumber] = useState(v?.registration_no ?? "");
+  const [size, setSize] = useState(formatQtyId(v?.vial_size));
+  const [hours, setHours] = useState(String(v?.opened_use_hours ?? ""));
+  // P10 holds for an item marked Toksin; a name that says so without the mark would pass any number of hours
+  const unmarked = !toxin && /to[kx]sin|botulin/i.test(v?.name ?? options?.find((o) => o.catalog_item_id === catalog)?.name ?? "");
   // A new item leaves for its own page, which says what was saved and offers Terima Stok.
   const left = useLeave(v ? {} : s, `/stok/item/${s.id ?? ""}?baru=1`);
   // Nothing to choose: the page says what to do. The form stays mounted: the last item added empties the list before it has left.
@@ -71,16 +79,21 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
           {Object.entries(STORAGE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </FormSelect>
       )}</Field>
-      <Field label="Nomor izin edar (BPOM/KFA)" optional>{(c) => <FormInput {...c} lock="uppercaseCode" name="registration_no" maxLength={40} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" />}</Field>
+      <Field label="Nomor izin edar (BPOM/KFA)" optional help={COSMETIC_NUMBER.test(number) && (toxin || size) ? <span className="text-destructive">{COSMETIC_INJECTED}</span> : undefined}>{(c) => <FormInput {...c} lock="uppercaseCode" name="registration_no" maxLength={40} onChange={(e) => setNumber(e.target.value)} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" />}</Field>
     </>
   );
   const vial = (
     <>
-      <Field label="Ukuran vial (satuan pakai)">{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="vial_size" defaultValue={formatQtyId(v?.vial_size)} placeholder="Contoh: 100 atau 0,5" />}</Field>
-      <Field label="Batas pakai setelah dibuka (jam)" help={v ? "Kosongkan keduanya untuk item yang bukan vial." : undefined}>{(c) => <FormInput {...c} lock="digits" name="opened_use_hours" defaultValue={v?.opened_use_hours ?? ""} placeholder="Contoh: 24" />}</Field>
+      <Field label="Ukuran vial (satuan pakai)">{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="vial_size" onChange={(e) => setSize(e.target.value)} defaultValue={formatQtyId(v?.vial_size)} placeholder="Contoh: 100 atau 0,5" />}</Field>
+      <Field label="Batas pakai setelah dibuka (jam)" help={unmarked ? <span className="text-warning">Namanya toksin tetapi belum dicentang Toksin. Centang supaya batas pakainya dijaga: paling lama 24 jam.</span> : v ? "Kosongkan keduanya untuk item yang bukan vial." : undefined}>{(c) => <FormInput {...c} lock="digits" name="opened_use_hours" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Contoh: 24" />}</Field>
+      {/* P10: a toxin longer than four hours names its leaflet; other vials follow the leaflet without a proposal */}
+      {(toxin || v?.opened_use_source) && <Field label="Sumber batas pakai" optional={!(toxin && Number(hours) > 4)} help="Toksin: 4 jam di kulkas 2 sampai 8°C. Lebih lama, paling lama 24 jam, hanya bila brosur di kemasan menyebutnya. Diisi apoteker.">{(c) => (
+        <FormInput {...c} lock="none" name="opened_use_source" maxLength={200} required={toxin && Number(hours) > 4 && hours !== String(v?.opened_use_hours ?? "")} defaultValue={s.values?.opened_use_source ?? v?.opened_use_source ?? ""} placeholder="Contoh: brosur merek X, Maret 2026" />
+      )}</Field>}
     </>
   );
-  const high = <ItemMarks value={v} typed={s.values} />;
+  const marked = (on: boolean) => { setToxin(on); if (on && !v && !hours) setHours("4"); };
+  const high = <ItemMarks value={v} typed={s.values} onToxin={marked} />;
   const hidden = <><ContextFields ctx={ctx} /><Key key={s.n ?? 0} /></>;
   if (v) {
     return (
@@ -220,6 +233,7 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, op
           {hold && (
             <div key={hold} className="grid min-w-0 gap-3">
               <Field label={HOLD_REASON[hold]}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder={`Tulis ${HOLD_REASON[hold].toLowerCase()}`} className={FIELD_INPUT} />}</Field>
+              {hold === "recalled" && <LetterFields today={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })} />}
               {hold === "active" && <Field label="Catatan suhu atau jawaban pabrik" help="PDF, PNG, atau JPEG, paling besar 5 MB.">{(c) => <FileInput {...c} name="file" accept="application/pdf,image/png,image/jpeg" />}</Field>}
               <input type="hidden" name="state" value={hold} />
             </div>
@@ -285,20 +299,19 @@ function StartCount({ ctx, items, depots }: React.ComponentProps<typeof StartCou
   );
 }
 
-// `label` names the item, its batch and its depot, so two depots with the same batch are told apart (N08). A count that shows the system
+// One line of a count: its fields belong to the one form of the page (SubmitCountForm, by its id), so a long count is typed through and saved
+// once. `label` names the item, its batch and its depot, so two depots with the same batch are told apart (N08). A count that shows the system
 // quantity (`reason`) asks why a line differs.
-export function CountLineForm({ ctx, count, line, counted, unit, label, reason }: {
-  ctx: RenderedContext; count: string; line: string; counted: number | null; unit: string; label: string; reason?: { value: string | null };
-}) {
-  const [s, act] = useActionState<StockFormState, FormData>(recordCountAction, {});
+const COUNT_FORM = "ajukan-hitungan";
+export function CountLineFields({ line, counted, unit, label, reason }: { line: string; counted: number | null; unit: string; label: string; reason?: { value: string | null } }) {
+  const was = formatQtyId(counted);
   return (
-    <form action={act} onReset={stay} aria-label={`Hitung ${label}`} className="flex min-w-0 flex-wrap items-end gap-2">
-      <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="count" value={count} /><input type="hidden" name="line" value={line} />
-      <Field label={`Terhitung (${unit})`} className="flex-[1_1_10rem]">{(c) => <FormInput {...c} aria-label={`Terhitung (${unit}), ${label}`} lock="none" inputMode="decimal" name="counted" required defaultValue={formatQtyId(counted)} placeholder="Contoh: 40 atau 2,5" />}</Field>
-      {reason && <Field label="Alasan bila berbeda" className="flex-[1_1_12rem]">{(c) => <input {...c} aria-label={`Alasan bila berbeda, ${label}`} name="note" maxLength={300} defaultValue={reason.value ?? ""} placeholder="Contoh: pecah saat dibuka" className={FIELD_INPUT} />}</Field>}
-      <SubmitButton variant="outline">Catat</SubmitButton>
-      <div className="basis-full"><FormNotice answer={s} /></div>
-    </form>
+    <div className="flex min-w-0 flex-wrap items-end gap-2">
+      <input type="hidden" form={COUNT_FORM} name={`t:${line}`} value={label} /><input type="hidden" form={COUNT_FORM} name={`w:${line}`} value={was} />
+      <Field label={`Terhitung (${unit})`} className="flex-[1_1_10rem]">{(c) => <FormInput {...c} form={COUNT_FORM} aria-label={`Terhitung (${unit}), ${label}`} lock="none" inputMode="decimal" name={`c:${line}`} defaultValue={was} placeholder="Contoh: 40 atau 2,5" />}</Field>
+      {reason && <input type="hidden" form={COUNT_FORM} name={`m:${line}`} value={reason.value ?? ""} />}
+      {reason && <Field label="Alasan bila berbeda" className="flex-[1_1_12rem]">{(c) => <FormInput {...c} form={COUNT_FORM} aria-label={`Alasan bila berbeda, ${label}`} name={`n:${line}`} maxLength={300} defaultValue={reason.value ?? ""} placeholder="Contoh: pecah saat dibuka" />}</Field>}
+    </div>
   );
 }
 
@@ -316,11 +329,11 @@ export function SubmitCountForm({ ctx, count, open, closed, follow }: {
     ) : <p className="m-0 text-sm text-muted-foreground">{closed}</p>;
   }
   return (
-    <form action={act} onReset={stay} aria-label="Ajukan hitungan" className="grid min-w-0 gap-3">
+    <form id={COUNT_FORM} action={act} onReset={stay} aria-label="Ajukan hitungan" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="count" value={count} />
       <Field label="Keterangan" help="Selisih di atas ambang (Pengaturan › Uang & Kasir) menunggu persetujuan Owner atau Manajer.">{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} placeholder="Tulis keterangan hasil hitung stok" className={FIELD_INPUT} />}</Field>
       <FormNotice answer={s} />
-      <FormFoot><SubmitButton>Ajukan Hitungan</SubmitButton></FormFoot>
+      <FormFoot><SubmitButton variant="outline" name="do" value="save" formNoValidate>Simpan Dulu</SubmitButton><SubmitButton name="do" value="submit">Ajukan Hitungan</SubmitButton></FormFoot>
     </form>
   );
 }
@@ -425,7 +438,7 @@ export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedConte
     <Sheet label="Tandai Obat Khusus">
       <form action={act} onReset={stay} onSubmit={(e) => { if (!confirm) { e.preventDefault(); setConfirm(true); } }} aria-label={`Tandai ${name} sebagai obat khusus`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="catalog" value={catalog} />
-        <Field label="Alasan" help="Obat khusus (narkotika/psikotropika) tidak dapat diresepkan, diserahkan, atau dipakai sebagai bahan ruang tindakan. Tanda yang keliru dapat dicabut apoteker dengan alasan.">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: golongan psikotropika" className={FIELD_INPUT} />}</Field>
+        <Field label="Alasan" help="Narkotika, psikotropika, dan obat yang mengandung prekursor (misalnya pseudoefedrin atau efedrin) tidak dapat diresepkan, diserahkan, atau dipakai sebagai bahan ruang tindakan. Tanda yang keliru dapat dicabut apoteker dengan alasan.">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: golongan psikotropika" className={FIELD_INPUT} />}</Field>
         <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />{/* a success from the other state is not replayed */}
         {confirm ? (
           <>

@@ -15,6 +15,7 @@ import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styl
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { formatQtyId } from "../../../../modules/import/sheet";
 import type { RenderedContext } from "../../../../modules/org/context/context";
+import { COSMETIC_INJECTED } from "../../../../modules/inventory/cosmetic-number";
 import type { ReceivingFacts } from "../../../../modules/purchasing/rules/rules";
 import { type BuyFormState, receiveAction } from "../actions";
 import { BranchField, FORM, FormEnd, Key, stay, useLeave } from "../forms";
@@ -107,6 +108,7 @@ export function ReceiveForm({ ctx, branch, role, supplier, suppliers = [], po, o
                 <Field label="Jumlah diterima" error={e[`qty:${i}`]} help={unit ? `Dalam ${unit}.` : undefined}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name={`qty:${i}`} defaultValue={r.quantity ?? ""} placeholder="1.000 atau 2,5" />}</Field>
               </div>
               {!po && !draft && <Field label="Harga satuan (Rp)" help="Bila pemasok menagih PPN, tulis harga termasuk PPN." error={e[`cost:${i}`]} className="min-[700px]:max-w-80">{(c) => <FormInput {...c} lock="digits" preview="rupiah" name={`cost:${i}`} placeholder="Contoh: 75000" />}</Field>}
+              {facts.never?.includes(r.item) && <p role="note" className="m-0 text-sm text-destructive [overflow-wrap:anywhere]">{COSMETIC_INJECTED}</p>}
               <div className="flex min-w-0 flex-wrap gap-2 empty:hidden">
                 {r.item && free !== undefined && <Button type="button" variant="outline" size="sm" onClick={() => add({ item: r.item, name: r.name, unit: r.unit, fixed: r.fixed, extra: true }, at + 1)}><Plus aria-hidden="true" />Tambah Batch</Button>}
                 {(r.extra || !r.fixed) && rows.length > 1 && <Button type="button" variant="ghost" size="sm" aria-label={`Hapus barang ${at + 1}`} onClick={() => setRows(rows.filter((x) => x.uid !== r.uid))}><X aria-hidden="true" />Hapus</Button>}

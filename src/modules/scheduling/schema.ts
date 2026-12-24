@@ -54,6 +54,7 @@ export const staffLeave = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledBy: uuid("cancelled_by"),
     cancelReason: text("cancel_reason"),
+    plannedTo: date("planned_to"), // set when someone is back early (0341): to_date is then the last day taken
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),

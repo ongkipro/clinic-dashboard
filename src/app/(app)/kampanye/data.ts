@@ -6,9 +6,12 @@ import { CommandError } from "../../../lib/command";
 import { campaignWorkspace, type Workspace } from "../../../modules/crm/campaigns/campaigns";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { templateList } from "../../../modules/messaging/inbox/inbox";
+import { promoWarnings } from "../../../modules/public-site/rules/promo-message";
 
 export const PAGE_ROLES = new Set(["owner", "admin_pusat", "marketing", "auditor"]);
-export type Kampanye = Workspace & { ctx: RenderedContext };
+// promoNotes: what the promo texts of the templates offered here say against the promotion list (q-privacy-15); a warning, never a refusal
+export type Kampanye = Workspace & { ctx: RenderedContext; promoNotes: { name: string; notes: string[] }[] };
 
 export async function loadKampanye() {
   const rc = await requestContext();
@@ -19,7 +22,10 @@ export async function loadKampanye() {
     return await withTenantContext(await appPool(), c, async (db) => {
       const w = await campaignWorkspace(db);
       // the review request goes out only from the daily scan, the same for everyone (rulebook 189; 0246 refuses it in the queue)
-      return { kind: "ok" as const, d: { ...w, templates: w.templates.filter((t) => t.name !== "ajakan_ulasan"), ctx: renderedContext(c) } satisfies Kampanye };
+      const templates = w.templates.filter((t) => t.name !== "ajakan_ulasan");
+      const bodies = templates.length > 0 ? new Map((await templateList(db) as { templates: { id: string; body: string }[] }).templates.map((t) => [t.id, t.body])) : new Map<string, string>();
+      const promoNotes = templates.map((t) => ({ name: t.name, notes: promoWarnings(bodies.get(t.id) ?? "") })).filter((x) => x.notes.length > 0);
+      return { kind: "ok" as const, d: { ...w, templates, promoNotes, ctx: renderedContext(c) } satisfies Kampanye };
     });
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const, role: c.actingRole };

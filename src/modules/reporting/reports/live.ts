@@ -55,7 +55,7 @@ const BASIS: Record<KpiId, string> = {
   K4: "Tagihan yang belum dibayar, umurnya sejak tanggal tagihan",
   K5: "Sudah dibayar, belum diberikan",
   K6: "Sisa paket yang pindah ke Saldo Pasien",
-  K7: "Layanan selesai dikurangi biaya bahan, produk dan komisi pelaksana",
+  K7: "Layanan selesai dikurangi biaya bahan, produk, komisi pelaksana dan asisten",
   K8: "Kunjungan konsultasi dengan pembelian pada kunjungan itu",
   K9: "Rencana perawatan yang dipilih dalam 30 hari",
   K10: "Kunjungan pada periode ini",

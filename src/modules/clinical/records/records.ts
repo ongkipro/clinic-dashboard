@@ -44,13 +44,15 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
 // The database cannot verify a code: it requires the factor to be enrolled and the actor to act as Dokter.
 // `shown` (HYG-AUDIT-90, 0191): the examination's updated_at as the page showed it (text, microseconds kept); a draft saved since is
 // refused inside the signing transaction (ERR_VERSION_CONFLICT stale_version). A screen always passes it; a caller without a screen
-// (the demo seed, tests) signs what is stored.
+// (the demo seed, tests) signs what is stored. `parts` (0338): the sheet's shown_parts, for the marks, verified facts and safety answers.
 export type { StepUp };
-export async function signRecord(db: pg.ClientBase, key: string, examId: string, stepUp: StepUp, shown?: string) {
+export async function signRecord(db: pg.ClientBase, key: string, examId: string, stepUp: StepUp, shown?: string, parts?: string) {
   if (!(await verifyStepUp(db, stepUp))) throw new RecordError("ERR_FORBIDDEN", "step_up_required");
   const out = shown === undefined
     ? await command<string>(db, "record_sign", key, { examination_id: examId }, `select record_sign($1) as r`, [examId])
-    : await command<string>(db, "record_sign", key, { examination_id: examId, shown }, `select record_sign($1, $2::timestamptz) as r`, [examId, shown]);
+    : parts === undefined
+      ? await command<string>(db, "record_sign", key, { examination_id: examId, shown }, `select record_sign($1, $2::timestamptz) as r`, [examId, shown])
+      : await command<string>(db, "record_sign", key, { examination_id: examId, shown, parts }, `select record_sign($1, $2::timestamptz, $3) as r`, [examId, shown, parts]);
   return { versionId: out.result, replayed: out.replayed };
 }
 
@@ -61,9 +63,15 @@ export type CorrectionDelta = {
 };
 // After 48 h record_correct refuses with ERR_VERSION_CONFLICT correction_window_closed (0169): only an addendum is left.
 export type CorrectionOutcome = { kind: "version"; id: string };
-export async function correctRecord(db: pg.ClientBase, key: string, examId: string, delta: CorrectionDelta | Record<string, unknown>, reason: string) {
+// `seen`: the version the page showed. The form posts every field, so one written over a newer version would put its old text back: refused
+// (ERR_VERSION_CONFLICT stale_version). record_correct locks the version it follows, so the number it wrote decides; the caller's transaction ends.
+export async function correctRecord(db: pg.ClientBase, key: string, examId: string, delta: CorrectionDelta | Record<string, unknown>, reason: string, seen?: number) {
   const out = await command<CorrectionOutcome>(db, "record_correct", key, { examination_id: examId, delta: delta as Json, reason },
     `select record_correct($1, $2::jsonb, $3) as r`, [examId, JSON.stringify(delta), reason]);
+  if (seen !== undefined) {
+    const { rows } = await db.query<{ version: number }>(`select version from record_versions where id = $1`, [out.result.id]);
+    if (rows[0]?.version !== seen + 1) throw new RecordError("ERR_VERSION_CONFLICT", "stale_version");
+  }
   return { ...out.result, replayed: out.replayed };
 }
 
@@ -130,8 +138,10 @@ export type CopyData = {
 };
 const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Hasil pemeriksaan (objektif)"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
 const SAFETY: Record<SafetyQuestion, string> = { allergy: "Alergi", medication: "Obat yang dipakai", pregnancy: "Hamil atau menyusui", isotretinoin: "Isotretinoin", blood_thinner: "Pengencer darah",
-  thick_scar: "Bekas luka menebal", cold_sore: "Herpes bibir", infection: "Infeksi di area tindakan" };
+  thick_scar: "Bekas luka menebal", cold_sore: "Herpes bibir", infection: "Infeksi di area tindakan",
+  other_clinic: "Perawatan di klinik lain dalam 4 minggu terakhir", sunburn: "Kulit terbakar matahari atau baru berjemur", nerve_muscle: "Penyakit saraf atau otot", implant: "Alat atau logam yang ditanam di tubuh" };
 const ANSWER = { yes: "ya", no: "tidak", unknown: "tidak tahu" };
+const safetyDetail = (x: { note?: string; last?: string }) => { const d = [x.last && `terakhir minum ${x.last.split("-").reverse().join("-")}`, x.note].filter(Boolean).join(", "); return d ? ` (${d})` : ""; };
 const PARTS: Record<string, string> = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Rencana", template_key: "Templat", template_values: "Templat", vitals: "Tanda vital",
   icd10_codes: "Diagnosis", marks: "Peta", verifications: "Keputusan catatan pasien", safety_answers: "Pertanyaan keselamatan" };
 const VITAL_LABEL: Record<string, string> = { td_sistolik: "TD sistolik", td_diastolik: "TD diastolik", nadi: "Nadi", suhu_c10: "Suhu (x10 C)", berat_kg: "Berat (kg)" };
@@ -166,7 +176,7 @@ export function copyLines(d: CopyData): PdfLine[] {
     const vit = Object.entries(r.content.vitals ?? {});
     if (vit.length) lines.push({ text: `Tanda vital: ${vit.map(([k, v]) => `${VITAL_LABEL[k] ?? k} ${v}`).join(", ")}` });
     lines.push({ text: `Diagnosis (ICD-10): ${r.content.icd10_codes?.length ? r.content.icd10_codes.join(", ") : "-"}` });
-    const safety = (Object.keys(SAFETY) as SafetyQuestion[]).filter((q) => r.content.safety_answers?.[q]).map((q) => `${SAFETY[q]}: ${ANSWER[r.content.safety_answers![q]!.a]}${r.content.safety_answers![q]!.note ? ` (${r.content.safety_answers![q]!.note})` : ""}`);
+    const safety = (Object.keys(SAFETY) as SafetyQuestion[]).filter((q) => r.content.safety_answers?.[q]).map((q) => `${SAFETY[q]}: ${ANSWER[r.content.safety_answers![q]!.a]}${safetyDetail(r.content.safety_answers![q]!)}`);
     if (safety.length) lines.push({ text: `Pertanyaan keselamatan: ${safety.join("; ")}` });
     if (r.content.added_after_close?.length) lines.push({ text: `Ditulis setelah kunjungan ditutup: ${[...new Set(r.content.added_after_close.map((k) => PARTS[k] ?? k))].join(", ")}` });
     lines.push({ text: `Tindakan: ${r.treatments.length ? r.treatments.map((t) => `${t.name} (${OUTCOME[t.outcome] ?? t.outcome}, ${day(t.finished_at, r.timezone)}${t.performer ? `, oleh ${t.performer}` : ""})`).join("; ") : "-"}` });

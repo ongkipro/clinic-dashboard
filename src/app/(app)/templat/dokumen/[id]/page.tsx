@@ -11,7 +11,7 @@ import { loadTemplate } from "../../data";
 import { RetireForm, TemplateForm } from "../../forms";
 import { KIND_LABEL, KIND_PURPOSE, LETTER_TYPE_LABEL, OFFERED, PAPER_LABEL, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Templat Dokumen — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Templat Dokumen" };
 
 const muted = "m-0 text-xs text-muted-foreground";
 
@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         title={t.name}
         back={{ label: "Templat Dokumen", href: `/templat/dokumen?jenis=${t.kind}` }}
         status={draft ? { tone: "draft", label: "Draf, belum diperiksa" } : t.state === "active" ? { tone: "success", label: "Aktif" } : { tone: "locked", label: "Pensiun" }}
-        subtitle={`${KIND_LABEL[t.kind]}${t.letter_type ? ` · ${LETTER_TYPE_LABEL[t.letter_type]}` : ""}. ${KIND_PURPOSE[t.kind]}`}
+        subtitle={`${KIND_LABEL[t.kind]}${t.letter_type ? ` · ${LETTER_TYPE_LABEL[t.letter_type]}` : ""}${OFFERED.has(t.kind) ? "" : `. ${KIND_PURPOSE[t.kind]}`}`}
       />
       {editable ? (
         <FormColumns side={<>{preview}{history}<RetireForm ctx={d.ctx} template={t.id} active /></>}>

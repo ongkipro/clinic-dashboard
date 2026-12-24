@@ -6,7 +6,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { FormRow, FormSection } from "../../../../../components/templates/form-page";
+import { FormColumns, FormRow, FormSection } from "../../../../../components/templates/form-page";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { LoadingList } from "../../../../../components/ui/states";
@@ -22,7 +22,7 @@ import { ArriveLateForm, NoRoomForm, ReleaseForm } from "../../hold-forms";
 import { moment } from "../../janji-text";
 import { rupiah, time, ZONE } from "../../labels";
 
-export const metadata: Metadata = { title: "Datang Terlambat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Datang Terlambat" };
 const outline = cn(buttonVariants({ variant: "outline" }), "no-underline");
 const line = "m-0 text-sm";
 
@@ -60,30 +60,36 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <>{title}
         <FormSection title="Datang Terlambat" stacked>
           <p role="status" className={line}>{!o ? "Janji ini sudah tidak terjadwal." : "Janji ini bukan untuk hari ini. Pakai Ubah Jadwal, atau tandai tidak datang."}</p>
+          <div><Link href={o ? `${back}?aksi=ubah` : back} className={outline}>{o ? "Ubah Jadwal" : "Buka Janji"}</Link></div>
         </FormSection>
       </>
     );
   }
-  const dp = o.deposit === null ? "" : ` DP ${rupiah(o.deposit)} tetap ditahan.`;
+  const sum = o.deposit === null ? "DP" : `DP ${rupiah(o.deposit)}`; // Central CS reads that a DP is held, not how much
+  const dp = o.held ? ` ${sum} tetap ditahan.` : "";
+  const others = (
+    <FormSection title="Pilihan lain">
+      <FormRow label="Lepas slot" help="Ruang dan jam tenaga bisa dipakai pasien lain. Janji dan DP tetap.">
+        {!o.reserved ? <p className={line}>Slot janji ini sudah dilepas.</p> : a.now.getTime() >= o.releaseFrom.getTime() ? <ReleaseForm ctx={ctx} id={a.id} /> : <p className={line}>{`Bisa dilepas mulai ${time(o.releaseFrom, tz)} ${zone}.`}</p>}
+      </FormRow>
+      <FormRow label="Pindah hari" help="Aturan DP untuk perubahan jadwal ditampilkan dulu."><Link href={`${back}?aksi=ubah`} className={outline}>Ubah Jadwal</Link></FormRow>
+    </FormSection>
+  );
   return (
     <>{title}
-      <FormSection title="Datang terlambat hari ini" description={`Janji yang sama, jam yang lain, dengan ${a.performerName}.${dp}`} stacked>
-        {o.expectedAt && <p role="status" className={line}>{`Pasien ditunggu jam ${time(o.expectedAt, tz)} ${zone}.`}</p>}
-        {o.times.length > 0 ? <ArriveLateForm ctx={ctx} id={a.id} times={o.times.map((t) => ({ value: t.toISOString(), label: `${time(t, tz)} ${zone}` }))} /> : (
-          <>
-            <p role="status" className={line}>{`Tidak ada jam kosong lagi hari ini dengan ${a.performerName}.`}</p>
-            {o.deposit !== null
-              ? <><p className={line}>{`Janji bisa ditutup sekarang. DP ${rupiah(o.deposit)} masuk saldo pasien, tidak hangus.`}</p><NoRoomForm ctx={ctx} id={a.id} /></>
-              : <p className={line}>Tawarkan hari lain lewat Ubah Jadwal.</p>}
-          </>
-        )}
-      </FormSection>
-      <FormSection title="Pilihan lain">
-        <FormRow label="Lepas slot" help="Ruang dan jam tenaga bisa dipakai pasien lain. Janji dan DP tetap.">
-          {!o.reserved ? <p className={line}>Slot janji ini sudah dilepas.</p> : a.now.getTime() >= o.releaseFrom.getTime() ? <ReleaseForm ctx={ctx} id={a.id} /> : <p className={line}>{`Bisa dilepas mulai ${time(o.releaseFrom, tz)} ${zone}.`}</p>}
-        </FormRow>
-        <FormRow label="Pindah hari" help="Aturan DP untuk perubahan jadwal ditampilkan dulu."><Link href={`${back}?aksi=ubah`} className={outline}>Ubah Jadwal</Link></FormRow>
-      </FormSection>
+      <FormColumns record side={others}>
+        <FormSection title="Datang terlambat hari ini" description={`Janji yang sama, jam yang lain, dengan ${a.performerName}.${dp}`} stacked>
+          {o.expectedAt && <p role="status" className={line}>{`Pasien ditunggu jam ${time(o.expectedAt, tz)} ${zone}.`}</p>}
+          {o.times.length > 0 ? <ArriveLateForm ctx={ctx} id={a.id} times={o.times.map((t) => ({ value: t.toISOString(), label: `${time(t, tz)} ${zone}` }))} /> : (
+            <>
+              <p role="status" className={line}>{`Tidak ada jam kosong lagi hari ini dengan ${a.performerName}.`}</p>
+              {o.held
+                ? <><p className={line}>{`Janji bisa ditutup sekarang. ${sum} masuk saldo pasien, tidak hangus.`}</p><NoRoomForm ctx={ctx} id={a.id} /></>
+                : <p className={line}>Tawarkan hari lain lewat Ubah Jadwal.</p>}
+            </>
+          )}
+        </FormSection>
+      </FormColumns>
     </>
   );
 }

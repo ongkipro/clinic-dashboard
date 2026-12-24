@@ -24,6 +24,7 @@ export type ShellContext = {
   counts?: { notifications: number }; // NAV-3 header count (data.ts loadShell), when read
   menuOpen?: boolean; // the sidebar as the user left it on this device (sidebar.ts); undefined when never chosen
   notOpen?: boolean; // the clinic is still being set up (tenant_lifecycle_status): patient work is refused until it is live (not-open.tsx)
+  locksAfterMs?: number; // the idle limit of this account (data.ts loadShell): the page covers itself after it (activity.tsx)
   menuCounts?: Promise<MenuCounts>; // counts beside menu items, streamed after the page (counts.ts); never rejects
 };
 

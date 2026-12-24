@@ -11,7 +11,8 @@ import { decideAction, type DecideState } from "./actions";
 
 // `rejectOnly`: the request can only be refused (a retired type, e.g. a late record correction, 0169); the text says why and
 // Tolak is the one action, its reason field open.
-export function DecideForm({ id, ctx, rejectOnly }: { id: string; ctx: RenderedContext; rejectOnly?: string }) {
+// `alone`: the only owner answers their own request, so both answers carry a reason (question 51).
+export function DecideForm({ id, ctx, rejectOnly, alone = false }: { id: string; ctx: RenderedContext; rejectOnly?: string; alone?: boolean }) {
   const [state, action] = useActionState<DecideState, FormData>(decideAction, {});
   const [rejecting, setRejecting] = useState(Boolean(state.reason) || !!rejectOnly);
   // The decision buttons are disabled while one is in flight: a second click would only
@@ -19,6 +20,24 @@ export function DecideForm({ id, ctx, rejectOnly }: { id: string; ctx: RenderedC
 
   if (state.ok) {
     return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
+  }
+  if (alone) {
+    return (
+      <form action={action} className="grid gap-3">
+        <input type="hidden" name="id" value={id} /><input type="hidden" name="alone" value="1" />
+        <ContextFields ctx={ctx} />
+        <p className="m-0 text-sm text-foreground">Anda mengajukan ini sendiri dan tidak ada Owner lain. Tulis alasannya. Keputusan ini tampil di Aktivitas Mencurigakan.</p>
+        <label className="grid min-w-0 max-w-xl gap-1.5">
+          <span className="text-sm font-medium text-foreground">Alasan</span>
+          <textarea name="reason" required minLength={10} maxLength={500} rows={3} defaultValue={state.reason} placeholder="Tulis alasan keputusan" className={FIELD_TEXTAREA} />
+        </label>
+        {state.error && <p role="alert" className="m-0 text-sm text-destructive">{state.error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <SubmitButton name="decision" value="approve">Setujui</SubmitButton>
+          <SubmitButton name="decision" value="reject" variant="outline">Tolak</SubmitButton>
+        </div>
+      </form>
+    );
   }
   return (
     <form action={action} className="grid gap-3">

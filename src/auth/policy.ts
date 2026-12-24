@@ -57,6 +57,10 @@ export function sessionIdleMs(minutes: unknown): number {
   return (ok ? minutes : SESSION_IDLE_DEFAULT_MIN) * 60_000;
 }
 
+// The one limit of an account, as the gate below applies it: the page covers itself after the same time (components/shell/activity.tsx).
+export const lockLimitMs = (roles: readonly Role[], idleMs?: number): number =>
+  hasIdleLock(roles) ? IDLE_LOCK_MS : sessionIdleMs(typeof idleMs === "number" ? idleMs / 60_000 : undefined);
+
 // RATE-2: ≤ 5 failed password sign-ins per account per 15 minutes.
 export const LOGIN_FAILURE_LIMIT = 5;
 export const LOGIN_FAILURE_WINDOW_MS = 15 * 60_000;

@@ -1,12 +1,15 @@
 // Pelimpahan Tindakan (0231; RULES-BUILD P22, CLINICAL-31): the written delegations of the active branch per nurse and treatment type, the finished
 // delegated treatments a doctor still has to confirm, and the rule for a missing paper. A nurse reads their own delegations.
 import type { Metadata } from "next";
+import { Printer } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FormSection } from "../../../components/templates/form-page";
 import { ItemCell, PersonCell } from "../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../components/templates/rows";
-import { ListPage } from "../../../components/templates/templates";
+import { ListPage, PageTitle } from "../../../components/templates/templates";
+import { Button } from "../../../components/ui/button";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { CATEGORY_LABEL } from "../../../modules/catalog/service/labels";
@@ -17,7 +20,7 @@ import { ConfirmForm, DelegationForm, HoldForm, RevokeForm } from "./forms";
 import { date, STATE, when } from "./labels";
 
 const TITLE = "Pelimpahan Tindakan";
-export const metadata: Metadata = { title: "Pelimpahan Tindakan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pelimpahan Tindakan" };
 const muted = "m-0 text-sm text-muted-foreground";
 
 async function Body() {
@@ -33,22 +36,32 @@ async function Body() {
   const result = (x: ToConfirm) => [OUTCOME_LABEL[x.outcome as keyof typeof OUTCOME_LABEL], x.stop_reason].filter(Boolean).join(": ");
   const confirm = (x: ToConfirm) => <ConfirmForm ctx={ctx} id={x.execution_id} name={`${x.treatment}, ${x.patient_name}`} />;
   const held = o.hold_from !== null;
-  return (
-    <ListPage as="section" title={TITLE} subtitle="Surat dokter yang memberi izin tertulis kepada perawat atau terapis untuk melakukan satu jenis tindakan."
-      actionSlot={o.can_write && o.staff.some((s) => s.categories.length > 0) && <DelegationForm ctx={ctx} o={o} />} state={{ kind: "rows" }}>
-      {o.role === "doctor" && (
-        <FormSection stacked title="Menunggu konfirmasi dokter" description="Tindakan yang selesai dengan supervisi dalam 30 hari terakhir. Baca hasilnya lalu konfirmasi.">
-          {o.to_confirm.length === 0 ? <p className={muted}>Tidak ada tindakan yang menunggu konfirmasi.</p> : (
-            <TableOrRows label="Tindakan yang menunggu konfirmasi" rows={o.to_confirm} rowKey={(x) => x.execution_id} columns={[
-              { id: "pasien", label: "Pasien", cell: (x) => <ItemCell name={x.patient_name} code={x.patient_mrn} /> },
-              { id: "tindakan", label: "Tindakan", cell: (x) => <ItemCell name={x.treatment} href={`/ruang/${x.visit_id}`} code={result(x)} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} /> },
-              { id: "pelaksana", label: "Pelaksana", cell: (x) => x.performer_name },
-              { id: "selesai", label: "Selesai", cell: (x) => <span className="whitespace-nowrap">{when(x.finished_at)}</span> },
-              { id: "aksi", label: "Aksi", cell: confirm },
-            ]} row={(x) => <WorkRow key={x.execution_id} name={x.patient_name} href={`/ruang/${x.visit_id}`} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} detail={`${x.treatment} oleh ${x.performer_name}, selesai ${when(x.finished_at)}. ${result(x)}`} more={confirm(x)} />} />
-          )}
-        </FormSection>
+  // What waits for a signature stands first and wide; with nothing waiting it is one line in the column at the right.
+  const waiting = o.role === "doctor" && (
+    <FormSection stacked title="Menunggu konfirmasi dokter" description="Tindakan yang selesai dengan supervisi dalam 30 hari terakhir. Baca hasilnya lalu konfirmasi.">
+      {o.to_confirm.length === 0 ? <p className={muted}>Tidak ada tindakan yang menunggu konfirmasi.</p> : (
+        <TableOrRows label="Tindakan yang menunggu konfirmasi" rows={o.to_confirm} rowKey={(x) => x.execution_id} columns={[
+          { id: "pasien", label: "Pasien", cell: (x) => <ItemCell name={x.patient_name} code={x.patient_mrn} /> },
+          { id: "tindakan", label: "Tindakan", cell: (x) => <ItemCell name={x.treatment} href={`/ruang/${x.visit_id}`} code={result(x)} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} /> },
+          { id: "pelaksana", label: "Pelaksana", cell: (x) => x.performer_name },
+          { id: "selesai", label: "Selesai", cell: (x) => <span className="whitespace-nowrap">{when(x.finished_at)}</span> },
+          { id: "aksi", label: "Aksi", cell: confirm },
+        ]} row={(x) => <WorkRow key={x.execution_id} name={x.patient_name} href={`/ruang/${x.visit_id}`} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} detail={`${x.treatment} oleh ${x.performer_name}, selesai ${when(x.finished_at)}. ${result(x)}`} more={confirm(x)} />} />
       )}
+    </FormSection>
+  );
+  const rule = (
+    <FormSection stacked title="Bila surat tidak ada" action={o.can_hold && <HoldForm ctx={ctx} today={o.today} from={o.hold_from} />}
+      description={held ? `Mulai ${date(o.hold_from!)}, tindakan dengan supervisi menunggu sampai suratnya dicatat.` : "Ruang Tindakan memberi peringatan dan tindakan tetap bisa dimulai."}>
+      <p className={muted}>{o.can_hold ? "Anda dapat mengubah aturan ini untuk cabang ini." : "Penanggung Jawab Klinik dapat mengubah aturan ini."}</p>
+    </FormSection>
+  );
+  const none = o.to_confirm.length === 0;
+  return (
+    <ListPage as="section" title={TITLE} subtitle="Izin tertulis dokter bagi perawat atau terapis, per jenis tindakan."
+      actionSlot={o.can_write && <div className="flex min-w-0 flex-wrap items-center gap-2"><Button asChild variant="outline"><Link href="/pelimpahan/penetapan" className="no-underline"><Printer aria-hidden="true" />Cetak Penetapan</Link></Button>{o.staff.some((s) => s.categories.length > 0) && <DelegationForm ctx={ctx} o={o} />}</div>} state={{ kind: "rows" }}
+      side={o.can_write ? { from: "t4", below: true, content: <>{none && waiting}{rule}</> } : undefined}>
+      {!(none && o.can_write) && waiting}
       <FormSection stacked title={o.can_write ? "Surat pelimpahan" : "Surat pelimpahan saya"}>
         {o.delegations.length === 0 ? <p className={muted}>{o.can_write ? "Belum ada surat pelimpahan yang dicatat di cabang ini." : "Belum ada surat pelimpahan untuk Anda di cabang ini. Minta dokter mencatatnya."}</p> : (
           <TableOrRows label="Surat pelimpahan" rows={o.delegations} rowKey={(x) => x.id} columns={[
@@ -61,12 +74,6 @@ async function Body() {
           ]} row={(x) => <WorkRow key={x.id} person name={x.staff_name} badge={badge(x)} detail={[CATEGORY_LABEL[x.category] ?? x.category, span(x), x.doctor_name, x.paper_ref, x.revoke_reason].filter(Boolean).join(" · ")} more={revoke(x)} />} />
         )}
       </FormSection>
-      {o.can_write && (
-        <FormSection stacked title="Bila surat tidak ada" action={o.can_hold && <HoldForm ctx={ctx} today={o.today} from={o.hold_from} />}
-          description={held ? `Mulai ${date(o.hold_from!)}, tindakan dengan supervisi menunggu sampai suratnya dicatat.` : "Ruang Tindakan memberi peringatan dan tindakan tetap bisa dimulai."}>
-          <p className={muted}>{o.can_hold ? "Anda dapat mengubah aturan ini untuk cabang ini." : "Penanggung Jawab Klinik dapat mengubah aturan ini."}</p>
-        </FormSection>
-      )}
     </ListPage>
   );
 }
@@ -74,7 +81,7 @@ async function Body() {
 export default function PelimpahanPage() {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} label="Memuat pelimpahan tindakan" />}><Body /></Suspense>
+      <Suspense fallback={<><PageTitle title={TITLE} /><LoadingList rows={4} label="Memuat pelimpahan tindakan" /></>}><Body /></Suspense>
     </main>
   );
 }

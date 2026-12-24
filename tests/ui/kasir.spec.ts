@@ -194,9 +194,9 @@ try {
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
   const struk = await main(fo.p);
   flow.push(["the struk: commercial facts only (items, total, methods)", /Serum Vitamin C × 1/.test(struk) && /Total dibayar Rp333\.000/.test(struk) && /Tunai Rp200\.000. EDC Rp133\.000/.test(struk)]);
-  // DEC-138 (10), HYG-AUDIT-2 R3: patient and RM, the cashier, the subtotal and a PPN line.
+  // DEC-138 (10), HYG-AUDIT-2 R3: patient and RM, the cashier, the subtotal; PPN only for a PKP (T6).
   flow.push(["the struk names patient + RM, cashier, subtotal and PPN", /Pasien Dewi Lestari · RM-0000000072001/.test(struk) && /Kasir \S/.test(struk)
-    && /Subtotal\s*Rp333\.000/.test(struk) && /(Termasuk PPN\s*Rp[\d.]+|Tanpa PPN)/.test(struk)]);
+    && /Subtotal\s*Rp333\.000/.test(struk) && !/Tanpa PPN/.test(struk)]);
   await layouts(fo.p, fo.p.url().replace(BASE, ""), "struk");
   await fo.p.goto(`${BASE}${inv}`);
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();

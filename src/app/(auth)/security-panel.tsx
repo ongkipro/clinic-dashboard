@@ -448,7 +448,6 @@ export function SecurityPanel(p: Props) {
     </>
   );
   const sessions = <SessionsSection sessions={alone ? p.sessions.filter((x) => x.current) : p.sessions} endSession={p.endSession} />;
-  if (!p.lead) return <div className={s.stack}>{account}{sessions}</div>;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-2">
       <div className={s.stack}>{account}</div>

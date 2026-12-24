@@ -47,6 +47,18 @@ describe("Konfirmasi & Kirim ke Kasir asks first", () => {
     expect(c).toBeDefined();
     expect((c!.ask as (f: FormData) => string)(fd([["item", "a"]]))).toMatch(/^Konfirmasi 1 item senilai perkiraan Rp250\.000/);
   });
+  it("the first facial of a package the patient takes is not in the total; a second one is", () => {
+    asked.calls = [];
+    answer.current = {};
+    const item = (id: string) => ({ id, stage: 1, item_id: ID, version_id: ID, name: "Facial", kind: "service", qty: 1, unit_price: 250_000, line_total: 250_000 });
+    const plans = [{ id: ID, title: "Program", state: "active", created_at: "2026-12-01", items: [item("a"), item("b")] }];
+    const out = renderToStaticMarkup(createElement(SelectionForm, { ctx, visit: ID, plans, taken: [{ name: "Paket 5 Sesi", services: [ID] }] } as never));
+    expect(out.match(/termasuk Paket 5 Sesi, tidak dibayar lagi/g)).toHaveLength(1);
+    expect((asked.calls.find((x) => x.label === "Konfirmasi & Kirim ke Kasir")!.ask as (f: FormData) => string)(fd([["item", "a"], ["item", "b"]]))).toMatch(/^Konfirmasi 2 item senilai perkiraan Rp250\.000/);
+  });
+  it("a quantity of 0 is not asked about: the press posts and the server names the field", () => {
+    expect(selectionQuestion(rows, fd([["item", "a"], ["qty_a", "0"]]))).toBeNull();
+  });
   it("leaves the total out when a price is unknown or a quantity is not whole", () => {
     expect(selectionQuestion(rows, fd([["item", "a"], ["item", "c"]]))).toMatch(/^Konfirmasi 2 item dan kirim ke Kasir\?/);
     expect(selectionQuestion(rows, fd([["item", "a"], ["qty_a", "1.5"]]))).toMatch(/^Konfirmasi 1 item dan kirim ke Kasir\?/);

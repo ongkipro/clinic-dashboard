@@ -14,7 +14,8 @@ import { allowedModes, type Category, CATEGORIES, MODE_RANK, type Profession, PR
 import { CATEGORY_LABEL, CATEGORY_NOTE, DEVICE_LABEL, MODE_LABEL, PROFESSION_LABEL, ROOM_LABEL } from "../../../modules/catalog/service/labels";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { FormEnd, OptionalGroup, RupiahField, ScopeTicks, TextField, Tick } from "../katalog/form-parts";
-import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, TAX_LABEL } from "../katalog/labels";
+import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD } from "../katalog/labels";
+import { AftercareStarter } from "./aftercare-starter";
 import { ConsentStarter } from "./consent-starter";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
 import { FormSelect } from "../../../components/ui/form-select";
@@ -22,7 +23,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FIELD_HINT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
-import { TAX_HELP } from "../../../modules/tax/start";
+import { TaxFields } from "../katalog/tax-fields";
 import { DP_HELP } from "../katalog/limits";
 import { formatQtyId, parseQtyId } from "../../../modules/import/sheet";
 
@@ -116,7 +117,8 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
     <Field label={l} help={k === "consent_template" ? CONSENT_HINT : undefined} error={bad(k)}>
       {(c) => <textarea {...c} className={FIELD_TEXTAREA} name={k} value={clinical[k]} placeholder={k === "consent_template" ? CONSENT_STANDARD : `Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((cur) => ({ ...cur, [k]: e.target.value }))} />}
     </Field>
-    {k === "consent_template" && <ConsentStarter category={category} value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
+    {k === "consent_template" && <ConsentStarter category={category} reason={clinical.indications ?? ""} value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
+    {k === "aftercare_text" && <AftercareStarter category={category} value={clinical[k]} onChange={(text) => setClinical((cur) => ({ ...cur, [k]: text }))} />}
     </div>
   ));
   const filled = (keys: (typeof CLINICAL)[number][]) => (keys.some((k) => clinical[k].trim()) ? "terisi" : "belum diisi");
@@ -137,14 +139,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
       <FormColumns side={(
         <>
           <FormSection id="pajak" title="Pajak" description="Menentukan apakah layanan ini kena PPN." stacked>
-            <Field label="Kategori pajak" help={itemId ? undefined : pkp ? TAX_HELP.pkp : TAX_HELP.other} error={bad("tax_category")}>
-              {(c) => (
-                <FormSelect {...c} name="tax_category" defaultValue={v("tax_category")} placeholder="Pilih kategori pajak">
-                  {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </FormSelect>
-              )}
-            </Field>
-            <TextField name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa medis estetika" help="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." error={bad("tax_basis")} />
+            <TaxFields kind="service" category={category} tax={v("tax_category")} basis={v("tax_basis")} by={sv?.tax_by} pkp={pkp} isNew={!itemId} bad={bad} />
           </FormSection>
           <FormSection id="kontrol" title="Kontrol & pengingat" description="Yang dilakukan setelah tindakan selesai." stacked>
             <TextField name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" lock="digits" error={bad("control_count")} />

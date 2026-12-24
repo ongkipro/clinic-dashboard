@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, useActionState, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { FormColumns, FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
+import { FormColumns, FormFoot, FormGuide, FormRow, FormSection } from "../../../components/templates/form-page";
 import { buttonVariants } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
@@ -31,9 +31,10 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2";
+export const GRID = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[36em]:grid-cols-2 @min-[80em]:grid-cols-3"; // the fields of a small form in a card, by the width of its container
+export const ONE = "max-w-xl"; // the only field of such a form
 // The cards of a form page (templates/form-page.tsx), then FormEnd. On a wide page all of them end where a FormSection does, unless FormColumns has two columns.
-export const FORM = "grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:not-has-data-[slot=form-columns]:max-w-[64em]";
+export const FORM = "grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
 export const stay = (e: React.FormEvent) => e.preventDefault(); // onReset: what was typed survives a refusal
 
 export function Key() {
@@ -129,10 +130,10 @@ export function PoClose({ ctx, po, rest }: { ctx: RenderedContext; po: string; r
   const [s, act] = useActionState<BuyFormState, FormData>(poTransitionAction, {});
   return (
     <Disclosure summary="Tutup PO, sisanya tidak dikirim lagi">
-      <form action={act} onReset={stay} aria-label="Tutup PO" className="mt-1 grid min-w-0 max-w-3xl gap-3">
+      <form action={act} onReset={stay} aria-label="Tutup PO" className="mt-1 grid min-w-0 gap-3 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="po" value={po} /><input type="hidden" name="action" value="close" />
         <p className="m-0 max-w-[70ch] text-sm [overflow-wrap:anywhere]">{`Belum datang: ${rest}. Setelah ditutup, PO ini tidak menunggu barang lagi. Yang sudah diterima tidak berubah.`}</p>
-        <Field label="Alasan ditutup">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: stok pemasok habis" className={input} />}</Field>
+        <Field label="Alasan ditutup" className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: stok pemasok habis" className={input} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton variant="outline" pendingLabel="Menutup…" className="justify-self-start">Tutup PO</SubmitButton>
       </form>
@@ -143,9 +144,9 @@ export function PoCancel({ ctx, po }: { ctx: RenderedContext; po: string }) {
   const [s, act] = useActionState<BuyFormState, FormData>(poTransitionAction, {});
   return (
     <Disclosure summary="Batalkan PO ini" tone="danger">
-      <form action={act} onReset={stay} aria-label="Batalkan PO" className="mt-1 grid min-w-0 max-w-3xl gap-3">
+      <form action={act} onReset={stay} aria-label="Batalkan PO" className="mt-1 grid min-w-0 gap-3 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="po" value={po} /><input type="hidden" name="action" value="cancel" />
-        <Field label="Alasan pembatalan">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan PO" className={input} />}</Field>
+        <Field label="Alasan pembatalan" className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan PO" className={input} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton variant="destructive" pendingLabel="Membatalkan…" className="justify-self-start">Batalkan PO</SubmitButton>
       </form>
@@ -164,7 +165,8 @@ export function ReturnForm({ ctx, branch, suppliers, batches, done }: { ctx: Ren
   return (
     <form action={act} onReset={stay} aria-label="Retur ke pemasok" className={FORM}>
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><BranchField branch={branch} />
-      <FormSection title="Barang yang dikembalikan" description="Stok keluar dari gudang, lalu nota kredit ditunggu dari pemasok.">
+      <FormColumns side={<FormGuide title="Setelah dicatat" items={["Stok langsung keluar dari gudang.", "Nota kredit ditunggu dari pemasok, lalu dicatat di Utang Pemasok.", "Surat retur dapat dicetak dari daftar Retur, untuk ditandatangani yang menyerahkan dan yang menerima."]} />}>
+      <FormSection title="Barang yang dikembalikan">
         <Field label="Pemasok">{(c) => (
           <FormCombobox {...c} name="supplier" required value={sup} onChange={(e) => { setSup(e.target.value); setBatch(""); }} searchPlaceholder="Cari pemasok…">
             <option value="" disabled>Pilih pemasok</option>
@@ -186,6 +188,7 @@ export function ReturnForm({ ctx, branch, suppliers, batches, done }: { ctx: Ren
         )}</Field>
         <Field label="Catatan">{(c) => <input {...c} name="note" required minLength={3} maxLength={300} placeholder="Tulis catatan retur" className={input} />}</Field>
       </FormSection>
+      </FormColumns>
       {/* HYG-AUDIT-46: stock leaves and a credit expectation opens, so the first press names batch, quantity and supplier (UI-5). An
           incomplete form posts at once so the refusal shows instead of a question. */}
       <FormEnd answer={s} back={done}><ConfirmSubmit label="Catat Retur" variant="default" pending={pending || saved} ask={(f) => {
@@ -209,7 +212,8 @@ export function TransferForm({ ctx, depots, branches, batches, done, today }: { 
   return (
     <form action={act} onReset={stay} aria-label="Kirim transfer" className={FORM}>
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
-      <FormSection title="Barang yang dikirim" description="Stok keluar dari depot asal. Cabang tujuan menerimanya di halaman Transfer.">
+      <FormColumns side={<FormGuide title="Setelah dikirim" items={["Stok langsung keluar dari depot asal.", "Cabang tujuan menerimanya di halaman Transfer. Stok di sana baru bertambah setelah itu.", "Selama belum diterima, transfer masih dapat dibatalkan dan stoknya kembali."]} />}>
+      <FormSection title="Barang yang dikirim">
         <Field label="Dari depot">{(c) => (
           <FormSelect {...c} name="from" required value={from} onChange={(e) => { setFrom(e.target.value); setChosen([]); }}>
             {depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -230,6 +234,7 @@ export function TransferForm({ ctx, depots, branches, batches, done, today }: { 
           <RequestFields err={s.fields ?? {}} today={today} required={false} />
         </FormSection>
       )}
+      </FormColumns>
       <FormEnd answer={s} back={done}><SubmitButton aria-disabled={saved} pendingLabel="Mengirim…">Kirim Transfer</SubmitButton></FormEnd>
     </form>
   );
@@ -263,7 +268,7 @@ export function PayForm({ ctx, branch, invoice, supplier, outstanding, today }: 
     <form action={act} key={outstanding} onReset={stay} aria-label="Bayar faktur" className={FORM}>
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><BranchField branch={branch} />
       <input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="supplier" value={supplier} /><input type="hidden" name="left" value={outstanding} />
-      <div className={grid2}>
+      <div className={GRID}>
         <Field label="Jumlah (Rp)" help={`Sisa ${rp(outstanding)}`}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="amount" required defaultValue={outstanding} placeholder="Masukkan jumlah bayar" />}</Field>
         <div className="grid min-w-0 content-start gap-2">
           <span id={`${id}-m`} className={FIELD_LABEL}>Cara bayar</span>
@@ -295,10 +300,10 @@ export function CreditNoteForm({ ctx, branch, ret, supplier, label, amount, toda
   const [date, setDate] = useState(today);
   return (
     <Disclosure summary={<>Catat Nota Kredit<span className="sr-only">{` ${label}`}</span></>}>
-      <form action={act} onReset={stay} aria-label="Catat nota kredit" className="grid min-w-0 max-w-3xl gap-3 pb-2">
+      <form action={act} onReset={stay} aria-label="Catat nota kredit" className="grid min-w-0 gap-3 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><BranchField branch={branch} />
         <input type="hidden" name="return" value={ret} /><input type="hidden" name="supplier" value={supplier} />
-        <div className={grid2}>
+        <div className={GRID}>
           <Field label="Nomor nota kredit">{(c) => <input {...c} name="number" required maxLength={40} placeholder="Contoh: CN-2026-001" className={input} />}</Field>
           <Field label="Jumlah (Rp)" help="Terisi dari nilai stoknya. Ubah sesuai lembar nota kredit pemasok.">{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="amount" required defaultValue={amount || ""} placeholder="Masukkan jumlah nota kredit" />}</Field>
           <Field label="Tanggal">{(c) => <FormDatePicker {...c} name="date" required value={date} onValueChange={setDate} />}</Field>
@@ -336,10 +341,10 @@ export function ReverseForm({ ctx, kind, id, label, amount, effect }: {
   if (s.ok) return <FormNotice answer={s} />;
   return (
     <Disclosure tone="danger" summary={<>{`Batalkan ${REVERSE_NOUN[kind]}`}<span className="sr-only">{` (${label})`}</span></>}>
-      <form action={act} onReset={stay} aria-label={`Batalkan ${label}`} className="grid min-w-0 max-w-3xl gap-2 pb-2">
+      <form action={act} onReset={stay} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
         <p className="m-0 max-w-[70ch] text-sm [overflow-wrap:anywhere]">{`Batalkan ${label} senilai ${rp(amount)}? ${effect} Catatan tidak dihapus; pembatalan tercatat dengan alasan.`}</p>
-        <Field label="Alasan pembatalan">{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: nomor faktur salah" className={input} />}</Field>
+        <Field label="Alasan pembatalan" className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: nomor faktur salah" className={input} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton variant="destructive" pendingLabel="Membatalkan…" className="justify-self-start">{`Batalkan ${REVERSE_NOUN[kind]}`}</SubmitButton>
       </form>

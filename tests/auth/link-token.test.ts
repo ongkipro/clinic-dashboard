@@ -204,7 +204,7 @@ describe("the browser side: fragment read once, cleared at once, never rendered"
     const pw = "perahu layar menepi 2027";
     m.lookupOwnerInvite.mockResolvedValue(null);
     for (const [Form, base, gone, run] of [
-      [AcceptForm, "/undangan", "Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.", (ok: boolean | null) => m.acceptWithNewAccount.mockResolvedValueOnce(ok)],
+      [AcceptForm, "/undangan", "Undangan sudah tidak berlaku. Sudah pernah menerimanya? Langsung masuk saja. Jika belum, minta undangan baru.", (ok: boolean | null) => m.acceptWithNewAccount.mockResolvedValueOnce(ok)],
       [RecoverForm, "/masuk/pulihkan", "Tautan pemulihan tidak berlaku. Minta tautan baru ke Owner klinik Anda.", (ok: boolean | null) => m.recoverWithLink.mockResolvedValueOnce(ok ? "ok" : "gone")],
     ] as const) {
       m.formActions.length = 0;
@@ -325,7 +325,7 @@ describe("the server actions accept the posted token; one neutral answer otherwi
     expect(m.acceptWithNewAccount).toHaveBeenCalledWith(expect.anything(), expect.anything(), TOKEN, pw);
     m.acceptWithNewAccount.mockResolvedValue(null);
     expect(await invitation.acceptAction({}, form({ token: OTHER, password: pw, confirm: pw }))).toEqual({
-      error: "Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.",
+      error: "Undangan sudah tidak berlaku. Sudah pernah menerimanya? Langsung masuk saja. Jika belum, minta undangan baru.",
     });
     expect(await invitation.acceptAction({}, form({ password: pw, confirm: pw }))).toEqual({ error: "Undangan tidak valid." });
     // ACCESS-01: an invitation with two roles that one person may not hold says so, instead of "no longer valid"

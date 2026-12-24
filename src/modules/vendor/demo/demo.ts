@@ -12,10 +12,12 @@ import type { BranchBand, DemoRole, DemoState } from "./labels";
 export type DemoApplicationRow = {
   id: string; created_at: string; clinic_name: string; city: string; branch_band: BranchBand; contact_name: string; contact_role: DemoRole;
   state: DemoState; state_changed_at: string;
+  // 0334: told_at: the notice of the coming clearing after the last status; tell_after: cleared, and the number is kept only to say so
+  cleared_at: string | null; told_at: string | null; tell_after: boolean;
 };
 export type DemoApplicationList = { rows: DemoApplicationRow[]; counts: Record<DemoState, number> };
 export type DemoApplication = DemoApplicationRow & {
-  source: string; whatsapp: string; email: string | null; current_system: string | null; notes: string | null; consent_at: string; privacy_version: string;
+  source: string; whatsapp: string; email: string | null; current_system: string | null; notes: string | null; consent_at: string; privacy_version: string; told_channel: string | null;
 };
 export type DemoEvent = { at: string; staff: string; from: DemoState; to: DemoState; note: string | null };
 
@@ -38,7 +40,12 @@ export function clearDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | n
   return call(db, `select vendor_console_demo_application_clear($1, $2, $3, $4) as r`, [c.token, c.ip, id, expected], { object: id });
 }
 
-// The daily job (0264): empties applications past their period. Answers 0 while no rule is in force, which is how it ships.
+// 0334: the applicant was told by hand, `before` (the daily job clears 3x24 hours later) or `after` the clearing (the number goes now).
+export function tellDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, phase: string, channel: string, expected: string) {
+  return call(db, `select vendor_console_demo_application_told($1, $2, $3, $4, $5, $6) as r`, [c.token, c.ip, id, phase, channel, expected], { object: id });
+}
+
+// The daily job (0264, 0334): empties applications past their period whose applicant was told 3x24 hours before. Answers how many.
 export async function clearDueDemoApplications(db: Queryable): Promise<number> {
   return (await db.query<{ n: number }>(`select demo_application_clear_due() as n`)).rows[0].n;
 }

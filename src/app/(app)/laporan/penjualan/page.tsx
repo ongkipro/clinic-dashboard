@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { REPORTS } from "../../../../modules/reporting/reports/dictionary";
 import { ReportPage, type SearchParams } from "../_components/report-page";
 
-export const metadata: Metadata = { title: `${REPORTS.penjualan.title} — Clinic Dashboard` };
+export const metadata: Metadata = { title: REPORTS.penjualan.title };
 
 export default function Page({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return <ReportPage report="penjualan" searchParams={searchParams} />;

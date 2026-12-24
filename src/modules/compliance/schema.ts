@@ -15,7 +15,7 @@
 // approved again; expiry or revocation closes it. Gates are evaluated server-side on every
 // gated action (assertFeatureGate locks the evidence it read until the action commits).
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -42,6 +42,26 @@ export const complianceObligations = pgTable(
     check("compliance_obligations_scope_check", sql`${t.scope} in ('vendor','tenant')`),
     check("compliance_obligations_area_check", sql`${t.area} in ('legal','tax','accounting','clinical','privacy','operations')`),
     check("compliance_obligations_valid_check", sql`${t.validMonths} is null or ${t.validMonths} between 1 and 120`),
+  ],
+);
+
+// The app's own researched proposal per obligation and version (0326): what a named person of the clinic reads and signs where the clinic has no
+// adviser's paper. Written by migrations only; a change is a new version.
+export type ProposalBody = { rule: string[]; effect: string[]; duties: string[]; sources: string[]; confidence: string; change: string };
+export const complianceProposals = pgTable(
+  "compliance_proposals",
+  {
+    obligationKey: text("obligation_key").notNull().references(() => complianceObligations.key, { onDelete: "restrict" }),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    researchedOn: date("researched_on", { mode: "string" }).notNull(),
+    body: jsonb("body").$type<ProposalBody>().notNull(),
+  },
+  (t) => [
+    unique("compliance_proposals_key").on(t.obligationKey, t.version),
+    check("compliance_proposals_check", sql`${t.version} between 1 and 999 and length(btrim(${t.title})) between 3 and 160 and jsonb_typeof(${t.body}) = 'object'
+      and jsonb_typeof(${t.body} -> 'rule') = 'array' and jsonb_typeof(${t.body} -> 'sources') = 'array' and jsonb_typeof(${t.body} -> 'effect') = 'array'
+      and jsonb_typeof(${t.body} -> 'duties') = 'array' and jsonb_typeof(${t.body} -> 'confidence') = 'string' and jsonb_typeof(${t.body} -> 'change') = 'string'`),
   ],
 );
 
@@ -115,12 +135,14 @@ export const evidenceFiles = pgTable(
     // lazy: the file bytes live in the database (≤ 5 MB, a few documents per tenant) until
     // the object-storage adapter exists (ARCH-9); then this column becomes a storage key.
     content: bytea("content").notNull(),
-    expertName: text("expert_name").notNull(), // who wrote it (consultant, accountant, lawyer)
+    expertName: text("expert_name").notNull(), // who wrote it (consultant, accountant, lawyer); of a proposal: who signed it
     documentDate: date("document_date", { mode: "string" }).notNull(),
     uploadedBy: uuid("uploaded_by").notNull(),
     uploadedAs: text("uploaded_as").notNull(),
     uploadedName: text("uploaded_name").notNull(),
     uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+    proposalVersion: integer("proposal_version"), // 0326: the signed text of compliance_proposals, not an uploaded file
+    signerPosition: text("signer_position"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId, t.itemId], foreignColumns: [evidenceItems.tenantId, evidenceItems.id] }).onDelete("restrict"),
@@ -131,7 +153,8 @@ export const evidenceFiles = pgTable(
     check("evidence_files_sha_check", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check("evidence_files_checksum_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex')`),
     check("evidence_files_size_check", sql`${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})`),
-    check("evidence_files_media_check", sql`${t.mediaType} in ('application/pdf','image/png','image/jpeg')`),
+    check("evidence_files_media_check", sql`${t.mediaType} in ('application/pdf','image/png','image/jpeg') and num_nonnulls(${t.proposalVersion}, ${t.signerPosition}) = 0
+      or ${t.mediaType} = 'text/plain' and ${t.proposalVersion} is not null and length(btrim(${t.signerPosition})) between 2 and 120`),
     check("evidence_files_name_check", sql`length(${t.fileName}) between 1 and 200 and ${t.fileName} !~ '[/\\\\]'`),
     check("evidence_files_expert_check", sql`length(btrim(${t.expertName})) between 2 and 120`),
   ],

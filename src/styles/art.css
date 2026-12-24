@@ -44,6 +44,7 @@
 [data-move="bars"] { --art-move: scaleY(0.55); transform-origin: 50% 100%; }
 [data-move="stamp"] { --art-move: translateY(2.5px); }
 [data-move="piece"] { --art-move: translateX(2px); }
+[data-move="check"] { --art-move: scale(0.8); }
 [data-move="knob"] { --art-move: translateX(6px); }
 [data-move="person"] { --art-move: translateY(2px); }
 /* Icons of the figures (components/art/figures.tsx) */

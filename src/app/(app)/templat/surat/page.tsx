@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { ChooseRecord } from "../../../../components/templates/choose-record";
 
-export const metadata: Metadata = { title: "Surat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Surat" };
 
 export default function SuratPage() {
   return <ChooseRecord title="Pilih surat" text="Isi surat, tanda tangan, dan riwayat versinya muncul di sini." />;

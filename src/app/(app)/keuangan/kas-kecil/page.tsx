@@ -1,5 +1,6 @@
 // Kas Kecil (P13, rulebook 86; N10): the balance per branch, the cash on its way to the bank, what came in and went out, the moves with their slip, the
 // counts. Owner and finance work for every branch, a manager for the active one; the auditor reads.
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -11,7 +12,7 @@ import { ItemCell } from "../../../../components/templates/person";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { BranchSelect } from "../../../../components/shell/branch-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CashMove, PettyBranch, PettyCount, PettyRow } from "../../../../modules/accounting/cash/cash";
 import { Figures } from "../figures";
@@ -21,14 +22,14 @@ import { loadKas, READERS } from "./data";
 import { type Branch, CountSheet, DepositSheet, DrawerSheet, FillSheet, ReverseSheet } from "./forms";
 import { COUNT_STATE, day, instant, PLACE, placeOf, rp, signedRp, SUBTITLE, termLabel, TITLE } from "./labels";
 
-export const metadata: Metadata = { title: "Kas Kecil — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kas Kecil" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const link = "font-medium text-primary underline underline-offset-2";
 const none = "m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground";
 const Part = ({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) => (
   <section aria-labelledby={id} className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
-    <div className="grid gap-0.5"><h2 id={id} className="m-0 text-base font-semibold text-foreground">{title}</h2>{note && <p className={muted}>{note}</p>}</div>
+    <div className="grid gap-0.5"><h2 id={id} className="m-0 text-base font-semibold text-foreground">{title}</h2>{note && <p className={cn(muted, "low:hidden")}>{note}</p>}</div>
     {children}
   </section>
 );
@@ -44,23 +45,16 @@ async function Body({ searchParams }: Props) {
   const one = d.branches.length === 1 ? d.branches[0] : null;
   const name = (id: string) => d.branches.find((b) => b.id === id)?.name ?? "Cabang";
   const branches: Branch[] = d.branches.map((b) => ({ id: b.id, name: b.name, book: b.book, transit: b.transit, pending: !!b.pending, drawers: b.drawers }));
-  const common = { ctx, branches, fixed, branch: f.branch ?? "", today };
+  const at = f.branch ?? (ctx.b || null); // the branch shown: the one picked here, else the header's
+  const common = { ctx, branches, fixed, branch: at ?? "", today };
   const month = monthToDate(today);
   const applied: AppliedFilter[] = [];
   if (f.from !== month.from || f.to !== month.to) applied.push({ label: `Periode: ${day(f.from)} – ${day(f.to)}`, clearHref: f.branch ? `/keuangan/kas-kecil?cabang=${f.branch}` : "/keuangan/kas-kecil" });
-  if (f.branch) applied.push({ label: `Cabang: ${name(f.branch)}`, clearHref: `/keuangan/kas-kecil?dari=${f.from}&sampai=${f.to}` });
   const toolbar = (
     <form method="get" action="/keuangan/kas-kecil" aria-label="Filter kas kecil" className={FILTER_FORM}>
+      {f.branch && <input type="hidden" name="cabang" value={f.branch} />}
       <FilterFields applied={applied} resetHref="/keuangan/kas-kecil">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Periode<FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={today} /></label>
-        {!fixed && (f.branch || d.branches.length > 1) && (
-          <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Cabang
-            <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
-              <option value="">Semua Cabang</option>
-              {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </FormSelect>
-          </label>
-        )}
       </FilterFields>
     </form>
   );
@@ -72,7 +66,8 @@ async function Body({ searchParams }: Props) {
     { id: "setor", label: "Menunggu disetor", numeric: true, cell: (b) => rp(b.transit) },
     { id: "saldo", label: "Saldo", numeric: true, cell: (b) => <span className="font-medium">{book(b)}</span> },
   ];
-  const what = (x: PettyRow) => { const p = placeOf(x.label); return p ? `${x.amount < 0 ? "Ke" : "Dari"} ${p.toLowerCase()}` : termLabel(x.term); };
+  // an expense by its own name; a place of ours in lower case; a supplier or a person as written
+  const what = (x: PettyRow) => { const p = placeOf(x.label); return !p ? termLabel(x.term) : x.source_kind === "expense" ? p : `${x.amount < 0 ? "Ke" : "Dari"} ${p === x.label ? p : p.toLowerCase()}`; };
   const rowCols: [DataColumn<PettyRow>, ...DataColumn<PettyRow>[]] = [
     { id: "ket", label: "Keterangan", fill: true, cell: (x) => <ItemCell name={what(x)} code={one ? termLabel(x.term) : `${termLabel(x.term)} · ${name(x.branch_id)}`} href={x.source_kind === "expense" ? `/keuangan/biaya/${x.source_id}` : undefined} /> },
     { id: "tanggal", label: "Tanggal", cell: (x) => <span className="whitespace-nowrap">{day(x.day)}</span> },
@@ -88,10 +83,11 @@ async function Body({ searchParams }: Props) {
     { id: "jumlah", label: "Jumlah", numeric: true, cell: (m) => <span className={m.reversed ? "text-muted-foreground line-through" : "font-medium"}>{rp(m.amount)}</span> },
     ...(d.can_write ? [{ id: "aksi", label: "Aksi", cell: (m: CashMove) => (open(m) ? <ReverseSheet ctx={ctx} move={m.id} what={`${route(m)} ${rp(m.amount)}`} /> : null) }] : []),
   ];
-  const countText = (c: PettyCount) => (c.book === null ? rp(c.counted) : c.counted === c.book ? `${rp(c.counted)}, cocok` : `${rp(c.counted)}, selisih ${signedRp(c.counted - c.book)}`);
+  const countText = (c: PettyCount) => (c.book === null ? rp(c.counted) : c.counted === c.book ? rp(c.counted) : `${rp(c.counted)}, selisih ${signedRp(c.counted - c.book)}`);
   const pending = d.branches.filter((b) => b.pending);
   return (
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}
+      branch={!fixed && <BranchSelect all={ctx.b === ""} ctx={ctx} branches={r.menu} active={at ?? ""} path="/keuangan/kas-kecil" keep={{ dari: f.from, sampai: f.to }} />}
       actionSlot={d.can_write && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <CountSheet {...common} /><DrawerSheet {...common} /><DepositSheet {...common} /><FillSheet {...common} />
@@ -109,19 +105,12 @@ async function Body({ searchParams }: Props) {
         <p key={b.id} role="status" className={muted}>{`${b.name}: dihitung ${rp(b.pending!.counted)}, seharusnya ${rp(b.pending!.book)}. Menunggu persetujuan. `}{["owner", "manager"].includes(d.role) && <Link href={`/persetujuan/${b.pending!.approval_id}`} className={link}>Buka di Persetujuan</Link>}</p>
       ))}
       {!one && <TableOrRows label="Saldo per cabang" columns={branchCols} rows={d.branches} rowKey={(b) => b.id} row={(b) => <PlainRow key={b.id} title={b.name} subtitle={`Menunggu disetor ${rp(b.transit)}`} trailing={book(b)} />} />}
+      {/* from t5 what came in and went out, with the counts under it, stands beside what was moved */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Part id="h-mutasi" title="Uang masuk dan keluar" note="Biaya, pembayaran pemasok, dan komisi tunai dari kas kecil masuk ke daftar ini dengan sendirinya.">
         {d.rows.length === 0 ? <p role="status" className={none}>Belum ada uang masuk atau keluar di periode ini.</p>
           : <TableOrRows label="Uang masuk dan keluar" columns={rowCols} rows={d.rows} rowKey={(x) => `${x.source_id}-${x.term}-${x.branch_id}`} row={(x) => <PlainRow key={`${x.source_id}-${x.term}-${x.branch_id}`} title={what(x)} subtitle={[termLabel(x.term), day(x.day), !one && name(x.branch_id)].filter(Boolean).join(" · ")} trailing={signedRp(x.amount)} />} />}
-      </Part>
-      <Part id="h-pindah" title="Pemindahan uang" note="Dari laci kasir, ke bank, dan dari bank.">
-        {d.moves.length === 0 ? <p role="status" className={none}>Belum ada pemindahan uang di periode ini.</p>
-          : <TableOrRows label="Pemindahan uang" columns={moveCols} rows={d.moves} rowKey={(m) => m.id} row={(m) => (
-            <li key={m.id} className="grid min-w-0 gap-2 px-4 py-3">
-              <span className="flex min-w-0 flex-wrap justify-between gap-x-3"><span className="text-sm font-medium [overflow-wrap:anywhere]">{route(m)}</span><span className={m.reversed ? "text-sm tabular-nums text-muted-foreground line-through" : "text-sm font-medium tabular-nums"}>{rp(m.amount)}</span></span>
-              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{`${day(m.day)} · ${detail(m)}${m.reversed ? " · Dibatalkan" : ""}`}</span>
-              {(m.has_receipt || open(m)) && <span className="flex flex-wrap items-center gap-3">{m.has_receipt && <a href={`/keuangan/kas-kecil/slip/${m.id}`} className={`${link} text-sm`} target="_blank" rel="noreferrer">Lihat slip</a>}{open(m) && <ReverseSheet ctx={ctx} move={m.id} what={`${route(m)} ${rp(m.amount)}`} />}</span>}
-            </li>
-          )} />}
       </Part>
       <Part id="h-hitung" title="Hitungan">
         {d.counts.length === 0 ? <p role="status" className={none}>Belum ada hitungan di periode ini.</p> : (
@@ -135,6 +124,18 @@ async function Body({ searchParams }: Props) {
           </ul>
         )}
       </Part>
+      </div>
+      <Part id="h-pindah" title="Pemindahan uang" note="Dari laci kasir, ke bank, dan dari bank.">
+        {d.moves.length === 0 ? <p role="status" className={none}>Belum ada pemindahan uang di periode ini.</p>
+          : <TableOrRows label="Pemindahan uang" columns={moveCols} rows={d.moves} rowKey={(m) => m.id} row={(m) => (
+            <li key={m.id} className="grid min-w-0 gap-2 px-4 py-3">
+              <span className="flex min-w-0 flex-wrap justify-between gap-x-3"><span className="text-sm font-medium [overflow-wrap:anywhere]">{route(m)}</span><span className={m.reversed ? "text-sm tabular-nums text-muted-foreground line-through" : "text-sm font-medium tabular-nums"}>{rp(m.amount)}</span></span>
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{`${day(m.day)} · ${detail(m)}${m.reversed ? " · Dibatalkan" : ""}`}</span>
+              {(m.has_receipt || open(m)) && <span className="flex flex-wrap items-center gap-3">{m.has_receipt && <a href={`/keuangan/kas-kecil/slip/${m.id}`} className={`${link} text-sm`} target="_blank" rel="noreferrer">Lihat slip</a>}{open(m) && <ReverseSheet ctx={ctx} move={m.id} what={`${route(m)} ${rp(m.amount)}`} />}</span>}
+            </li>
+          )} />}
+      </Part>
+      </div>
     </ListPage>
   );
 }

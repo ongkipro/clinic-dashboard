@@ -5,7 +5,7 @@ import { CalendarPlus, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { Button } from "../../../../components/ui/button";
+import { Button, buttonVariants } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { contentsMark } from "../../../../modules/packages/contents";
 import type { InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
@@ -17,8 +17,11 @@ import {
 } from "./actions";
 import { FormFoot, FormSection } from "../../../../components/templates/form-page";
 import { PersonCell } from "../../../../components/templates/person";
+import { CardFields } from "../card-fields";
 import { ConfirmSubmit } from "../confirm";
+import { enterMoves } from "../enter";
 import { useKept, useOpener } from "../kept";
+import { PrintSlip } from "../print-slip";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormDatePicker } from "../../../../components/ui/form-date";
@@ -47,7 +50,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked, prominent }: 
   const kept = useKept(s);
   const id = useId();
   if (blocked) return <p className={hint}>{blocked}</p>;
-  if (visits.length === 0) return <p className={hint}>Pesan Sesi tersedia setelah pasien datang hari ini (Check-in / Check-out › Pasien Datang).</p>;
+  if (visits.length === 0) return <p className={hint}>Pesan Sesi tersedia setelah pasien datang hari ini (Hari Ini › Pasien Datang).</p>;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Pesan sesi" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
@@ -61,6 +64,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked, prominent }: 
           <FormCombobox id={`${id}-s`} name="service" {...kept("service", services[0].id, services)} searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
         </label>
       )}
+      {services.length === 1 && <input type="hidden" name="service" value={services[0].id} />}
       <FormNotice answer={s} />
       <Button type="submit" variant={prominent ? "default" : "outline"} aria-disabled={pending} className="justify-self-start">Pesan Sesi</Button>
     </form>
@@ -78,7 +82,7 @@ export function ReleaseForm({ ctx, session, label }: { ctx: RenderedContext; ses
   );
 }
 
-export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) {
+export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContext; pkg: string; vatDrops?: boolean }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(cancelAction, {});
   const kept = useKept(s);
   const { open, toggle, form, button } = useOpener();
@@ -88,6 +92,7 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
     <form ref={form} action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 basis-full gap-3 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       <p className={hint}>Nilai yang sudah dibayar dan belum terpakai masuk saldo pasien. Sisa yang belum dibayar dibatalkan, bukan utang.</p>
+      {vatDrops && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">PPN paket ini ikut turun saat nilainya masuk saldo, padahal uangnya belum dikembalikan. Minta Finance mengaktifkan aturan PPN atas nilai yang pindah ke saldo di Kepatuhan lebih dulu.</p>}
       <label htmlFor={`${id}-r`} className={field}><span className={FIELD_LABEL}>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required {...kept("reason")} placeholder="Tulis alasan pembatalan paket" className={`${input} py-2`} /></label>
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -103,9 +108,10 @@ export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedCo
   const [s, act, pending] = useActionState<PaketState, FormData>(topUpAction, {});
   const kept = useKept(s);
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
+  const [card, setCard] = useState<Record<string, string>>({});
   const id = useId();
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Isi saldo" className="grid min-w-0 gap-4">
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Isi saldo" onKeyDown={enterMoves} className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="patient" value={patient} />
       {branch && <input type="hidden" name="branch" value={branch} />}
       <div className="grid min-w-0 max-w-sm gap-2">
@@ -116,11 +122,17 @@ export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedCo
       <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-3">
         <Field label="Jumlah">{(c) => <FormInput {...c} lock="rupiah" name="amount" {...kept("amount")} required placeholder="Contoh: 1.000.000" className="tabular-nums" />}</Field>
         {method === "cash" && <Field label="Uang diterima" help="Kosongkan jika uang pas.">{(c) => <FormInput {...c} lock="rupiah" name="tendered" {...kept("tendered")} placeholder="Contoh: 1.000.000" className="tabular-nums" />}</Field>}
+        {method === "edc" && <CardFields value={card} onChange={setCard} />}
         {method !== "cash" && <Field label="Bank" optional>{(c) => <FormInput {...c} lock="letters" name="bank" {...kept("bank")} maxLength={60} placeholder="Contoh: BCA" />}</Field>}
         {method !== "cash" && <Field label="Nomor referensi" optional help="Dari bukti bayar pasien.">{(c) => <FormInput {...c} name="reference" {...kept("reference")} maxLength={60} placeholder="Contoh: TRF-20270104-01" />}</Field>}
       </div>
       <FormNotice answer={s} />
-      {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start text-sm font-medium text-primary no-underline hover:underline">Lihat Struk</Link>}
+      {s.receipt && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <PrintSlip receipt={s.receipt} main />
+          <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
+        </div>
+      )}
       <Button type="submit" variant={prominent ? "default" : "outline"} aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
     </form>
   );

@@ -23,7 +23,7 @@ export function appPool(): Promise<pg.Pool> {
 }
 
 export type RequestContext =
-  | { kind: "ok"; accountId: string; sessionId: string; active: ActiveContext; selection: Selection }
+  | { kind: "ok"; accountId: string; sessionId: string; active: ActiveContext; selection: Selection; locksAfterMs?: number }
   | { kind: "redirect"; to: "/masuk" | "/aktifkan-2fa" | "/terkunci" }
   | { kind: "blocked"; accountId: string };
 
@@ -44,7 +44,7 @@ export async function requestContext(opts: { activity?: boolean } = {}): Promise
   const active = await activeContext(app, gate.userId, selection, gate.sessionId);
   // HYG-026: the acting context carries the factory's opaque binding of this request's authenticated session, so a
   // step-up is checked against this request's session.
-  if (active) return { kind: "ok", accountId: gate.userId, sessionId: gate.sessionId, active: { ...active, context: { ...active.context, session: gate.binding } }, selection };
+  if (active) return { kind: "ok", accountId: gate.userId, sessionId: gate.sessionId, active: { ...active, context: { ...active.context, session: gate.binding } }, selection, locksAfterMs: gate.locksAfterMs };
   // No context left. Only end the session when the account still has a usable membership overall
   // (empty selection), meaning session revocation excluded every usable membership (PR-91, DEC-117 Row 2b P2).
   if (await activeContext(app, gate.userId, {})) {

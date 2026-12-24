@@ -14,11 +14,13 @@ import { formatPhone } from "../../../../lib/phone";
 import { WRITERS as JADWAL_WRITERS } from "../../jadwal/data";
 import { LEAD_READERS, loadLead } from "../data";
 import { LEAD_BOOKERS } from "./janji/data";
-import { HandlingForms, MatchSearch, StageForms } from "../forms";
+import { HandlingForms, LeadReferral, MatchSearch, StageForms } from "../forms";
 import { EVENT, LOST, NEXT, SOURCE, STAGE, when } from "../labels";
 import { AskContact } from "../../privasi/calon-pasien/ask";
+import { ReadyText } from "../../../../components/ui/ready-text";
+import { leadReply } from "../../../../lib/ready-messages";
 
-export const metadata: Metadata = { title: "Lead — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Lead" };
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const inline = "font-medium text-primary underline-offset-2 hover:underline";
 // Who passes a request about personal data on (contact_clearing_request, 0228); fo_cashier opens no lead.
@@ -87,6 +89,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
               : <p className={muted}>{`Mode baca.${l.consent_masked ? " Identitas disembunyikan untuk peran ini." : ""}`}</p>}
           </div>
         ) },
+        ...(v.can_write && !cleared && !l.first_response_at && l.stage === "new" && l.contact_phone ? [{ id: "jawaban-pertama", label: "Jawaban pertama", content: <ReadyText name="Pesan WhatsApp" text={leadReply(d.facts, SOURCE[l.source] ?? "klinik", d.facts.privacyLink)} phone={l.contact_phone} note="Sebut dari mana nomornya didapat pada pesan pertama. Setelah terkirim, tandai lead ini sudah dihubungi." /> }] : []),
         ...(matching ? [{ id: "cocokkan-pasien", label: "Cocokkan Pasien", content: <MatchSearch ctx={d.ctx} lead={l.id} /> }] : []),
         ...(v.can_write && open ? [{ id: "penanganan", label: "Penanganan", side: true, content: (
           <div className="grid min-w-0 gap-3">
@@ -94,6 +97,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             <HandlingForms ctx={d.ctx} lead={l.id} me={v.me} assignee={l.assignee_staff_id} branchId={l.branch_id} branches={branches} campaigns={campaigns} campaignId={l.campaign_id} />
           </div>
         ) }] : []),
+        ...(d.referral !== undefined ? [{ id: "diajak-oleh", label: "Diajak oleh", side: true, content: <LeadReferral ctx={d.ctx} lead={l.id} current={d.referral} /> }] : []),
         ...(ASKERS.has(d.role) && !cleared && !l.patient_id ? [{ id: "data-pribadi", label: "Data pribadi", side: true, content: <AskContact ctx={d.ctx} lead={l.id} /> }] : []),
       ]}
       timeline={l.events.map((e) => ({ at: e.at, label: `${EVENT[e.kind] ?? (STAGE[e.to_stage] ?? STAGE.new)[0]}${e.reason ? ` (${LOST[e.reason] ?? e.reason})` : ""}`, detail: e.actor_name ?? undefined }))}>

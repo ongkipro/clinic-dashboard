@@ -8,7 +8,7 @@ import { Fresh, TransferForm } from "../../forms";
 import { AskBranch, branchQ, card, Main, NotOkState } from "../../frame";
 import { qty, transferBlock } from "../../labels";
 
-export const metadata: Metadata = { title: "Kirim Transfer — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kirim Transfer — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang } = await searchParams;

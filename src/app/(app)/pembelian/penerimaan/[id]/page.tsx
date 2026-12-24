@@ -10,11 +10,11 @@ import { DetailPage } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadReceipt } from "../../data";
-import { branchQ, card, factLink, Main, muted, NotOkState, Saved } from "../../frame";
+import { branchQ, card, factLink, FOOT_CARD, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, qty, RECEIPT_BLOCK, REVIEW_STATE, rp } from "../../labels";
 import { ReceiptAsk, ReceiptReverse } from "../../rules-forms";
 
-export const metadata: Metadata = { title: "Rincian Penerimaan — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Rincian Penerimaan — Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -73,7 +73,7 @@ async function Body({ params, searchParams }: Props) {
           )}
         </div>
       </DetailPage>
-      {d.p.can_receive && !r.reversed && (r.blocker ? <p className={muted}>{RECEIPT_BLOCK[r.blocker]}</p> : <ReceiptReverse ctx={d.ctx} id={r.id} />)}
+      {d.p.can_receive && !r.reversed && (r.blocker ? <p className={muted}>{RECEIPT_BLOCK[r.blocker]}</p> : <div className={FOOT_CARD}><ReceiptReverse ctx={d.ctx} id={r.id} /></div>)}
     </>
   );
 }

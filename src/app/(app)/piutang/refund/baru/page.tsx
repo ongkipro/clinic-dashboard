@@ -12,7 +12,7 @@ import { RefundForm } from "../../refund-forms";
 import { date, Main, muted, NotOkState, Person, rp } from "../../frame";
 import { paidWith } from "../../refund-model";
 
-export const metadata: Metadata = { title: "Ajukan Refund — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ajukan Refund" };
 const BLOCKED: Record<string, string> = {
   package_line: "Paket: batalkan di Paket & Saldo", line_on_receivable: "Sudah menjadi piutang", line_unpaid: "Masih ada sisa tagihan. Batalkan item di tagihannya",
   nothing_to_refund: "Sudah direfund seluruhnya", invoice_not_issued: "Tagihan tidak aktif", invoice_without_patient: "Tanpa nama pasien", consultation_line: "Biaya konsultasi tidak direfund",
@@ -32,7 +32,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           { id: "pasien", label: "Pasien", cell: (x) => <Person p={x.patient} href={`/piutang/refund/baru?tagihan=${x.id}`} /> },
           { id: "nomor", label: "Nomor", cell: (x) => <span className="whitespace-nowrap">{x.number}</span> },
           { id: "total", label: "Total", numeric: true, cell: (x) => <span className="whitespace-nowrap font-medium">{rp(x.total)}</span> },
-          { id: "aksi", label: "Aksi", cell: (x) => <Link href={`/piutang/refund/baru?tagihan=${x.id}`} aria-label={`Pilih ${x.number} ${x.patient.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Pilih</Link> },
+          { id: "aksi", label: "Aksi", numeric: true, cell: (x) => <Link href={`/piutang/refund/baru?tagihan=${x.id}`} aria-label={`Pilih ${x.number} ${x.patient.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Pilih</Link> },
         ]} />
         {d.picks.length >= 30 && <p className={muted}>Daftar ini memuat 30 tagihan terbaru yang masih bisa direfund.</p>}
       </ListPage>

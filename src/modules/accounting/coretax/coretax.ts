@@ -1,5 +1,5 @@
 // Coretax XML export for PKP tenants (PR-98, A-08, A-15; T-106, migration 0125, DEC-120). The documents are built in the database from frozen
-// facts only (invoice line snapshots of PKP-at-issue invoices, paid refunds' reversed VAT) and never read a patient's identity: the buyer is
+// facts only (since 0346 the VAT recorded when money came in or the service was given; a month exported before that keeps the month of the bill) and never read a patient's identity: the buyer is
 // the generic end consumer. Gated by the coretax_export feature gate (approved tax-advice evidence, PR-97); every refusal and every download
 // is audited, and a downloaded document is logged with the SHA-256 of its exact bytes. Owner and finance export; the auditor reads status.
 import type pg from "pg";
@@ -17,8 +17,10 @@ export type CoretaxStatus = {
   docs: { retail: Totals & { pending: number; mismatch: number }; faktur: Totals; retur: Totals; pembatalan: Totals };
   // 0261 (rulebook 97): the VAT of the month's bills beside the VAT of the money received; null beyond the supported ceiling
   months?: { billed: number; recorded: number; difference: number } | null; can_mark?: boolean;
+  // 0346 (T7): how the files of this month choose their rows; billed_until: the last month filed by the month of the bill
+  basis?: "billed" | "recorded"; billed_until?: string | null;
   own_documents?: { id: string; invoice: string; number: string; issued_on: string; vat: number }[];
-  history: { period: string; kind: DocKind; sha256: string; rows: number; base: number; vat: number; by: string; at: string }[];
+  history: { period: string; kind: DocKind; basis?: "billed" | "recorded"; sha256: string; rows: number; base: number; vat: number; by: string; at: string }[];
 };
 
 export const isPeriod = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s) && isCalendarDate(`${s}-01`);
@@ -51,7 +53,7 @@ export async function exportCoretax(db: pg.ClientBase, o: { period: string; kind
   return { ok: true, xml: r.doc as string, sha256: r.sha256 as string, rows: Number(r.rows), base: Number(r.base), vat: Number(r.vat) };
 }
 
-// A bill for which the accountant issued its own tax invoice (0261): marked by its number, left out of the export, taken back with a reason.
+// A bill that got its own tax invoice (0261): marked by its number, left out of the export, taken back with a reason.
 export async function recordTaxDocument(db: pg.ClientBase, key: string, d: { invoice: string; number: string; issuedOn: string }) {
   if (!isCalendarDate(d.issuedOn)) throw new LedgerError("ERR_INVALID_INPUT", "tax_document");
   const body: Record<string, Json> = { invoice: d.invoice, number: d.number, issued_on: d.issuedOn };

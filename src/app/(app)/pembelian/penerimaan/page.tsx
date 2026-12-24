@@ -15,7 +15,7 @@ import { loadReceipts, RECEIPTS_SHOWN } from "../data";
 import { factLink, listQ, Main, NotOkState, Saved, siblings } from "../frame";
 import { canSee, date, qty, REVIEW_STATE, rp } from "../labels";
 
-export const metadata: Metadata = { title: "Penerimaan — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Penerimaan — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -52,10 +52,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         { id: "barang", label: "Barang", fill: true, cell: (r) => (
           <ul className="m-0 grid list-none gap-1 p-0">
             {r.lines.map((l) => (
-              <li key={l.receipt_id} className="[overflow-wrap:anywhere]">
-                {`${l.item}, ${qty(l.quantity)} ${l.unit}`}
-                <span className="block text-xs text-muted-foreground">{`Batch ${l.batch_no}`}</span>
-                {(l.grni != null || l.invoiced) && <span className="block text-xs text-muted-foreground">{[l.grni != null && `Nilai ${rp(l.grni)}`, l.invoiced && "Sudah difakturkan"].filter(Boolean).join(" · ")}</span>}
+              <li key={l.receipt_id} className="grid min-w-0 gap-x-4 [overflow-wrap:anywhere] @t4/page:grid-cols-[minmax(0,1fr)_auto] @t4/page:items-baseline">
+                <span className="min-w-0">{`${l.item}, ${qty(l.quantity)} ${l.unit}`}<span className="block text-xs text-muted-foreground">{`Batch ${l.batch_no}`}</span></span>
+                {(l.grni != null || l.invoiced) && <span className="min-w-0 text-xs text-muted-foreground @t4/page:text-right">{l.grni != null && <span className="tabular-nums @t4/page:block @t4/page:text-sm @t4/page:text-foreground">{rp(l.grni)}</span>}{l.grni != null && l.invoiced && <span className="@t4/page:hidden"> · </span>}{l.invoiced && "Sudah difakturkan"}</span>}
               </li>
             ))}
           </ul>

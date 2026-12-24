@@ -43,7 +43,7 @@ export function ExtendForm({ ctx, d }: { ctx: RenderedContext; d: PackageExtensi
   const kinds = (Object.keys(KIND) as Kind[]).filter((k) => d[k].available);
   const [picked, pick] = useState<Kind | null>(null);
   const kind = picked && kinds.includes(picked) ? picked : kinds[0];
-  if (!kind) return s.ok ? <FormNotice answer={s} /> : null; // the answer of the last possible extension stays readable
+  if (!kind) return s.ok || s.error ? <FormNotice answer={s} /> : null; // the answer of the last possible extension stays readable
   return (
     <form action={act} key={`e${s.n ?? 0}`} aria-label="Perpanjang paket" className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={d.id} /><input type="hidden" name="kind" value={kind} />
@@ -73,7 +73,7 @@ export function RestoreForm({ ctx, d }: { ctx: RenderedContext; d: PackageExtens
   const [s, act] = useActionState<PaketState, FormData>(restoreAction, {});
   const kept = useKept(s);
   const r = d.restore;
-  if (!r.available) return s.ok ? <FormNotice answer={s} /> : null;
+  if (!r.available) return s.ok || s.error ? <FormNotice answer={s} /> : null; // a refusal too: it refreshes the page, and the form with it is gone
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Pulihkan sesi" className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={d.id} />

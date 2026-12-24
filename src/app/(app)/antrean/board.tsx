@@ -30,10 +30,10 @@ export function Board({ groups, rows, finished, first, forms, empty }: {
         const both = waiting.length > 0 && called.length > 0;
         const cells: (CellLayout & { key: string; body: React.ReactNode })[] = fillRows([
           ...(first ? [{ key: "baru", span: { t3: 12 } as Span, body: <Stack>{first}</Stack> }] : []),
-          ...(both ? [{ key: "menunggu", span: { t3: 7, t5: 5 } as Span, body: <Stack>{waiting}</Stack> }, { key: "dipanggil", span: { t3: 5, t5: 4 } as Span, body: <Stack>{called}</Stack> }]
+          ...(both ? [{ key: "menunggu", span: { t3: 6, t5: 5 } as Span, body: <Stack>{waiting}</Stack> }, { key: "dipanggil", span: { t3: 6, t5: 4 } as Span, body: <Stack>{called}</Stack> }]
             : [{ key: waiting.length > 0 || called.length === 0 ? "menunggu" : "dipanggil", span: { t3: 7, t5: 8 } as Span,
               body: waiting.length + called.length > 0 ? <Stack>{waiting}{called}</Stack> : <div className="grid min-w-0 [&>*]:content-center">{empty}</div> }]),
-          ...(forms ? [{ key: "daftar", span: (both ? { t3: 12, t5: 3 } : { t3: 5, t5: 4 }) as Span, pair: both ? "t2-t4" as const : "t2" as const, body: forms }] : []),
+          ...(forms ? [{ key: "daftar", span: (both ? { t3: 12, t5: 3 } : { t3: 5, t5: 4 }) as Span, pair: both ? "t2-t4" as const : "t2" as const, start: true, body: forms }] : []),
           // finished tickets have no next step: one line per number, closed until asked for
           ...(groups.selesai.length > 0 ? [{ key: "selesai", span: { t3: 12 } as Span, body: (
             <Disclosure id="selesai" tone="heading" summary="Selesai" count={groups.selesai.length}>

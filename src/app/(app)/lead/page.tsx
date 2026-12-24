@@ -8,7 +8,7 @@ import { ChooseRecord } from "../../../components/templates/choose-record";
 import { leadFilter, loadLeads } from "./data";
 import { CHANNEL } from "./labels";
 
-export const metadata: Metadata = { title: "Lead & Pipeline — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Lead & Pipeline" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Campaigns({ searchParams }: Props) {

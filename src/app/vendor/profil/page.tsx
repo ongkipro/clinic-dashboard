@@ -16,13 +16,14 @@ import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import { EvidenceList, IpAllowlistEditor, IpEnforcementForm, ProfileForm, ResidencyForm, StorageForm } from "./profile-forms";
+import { SETTINGS_HREF } from "../tagihan/pengaturan/labels";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Profil Vendor" };
 
 const HREF = "/vendor/profil";
 const TITLE = "Profil Vendor";
-const LEAD = "Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum, dan gerbang go-live produksi.";
+const LEAD = "Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum, dan syarat mulai beroperasi.";
 
 // vendor_profile.storage_locations[].kind (the five kinds vendor_go_live_blockers() requires).
 const STORAGE_KIND: Record<string, string> = {
@@ -168,7 +169,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
         {fact("Kebijakan privasi", mark("privacy_url", profile.privacyUrl))}
         {fact("Email dukungan", mark("support_email", profile.supportEmail))}
         {fact("Telepon dukungan", mark("support_phone", formatPhone(profile.supportPhone)))}
-        {fact("Status PKP", profile.isPkp ? `PKP sejak ${date(profile.pkpEffectiveFrom)}` : "Non-PKP")}
+        {fact("Status PKP", <>{profile.isPkp ? `PKP sejak ${date(profile.pkpEffectiveFrom)}` : "Non-PKP"}. Diatur di <Link prefetch={false} href={SETTINGS_HREF} className={s.inlineLink}>Pajak & Rekening</Link></>)}
       </dl>
     </section>
   );
@@ -233,9 +234,13 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     <div className={s.page}>
       {head}
       {done && <p className={s.notice} role="status">{done}</p>}
+      <LinkTabs as="nav" label="Bagian Profil Vendor" items={TABS.map((x) => ({ label: x.label, href: tabHref(x.key), active: x.key === tab }))} />
+      <div className={s.columns}>
+      <div className={s.stack}>{body}</div>
+      <div className={s.side}>
       <section className={s.section} aria-labelledby="gerbang">
         <div className={s.sectionHead}>
-          <h2 id="gerbang" className={s.sectionTitle}>Gerbang go-live produksi</h2>
+          <h2 id="gerbang" className={s.sectionTitle}>Syarat Mulai Beroperasi</h2>
           <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>
             Buka Onboarding
           </Link>
@@ -252,7 +257,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
           ))}
         </dl>
         {goLiveBlockers.length > 0 && (
-          <ul className={s.facts} aria-label="Yang masih menghalangi go-live produksi">
+          <ul className={s.facts} aria-label="Yang masih menghalangi klinik mulai beroperasi">
             {goLiveBlockers.map((b) => (
               <li key={b} className={s.blockerRow}>
                 {blocker(b)}
@@ -261,8 +266,8 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
           </ul>
         )}
       </section>
-      <LinkTabs as="nav" label="Bagian Profil Vendor" items={TABS.map((x) => ({ label: x.label, href: tabHref(x.key), active: x.key === tab }))} />
-      {body}
+      </div>
+      </div>
     </div>,
   );
 }

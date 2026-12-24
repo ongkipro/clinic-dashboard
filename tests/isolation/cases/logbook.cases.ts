@@ -82,6 +82,8 @@ export default defineCases(
     await as(env, env.victim.tenantId, env.victim.branchId, "facility_head", (db) => setPlace(db as never, crypto.randomUUID(), env.victim.branchId, { name: v.label, kind: "fridge", low: 20, high: 80 }));
     return asMine(env, "facility_head", (db) => logbookOverview(db as never, env.actor.branchId, "temperature").then(ok));
   }),
+  // The reaction card carries only the name of the reader's branch; its page reads the logbook of that branch.
+  route("/logbook/kartu-reaksi", "filtered", idMarker("label"), (env) => asMine(env, "facility_head", (db) => logbookOverview(db as never, env.actor.branchId, "emergency_kit").then(ok))),
   route("/keluhan/insiden/[id]/cetak", "not-found", idMarker("summary"), (env, v) => asMine(env, "facility_head", (db) => incidentPrint(db as never, v.incident, false).then(ok, notFound))),
   // The list is a slot of its own beside the open record (list-record.tsx): @daftar on the list's address, its default on a record's.
   ...["/keluhan/insiden", "/keluhan/insiden/@daftar", "/keluhan/insiden/@daftar#default"].map((id) => route(id, "filtered", idMarker("summary"), (env) => asMine(env, "facility_head", (db) => incidentList(db as never, env.actor.branchId).then(ok)))),

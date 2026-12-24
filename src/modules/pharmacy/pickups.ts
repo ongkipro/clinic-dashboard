@@ -10,6 +10,7 @@ export type PickupRow = {
   signed_at: string; valid_until: string; prescriber: string | null; handed: number; round: number; kind: "rest" | "repeat"; left: number; parts: number; part_limit: number;
   normal_from: string | null; last_at: string | null; early: boolean; blocker: PickupBlocker | null; dispensing_id: string | null;
   pickup: { id: string; kind: "rest" | "repeat"; quantity: number; state: "waiting" | "doctor"; requested_at: string } | null;
+  held?: { reason: string; at: string }; // the pharmacist stopped it the last time, with this reason
 };
 export type PickupDetail = PickupRow & {
   cautions: { fact_id: string; value: string; provenance: string }[]; allergy_history: "never" | "unknown" | "asked";
@@ -18,8 +19,21 @@ export type PickupDetail = PickupRow & {
 export type Changed = { allergy: boolean; pregnancy: boolean; side_effects: boolean };
 export type WaitingPickup = { id: string; patient_id: string; patient: string; mrn: string; name: string; quantity: number; kind: "rest" | "repeat"; price: number | null; requested_at: string };
 
-export const pickupList = (db: pg.ClientBase, query: string | null = null) => read<{ total: number; rows: PickupRow[] }>(db, `select prescription_pickup_list($1) as r`, [query]);
-export const pickupGet = (db: pg.ClientBase, itemId: string) => read<PickupDetail>(db, `select prescription_pickup_get($1) as r`, [itemId]);
+// The last time this medicine was cancelled by the pharmacist's own reason. A bill or the patient that ended it writes one of the fixed sentences.
+async function withHeld<T extends PickupRow>(db: pg.ClientBase, rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const last = await db.query<{ id: string; state: string; reason: string | null; at: string }>(
+    `select distinct on (prescription_item_id) prescription_item_id as id, state, cancel_reason as reason, cancelled_at as at from dispensings
+      where prescription_item_id = any($1::uuid[]) order by prescription_item_id, queued_at desc, id desc`, [rows.map((x) => x.item_id)]);
+  const held = new Map(last.rows.filter((x) => x.state === "cancelled" && x.reason && !BY_BILL.has(x.reason)).map((x) => [x.id, { reason: x.reason!, at: new Date(x.at).toISOString() }]));
+  return rows.map((x) => (held.has(x.item_id) ? { ...x, held: held.get(x.item_id) } : x));
+}
+const BY_BILL = new Set(["Invoice dibatalkan", "Dikembalikan ke pasien", "Tidak diambil pasien", "Dibeli di tempat lain"]);
+export const pickupList = async (db: pg.ClientBase, query: string | null = null) => {
+  const r = await read<{ total: number; rows: PickupRow[] }>(db, `select prescription_pickup_list($1) as r`, [query]);
+  return { ...r, rows: await withHeld(db, r.rows) };
+};
+export const pickupGet = async (db: pg.ClientBase, itemId: string) => (await withHeld(db, [await read<PickupDetail>(db, `select prescription_pickup_get($1) as r`, [itemId])]))[0];
 export const waitingPickups = (db: pg.ClientBase, branchId: string | null) => read<WaitingPickup[]>(db, `select prescription_pickup_waiting($1) as r`, [branchId]);
 
 /** `state` "doctor": something changed since the last hand-over; nothing is billed and the patient goes back to the doctor. */

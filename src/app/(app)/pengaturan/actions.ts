@@ -22,7 +22,7 @@ const MESSAGES: Record<string, string> = {
   ERR_SETTING_OUT_OF_BOUNDS: "Nilai di luar batas yang diizinkan.",
   ERR_FORBIDDEN: "Anda tidak punya akses untuk mengubah pengaturan ini.",
   ERR_NOT_FOUND: "Cabang tidak ditemukan.",
-  ERR_NOT_AVAILABLE: "DP belum bisa diaktifkan. Owner mencatat dulu persetujuan advokat di halaman Syarat DP.", // SET-10 (0277)
+  ERR_NOT_AVAILABLE: "DP belum bisa dinyalakan. Owner mengaktifkan dulu teksnya di halaman Syarat DP.", // SET-10 (0277)
   ERR_IDEMPOTENCY_CONFLICT: "Usulan untuk pengaturan ini masih menunggu persetujuan.",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,7 +109,7 @@ const TAX_REASON: Record<string, string> = {
   npwp_required: "Isi NPWP sebelum menjadi PKP.",
   pkp_effective_from: "Tanggal berlaku PKP harus setelah tagihan terakhir yang sudah terbit dan paling lama setahun ke depan.",
   pkp_era_has_invoices: "Status PKP tidak bisa diubah lagi: sudah ada tagihan yang terbit sejak tanggal PKP berlaku.",
-  vat_on_invoices: "Untuk menjadi PKP, unggah saran tertulis konsultan pajak di Register Kepatuhan dan tunggu persetujuannya.",
+  vat_on_invoices: "Untuk menjadi PKP, baca dan tanda tangani usulan aturan PPN di Kepatuhan, lalu orang kedua mengaktifkannya.",
 };
 const TAX_CODE: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner yang dapat mengubah profil pajak.",
@@ -122,8 +122,10 @@ export async function taxProfileAction(_p: SaveState, f: FormData): Promise<Save
   const pkp = f.get("pkp") === "1";
   const npwp = String(f.get("npwp") ?? "").replace(/\D/g, "");
   const from = pkp ? String(f.get("from") ?? "") : "";
+  const address = String(f.get("tax_address") ?? "").trim();
   const reason = String(f.get("reason") ?? "").trim();
   if (!UUID.test(key)) return { error: "Muat ulang halaman lalu coba lagi.", values: echo(f) };
+  if (address && (address.length < 10 || address.length > 300)) return { error: "Tulis alamat terdaftar PT, 10 sampai 300 huruf.", values: echo(f) };
   if (npwp && !/^[0-9]{15,16}$/.test(npwp)) return { error: "NPWP terdiri dari 15 atau 16 angka.", values: echo(f) };
   if (pkp && !npwp) return { error: TAX_REASON.npwp_required, values: echo(f) };
   if (pkp && !/^\d{4}-\d{2}-\d{2}$/.test(from)) return { error: "Pilih tanggal mulai berlaku PKP.", values: echo(f) };
@@ -135,7 +137,7 @@ export async function taxProfileAction(_p: SaveState, f: FormData): Promise<Save
   if (rc.active.context.actingRole !== "owner") return { error: TAX_CODE.ERR_FORBIDDEN };
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) =>
-      setTaxProfile(db, key, { isPkp: pkp, pkpEffectiveFrom: pkp ? from : null, npwp: npwp || null, reason }),
+      setTaxProfile(db, key, { isPkp: pkp, pkpEffectiveFrom: pkp ? from : null, npwp: npwp || null, taxAddress: address || null, reason }),
     );
   } catch (e) {
     if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).", values: echo(f) };

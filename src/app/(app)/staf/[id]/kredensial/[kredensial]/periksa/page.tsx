@@ -11,9 +11,10 @@ import { Button } from "../../../../../../../components/ui/button";
 import { BlockedState, LoadingList, PermissionState, SuccessNotice } from "../../../../../../../components/ui/states";
 import { loadStaffDetail, STAFF_READERS } from "../../../../../../../modules/org/staff/page-data";
 import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../../../../kredensial-labels";
+import { CheckStr } from "../../../../kredensial-forms";
 import { VerifyAloneForm } from "../../forms";
 
-export const metadata: Metadata = { title: "Periksa Izin — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Periksa Izin" };
 type Props = { params: Promise<{ id: string; kredensial: string }> };
 const dateFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
 const day = (d: string) => dateFmt.format(new Date(`${d}T00:00:00Z`));
@@ -59,6 +60,7 @@ async function Body({ params }: Props) {
       <FormSection title="Cocokkan dengan izin asli">
         {facts.map(([k, v]) => <FormRow key={k} label={k}><p className="m-0 text-sm [overflow-wrap:anywhere]">{v}</p></FormRow>)}
       </FormSection>
+      <CheckStr />
       <VerifyAloneForm staffId={d.staff.staffId} credentialId={c.id} ctx={d.ctx} />
     </>
   );

@@ -793,12 +793,13 @@ button.row [data-menu-count] {
     min-height: calc(100dvh - 16px);
     border-radius: var(--radius-panel);
     box-shadow: var(--shadow-panel);
+    /* The one frame (ADAPTIVE.md 14): header and page end on the same line, which stops moving once the page has --page-max. */
+    --frame-end: max(var(--space-6), 100% - var(--page-max) - var(--space-6));
   }
   .topbar {
     container: bar / inline-size;
     gap: var(--space-2);
-    /* On a very wide window the header ends where the page ends (160em, src/app/(app)/layout.tsx). */
-    padding-inline: var(--space-6) max(var(--space-6), 100% - 160em - var(--space-6));
+    padding-inline: var(--space-6) var(--frame-end);
   }
   .main[data-light] {
     background-size: 100% 15rem, 100% 15rem, auto;
@@ -810,7 +811,7 @@ button.row [data-menu-count] {
      on a phone there is none, so every /page class is off there. */
   .content {
     container: page / inline-size;
-    padding: var(--space-6);
+    padding: var(--space-6) var(--frame-end) var(--space-6) var(--space-6);
   }
   .iconButton {
     min-width: 36px;

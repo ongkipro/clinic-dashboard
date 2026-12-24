@@ -80,10 +80,12 @@ export async function answersAction(p: Answer, f: FormData): Promise<Answer> {
     const note = a === "yes" ? text(f, `note_${q}`) : "";
     if (note.length > 200) return refuse(p, `${DOCTOR_QUESTION[q]} Keterangan paling banyak 200 huruf.`);
     if (q === "allergy" && a === "yes" && note.length < 2) return refuse(p, COPY.allergy);
-    answers[q] = { a: a as keyof typeof ANSWER_LABEL, ...(note ? { note } : {}) };
+    const last = q === "isotretinoin" && a === "yes" ? text(f, "last_isotretinoin") : "";
+    if (last && !/^\d{4}-\d{2}-\d{2}$/.test(last)) return refuse(p, "Pilih tanggal terakhir minum isotretinoin, atau kosongkan.");
+    answers[q] = { a: a as keyof typeof ANSWER_LABEL, ...(note ? { note } : {}), ...(last ? { last } : {}) };
   }
   if (Object.keys(answers).length === 0) return refuse(p, "Belum ada jawaban yang dipilih.");
-  const r = await act(p, f, () => "Jawaban tersimpan.", COPY, (db, key) => saveAnswers(db, key, exam, answers));
+  const r = await act(p, f, () => "Jawaban tersimpan.", { ...COPY, last: "Tanggal terakhir minum isotretinoin tidak boleh setelah hari ini." }, (db, key) => saveAnswers(db, key, exam, answers));
   if (r.ok) show(visit);
   return r;
 }

@@ -274,6 +274,49 @@ describe("the outside version, harder names (review of N15)", () => {
   });
 });
 
+// Second look of the outside review of 24 Dec 2026 (r-clinical).
+describe("found by the outside review", () => {
+  const corrected = (s: { v: string; execution: string }, to: P) => h.admin.query(`insert into treatment_performer_corrections (tenant_id, branch_id, visit_id, execution_id, seq, from_staff_id, to_staff_id, reason, signed_by, signed_as, content_hash, command_key)
+    values ($1, $2, $3, $4, 1, $5, $6, 'Nama pelaksana salah', $5, 'doctor', repeat('a', 64), $7)`, [A.tenantId, A.b1, s.v, s.execution, DOC.staffId, to.staffId, key()]);
+  it("an officer named as performer by the corrected record names another doctor too", async () => {
+    const head = await person(A, "facility_head", A.b1, "dr. Yudha Kelana");
+    const pt = await patient(A, "Rina Amalia");
+    const s = await stopped(A, pt.id, DOC);
+    await corrected(s, head);
+    const { incidentId } = await report(NUR, { classification: "ktd", patientId: pt.id, visitId: s.v });
+    await as(head, (db) => handleIncident(db, key(), incidentId, { step: "take" } as never));
+    expect((await as(head, (db) => incidentGet(db, incidentId))).needs_reviewer).toBe(true);
+  });
+  it("the pharmacist does not send or withdraw the facility head's report to another office", async () => {
+    const { incidentId: id } = await report(NUR, { classification: "ktd" });
+    const national = (await as(FH, (db) => addReportLine(db, key(), id, { channel: "knkp", recipient: "KNKP" }))).lineId;
+    const medicine = (await as(FH, (db) => addReportLine(db, key(), id, { channel: "bpom_obat", recipient: "BPOM" }))).lineId;
+    const step = (who: P, l: string, x: object) => code(as(who, (db) => stepReportLine(db, key(), id, l, x as never)));
+    expect(await step(PH, national, { step: "withdraw", reason: "Tidak perlu" })).toBe("ERR_FORBIDDEN");
+    expect(await step(PH, medicine, { step: "send", sentOn: today() })).toBe("ok");
+    expect(await step(FH, national, { step: "send", sentOn: today() })).toBe("ok");
+  });
+  it("the outside version hides a merged file's number, the corrected performer and telephone numbers with brackets", async () => {
+    const pt = await patient(A, "Sekar Ayuningtyas"); const twin = await patient(A, "Sekar Ayu");
+    const real = await person(A, "doctor", A.b1, "dr. Ratna Dewanti");
+    const s = await stopped(A, pt.id, DOC);
+    await corrected(s, real);
+    await paused(["patient_merges"], () => h.admin.query(`insert into patient_merges (tenant_id, survivor_id, merged_id, reason, merged_by, merged_as) values ($1, $2, $3, 'Data ganda sintetis', $4, 'records_officer')`, [A.tenantId, pt.id, twin.id, FH.staffId]));
+    const { incidentId: id } = await report(NUR, { classification: "ktd", patientId: pt.id, visitId: s.v,
+      summary: `Berkas lama ${twin.mrn}, dikerjakan dr. Ratna pada 2026-12-24 10:30.`, immediateResponse: "Dihubungi di (0812) 3456-7890 dan (021) 555-1234." });
+    const out = await as(FH, (db) => incidentPrint(db, id, true));
+    const text = `${out.summary} ${out.immediate_response}`;
+    for (const w of [new RegExp(twin.mrn), /ratna/i, /7890/, /1234/]) expect(text, String(w)).not.toMatch(w);
+    expect(text).toContain("2026-12-24 10:30");
+  });
+  it("a condition without a patient, reported from a complaint, does not print the name of the complaint's patient outside", async () => {
+    const pt = await patient(A, "Tiara Puspa");
+    const { taskId } = await as(DOC, (db) => flagComplaint(db, key(), { kind: "klinis", source: "staff_flag", triage: "merah", patientId: pt.id, summary: "Bengkak" } as never));
+    const { incidentId: id } = await report(DOC, { classification: "kpc", complaintId: taskId, summary: "Label botol tertukar, diketahui saat Tiara mengeluh." });
+    expect((await as(FH, (db) => incidentPrint(db, id, true))).summary).not.toMatch(/tiara/i);
+  });
+});
+
 describe("logbook: stored waste", () => {
   it("the last day is written on the row; near it one reminder; a handover takes the chosen rows once", async () => {
     const t = today();

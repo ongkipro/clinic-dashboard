@@ -207,10 +207,10 @@ describe("a clinic that connects WhatsApp again (r-access)", () => {
     const v = (await as(own, (db) => publish(db, { kind: "service", code: "RM-SU" }, { name: "Facial", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 300_000, category: "facial",
       prep_min: 0, treatment_min: 30, buffer_min: 0, indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan",
       eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan baru"))).versionId;
-    const first = await connect(t, own, "code-verified-3");
+    const first = await connect(t, own, "code-unverified");
     const old = (await h.admin.query(`select id from waba_accounts where tenant_id = $1 and meta_waba_id = $2`, [t.tenantId, first.metaWabaId])).rows[0].id as string;
-    await as(own, (db) => revokeWaba(db, old, "Ganti akun uji"));
-    await connect(t, own, "code-verified-4");
+    await as(own, (db) => revokeWaba(db, old, "manual"));
+    await connect(t, own, "code-unverified-2");
     const pt = await patient(t, "Pasien Sambung Ulang");
     const apt = await appointment(t, pt.id, wib(50, 14, 30), doc, v);
     await runReminderScan(worker, wib(49, 10, 0));
@@ -282,6 +282,25 @@ describe("T-095 Ubah Jadwal, typed replies and timing", () => {
     expect((await rem(a2))[0].reply).toBeNull();
     expect((await apState(a2)).state).toBe("cancelled");
     expect(await handle(WA.pn, tapId, "confirm", c1.provider_message_id)).toBe("appointment_closed");
+  });
+
+  it("a typed reply answers the open appointment, also when a newer reminder belongs to a cancelled one (r-access)", async () => {
+    const pt = await patient(A, "Pasien Dua Janji");
+    const open = await appointment(A, pt.id, wib(41, 9, 0), DOC, svc);
+    const gone = await appointment(A, pt.id, wib(41, 15, 0), DOC, svc);
+    for (const [apt, min] of [[open, 0], [gone, 5]] as const) {
+      await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal uji', state_changed_at = now(), state_changed_by = $2
+        where id = $1`, [apt === open ? gone : open, FO.staffId]));
+      expect((await runReminderScan(worker, wib(40, 10, min))).queued).toBe(1);
+      await runOutboundDispatch(worker, { port: mockInboxPort(), now: wib(40, 10, min + 1) });
+      await paused(["appointments"], () => h.admin.query(`update appointments set state = 'booked', state_reason = null, state_changed_at = null, state_changed_by = null where id = any($1)`, [[open, gone]]));
+    }
+    await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal uji', state_changed_at = now(), state_changed_by = $2
+      where id = $1`, [gone, FO.staffId]));
+    await deliver(inboundText({ wabaId: WA.metaWabaId, phoneNumberId: WA.pn }, { id: `wamid.RM${++seq}`, from: pt.phone, text: "konfirmasi", at: Math.floor(wib(40, 11).getTime() / 1000) }));
+    expect((await rem(open)).map((x) => x.reply)).toEqual(["confirm"]);
+    expect((await rem(gone)).map((x) => x.reply)).toEqual([null]);
+    expect((await apState(open)).state).toBe("confirmed");
   });
 
   it("timing: quiet hours, the same-day clamp to 07:00, SET-18 per branch, cancelled appointments and late bookings", async () => {

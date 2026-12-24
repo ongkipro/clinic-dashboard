@@ -16,19 +16,20 @@ export function HeaderAnchor({ link, ...props }: { link: HeaderLink } & Omit<Rea
   return link.download ? <a {...props} href={link.href}>{link.icon}{link.label}</a> : <Link {...props} href={link.href} prefetch={link.record ? false : undefined}>{link.icon}{link.label}</Link>;
 }
 
-// Compact lists every link; from 700 px only those after the first `visible`, which show beside it (no menu when none are left).
+// Compact lists every link; from 700 px only those after the first `visible`, which show beside it (no menu when none are left);
+// on a low screen (globals.css `low`) all of them, so the title, the tabs and the main button keep to one line.
 export function HeaderMenu({ links, visible }: { links: HeaderLink[]; visible: number }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className={links.length <= visible ? "min-[700px]:hidden" : undefined}>
+        <Button variant="outline" className={links.length <= visible ? "min-[700px]:[@media(min-height:801px)]:hidden" : undefined}>
           <Ellipsis aria-hidden="true" />
           Lainnya
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto max-w-[min(20rem,calc(100vw-2rem))]">
         {links.map((l, i) => (
-          <DropdownMenuItem key={l.href} asChild className={`min-h-8 max-md:min-h-[44px] pointer-coarse:min-h-[44px] px-2 [overflow-wrap:anywhere] ${i < visible ? "min-[700px]:hidden" : ""}`}>
+          <DropdownMenuItem key={l.href} asChild className={`min-h-8 max-md:min-h-[44px] pointer-coarse:min-h-[44px] px-2 [overflow-wrap:anywhere] ${i < visible ? "min-[700px]:[@media(min-height:801px)]:hidden" : ""}`}>
             <HeaderAnchor link={l} />
           </DropdownMenuItem>
         ))}

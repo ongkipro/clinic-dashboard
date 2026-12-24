@@ -2,11 +2,12 @@
 // actions save the week, add and cancel leave. Each case seeds in B a doctor with a shift and a leave
 // (secret reason), then runs as A's owner: none of B's rows appear; B's branch is not found; every write
 // onto B's branch or leave is refused; availability on B's branch is false.
+import { randomUUID } from "node:crypto";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setHours } from "../../../src/modules/org/branches/branches";
-import { addLeave, branchLeave, cancelLeave, isStaffAvailable, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
+import { addLeave, branchLeave, cancelLeave, isStaffAvailable, otherBranches, returnFromLeave, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
 import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
@@ -66,6 +67,24 @@ async function victim(env: IsolationEnv) {
   seeded.set(t, v);
   return v;
 }
+// leave_add takes no past day, so the row is seeded behind its guard.
+async function runningLeave(env: IsolationEnv, doctor: string): Promise<string> {
+  const c = await env.owner.connect();
+  try {
+    await c.query("begin");
+    await c.query("alter table staff_leave disable trigger staff_leave_guard");
+    const id = (await c.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'sick', $4, $5, 'Sakit uji', $3) returning id`,
+      [env.victim.tenantId, env.victim.branchId, doctor, day(-2), day(3)])).rows[0].id as string;
+    await c.query("alter table staff_leave enable always trigger staff_leave_guard");
+    await c.query("commit");
+    return id;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
@@ -97,10 +116,15 @@ export default defineCases(
       // Availability first: the week attempt below replaces B's shifts in the positive control.
       const avail = await as(env, me, (db) => isStaffAvailable(db, { staffId: v.doctor, branchId: b, from: new Date(`${plusDay(v.week)}T10:00:00+07:00`), until: new Date(`${plusDay(v.week)}T11:00:00+07:00`) }));
       const week = await refused(as(env, me, (db) => setWeek(db, b, v.week, [v.doctor], [])));
-      const add = await refused(as(env, me, (db) => addLeave(db, { branchId: b, staffId: v.doctor, kind: "leave", from: v.week, to: v.week, reason: "Uji isolasi" })));
+      const free = plusDay(plusDay(v.week)); // the seeded leave is on v.week
+      const add = await refused(as(env, me, (db) => addLeave(db, { branchId: b, staffId: v.doctor, kind: "leave", from: free, to: free, reason: "Uji isolasi" })));
       const cancel = await refused(as(env, me, (db) => cancelLeave(db, v.leave, "Uji isolasi")));
+      // A leave of B that began yesterday, fresh for each run: the return ends it.
+      const running = await runningLeave(env, v.doctor);
+      const back = await refused(as(env, me, (db) => returnFromLeave(db, running)));
+      const others = (await as(env, me, (db) => otherBranches(db, v.doctor, randomUUID()))).length ? "done" : "ERR_NOT_FOUND";
       const window = await refused(as(env, me, (db) => rosterWindow(db, b, v.week, v.week)));
-      const attempts = { week, add, cancel, window, avail: avail ? "done" : "ERR_NOT_FOUND" };
+      const attempts = { week, add, cancel, back, others, window, avail: avail ? "done" : "ERR_NOT_FOUND" };
       return { attempts, body: { ...attempts, leave: cancel === "done" ? v.leave : null } };
     },
   },

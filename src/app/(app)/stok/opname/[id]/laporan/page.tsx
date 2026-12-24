@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../../components/ui/states";
 import { loadCountReport } from "../../../data";
@@ -11,7 +12,7 @@ import { NotOkState } from "../../../frame";
 import { COUNT_STATE, date, qty, WAIT_LABEL, when } from "../../../labels";
 
 const TITLE = "Laporan Selisih Hitung Stok";
-export const metadata: Metadata = { title: "Laporan Selisih — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Laporan Selisih — Stok" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,6 +25,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <PageTitle title={TITLE} subtitle={`${r.lines.length} dari ${r.lines_total} batch berbeda.`} back={{ label: "Hitungan", href: `/stok/opname/${id}` }} status={COUNT_STATE[r.state]} actionSlot={<PrintButton />} />
+      <PrintPreview title="Laporan ini" items={["Ditandatangani yang menghitung dan yang memutuskan.", "Memuat hanya batch yang berbeda dari catatan.", SAVE_PDF]}>
       <PrintDocument clinic={r.clinic} branch={r.branch} title={TITLE} reason={r.reason} printedBy={d.by} printedAt={when(new Date().toISOString())}
         signatures={[{ role: "Yang menghitung", name: r.counted_by.join(", ") || r.started_by || undefined }, { role: "Yang memutuskan", name: r.decided_by ?? undefined }]}>
         <table>
@@ -56,6 +58,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </table>
         )}
       </PrintDocument>
+      </PrintPreview>
     </>
   );
 }

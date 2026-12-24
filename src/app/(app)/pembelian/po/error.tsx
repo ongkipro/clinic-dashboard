@@ -3,5 +3,5 @@
 import { PageError } from "../../../../components/templates/page-error";
 
 export default function PoError({ retry }: { error: unknown; retry: () => void }) {
-  return <PageError title="Purchase Order" message="Data PO belum dapat ditampilkan. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />;
+  return <PageError title="Order Pembelian (PO)" message="Data PO belum dapat ditampilkan. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />;
 }

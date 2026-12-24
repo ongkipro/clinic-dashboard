@@ -294,7 +294,7 @@ describe("a wrong performer (60)", () => {
     expect(await code(fix(w.DOC, w.FO))).toBe("ERR_INVALID_INPUT");
     expect(await code(fix(w.DOC, DOC2, "x"))).toBe("ERR_INVALID_INPUT");
     expect((await w.as(w.DOC, (db) => performerChoices(db, s.v))).treatments).toEqual({ [e]: w.DOC.staffId });
-    expect((await w.as(DOC2, (db) => performerChoices(db, s.v)))).toEqual({ treatments: {}, people: [] });
+    expect((await w.as(DOC2, (db) => performerChoices(db, s.v)))).toEqual({ treatments: {}, assistants: {}, people: [] });
     expect(await code(w.as(w.FO, (db) => performerChoices(db, s.v)))).toBe("ERR_FORBIDDEN");
     expect(await code(w.as(BDOC, (db) => performerChoices(db, s.v)))).toBe("ERR_NOT_FOUND");
     const k = key();

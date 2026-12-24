@@ -11,7 +11,7 @@ import { VersionForm } from "../forms";
 import { KIND_LABEL } from "../labels";
 import { RefusedPage } from "../page-parts";
 
-export const metadata: Metadata = { title: "Tambah Item Katalog — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tambah Item Katalog" };
 const EMPTY = { indications: "", contraindications: "", consent_template: "", delegation: "" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {/* GAP-07: many items at once from a spreadsheet (Owner, Admin Pusat). */}
       <PageTitle title={title} back={back} subtitle={kind === "package" ? "Beberapa sesi dengan satu harga. Setelah disimpan, isi sesinya diatur di Isi Paket." : "Layanan, produk, paket, atau bahan yang dipakai dan dijual klinik."}
         secondary={kind !== "package" && (p.role === "owner" || p.role === "admin_pusat") ? [{ label: "Impor dari Spreadsheet", href: "/katalog/impor", icon: <FileUp /> }] : []} />
-      <VersionForm ctx={p.ctx} itemId={null} canSeeClinical={p.seesClinical} clinicalActive={EMPTY} kind={kind} cancelHref={back.href} defaults={p.defaults}
+      <VersionForm ctx={p.ctx} itemId={null} canSeeClinical={p.seesClinical} clinicalActive={EMPTY} kind={kind} cancelHref={back.href} defaults={p.defaults} pkp={p.pkp}
         initial={{ name: "", tax_category: "", tax_basis: "", normal_price: "", control_count: "0", control_validity_days: "", booking_dp_enabled: false,
           booking_dp_amount: "", min_dp_pct: "", installments_allowed: false, validity_days: "", commission_scope: [], ...EMPTY }} />
     </main>

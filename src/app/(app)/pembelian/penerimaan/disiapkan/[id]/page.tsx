@@ -11,7 +11,7 @@ import { branchQ, Main, NotOkState, Saved } from "../../../frame";
 import { canSee, date, qty } from "../../../labels";
 import { DraftClose } from "../../../rules-forms";
 
-export const metadata: Metadata = { title: "Penerimaan yang Disiapkan — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Penerimaan yang Disiapkan — Pembelian" };
 const TITLE = "Penerimaan yang Disiapkan";
 const STATE = { waiting: { tone: "warning", label: "Menunggu Apoteker" }, returned: { tone: "danger", label: "Dikembalikan" }, confirmed: { tone: "success", label: "Sudah masuk stok" } } as const;
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };

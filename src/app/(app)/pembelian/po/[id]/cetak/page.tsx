@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../../components/print/print-document";
+import { PrintPreview } from "../../../../../../components/print/print-preview";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../../components/ui/states";
 import { when } from "../../../../stok/labels";
@@ -11,7 +12,7 @@ import { loadPo } from "../../../data";
 import { Main, NotOkState } from "../../../frame";
 import { canSee, date, qty, rp } from "../../../labels";
 
-export const metadata: Metadata = { title: "Cetak PO — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cetak PO — Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,6 +29,12 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     <>
       <PageTitle title={f.medicine ? "Cetak Surat Pesanan" : "Cetak PO"} subtitle={`${po.number} ke ${f.supplier.name}`} back={{ label: po.number, href: `/pembelian/po/${po.id}` }} actionSlot={<PrintButton />} />
       {note && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{note}</p>}
+      <PrintPreview title="Sampai ke pemasok" items={[
+        f.medicine && "Surat Pesanan Obat berlaku setelah ditandatangani Apoteker.",
+        "Cetak atau simpan sebagai PDF, lalu kirim sendiri ke pemasok. Sistem tidak mengirimnya.",
+        po.state === "draft" && d.p.can_po && "Setelah dikirim, buka PO ini dan tekan Tandai Terkirim.",
+        "Saat barangnya datang, catat dengan Terima Barang di PO ini.",
+      ]}>
       <PrintDocument clinic={lh.clinic} branch={lh.branch} address={[lh.address, `Izin klinik: ${lh.licence_number ?? "...................."}`].filter(Boolean).join(" · ")} title={title}
         signatures={f.medicine ? [{ role: `Apoteker, SIPA ${sig?.sipa ?? "...................."}`, name: sig?.name }] : [{ role: "Pemesan" }]} printedBy={f.printed_by} printedAt={when(lh.printed_at)}>
         <table>
@@ -51,6 +58,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </tbody>
         </table>
       </PrintDocument>
+      </PrintPreview>
     </>
   );
 }

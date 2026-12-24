@@ -9,6 +9,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FocusMode } from "../../../../components/shell/shell";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { visitLinks } from "../../../../components/templates/visit-links";
 import { STICKY_PANE } from "../../../../components/templates/tiers";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LoadingList } from "../../../../components/ui/states";
@@ -23,7 +24,7 @@ import { GuidingForm, IntakeForm, OpenIntake, SelectionForm } from "../forms";
 import { CHIP_LABEL, FACT_LABEL, FACT_ORDER, priorFact, STEP_STATE } from "../labels";
 import { DiscussionEnd } from "../discussion";
 
-export const metadata: Metadata = { title: "Pendampingan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pendampingan" };
 
 // lazy: history dates are calendar days in Jakarta (a WITA/WIT day boundary may differ by one near midnight); no time is shown.
 const date = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(d);
@@ -85,7 +86,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   if (d.kind === "not-found") notFound();
   const { visit, patient, intake, history, visitsBefore } = d.page;
   const steps = stepsOf(visit, d.choices?.packages.some((x) => !x.sold) ? "Paket dipilih, menunggu Kasir" : d.choices?.sessions.length ? "Sesi paket dipesan" : d.choices?.packages.length ? "Paket sudah dijual, sesinya belum dipesan" : undefined);
-  const noItems = !d.plans?.some((p) => p.items.some((i) => i.kind !== "package" && !i.refused && !i.held));
+  const noItems = !d.plans?.some((p) => p.items.some((i) => i.kind !== "package" && !i.refused && !i.held && !i.rx));
+  const rxOnly = noItems && !!d.plans?.some((p) => p.items.some((i) => i.rx && !i.refused && !i.held));
   const heldAny = noItems && !!d.plans?.some((p) => p.items.some((i) => i.held));
   const refusedAll = noItems && !!d.plans?.some((p) => p.items.some((i) => i.refused));
   const mine = intake?.authorId === d.staffId;
@@ -93,6 +95,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   return (
     <>
       <PageTitle avatar title={patient.name} back={{ label: "Pendampingan", href: "/pendampingan" }} subtitle={`${patient.mrn}${intake ? ` · Intake oleh ${intake.authorId === d.staffId ? "Anda" : intake.authorName}` : ""}`}
+        secondary={visitLinks("bc", visit.id, patient.id, "pendampingan")}
         actionSlot={!visit.closed && !intake ? <OpenIntake ctx={d.ctx} visit={visit.id} label={patient.name} /> : undefined}
         status={visit.closed ? { tone: "neutral", label: "Kunjungan selesai" } : undefined} />
       {/* By the width of the content column: one column only when a step would be narrower than its words (200% text on a phone). */}
@@ -116,7 +119,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         after={!visit.closed && intake?.state !== "draft" ? <AddAllergy ctx={d.ctx} visit={visit.id} back={`/pendampingan/${visit.id}`} /> : undefined} />
       {/* Two panes when the content column (not the viewport) leaves the intake ≥ 480 px: 480 + 20 gap + 320 = 820 px; the container
           query's em is the body's 14 px, so 59em = 826 px (H-23, NAV-7; the same rule as the examination workspace). */}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @min-[59em]:grid-cols-[minmax(0,1fr)_320px] @t5/page:grid-cols-[minmax(0,80em)_26em]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @min-[59em]:grid-cols-[minmax(0,1fr)_320px] @t5/page:grid-cols-[minmax(0,1fr)_26em]">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
           <Disclosure summary={`Riwayat Singkat (${visitsBefore.length} kunjungan)`} tone="heading" className="rounded-[var(--radius-group)] border border-border bg-card px-[16px] py-1 @t4/page:px-[24px] @min-[59em]:hidden">
             <div className="pb-2 pt-1">{history_}</div>
@@ -149,8 +152,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           ) : d.plans.length > 0 || (!visit.closed && visit.doctor === "done" && visit.selection !== "done" && visit.selection !== "not_needed") ? (
             <Section id="pilihan-h" title="Diskusi Pilihan" description={!noItems ? "Centang yang dibeli pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir." : undefined}>
               {!noItems
-                ? <SelectionForm ctx={d.ctx} visit={visit.id} plans={d.plans} sessions={d.choices?.sessions} />
-                : d.offered.length === 0 && <p className={muted}>{heldAny ? "Semua tindakan dalam rencana ini ditahan dokter atau ditolak pasien. Tidak ada yang perlu dikirim ke Kasir." : refusedAll ? "Pasien menolak semua tindakan dalam rencana ini. Tidak ada yang perlu dikirim ke Kasir." : "Dokter belum menambahkan item ke rencana perawatan pasien ini."}</p>}
+                ? <SelectionForm ctx={d.ctx} visit={visit.id} plans={d.plans} sessions={d.choices?.sessions}
+                    taken={d.offered.filter((o) => d.choices?.packages.some((x) => x.plan_item_id === o.id && !x.sold))} />
+                : d.offered.length === 0 && <p className={muted}>{rxOnly ? "Yang tersisa di rencana ini obat dengan resep dokter. Tidak ada yang dipilih di sini." : heldAny ? "Semua tindakan dalam rencana ini ditahan dokter atau ditolak pasien. Tidak ada yang perlu dikirim ke Kasir." : refusedAll ? "Pasien menolak semua tindakan dalam rencana ini. Tidak ada yang perlu dikirim ke Kasir." : "Dokter belum menambahkan item ke rencana perawatan pasien ini."}</p>}
             </Section>
           ) : !visit.closed && visit.selection === "done" ? (
             // The answer to Konfirmasi & Kirim ke Kasir, in the place of the form that left with it.
@@ -158,6 +162,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           ) : null}
           <DiscussionEnd ctx={d.ctx} visit={visit} choices={d.choices} offered={d.offered} tz={d.tz}
             planned={visit.selection === "done" || visit.selection === "not_needed" ? null : d.plans?.flatMap((p) => p.items.filter((i) => i.kind === "service").map((i) => i.item_id)) ?? null} />
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:grid-cols-2 [&>:only-child]:col-span-full">
           {d.guiding === null ? (
             <p className={muted}>BC Pembimbing belum dapat ditampilkan. Muat ulang halaman.</p>
           ) : d.guiding.length > 0 && (
@@ -170,6 +175,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               <MediaPanel patientId={patient.id} visit={{ id: visit.id, branchId: visit.branchId, open: !visit.closed }} path={`/pendampingan/${visit.id}`} compare={false} />
             </Suspense>
           </Section>
+          </div>
         </div>
         <Section as="aside" id="riwayat-h" title={`Riwayat (${visitsBefore.length} kunjungan)`} className={`hidden self-start @min-[59em]:grid ${STICKY_PANE}`}>{history_}</Section>
       </div>

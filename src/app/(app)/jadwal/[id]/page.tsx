@@ -24,7 +24,7 @@ import { AfterControl } from "../kontrol/after-booking";
 import { VisitedForm } from "../visited";
 import { CHANNEL, localDate, noShowQuestion, rupiah, STATE, time, ZONE } from "../labels";
 
-export const metadata: Metadata = { title: "Janji — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Janji" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ aksi?: string; hasil?: string; asal?: string }> };
 const outline = cn(buttonVariants({ variant: "outline" }), "no-underline");
 const destructive = cn(buttonVariants({ variant: "destructive" }), "no-underline");
@@ -78,9 +78,9 @@ async function Body({ params, searchParams }: Props) {
       </div>
     </FormSection>
   ) : act === "ubah" ? (
-    <MoveForm ctx={p.ctx} id={a.id} branch={a.branch.id} tz={tz} versionId={a.moveVersionId} price={{ patient: movePrice(a.priceNow, a.priceKept, false), clinic: movePrice(a.priceNow, a.priceKept, true) }} performerId={a.performerId} performers={p.performers} date={p.day} today={p.today}
+    <MoveForm ctx={p.ctx} id={a.id} branch={a.branch.id} tz={tz} versionId={a.moveVersionId} price={{ patient: movePrice(a.priceNow, a.priceKept, false), clinic: movePrice(a.priceNow, a.priceKept, true) }} performerId={a.unstaffed ? "" : a.performerId} performers={p.performers} date={p.day} today={p.today}
       shown={shown} depositText={`${depositBefore(a.deposit, tz, "ubah", a.now)}${shown === "none" ? "" : " DP tidak ikut ke jadwal baru."}`} back={asal ? affectedHref(a.branch.id, asal.cause, asal.from, asal.to) : self} asal={asal ? q.asal : undefined}
-      away={asal ? (asal.cause.kind === "staff" ? `${a.performerName} berhalangan` : asal.cause.kind === "room" ? "Ruang tidak bisa dipakai" : "Alat tidak bisa dipakai") : undefined}
+      away={asal ? (asal.cause.kind === "staff" ? `${a.performerName} berhalangan` : asal.cause.kind === "room" ? "Ruang tidak bisa dipakai" : "Alat tidak bisa dipakai") : a.unstaffed ? `${a.performerName} tidak lagi bertugas pada jadwal ini` : undefined}
       byClinic={p.clinic ? { shown: p.byClinic, text: p.byClinic === "none" ? "Tidak ada DP yang ditahan untuk janji ini." : p.byClinic === "waiting"
         ? `${heldAmount ? `DP ${rupiah(heldAmount.amount)}` : "DP"} ditahan dan tidak hangus. Pasien memilih saldo atau uang kembali. Jadwal baru tidak perlu DP.` : "DP masuk saldo pasien dan tidak hangus. Jadwal baru tidak perlu DP." } : null}
       clinicNote={shown === "forfeited" ? (p.clinic ? "Bila klinik yang berhalangan, pilih Kendala klinik agar DP pasien tidak hangus."
@@ -108,20 +108,20 @@ async function Body({ params, searchParams }: Props) {
       <FormRow label="Batal" help="Yang terjadi pada DP ditampilkan dulu."><Link href={`${self}?aksi=batal`} className={destructive}><CalendarX aria-hidden="true" />Batalkan</Link></FormRow>
     </FormSection>
   ) : null;
-  const side = p.write && (
-    <>
-      <FormSection title="DP" stacked>
-        <p data-slot="deposit-now" className="m-0 text-sm [overflow-wrap:anywhere]">
-          {a.deposit ? depositNow(a.deposit, tz, a.now) : a.state === "held" && a.holdUntil && !lapsed ? `Menunggu DP sampai ${moment(a.holdUntil, tz)}.` : lapsed ? "DP tidak diterima sampai batas waktunya. Slot sudah dilepas." : "Tidak ada DP."}
-        </p>
-        {p.desk && <HoldPanel ctx={p.ctx} role={p.role} a={a} desk={p.desk} lapsed={lapsed} today={p.today} />}
-        {shown === "waiting" && KASIR_READERS.has(p.role) && <div><Link href="/kasir/dp" className={outline}>Buka DP Perlu Diputuskan</Link></div>}
-        {pay && <div><Link href={`/kasir/paket-saldo/${a.patientId}#dp`} className={cn(buttonVariants(), "no-underline")}><Banknote aria-hidden="true" />Terima DP di Kasir</Link></div>}
-      </FormSection>
-      <FormSection title="Hubungi pasien" stacked>
-        <div className="flex min-w-0 flex-wrap gap-2"><ContactLinks contact={p.contact} patientId={a.patientId} name={a.patientName} /></div>
-      </FormSection>
-    </>
+  const dp = (
+    <FormSection title="DP" stacked>
+      <p data-slot="deposit-now" className="m-0 text-sm [overflow-wrap:anywhere]">
+        {a.deposit ? depositNow(a.deposit, tz, a.now, change) : a.state === "held" && a.holdUntil && !lapsed ? `Menunggu DP sampai ${moment(a.holdUntil, tz)}.` : lapsed ? "DP tidak diterima sampai batas waktunya. Slot sudah dilepas." : "Tidak ada DP."}
+      </p>
+      {p.desk && <HoldPanel ctx={p.ctx} role={p.role} a={a} desk={p.desk} lapsed={lapsed} today={p.today} />}
+      {shown === "waiting" && !change && KASIR_READERS.has(p.role) && <div><Link href="/kasir/dp" className={outline}>Buka DP Perlu Diputuskan</Link></div>}
+      {pay && <div><Link href={`/kasir/paket-saldo/${a.patientId}#dp`} className={cn(buttonVariants(), "no-underline")}><Banknote aria-hidden="true" />Terima DP di Kasir</Link></div>}
+    </FormSection>
+  );
+  const contact = (
+    <FormSection title="Hubungi pasien" stacked>
+      <div className="flex min-w-0 flex-wrap gap-2"><ContactLinks contact={p.contact} patientId={a.patientId} name={a.patientName} /></div>
+    </FormSection>
   );
   return (
     <>
@@ -135,10 +135,10 @@ async function Body({ params, searchParams }: Props) {
         <p className="m-0 text-sm">{`Dipindah dari ${moment(a.movedFrom.startsAt, tz)}. ${oldDp ?? ""} `}<Link href={`/jadwal/${a.movedFrom.id}`} className={tint}>Buka Janji Lama</Link></p>
       )}
       {a.movedTo && <p className="m-0 text-sm">Janji ini sudah dipindah. <Link href={`/jadwal/${a.movedTo}`} className={tint}>Buka Janji Baru</Link></p>}
-      {a.unstaffed && <ReplacePanel ctx={p.ctx} id={a.id} patient={a.patientName} performer={a.performerName} options={p.replacements} />}
-      {a.permitExpired && <PermitWarning name={a.performerName} date={p.day} />}
+      {a.unstaffed && <ReplacePanel ctx={p.ctx} id={a.id} patient={a.patientName} performer={a.performerName} options={p.replacements} held={a.state === "held"} />}
+      {(a.permitExpired || p.permitInvalid) && <PermitWarning name={a.performerName} date={p.day} invalid={!a.permitExpired} />}
       {late && act === "ubah" && <div role="note" className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm"><span className="min-w-0">Pasien masih bisa datang hari ini? Janji dan DP-nya tetap.</span>{lateLink}</div>}
-      {main ? <FormColumns record={act !== "ubah" && act !== "batal"} side={side}>{main}</FormColumns> : side}
+      {main ? <FormColumns record={act !== "ubah" && act !== "batal"} side={p.write && <>{dp}{contact}</>}>{main}</FormColumns> : p.write && <FormColumns side={contact}>{dp}</FormColumns>}
     </>
   );
 }

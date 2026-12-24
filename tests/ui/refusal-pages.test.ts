@@ -53,7 +53,7 @@ describe("Laporan Audit", () => {
 
 describe.each([
   ["Pajak", async () => (await import("../../src/app/(app)/keuangan/pajak/page")).default, "npwp_missing", "Ekspor tidak dibuat. NPWP klinik belum diisi."],
-  ["Jurnal & Buku Besar", async () => (await import("../../src/app/(app)/keuangan/buku-besar/page")).default, "pemetaan", "Ekspor tidak dibuat: pemetaan akun belum disetujui akuntan."],
+  ["Jurnal & Buku Besar", async () => (await import("../../src/app/(app)/keuangan/buku-besar/page")).default, "pemetaan", "Ekspor tidak dibuat: pemetaan akun belum disetujui penanggung jawab keuangan klinik."],
 ] as const)("%s after a refused export", (_name, page, code, words) => {
   const at = async (q: Q) => open((await page()) as unknown as Page, q);
   it("says why; an unknown code says nothing", async () => {

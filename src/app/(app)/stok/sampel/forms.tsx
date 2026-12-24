@@ -1,5 +1,6 @@
 "use client";
 // Catat Sampel (P03): the product, how much, and who used it. A medicine is never in the list.
+import { Plus } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Field } from "../../../../components/ui/field";
@@ -22,7 +23,7 @@ export function SampleForm({ ctx, options }: { ctx: RenderedContext; options: No
   const [note, setNote] = useState("");
   const unit = options.batches.find((b) => `${b.batch_id}:${b.depot_id}` === batch)?.item.unit;
   return (
-    <FormSheet label="Catat Sampel" note="Tester atau sachet yang dipakai atau diberikan. Obat tidak boleh menjadi sampel." prominent answer={s}>{(key, fresh) => (
+    <FormSheet label="Catat Sampel" note="Tester atau sachet yang dipakai atau diberikan. Obat tidak boleh menjadi sampel." icon={<Plus aria-hidden="true" />} prominent answer={s}>{(key, fresh) => (
       <form action={act} aria-label="Catat sampel" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} />{key}
         <Field label="Produk">{(c) => (

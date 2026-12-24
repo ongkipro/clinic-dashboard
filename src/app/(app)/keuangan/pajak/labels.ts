@@ -6,20 +6,20 @@ import type { DocKind, Refusal } from "../../../../modules/accounting/coretax/co
 
 export const DOC: Record<DocKind, { title: string; file: string; detail: string }> = {
   retail: { title: "Faktur digunggung (konsumen akhir)", file: "coretax-digunggung",
-    detail: "File impor Coretax untuk faktur digunggung: satu baris per item tagihan PKP yang terbit di masa ini, sebagai konsumen akhir tanpa identitas pasien." },
+    detail: "File impor Coretax untuk faktur digunggung: satu baris per item tagihan yang dibayar atau diberikan di masa ini, mana yang lebih dulu, sebagai konsumen akhir tanpa identitas pasien. DP memakai nomor struknya." },
   faktur: { title: "Faktur atas NPWP atau NIK", file: "coretax-faktur",
     detail: "Untuk pasien atau perusahaan yang meminta faktur atas NPWP/NIK-nya. Klinik belum mencatat identitas pajak itu, jadi file ini tidak berisi faktur." },
   retur: { title: "Retur pajak keluaran", file: "coretax-retur",
-    detail: "File impor Coretax untuk retur: satu baris per refund yang dibayar di masa ini dan membalik PPN, merujuk nomor tagihan asal." },
+    detail: "File impor Coretax untuk retur: satu baris per refund yang dibayar atau item yang PPN-nya turun di masa ini, merujuk nomor tagihan asal." },
   pembatalan: { title: "Daftar pembatalan", file: "coretax-pembatalan",
-    detail: "Item tagihan PKP yang dibatalkan di masa ini. Bila terbit di masa sebelumnya, batalkan manual di Coretax memakai nomor seri yang tercantum. Ini daftar internal klinik, bukan format impor DJP." },
+    detail: "Item tagihan yang sudah dilaporkan di bulan terbitnya lalu dibatalkan di masa ini. Batalkan manual di Coretax memakai nomor seri yang tercantum. Ini daftar internal klinik, bukan format impor DJP." },
 };
 export const REFUSED: Record<Refusal, string> = {
   bad_period: "Masa pajak tidak valid",
   future_period: "Masa pajak belum berjalan",
   npwp_missing: "NPWP klinik belum diisi",
   not_pkp: "Klinik bukan PKP pada masa ini",
-  gate_closed: "Bukti saran pajak belum disetujui",
+  gate_closed: "Aturan pajak belum disetujui",
   discount_pending: "Masih ada diskon manual yang menunggu persetujuan",
   bounds_exceeded: "Dokumen melebihi batas yang didukung (1.000.000 baris atau DPP/PPN Rp1.000.000.000.000.000)",
   empty: "Tidak ada baris untuk dokumen ini pada masa ini",

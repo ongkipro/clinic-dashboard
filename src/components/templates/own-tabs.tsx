@@ -31,7 +31,7 @@ export function OwnTabsMenu({ tabs }: { tabs?: OwnTabs }) {
 export function TabsLine({ tabs }: { tabs?: OwnTabs }) {
   return (
     // Where parts of a page stand here at all there is room for two tracks; one too long scrolls inside itself, never to a second line.
-    <div className={cn("flex min-w-0 flex-wrap items-center justify-between gap-x-4 empty:hidden", tabs?.pages && "@t4/page:flex-nowrap")}>
+    <div className={cn("flex min-w-0 flex-wrap items-center justify-between gap-x-4 empty:hidden low:in-data-line:flex-[0_1_auto] low:in-data-line:justify-start low:in-data-line:*:mt-0", tabs?.pages && "@t4/page:flex-nowrap")}>
       <TitleTabs />
       {tabs && tabs.items.length > 0 && (
         <div className={cn("mt-4 grid min-w-0 print:hidden", foldOf(tabs).tabs)}><LinkTabs as={tabs.pages ? "nav" : undefined} label={tabs.label} items={tabs.items} ariaCurrent={tabs.pages ? "page" : "true"} /></div>
@@ -39,3 +39,15 @@ export function TabsLine({ tabs }: { tabs?: OwnTabs }) {
     </div>
   );
 }
+
+/** One choice of a set in the body of a page (a status, an order). Under a title that has tabs it is a button with a menu: two tracks never stand
+ *  one above the other (ADAPTIVE.md 13, rule 5). */
+export function SecondTrack({ label, items, short = label }: { label: string; items: readonly LinkTabItem[]; /** before the chosen one on the button */ short?: string }) {
+  return items.length === 0 ? null : (
+    <div data-slot="second-track" className="flex min-w-0">
+      <span className={cn("grid min-w-0", UNDER_TABS.track)}><LinkTabs as="div" label={label} items={items} ariaCurrent="true" /></span>
+      <span className={cn("hidden min-w-0", UNDER_TABS.menu)}><TabMenu label={short} items={items} named /></span>
+    </div>
+  );
+}
+const UNDER_TABS = { track: "in-[:is(main,section):has(>[data-slot=page-header]_.chip-track)]:hidden", menu: "in-[:is(main,section):has(>[data-slot=page-header]_.chip-track)]:inline-flex" };

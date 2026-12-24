@@ -1,7 +1,8 @@
 // Volum's settings page: under the page title and a hairline, the sections as a column of ghost rows with icons at the left, the chosen
 // section's cards (form-page.tsx) at the right. Below tier t3 of the page the column is one button that opens the same list.
-// The cards stop at 64em, so a value and its "Ubah" stay near the name of the row. A wide page (t5) is used by what the page has: `side`, the
-// cards that explain or lead elsewhere, beside them; `body="pair"`, the cards two beside each other; `body="fill"`, a table over the whole room.
+// The cards fill the room beside the column (ADAPTIVE.md section 14). A wide page is used by what it has: without anything the rows of a card
+// stand two beside each other (form-page.module.css), so a value and its "Ubah" stay near the name; `side`, the cards that explain or lead
+// elsewhere, beside the main ones; `body="pair"`, the cards two beside each other; `body="fill"`, a table over the whole room.
 // The column looks like the menu: the plate of what a section is about, solid for the open one, and the white chip, which leaves on the press.
 import { cn } from "cn";
 import { ChevronsUpDown } from "lucide-react";
@@ -21,13 +22,24 @@ const plate = (x: SettingsLink) => <Tile size="sm" icon={x.icon} subject={x.subj
 
 const STACK = "grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4";
 
+/** Cards of unequal height in two columns from t5: each column runs on by itself, so a short card leaves no hole beside a long one. Read down
+ *  the first column, then the second. Under t5 one below the other in the same order. For `body="fill"`. */
+export function TwoStacks({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+  return (
+    <div data-slot="two-stacks" className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-2">
+      <div className={STACK}>{left}</div>
+      <div className={STACK}>{right}</div>
+    </div>
+  );
+}
+
 export function SettingsFrame({ label, items, side, body, children }: {
   label: string; items: readonly SettingsLink[]; side?: React.ReactNode; body?: "fill" | "pair"; children: React.ReactNode;
 }) {
   const current = items.find((i) => i.active);
   const heads = (i: number) => (items[i].group !== items[i - 1]?.group ? items[i].group : undefined);
   return (
-    <div data-slot="settings-frame" data-fills={side || body ? "" : undefined} className="@container min-w-0 border-t border-border pt-5">
+    <div data-slot="settings-frame" className="@container min-w-0 border-t border-border pt-5">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t3/page:grid-cols-[13rem_minmax(0,1fr)] @t3/page:gap-8">
         <div className="min-w-0 @t3/page:hidden print:hidden">
           <DropdownMenu>
@@ -74,12 +86,12 @@ export function SettingsFrame({ label, items, side, body, children }: {
           </ul>
         </nav>
         {side ? (
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @max-t5/page:max-w-[64em] @t5/page:grid-cols-[minmax(0,64em)_minmax(20em,1fr)]">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-[minmax(0,2fr)_minmax(20em,1fr)]">
             <div className={STACK}>{children}</div>
             <div data-slot="settings-side" className={STACK}>{side}</div>
           </div>
-        ) : body === "pair" ? <div data-slot="card-pairs" className={cn(CARD_PAIRS, "@max-t5/page:max-w-[64em]")}>{children}</div>
-          : <div className={cn(STACK, !body && "max-w-[64em]")}>{children}</div>}
+        ) : body === "pair" ? <div data-slot="card-pairs" className={CARD_PAIRS}>{children}</div>
+          : <div className={STACK}>{children}</div>}
       </div>
     </div>
   );

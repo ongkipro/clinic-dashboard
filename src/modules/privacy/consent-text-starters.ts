@@ -1,26 +1,46 @@
-// Starting texts for "Terbitkan Versi Baru" on Privasi (d-start): a new clinic has none, and its owner is no lawyer. PROVISIONAL, a suggestion:
-// no lawyer has read them. Each opens as a draft; draftRefusal (catalog/service/consent-starters) stops publishing until every "[isi: ...]" is
-// written and the draft line is gone. What they name: who holds the data, what, for what, who receives it, how to withdraw (UU 27/2022 Pasal 21).
+// Starting texts for "Terbitkan Versi Baru" on Privasi (d-start; words of q-privacy C7a, C9a, C11a, C11b): a new clinic has none. The words were
+// researched for this app; no lawyer has read them. The clinic's own data officer reads one, fills in what is missing and publishes it under their name.
+// Each opens as a draft; draftRefusal (catalog/service/consent-starters) stops publishing until every "[isi: ...]" is written and the draft line is gone.
+// Sources: UU 27/2022 Pasal 20 to 22; PP 33/2026 Pasal 30 to 35; PP 28/2024 Pasal 783; Permenkes 24/2022 Pasal 26, 32 to 35; Permenkes 1787/2010 Pasal 5.
 import { asDraft } from "../../lib/draft-text";
 
-const CONTACT = "Pertanyaan atau permintaan tentang data saya dapat saya sampaikan ke [isi: nomor WhatsApp atau email klinik].";
-const TEXTS: Record<string, string> = {
-  care_notice: `Saya memberikan data diri dan data kesehatan saya kepada [isi: nama klinik] untuk pendaftaran, pemeriksaan, tindakan, pembayaran, dan kontrol.
+export type TextFacts = { clinic?: string | null; contact?: string | null; vendor?: string | null };
+const TEXTS: Record<string, (klinik: string, kontak: string, vendor: string) => string> = {
+  care_notice: (klinik, kontak) => `${klinik} memakai data diri dan data kesehatan saya untuk pendaftaran, pemeriksaan, tindakan, pembayaran, dan kontrol. Data disimpan di rekam medis paling singkat 25 tahun sejak kunjungan terakhir saya, sesuai peraturan.
 
-Klinik menyimpan data saya di rekam medis selama masa simpan yang diwajibkan. Data hanya dibuka oleh staf yang melayani saya dan pihak yang membantu klinik menyimpan data. Klinik juga mengirim data yang diwajibkan pemerintah.
+Data hanya dibuka oleh staf yang melayani saya atau bertugas mengurusnya, dan oleh penyedia sistem klinik atas perintah klinik. Klinik mengirim data yang diwajibkan kepada Kementerian Kesehatan. Untuk pihak lain, klinik meminta izin saya, kecuali peraturan mewajibkannya.
 
-Saya berhak melihat dan meminta perbaikan data saya. ${CONTACT}`,
-  clinical_photo: `Saya mengizinkan [isi: nama klinik] mengambil foto bagian tubuh yang dirawat, sebelum dan sesudah tindakan.
+Saya memberi keterangan yang benar tentang kesehatan, alergi, obat, dan kehamilan saya.
 
-Foto hanya dipakai untuk perawatan saya dan disimpan di rekam medis. Foto tidak dipakai untuk promosi.
+Saya berhak melihat data, meminta salinan dan perbaikan, serta bertanya ke ${kontak}. Penjelasan lengkap ada di Kebijakan Privasi klinik.
 
-Saya boleh menolak dan tetap dilayani. Saya boleh menarik izin ini kapan saja; foto yang sudah menjadi bagian rekam medis tetap disimpan. ${CONTACT}`,
-  marketing_wa: `Saya mau menerima pesan promo dan informasi perawatan dari [isi: nama klinik] lewat WhatsApp.
+Foto, pesan promo, dan publikasi dimintakan izin terpisah. Saya boleh menolaknya dan tetap dilayani.
 
-Izin ini tidak memengaruhi layanan yang saya terima. Saya boleh berhenti kapan saja dengan membalas pesan atau memberi tahu klinik.`,
-  publication: `Saya mengizinkan [isi: nama klinik] menampilkan [isi: foto, video, atau testimoni yang mana] di [isi: tempat ditampilkan, misalnya Instagram klinik] sampai [isi: tanggal atau lamanya].
+Saya sudah membaca atau dibacakan penjelasan ini, dan menyetujui pemeriksaan serta pelayanan umum di klinik ini. Tindakan tertentu dimintakan persetujuan tersendiri.`,
+  clinical_photo: (klinik, kontak) => `Saya mengizinkan ${klinik} mengambil foto area yang dirawat sebelum, selama, dan sesudah perawatan.
 
-Saya tidak wajib mengizinkannya, dan layanan yang saya terima tidak berubah. Saya boleh menarik izin ini kapan saja; klinik lalu menghapus tayangan di akun miliknya. ${CONTACT}`,
+Foto dipakai untuk menilai dan mencatat perawatan saya, disimpan di rekam medis, dan hanya dibuka oleh staf yang berwenang. Foto diambil dengan perangkat klinik, bukan ponsel pribadi staf. Foto tidak dipakai untuk pelatihan, publikasi, atau promosi tanpa izin terpisah.
+
+Saya boleh menolak dan tetap dilayani. Bila dokter memerlukan foto demi keselamatan tindakan tertentu, dokter menjelaskannya kepada saya. Saya boleh menarik izin ini kapan saja; foto yang sudah menjadi bagian rekam medis tetap disimpan sesuai peraturan. Pertanyaan: ${kontak}.`,
+  marketing_wa: (klinik, kontak, vendor) => `Saya mau menerima pesan promo dari ${klinik} lewat WhatsApp ke nomor yang saya daftarkan di klinik ini.
+
+Isinya: informasi layanan, jadwal dokter, acara, dan penawaran klinik.
+
+Pesan dikirim lewat WhatsApp dan sistem klinik yang disediakan ${vendor}. Nomor saya tidak diberikan kepada pihak lain untuk promosi mereka.
+
+Saya boleh menolak, dan layanan yang saya terima tidak berubah. Saya boleh berhenti kapan saja dengan membalas BERHENTI atau memberi tahu staf. Bila pesan promo masih datang setelah itu, saya dapat melapor ke ${kontak}.`,
+  publication: (klinik, kontak) => `Saya mengizinkan ${klinik} menampilkan foto yang saya lihat dan setujui hari ini.
+
+Foto: [isi: foto yang mana]
+Tempat: [isi: misalnya akun Instagram klinik]
+Tujuan: [isi: misalnya edukasi tentang perawatan jerawat]
+Sampai tanggal: [isi: tanggal]
+Identitas: nama saya tidak ditulis; wajah dan tanda pengenal ditutup.
+
+Foto tidak diedit untuk mengubah kesan hasil. Saya tidak menerima atau dijanjikan imbalan. Saya berusia 18 tahun atau lebih.
+
+Saya boleh menolak, dan layanan serta harga saya tidak berubah. Saya boleh menarik izin ini kapan saja. Klinik menghapus foto dari akun miliknya paling lambat 3 x 24 jam setelah permintaan saya diterima. Saya memahami bahwa foto yang sudah disalin orang lain mungkin tidak dapat ditarik seluruhnya. Pertanyaan: ${kontak}.`,
 };
 
-export const consentTextStarter = (purpose: string): string | null => (Object.hasOwn(TEXTS, purpose) ? asDraft(TEXTS[purpose]) : null);
+export const consentTextStarter = (purpose: string, f: TextFacts = {}): string | null =>
+  Object.hasOwn(TEXTS, purpose) ? asDraft(TEXTS[purpose](f.clinic || "[isi: nama klinik]", f.contact || "[isi: nomor WhatsApp klinik]", f.vendor || "[isi: penyedia sistem klinik]")) : null;

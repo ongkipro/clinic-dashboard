@@ -1,6 +1,7 @@
 // Mulai Buku Resmi (0261, rulebook 77): the road from the preview to the official books — what is still missing, the opening entry (the lists of the
 // software and what finance types), the two approvals of the accountant, and the owner's one start. After it: the opening entry and its corrections.
 import type { Metadata } from "next";
+import { cn } from "cn";
 import { Check, Circle } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,13 +20,17 @@ import { loadStart } from "./data";
 import { ActivateForm, CorrectForm, OpeningForm } from "./forms";
 import { BLOCK, field, natural, steps } from "./labels";
 
-export const metadata: Metadata = { title: "Mulai Buku Resmi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Mulai Buku Resmi" };
 const TITLE = "Mulai Buku Resmi";
-const SUBTITLE = "Dari pratinjau ke buku resmi: saldo awal, persetujuan akuntan, lalu Owner memulai.";
+const SUBTITLE = "Isi saldo awal, minta persetujuannya, lalu Owner memulai buku resmi.";
 const BACK = { label: "Jurnal & Buku Besar", href: "/keuangan/buku-besar" };
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6";
 const h2 = "m-0 text-base font-semibold text-foreground";
 const muted = "m-0 max-w-[65ch] text-sm text-muted-foreground [overflow-wrap:anywhere]";
+// The steps (or the state of the books) stand first in the page and, from t4, at the right of the figures, where they stay in view.
+const COLUMNS = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]";
+const ASIDE = "@t4/page:col-start-2 @t4/page:row-start-1 [@media(min-height:40rem)]:@t4/page:sticky [@media(min-height:40rem)]:@t4/page:top-[72px]";
+const BODY = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t4/page:col-start-1 @t4/page:row-start-1";
 const COMPANY = "Perusahaan, tanpa cabang";
 
 type Line = LedgerStart["lines"][number];
@@ -52,11 +57,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (s.activated) {
     return (
       <ListPage as="section" title={TITLE} back={BACK} subtitle={`Buku resmi berjalan sejak ${day(s.starts_on)}.`} state={{ kind: "rows" }}>
-        <section aria-label="Status buku resmi" className={panel}>
+        <div className={COLUMNS}>
+        <section aria-label="Status buku resmi" className={cn(panel, ASIDE)}>
           <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone="success">Buku resmi</StatusBadge></div>
           <p className={muted}>{`Dimulai oleh ${s.activated.by ?? "Owner"}. Laporan resmi berisi saldo awal ini dan jurnal sejak ${day(s.starts_on)}. Bulan sebelumnya tetap pratinjau dan tidak ikut dijumlahkan.`}</p>
         </section>
-        <h2 className={h2}>Saldo awal yang disetujui akuntan</h2>
+        <div className={BODY}>
+        <h2 className={h2}>Saldo awal yang disetujui</h2>
         <Lines s={s} names={names} />
         {finance && (
           <section aria-label="Koreksi saldo awal" className={panel}>
@@ -65,6 +72,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             <CorrectForm ctx={ctx} startsOn={s.starts_on} targets={s.accounts.flatMap((a) => [...branches.map((b) => ({ value: `${a.key}:${b.id}`, label: `${account(a.label)}, ${b.name}` })), { value: `${a.key}:-`, label: `${account(a.label)}, ${COMPANY}` }])} />
           </section>
         )}
+        </div>
+        </div>
       </ListPage>
     );
   }
@@ -77,9 +86,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   );
   return (
     <ListPage as="section" title={TITLE} back={BACK} subtitle={SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}>
-      <section aria-label="Langkah" className={panel}>
+      <div className={COLUMNS}>
+      <section aria-label="Langkah" className={cn(panel, ASIDE)}>
         <h2 className={h2}>{`Mulai ${month(s.starts_on)}`}</h2>
-        <ol className="m-0 grid min-w-0 list-none gap-3 p-0">
+        <ol className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 p-0 @t2/page:@max-t4/page:grid-cols-2">
           {steps(s).map((t) => (
             <li key={t.id} className="flex min-w-0 items-start gap-3 text-sm">
               {t.done ? <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /> : <Circle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
@@ -92,6 +102,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </ol>
         {s.role === "owner" && s.draft && <ActivateForm ctx={ctx} draft={s.draft.id} month={day(s.starts_on)} blocked={s.block && BLOCK[s.block]} />}
       </section>
+      <div className={BODY}>
       {s.differences.length > 0 && (
         <section aria-label="Selisih dengan daftar" className={panel}>
           <h2 className={h2}>Belum sama dengan daftarnya</h2>
@@ -114,7 +125,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       <h2 className={h2}>Saldo awal</h2>
       {s.lines.length === 0 ? <p role="status" className={muted}>Belum ada angka untuk bulan ini.</p> : <Lines s={s} names={names} />}
-      <Disclosure summary="Catatan untuk akuntan"><p className={muted}>Paket yang ditutup sebelum pembagian komisi dan pendapatannya diperbaiki ikut dibetulkan di sini, karena sisa paket diambil dari daftar rinci. Selisihnya masuk ke ekuitas saldo awal.</p></Disclosure>
+      <Disclosure summary="Catatan untuk bagian keuangan"><p className={muted}>Paket yang ditutup sebelum pembagian komisi dan pendapatannya diperbaiki ikut dibetulkan di sini, karena sisa paket diambil dari daftar rinci. Selisihnya masuk ke ekuitas saldo awal.</p></Disclosure>
+      </div>
+      </div>
     </ListPage>
   );
 }

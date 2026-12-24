@@ -1171,11 +1171,13 @@ describe("found by the outside review: one paid unit, one start", () => {
     await perform(s.v, s.itemIds[0]);
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
     await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
-    await closed(s.v);
-    const t = await planVisit({ items: [{}], pid: s.pid });
-    expect(await gate(t.v, s.itemIds[1])).not.toEqual([]);
+    // the bill keeps this visit open; the patient comes to the other branch
+    const t = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b2, s.pid, FOB2.staffId])).rows[0].id as string;
+    const left = async () => Number((await h.admin.query(`select treatment_units_left(v, $2, 'free') n from visits v where id = $1`, [t, s.itemIds[1]])).rows[0].n);
+    expect(await left()).toBe(0);
     await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
-    expect(await gate(t.v, s.itemIds[1])).toEqual([]);
+    expect(await left()).toBe(1);
   });
   it("an item given again on a later visit takes a unit of that visit, not a second time the unit of its own old bill", async () => {
     const s = await visitReady({ name: "Pasien Tambahan Diulang" });
@@ -1210,7 +1212,7 @@ describe("found by the outside review: one paid unit, one start", () => {
     await closed(s.v);
     const t = await planVisit({ items: [{}], lines: [[facial, 1]], pid: s.pid });
     await toBalance(t.lines[0].id, 500_000);
-    expect(await gate(t.v, s.itemIds[0])).toEqual([]);
+    await perform(t.v, s.itemIds[0]);
     await closed(t.v);
     const u = await planVisit({ items: [{}], pid: s.pid });
     expect(await gate(u.v, s.itemIds[1])).not.toEqual([]);
@@ -1219,7 +1221,7 @@ describe("found by the outside review: one paid unit, one start", () => {
     const s = await planVisit({ items: [{}], lines: [[facial, 1]] });
     await closed(s.v);
     const t = await planVisit({ items: [{}, {}], lines: [[facial, 1]], pid: s.pid });
-    expect(await gate(t.v, t.itemIds[0])).toEqual([]);
+    await perform(t.v, t.itemIds[0]);
     expect(await gate(t.v, t.itemIds[1])).toEqual(["payment_unpaid"]);
     await closed(t.v);
     const u = await planVisit({ items: [{}], pid: s.pid });

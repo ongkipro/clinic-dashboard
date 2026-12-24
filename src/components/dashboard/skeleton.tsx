@@ -10,7 +10,7 @@ export type SkeletonCell = CellLayout & { h: "chart" | "card" | "table"; n?: Kpi
 const HEIGHT = { chart: "min-h-96", card: "min-h-48", table: "min-h-80" } as const;
 // On a phone a label takes two lines more often. With a trend at the foot; lower in a laptop window, as the card (styles/figures.css).
 const CARD = "min-h-39 min-[700px]:min-h-[8.625rem]";
-const FOOT = "min-h-39 min-[700px]:min-h-[10.75rem] min-[700px]:[@media(max-height:820px)]:min-h-39";
+const FOOT = "min-h-39 min-[700px]:min-h-[10.75rem] low:min-h-36";
 const PLAIN: readonly SkeletonCell[] = [{ span: { t3: 8 }, h: "chart" }, { span: { t3: 4 }, h: "chart" }];
 
 export function DashboardSkeleton({ title, kpis = 4, as = "section", cells = PLAIN, strip, detail, tabs, foot, short }: {
@@ -30,7 +30,7 @@ export function DashboardSkeleton({ title, kpis = 4, as = "section", cells = PLA
       </div>
       <div role="status" aria-busy="true" aria-label={`Memuat ${title}`} className="grid min-w-0 gap-4">
         {strip && <Skeleton className="h-[5.375rem] w-full rounded-[var(--radius-group)] @min-[56em]:h-[3.625rem] max-[699px]:h-[52px]" />}
-        <KpiGrid label="Memuat angka" cols={kpis} alone={cells.length === 0}>{cards(kpis, foot ? FOOT : !short ? CARD : kpis > 4 ? "min-h-[6.625rem]" : "min-h-[7.625rem]")}</KpiGrid>
+        <KpiGrid label="Memuat angka" cols={kpis}>{cards(kpis, foot ? FOOT : !short ? CARD : kpis > 4 ? "min-h-[6.625rem]" : "min-h-[7.625rem]")}</KpiGrid>
         <DashboardGrid>
           {cells.map(({ h, n = 1, ...cell }, i) => (
             <DashboardCell key={i} {...cell}>{cell.figures && n > 1 ? <KpiGrid label="Memuat angka lain" cols={n as KpiCount}>{cards(n, CARD)}</KpiGrid> : cards(n, HEIGHT[h])}</DashboardCell>

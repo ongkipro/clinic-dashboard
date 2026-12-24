@@ -9,7 +9,7 @@ import { loadRules } from "../../data";
 import { CreateRuleForm } from "../../forms";
 import { TYPE, value } from "../../labels";
 
-export const metadata: Metadata = { title: "Siapkan Aturan Komisi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Siapkan Aturan Komisi" };
 const TITLE = "Siapkan Aturan Komisi";
 const BACK = { label: "Aturan Komisi", href: "/komisi/aturan" };
 
@@ -20,7 +20,7 @@ async function Body() {
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} back={BACK} state={{ kind: "error", message: "Aturan komisi belum bisa dimuat.", retryHref: "/komisi/aturan/baru" }} />;
   const live = d.d.rules.flatMap((r) => r.versions.filter((v) => v.in_force).slice(0, 1).map((v) => ({ r, v })));
   return (
-    <ListPage as="section" title={TITLE} subtitle="Aturan disimpan sebagai draf dan baru dipakai setelah Owner memberlakukannya." back={BACK} state={{ kind: "rows" }}>
+    <ListPage as="section" title={TITLE} subtitle="Aturan disimpan sebagai draf sampai Owner memberlakukannya." back={BACK} state={{ kind: "rows" }}>
       <CreateRuleForm ctx={d.ctx} staff={d.d.staff} items={d.items} lists={d.lists} side={(
         <FormSection stacked title="Aturan yang berlaku" description="Aturan khusus staf menggantikan aturan peran. Aturan item lebih kuat dari aturan kategori.">
           {live.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada aturan yang berlaku.</p> : (

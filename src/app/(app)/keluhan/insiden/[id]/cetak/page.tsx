@@ -7,12 +7,13 @@ import { Suspense } from "react";
 import type { Role } from "../../../../../../auth/policy";
 import { PrintButton } from "../../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../../components/print/print-document";
-import { ListPage } from "../../../../../../components/templates/templates";
+import { PrintPreview, SAVE_PDF } from "../../../../../../components/print/print-preview";
+import { ListPage, PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../../../components/ui/states";
 import { loadPrint } from "../../data";
 import { CHANNEL, CLASS_LABEL, day, PRINTERS, roleLabel, STATE, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Cetak Insiden — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Cetak Insiden", robots: { index: false, follow: false } };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -20,7 +21,7 @@ async function Body({ params, searchParams }: Props) {
   const outside = (await searchParams).untuk === "luar";
   const d = await loadPrint(id, outside);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="cetakan insiden" roles={[...PRINTERS] as Role[]} role={d.role} />;
+  if (d.kind === "forbidden") return <PermissionState title="Cetak Insiden" object="cetakan insiden" roles={[...PRINTERS] as Role[]} role={d.role} />;
   if (d.kind !== "ok") notFound();
   const i = d.doc;
   const title = `Laporan ${CLASS_LABEL[i.classification].long} (${CLASS_LABEL[i.classification].short})`;
@@ -43,11 +44,13 @@ async function Body({ params, searchParams }: Props) {
   const at = `/keluhan/insiden/${i.id}`;
   return (
     <ListPage as="section" title="Cetak Insiden" state={{ kind: "rows" }} back={{ label: "Insiden", href: at }} actionSlot={<PrintButton />}
-      subtitle={outside ? "Untuk pihak luar: nama pasien dan staf, nomor rekam medis, nomor HP dan NIK disamarkan. Baca dulu isinya sampai habis, karena tidak semua data pasien dapat dikenali otomatis." : "Untuk arsip klinik. Lembar ini memuat data kesehatan, simpan di tempat terkunci."}
+      subtitle={outside ? "Untuk pihak luar, dengan identitas disamarkan." : "Untuk arsip klinik."}
       tabsLabel="Versi cetakan" tabs={[{ label: "Arsip klinik", href: `${at}/cetak`, active: !outside }, { label: "Untuk pihak luar", href: `${at}/cetak?untuk=luar`, active: outside }]}>
-      <PrintDocument clinic={i.clinic} branch={i.branch} address={i.address} title={title} printedBy={i.printed_by ?? roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())} signatures={[{ role: "Penanggung Jawab Klinik" }]}>
-        <table><tbody>{rows.filter((r) => r[1]).map(([k, v], n) => <tr key={`${k}${n}`}><th scope="row">{k}</th><td className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</td></tr>)}</tbody></table>
-      </PrintDocument>
+      <PrintPreview title="Sebelum dicetak" items={[...(outside ? ["Nama pasien dan staf, nomor rekam medis, nomor HP, dan NIK disamarkan.", "Baca dulu isinya sampai habis: tidak semua data pasien dapat dikenali otomatis."] : ["Lembar ini memuat data kesehatan. Simpan di tempat terkunci."]), SAVE_PDF]}>
+        <PrintDocument clinic={i.clinic} branch={i.branch} address={i.address} title={title} printedBy={i.printed_by ?? roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())} signatures={[{ role: "Penanggung Jawab Klinik" }]}>
+          <table><tbody>{rows.filter((r) => r[1]).map(([k, v], n) => <tr key={`${k}${n}`}><th scope="row">{k}</th><td className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</td></tr>)}</tbody></table>
+        </PrintDocument>
+      </PrintPreview>
     </ListPage>
   );
 }
@@ -55,7 +58,7 @@ async function Body({ params, searchParams }: Props) {
 export default function CetakInsidenPage(p: Props) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} />}><Body {...p} /></Suspense>
+      <Suspense fallback={<><PageTitle title="Cetak Insiden" /><LoadingList rows={4} /></>}><Body {...p} /></Suspense>
     </main>
   );
 }

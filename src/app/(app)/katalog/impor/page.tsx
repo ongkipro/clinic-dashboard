@@ -14,13 +14,13 @@ import { SheetImportView } from "../../_impor/sheet-view";
 import { RefusedPage } from "../page-parts";
 import { applyCatalogAction, dryRunCatalogAction } from "./actions";
 
-export const metadata: Metadata = { title: "Impor Katalog — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Impor Katalog" };
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title="Impor Katalog" back={{ label: "Katalog & Harga", href: "/katalog" }}
-        subtitle="Tambahkan atau perbarui banyak item sekaligus dari spreadsheet. Tidak ada item atau riwayat harga yang dihapus." />
+        subtitle="Tambahkan atau perbarui banyak item sekaligus dari spreadsheet." />
       {children}
     </main>
   );

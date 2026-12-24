@@ -18,9 +18,9 @@ export type LifecycleRow = {
 };
 
 const KIND: Record<LifecycleRow["kind"], { action: string; noun: string }> = {
-  suspension: { action: "Ajukan Suspend", noun: "Suspend" },
+  suspension: { action: "Ajukan Penangguhan", noun: "Penangguhan" },
   reactivation: { action: "Aktifkan Kembali", noun: "Aktifkan kembali" },
-  exit: { action: "Mulai Exit", noun: "Exit" },
+  exit: { action: "Ajukan Klinik Keluar", noun: "Klinik Keluar" },
 };
 // Why an approved request cannot be applied (vendor_lifecycle_block, 0152); anything else reads as the generic line.
 const BLOCKED: Record<string, string> = {

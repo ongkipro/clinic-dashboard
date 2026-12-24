@@ -8,7 +8,7 @@ import { ReversalsWaiting } from "../kasir/paket-saldo/koreksi-sesi/list";
 import { loadList, SUBSTITUTION_DECIDERS } from "./data";
 import { SubstitutionSection } from "./forms";
 
-export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Permintaan Klinis" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Swaps({ searchParams }: Props) {

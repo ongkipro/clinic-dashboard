@@ -11,7 +11,7 @@ export const CAUTION: Record<Caution, string> = {
 };
 export function cautions(r: { type: string; kind: RuleValue["kind"] | null; role?: string | null; staffId?: string | null; itemId?: string | null }, c: RuleCautions): Caution[] {
   const out: Caution[] = [];
-  if ((r.type as ContributionType) !== "performer" && (r.role && CLINICAL.includes(r.role) || r.staffId && c.clinical_staff.includes(r.staffId))) out.push("clinical_sales");
+  if ((r.type as ContributionType) !== "performer" && r.type !== "assistant" && (r.role && CLINICAL.includes(r.role) || r.staffId && c.clinical_staff.includes(r.staffId))) out.push("clinical_sales");
   if (r.type === "performer" && r.kind === "percent") out.push("percent_performer");
   if (r.itemId && c.medicine_items.includes(r.itemId)) out.push("medicine");
   return out;

@@ -7,14 +7,14 @@
 // (draft → pending_approval → approved → paid) with per-recipient lines, carry-forward (B-13) and staff receivables at exit (B-21).
 // Amounts are integer rupiah. Rows are insert-only except the documented state columns.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "../approvals/schema";
 import { invoiceLines, invoices } from "../cashier/schema";
 import { catalogItems, SERVICE_CATEGORIES } from "../catalog/schema";
 import { carePlans } from "../clinical/schema";
 import { branches, staff, tenants } from "../org/schema";
 
-export const CONTRIBUTION_TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer"] as const;
+export const CONTRIBUTION_TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer", "assistant"] as const;
 export const RULE_KINDS = ["percent", "fixed"] as const;
 export const RULE_VERSION_STATES = ["draft", "active", "superseded", "cancelled"] as const;
 export const ATTRIBUTION_STATES = ["pending_approval", "active", "superseded", "rejected"] as const;
@@ -203,7 +203,8 @@ export const commissionContributions = pgTable(
     unique("commission_contributions_one").on(t.tenantId, t.staffId, t.contributionType, t.sourceKind, t.sourceId),
     index("commission_contributions_line_idx").on(t.tenantId, t.invoiceLineId),
     check("commission_contributions_check", sql`${t.contributionType} in (${inList(CONTRIBUTION_TYPES)}) and ${t.sourceKind} in (${inList(SOURCE_KINDS)})
-      and ((${t.contributionType} = 'performer') = (${t.sourceKind} <> 'invoice_line'))
+      and ((${t.contributionType} in ('performer','assistant')) = (${t.sourceKind} <> 'invoice_line'))
+      and (${t.contributionType} <> 'assistant' or ${t.sourceKind} = 'treatment_execution')
       and (${t.sourceKind} = 'treatment_execution' or ${t.invoiceLineId} is not null)
       and (${t.sourceKind} <> 'invoice_line' or ${t.sourceId} = ${t.invoiceLineId})`),
   ],
@@ -534,6 +535,35 @@ export const staffTargets = pgTable(
   ],
 );
 
+// q-market-6 (branch_targets): one sales target per branch and month; a new amount supersedes the active one, rows are never deleted.
+export const branchTargetsTable = pgTable(
+  "branch_targets",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    month: text("month").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    state: text("state", { enum: TARGET_STATES }).notNull().default("active"),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    setBy: uuid("set_by").notNull(),
+    setAs: text("set_as").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_targets_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_targets_set_by_fk", columns: [t.tenantId, t.setBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("branch_targets_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("branch_targets_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("branch_targets_one_active").on(t.tenantId, t.branchId, t.month).where(sql`${t.state} = 'active'`),
+    check("branch_targets_check", sql`${KEY(t.commandKey)} and ${t.amount} between 1 and 1000000000000
+      and ${t.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$' and ${t.setAs} = 'owner'
+      and ${t.state} in (${inList(TARGET_STATES)}) and ((${t.state} = 'superseded') = (${t.supersededAt} is not null))`),
+  ],
+);
+
 // 0278 (rulebook 99): tax withheld from one person's payout, as the accountant worked it out; written with the payment, never changed. Only while the gate
 // commission_tax_withheld is open.
 export const payoutBatchTaxes = pgTable(
@@ -546,6 +576,12 @@ export const payoutBatchTaxes = pgTable(
     withheld: bigint("withheld", { mode: "number" }).notNull(),
     enteredBy: uuid("entered_by").notNull(),
     enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    // 0349 (T1): the status and tax month of the payment; for somebody who is not an employee the gross, the proposal and the rule it was counted with
+    employment: text("employment"),
+    taxBase: bigint("tax_base", { mode: "number" }),
+    proposed: bigint("proposed", { mode: "number" }),
+    ruleVersion: text("rule_version"),
+    taxMonth: text("tax_month"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -555,6 +591,79 @@ export const payoutBatchTaxes = pgTable(
     unique("payout_batch_taxes_tenant_id_id_key").on(t.tenantId, t.id),
     unique("payout_batch_taxes_key").on(t.tenantId, t.batchId, t.staffId),
     check("payout_batch_taxes_check", sql`${t.withheld} between 0 and 1000000000000`),
+    check("payout_batch_taxes_basis_check", sql`(${t.taxBase} is null) = (${t.proposed} is null) and (${t.taxBase} is null) = (${t.ruleVersion} is null)
+      and (${t.taxBase} is null or ${t.employment} = 'independent' and ${t.taxBase} between 0 and 1000000000000 and ${t.proposed} between 0 and ${t.taxBase})
+      and (${t.taxMonth} is null or ${t.taxMonth} ~ '^\\d{4}-(0[1-9]|1[0-2])$')`),
+  ],
+);
+// 0349 (T1): the rates of PPh 21 for somebody who is not an employee, one set of rows per rule and start date. Written by migrations only.
+export const incomeTaxRates = pgTable(
+  "income_tax_rates",
+  {
+    ruleVersion: text("rule_version").notNull(),
+    effectiveFrom: date("effective_from").notNull(),
+    percent: integer("percent").notNull(),
+    upTo: bigint("up_to", { mode: "number" }),
+    basePercent: integer("base_percent").notNull(),
+    source: text("source").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "income_tax_rates_pk", columns: [t.ruleVersion, t.percent] }),
+    check("income_tax_rates_check", sql`${t.percent} between 1 and 100 and ${t.basePercent} between 1 and 100 and (${t.upTo} is null or ${t.upTo} > 0) and length(${t.source}) between 3 and 300`),
+  ],
+);
+// 0349 (T1b): the right tax of one person of a paid batch. Insert-only; amount is the difference, method how it was settled.
+export const payoutTaxCorrections = pgTable(
+  "payout_tax_corrections",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    tenantId: uuid("tenant_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    withheldAfter: bigint("withheld_after", { mode: "number" }).notNull(),
+    method: text("method").notNull(),
+    reason: text("reason").notNull(),
+    correctedBy: uuid("corrected_by").notNull(),
+    correctedAs: text("corrected_as").notNull(),
+    correctedAt: timestamp("corrected_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_tax_corrections_line_fk", columns: [t.tenantId, t.batchId, t.staffId], foreignColumns: [payoutBatchLines.tenantId, payoutBatchLines.batchId, payoutBatchLines.staffId] }).onDelete("restrict"),
+    foreignKey({ name: "payout_tax_corrections_by_fk", columns: [t.tenantId, t.correctedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("payout_tax_corrections_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("payout_tax_corrections_command_key").on(t.tenantId, t.commandKey),
+    index("payout_tax_corrections_batch_idx").on(t.tenantId, t.batchId, t.staffId, t.seq),
+    check("payout_tax_corrections_check", sql`${t.amount} <> 0 and ${t.withheldAfter} between 0 and 1000000000000 and ${t.withheldAfter} >= ${t.amount}
+      and ${t.method} in ('transfer','petty_cash','salary','clinic') and (${t.method} <> 'clinic' or ${t.amount} > 0)
+      and length(${t.reason}) between 3 and 300 and ${t.correctedAs} = 'finance' and ${KEY(t.commandKey)}`),
+  ],
+);
+
+// 0352 (question 49, PP 36/2021 Pasal 63(3)): the written agreement for taking a debt from a person's pay; the paper stays with the clinic. The newest row counts.
+export const staffDeductionAgreements = pgTable(
+  "staff_deduction_agreements",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    state: text("state").notNull(),
+    agreedOn: date("agreed_on").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_deduction_agreements_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_deduction_agreements_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("staff_deduction_agreements_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("staff_deduction_agreements_command_key").on(t.tenantId, t.commandKey),
+    index("staff_deduction_agreements_staff_idx").on(t.tenantId, t.staffId),
+    check("staff_deduction_agreements_check", sql`${t.state} in ('agreed','withdrawn') and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
   ],
 );
 
@@ -578,6 +687,6 @@ export const staffEmployments = pgTable(
     unique("staff_employments_tenant_id_id_key").on(t.tenantId, t.id),
     unique("staff_employments_command_key").on(t.tenantId, t.commandKey),
     index("staff_employments_staff_idx").on(t.tenantId, t.staffId),
-    check("staff_employments_check", sql`${t.status} in ('permanent','non_permanent','independent') and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
+    check("staff_employments_check", sql`${t.status} in ('permanent','non_permanent','independent','company') and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
   ],
 );

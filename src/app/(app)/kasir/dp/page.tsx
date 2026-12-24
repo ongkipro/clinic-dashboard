@@ -14,7 +14,7 @@ import { CorrectForfeit, UndoCorrection } from "./forms";
 import { FORFEIT, GROUPS } from "./model";
 import { DepositRow } from "./rows";
 
-export const metadata: Metadata = { title: "DP Perlu Diputuskan — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "DP Perlu Diputuskan — Kasir" };
 const TITLE = "DP Perlu Diputuskan";
 const list = "m-0 grid min-w-0 list-none divide-y divide-border p-0";
 const line = "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0";
@@ -29,7 +29,7 @@ async function Body() {
   const none = deposits.length === 0 && forfeited.length === 0 && corrections.length === 0;
   return (
     <>
-      <ListPage as="section" title={TITLE} back={{ label: "Kasir", href: "/kasir" }} subtitle="DP yang menunggu pilihan pasien, dokter, atau manajer."
+      <ListPage as="section" title={TITLE} subtitle="DP yang menunggu pilihan pasien, dokter, atau manajer."
         state={none ? { kind: "empty", message: "Tidak ada DP yang perlu diputuskan." } : deposits.length === 0 ? { kind: "empty", message: "Semua DP sudah diputuskan." } : { kind: "rows" }} />
       {GROUPS.map((g) => ({ ...g, rows: deposits.filter((x) => x.group === g.id) })).filter((g) => g.rows.length > 0).map((g) => (
         <ListCard key={g.id} title={`${g.title} (${g.rows.length})`} note={g.note}>

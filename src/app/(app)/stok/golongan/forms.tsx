@@ -8,9 +8,10 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
+import { COSMETIC_INJECTED, COSMETIC_NUMBER } from "../../../../modules/inventory/cosmetic-number";
 import type { Profile } from "../../../../modules/inventory/groups";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { type GroupFormState, profileAction, rulesAction } from "./actions";
+import { cosmeticsAction, type GroupFormState, profileAction, rulesAction } from "./actions";
 import { GROUP_LABEL, GROUPS } from "./labels";
 
 const Tick = ({ name, on, children }: { name: string; on: boolean; children: string }) => (
@@ -19,7 +20,8 @@ const Tick = ({ name, on, children }: { name: string; on: boolean; children: str
   </label>
 );
 
-export function ProfileForm({ ctx, p }: { ctx: RenderedContext; p: Profile }) {
+/** `head`: the responsible person of a branch without a pharmacist names cosmetics and devices only (P18). */
+export function ProfileForm({ ctx, p, head = false }: { ctx: RenderedContext; p: Profile; head?: boolean }) {
   const [s, act] = useActionState<GroupFormState, FormData>(profileAction, {});
   const v = s.values;
   const text = (k: "maker" | "form" | "strength" | "pack_content") => v?.[k] ?? p[k] ?? "";
@@ -31,7 +33,7 @@ export function ProfileForm({ ctx, p }: { ctx: RenderedContext; p: Profile }) {
         <Field label="Golongan" help={p.suggested && !p.group ? `Usulan dari nomor izin edar: ${GROUP_LABEL[p.suggested]}.` : undefined}>{(c) => (
           <FormSelect {...c} name="group" required defaultValue={v?.group ?? p.group ?? p.suggested ?? ""}>
             <option value="" disabled>Pilih golongan</option>
-            {GROUPS.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
+            {GROUPS.filter((g) => !head || g === "cosmetic" || g === "device").map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
           </FormSelect>
         )}</Field>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
@@ -40,7 +42,8 @@ export function ProfileForm({ ctx, p }: { ctx: RenderedContext; p: Profile }) {
           <Field label="Kekuatan" optional>{(c) => <FormInput {...c} name="strength" lock="none" maxLength={60} defaultValue={text("strength")} placeholder="Contoh: 0,05%" />}</Field>
           <Field label="Isi kemasan" optional>{(c) => <FormInput {...c} name="pack_content" lock="none" maxLength={60} defaultValue={text("pack_content")} placeholder="Contoh: 10 g" />}</Field>
         </div>
-        <Tick name="injectable" on={v ? v.injectable === "on" : p.injectable}>Produk ini disuntikkan. Pemusnahannya selalu perlu persetujuan kedua.</Tick>
+        {!head && <Tick name="injectable" on={v ? v.injectable === "on" : p.injectable}>Produk ini disuntikkan. Pemusnahannya selalu perlu persetujuan kedua.</Tick>}
+        {COSMETIC_NUMBER.test(p.registration_no ?? "") && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{COSMETIC_INJECTED}</p>}
         {!p.registration_no && <Tick name="no_pack_number" on={v ? v.no_pack_number === "on" : p.no_pack_number}>Kemasannya tidak mencantumkan nomor izin edar. Tahan semua batch.</Tick>}
         {fresh && <FormNotice answer={s} />}
         <SheetButtons save="Simpan Golongan" />
@@ -53,13 +56,29 @@ export function RulesForm({ ctx, today, suggested, current, canEnd }: { ctx: Ren
   const [s, act] = useActionState<GroupFormState, FormData>(rulesAction, {});
   return (
     <FormSheet label={current ? "Ubah Tanggal Mulai" : "Tetapkan Tanggal Mulai"} answer={s}
-      note="Mulai tanggal ini produk tanpa golongan atau nomor izin edar tidak dapat dijual, dan obat hanya diserahkan setelah lama pakainya diisi.">{(key, fresh) => (
+      note="Mulai tanggal ini produk tanpa golongan atau nomor izin edar tidak dapat dijual, obat hanya diserahkan setelah lama pakainya diisi dan oleh apoteker dengan SIPA berlaku, dan obat bebas terbatas perlu resep.">{(key, fresh) => (
       <form action={act} key={`t${s.n ?? 0}`} aria-label="Tanggal mulai aturan" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} />{key}
-        <Field label="Berlaku mulai" help="Beri waktu sekitar 30 hari untuk melengkapi produk yang sudah ada.">{(c) => <FormDatePicker {...c} name="starts_on" required min={today} defaultValue={s.values?.starts_on ?? current ?? suggested} />}</Field>
+        <Field label="Berlaku mulai" help="Beri waktu sekitar 30 hari untuk melengkapi produk yang sudah ada. Sebaiknya tidak lewat 4 Mei 2027: itu batas penyesuaian di Permenkes 5/2026 pasal 122.">{(c) => <FormDatePicker {...c} name="starts_on" required min={today} defaultValue={s.values?.starts_on ?? current ?? suggested} />}</Field>
         {canEnd && current && <label className="flex min-h-[var(--target)] min-w-0 items-center gap-3 text-sm"><input type="checkbox" name="end" value="1" className="size-5 shrink-0 accent-primary" /><span>Hentikan aturan ini mulai tanggal di atas</span></label>}
         {fresh && <FormNotice answer={s} />}
         <SheetButtons save="Simpan Tanggal" />
+      </form>
+    )}</FormSheet>
+  );
+}
+
+/** P3B, P18: off by default. Who switches it on is kept with name and date. */
+export function CosmeticsForm({ ctx, on }: { ctx: RenderedContext; on: boolean }) {
+  const [s, act] = useActionState<GroupFormState, FormData>(cosmeticsAction, {});
+  return (
+    <FormSheet label="Kosmetik oleh front office" button={on ? "Matikan" : "Aktifkan"} buttonLabel={`${on ? "Matikan" : "Aktifkan"} penyerahan kosmetik oleh front office`} answer={s}
+      note={on ? "Mulai sekarang kosmetik kembali diserahkan apoteker. Yang sudah diserahkan tidak berubah." : "Front office dan dokter boleh menyerahkan kosmetik bernomor notifikasi yang sudah dibayar. Obat, suplemen, dan alat tetap diserahkan apoteker."}>{(key, fresh) => (
+      <form action={act} key={`h${s.n ?? 0}`} aria-label="Penyerahan kosmetik" className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} />{key}<input type="hidden" name="on" value={on ? "0" : "1"} />
+        {!on && <Tick name="agree" on={false}>Saya yang bertanggung jawab atas pilihan ini di cabang ini. Nama dan tanggalnya dicatat.</Tick>}
+        {fresh && <FormNotice answer={s} />}
+        <SheetButtons save={on ? "Matikan" : "Aktifkan"} />
       </form>
     )}</FormSheet>
   );

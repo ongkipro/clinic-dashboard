@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); },
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+  usePathname: () => "/ringkasan/cabang",
 }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => gate.rc, appPool: async () => gate.pool }));
 import {
@@ -229,7 +230,7 @@ describe("Staf hari ini and Kas (rank 15)", () => {
     expect(words(away)).not.toContain("08.00");
     expect(hrefs(c)).toEqual([`/jadwal-staf?cabang=${A.id}`]);
     // one page, one name: the roster link in Besok says the same
-    expect(words(html(ok(payload())).split('<section id="besok"')[1].split("</section>")[0])).toMatch(/Buka Jadwal Staf\s*$/);
+    expect(words(html(ok(payload())).split('<section id="besok"')[1].split("</section>")[0])).toMatch(/Buka Jadwal Praktik\s*$/);
     expect(words(card(nowOf({ staff: { present: [], absent: [], href: "/jadwal-staf" } }), "staf-hari-ini"))).toContain("Belum ada staf terjadwal hari ini.");
   });
   it("a long roster shows five and opens the rest in place; the people away always show", () => {
@@ -397,7 +398,7 @@ describe("T-110 route mount: page, error boundary and page body (no database)", 
   it("the route exports only a default page and metadata (a Next page file may export nothing else); the title names the page", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cabang/page");
     expect(Object.keys(m).sort()).toEqual(["default", "metadata"]);
-    expect((m.metadata as { title: string }).title).toBe("Ringkasan Cabang — Clinic Dashboard");
+    expect((m.metadata as { title: string }).title).toBe("Ringkasan Cabang");
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a figure", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cabang/page");
@@ -423,13 +424,13 @@ describe("T-110 route mount: page, error boundary and page body (no database)", 
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/cabang/error");
     const retry = vi.fn();
-    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { children: { props: { onRetry: unknown } }[] } };
+    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { onRetry: unknown } };
     const out = renderToStaticMarkup(el as never);
     expect(out).toContain("Ringkasan cabang belum bisa dimuat. Tidak ada yang berubah.");
     expect(out).toContain('role="alert"');
     expect(out).toContain("Coba Lagi");
     expect(out).not.toContain("rahasia");
-    expect(el.props.children[1].props.onRetry).toBe(retry);
+    expect(el.props.onRetry).toBe(retry);
   });
   it("cabangBody gate: every role outside the nav row (M O AP) gets the permission state BEFORE any read; sign-in redirect and blocked kept", async () => {
     gate.pool = null; // no pool: a read would throw
@@ -824,8 +825,8 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
       expect(r.state.now).toMatchObject({ staff: { present: [], absent: [] }, openBills: { n: 0, href: "/kasir/terbuka" } });
       expect(r.state.summary.chase.find((c) => c.key === "unconfirmed")!.metric.kind).toBe("count");
       expect(reads.findIndex((q) => q.sql.includes("branch_home_today"))).toBe(1); // after the branch list
-      expect(reads.filter((q) => q.locked).map((q) => /select (\w+)\(/.exec(q.sql)?.[1])).toEqual(["stock_item_list", "po_list", "target_list", "complaint_list", "transfer_difference_list"]);
-      expect(reads.slice(0, -5).some((q) => q.locked)).toBe(false);
+      expect(reads.filter((q) => q.locked).map((q) => /select (\w+)\(/.exec(q.sql)?.[1])).toEqual(["stock_item_list", "po_list", "target_list", "complaint_list", "transfer_difference_list", "branch_left_work"]);
+      expect(reads.slice(0, -6).some((q) => q.locked)).toBe(false);
     });
   });
 });

@@ -6,9 +6,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../../auth/policy";
 import { DashboardSkeleton, type SkeletonCell } from "../../../../components/dashboard/skeleton";
-import { ErrorLine } from "../../../../components/shell/not-open";
-import { PageTitle } from "../../../../components/templates/templates";
-import Link from "next/link";
+import { PageTitle, StateView } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
@@ -28,7 +26,7 @@ import { RuangSayaHome } from "./ruang-saya/home";
 export async function generateMetadata(): Promise<Metadata> {
   const rc = await requestContext();
   const title = rc.kind === "ok" ? HOMES[rc.active.context.actingRole]?.title : undefined;
-  return { title: `${title ?? "Ringkasan"} — Clinic Dashboard` };
+  return { title: title ?? "Ringkasan" };
 }
 
 // The five dashboard_home homes: one reader call in the request's context. A refusal from the database (the role check in SQL) is the
@@ -53,10 +51,7 @@ async function DashboardHome({ context, title }: { context: ActingContext; title
     return (
       <>
         <PageTitle title={title} />
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4">
-          <p className="m-0 text-[var(--danger)]"><ErrorLine message="Ringkasan belum dapat ditampilkan. Tidak ada yang berubah." /></p>
-          <Link href="/ringkasan/peran" className="inline-flex min-h-[var(--target)] items-center self-start text-sm font-medium text-primary no-underline hover:underline">Coba Lagi</Link>
-        </div>
+        <StateView state={{ kind: "error", message: "Ringkasan belum dapat ditampilkan. Tidak ada yang berubah.", retryHref: "/ringkasan/peran" }} />
       </>
     );
   }
@@ -96,7 +91,7 @@ async function Body() {
   if (rc.kind === "blocked") return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" page="/ringkasan/peran" /></>;
   const c = rc.active.context;
   const home = HOMES[c.actingRole];
-  if (!home) return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" page="/ringkasan/peran" /></>;
+  if (!home) return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" page="/ringkasan/peran" role={c.actingRole} /></>;
   // The title and the shape are known from the role; only the figures wait for the readers.
   return <Suspense fallback={<DashboardSkeleton as="div" title={home.title} kpis={home.kpis} cells={home.cells} short={home.short} />}>{home.render(c)}</Suspense>;
 }

@@ -18,7 +18,7 @@ import { LEAD_READERS } from "../../data";
 import { LEAD_BOOKERS, loadJanji } from "./data";
 import { LeadBookForm, LeadCaller } from "./form";
 
-export const metadata: Metadata = { title: "Buat Janji dari Lead — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Janji dari Lead" };
 const TITLE = "Buat Janji";
 const COLUMNS = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[56rem]:grid-cols-[20rem_minmax(0,1fr)]";
 const outline = (href: string, label: string, icon: React.ReactNode) => <Button asChild variant="outline" className="justify-self-start"><Link href={href} className="no-underline">{icon}{label}</Link></Button>;

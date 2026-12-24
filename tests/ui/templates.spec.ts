@@ -213,10 +213,9 @@ async function unitTests() {
       expect(out).toMatch(/<div class="[^"]*empty:hidden[^"]*"><\/div>/);
       expect(html(h(Row, { href: "/x", title: "Rina" }))).not.toContain("empty:hidden");
     });
-    it("a single figure stays a tile", () => {
+    it("one figure or two fill the row, as three or more do", () => {
       const kpi = { label: "Total", value: "Rp1", basis: "hari ini" };
-      expect(html(h(KpiRow, { items: [kpi] }))).toContain("max-w-80");
-      expect(html(h(KpiRow, { items: [kpi, { ...kpi, label: "Lain" }] }))).not.toContain("max-w-80");
+      for (const items of [[kpi], [kpi, { ...kpi, label: "Lain" }]]) expect(html(h(KpiRow, { items }))).not.toMatch(/<dl class="[^"]*max-w-/);
     });
   });
 

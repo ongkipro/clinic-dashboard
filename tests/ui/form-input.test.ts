@@ -4,6 +4,10 @@ import { isAllowedLockKey, sanitizeLockedInput } from "../../src/components/ui/f
 describe("FormInput input-locking contract", () => {
   it("digits lock keeps only 0-9 and blocks e/E/+/-/letters/symbols", () => {
     expect(sanitizeLockedInput("Rp 250.000,-", "digits")).toBe("250000");
+    for (const [pasted, amount] of [["1.000.000,00", "1000000"], ["Rp 75.000,5", "75000"], ["1,000,000", "1000000"]]) {
+      expect(sanitizeLockedInput(pasted, "digits"), pasted).toBe(amount);
+      expect(sanitizeLockedInput(pasted, "rupiah").replaceAll(".", ""), pasted).toBe(amount);
+    }
     expect(sanitizeLockedInput("1e5+2-3abc", "digits")).toBe("1523");
     expect(sanitizeLockedInput("3171-0123-4567-0001", "digits")).toBe("3171012345670001");
     expect(isAllowedLockKey("5", "", 0, 0, "digits")).toBe(true);

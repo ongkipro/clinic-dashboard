@@ -445,7 +445,8 @@ describe("the desk readers (N08)", () => {
     await as(PH, (db) => handOver(db, key(), a.id, { checks: ALL }));
     expect((await as(PH, (db) => prescriptionCopy(db, a.id))).items.map((i) => i.handed)).toEqual([true, false]); // det, nedet
     expect((await as(PH, (db) => prescriptionCopy(db, b.id))).id).toBe(x.prescriptionId); // any medicine of the prescription opens the same copy
-    for (const p of [DOC, FH, RO, MGR, NUR, FO, OWN]) expect(await code(as(p, (db) => prescriptionCopy(db, a.id))), p.role).toBe("ERR_FORBIDDEN");
+    expect((await as(DOC, (db) => prescriptionCopy(db, a.id))).role).toBe("doctor"); // P18 (0330): the doctor who wrote it prints it
+    for (const p of [FH, RO, MGR, NUR, FO, OWN]) expect(await code(as(p, (db) => prescriptionCopy(db, a.id))), p.role).toBe("ERR_FORBIDDEN");
     for (const p of [PHB2, BPH]) expect(await code(as(p, (db) => prescriptionCopy(db, a.id))), p.role).toBe("ERR_NOT_FOUND");
   });
 

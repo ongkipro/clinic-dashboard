@@ -20,6 +20,7 @@ const TOKENS = [
   { label: "Alamat", token: "{{klinik.alamat}}" },
   { label: "Kontak", token: "{{klinik.kontak}}" },
   { label: "Email", token: "{{klinik.email}}" },
+  { label: "Masa simpan kontak", token: "{{klinik.masa_kontak}}" },
   { label: "Nama vendor", token: "{{vendor.nama}}" },
 ] as const;
 
@@ -106,8 +107,8 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
           placeholder="Tulis isi kebijakan…"
           aria-describedby="tpl-start tpl-tokens"
         />
-        <p className={s.help} id="tpl-tokens">Sisipkan data ke dalam teks. Kode HTML tidak bisa dipakai.</p>
-        <div className={s.actions} role="group" aria-label="Sisipkan data">
+        <p className={`${s.help} pt-2`} id="tpl-tokens">Sisipkan data ke dalam teks. Kode HTML tidak bisa dipakai.</p>
+        <div className={`${s.actions} pt-2`} role="group" aria-label="Sisipkan data">
           {TOKENS.map((t) => (
             <button key={t.token} type="button" className={s.plain} onClick={() => insert(t.token)}>
               {t.label}

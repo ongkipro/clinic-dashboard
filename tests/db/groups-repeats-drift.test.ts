@@ -48,6 +48,8 @@ afterAll(async () => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 const name = (k: string) => k.replace(/\(.*/, "");
+// Columns and checks of 0328 and 0329 (tests/db/pharmacy-rules-drift.test.ts)
+const LATER = new Set(["received_by_name", "received_by_relation", "dispensings_receiver_check", "form", "use_by_reason", "medicine_compoundings_form_check"]);
 
 const TABLES: [string, PgTable][] = [["dispensing_splits", dispensingSplits], ["medicine_compoundings", medicineCompoundings], ["pharmacy_rule_starts", pharmacyRuleStarts],
   ["prescription_copies", prescriptionCopies], ["prescription_pickups", prescriptionPickups], ["stock_item_profiles", stockItemProfiles]];
@@ -81,9 +83,9 @@ describe("0253", () => {
   it.each([...TABLES, ["dispensings", dispensings], ["prescription_items", prescriptionItems]] as [string, PgTable][])("the Drizzle mirror of %s", async (table, t) => {
     const c = getTableConfig(t);
     const cols = (await h.admin.query(`select attname n, attnotnull nn from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped order by 1`, [table])).rows.map((r) => [r.n, r.nn]);
-    expect(c.columns.map((x) => [x.name, x.notNull]).sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1))).toEqual(cols);
+    expect(c.columns.filter((x) => table === "stock_item_profiles" || !LATER.has(x.name)).map((x) => [x.name, x.notNull]).sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1))).toEqual(cols);
     const db = new Set((await h.admin.query(`select conname n from pg_constraint where conrelid = $1::regclass union select indexrelid::regclass::text from pg_index where indrelid = $1::regclass`, [table])).rows.map((r) => r.n as string));
     const mirror = [...c.uniqueConstraints.map((u) => u.name!), ...c.checks.map((x) => x.name), ...c.indexes.map((i) => i.config.name!), ...c.foreignKeys.map((f) => f.getName())];
-    expect(mirror.filter((n) => !db.has(n))).toEqual([]);
+    expect(mirror.filter((n) => !db.has(n) && !LATER.has(n))).toEqual([]);
   });
 });

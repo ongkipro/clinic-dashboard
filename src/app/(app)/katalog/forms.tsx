@@ -15,8 +15,9 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type KatalogState, publishAction, withdrawAction } from "./actions";
 import { FormEnd, OptionalGroup, RupiahField, ScopeTicks, TextField, Tick } from "./form-parts";
-import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, KIND_LABEL, TAX_LABEL } from "./labels";
+import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, KIND_LABEL } from "./labels";
 import { DP_HELP } from "./limits";
+import { TaxFields } from "./tax-fields";
 
 export type Initial = {
   name: string; tax_category: string; tax_basis: string; normal_price: string; control_count: string; control_validity_days: string;
@@ -37,8 +38,9 @@ function Stored({ initial, names }: { initial: Initial; names: (keyof Initial)[]
   });
 }
 
-export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalActive, canSeeClinical, cancelHref, defaults }: {
+export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalActive, canSeeClinical, cancelHref, defaults, pkp = false }: {
   ctx: RenderedContext; itemId: string | null; kind: string; initial: Initial; clinicalActive: Record<(typeof CLINICAL)[number], string>; canSeeClinical: boolean; cancelHref: string;
+  pkp?: boolean;
   defaults?: { days: number; dpPct: number | null; instalments: boolean }; // SET-8, SET-9: what an empty field of a package means
 }) {
   const [state, action, pending] = useActionState<KatalogState, FormData>(publishAction, {});
@@ -84,14 +86,7 @@ export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalAct
       <FormColumns side={(
         <>
           <FormSection title="Pajak" description="Menentukan apakah item ini kena PPN." stacked>
-            <Field label="Kategori pajak" error={bad("tax_category")}>
-              {(c) => (
-                <FormSelect {...c} name="tax_category" defaultValue={v("tax_category")} placeholder="Pilih kategori pajak">
-                  {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </FormSelect>
-              )}
-            </Field>
-            <TextField name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa medis dibebaskan PPN" help="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." error={bad("tax_basis")} />
+            <TaxFields key={kind} kind={kind} tax={v("tax_category")} basis={v("tax_basis")} by={state.values?.tax_by} pkp={pkp} isNew={!itemId} bad={bad} />
           </FormSection>
           {showExtras && !pack && <FormSection title="Kontrol & DP booking" stacked>{extras}</FormSection>}
           {pack && (

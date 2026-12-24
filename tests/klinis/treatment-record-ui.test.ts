@@ -30,6 +30,8 @@ describe("words of the start", () => {
     expect(withChoice(["consent_missing", "payment_unpaid"], s("in_progress", "not_started"))).toEqual(["consent_missing", "selection_missing"]);
     expect(withChoice(["payment_unpaid"], s("not_started", "not_started"))).toEqual(["selection_missing"]);
     expect(withChoice(["payment_unpaid"], s("done", "not_started"))).toEqual(["payment_unpaid"]);
+    // the bill is paid in full and this treatment was not on it: nobody has to finish a payment (d-start)
+    expect(withChoice(["payment_unpaid"], s("done", "done"))).toEqual(["not_chosen"]);
     expect(withChoice(["payment_unpaid"], s("not_needed", "not_started"))).toEqual(["payment_unpaid"]);
     expect(withChoice(["payment_unpaid"], s("in_progress", "in_progress"))).toEqual(["payment_unpaid"]);
   });

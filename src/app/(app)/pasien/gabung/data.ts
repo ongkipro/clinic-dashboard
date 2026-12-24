@@ -5,12 +5,12 @@ import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { type Merge, mergesOf } from "../../../../modules/patients/merge/merge";
+import { type Merge, mergesOf, mergeVisits } from "../../../../modules/patients/merge/merge";
 import { getPatient } from "../../../../modules/patients/patients";
 
 export const MERGERS = ["records_officer"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export type Side = { id: string; mrn: string; fullName: string; birthDate: string; phone: string | null; mergedInto: string | null; merges: Merge[] };
+export type Side = { id: string; mrn: string; fullName: string; birthDate: string; phone: string | null; mergedInto: string | null; merges: Merge[]; visits: number; lastVisit: string | null };
 export type GabungData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
@@ -28,10 +28,11 @@ export async function loadGabung(q: { a?: string; b?: string }): Promise<GabungD
       if (!id || !UUID.test(id)) return null;
       const p = await getPatient(db, id); // null for another tenant's id (RLS), audited as not-found
       if (!p) return null;
+      const seen = (await mergeVisits(db, [id]))[id];
       // patient_get opens a merged duplicate's survivor (T-042): keep the asked id so the history and the pair stay the duplicate's,
       // and say it is already merged (the merge form is then not offered).
       return { id, mrn: p.mrn, fullName: p.fullName, birthDate: p.birthDate, phone: mask(p.phone), mergedInto: p.id === id ? null : p.id,
-        merges: await mergesOf(db, id) };
+        merges: await mergesOf(db, id), visits: seen?.n ?? 0, lastVisit: seen?.last ?? null };
     };
     return { kind: "ok", ctx: renderedContext(c), a: await side(q.a), b: await side(q.b) };
   });

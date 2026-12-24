@@ -14,7 +14,7 @@ import { READERS, loadExpense } from "../data";
 import { ReverseForm } from "../forms";
 import { day, FUNDING, PAYABLE, ROLE, rp } from "../labels";
 
-export const metadata: Metadata = { title: "Biaya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Biaya" };
 const button = cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto min-h-8 justify-self-start gap-1.5 whitespace-normal no-underline");
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 // Label above value, as many side by side as the card holds at the reader's text size: a fixed label column squeezes the value at 200 % text.

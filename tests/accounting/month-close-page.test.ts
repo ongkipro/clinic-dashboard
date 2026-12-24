@@ -165,6 +165,6 @@ describe("the page", () => {
     const after = await html(fin);
     expect(text(after)).toContain("Sudah dikunci");
     expect(after).not.toContain("Kunci Bulan</button>");
-    expect(text(after)).toContain("pemetaan akun disetujui akuntan"); // why the journal file is not there yet
+    expect(text(after)).toContain("pemetaan akun disetujui penanggung jawab keuangan klinik"); // why the journal file is not there yet
   });
 });

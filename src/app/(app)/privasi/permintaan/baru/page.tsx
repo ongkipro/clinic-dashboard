@@ -9,7 +9,7 @@ import { loadDsrList } from "../data";
 import { LogDsrForm } from "../forms";
 import { LIST } from "../view";
 
-export const metadata: Metadata = { title: "Catat Permintaan Data — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Catat Permintaan Data" };
 const TITLE = "Catat Permintaan Data";
 
 async function Body() {

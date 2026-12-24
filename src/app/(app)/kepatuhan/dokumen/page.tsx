@@ -17,7 +17,7 @@ import type { BranchPaper } from "../../../../modules/compliance/papers";
 import { loadPapers, PAPER_READERS } from "./data";
 import { day, paperStatus } from "./wording";
 
-export const metadata: Metadata = { title: "Dokumen Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Dokumen Cabang" };
 const TITLE = "Dokumen Cabang";
 const BACK = { label: "Kepatuhan & Pendapat Ahli", href: "/kepatuhan" };
 
@@ -31,9 +31,9 @@ async function Body() {
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "dokumen cabang", roles: PAPER_READERS, role: p.role }} />;
   return (
-    <ListPage as="section" title={TITLE} back={BACK} subtitle="Pengingat tanggal habis dokumen setiap cabang. Dokumen yang belum ada tidak menghentikan layanan."
+    <ListPage as="section" title={TITLE} back={BACK} subtitle="Pengingat tanggal habis. Dokumen yang belum ada tidak menghentikan layanan."
       state={p.branches.length ? { kind: "rows" } : { kind: "empty", message: "Belum ada cabang." }}>
-      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", p.branches.length > 1 ? "@t3/page:grid-cols-2" : "max-w-[calc(52em+50px)]")}>
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", p.branches.length > 1 && "@t3/page:grid-cols-2")}>
       {p.branches.map((b) => {
         const older = p.papers.filter((x) => x.branchId === b.id && !x.current);
         return (

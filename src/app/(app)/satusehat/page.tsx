@@ -28,7 +28,7 @@ import { CodeMapForm, CredentialForm, IdentityForm, LookupForm, PractitionersFor
 import { type LookupState, NikLookupStatus } from "./nik-lookup";
 import { counter, explain, LINK, OUTBOX, reason, resendable, TONE, TYPE, visitName, when } from "./labels";
 
-export const metadata: Metadata = { title: "SATUSEHAT — Clinic Dashboard" };
+export const metadata: Metadata = { title: "SATUSEHAT" };
 const TITLE = "SATUSEHAT";
 const SUBTITLE = "Status kirim data kunjungan ke Kementerian Kesehatan, per cabang.";
 // Rows with a hairline between them: no box inside the card.
@@ -128,7 +128,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
     </FormSection>
   );
   return (
-    <ListPage pair as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "rows" }} branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branchId} path="/satusehat" />}>
+    <ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "rows" }} branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branchId} path="/satusehat" />}>
       {done && <SuccessNotice message={done} />}
       {/* The fact that matters first: nothing reaches SATUSEHAT yet (no worker drains the queue and no live adapter exists). */}
       {!sending && <NotActive>{`Kirim data ke SATUSEHAT belum aktif. Data kunjungan disimpan di antrean dan belum sampai ke SATUSEHAT.${p.environment === "production" ? "" : " Klinik ini memakai mode uji coba SATUSEHAT."}`}</NotActive>}
@@ -160,143 +160,145 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         </FormSection>
       )}
 
-      {/* Two cards beside each other where both fit; a role with one of them gets it over the whole width. */}
-      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-4 empty:hidden">
-        {p.exceptions && (
-          <FormSection title="Perlu Ditangani" description={p.exceptions.length + (p.held_items?.length ?? 0) === 0 ? "Data yang ditolak SATUSEHAT atau ditahan." : `${p.exceptions.length} data ditolak atau perlu ditangani, ${p.held_items?.length ?? 0} kunjungan ditahan.`} stacked>
-            {p.exceptions.length === 0 ? <p className="m-0 text-sm">{p.held_items?.length ? "Tidak ada data yang ditolak." : "Tidak ada data yang ditolak atau ditahan."}</p> : (
-              <ul className={rows} aria-label="Data yang perlu ditangani">
-                {byVisit(p.exceptions).map((list) => {
-                  const v = list[0];
-                  return (
-                    <li key={v.visit_id} className={row}>
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                        <h3 className="m-0 min-w-0"><Visit v={v} /></h3>
-                        {v.patient_id && (
-                          <span className="flex min-w-0 flex-wrap gap-2">
-                            <Link href={`/pemeriksaan/${v.visit_id}`} className={small("outline")}>Buka Kunjungan</Link>
-                            <Link href={`/pasien/${v.patient_id}`} prefetch={false} className={small("ghost")}>Buka Profil Pasien</Link>
-                          </span>
-                        )}
-                      </div>
-                      {list.map((e) => {
-                        const why = e.reason === "http_4xx" ? explain(e.error_code, e.error_path) : null;
-                        return (
-                          <div key={`${e.type}${e.attempt_id ?? ""}${e.reason}`} data-item={e.type} className="grid min-w-0 gap-0.5">
-                            <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-sm">{TYPE[e.type] ?? e.type}<StatusBadge tone={TONE[e.status] ?? "neutral"}>{LINK[e.status] ?? e.status}</StatusBadge></p>
-                            <p className={muted}>{why ? [why.part && `${why.part}: `, why.cause].filter(Boolean).join("") : sentence(reason(e.reason))}</p>
-                            {/* the provider's code for the roles without the answer page (17: codes only); the facility head has it there */}
-                            <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{[when(e.at), !e.patient_id && e.error_code && `Kode SATUSEHAT: ${[e.error_code, e.error_path].filter(Boolean).join(", ")}`].filter(Boolean).join(" · ")}</p>
-                            {e.patient_id && e.attempt_id && e.error_code && <Link href={`/satusehat/galat/${e.attempt_id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center justify-self-start text-sm font-medium text-primary no-underline hover:underline">Lihat Jawaban SATUSEHAT</Link>}
-                            {e.status === "exception" && !resendable(e.status, e.reason) && (
-                              <p className={muted}>Tidak bisa dikirim ulang dari sini. Periksa data ini di portal SATUSEHAT bersama penanggung jawab klinik.</p>
+      {/* From t5 the long table of codes stands beside the shorter cards; a role without it gets those over the whole width. */}
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", p.services && "@t5/page:grid-cols-2")}>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          {/* Two cards beside each other where both fit; a role with one of them gets it over the whole width. */}
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-4 empty:hidden">
+            {p.exceptions && (
+              <FormSection title="Perlu Ditangani" description={p.exceptions.length + (p.held_items?.length ?? 0) === 0 ? "Data yang ditolak SATUSEHAT atau ditahan." : `${p.exceptions.length} data ditolak atau perlu ditangani, ${p.held_items?.length ?? 0} kunjungan ditahan.`} stacked>
+                {p.exceptions.length === 0 ? <p className="m-0 text-sm">{p.held_items?.length ? "Tidak ada data yang ditolak." : "Tidak ada data yang ditolak atau ditahan."}</p> : (
+                  <ul className={rows} aria-label="Data yang perlu ditangani">
+                    {byVisit(p.exceptions).map((list) => {
+                      const v = list[0];
+                      return (
+                        <li key={v.visit_id} className={row}>
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                            <h3 className="m-0 min-w-0"><Visit v={v} /></h3>
+                            {v.patient_id && (
+                              <span className="flex min-w-0 flex-wrap gap-2">
+                                <Link href={`/pemeriksaan/${v.visit_id}`} className={small("outline")}>Buka Kunjungan</Link>
+                                <Link href={`/pasien/${v.patient_id}`} prefetch={false} className={small("ghost")}>Buka Profil Pasien</Link>
+                              </span>
                             )}
-                            {e.status === "held" && e.reason === "source_removed" && <p className={muted}>Data ini belum pernah terkirim. Tidak ada yang perlu dilakukan.</p>}
-                            {e.status === "withdrawal_pending" && <p className={muted}>Data sumber sudah dihapus. Tarik data ini sendiri di portal SATUSEHAT.</p>}
                           </div>
-                        );
-                      })}
-                      {canResend && list.some((e) => resendable(e.status, e.reason)) && <ResendForm {...base} visit={v.visit_id} label={visitName(v)} />}
+                          {list.map((e) => {
+                            const why = e.reason === "http_4xx" ? explain(e.error_code, e.error_path) : null;
+                            return (
+                              <div key={`${e.type}${e.attempt_id ?? ""}${e.reason}`} data-item={e.type} className="grid min-w-0 gap-0.5">
+                                <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-sm">{TYPE[e.type] ?? e.type}<StatusBadge tone={TONE[e.status] ?? "neutral"}>{LINK[e.status] ?? e.status}</StatusBadge></p>
+                                <p className={muted}>{why ? [why.part && `${why.part}: `, why.cause].filter(Boolean).join("") : sentence(reason(e.reason))}</p>
+                                {/* the provider's code for the roles without the answer page (17: codes only); the facility head has it there */}
+                                <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{[when(e.at), !e.patient_id && e.error_code && `Kode SATUSEHAT: ${[e.error_code, e.error_path].filter(Boolean).join(", ")}`].filter(Boolean).join(" · ")}</p>
+                                {e.patient_id && e.attempt_id && e.error_code && <Link href={`/satusehat/galat/${e.attempt_id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center justify-self-start text-sm font-medium text-primary no-underline hover:underline">Lihat Jawaban SATUSEHAT</Link>}
+                                {e.status === "exception" && !resendable(e.status, e.reason) && (
+                                  <p className={muted}>Tidak bisa dikirim ulang dari sini. Periksa data ini di portal SATUSEHAT bersama penanggung jawab klinik.</p>
+                                )}
+                                {e.status === "held" && e.reason === "source_removed" && <p className={muted}>Data ini belum pernah terkirim. Tidak ada yang perlu dilakukan.</p>}
+                                {e.status === "withdrawal_pending" && <p className={muted}>Data sumber sudah dihapus. Tarik data ini sendiri di portal SATUSEHAT.</p>}
+                              </div>
+                            );
+                          })}
+                          {canResend && list.some((e) => resendable(e.status, e.reason)) && <ResendForm {...base} visit={v.visit_id} label={visitName(v)} />}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {p.held_items && p.held_items.length > 0 && (
+                  <>
+                    <h3 className="m-0 border-t border-border pt-4 text-sm font-semibold">Kunjungan Ditahan</h3>
+                    <ul className={rows} aria-label="Kunjungan ditahan">
+                      {p.held_items.map((h) => (
+                        <li key={h.visit_id} className={row}>
+                          <Visit v={h} />
+                          <p className={muted}>{`${sentence(reason(h.reason))} Ditahan sejak ${when(h.since)}.`}</p>
+                          {Object.hasOwn(FIXED_BELOW, h.reason) ? <p className={muted}>{FIXED_BELOW[h.reason][canResolve ? 0 : 1]}</p>
+                            : canResend && (h.reason === "credentials_missing" && !p.credential_active
+                              ? <p className={muted}>Kirim Ulang tersedia setelah kredensial cabang aktif.</p>
+                              : <ResendForm {...base} visit={h.visit_id} label={visitName(h)} />)}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </FormSection>
+            )}
+
+            {p.identity_queue && (
+              <FormSection title="Identitas Perlu Ditinjau" stacked
+                description={`${p.identity_queue.length ? `${p.identity_queue.length} pasien. ` : ""}Pasien tetap dilayani. Datanya dikirim setelah nomor IHS ditemukan.${canResolve ? "" : " Peninjauan dilakukan petugas rekam medis atau penanggung jawab klinik."}`}>
+                {p.identity_queue.length === 0 ? <p className="m-0 text-sm">Tidak ada identitas yang perlu ditinjau.</p> : (
+                  <RowList label="Identitas perlu ditinjau">
+                    {p.identity_queue.map((i) => (
+                      // the key: a stored decision closes its sheet
+                      <WorkRow key={`${i.patient_id}${i.state}${i.reason}`} person name={i.name} detail={[i.mrn, reason(i.reason)].filter(Boolean).join(" · ")}
+                        badge={<StatusBadge tone={i.state === "unresolvable" ? "blocked" : "warning"}>{i.state === "unresolvable" ? "Tidak dapat diselesaikan" : "Perlu ditinjau"}</StatusBadge>}
+                        next={canResolve && <IdentityForm {...base} patient={i.patient_id} name={i.name} />} />
+                    ))}
+                  </RowList>
+                )}
+              </FormSection>
+            )}
+          </div>
+          {p.no_room && p.no_room.length > 0 && (
+            <FormSection title="Ruang Periksa Belum Dipilih" description={`${p.no_room.length} kunjungan. Dikirim setelah ruang periksanya dipilih.`} stacked>
+              <ul className={rows} aria-label="Kunjungan tanpa ruang">
+                {p.no_room.map((v) => {
+                  const visit = { ...v, visit_at: v.signed_at };
+                  return (
+                    <li key={v.visit_id} className={`${row} @t3/page:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @t3/page:items-center`}>
+                      <Visit v={visit} />
+                      {(p.rooms?.length ?? 0) > 0 ? <RoomForm {...base} visit={v.visit_id} label={visitName(visit)} rooms={p.rooms ?? []} /> : <p className={muted}>Cabang ini belum punya ruang aktif.</p>}
                     </li>
                   );
                 })}
               </ul>
-            )}
-            {p.held_items && p.held_items.length > 0 && (
-              <>
-                <h3 className="m-0 border-t border-border pt-4 text-sm font-semibold">Kunjungan Ditahan</h3>
-                <ul className={rows} aria-label="Kunjungan ditahan">
-                  {p.held_items.map((h) => (
-                    <li key={h.visit_id} className={row}>
-                      <Visit v={h} />
-                      <p className={muted}>{`${sentence(reason(h.reason))} Ditahan sejak ${when(h.since)}.`}</p>
-                      {Object.hasOwn(FIXED_BELOW, h.reason) ? <p className={muted}>{FIXED_BELOW[h.reason][canResolve ? 0 : 1]}</p>
-                        : canResend && (h.reason === "credentials_missing" && !p.credential_active
-                          ? <p className={muted}>Kirim Ulang tersedia setelah kredensial cabang aktif.</p>
-                          : <ResendForm {...base} visit={h.visit_id} label={visitName(h)} />)}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </FormSection>
-        )}
-
-        {p.identity_queue && (
-          <FormSection title="Identitas Perlu Ditinjau" stacked
-            description={`${p.identity_queue.length ? `${p.identity_queue.length} pasien. ` : ""}Pasien tetap dilayani. Datanya dikirim setelah nomor IHS ditemukan.${canResolve ? "" : " Peninjauan dilakukan petugas rekam medis atau penanggung jawab klinik."}`}>
-            {p.identity_queue.length === 0 ? <p className="m-0 text-sm">Tidak ada identitas yang perlu ditinjau.</p> : (
-              <RowList label="Identitas perlu ditinjau">
-                {p.identity_queue.map((i) => (
-                  // the key: a stored decision closes its sheet
-                  <WorkRow key={`${i.patient_id}${i.state}${i.reason}`} person name={i.name} detail={[i.mrn, reason(i.reason)].filter(Boolean).join(" · ")}
-                    badge={<StatusBadge tone={i.state === "unresolvable" ? "blocked" : "warning"}>{i.state === "unresolvable" ? "Tidak dapat diselesaikan" : "Perlu ditinjau"}</StatusBadge>}
-                    next={canResolve && <IdentityForm {...base} patient={i.patient_id} name={i.name} />} />
-                ))}
-              </RowList>
-            )}
-          </FormSection>
-        )}
+            </FormSection>
+          )}
+          {p.practitioners && (
+            <FormSection title="Nomor IHS Tenaga Kesehatan" stacked
+              description={!sending
+                ? "Isi nomor IHS dari portal SATUSEHAT. Pencarian lewat NIK tersedia setelah kirim data ke SATUSEHAT aktif."
+                : p.credential_active
+                ? "Isi nomor IHS dari portal SATUSEHAT, atau cari sekali lewat NIK tenaga kesehatan. NIK hanya dipakai untuk satu pencarian (paling lama 15 menit), lalu dihapus."
+                : "Isi nomor IHS dari portal SATUSEHAT. Pencarian lewat NIK tersedia setelah kredensial cabang aktif."}
+              // the key: a saved number starts the form afresh and closes its sheet (the page keeps its state over ?ok=)
+              action={p.practitioners.length > 0 && <PractitionersForm key={p.practitioners.map((x) => x.ihs ?? "").join()} {...base} staff={p.practitioners} />}>
+              {p.practitioners.length === 0 ? <p className="m-0 text-sm">Belum ada tenaga kesehatan di cabang ini.</p> : (
+                <DataTable caption="Tenaga kesehatan" from="32em" rows={p.practitioners} rowKey={(s) => s.staff_id} columns={[
+                  { id: "nama", label: "Nama", cell: (s) => { const kind = KIND.exec(s.name)?.[1]; return <PersonCell name={s.name} role={kind} detail={kind} />; } },
+                  { id: "ihs", label: "Nomor IHS", cell: (s) => (
+                    <span className="grid min-w-0 justify-items-end gap-1 @min-[32em]:justify-items-start">
+                      <StatusBadge tone={s.ihs ? "success" : "warning"}>{s.ihs ? `IHS ${s.ihs}` : "Belum diisi"}</StatusBadge>
+                      <NikLookupStatus status={lookupOf(d, s.staff_id)} sending={sending} />
+                      {sending && p.credential_active && <Disclosure summary="Cari lewat NIK"><LookupForm {...base} staff={s.staff_id} name={s.name} /></Disclosure>}
+                    </span>
+                  ) },
+                ]} />
+              )}
+            </FormSection>
+          )}
+        </div>
+          {p.services && (
+            <FormSection title="Kode Tindakan ICD-9 CM" stacked
+              description={`Kode berlaku untuk kunjungan berikutnya. Data yang sudah terkirim tidak dikirim ulang.${canMap ? "" : " Kode diisi Owner atau penanggung jawab klinik."}`}>
+              {p.services.length === 0 ? <p className="m-0 text-sm">Belum ada layanan di katalog.</p> : (
+                <DataTable caption="Layanan" from="32em" rows={p.services} rowKey={(s) => s.item_id} columns={[
+                  { id: "nama", label: "Layanan", cell: (s) => <ItemCell name={s.name ?? s.code} code={s.name ? s.code : undefined} /> },
+                  { id: "kode", label: "Kode ICD-9 CM", cell: (s) => (
+                    <span className="grid min-w-0 justify-items-end gap-1 @min-[32em]:justify-items-start">
+                      <StatusBadge tone={s.map ? (s.map.validated ? "success" : "neutral") : "warning"}>{s.map ? (s.map.validated ? s.map.code : `${s.map.code} · belum divalidasi`) : "Belum ada kode"}</StatusBadge>
+                      {s.map && <span className="text-xs text-muted-foreground">{s.map.display}</span>}
+                    </span>
+                  ) },
+                  ...(canMap ? [{ id: "aksi", label: "Aksi", cell: (s: NonNullable<typeof p.services>[number]) =>
+                    <CodeMapForm key={`${s.map?.code}${s.map?.display}`} {...base} item={s.item_id} name={s.name ?? s.code} map={s.map} /> }] : []),
+                ]} />
+              )}
+            </FormSection>
+          )}
       </div>
-
-      {p.no_room && p.no_room.length > 0 && (
-        <FormSection title="Ruang Periksa Belum Dipilih" description={`${p.no_room.length} kunjungan. Dikirim setelah ruang periksanya dipilih.`} stacked>
-          <ul className={rows} aria-label="Kunjungan tanpa ruang">
-            {p.no_room.map((v) => {
-              const visit = { ...v, visit_at: v.signed_at };
-              return (
-                <li key={v.visit_id} className={`${row} @t3/page:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @t3/page:items-center`}>
-                  <Visit v={visit} />
-                  {(p.rooms?.length ?? 0) > 0 ? <RoomForm {...base} visit={v.visit_id} label={visitName(visit)} rooms={p.rooms ?? []} /> : <p className={muted}>Cabang ini belum punya ruang aktif.</p>}
-                </li>
-              );
-            })}
-          </ul>
-        </FormSection>
-      )}
-
-      {p.practitioners && (
-        <FormSection title="Nomor IHS Tenaga Kesehatan" stacked
-          description={!sending
-            ? "Isi nomor IHS dari portal SATUSEHAT. Pencarian lewat NIK tersedia setelah kirim data ke SATUSEHAT aktif."
-            : p.credential_active
-            ? "Isi nomor IHS dari portal SATUSEHAT, atau cari sekali lewat NIK tenaga kesehatan. NIK hanya dipakai untuk satu pencarian (paling lama 15 menit), lalu dihapus."
-            : "Isi nomor IHS dari portal SATUSEHAT. Pencarian lewat NIK tersedia setelah kredensial cabang aktif."}
-          // the key: a saved number starts the form afresh and closes its sheet (the page keeps its state over ?ok=)
-          action={p.practitioners.length > 0 && <PractitionersForm key={p.practitioners.map((x) => x.ihs ?? "").join()} {...base} staff={p.practitioners} />}>
-          {p.practitioners.length === 0 ? <p className="m-0 text-sm">Belum ada tenaga kesehatan di cabang ini.</p> : (
-            <DataTable caption="Tenaga kesehatan" from="32em" rows={p.practitioners} rowKey={(s) => s.staff_id} columns={[
-              { id: "nama", label: "Nama", cell: (s) => { const kind = KIND.exec(s.name)?.[1]; return <PersonCell name={s.name} role={kind} detail={kind} />; } },
-              { id: "ihs", label: "Nomor IHS", cell: (s) => (
-                <span className="grid min-w-0 justify-items-end gap-1 @min-[32em]:justify-items-start">
-                  <StatusBadge tone={s.ihs ? "success" : "warning"}>{s.ihs ? `IHS ${s.ihs}` : "Belum diisi"}</StatusBadge>
-                  <NikLookupStatus status={lookupOf(d, s.staff_id)} sending={sending} />
-                  {sending && p.credential_active && <Disclosure summary="Cari lewat NIK"><LookupForm {...base} staff={s.staff_id} name={s.name} /></Disclosure>}
-                </span>
-              ) },
-            ]} />
-          )}
-        </FormSection>
-      )}
-
-      {p.services && (
-        <FormSection title="Kode Tindakan ICD-9 CM" stacked
-          description={`Kode berlaku untuk kunjungan berikutnya. Data yang sudah terkirim tidak dikirim ulang.${canMap ? "" : " Kode diisi Owner atau penanggung jawab klinik."}`}>
-          {p.services.length === 0 ? <p className="m-0 text-sm">Belum ada layanan di katalog.</p> : (
-            <DataTable caption="Layanan" from="32em" rows={p.services} rowKey={(s) => s.item_id} columns={[
-              { id: "nama", label: "Layanan", cell: (s) => <ItemCell name={s.name ?? s.code} code={s.name ? s.code : undefined} /> },
-              { id: "kode", label: "Kode ICD-9 CM", cell: (s) => (
-                <span className="grid min-w-0 justify-items-end gap-1 @min-[32em]:justify-items-start">
-                  <StatusBadge tone={s.map ? (s.map.validated ? "success" : "neutral") : "warning"}>{s.map ? (s.map.validated ? s.map.code : `${s.map.code} · belum divalidasi`) : "Belum ada kode"}</StatusBadge>
-                  {s.map && <span className="text-xs text-muted-foreground">{s.map.display}</span>}
-                </span>
-              ) },
-              ...(canMap ? [{ id: "aksi", label: "Aksi", cell: (s: NonNullable<typeof p.services>[number]) =>
-                <CodeMapForm key={`${s.map?.code}${s.map?.display}`} {...base} item={s.item_id} name={s.name ?? s.code} map={s.map} /> }] : []),
-            ]} />
-          )}
-        </FormSection>
-      )}
 
       {active && credentials}
     </ListPage>

@@ -101,7 +101,7 @@ async function run() {
     page.on("console", onConsole);
     await signIn(page, seed.ownerEmail);
     await layouts(page, [
-      ["/kepatuhan", "Saran pajak", "register"],
+      ["/kepatuhan", "PPN per jenis layanan dan produk", "register"],
       ["/kepatuhan/tax_advice", "terkunci", "detail-locked"],
       ["/kepatuhan?status=approved", "Tidak ada kewajiban dengan status ini", "filtered-empty"],
       ["/kepatuhan/vendor_pse", "kewajiban penyedia aplikasi", "vendor-status"],
@@ -190,7 +190,7 @@ async function run() {
         execSync(`${process.env.ERROR_HOOK} fix`);
       }
       await page.getByRole("button", { name: "Coba Lagi" }).click();
-      await page.locator("main").getByText("Saran pajak").filter({ visible: true }).first().waitFor();
+      await page.locator("main").getByText("PPN per jenis layanan dan produk").filter({ visible: true }).first().waitFor();
       expectingRenderError = false;
       flow.push(["error state recovers with Coba Lagi", true]);
     }

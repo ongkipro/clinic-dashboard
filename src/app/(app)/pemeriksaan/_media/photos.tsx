@@ -148,7 +148,7 @@ function UploadForm({ ctx, path, upload, angle, setAngle, area, setArea, act, pe
         <span id={`${id}-a`} className={FIELD_LABEL}>Sudut foto</span>
         {/* Each angle is a 52 px clinical target even when the six wrap onto several rows at 390 px (the clinical track sets only its own
             min-height, so wrapped rows shrank to 28 px). */}
-        <FormSegmented clinical className="[&>button]:min-h-[var(--target-clinical)]" value={prep?.angle ?? angle} aria-labelledby={`${id}-a`} disabled={locked}
+        <FormSegmented clinical className="grid grid-cols-3 [&>button]:min-h-[var(--target-clinical)] @min-[48em]:grid-cols-6" value={prep?.angle ?? angle} aria-labelledby={`${id}-a`} disabled={locked}
           onValueChange={(v) => { if (v) { setAngle(v as PhotoAngle); if (prep) setPrep({ ...prep, angle: v as PhotoAngle }); } }}
           options={(Object.keys(ANGLE_LABEL) as PhotoAngle[]).map((a) => ({ value: a, label: ANGLE_LABEL[a] }))} />
       </div>
@@ -261,7 +261,7 @@ export function PhotoPanel({ ctx, path, photos, documents, upload, consent, cons
           <p className={muted}>{consentText === undefined ? "Minta dokter, Beauty Consultant, atau FO mencatatnya dulu. Setelah itu foto dapat diambil."
             : consentText ? "Tunjukkan teks di bawah ke pasien. Setelah pasien setuju dan dicatat, foto dapat diambil."
             : "Teks persetujuan foto klinis belum diterbitkan. Minta owner menerbitkannya di Privasi & Persetujuan."}</p>
-          {consentText && <div className="mt-2 max-w-[44rem]"><GrantConsent ctx={ctx} patient={upload.patient} texts={{ clinical_photo: consentText }} active={[]} only="clinical_photo" path={path} /></div>}
+          {consentText && <div className="mt-2 max-w-[72ch]"><GrantConsent ctx={ctx} patient={upload.patient} texts={{ clinical_photo: consentText }} active={[]} only="clinical_photo" path={path} /></div>}
         </div>
       )}
       {upload && consent === true && <Upload ctx={ctx} path={path} upload={upload} />}

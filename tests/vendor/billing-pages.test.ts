@@ -13,22 +13,24 @@ vi.mock("../../src/app/vendor/_lib/sign-out", () => ({ VendorSignOut: () => null
 
 import ListPage from "../../src/app/vendor/tagihan/page";
 import DetailPage from "../../src/app/vendor/tagihan/[id]/page";
+import SettingsPage from "../../src/app/vendor/tagihan/pengaturan/page";
 
 const T = "0193a000-0000-7000-8000-000000000001";
-const OPEN = { settlement_confirmed: false, fee_bearer: null, tax_treatment_set: false, vendor_tax_status_set: false };
-const tenant = { id: T, name: "PT Klinik Sintetis", state: "live", issued: 1, outstanding: 1_110_000, reviews: 1, pending_requests: 1 };
+const OPEN = { settlement_confirmed: false, fee_bearer: null, tax_treatment_set: false, vendor_tax_status_set: false, bank_account_set: false, income_tax_set: false, pending_decisions: 0 };
+const ALL = { settlement_confirmed: true, fee_bearer: "vendor", tax_treatment_set: true, vendor_tax_status_set: true, bank_account_set: true, income_tax_set: true, pending_decisions: 0 };
+const tenant = { id: T, name: "PT Klinik Sintetis", state: "live", issued: 1, outstanding: 1_110_000, reviews: 1, pending_requests: 1, first_bill: null as object | null, transfers_waiting: 0, slips_waiting: 0 };
 const main = (html: string) => /<main[^>]*>([\s\S]*)<\/main>/.exec(html)![1];
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-const list = async (gates: object, tenants: object[] = [tenant]) => {
-  h.answer = { ok: true, role: "platform_owner", gates, tenants };
+const list = async (gates: object, tenants: object[] = [tenant], over: object = {}) => {
+  h.answer = { ok: true, role: "platform_owner", gates, tenants, billed_this_year: 0, is_pkp: false, ...over };
   return main(renderToStaticMarkup(await ListPage()));
 };
 const invoice = {
   id: "0193a000-0000-7000-8000-0000000000a1", number: "VND-202612-0001", kind: "first", period: "2026-12", service_from: "2026-12-11", service_to: "2026-12-31",
   issue_date: "2026-12-11", due_date: "2026-12-21", fee_amount: 1_000_000, fee_source: "default", proration: { days: 21, days_in_month: 31 }, amount: 677_419, vat: 74_516,
-  total: 751_935, state: "issued", outstanding: 751_935, reminders: [{ kind: "due", sent_at: "2026-12-21T02:00:00Z" }],
+  total: 751_935, state: "issued", outstanding: 751_935, payable: 751_935, vat_status: "pkp", tax_invoice: null, withholding: null as object | null, transfers: [] as object[], reminders: [{ kind: "due", sent_at: "2026-12-21T02:00:00Z" }],
   attempts: [{ id: "0193a000-0000-7000-8000-0000000000b1", reff_id: "KM-0001", channel: "VABNI", amount: 751_935, state: "unknown", rc: "05", closed_by: null,
-    expires_at: "2026-12-12T02:00:00Z", advice_count: 1, observations: [{ at: "2026-12-11T03:00:00Z", interpreted: "settled_unconfirmed", rc: "00", status: "PAID" }],
+    expires_at: "2026-12-12T02:00:00Z", advice_count: 1, channel_cost: null, observations: [{ at: "2026-12-11T03:00:00Z", interpreted: "settled_unconfirmed", rc: "00", status: "PAID" }],
     notes: [{ at: "2026-12-11T04:00:00Z", evidence_ref: "CS-1", reason: "Sedang diperiksa" }] }],
 };
 const request = (over: object) => ({ id: "0193a000-0000-7000-8000-0000000000c1", kind: "server_fee_change", payload: { amount_rupiah: 1_250_000, effective_month: "2027-01" },
@@ -38,33 +40,76 @@ const full = { invoices: [invoice], fee_versions: [{ amount: 1_250_000, effectiv
   reviews: [{ kind: "advice_unconfirmed", subject_id: null, period: "2026-12", created_at: "2026-12-12T02:00:00Z" }],
   requests: [request({}), request({ id: "0193a000-0000-7000-8000-0000000000c2", state: "approved", decided_by: "Budi" })] };
 const detail = async (over: object = {}, state = "live") => {
-  h.answer = { ok: true, role: "x", tenant: { id: T, name: "PT Klinik Sintetis", state }, fee_versions: [], invoices: [], credits: [], reviews: [], requests: [], ...over };
+  h.answer = { ok: true, role: "x", tenant: { id: T, name: "PT Klinik Sintetis", state }, plan: [], fee_versions: [], invoices: [], credits: [], reviews: [], requests: [], ...over };
   return main(renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id: T }), searchParams: Promise.resolve({}) })));
 };
 
 beforeEach(() => { h.roles = ["platform_owner"]; });
 
-describe("the list: figures, clinics, then the decisions, each said once", () => {
-  it("open decisions: one notice, who decides and how to proceed once, no form", async () => {
+// The row of tabs carries a closed "more" menu for a narrow window: a way around, not an action of the page.
+const actions = (x: string) => x.replace(/<span data-slot="tab-fold"[\s\S]*?<\/button><\/span>/g, "");
+describe("the list: figures, clinics, then the billing values, each said once", () => {
+  it("values still empty: one notice with the way to fill them, what each one holds, no form", async () => {
     const html = await list(OPEN);
     expect(html.indexOf("PT Klinik Sintetis")).toBeLessThan(html.indexOf('id="keputusan"'));
-    expect(html.match(/data-done="false"/g)).toHaveLength(4);
-    expect(text(html).match(/Diputuskan oleh/g)).toHaveLength(1);
-    expect(text(html)).toContain("Penagihan tertahan: 4 keputusan belum diambil.");
-    expect(html).toContain('href="#keputusan"');
-    expect(html).not.toMatch(/<form|<button/);
+    expect(html.match(/data-done="false"/g)).toHaveLength(6);
+    expect(text(html)).toContain("6 nilai penagihan belum lengkap.");
+    expect(html).toContain('href="/vendor/tagihan/pengaturan"');
+    expect(html).not.toMatch(/<form|<button|pengelola server/);
   });
-  it("a decided row shows its answer and nothing held; with all four decided the notice is gone", async () => {
-    const html = await list({ settlement_confirmed: true, fee_bearer: "tenant", tax_treatment_set: true, vendor_tax_status_set: true });
-    expect(html.match(/data-done="true"/g)).toHaveLength(4);
-    expect(/data-decision="fee-bearer"[\s\S]*?<\/li>/.exec(html)![0]).toContain("Klinik</span>");
-    expect(text(html)).not.toMatch(/tertahan|belum bisa|Diputuskan oleh|Belum diputuskan/);
+  it("all values in force: nothing is said to be held", async () => {
+    const html = await list(ALL);
+    expect(html.match(/data-done="true"/g)).toHaveLength(6);
+    expect(text(html)).not.toMatch(/tertahan|belum bisa|Belum diisi|belum lengkap/);
   });
-  it("the answer Vendor still says that clinics cannot pay: the database takes payments only when the clinic bears the fee", async () => {
-    const html = await list({ settlement_confirmed: true, fee_bearer: "vendor", tax_treatment_set: true, vendor_tax_status_set: true });
-    const row = text(/data-decision="fee-bearer"[\s\S]*?<\/li>/.exec(html)![0]);
-    expect(row).toContain("Klinik belum bisa membayar lewat QRIS/VA");
-    expect(row).toMatch(/Vendor\s*$|Vendor </);
+  it("a live clinic without a bill waits for its first one, with the fee and whether it is the standard one; money to check is named", async () => {
+    const first = { since: "2026-12-11", bills: 1, fee: 1_000_000, fee_default: true, held: false };
+    const t = text(await list(ALL, [{ ...tenant, first_bill: first }, { ...tenant, id: T.replace(/1$/, "2"), transfers_waiting: 2, slips_waiting: 1 }]));
+    expect(t).toContain("Beroperasi sejak 11 Des 2026. Biaya Rp1.000.000 sebulan, biaya standar. 1 tagihan siap terbit.");
+    expect(t).toContain("Periksa dan Terbitkan");
+    expect(t).toContain("2 transfer menunggu konfirmasi, 1 bukti potong perlu diperiksa");
+    expect(text(await list(OPEN, [{ ...tenant, first_bill: { ...first, held: true } }]))).toContain("Tertahan: pajak belum lengkap");
+  });
+  it("near Rp4,8 miliar a vendor that is not PKP is warned, a PKP is not", async () => {
+    expect(text(await list(ALL, [tenant], { billed_this_year: 3_900_000_000 }))).toContain("mendekati batas wajib PKP");
+    expect(text(await list(ALL, [tenant], { billed_this_year: 3_800_000_000 }))).not.toContain("batas wajib PKP");
+    expect(text(await list(ALL, [tenant], { billed_this_year: 3_900_000_000, is_pkp: true }))).not.toContain("batas wajib PKP");
+  });
+});
+
+describe("Pajak & Rekening", () => {
+  const none = { tax_status: null, tax_treatment: null, income_tax_bp: null, bank_account: null, fee_bearer: null, settlement_rules: [] };
+  const ask = (over: object = {}) => ({ id: "0193a000-0000-7000-8000-0000000000d1", kind: "bank_account", payload: { bank: "Bank Uji", number: "1234567890", holder: "PT KlinikMu Uji" }, evidence_ref: "Buku tabungan",
+    responsible_name: null, responsible_on: null, effective_from: "2026-12-23", reason: "Rekening utama", state: "pending", requested_by: "Rina", requested_at: "2026-12-23T02:00:00Z", decided_by: null,
+    decided_at: null, decision_reason: null, mine: false, ...over });
+  const page = async (sp: object = {}, over: object = {}) => {
+    h.answer = { ok: true, role: "x", billed_this_year: 0, decisions: [], current: none, ...over };
+    return main(renderToStaticMarkup(await SettingsPage({ searchParams: Promise.resolve(sp as never) })));
+  };
+  it("finance and platform owner may ask, the auditor only reads", async () => {
+    for (const [role, n] of [["vendor_finance", 6], ["platform_owner", 6], ["vendor_auditor", 0]] as const) {
+      h.roles = [role];
+      expect((await page()).match(/\?ubah=/g)?.length ?? 0, role).toBe(n);
+      expect(/<form/.test(await page({ ubah: "tax_status" })), role).toBe(n > 0);
+    }
+    h.roles = ["support"];
+    expect(text(await page())).toContain("Anda tidak memiliki akses ke Pajak & Rekening".replace("&", "&amp;"));
+  });
+  it("the forms open with the researched proposal, and a tax value names who answers for it", async () => {
+    const t = await page({ ubah: "income_tax" });
+    expect(t).toContain('value="PMK 141/PMK.03/2015 Pasal 1"');
+    expect(t).toContain('name="responsible"');
+    expect(await page({ ubah: "tax_treatment" })).toContain('value="PMK 131/2024 Pasal 3; PER-11/PJ/2025 Pasal 129"');
+    expect(await page({ ubah: "bank_account" })).not.toContain('name="responsible"');
+  });
+  it("a waiting request is decided by another platform owner only", async () => {
+    expect(await page({}, { decisions: [ask()] })).toContain("Setujui");
+    const mine = await page({}, { decisions: [ask({ mine: true })] });
+    expect(mine).not.toContain("Setujui");
+    expect(mine).toContain("Batalkan Pengajuan");
+    h.roles = ["vendor_finance"];
+    expect(await page({}, { decisions: [ask()] })).not.toMatch(/<button/);
+    expect(text(await page({}, { decisions: [ask()] }))).toContain("Bank Uji 1234 5678 90 atas nama PT KlinikMu Uji");
   });
 });
 
@@ -73,7 +118,7 @@ describe("the clinic page", () => {
     for (const [role, may] of [["platform_owner", true], ["vendor_finance", true], ["vendor_auditor", false]] as const) {
       h.roles = [role];
       const html = await detail();
-      const header = html.slice(0, html.indexOf('aria-label="Data tenant"'));
+      const header = html.slice(0, html.indexOf('aria-label="Data klinik"'));
       expect(header, role).toContain("Aktif");
       expect(header.includes("Terbitkan Tagihan"), role).toBe(may);
       expect(text(html), role).not.toMatch(/Tagihan berikutnya|2027/);
@@ -143,12 +188,38 @@ describe("the clinic page", () => {
     expect(t).not.toMatch(/belum aktif|belum berubah/);
     expect(t.match(/Setelah disetujui, diterapkan otomatis dalam beberapa menit\./g)).toHaveLength(2);
   });
+  it("0331: what would be issued is shown before the button: fee, days, VAT, and why it is held", async () => {
+    const plan = { period: "2026-12", kind: "first", service_from: "2026-12-11", service_to: "2026-12-31", issue_date: "2026-12-11", due_date: "2026-12-21", fee_amount: 1_000_000, fee_default: true,
+      days: 21, days_in_month: 31, amount: 677_419, vat: 74_516 };
+    const t = text(await detail({ plan: [plan] }));
+    expect(t).toContain("Siap diterbitkan: tagihan pertama");
+    expect(t).toContain("Rp1.000.000 sebulan (biaya standar), 21 dari 31 hari = Rp677.419, PPN Rp74.516");
+    const held = await detail({ plan: [{ ...plan, vat: null }] });
+    expect(text(held)).toContain("Belum bisa terbit: status PKP atau cara menghitung PPN belum disetujui.");
+    expect(held).toContain('href="/vendor/tagihan/pengaturan"');
+  });
+  it("0331: a transfer is confirmed by a platform owner who did not record it; a slip is checked by finance", async () => {
+    const transfer = { id: "0193a000-0000-7000-8000-0000000000e1", received_on: "2026-12-20", amount: 751_935, sender: "PT Klinik Sintetis", reference: "TRF-1", state: "recorded", mine: false,
+      decision_reason: null, recorded_by: "Rina", decided_by: null };
+    const slip = { id: "0193a000-0000-7000-8000-0000000000e2", number: "BP-1", date: "2026-12-21", amount: 13_548, state: "submitted", file_name: "bukti.pdf", reason: null };
+    const over = { invoices: [{ ...invoice, transfers: [transfer], withholding: { rate_bp: 200, amount: 13_548, held: 13_548, expected_by: "2027-01-20", ends_on: "2027-01-31", lapsed: false, slip } }] };
+    const po = await detail(over);
+    expect(po).toContain(">Konfirmasi</button>");
+    expect(po).not.toContain("Terima Bukti Potong");
+    expect(await detail({ invoices: [{ ...invoice, transfers: [{ ...transfer, mine: true }] }] })).not.toContain(">Konfirmasi</button>");
+    h.roles = ["vendor_finance"];
+    const fin = await detail(over);
+    expect(fin).not.toContain(">Konfirmasi</button>");
+    for (const x of ["Terima Bukti Potong", 'name="reference"', `href="/vendor/tagihan/bukti-potong/${slip.id}"`]) expect(fin).toContain(x);
+    h.roles = ["vendor_auditor"];
+    expect(actions(await detail(over))).not.toMatch(/<form|<button/);
+  });
   it("a request is decided by another platform owner and cancelled by its requester only", async () => {
     expect(await detail({ requests: [request({})] })).toContain("Setujui");
     expect(await detail({ requests: [request({ mine: true })] })).not.toContain("Setujui");
     h.roles = ["vendor_finance"];
     expect(await detail({ requests: [request({ mine: true })] })).toContain("Batalkan Pengajuan");
     h.roles = ["vendor_auditor"];
-    expect(await detail(full)).not.toMatch(/<form|<button/);
+    expect(actions(await detail(full))).not.toMatch(/<form|<button/);
   });
 });

@@ -25,7 +25,7 @@ import { DutyToggle, RevokeSession } from "../staf/forms";
 import { bracketRole } from "../staf/roles";
 import { OwnerGrants } from "./owner-grants";
 
-export const metadata: Metadata = { title: "Pengguna & Akses — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pengguna & Akses" };
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const dayFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
@@ -189,9 +189,9 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
               ))}
             </div>
             <div className="hidden min-w-0 gap-4 @min-[48em]:grid">
+              <p className={lead}>{`Pilih sampai ${MAX_ROLES} peran untuk dibandingkan. Bila sudah ${MAX_ROLES}, peran baru menggantikan yang paling dulu dipilih.`}</p>
               <LinkTabs as="div" label="Peran di tabel" variant="pills" ariaCurrent="true" items={m.roles.map((r) => ({ label: ROLE_LABEL[r], href: `/pengguna-akses?bagian=matriks&peran=${toggled(r).join(",")}`, active: roles.includes(r) }))} />
               <DataTable caption="Hak akses per peran" columns={matrixColumns} rows={m.capabilities} rowKey={(c) => c} />
-              <p className={lead}>{`Pilih sampai ${MAX_ROLES} peran untuk dibandingkan. Bila sudah ${MAX_ROLES}, peran baru menggantikan yang paling dulu dipilih.`}</p>
             </div>
           </div>
         </Part>
@@ -216,7 +216,7 @@ function Part({ id, title, lead: line, children }: { id: string; title: string; 
 export default function AccessPage({ searchParams }: { searchParams: Promise<SP> }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <PageTitle title="Pengguna & Akses" subtitle="Siapa yang sedang masuk, siapa memegang tugas khusus dan apa yang boleh dibuka tiap peran." />
+      <PageTitle title="Pengguna & Akses" subtitle="Siapa yang sedang masuk dan apa yang boleh dibuka tiap peran." />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

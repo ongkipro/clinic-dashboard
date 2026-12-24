@@ -1,0 +1,40 @@
+// The first week of a new clinic (d-start), pages the first patient passes: a bill nobody has paid is named on Kasir, an empty room name says so in words.
+import { createElement as h, Suspense } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({ q: {} as Record<string, unknown>, refuse: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), usePathname: () => "/kasir", redirect: () => {}, useRouter: () => ({ refresh() {} }) }));
+vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => ({ kind: "ok", active: { context: {} } }), appPool: async () => ({}) }));
+vi.mock("../../src/modules/org/context/context", async (orig) => ({ ...(await orig<object>()), staleContext: () => false }));
+vi.mock("../../src/db/rls/context", async (orig) => ({ ...(await orig<object>()), withTenantContext: async () => { throw m.refuse; } }));
+vi.mock("../../src/app/(app)/kasir/data", () => ({ loadQueue: async () => ({ kind: "ok", role: "fo_cashier", ctx: {}, branches: [], additions: [], pickups: 0, controls: {}, complaints: {}, q: m.q }) }));
+
+const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+it("Kasir names a bill that was issued and not paid yet, and leads to it; without one it says nothing", async () => {
+  const page = (await import("../../src/app/(app)/kasir/page")).default;
+  const row = { id: "i1", number: "INV-DPS-1", total: 75_000, patient: null };
+  const show = async (open: unknown[]) => {
+    m.q = { now: "2026-12-24T04:00:00Z", branch: { id: "b", name: "Cabang" }, role: "fo_cashier", ready: [], consultation_due: [], products: [], packages: [], open, recent: [] };
+    const main = page({ searchParams: Promise.resolve({}) }) as { props: { children: { type: typeof Suspense; props: { children: { type: (p: unknown) => Promise<React.ReactNode>; props: unknown } } } } };
+    const body = main.props.children.props.children;
+    return renderToStaticMarkup(h("div", null, await body.type(body.props)));
+  };
+  const one = await show([row]);
+  expect(text(one)).toContain("Tagihan belum lunas 1 tagihan sudah terbit dan menunggu pembayaran. Buka Tagihan Terbuka");
+  expect(one).toContain('href="/kasir/terbuka"');
+  expect(text(await show([]))).not.toContain("Tagihan belum lunas");
+});
+
+it("a room without a name is refused in words, not as a missing right", async () => {
+  const { CommandError } = await import("../../src/lib/command");
+  m.refuse = Object.assign(new CommandError("ERR_INVALID_INPUT"), { reason: "rooms_name_check" });
+  const { roomAction } = await import("../../src/app/(app)/pengaturan/cabang/actions");
+  const f = new FormData();
+  f.set("branch", "00000000-0000-7000-8000-0000000000c1");
+  f.set("name", " ");
+  expect((await roomAction({}, f)).error).toBe("Isi nama ruang, 2–80 huruf.");
+});

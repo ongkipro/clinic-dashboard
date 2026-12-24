@@ -3,6 +3,7 @@
 import { ClipboardCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { cn } from "cn";
 import { DataTable } from "../../../../../components/templates/data-table";
 import { ItemCell } from "../../../../../components/templates/person";
 import { DetailPage } from "../../../../../components/templates/templates";
@@ -11,10 +12,10 @@ import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadCount } from "../../data";
 import { approvalLink, muted, NotOkState, Two } from "../../frame";
 import { FoundForm, NoteForm } from "../forms";
-import { CancelCountForm, CountLineForm, SubmitCountForm } from "../../forms";
+import { CancelCountForm, CountLineFields, SubmitCountForm } from "../../forms";
 import { COUNT_APPROVERS, COUNT_STATE, date, qty, WAIT_LABEL, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Hitungan — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Hitungan — Stok" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -38,19 +39,22 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       related={[...(asked ? [asked] : []), ...(report ? [{ label: "Laporan Selisih", href: `/stok/opname/${c.id}/laporan` }] : [])]}
       sections={[
         { id: "baris", label: "Batch", content: c.can_count ? (
+          <>
+          {d.recalled.length > 0 && <p className={cn(muted, "mb-4")}>{`Batch yang ditarik tidak ikut dihitung: ${d.recalled.join(", ")}. Simpan terpisah sampai dimusnahkan.`}</p>}
           <ul aria-label="Batch dihitung" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {c.lines.map((l) => (
               <li key={l.id} className="grid min-w-0 items-center gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0 min-[820px]:grid-cols-2">
                 <div className="grid min-w-0 content-start gap-0.5">
                   <span className="text-sm font-medium [overflow-wrap:anywhere]">{`${l.name} · Batch ${l.batch_no}${l.depot ? ` · ${l.depot}` : ""}`}</span>
                   <span className="text-sm tabular-nums text-muted-foreground">{`Kedaluwarsa ${date(l.expiry)}${l.system_qty !== null ? `, angka sistem ${qty(l.system_qty, l.unit)}` : ""}`}</span>
-                  {l.counted_qty !== null && <span className="text-sm tabular-nums">{`Dihitung ${qty(l.counted_qty, l.unit)}`}</span>}
+                  {l.counted_qty !== null && <span className="text-sm tabular-nums">{`Dihitung ${qty(l.counted_qty, l.unit)}${l.difference ? `, selisih ${l.difference > 0 ? "+" : ""}${qty(l.difference, l.unit)}.${l.note ? "" : " Tulis alasannya."}` : ""}`}</span>}
                 </div>
-                <CountLineForm ctx={d.ctx} count={c.id} line={l.id} counted={l.counted_qty} unit={l.unit} label={place(l)} reason={c.blind ? undefined : { value: l.note }} />
+                <CountLineFields line={l.id} counted={l.counted_qty} unit={l.unit} label={place(l)} reason={c.blind ? undefined : { value: l.note }} />
               </li>
             ))}
             <li className="py-4 last:pb-0"><FoundForm ctx={d.ctx} count={c.id} items={d.items} depots={d.depots} pharmacist={d.stock.role === "pharmacist"} /></li>
           </ul>
+          </>
         ) : (
           <DataTable caption="Batch dihitung" rows={c.lines} rowKey={(l) => l.id} columns={[
             { id: "item", label: "Item", cell: name },
@@ -63,7 +67,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               : !l.difference ? "Tidak perlu" : c.can_note ? <NoteForm ctx={d.ctx} count={c.id} line={l.id} label={place(l)} /> : "Belum ditulis") }]),
           ]} />
         ) },
-        ...(d.stock.can_count && d.stock.active_branch_id === c.branch_id
+        ...(d.stock.can_count && d.stock.active_branch_id === c.branch_id && (c.can_count || asked)
           ? [{ id: "ajukan", label: "Ajukan", content: <SubmitCountForm ctx={d.ctx} count={c.id} open={c.can_count} closed={c.state === "cancelled" ? "Hitungan ini dibatalkan, jadi tidak diajukan." : "Hitungan sudah diajukan."} follow={asked} /> }] : []),
         ...(c.reason ? [{ id: "ket", label: "Keterangan", side: true, content: (
           <div className="grid min-w-0 gap-1">

@@ -1,6 +1,6 @@
 "use client";
 // One choice list for Ganti Cabang / Ganti Peran / Ganti Klinik (PR-84): each option is
-// a full-width 44 px row submitting the switch action; the current one is marked.
+// one box of at least 44 px submitting the switch action; the current one is marked. The boxes share the width of the page.
 import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { Check } from "lucide-react";
@@ -15,9 +15,9 @@ export function SwitchForm({ kind, label, options, ctx }: { kind: "clinic" | "ro
     <form action={action} aria-label={label} className="grid gap-3">
       <input type="hidden" name="kind" value={kind} />
       <ContextFields ctx={ctx} />
-      <ul className="m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0">
+      <ul className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fit,minmax(min(100%,18em),1fr))] gap-3 p-0">
         {options.map((o) => (
-          <li key={o.value}>
+          <li key={o.value} className="grid min-w-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card">
             <button
               type="submit"
               name="value"

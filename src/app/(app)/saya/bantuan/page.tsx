@@ -6,13 +6,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FormRow, FormSection } from "../../../../components/templates/form-page";
+import { TwoStacks } from "../../../../components/templates/settings-frame";
 import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { requestContext } from "../../../../modules/org/context/store";
 import { SayaFrame } from "../frame";
 import { roleAndBranch, sayaPages } from "../switches";
 
-export const metadata: Metadata = { title: "Bantuan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Bantuan" };
 
 // [title, text, optional links to the places the row names, optional badge as the app shows it]
 // "switch" = the links to what this person can switch to.
@@ -35,7 +36,7 @@ export const HELP: { title: string; items: Item[]; wide?: true }[] = [
   { title: "Perlu bantuan lebih lanjut", items: [
     ["Akses atau peran", "Hubungi Owner atau Admin Pusat klinik Anda."],
     ["Data pasien atau rekam medis", "Hubungi Penanggung Jawab Klinik atau Perekam Medis."],
-    ["Kendala aplikasi", "Hubungi Owner. Bila perlu, tim KlinikMu meminta sesi dukungan dan Owner menyetujuinya di Akses Vendor."],
+    ["Kendala aplikasi", "Hubungi Owner. Bila perlu, tim KlinikMu meminta sesi dukungan dan Owner menyetujuinya di Akses KlinikMu."],
   ] },
   { title: "Tampilan", items: [
     ["Kurangi transparansi", "Disimpan di perangkat ini saja.", [{ href: "/saya/tampilan", label: "Atur tampilan" }]],
@@ -63,8 +64,16 @@ async function SwitchLinks() {
 
 export default function BantuanPage() {
   return (
-    <SayaFrame on="/saya/bantuan">
-      {HELP.map((g) => (
+    <SayaFrame on="/saya/bantuan" body="fill">
+      <TwoStacks left={cards(HELP.filter((_, i) => i === 0 || i === 4))} right={cards(HELP.slice(1, 4))} />
+    </SayaFrame>
+  );
+}
+
+function cards(groups: typeof HELP) {
+  return (
+    <>
+      {groups.map((g) => (
         <div key={g.title} className={cn("contents", g.wide && "max-[700px]:hidden")}>
           <FormSection title={g.title}>
             {g.items.map(([k, v, links, badge]) => (
@@ -79,6 +88,6 @@ export default function BantuanPage() {
           </FormSection>
         </div>
       ))}
-    </SayaFrame>
+    </>
   );
 }

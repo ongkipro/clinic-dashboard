@@ -8,7 +8,7 @@ import { CALLERS } from "./labels";
 
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
 export type CallsData = Base | { kind: "ok"; ctx: RenderedContext; role: string; today: string; calls: FollowUpCall[] };
-export type CallData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; today: string; branch: string; call: FollowUpCall };
+export type CallData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; today: string; branch: string; me: string; call: FollowUpCall };
 
 async function context() {
   const rc = await requestContext();
@@ -34,7 +34,8 @@ export async function loadCall(id: string): Promise<CallData> {
       const call = d.calls.find((k) => k.id === id);
       if (!call) continue;
       const branch = (await db.query(`select name from branches where id = $1`, [x.c.activeBranchId])).rows[0]?.name as string;
-      return { kind: "ok" as const, ctx: renderedContext(x.c), role: d.role, today: d.today, branch, call };
+      const me = ((await db.query(`select display_name from staff where id = $1`, [x.c.staffId])).rows[0]?.display_name as string | undefined) ?? "";
+      return { kind: "ok" as const, ctx: renderedContext(x.c), role: d.role, today: d.today, branch, me, call };
     }
     return { kind: "not-found" as const };
   });

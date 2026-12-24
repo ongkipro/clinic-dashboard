@@ -114,11 +114,10 @@ function Overdue({ d, leads }: { d: CsSummaryData; leads: readonly WaitingLead[]
   );
 }
 
-// `alone`: nothing stands beside the table, so it stops growing and a value stays near its source.
-function Sources({ d, alone }: { d: CsSummaryData; alone: boolean }) {
+function Sources({ d }: { d: CsSummaryData }) {
   const k = d.k13;
   // six short columns: a tighter gutter lets the table fit a 390 px phone without scrolling
-  const card = { id: "sumber", title: "Konversi lead per sumber", link: { label: "Lihat lead", href: d.k14.href }, className: "[&_:is(th,td):not(:first-child)]:pl-1 [&_:is(th,td):not(:last-child)]:pr-1 @t3/page:[&_th:first-child]:w-[14%]" + (alone ? " max-w-[80em]" : "") };
+  const card = { id: "sumber", title: "Konversi lead per sumber", link: { label: "Lihat lead", href: d.k14.href }, className: "[&_:is(th,td):not(:first-child)]:pl-1 [&_:is(th,td):not(:last-child)]:pr-1 @t3/page:[&_th:first-child]:w-[14%]" };
   if ("state" in k) return <SectionCard {...card}><CardNote>{`${UNAVAILABLE}. ${k.reason}.`}</CardNote></SectionCard>;
   return (
     <TableCard {...card} description={k.period} caption="Lead, booking, datang dan bayar per sumber" from="24em" empty="Belum ada lead pada periode ini."
@@ -140,7 +139,7 @@ export function CsSummary(p: CsSummaryProps & { tabs?: readonly LinkTabItem[] })
   const cells = fillRows([
     { key: "tren", ...at.trend, body: chart },
     { key: "lewat", ...at.late, body: people },
-    { key: "sumber", ...at.sources, body: <Sources d={d} alone={!chart && !people} /> },
+    { key: "sumber", ...at.sources, body: <Sources d={d} /> },
   ].filter((c) => c.body));
   const tabs = p.tabs?.length ? { label: "Cabang", items: p.tabs } : undefined;
   return (

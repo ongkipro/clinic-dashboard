@@ -4,16 +4,18 @@
 // and signs it with the same TOTP step-up form as the examination (StepUpSign, D-01). A signed prescription is shown
 // locked with its validity and each line's dispensing state. Every form posts its rendered context and an idempotency
 // key; the key survives an unknown outcome (the action keeps n) and is rotated after a known answer.
+import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { Field } from "../../../components/ui/field";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { addRxItemAction, createRxAction, removeRxItemAction, type RxState, signRxAction } from "./actions";
+import { addRxItemAction, createRxAction, removeRxItemAction, type RxState, rxWeightAction, signRxAction } from "./actions";
 import type { CatalogOption, SheetRx } from "./data";
 import { StepUpSign } from "./forms";
 import { allergiesInName } from "./labels";
@@ -105,7 +107,11 @@ function RxCard({ base, rx, products, allergies, editable }: {
           ); })}
         </ul>
       )}
+      {signed && rx.weight_kg !== null && <p className={hintCls}>{`Berat badan ${qty(rx.weight_kg)} kg`}</p>}
       {signed && <p className={hintCls}>Resep yang sudah ditandatangani terkunci; apoteker menyiapkannya di Siapkan.</p>}
+      {/* P18: no pharmacist here, or the patient rather buys it elsewhere */}
+      {signed && rx.mine && base.ctx.r === "doctor" && rx.items[0]?.dispensing && <Link href={`/pemeriksaan/${base.visit}/resep/${rx.items[0].dispensing.id}`} prefetch={false} className={`${buttonVariants({ variant: "outline" })} justify-self-start no-underline`}>Cetak Resep</Link>}
+      {editable && rx.items.length > 0 && <WeightForm base={base} rx={rx} />}
       {editable && <AddRxItem base={base} rx={rx.id} products={products} />}
       {editable && rx.items.length > 0 && rx.valid_days && <p className={muted}>{`Setelah ditandatangani, resep berlaku ${rx.valid_days} hari.`}</p>}
       {editable && rx.items.length > 0 && (
@@ -115,6 +121,23 @@ function RxCard({ base, rx, products, allergies, editable }: {
         </StepUpSign>
       )}
     </section>
+  );
+}
+
+// P17: for a child and for medicine to swallow; never in the way of a cream or of signing.
+function WeightForm({ base, rx }: { base: Base; rx: SheetRx }) {
+  const [s, act] = useActionState<RxState, FormData>(rxWeightAction, {});
+  const asked = rx.weight_kg === null && ((rx.age !== null && rx.age < 18) || rx.items.some((i) => !i.external_use));
+  return (
+    <form action={act} key={`w${s.n ?? 0}`} aria-label="Berat badan pasien" className="grid min-w-0 gap-2 border-t border-border pt-3">
+      <Hidden {...base} rx={rx.id} /><Key />
+      <div className="flex min-w-0 flex-wrap items-end gap-2">
+        <Field label="Berat badan (kg)" optional={!asked} className="max-w-64 flex-[1_1_12rem]">{(c) => <FormInput {...c} name="weight" lock="none" inputMode="decimal" maxLength={5} defaultValue={s.values?.weight ?? (rx.weight_kg !== null ? qty(rx.weight_kg) : rx.measured_kg !== null ? qty(rx.measured_kg) : "")} placeholder="Contoh: 52,5" />}</Field>
+        <SubmitButton variant="outline">Simpan Berat</SubmitButton>
+      </div>
+      {asked && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{rx.age !== null && rx.age < 18 ? "Pasien di bawah 18 tahun. Isi berat badannya supaya apoteker dapat memeriksa dosisnya." : "Ada obat yang diminum. Isi berat badannya supaya apoteker dapat memeriksa dosisnya."}</p>}
+      <FormNotice answer={s} />
+    </form>
   );
 }
 

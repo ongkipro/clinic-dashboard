@@ -1,5 +1,5 @@
 "use client";
-// Checklist cards with their edit form (UX-41), the read-only table once the checklist is locked, and Tandai Siap Live (PR-59). Buttons appear only for
+// Checklist cards with their edit form (UX-41), the read-only table once the checklist is locked, and Mulai Beroperasi (PR-59). Buttons appear only for
 // roles that may use them; the database decides again and names a go-live blocker when it refuses.
 import { useState } from "react";
 import { NativeSelect } from "../../../../components/ui/native-select";
@@ -16,6 +16,8 @@ const STATUS: Record<ChecklistItem["status"], { label: string; badgeTone: Status
   not_applicable: { label: "Tidak dipakai", badgeTone: "neutral" },
 };
 const OPTIONAL = new Set(["payment_port", "waba", "satusehat"]);
+// q-privacy-1: chosen when the number is connected and hard to change later; the clinic's privacy page says the messages are kept in Indonesia.
+const HINT: Partial<Record<string, string>> = { waba: "Saat menghubungkan nomor klinik, pilih penyimpanan pesan di Indonesia. Tulis di catatan bahwa pilihannya sudah diperiksa." };
 
 export function ChecklistEditor(p: { tenantId: string; items: ChecklistItem[]; staff: { id: string; name: string }[]; label: string }) {
   return (
@@ -101,6 +103,7 @@ function Row({ tenantId, item, staff }: { tenantId: string; item: ChecklistItem;
           </div>
         </dl>
       )}
+      {HINT[item.item] && item.status !== "not_applicable" && <p className={s.boxMuted}>{HINT[item.item]}</p>}
       {item.note && <p className={s.boxMuted}>{item.status === "open" ? "Kendala: " : "Catatan: "}{item.note}</p>}
       {error && (
         <p className={s.alert} role="alert">
@@ -188,7 +191,7 @@ export function GoLive({ tenantId, ready }: { tenantId: string; ready: boolean }
   if (!ready) {
     return (
       <button type="button" className={s.primary} aria-disabled="true" aria-describedby="golive">
-        Tandai Siap Live
+        Mulai Beroperasi
       </button>
     );
   }
@@ -216,10 +219,10 @@ export function GoLive({ tenantId, ready }: { tenantId: string; ready: boolean }
         <label className={s.label} htmlFor="golive-reason">
           Catatan
         </label>
-        <input className={s.input} id="golive-reason" name="reason" defaultValue="Ceklis onboarding lengkap, klinik siap melayani" placeholder="Tulis catatan kesiapan live" minLength={10} maxLength={500} required />
+        <input className={s.input} id="golive-reason" name="reason" defaultValue="Ceklis onboarding lengkap, klinik siap melayani" placeholder="Tulis catatan kesiapan klinik" minLength={10} maxLength={500} required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
-        Tandai Siap Live
+        Mulai Beroperasi
       </button>
     </form>
   );

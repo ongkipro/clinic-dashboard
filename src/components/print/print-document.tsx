@@ -7,6 +7,8 @@ export type PrintDocumentProps = {
   clinic: string;
   branch: string;
   address?: string | null;
+  // A clinic registered for VAT: the name above is the PT, and this is its address and NPWP as registered; the branch follows.
+  registered?: { npwp: string | null; address: string | null } | null;
   title: string;
   // The table or tables; a plain <table> is styled here.
   children: ReactNode;
@@ -18,11 +20,13 @@ export type PrintDocumentProps = {
   printedAt: string;
 };
 
-export function PrintDocument({ clinic, branch, address, title, children, reason, signatures = [], printedBy, printedAt }: PrintDocumentProps) {
+export function PrintDocument({ clinic, registered, branch, address, title, children, reason, signatures = [], printedBy, printedAt }: PrintDocumentProps) {
   return (
     <article data-print="a4" aria-label={title}>
       <header>
         <p data-part="clinic">{clinic}</p>
+        {registered?.address && <p>{registered.address}</p>}
+        {registered?.npwp && <p>{`NPWP ${registered.npwp}`}</p>}
         <p>{branch}</p>
         {address && <p>{address}</p>}
       </header>

@@ -21,6 +21,8 @@ export const MOVE_LABEL: Record<string, string> = {
   receive: "Terima", adjust: "Penyesuaian", issue: "Keluar ke ruang", consume: "Dipakai", return: "Kembali", waste: "Terbuang",
   transfer_out: "Transfer keluar", transfer_in: "Transfer masuk", supplier_return: "Retur pemasok", dispense: "Diserahkan",
 };
+// Goods given to a room are two lines: out of the store and into the room's depot. The second one is not "Keluar".
+export const moveName = (m: { kind: string; quantity: number }) => (m.kind === "issue" && Number(m.quantity) > 0 ? "Masuk ke ruang" : MOVE_LABEL[m.kind] ?? "Lainnya");
 export const REASON_LABEL: Record<string, string> = { stok_awal: "Stok awal", penerimaan: "Penerimaan" };
 export const UNFIT_LABEL: Record<string, string> = {
   expired: "Kedaluwarsa", recalled: "Ditarik", quarantined: "Karantina", temperature_excursion: "Suhu menyimpang", vial_lapsed: "Lewat batas pakai", vial_unwanted: "Sisa vial tidak dipakai",

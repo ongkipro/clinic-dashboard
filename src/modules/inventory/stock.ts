@@ -66,6 +66,7 @@ const qty = (q: Qty) => {
 export type ItemInput = {
   catalogItemId?: string; unit: string; vialSize?: Qty | null; openedUseHours?: number | null; storage: Storage;
   registrationNo?: string | null; highValue: boolean; active: boolean;
+  openedUseSource?: string | null; // P10 (0329): the leaflet the hours come from; left out = unchanged
   // 0217: left out = unchanged. patientUse: one patient per opened vial, several, or a tool never shared. markReason: why a mark is removed.
   toxin?: boolean; patientUse?: PatientUse | null; purchaseUnit?: string | null; packSize?: Qty | null; markReason?: string | null;
 };
@@ -79,6 +80,7 @@ export async function saveItem(db: pg.ClientBase, key: string, itemId: string | 
   if (i.purchaseUnit !== undefined) p.purchase_unit = i.purchaseUnit;
   if (i.packSize !== undefined) p.pack_size = i.packSize ? qty(i.packSize) : null;
   if (i.markReason) p.mark_reason = i.markReason;
+  if (i.openedUseSource !== undefined) p.opened_use_source = i.openedUseSource;
   const out = await command<string>(db, "stock_item_save", key, { item_id: itemId, item: p }, `select stock_item_save($1, $2::jsonb) as r`, [itemId, JSON.stringify(p)]);
   return { itemId: out.result, replayed: out.replayed };
 }
@@ -163,6 +165,7 @@ export type BatchRow = {
   holdings: { depot_id: string; quantity: number }[];
 };
 export type ItemDetail = Omit<ItemRow, "quantity" | "fit_quantity" | "near_expiry" | "unfit" | "min_qty" | "target_qty" | "low"> & {
+  opened_use_source: string | null;
   patient_use: PatientUse | null; marks: { mark: "toxin" | "high_value"; active: boolean; reason: string | null; at: string; by_name: string | null }[];
   catalog_item_id: string; registration_no: string | null; branch_id: string; next_batch_id: string | null;
   level: { min_qty: number; target_qty: number } | null; batches: BatchRow[];
@@ -194,7 +197,8 @@ export type CountDetail = {
 export type DisposalView = {
   disposals: { id: string; batch_id: string; batch_no: string; name: string; unit: string; quantity: number; value: number; cause: string; reason: string;
     level: DisposalLevel; state: "posted" | "pending_approval" | "rejected" | "cancelled"; approval_id: string | null; requested_at: string;
-    requested_by_name: string | null; witness_name: string | null; vial: boolean; depot_name: string | null }[];
+    requested_by_name: string | null; witness_name: string | null; vial: boolean; depot_name: string | null;
+    reported: boolean; report_due: boolean /* P15 (0330): medicine, cosmetic or toxin destroyed since then, not reported */ }[];
   witnesses: { id: string; name: string }[];
 };
 export type ItemOption = { catalog_item_id: string; code: string; kind: "material" | "product"; name: string };

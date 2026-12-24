@@ -16,6 +16,6 @@ export const GUARDIAN_DOC: Record<string, string> = { ktp: "KTP wali", kartu_kel
 export const RELATION: Record<string, string> = { ayah: "Ayah", ibu: "Ibu", wali: "Wali", lainnya: "Lainnya" };
 // Grantable purposes; procedure consent belongs to Persetujuan Tindakan (T-054, DEC-052).
 export const PURPOSE: Record<string, string> = {
-  care_notice: "Layanan & rekam medis", clinical_photo: "Foto klinis (internal)", marketing_wa: "Pesan promo WhatsApp", publication: "Publikasi foto/testimoni",
+  care_notice: "Layanan & rekam medis", clinical_photo: "Foto klinis (internal)", marketing_wa: "Pesan promo WhatsApp", publication: "Publikasi foto",
 };
 export const CHANNEL: Record<string, string> = { in_person: "Tatap muka", paper: "Formulir kertas", whatsapp: "WhatsApp", phone: "Telepon" };

@@ -27,14 +27,15 @@ export function ItemPack({ value: v, typed }: { value?: ItemExtra; typed?: Typed
   );
 }
 
-export function ItemMarks({ value: v, typed }: { value?: ItemExtra & { high_value: boolean }; typed?: Typed }) {
+export function ItemMarks({ value: v, typed, onToxin }: { value?: ItemExtra & { high_value: boolean }; typed?: Typed; onToxin?: (on: boolean) => void }) {
   const [toxin, setToxin] = useState(v?.toxin ?? false);
+  const [use, setUse] = useState<string>(v?.patient_use ?? "");
   const [high, setHigh] = useState(v?.high_value ?? false);
   const removed = (v?.toxin && !toxin) || (v?.high_value && !high);
   return (
     <div className="grid min-w-0 flex-[1_1_100%] gap-3">
       <div className="flex min-w-0 flex-wrap gap-x-6 gap-y-2">
-        <label className={CHECK}><input type="checkbox" name="toxin" defaultChecked={toxin} onChange={(e) => setToxin(e.target.checked)} className="size-5" /> Toksin (dihitung setiap hari)</label>
+        <label className={CHECK}><input type="checkbox" name="toxin" defaultChecked={toxin} onChange={(e) => { setToxin(e.target.checked); onToxin?.(e.target.checked); if (e.target.checked && !use) setUse("one"); }} className="size-5" /> Toksin (dihitung setiap hari)</label>
         <label className={CHECK}><input type="checkbox" name="high_value" defaultChecked={high} onChange={(e) => setHigh(e.target.checked)} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
       </div>
       {removed && (
@@ -42,8 +43,8 @@ export function ItemMarks({ value: v, typed }: { value?: ItemExtra & { high_valu
           <input {...c} name="mark_reason" required minLength={3} maxLength={300} defaultValue={typed?.mark_reason ?? ""} placeholder="Contoh: salah tanda sejak awal" className={FIELD_INPUT} />
         )}</Field>
       )}
-      <Field label="Pemakaian setelah dibuka" help="Kemasan satu pasien yang dipakai lagi untuk pasien lain ditahan sampai dokter menulis alasannya. Alat tidak pernah dipakai bersama. Alat tanpa ukuran vial selalu dicatat utuh, misalnya 1, bukan setengah." className="max-w-md">{(c) => (
-        <FormSelect {...c} name="patient_use" defaultValue={v?.patient_use ?? ""}>
+      <Field label="Pemakaian setelah dibuka" help="Kemasan satu pasien yang dipakai lagi untuk pasien lain ditahan sampai dokter menulis alasannya. Alat tidak pernah dipakai bersama. Alat tanpa ukuran vial selalu dicatat utuh, misalnya 1, bukan setengah. Kosmetik dalam jar atau tube: tulis tanggal dibuka di kemasannya, ikuti simbol jar di kemasan, dan bila tidak ada simbol paling lama 12 bulan." className="max-w-md">{(c) => (
+        <FormSelect {...c} name="patient_use" value={use} onValueChange={setUse}>
           <option value="">Belum ditentukan</option>
           {(Object.keys(PATIENT_USE_LABEL) as PatientUse[]).map((k) => <option key={k} value={k}>{PATIENT_USE_LABEL[k]}</option>)}
         </FormSelect>

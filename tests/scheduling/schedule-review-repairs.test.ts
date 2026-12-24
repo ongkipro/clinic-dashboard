@@ -12,7 +12,7 @@ import { treatmentStops } from "../../src/modules/reporting/review/review";
 import { appointmentDetail, reschedule } from "../../src/modules/scheduling/appointments/appointments";
 import { book } from "../../src/modules/scheduling/booking/booking";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
-import { type IntervalRule, intervalRule, type Moment, setIntervalRule } from "../../src/modules/treatment/intervals";
+import { type IntervalRule, intervalRule, type Moment, plannedRules, setIntervalRule } from "../../src/modules/treatment/intervals";
 import { correctRecordPerformer } from "../../src/modules/treatment/performer";
 import { addDays, dayAt, key, type P, packageWorld, type PackageWorld, why } from "../packages/package-world";
 import { stepUpForTests } from "../support/step-up";
@@ -181,6 +181,17 @@ it("a patient who waits for a doctor's service is named when a doctor who is als
   const items = async (minus: string | null) => (await q(`select id from staff_work_items($1, $2, $3, null) where kind = 'waiting'`, [w.A.tenantId, x.staffId, minus])).map((r) => r.id);
   expect(await items(null)).toEqual([]);
   expect(await items("doctor")).toEqual([consult]);
+  // the same for a treatment that has begun without a booking of this person
+  const begun = async (version: string) => {
+    const { v, items: plan } = await w.visitWith(await w.patient(w.A, w.A.b1), w.A.b1, [version]);
+    await off("treatment_executions", "treatment_executions_guard", () => q(
+      `insert into treatment_executions (tenant_id, branch_id, visit_id, plan_item_id, performer_staff_id, identity_confirmed, started_by, started_as, start_command_key) values ($1, $2, $3, $4, $5, true, $5, 'doctor', $6)`,
+      [w.A.tenantId, w.A.b1, v, plan[0], x.staffId, key()]));
+    return v;
+  };
+  const [treated] = [await begun(svc.versionId), await begun(w.facialV)];
+  expect(await items(null)).toEqual([]);
+  expect((await items("doctor")).sort()).toEqual([consult, treated].sort());
 });
 
 it("one patient, one appointment at a time: at the time she comes now, not the booked one", async () => {
@@ -233,6 +244,13 @@ describe("late money stays on the desk's list until it is in the books (DEPOSIT-
     expect(await steps()).toEqual(["refund", undefined]);
     await out();
     expect(await steps()).toEqual([undefined, undefined]);
+    // a third booking whose money is not in the books yet does not bring back the two that are settled
+    const c = await put(w.DOC, at(6, "12:00"), "", { state: "held", ago: 0 });
+    await off("appointments", "appointments_guard", () => q(`update appointments set patient_id = $2 where id = $1`, [c.id, a.pid]));
+    await w.as(w.FO, (db) => recordLateMoney(db, key(), c.id, { amount: DP, reference: "TRF-800013", sentAt: new Date(), outcome: "refund" }));
+    expect([...await steps(), await step(c.id)]).toEqual([undefined, undefined, "receive"]);
+    await pay();
+    expect([...await steps(), await step(c.id)]).toEqual([undefined, undefined, "refund"]);
   });
   it("months later as well; a booking nobody noted money for still leaves the list", async () => {
     const DAY = 24 * 60;
@@ -250,11 +268,19 @@ it("the newest confirmation of the time between treatments counts, also against 
   const set = (minDays: number | null, from: string) => w.as(w.FH, async (db) => setIntervalRule(db, key(), w.laser, {
     minDays, moments: [] as Moment[], source: minDays ? "Manual alat" : null, from, seen: ((await intervalRule(db, w.laser)).rows[0] as IntervalRule | undefined)?.id ?? null }));
   const on = async (day: number) => (await q(`select min_days from interval_rule_at($1, $2, $3)`, [w.A.tenantId, w.laser, dayAt(day)]))[0]?.min_days ?? null;
+  // who confirms needs a doctor's own permits (0344)
+  for (const [kind, branch] of [["str", null], ["sip", w.A.b1]])
+    await q(`insert into staff_credentials (tenant_id, staff_id, kind, branch_id, number, issuer, profession, valid_from, expires_on, state, recorded_by) values ($1, $2, $3, $4, $5, 'Uji', 'dokter', '2025-01-01', $6, 'pending', $7)`,
+      [w.A.tenantId, w.FH.staffId, kind, branch, `KJ-${kind}`, dayAt(365), w.OWN.staffId]);
+  await q(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where staff_id = $1`, [w.FH.staffId, w.DOC.staffId]);
   await set(14, dayAt());
   await set(42, dayAt(5));
   expect([await on(1), await on(6)]).toEqual([14, 42]); // a plan leaves today alone
+  const planned = async () => { const d = await w.as(w.FH, (db) => intervalRule(db, w.laser)); return plannedRules(d.rows, d.today).map((r) => r.min_days); };
+  expect(await planned()).toEqual([42]);
   await set(28, dayAt());
   expect([await on(1), await on(6)]).toEqual([28, 28]);
+  expect(await planned()).toEqual([]); // the page does not announce it either
   await set(null, dayAt());
   expect(await on(6)).toBeNull();
 });

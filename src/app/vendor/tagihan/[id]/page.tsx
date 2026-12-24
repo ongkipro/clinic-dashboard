@@ -2,16 +2,19 @@
 // attempts (state, rc, Advice interpretations — never the provider's text, body or payment instruction), credits, review items and the
 // billing requests with their actions. No patient data (PR-60); vendor- and tenant-entered strings are React text only.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Disclosure } from "../../../../components/ui/disclosure";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { billingDetail } from "../../../../modules/vendor/billing/console";
+import { billingDetail, type ConsoleInvoice, type PlannedBill } from "../../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantViews } from "../../_lib/shell";
 import s from "../../_lib/console.module.css";
 import { STATE, type State } from "../../tenant/tenant-list";
-import { FeeChangeForm, IssueButton, NoteForm, RequestActions, WaiverForm } from "../billing-actions";
-import { ADVICE, applied, ATTEMPT, CREDIT, day, DEFAULT_MONTHLY_FEE, INVOICE, notApplied, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, when } from "../labels";
+import { FeeChangeForm, IssueButton, MoneyDecision, NoteForm, RequestActions, TaxInvoiceForm, TransferForm, WaiverForm } from "../billing-actions";
+import { SETTINGS_HREF } from "../pengaturan/labels";
+import { ADVICE, applied, ATTEMPT, CREDIT, day, DEFAULT_MONTHLY_FEE, INVOICE, notApplied, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, SLIP, TRANSFER, when } from "../labels";
 
 export const metadata: Metadata = { title: "Tagihan Klinik" };
 
@@ -22,7 +25,65 @@ type SP = Record<string, string | string[] | undefined>;
 const HELD = "\\d+ tagihan tertahan: keputusan pajak belum lengkap\\.";
 const ISSUE = new RegExp(`^(\\d+ tagihan diterbitkan\\.( ${HELD})?|${HELD}|Tidak ada tagihan yang jatuh waktu terbit\\.)$`);
 const DONE = new Set(["Pengajuan perubahan biaya dikirim.", "Pengajuan pembebasan dikirim.", "Pengajuan disetujui.", "Pengajuan ditolak.", "Pengajuan dibatalkan.",
-  "Referensi dukungan dicatat."]);
+  "Referensi dukungan dicatat.", "Transfer dicatat. Menunggu konfirmasi Pemilik Platform.", "Transfer dikonfirmasi.", "Transfer ditolak.", "Faktur pajak dicatat.",
+  "Bukti potong diterima.", "Bukti potong ditolak."]);
+const percent = (bp: number) => `${(bp / 100).toLocaleString("id-ID")}%`;
+// "Desember 2026, 8 dari 31 hari, Rp258.065 + PPN Rp28.387": what Terbitkan Tagihan would make for one month.
+const planned = (b: PlannedBill) => `${period(b.period)}, ${b.days === b.days_in_month ? "sebulan penuh" : `${b.days} dari ${b.days_in_month} hari`}, ${rupiah(b.amount)}${
+  b.vat ? ` + PPN ${rupiah(b.vat)}` : b.vat === 0 ? " tanpa PPN" : ""}`;
+
+// What another person must still look at on one bill: money by transfer, the clinic's PPh 23 slip, the Coretax invoice number.
+function MoneyParts({ i, finance, po, today }: { i: ConsoleInvoice; finance: boolean; po: boolean; today: string }) {
+  const h = i.withholding;
+  const slip = h?.slip;
+  return (
+    <>
+      {i.transfers.length > 0 && (
+        <ul className={s.cardsAlways} aria-label={`Transfer bank ${i.number}`}>
+          {i.transfers.map((t) => (
+            <li key={t.id} className="grid min-w-0 gap-2 border-t border-border pt-3" data-transfer={t.state}>
+              <div className={s.header}><p className={s.cardTitle}>{`Transfer ${rupiah(t.amount)}`}</p><StatusBadge tone={(TRANSFER[t.state] ?? TRANSFER.recorded).badgeTone}>{(TRANSFER[t.state] ?? TRANSFER.recorded).label}</StatusBadge></div>
+              <p className={s.boxMuted}>{`Masuk ${day(t.received_on)} dari ${t.sender}, referensi ${t.reference}. Dicatat ${t.recorded_by ?? "tim KlinikMu"}${t.decided_by ? `, diputuskan ${t.decided_by}` : ""}.${t.decision_reason ? ` Alasan: ${t.decision_reason}.` : ""}`}</p>
+              {t.state === "recorded" && (po && !t.mine
+                ? <MoneyDecision action="billing-transfer-decide" id={t.id} yes="Konfirmasi" no="Tolak" done={["Transfer dikonfirmasi.", "Transfer ditolak."]}
+                  question={`Transfer ${rupiah(t.amount)} dengan referensi ${t.reference} sudah Anda lihat di mutasi bank? Setelah dikonfirmasi, tagihan ${i.number} berkurang dan tidak bisa dikembalikan.`} />
+                : <p className={s.boxMuted}>{t.mine ? "Anda yang mencatat. Pemilik Platform lain yang mengonfirmasi." : "Menunggu Pemilik Platform."}</p>)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {h && (
+        <div className="grid min-w-0 gap-2 border-t border-border pt-3" data-withholding>
+          <div className={s.header}><p className={s.cardTitle}>{`Klinik memotong PPh 23 ${percent(h.rate_bp)}: ${rupiah(h.amount)}`}</p>
+            {slip ? <StatusBadge tone={(SLIP[slip.state] ?? SLIP.submitted).badgeTone}>{(SLIP[slip.state] ?? SLIP.submitted).label}</StatusBadge>
+              : <StatusBadge tone={h.lapsed ? "danger" : "warning"}>{h.lapsed ? "Bukti potong tidak datang" : "Menunggu bukti potong"}</StatusBadge>}</div>
+          {slip ? (
+            <>
+              <p className={s.boxText}>{`Nomor ${slip.number}, tanggal ${day(slip.date)}, nominal ${rupiah(slip.amount)}.${slip.reason ? ` Alasan: ${slip.reason}.` : ""}`}</p>
+              <a className={s.inlineLink} href={`/vendor/tagihan/bukti-potong/${slip.id}`} download>{`Unduh ${slip.file_name}`}</a>
+              {slip.state === "submitted" && finance && <MoneyDecision action="billing-slip-decide" id={slip.id} yes="Terima Bukti Potong" no="Tolak" done={["Bukti potong diterima.", "Bukti potong ditolak."]}
+                question={`Nomor, nominal, dan NPWP KlinikMu di bukti potong sudah cocok? ${rupiah(slip.amount)} dihitung sebagai bagian yang sudah dibayar.`} />}
+            </>
+          ) : (
+            <p className={s.boxMuted}>{h.lapsed ? "Batas waktunya lewat, jadi bagian ini kembali menjadi sisa tagihan biasa. Bukti yang datang terlambat tetap bisa diterima."
+              : h.expected_by && h.ends_on ? `Ditunggu sampai ${day(h.expected_by)}. Bila belum ada pada ${day(h.ends_on)}, bagian ini kembali menjadi sisa tagihan.` : "Batas waktu dihitung setelah sisa tagihan lainnya dibayar."}</p>
+          )}
+        </div>
+      )}
+      {i.tax_invoice && <p className={s.boxMuted}>{`Faktur pajak ${i.tax_invoice.number}, ${day(i.tax_invoice.date)}.`}</p>}
+      {finance && (i.state === "issued" || i.state === "paid") && (
+        <Disclosure summary={i.state === "paid" ? "Catat transfer lebih" : "Catat transfer bank"}>
+          <TransferForm invoiceId={i.id} number={i.number} payable={i.payable} today={today} />
+        </Disclosure>
+      )}
+      {finance && i.vat_status === "pkp" && (
+        <Disclosure summary={i.tax_invoice ? "Ganti nomor faktur pajak" : "Catat nomor faktur pajak"}>
+          <TaxInvoiceForm invoiceId={i.id} number={i.number} today={today} />
+        </Disclosure>
+      )}
+    </>
+  );
+}
 const nextMonth = () => {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
   const y = Number(p.year); const m = Number(p.month);
@@ -58,6 +119,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
   const name = d.tenant.name ?? "Belum ada nama badan usaha";
   const state = STATE[d.tenant.state as State];
   const now = new Date();
+  const today = now.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={name}>
       <div className={s.page}>
@@ -66,11 +128,13 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
             <h1 className={s.title}>{name}</h1>
             {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
           </div>
-          {(finance || po) && <IssueButton tenantId={d.tenant.id} />}
+          {(finance || po) && <IssueButton tenantId={d.tenant.id} plan={d.plan.length === 0 ? undefined : d.plan.length === 1 ? `tagihan ${planned(d.plan[0])}` : `${d.plan.length} tagihan`} />}
         </div>
-        <LinkTabs label="Data tenant" items={tenantViews(roles, d.tenant.id, HREF)} as="nav" />
+        <LinkTabs label="Data klinik" items={tenantViews(roles, d.tenant.id, HREF)} as="nav" />
         {done && <p className={s.notice} role="status">{done}</p>}
 
+        <div className={s.columns}>
+        <div className={s.stack}>
         {d.reviews.length > 0 && (
           <section className={s.section} aria-labelledby="tinjauan">
             <h2 id="tinjauan" className={s.sectionTitle}>Perlu Ditinjau</h2>
@@ -86,8 +150,23 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
         <section className={s.section} aria-labelledby="tagihan">
           <h2 id="tagihan" className={s.sectionTitle}>Tagihan</h2>
           {(finance || po) && (
-            // No process issues by itself yet (billing.ts `issue` has no caller), so the page names the rule and no next date.
-            <p className={s.boxMuted}>Tagihan pertama dihitung sejak klinik aktif, berikutnya per tanggal 1. Terbitkan Tagihan membuat yang sudah waktunya; tanggal dan nominalnya dihitung sistem.</p>
+            // V1: a person issues the first bill after reading it here; the daily job (vendor.billing_daily) issues the later months.
+            <p className={s.boxMuted}>Tagihan pertama diterbitkan Keuangan Vendor setelah memeriksa angkanya di sini. Bulan berikutnya terbit otomatis setiap tanggal 1.</p>
+          )}
+          {d.plan.length > 0 && (
+            <div className={s.card} data-plan>
+              <p className={s.cardTitle}>{d.invoices.length === 0 ? "Siap diterbitkan: tagihan pertama" : "Siap diterbitkan"}</p>
+              <dl className={s.pairs}>
+                {d.plan.map((b) => (
+                  <div key={b.period}><dt>{`${period(b.period)}, jatuh tempo ${day(b.due_date)}`}</dt>
+                    <dd>{`${rupiah(b.fee_amount)} sebulan${b.fee_default ? " (biaya standar)" : ""}${b.days === b.days_in_month ? "" : `, ${b.days} dari ${b.days_in_month} hari`} = ${rupiah(b.amount)}${b.vat === null ? "" : b.vat > 0 ? `, PPN ${rupiah(b.vat)}` : ", tanpa PPN"}`}</dd></div>
+                ))}
+              </dl>
+              {d.plan.some((b) => b.vat === null) && (
+                <p className={s.boxMuted}>Belum bisa terbit: status PKP atau cara menghitung PPN belum disetujui. <Link prefetch={false} className={s.inlineLink} href={SETTINGS_HREF}>Buka Pajak & Rekening</Link></p>
+              )}
+              {d.plan.some((b) => b.fee_default) && finance && <p className={s.boxMuted}>Memakai biaya standar. Bila klinik ini punya harga lain, ajukan perubahan biaya dulu.</p>}
+            </div>
           )}
           {d.invoices.length === 0 ? <ListEmpty title="Belum ada tagihan." /> : (
             <ul className={`${s.cards} ${s.cardsAlways}`}>
@@ -102,9 +181,10 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                       <div><dt>Biaya bulanan</dt><dd>{`${rupiah(i.fee_amount)}${i.fee_source === "default" ? " (standar)" : ""}`}</dd></div>
                       {i.kind === "first" && <div><dt>Prorata</dt><dd>{`${i.proration.days} dari ${i.proration.days_in_month} hari`}</dd></div>}
                       <div><dt>Jumlah</dt><dd>{rupiah(i.amount)}</dd></div>
-                      <div><dt>PPN</dt><dd>{rupiah(i.vat)}</dd></div>
+                      <div><dt>PPN</dt><dd>{i.vat_status === "non_pkp" ? "Tidak dikenakan (bukan PKP)" : rupiah(i.vat)}</dd></div>
                       <div><dt>Total</dt><dd>{rupiah(i.total)}</dd></div>
                       <div><dt>Sisa tagihan</dt><dd>{rupiah(i.outstanding)}</dd></div>
+                      {i.payable !== i.outstanding && <div><dt>Ditagih sekarang</dt><dd>{rupiah(i.payable)}</dd></div>}
                     </dl>
                     {i.reminders.length > 0 && (
                       <p className={s.boxMuted}>{`Pengingat terkirim: ${i.reminders.map((m) => `${REMINDER[m.kind] ?? m.kind} (${when(m.sent_at)})`).join(", ")}`}</p>
@@ -114,6 +194,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                         {i.attempts.map((a) => (
                           <li key={a.id} className="grid min-w-0 gap-2 border-t border-border pt-3">
                             <p className={s.boxText}>{`${a.reff_id} · ${a.channel} · ${rupiah(a.amount)} · ${ATTEMPT[a.state] ?? a.state}${a.rc ? ` · kode AutoLaris ${a.rc}` : ""}`}</p>
+                            {a.channel_cost !== null && a.channel_cost > 0 && <p className={s.boxMuted}>{`Biaya penyedia ${rupiah(a.channel_cost)}, ditanggung KlinikMu.`}</p>}
                             {a.observations.length > 0 && (
                               <ul className={s.cardsAlways} aria-label="Jawaban AutoLaris">
                                 {a.observations.map((o, k) => <li key={k} className={s.boxMuted}>{`${when(o.at)} · ${ADVICE[o.interpreted] ?? o.interpreted}${o.rc ? ` · kode AutoLaris ${o.rc}` : ""}${o.status ? ` · status ${o.status}` : ""}`}</li>)}
@@ -125,6 +206,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                         ))}
                       </ul>
                     )}
+                    <MoneyParts i={i} finance={finance} po={po} today={today} />
                   </li>
                 );
               })}
@@ -170,6 +252,8 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
           )}
         </section>
 
+        </div>
+        <div className={s.side}>
         <section className={s.section} aria-labelledby="biaya">
           <h2 id="biaya" className={s.sectionTitle}>Biaya Bulanan</h2>
           <dl className={s.facts}>
@@ -186,6 +270,8 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
             </dl>
           </section>
         )}
+        </div>
+        </div>
       </div>
     </ConsoleShell>
   );

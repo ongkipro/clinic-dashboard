@@ -2,6 +2,8 @@
 // no data access. Order: compact header, "Perlu ditangani" strip, main figures, setup line, trend beside league and aging, funnel, the
 // remaining figures (kit: components/dashboard; the arrangement per page width: cells.ts). Every figure links to the records behind it through a caller-supplied href (PR-33); an
 // unavailable figure reads "Belum tersedia" with its reason, never Rp0. States other than ready are the ListPage template's.
+import { BranchTargetCard } from "../../../../components/dashboard/branch-target";
+import type { BranchTargets } from "../../../../modules/commission/targets/targets";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -39,7 +41,7 @@ type Missing = { label: string; reason?: string };
 
 // An Amount as the card's value or its reason.
 const shown = (a: Amount) => (a.state === "value" ? { value: rp(a.rp) } : { unavailable: a.reason });
-const compared = (k: { amount: Amount; previous: Amount }, period: Period) => delta(k.amount, k.previous, period.previousLabel) ?? undefined;
+const compared = (k: { amount: Amount; previous: Amount }, period: Period) => delta(k.amount, k.previous, period.previousLabel, period.whole) ?? undefined;
 
 function contribution(c: Contribution) {
   return c.note && c.amount.state === "value" ? `${money(c.amount)} · ${K7_NOTE[c.note]}` : c.note ? K7_NOTE[c.note] : money(c.amount);
@@ -151,9 +153,7 @@ function moreFigures(d: OwnerSummaryData, period: Period): { cards: React.Compon
   const stock: { value: string; note: string } | { unavailable: string } = "state" in d.k18 ? { unavailable: d.k18.reason }
     : { value: `${count(d.k18.belowMin)} item`, note: `${count(d.k18.expiring30)} batch dekat kedaluwarsa · ${count(d.k18.countVariance)}\u00a0selisih hitung stok` };
   const all = [
-    { id: "k17", label: "Komisi terutang", basis: "Posisi hari ini", href: d.k17.href, ...shown(d.k17.amount), ...(d.k17.staffDebt ? { note: `Piutang staf: ${money({ state: "value", rp: d.k17.staffDebt })}` } : {}) },
     { id: "k18", label: "Risiko stok", basis: "Di bawah minimum", href: d.k18.href, ...stock },
-    { id: "k3", label: "Penjualan", basis: period.label, href: d.k3.href, ...shown(d.k3.amount), delta: compared(d.k3, period) },
     { id: "k6", label: "Paket kedaluwarsa ke saldo", basis: period.label, href: d.k6.href, ...shown(d.k6.amount) },
   ];
   const known = all.filter((k) => !("unavailable" in k));
@@ -161,7 +161,7 @@ function moreFigures(d: OwnerSummaryData, period: Period): { cards: React.Compon
   return { cards: known, missing: all.flatMap((k) => ("unavailable" in k ? [{ label: k.label, reason: k.unavailable }] : [])) };
 }
 
-function SummaryBody({ d, period, setup, league, leagueHref }: { d: OwnerSummaryData; period: Period; setup?: SetupItem[]; league?: LeagueRow[]; leagueHref?: string }) {
+function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d: OwnerSummaryData; period: Period; target?: BranchTargets | null; one?: boolean; setup?: SetupItem[]; league?: LeagueRow[]; leagueHref?: string }) {
   const more = moreFigures(d, period);
   const aging = BUCKETS.map(([key, label]) => ({ key, label, a: d.k4.aging[key] }));
   const unknownAge = aging.find((b) => b.a.state !== "value")?.a;
@@ -207,11 +207,21 @@ function SummaryBody({ d, period, setup, league, leagueHref }: { d: OwnerSummary
       <KpiGrid label="Angka utama" cols={4}>
         <KpiCard id="k1" label="Uang masuk" basis={period.label} href={d.k1.href} {...shown(d.k1.amount)} delta={compared(d.k1, period)} trend={trendOf("k1")} detail={perBranchAndWeek("k1", d.trend, league, period)} />
         <KpiCard id="k2" label="Layanan selesai" basis={period.label} href={d.k2.href} {...shown(d.k2.amount)} delta={compared(d.k2, period)} trend={trendOf("k2")} detail={perBranchAndWeek("k2", d.trend, league, period)} />
+        {/* K10 counts visits: over a day that is the people who came, over a week somebody may count twice */}
+        <KpiCard id="k10" label={period.whole ? "Pasien hari ini" : "Kunjungan pasien"} basis={period.label}
+          {...(d.k10.state === "value" ? { value: count(d.k10.newPatients + d.k10.returning), note: `${count(d.k10.newPatients)} baru, ${count(d.k10.returning)} kembali` } : { unavailable: d.k10.reason })} />
+        <KpiCard id="k20" label="Rata-rata per tagihan" basis={`${period.label}, dari penjualan`}
+          {...(d.k20.state === "unavailable" ? { unavailable: d.k20.reason } : d.k20.average === null ? { value: "Belum ada tagihan" } : { value: rp(d.k20.average), note: `${count(d.k20.invoices)} tagihan` })} />
+      </KpiGrid>
+      <KpiGrid label="Posisi dan penjualan" cols={4}>
         <KpiCard id="k4" label="Piutang" basis="Posisi hari ini" href={d.k4.href} {...shown(d.k4.amount)} note={`Lebih dari 90 hari: ${money(d.k4.aging.d90)}`}
           trend={!unknownAge && <FigureShares values={aging.map(({ a }) => amountOf(a) ?? 0)} />} detail={!unknownAge && <DetailPart title="Umur piutang">{ages}</DetailPart>} />
         <KpiCard id="k5" label="Kewajiban prabayar" basis="Posisi hari ini" href={d.k5.href} {...shown(d.k5.amount)} note={`Paket kedaluwarsa ≤ 30 hari: ${money(d.k5.packageExpiry30)}`} />
+        <KpiCard id="k3" label="Penjualan" basis={period.label} href={d.k3.href} {...shown(d.k3.amount)} delta={compared(d.k3, period)} />
+        <KpiCard id="k17" label="Komisi terutang" basis="Posisi hari ini" href={d.k17.href} {...shown(d.k17.amount)} note={d.k17.staffDebt ? `Piutang staf: ${money({ state: "value", rp: d.k17.staffDebt })}` : undefined} />
       </KpiGrid>
       {setup && <SetupCard items={setup} />}
+      <BranchTargetCard data={target} one={one} />
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
       <div className="grid min-w-0 gap-1 @t3/page:grid-cols-2 @t3/page:gap-x-4">
         <p className={muted}>{`Dasar periode: ${period.basis.charAt(0).toLowerCase()}${period.basis.slice(1)}. Layanan selesai menurut cabang pelaksana, penjualan menurut cabang penjual, keduanya tanpa PPN.`}{period.comparison && <span className="hidden max-[699px]:inline">{` ${period.comparison}.`}</span>}</p>
@@ -229,14 +239,14 @@ function comparedScope(period: Period, ...before: string[]) {
 }
 
 // UX-20: consolidated or one-branch owner summary. `primary` and `actions` are the owner's page actions of 19:46 (Setujui; Ekspor, Kirim Ringkasan).
-export function OwnerSummary(p: OwnerSummaryProps & { filters?: Filter[]; primary?: { label: string; href: string }; actions?: HeaderAction[]; setup?: SetupItem[]; goLive?: GoLiveRow[] }) {
+export function OwnerSummary(p: OwnerSummaryProps & { filters?: Filter[]; primary?: { label: string; href: string }; actions?: HeaderAction[]; setup?: SetupItem[]; goLive?: GoLiveRow[]; target?: BranchTargets | null }) {
   const title = p.title ?? "Ringkasan";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   return (
     <DashboardPage as={p.as}>
       <DashboardHeader title={title} scope={comparedScope(p.period, p.scope.label)} tabs={p.filters && { label: "Periode", items: p.filters }} actions={p.actions} primary={p.primary} />
       {p.goLive && <GoLiveCard rows={p.goLive} />}
-      <SummaryBody d={p.state.data} period={p.period} setup={p.setup} league={p.league} leagueHref={p.leagueHref} />
+      <SummaryBody d={p.state.data} period={p.period} setup={p.setup} league={p.league} leagueHref={p.leagueHref} target={p.target} one={p.scope.filtered} />
     </DashboardPage>
   );
 }
@@ -297,12 +307,12 @@ function K9Expansion({ d, branch }: { d: LeagueRow["k9Detail"]; branch: string }
   );
 }
 
-// Branch cards across, by the number of branches: never more columns than branches, and four go from two to four, so no column stays empty. A
-// card stops growing at about 40em, so a value never stands far from its label.
+// Branch cards across, by the number of branches: never more columns than branches, and four go from two to four, so no column stays empty. They end
+// with the frame (ADAPTIVE.md 14).
 const ACROSS = {
-  1: "max-w-[40em]",
-  2: "max-w-[81em] @t2/page:grid-cols-2",
-  3: "max-w-[122em] @t2/page:grid-cols-2 @t3/page:grid-cols-3",
+  1: "",
+  2: "@t2/page:grid-cols-2",
+  3: "@t2/page:grid-cols-2 @t3/page:grid-cols-3",
   4: "@t2/page:grid-cols-2 @t5/page:grid-cols-4",
   5: "@t2/page:grid-cols-2 @t3/page:grid-cols-3 @t5/page:grid-cols-4",
 } as const;
@@ -383,7 +393,7 @@ export function BranchLeague(p: LeagueProps & { filters?: Filter[] }) {
 
 // UX-37 branch detail: the same cards as UX-20, for one branch (no strip, setup or league). `filters`: the period tabs of the home page (R4
 // 147 P2); the way back comes before the content.
-export function BranchDetail(p: BranchDetailProps & { filters?: Filter[] }) {
+export function BranchDetail(p: BranchDetailProps & { filters?: Filter[]; target?: BranchTargets | null }) {
   const back = { label: "Semua cabang", href: p.backHref };
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={p.branch} back={back} state={p.state} />;
   return (
@@ -392,7 +402,7 @@ export function BranchDetail(p: BranchDetailProps & { filters?: Filter[] }) {
         <BackLink {...back} />
         <DashboardHeader title={p.branch} scope={p.period.comparison && comparedScope(p.period)} tabs={p.filters && { label: "Periode", items: p.filters }} />
       </div>
-      <SummaryBody d={p.state.data} period={p.period} />
+      <SummaryBody d={p.state.data} period={p.period} target={p.target} one />
     </DashboardPage>
   );
 }

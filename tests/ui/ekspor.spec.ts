@@ -3,7 +3,7 @@
 // - Enters live 6-digit TOTP and submits "Mulai Ekspor" -> queued state shown
 // - Ready seeded export downloads via POST /ekspor/[id]/unduh (never GET/HEAD -> 405 verified!),
 //   verifies Cache-Control: private, no-store, X-Content-Type-Options: nosniff, and independent ZIP/manifest check
-// - Non-owner (Admin Pusat) sees BlockedState ("Ekspor penuh hanya untuk Owner") on /ekspor and /ekspor/backup
+// - Non-owner (Admin Pusat) sees the refusal ("Anda tidak memiliki akses ke ekspor data klinik") on /ekspor and /ekspor/backup
 // - Zero horizontal overflow, targets >= 44px, zero unnamed controls, zero console/hydration errors.
 // Seed: tests/ui/seeds/ekspor.seed.ts — run: pnpm ui:run tests/ui/ekspor.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -168,7 +168,7 @@ async function run() {
     // Open /ekspor/backup -> honest "Belum terpantau" signals
     await page.goto(`${BASE}/ekspor/backup`);
     await page.getByRole("heading", { name: "Status Backup" }).waitFor();
-    await page.getByText("Catatan backup dari vendor belum tersedia").first().waitFor();
+    await page.getByText("Catatan backup dari KlinikMu belum tersedia").first().waitFor();
     await measure(page, "backup_1180", "backup-1180.png");
     flow.push(["backup_not_measured", true]);
     await ctx1.close();
@@ -179,10 +179,10 @@ async function run() {
     await p2.setViewportSize({ width: 1180, height: 900 });
     await signIn(p2, seed.people.ap.email);
     await p2.goto(`${BASE}/ekspor`);
-    await p2.getByText("Ekspor penuh hanya untuk Owner.").waitFor();
+    await p2.getByText("Anda tidak memiliki akses ke ekspor data klinik.").waitFor();
     await measure(p2, "ap_blocked_ekspor_1180");
     await p2.goto(`${BASE}/ekspor/backup`);
-    await p2.getByText("Status backup hanya untuk Owner.").waitFor();
+    await p2.getByText("Anda tidak memiliki akses ke status backup.").waitFor();
     flow.push(["non_owner_blocked", true]);
     await ctx2.close();
 

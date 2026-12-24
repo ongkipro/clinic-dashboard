@@ -80,7 +80,7 @@ async function webField(db: Parameters<typeof getSiteAdminView>[0], id: string):
   }
 }
 
-export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[]; keptStaffIds?: string[] }> {
+export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[]; keptStaffIds?: string[]; pkp?: boolean }> {
   if (!UUID.test(id)) return { kind: "not-found" };
   const x = await context();
   if (x.kind !== "ok") return x;
@@ -98,7 +98,7 @@ export async function loadService(id: string, opts: { staff?: boolean } = {}): P
       for (const r of (await db.query(`select id, display_name from staff where id = any($1::uuid[])`, [[...named]])).rows) staffNames[r.id] = r.display_name;
     }
     return {
-      kind: "ok" as const, item, commercial, versions, staffNames,
+      kind: "ok" as const, item, commercial, versions, staffNames, ...(opts.staff ? { pkp: await clinicIsPkp(db) } : {}),
       openReview: pending ? await openReview(db, pending) : null,
       // T-035: branch prices once the service has an active version (plan r1 P2-2).
       prices: commercial ? await (async () => {

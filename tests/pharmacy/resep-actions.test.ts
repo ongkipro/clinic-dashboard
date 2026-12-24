@@ -51,7 +51,7 @@ const { openExam } = await import("../../src/modules/clinical/exam/exam");
 const { saveItem } = await import("../../src/modules/inventory/stock");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const { renderedContext, STALE_CONTEXT } = await import("../../src/modules/org/context/context");
-const { addPrescriptionItem, createPrescription, getPrescription, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
+const { addPrescriptionItem, cancelDispensing, createPrescription, getPrescription, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
 const { releaseMedicine } = await import("../../src/modules/pharmacy/product-bill");
 const { createHarness, testPool } = await import("../rls/harness");
 const a = await import("../../src/app/(app)/pemeriksaan/actions");
@@ -87,7 +87,7 @@ const ctxOf = async (p: P): Promise<ActingContext> => resolveContext(app, p.acc,
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, await ctxOf(p), fn);
 async function acting(p: P) {
   const context = await ctxOf(p);
-  io.rc = { kind: "ok", active: { context } };
+  io.rc = { kind: "ok", active: { context, roles: [context.actingRole] } };
   return context;
 }
 // A form as the sheet renders it for `p` (the rendered context, a key), plus the action's own fields.
@@ -393,5 +393,17 @@ describe("Resep actions (D-06)", () => {
     expect(await released(DOC)).toEqual([]);
     await as(DOC, (db) => releaseMedicine(db, crypto.randomUUID(), d, { kind: "safety", reason: "Reaksi alergi" }));
     expect([await released(DOC), await released(DOC2)]).toEqual([[d], [d]]);
+  });
+
+  it("a medicine the pharmacist stopped names the reason on the doctor's sheet; another branch and another clinic read nothing", async () => {
+    const { v, rx } = await draft();
+    await add(DOC, v, rx);
+    await sign(DOC, v, rx);
+    const d = (await h.admin.query(`select d.id from dispensings d join prescription_items i on i.id = d.prescription_item_id where i.prescription_id = $1`, [rx])).rows[0].id as string;
+    const stopped = async (p: P) => { await acting(p); const s = await loadSheet(v); return s.kind === "ok" ? s.prescriptions?.find((r) => r.id === rx)?.stopped : s.kind; };
+    expect(await stopped(DOC)).toEqual({});
+    await as(PH, (db) => cancelDispensing(db, crypto.randomUUID(), d, "Alergi klindamisin"));
+    expect([await stopped(DOC), await stopped(DOC2)]).toEqual([{ [d]: "Alergi klindamisin" }, { [d]: "Alergi klindamisin" }]);
+    expect([await stopped(DOCB2), await stopped(BDOC)]).toEqual(["not-found", "not-found"]);
   });
 });

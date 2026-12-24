@@ -28,12 +28,11 @@ describe("Ringkasan Pembelian", () => {
     expect([low(buying).subtitle, low(buying).href]).toEqual(["Sisa 8 tube dari minimum 10 tube · Menteng", "/stok/item/i1?cabang=b2"]);
     expect(low({ ...buying, branches: new Map([["b2", "Menteng"]]) }).subtitle).toBe("Sisa 8 tube dari minimum 10 tube");
   });
-  it("a list the role may not read is absent; with rows the figures use the page, without they end at 80em", () => {
+  it("a list the role may not read is absent; with and without rows the figures fill the frame", () => {
     expect(pembelianLists({ ...buying, invoices: undefined }, TODAY)[2]).toBeUndefined();
     const [rows, none] = [html(h(RoleHomeView, { data: home, waiting: buying })), html(h(RoleHomeView, { data: home }))];
     expect(rows).toContain("PO terbuka (1)");
-    expect(rows).not.toContain("max-w-[80em]");
-    expect(none).toContain("max-w-[80em]");
+    for (const out of [rows, none]) expect(out).not.toMatch(/max-w-\[\d+em\]/);
     expect(none).not.toContain("Lihat semua");
   });
 });
@@ -44,7 +43,7 @@ describe("Ringkasan Apotek", () => {
     const vial = (id: string, use_by: string, lapsed = false) => ({ id, item_id: "i", name: "Toksin", batch_no: "T1", use_by, lapsed });
     const w = { watch: { batches: [], vials: [vial("lewat", "2026-12-23T03:00:00Z", true), vial("besok", "2026-12-25T02:00:00Z"), vial("nanti", "2026-12-26T03:00:00Z")] } } as unknown as ApotekWaiting;
     const lists = apotekLists(w, at);
-    expect(lists[1]!.rows.map((r) => r.key)).toEqual(["lewat", "besok"]);
+    expect(lists.find((l) => l?.id === "ra-vial")!.rows.map((r) => r.key)).toEqual(["lewat", "besok"]);
     expect(lists.filter(Boolean).map((l) => l!.href).some((x) => x.startsWith("/apotek/"))).toBe(false);
   });
 });

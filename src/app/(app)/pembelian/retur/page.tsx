@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { RakKosongScene } from "../../../../components/art/scenes";
 import { BranchSelect } from "../../../../components/shell/branch-select";
-import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { type DataColumn, DataTable, UntilTier } from "../../../../components/templates/data-table";
 import { ItemCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
@@ -15,7 +15,7 @@ import { loadReturns } from "../data";
 import { factLink, listQ, Main, muted, NotOkState, Saved } from "../frame";
 import { canSee, CREDIT_STATE, date, NO_RETURN, qty, RETURN_REASON, rp, SEGMENTS } from "../labels";
 
-export const metadata: Metadata = { title: "Retur — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Retur — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -36,11 +36,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       toolbar={<><Saved ok={q.ok} />{d.p.can_return && !d.all && d.returnable.length === 0 && <p className={muted}>{NO_RETURN}</p>}</>}
       state={d.returns.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: d.all ? "Belum ada retur ke pemasok." : "Belum ada retur ke pemasok di cabang ini." } : { kind: "rows" }}>
       <DataTable caption="Daftar retur" from="64em" rows={d.returns} rowKey={(r) => r.id} columns={[
-        { id: "barang", label: "Barang", cell: (r) => <ItemCell name={r.item} code={`Batch ${r.batch_no}`} /> },
-        ...(d.all ? [{ id: "cabang", label: "Cabang", cell: (r: Return) => names.get(r.branch_id) ?? "" }] : []),
+        { id: "barang", label: "Barang", cell: (r) => <ItemCell name={r.item} code={<>{`Batch ${r.batch_no}`}{d.all && <UntilTier at="t5">{names.get(r.branch_id) ?? ""}</UntilTier>}</>} /> },
+        ...(d.all ? [{ id: "cabang", label: "Cabang", at: "t5" as const, cell: (r: Return) => names.get(r.branch_id) ?? "" }] : []),
         { id: "jumlah", label: "Jumlah", numeric: true, cell: (r) => `${qty(r.quantity)} ${r.unit}` },
         { id: "pemasok", label: "Pemasok", cell: (r) => r.supplier_name },
-        { id: "alasan", label: "Alasan", fill: true, cell: (r) => <>{RETURN_REASON[r.reason]}<span className="block text-xs text-muted-foreground">{r.note}</span></> },
+        { id: "alasan", label: "Alasan", cell: (r) => <>{RETURN_REASON[r.reason]}<span className="block text-xs text-muted-foreground">{r.note}</span></> },
         { id: "tanggal", label: "Tanggal", cell: (r) => date(r.returned_at) },
         ...money,
         { id: "cetak", label: "Surat retur", cell: (r) => <Link href={`/pembelian/retur/${r.id}/cetak`} className={factLink}>Cetak<span className="sr-only">{` surat retur ${r.item}`}</span></Link> },

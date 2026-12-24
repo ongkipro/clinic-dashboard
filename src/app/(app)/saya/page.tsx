@@ -23,7 +23,7 @@ import { Tile } from "../../../components/ui/tile";
 import { requestContext } from "../../../modules/org/context/store";
 import { sayaPages } from "./switches";
 
-export const metadata: Metadata = { title: "Saya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Saya" };
 
 async function SayaBody() {
   await connection();

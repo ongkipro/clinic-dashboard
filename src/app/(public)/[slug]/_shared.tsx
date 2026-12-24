@@ -218,14 +218,17 @@ export function PublicShell({
 
 // A published policy page (stored text, shown as it is). The text opens with its own title line; the heading above already says it,
 // so that one line is left out when it is exactly the standard one. A phone number opens the dialler.
+const LEGAL_DATE = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" });
 export function LegalPage({ site, kind, title }: { site: PublicSiteDto; kind: LegalTemplateKind; title: string }) {
   const heading = DEFAULT_LEGAL_TEMPLATES[kind].split("\n", 1)[0].replaceAll("{{klinik.nama}}", site.brand);
-  const { body } = site.legalPages[kind];
+  const { body, version } = site.legalPages[kind];
   const text = body.startsWith(`${heading}\n`) ? body.slice(heading.length).trimStart() : body;
   return (
     <PublicShell site={site} active="legal" cta={{ page: null }}>
       <article className="grid max-w-[720px] gap-4">
         <h1 className="m-0 text-[2rem] font-bold tracking-tight">{title}</h1>
+        {/* the text is frozen in the published site version, so its date is the date that version went live (q-privacy-1) */}
+        <p className="m-0 text-sm text-[var(--label-2)]">{`Versi ${version}, berlaku sejak ${LEGAL_DATE.format(new Date(site.builtAt))}`}</p>
         <div className="whitespace-pre-line text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
           {text.split(/(\+62\d{8,12})(?!\d)/).map((part, i) =>
             i % 2 === 1 ? (

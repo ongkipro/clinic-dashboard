@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { ZONE } from "../../jadwal/labels";
 import { loadJadwalDokter } from "./data";
 
-export const metadata: Metadata = { title: "Cetak Jadwal Dokter — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Cetak Jadwal Dokter", robots: { index: false, follow: false } };
 type Q = { cabang?: string; minggu?: string };
 const TITLE = "Cetak Jadwal Dokter";
 const day = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...o, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
@@ -20,7 +21,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "jadwal staf", page: "/jadwal-staf", role: p.role }} />;
   if (p.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
-  const back = { label: "Jadwal Staf", href: `/jadwal-staf?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}` };
+  const back = { label: "Jadwal Praktik", href: `/jadwal-staf?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}` };
   if (p.doctors.length === 0) return <ListPage as="section" title={TITLE} back={back} state={{ kind: "empty", message: "Belum ada dokter yang ditugaskan di cabang ini." }} />;
   const zone = ZONE[p.branch.timezone] ?? "";
   const range = `${day(p.days[0], { day: "numeric", month: "long" })} sampai ${day(p.days[6], { day: "numeric", month: "long", year: "numeric" })}`;
@@ -29,7 +30,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <>
       <PageTitle title={TITLE} back={back} subtitle={`${p.branch.name}, ${range}`} actionSlot={<PrintButton />} />
-      {none && <p role="status" className="m-0 text-sm text-warning [overflow-wrap:anywhere]">Belum ada jam praktik dokter di minggu ini. Isi dulu di Jadwal Staf.</p>}
+      {none && <p role="status" className="m-0 text-sm text-warning [overflow-wrap:anywhere]">Belum ada jam praktik dokter di minggu ini. Isi dulu di Jadwal Praktik.</p>}
+      <PrintPreview title="Sebelum dipasang" items={["Hanya nama dokter dan jam praktiknya yang tercetak. Cuti dan alasannya tidak ikut.", "Dokter yang cuti tertulis Tidak praktik pada hari itu.", "Cetak lagi bila jadwal minggu ini berubah.", SAVE_PDF]}>
       <PrintDocument clinic={p.clinic} branch={p.branch.name} address={p.branch.address} title={`Jadwal Praktik Dokter, ${range}`} printedBy={p.printedBy} printedAt={now}>
         <table>
           <thead>
@@ -41,6 +43,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         </table>
         <p>{`Jam dalam ${zone || "waktu setempat"}. Jadwal dapat berubah, tanyakan ke petugas pendaftaran.`}</p>
       </PrintDocument>
+      </PrintPreview>
     </>
   );
 }

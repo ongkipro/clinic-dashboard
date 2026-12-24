@@ -26,7 +26,7 @@ import { ComplaintLink } from "../complaint-link";
 import { unsurveyed } from "./visits";
 import { avgText, FOLLOWUP, lowText, totals, who } from "./model";
 
-export const metadata: Metadata = { title: "Survei Kepuasan & Ulasan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Survei Kepuasan & Ulasan" };
 const TITLE = "Survei Kepuasan & Ulasan";
 const ABOUT = "Penilaian pasien setelah kunjungan, dihitung menurut cabang tempat kunjungan.";
 export const READERS = ["manager", "marketing"];

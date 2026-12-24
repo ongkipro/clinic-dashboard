@@ -397,6 +397,10 @@ describe("found by the outside review", () => {
     expect(await reason(as(DOC, (db) => triageComplaint(db, key(), taskId, "hijau", "Keluhan ringan", "kuning")))).toBe("triage_changed");
     expect(await reason(as(DOC, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah diedukasi", "kuning")))).toBe("triage_changed");
     expect(await row(taskId)).toMatchObject({ triage: "merah", state: "open" });
+    // the same new level, but the note answers a page that is no longer true
+    await as(DOC, (db) => triageComplaint(db, key(), taskId, "kuning", "Sudah membaik", "merah"));
+    expect(await reason(as(DOC, (db) => triageComplaint(db, key(), taskId, "kuning", "Hubungi lagi besok", "merah")))).toBe("triage_changed");
+    await as(DOC, (db) => triageComplaint(db, key(), taskId, "merah", "", "kuning"));
     // not readable at another branch: says so first
     expect(await code(as(DOCB2, (db) => resolveComplaint(db, key(), taskId, "edukasi", "Sudah diedukasi", "kuning")))).toBe("ERR_NOT_FOUND");
     await as(DOC, (db) => triageComplaint(db, key(), taskId, "hijau", "Sudah diperiksa", "merah"));

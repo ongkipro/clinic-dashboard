@@ -37,10 +37,11 @@ export const STORAGE: Record<string, string> = { normal: "Suhu ruang atau dingin
 export const PLACE_KIND: Record<string, string> = { fridge: "Kulkas", room: "Ruang", freezer: "Freezer" };
 export const SLOT: Record<string, string> = { morning: "Pagi", evening: "Sore" };
 export const KIT_PROBLEM: Record<string, string> = {
+  never: "Kit darurat belum pernah diperiksa",
   late: "Pemeriksaan bulanan terlambat", incomplete: "Isi kit tidak lengkap", seal_broken: "Segel kit tidak utuh", expired: "Ada isi kit yang kedaluwarsa", opened: "Kit sudah dibuka dan belum diperiksa lagi",
 };
-// Temperatures travel in tenths of a degree: 45 is 4,5 °C.
-export const degrees = (t: number) => `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(t / 10)} °C`;
+// Temperatures travel in tenths of a degree: 45 is 4,5 °C. The unit stays on the line of its number.
+export const degrees = (t: number) => `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(t / 10)}\u00a0°C`;
 export const tenthsText = (t: number | null | undefined) => (t === null || t === undefined ? "" : String(t / 10).replace(".", ","));
 export function parseTenths(s: string): number | null {
   if (!/^-?\d{1,2}([.,]\d)?$/.test(s)) return null;

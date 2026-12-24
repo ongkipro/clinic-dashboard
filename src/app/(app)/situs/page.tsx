@@ -21,8 +21,9 @@ import { PublishControls, SiteSettingsForm } from "./forms";
 import { SitusFrame, type SitusOk, TITLE } from "./frame";
 import { type Blocker, blockers, offline, TEXT_STATE, type TextState, textState } from "./labels";
 import { SiteMediaForms } from "./media-form";
+import { PromoRules } from "../../../components/templates/promo-rules";
 
-export const metadata: Metadata = { title: "Situs Klinik — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Situs Klinik" };
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -180,6 +181,7 @@ function Checks({ d: { view } }: { d: SitusOk }) {
           ))}
         </ul>
       )}
+      <PromoRules />
     </FormSection>
   );
 }

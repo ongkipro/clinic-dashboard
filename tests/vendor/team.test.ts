@@ -322,7 +322,7 @@ describe("history and privileges", () => {
       // HYG-AUDIT-94 (0185): Pengajuan Demo (platform_owner, onboarding): the list, one application, and its state change or note.
       "vendor_console_demo_application(text, text, uuid)",
       "vendor_console_demo_application_clear(text, text, uuid, text)",
-      "vendor_console_demo_application_set(text, text, uuid, text, text, text)",
+      "vendor_console_demo_application_set(text, text, uuid, text, text, text)", "vendor_console_demo_application_told(text, text, uuid, text, text, text)",
       "vendor_console_demo_applications(text, text, text)",
       // HYG-AUDIT-2 (0146): vendor-level evidence (A-19).
       "vendor_console_evidence_decide(text, text, text, text, text, text)",

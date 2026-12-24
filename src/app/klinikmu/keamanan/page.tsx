@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
   await connection();
   return siteMeta(
     "/keamanan",
-    "Keamanan Data Pasien dan Akses Vendor yang Tercatat - KlinikMu",
+    "Keamanan Data Pasien dan Akses KlinikMu yang Tercatat - KlinikMu",
     "Cara KlinikMu menjaga data pasien: verifikasi dua langkah, log audit atas akses rekam medis, dan akses tim kami lewat sesi yang disetujui Owner.",
   );
 }

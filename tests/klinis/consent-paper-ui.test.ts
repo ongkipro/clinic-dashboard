@@ -68,8 +68,9 @@ describe("after the signature (0276)", () => {
   });
   it("who explained is asked to let somebody else take the signature", () => {
     const explained = { by: "dr. Uji", at: "2026-12-24T01:00:00Z" };
-    expect(box({ explained: { ...explained, mine: true } }, false)).toContain("supaya ada saksi");
-    expect(box({ explained: { ...explained, mine: false } }, false)).not.toContain("supaya ada saksi");
+    expect(box({ explained: { ...explained, mine: true }, witness: false }, false)).toContain("Belum ada saksi. Minta perawat");
+    expect(box({ rule: false, witness: false }, false)).toContain("Dokter mengonfirmasi penjelasannya dulu");
+    expect(box({ explained: { ...explained, mine: false }, witness: true }, false)).not.toContain("Belum ada saksi");
   });
 });
 
@@ -83,10 +84,11 @@ describe("Penarikan Tertulis and Aturan Persetujuan", () => {
     await withdrawalAction({}, form({ ...b, mode: "signed", signature: PNG, unsigned_reason: "sisa ketikan" }));
     expect(m.sign.mock.calls[0][2]).toEqual({ consentId: b.consent, expectedHash: HASH, signature: Buffer.from("iVBORw0KGgo=", "base64") });
   });
-  it("the new text starts only with the lawyer's name and date; it goes off with a reason alone", async () => {
+  it("the new text starts only with the responsible doctor's name, date and tick; it goes off with a reason alone", async () => {
     const b = { key: ID(), rule: "text", reason: "Uji aturan" };
-    expect((await ruleAction({}, form({ ...b, mode: "on", from: "2027-01-01" }))).error).toContain("ahli hukum");
-    expect((await ruleAction({}, form({ ...b, mode: "on", from: "2027-01-01", read_by: "Ahli Uji" }))).error).toContain("tanggal");
+    expect((await ruleAction({}, form({ ...b, mode: "on", from: "2027-01-01" }))).error).toContain("dokter penanggung jawab");
+    expect((await ruleAction({}, form({ ...b, mode: "on", from: "2027-01-01", responsible: "dr. Uji" }))).error).toContain("tanggal");
+    expect((await ruleAction({}, form({ ...b, mode: "on", from: "2027-01-01", responsible: "dr. Uji", responsible_on: "2026-12-24" }))).error).toContain("Centang");
     expect(m.rule).not.toHaveBeenCalled();
     m.rule.mockResolvedValue({});
     expect((await ruleAction({}, form({ ...b, mode: "off", from: "2027-01-01" }))).ok).toBe("Aturan disimpan.");

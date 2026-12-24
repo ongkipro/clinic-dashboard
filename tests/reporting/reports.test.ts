@@ -424,12 +424,12 @@ describe("Scenario PR-95: report definition", () => {
   it("Laporan Pasien → definition of churn → the Kamus KPI entry", () => {
     const k21v = k21([{ patient: "P1", branch: "A", day: "2026-06-01" }, { patient: "P2", branch: "A", day: "2026-10-20" }], "2026-10-31");
     const h = html(props([{ id: "K21", metric: k21v.churn, basis: "1 dari 2 pasien aktif" }]), { kind: "ok" });
-    const href = h.match(/href="([^"]+)"[^>]*aria-label="Definisi Churn"|aria-label="Definisi Churn"[^>]*href="([^"]+)"/);
+    const href = h.match(/href="([^"]+)"[^>]*aria-label="Definisi Pasien tidak kembali"|aria-label="Definisi Pasien tidak kembali"[^>]*href="([^"]+)"/);
     const target = href?.[1] ?? href?.[2];
     expect(target).toBe("/laporan/kamus-kpi#k21");
     const kamus = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner" } }));
     const entry = kamus.split(`id="${anchor("K21")}"`)[1].split("</article>")[0];
-    expect(entry).toContain("Churn");
+    expect(entry).toContain("Pasien tidak kembali");
     expect(entry).toContain(BY_ID.get("K21")!.definition.replaceAll('"', "&quot;"));
     expect(entry).toContain("Cabang kunjungan terakhir");
     expect(entry).toContain("Kunjungan kedua dan pasien tidak kembali"); // the setting by its name in Pengaturan, not its code
@@ -444,7 +444,9 @@ describe("Kamus KPI view (UX-59)", () => {
     for (const k of DICTIONARY) expect(h).toContain(`id="${anchor(k.id)}"`);
     expect(h.match(/Versi 1/g)).toHaveLength(24);
     expect(h.match(/Versi 2/g)).toHaveLength(3);
-    expect(h).toContain("Definisi sementara");
+    expect(h).not.toMatch(/Definisi sementara|menunggu persetujuan|perlu keputusan/); // question 7: fixed on 24 December 2026
+    expect(h).toContain("Ditetapkan 24 Desember 2026. Perubahan dibuat sebagai versi baru dengan tanggal.");
+    expect(BY_ID.get("K14")!.definition).toContain("Hanya lead yang masuk pada jam buka");
     // codes stay in each entry's own "Kode" line: no setting, decision or KPI code in a definition or a note
     for (const k of DICTIONARY) for (const x of [k.label, k.definition, k.attribution, k.sources]) expect(x, k.id).not.toMatch(/\bK\d+\b|SET-|\b[A-Z]-\d+/);
     expect(h.match(/<details/g)).toHaveLength(27);
@@ -458,8 +460,8 @@ describe("Kamus KPI view (UX-59)", () => {
   it("searches name, definition and code; a single match is open; no match offers the way back", () => {
     const found = (q: string, report?: ReportId) => renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner", q, report } }));
     const ids = (x: string) => [...x.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1]);
-    expect(ids(found("CHURN"))).toEqual(["K21"]);
-    expect(found("churn")).toMatch(/<details[^>]* open/);
+    expect(ids(found("TIDAK KEMBALI"))).toEqual(["K21"]);
+    expect(found("tidak kembali")).toMatch(/<details[^>]* open/);
     expect(ids(found("k21"))).toEqual(["K21"]);
     expect(ids(found("churn", "stok"))).toEqual([]);
     expect(found("<b>")).toMatch(/Tidak ada angka yang cocok dengan &quot;&lt;b&gt;&quot;\..*href="\/laporan\/kamus-kpi"[^>]*>Hapus Filter/);
@@ -485,13 +487,13 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     for (const id of MOUNTED) {
       const m = await import(`../../src/app/(app)/laporan/${id}/page`);
       expect(Object.keys(m).sort(), id).toEqual(["default", "metadata"]);
-      expect(m.metadata.title, id).toBe(`${REPORTS[id].title} — Clinic Dashboard`);
+      expect(m.metadata.title, id).toBe(REPORTS[id].title);
       const el = m.default({ searchParams: Promise.resolve({}) });
       expect([el.type, el.props.report], id).toEqual([ReportPage, id]); // a copy-pasted route would name another report
     }
     const k = await import("../../src/app/(app)/laporan/kamus-kpi/page");
     expect(Object.keys(k).sort()).toEqual(["default", "metadata"]);
-    expect(k.metadata.title).toBe("Kamus KPI — Clinic Dashboard");
+    expect(k.metadata.title).toBe("Kamus KPI");
   });
 
   it("the family of routes is exactly the dictionary's plus Kamus KPI and the HYG-NAV-3 routes (atribusi, audit, terjadwal) and gratis (P06)", () => {
@@ -1257,14 +1259,14 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
   };
   const page = async (p: P, id: ReportId, q: Record<string, string> = {}) => renderToStaticMarkup(await bodyAs(p, () => reportBody(id, Promise.resolve(q))) as never);
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-  it("Scenario PR-95 through the mounted pages: owner → Laporan Pasien → 'Definisi Churn' → the Kamus KPI page shows entry k21, which links back to Laporan Pasien", async () => {
+  it("Scenario PR-95 through the mounted pages: owner → Laporan Pasien → 'Definisi Pasien tidak kembali' → the Kamus KPI page shows entry k21, which links back to Laporan Pasien", async () => {
     const d = today();
     const pasien = await page(OWN, "pasien", { dari: d, sampai: d });
-    const link = pasien.match(/href="([^"]+)"[^>]*aria-label="Definisi Churn"|aria-label="Definisi Churn"[^>]*href="([^"]+)"/);
+    const link = pasien.match(/href="([^"]+)"[^>]*aria-label="Definisi Pasien tidak kembali"|aria-label="Definisi Pasien tidak kembali"[^>]*href="([^"]+)"/);
     expect(link?.[1] ?? link?.[2]).toBe("/laporan/kamus-kpi#k21");
     const kamus = renderToStaticMarkup(await bodyAs(OWN, () => kamusBody(Promise.resolve({}))) as never);
     const entry = kamus.split('id="k21"')[1].split("</article>")[0];
-    expect(entry).toContain("Churn");
+    expect(entry).toContain("Pasien tidak kembali");
     expect(entry).toContain(BY_ID.get("K21")!.definition.replaceAll('"', "&quot;"));
     expect(entry).toContain('href="/laporan/pasien"'); // the dictionary names the report that uses it
   });

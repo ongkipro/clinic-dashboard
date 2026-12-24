@@ -26,7 +26,7 @@ const COPY: Record<string, string> = {
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   hours_overlap: "Jam buka pada hari yang sama saling bertumpuk.",
   hours_range: "Jam tutup harus setelah jam buka.",
-  hours_format: "Tulis jam dengan format JJ:MM, misalnya 09:00.",
+  hours_format: "Tulis jam seperti 09.00.",
   closure_date: "Tanggal libur tidak boleh sebelum hari ini (zona waktu cabang).",
   closure_overlap: "Sudah ada libur yang bertumpuk pada tanggal itu.",
   appointment_conflict: "Masih ada janji temu pada waktu libur ini. Pindahkan atau batalkan dulu di Jadwal.",
@@ -39,6 +39,8 @@ const COPY: Record<string, string> = {
   branches_publish_check: "Akhir tayang harus setelah awal tayang.",
   responsible_staff: "Penanggung jawab harus staf aktif dengan peran Penanggung Jawab Klinik di cabang ini.",
   services_only: "Pilih layanan yang sudah aktif di katalog.",
+  rooms_name_check: "Isi nama ruang, 2–80 huruf.",
+  branch_devices_label_check: "Isi nama alat, 2–80 huruf.",
   room_name_used: "Nama ruang sudah dipakai di cabang ini.",
   device_label_used: "Nama alat sudah dipakai di cabang ini.",
   name: "Nama cabang 2–120 huruf.",
@@ -91,6 +93,12 @@ export async function profileAction(prev: CabangState, f: FormData): Promise<Cab
   if (!pick[section]) return done(prev, { error: COPY.ERR_INVALID_INPUT });
   if (section === "situs" && ["publish_from", "publish_until"].some((k) => str(f, k) && !/^\d{4}-\d{2}-\d{2}$/.test(str(f, k)))) {
     return done(prev, { error: "Pilih tanggal tayang.", values: keep(f) });
+  }
+  if (section === "izin") {
+    // the checks of branches (0058), said per field
+    const wrong = str(f, "nib") && !/^\d{13}$/.test(str(f, "nib")) ? "NIB terdiri dari 13 digit."
+      : str(f, "licence_number").length > 100 ? "Nomor izin paling panjang 100 huruf." : str(f, "facility_code").length > 50 ? "Kode fasyankes paling panjang 50 huruf." : null;
+    if (wrong) return done(prev, { error: wrong, values: keep(f) });
   }
   const fields: Record<string, string> = {};
   for (const k of pick[section]) {

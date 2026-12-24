@@ -13,7 +13,7 @@ import { createPromoCode, type PromoTerms, setPromoCode, versionPromoCode } from
 // values: the form's own fields after a refusal or an unknown outcome (every value of a repeated field), so the form fills again and a
 // retry with the kept key is the same request (HYG-AUDIT-22 review L3). A saved code carries none: the form clears.
 export type PromoActionState = { error?: string; ok?: string; n?: number; saved?: number; values?: Record<string, string[]> };
-const FIELDS = ["promoId", "code", "quota", "validFrom", "validTo", "discountKind", "discountValue", "itemIds", "branchIds", "perPatientLimit", "maxDiscount"];
+const FIELDS = ["promoId", "code", "quota", "validFrom", "validTo", "discountKind", "discountValue", "itemIds", "branchIds", "perPatientLimit", "maxDiscount", "minSpend", "payMethod", "payBank", "birthdayMonth"];
 const keep = (f: FormData) => Object.fromEntries(FIELDS.map((k) => [k, f.getAll(k).filter((v): v is string => typeof v === "string")]));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,15 +21,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The promo definers raise "ERR_CODE: reason" (0097); the UI shows Indonesian copy, never the code (UI-5).
 const REASON: Record<string, string> = {
+  promo_code_reserved: "Awalan VCR- dipakai untuk voucher pasien. Pilih kode lain.",
   promo_code_taken: "Kode promo ini sudah dipakai. Pilih kode lain.",
-  promo_terms: "Syarat kode promo belum valid. Periksa tanggal, potongan, layanan dan cabang.",
+  promo_terms: "Syarat kode promo belum valid. Periksa tanggal, potongan, item, cabang, dan syarat pemakaian.",
+  promo_medicine: "Obat tidak boleh dipromosikan. Hapus obat dari item kode ini.",
   promo: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
   quota_below_used: "Kuota tidak boleh di bawah jumlah yang sudah terpakai.",
   quota: "Kuota harus 1–1.000.000.",
 };
 const CODE_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola kode promo.",
-  ERR_NOT_FOUND: "Layanan atau cabang yang dipilih tidak ditemukan.",
+  ERR_NOT_FOUND: "Item atau cabang yang dipilih tidak ditemukan.",
   ERR_TENANT_SUSPENDED: "Pengelolaan kode promo sedang tidak tersedia untuk klinik ini.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan yang sama sedang diproses. Muat ulang halaman lalu periksa daftar kode.",
   ERR_INVALID_INPUT: "Isian kode promo belum valid.",
@@ -78,19 +80,28 @@ function parseTerms(f: FormData): { terms: PromoTerms } | { error: string } {
   const branchIds = [...new Set(f.getAll("branchIds").map(String).filter(Boolean))];
   const limitRaw = String(f.get("perPatientLimit") ?? "").trim();
   const perPatientLimit = limitRaw ? Number.parseInt(limitRaw, 10) : null;
-  // Ubah Syarat carries a version's cap unchanged (the form has no cap field; a new version never silently drops it).
-  const capRaw = String(f.get("maxDiscount") ?? "").trim();
-  const maxDiscount = /^\d{1,13}$/.test(capRaw) ? Number(capRaw) : null;
+  // null: left empty; NaN: not a whole amount of rupiah
+  const amount = (k: string) => { const s = String(f.get(k) ?? "").trim().replace(/\./g, ""); return s === "" ? null : /^\d{1,13}$/.test(s) && Number(s) > 0 ? Number(s) : Number.NaN; };
+  const maxDiscount = discountKind === "percent" ? amount("maxDiscount") : null;
+  const minSpend = amount("minSpend");
+  const asked = String(f.get("payMethod") ?? "").trim();
+  const pay = asked === "bebas" ? "" : asked;
+  const payBank = pay === "edc" ? String(f.get("payBank") ?? "").trim() || null : null;
+  const birthdayMonth = f.get("birthdayMonth") === "1";
   if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku tidak valid." };
   if (discountKind !== "percent" && discountKind !== "rupiah") return { error: "Jenis potongan tidak valid." };
   if (!Number.isSafeInteger(discountValue) || discountValue < 1) return { error: "Nilai potongan harus lebih dari 0." };
   if (discountKind === "percent" && discountValue > 100) return { error: "Potongan persen paling besar 100%." };
-  if (itemIds.length < 1 || itemIds.length > 200 || !itemIds.every((x) => UUID.test(x))) return { error: "Pilih minimal satu layanan." };
+  if (itemIds.length < 1 || itemIds.length > 200 || !itemIds.every((x) => UUID.test(x))) return { error: "Pilih minimal satu item, paling banyak 200." };
   if (branchIds.length > 50 || !branchIds.every((x) => UUID.test(x))) return { error: "Pilihan cabang tidak valid." };
   if (perPatientLimit !== null && (!Number.isSafeInteger(perPatientLimit) || perPatientLimit < 1 || perPatientLimit > 1000)) {
     return { error: "Batas pemakaian per pasien harus 1–1.000, atau kosongkan bila tanpa batas." };
   }
-  return { terms: { validFrom, validTo, discountKind, discountValue, maxDiscount, itemIds, branchIds, perPatientLimit } };
+  if (Number.isNaN(maxDiscount)) return { error: "Isi potongan paling banyak dalam rupiah, atau kosongkan." };
+  if (Number.isNaN(minSpend)) return { error: "Isi belanja minimum dalam rupiah, atau kosongkan." };
+  if (pay && pay !== "edc" && pay !== "qris") return { error: "Pilihan cara bayar tidak valid." };
+  if (payBank && (payBank.length < 2 || payBank.length > 40)) return { error: "Nama bank 2 sampai 40 huruf, atau kosongkan." };
+  return { terms: { validFrom, validTo, discountKind, discountValue, maxDiscount, itemIds, branchIds, perPatientLimit, minSpend, payMethod: pay ? (pay as "edc" | "qris") : null, payBank, birthdayMonth } };
 }
 const quotaOf = (f: FormData) => {
   const raw = String(f.get("quota") ?? "").trim().replace(/\./g, "");

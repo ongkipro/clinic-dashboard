@@ -23,6 +23,7 @@ export const tenants = pgTable(
     npwp: text("npwp"),
     isPkp: boolean("is_pkp").notNull().default(false),
     pkpEffectiveFrom: date("pkp_effective_from"),
+    taxAddress: text("tax_address"), // 0352: as registered as PKP, printed on receipts
     sakFramework: text("sak_framework", { enum: ["emkm", "ep"] }).notNull(),
     accentHex: text("accent_hex"),
     logoRef: text("logo_ref"),
@@ -32,6 +33,7 @@ export const tenants = pgTable(
     foreignKey({ columns: [t.id], foreignColumns: [tenantsRegistry.id] }).onDelete("restrict"),
     check("tenants_sak_framework_check", sql`${t.sakFramework} in ('emkm','ep')`),
     check("tenants_accent_hex_check", sql`${t.accentHex} ~ '^#[0-9a-fA-F]{6}$'`),
+    check("tenants_tax_address_check", sql`${t.taxAddress} is null or length(btrim(${t.taxAddress})) between 10 and 300`),
     check("tenants_pkp_check", sql`not ${t.isPkp} or ${t.pkpEffectiveFrom} is not null`),
   ],
 );

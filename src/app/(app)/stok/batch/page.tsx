@@ -16,7 +16,7 @@ import { loadWatch } from "../data";
 import { Badged, branchQ, NotOkState, otherPages, RecallRecipients, Section } from "../frame";
 import { BATCH_STATE, date, qty, UNFIT_LABEL, when } from "../labels";
 
-export const metadata: Metadata = { title: "Batch & Kedaluwarsa — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Batch & Kedaluwarsa — Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -63,10 +63,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <Section id="vial" title={`Vial terbuka (${w.vials.length})`} description="Vial yang sudah dibuka, dengan batas pakainya.">
         {w.vials.length === 0 ? <CardNote>Tidak ada vial terbuka.</CardNote> : (
           <DataTable caption="Vial terbuka" from="32em" rows={w.vials} rowKey={(v) => v.id} columns={[
-            { id: "item", label: "Item", cell: (v) => <ItemCell href={item(v.item_id)} name={v.name} /> },
-            { id: "batch", label: "Batch", cell: (v) => v.batch_no },
-            { id: "status", label: "Status", cell: (v) => (v.lapsed ? <StatusBadge tone="danger">Lewat batas pakai</StatusBadge> : <StatusBadge tone="warning">Terbuka</StatusBadge>) },
-            { id: "batas", label: "Batas pakai", cell: (v) => when(v.use_by) },
+            { id: "item", label: "Item", cell: (v) => <ItemCell href={item(v.item_id)} name={v.name} code={`Batch ${v.batch_no}`} /> },
+            { id: "batas", label: "Batas pakai", cell: (v) => <Badged badge={v.lapsed ? <StatusBadge tone="danger">Lewat batas pakai</StatusBadge> : <StatusBadge tone="warning">Terbuka</StatusBadge>}><span className="text-xs text-muted-foreground">{when(v.use_by)}</span></Badged> },
             { id: "sisa", label: "Sisa", numeric: true, cell: (v) => qty(v.remaining, v.unit) },
           ]} />
         )}

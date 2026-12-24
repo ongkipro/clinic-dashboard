@@ -10,7 +10,7 @@ import { PintuKhususScene } from "../../../../components/art/scenes";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { checklist } from "../../../../modules/vendor/checklist/checklist";
-import { blockerLabel } from "../../../../modules/vendor/checklist/labels";
+import { blockerLabel, checklistPlace } from "../../../../modules/vendor/checklist/labels";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
 import { STATE, type State } from "../../tenant/tenant-list";
@@ -43,7 +43,9 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   const roles = t.my_roles ?? [];
   const editable = t.state === "onboarding" && (roles.includes("onboarding") || roles.includes("platform_owner"));
   const state = STATE[t.state as State];
-  const tenantItems = t.items.filter((i) => !i.branch_id);
+  const items = [...t.items].sort((a, b) => checklistPlace(a.item) - checklistPlace(b.item));
+  const blockers = [...t.blockers].sort((a, b) => checklistPlace(a) - checklistPlace(b));
+  const tenantItems = items.filter((i) => !i.branch_id);
   const branches = [...new Map(t.items.filter((i) => i.branch_id).map((i) => [i.branch_id!, i])).values()];
   const name = t.name ?? "Belum ada nama badan usaha";
   return (
@@ -53,7 +55,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
           <h1 className={s.title}>{name}</h1>
           {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
         </div>
-        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, HREF)} as="nav" />
+        <LinkTabs label="Data klinik" items={tenantViews(gate.user.roles, t.id, HREF)} as="nav" />
         {t.items.length === 0 ? (
           <ListEmpty
             title="Ceklis onboarding belum ada."
@@ -66,7 +68,8 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
             Ceklis dibuat setelah Mulai Onboarding dipilih di Ringkasan klinik ini.
           </ListEmpty>
         ) : (
-          <>
+          <div className={`${s.columns} ${s.sideFirst}`}>
+            <div className={s.side}>
             <section className={s.section} aria-labelledby="golive">
               <h2 id="golive" className={s.sectionTitle}>
                 Aktivasi
@@ -81,10 +84,10 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
               ) : t.blockers.length > 0 ? (
                 <div className={s.box}>
                   <p className={s.boxText}>
-                    <strong>Belum bisa live.</strong> Selesaikan dulu:
+                    <strong>Belum bisa mulai beroperasi.</strong> Selesaikan dulu:
                   </p>
-                  <ul className="m-0 p-0" aria-label="Yang masih menghalangi go-live">
-                    {t.blockers.map((b) => (
+                  <ul className="m-0 p-0" aria-label="Yang masih menghalangi klinik mulai beroperasi">
+                    {blockers.map((b) => (
                       <li key={b} className={s.blockerRow}>
                         {blockerLabel(b)}
                       </li>
@@ -95,24 +98,20 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
               ) : (
                 <div className={s.box}>
                   <p className={s.boxText}>
-                    <strong>Semua syarat terpenuhi.</strong> Pemilik Platform dapat menandai klinik siap live; tanggalnya menjadi awal tagihan.
+                    <strong>Semua syarat terpenuhi.</strong> Pemilik Platform dapat menandai klinik mulai beroperasi; tanggalnya menjadi awal tagihan.
                   </p>
                   {roles.includes("platform_owner") && t.state === "onboarding" ? (
                     <GoLive tenantId={t.id} ready />
                   ) : (
-                    <p className={s.boxMuted}>Hanya Pemilik Platform yang dapat menandai siap live.</p>
+                    <p className={s.boxMuted}>Hanya Pemilik Platform yang dapat menandai klinik mulai beroperasi.</p>
                   )}
                 </div>
               )}
             </section>
+            </div>
+            <div className={s.stack}>
             {editable ? (
               <>
-                <section className={s.section} aria-labelledby="klinik">
-                  <h2 id="klinik" className={s.sectionTitle}>
-                    Seluruh klinik
-                  </h2>
-                  <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} label="Ceklis seluruh klinik" />
-                </section>
                 {branches.map((b) => (
                   <section key={b.branch_id} className={s.section} aria-labelledby={`cabang-${b.branch_code}`}>
                     <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
@@ -121,16 +120,23 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
                     <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} label={`Ceklis cabang ${b.branch_name ?? b.branch_code}`} />
                   </section>
                 ))}
+                <section className={s.section} aria-labelledby="klinik">
+                  <h2 id="klinik" className={s.sectionTitle}>
+                    Seluruh klinik
+                  </h2>
+                  <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} label="Ceklis seluruh klinik" />
+                </section>
               </>
             ) : (
               <section className={s.section} aria-labelledby="ceklis">
                 <h2 id="ceklis" className={s.sectionTitle}>
                   Ceklis
                 </h2>
-                <ChecklistTable items={[...tenantItems, ...t.items.filter((i) => i.branch_id)]} />
+                <ChecklistTable items={items} />
               </section>
             )}
-          </>
+            </div>
+          </div>
         )}
       </div>
     </ConsoleShell>

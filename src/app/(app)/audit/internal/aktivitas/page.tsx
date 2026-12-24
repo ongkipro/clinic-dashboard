@@ -13,7 +13,7 @@ import { loadActivityIn } from "./data";
 import { ACTIVITY_PATH, ACTIVITY_TITLE, parseActivity } from "./model";
 import { ActivityView, BACK } from "./view";
 
-export const metadata: Metadata = { title: `${ACTIVITY_TITLE} — Clinic Dashboard` };
+export const metadata: Metadata = { title: ACTIVITY_TITLE };
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
 async function Body({ searchParams }: { searchParams: Search }) {
@@ -28,12 +28,12 @@ async function Body({ searchParams }: { searchParams: Search }) {
     if (parsed.reason === "bad-branch") notFound();
     return <ListPage as="section" back={BACK} title={ACTIVITY_TITLE} state={{ kind: "filtered-empty", message: "Periode ini tidak dapat dipakai. Pilih paling lama satu tahun, sampai hari ini.", clearHref: ACTIVITY_PATH }} />;
   }
-  const data = await withTenantContext(await appPool(), ctx, (db) => loadActivityIn(db, parsed.query)).catch((e) => {
+  const data = await withTenantContext(await appPool(), ctx, (db) => loadActivityIn(db, { ...parsed.query, filters: { ...parsed.query.filters, branchId: parsed.query.filters.branchId ?? ctx.activeBranchId ?? null } })).catch((e) => {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_INVALID_INPUT")) return null;
     throw e;
   });
   if (!data) notFound();
-  return <ActivityView data={data} today={todayJakarta()} />;
+  return <ActivityView data={data} header={ctx.activeBranchId ?? ""} today={todayJakarta()} />;
 }
 
 export default function ActivityPage({ searchParams }: { searchParams: Search }) {

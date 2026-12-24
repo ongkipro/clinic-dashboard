@@ -38,7 +38,7 @@ export type RefundKind = "undelivered" | "returned" | "goodwill" | "harm" | "bal
 export type Refund = {
   id: string; branch_id: string; patient: Patient | null; invoice_id: string | null; invoice: string | null; item: string | null; amount: number; destination: "balance" | "cash";
   state: "requested" | "approved" | "paid" | "failed"; cause: RefundCause | null; kind: RefundKind | null; returned_quantity: number | null; goods_left: boolean | null; reason: string | null;
-  approval_id: string | null; requested_at: string; paid_at: string | null; failure_code: string | null; paid_method: "cash" | "transfer" | "split" | null;
+  approval_id: string | null; requested_at: string; paid_at: string | null; failure_code: string | null; paid_method: "cash" | "transfer" | "split" | "paylater" | null; by_paylater?: boolean;
   /** what leaves as money and the part of it that may be (or was) cash; null on an open refund from before 0249 */
   money: number | null; cash: number | null; fee: number | null; timezone: string;
   account: { bank: string; last4: string; holder?: string | null; number?: string | null } | null;

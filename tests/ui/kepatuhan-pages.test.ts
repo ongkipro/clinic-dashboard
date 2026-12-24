@@ -41,6 +41,34 @@ async function list(rows: RegisterRow[]) {
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("Detail Kepatuhan", () => {
+  const proposal = { obligationKey: "tax_advice", version: 2, title: "PPN per jenis layanan dan produk", researchedOn: "2026-12-24",
+    body: { rule: ["Aturan satu"], effect: ["Akibat satu"], duties: ["Tugas satu"], sources: ["PP 49/2022 Pasal 11"], confidence: "Sedang", change: "Versi baru" } };
+  const signed = { ...file(1), proposalVersion: 2, expertName: "Sari Wulandari", signerPosition: "Kepala Keuangan" };
+
+  it("shows the app's proposal with its sources and an empty form for the name; a reader sees the text without the form", async () => {
+    const page = await detail(row(), { proposal });
+    for (const s of ["Aturan satu", "Akibat satu", "Tugas satu", "PP 49/2022 Pasal 11", "Belum diperiksa akuntan, konsultan pajak, atau instansi.", "Tanda Tangani Usulan"]) expect(text(page)).toContain(s);
+    expect(page).toMatch(/<input(?=[^>]*name="name")(?![^>]*value="[^"])[^>]*>/); // never filled in by the app
+    expect(text(page)).toContain("Baca usulan aplikasi di bawah");
+    const reader = text(await detail(row({ mayAct: false }), { proposal }));
+    expect(reader).toContain("Aturan satu");
+    expect(reader).not.toContain("Tanda Tangani Usulan");
+  });
+
+  it("a signed proposal names the signer and is switched on with Aktifkan; a newer version and a new year ask for a second look", async () => {
+    const wait = text(await detail(filed("submitted", { mayDecide: true }), { proposal, files: [signed] }));
+    expect(wait).toContain("Usulan aplikasi versi 2, ditandatangani Sari Wulandari, Kepala Keuangan");
+    expect(wait).toContain("Aktifkan");
+    expect(wait).not.toContain("Tanda Tangani Usulan");
+    const now = { ...approval, decidedAt: new Date(), validUntil: null };
+    const on = filed("approved", { mayDecide: true });
+    expect(text(await detail(on, { proposal, files: [signed], decisions: [now] }))).not.toMatch(/Tetap Berlaku|Sudah ganti tahun/);
+    expect(text(await detail(on, { proposal, files: [signed], decisions: [{ ...now, decidedAt: new Date("2025-06-01T04:00:00Z") }] }))).toMatch(/Sudah ganti tahun[\s\S]*Tetap Berlaku/);
+    const next = text(await detail(on, { proposal: { ...proposal, version: 3 }, files: [signed], decisions: [now] }));
+    expect(next).toContain("Aplikasi punya usulan versi baru");
+    expect(next).toContain("Tanda Tangani Usulan");
+  });
+
   it("tells a handler to upload, and a reader who may not who does", async () => {
     const own = text(await detail(row()));
     expect(own).toContain("Fitur Ekspor Coretax dan PPN pada invoice terkunci sampai bukti ini disetujui.");

@@ -7,7 +7,7 @@ export const REPORT_NOTE: Record<string, string> = {
   "laporan-perawatan": "Kontribusi perawatan setelah biaya bahan, produk dan komisi",
   "laporan-pasien": "Pasien baru, kunjungan kedua dan pasien teratas",
   "laporan-staf": "Jam terpakai, komisi, target BC dan aktivitas dokter",
-  "laporan-operasional": "Janji tidak datang, rata-rata transaksi, penjualan per shift dan waktu tunggu apotek",
+  "laporan-operasional": "Janji tidak datang, penjualan per shift dan waktu tunggu apotek",
   "laporan-stok": "Stok di bawah minimum, hampir kedaluwarsa dan selisih hitung",
   "laporan-marketing": "Konversi dan respons lead, kode promo dan kepuasan",
   "laporan-audit": "Diskon manual, tagihan dibatalkan, refund, hapus buku dan selisih",

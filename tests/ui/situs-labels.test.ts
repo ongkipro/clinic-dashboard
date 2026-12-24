@@ -107,12 +107,12 @@ describe("the treatment form", () => {
 
 describe("promo facts", () => {
   const v = { id: "v", version: 1, valid_from: "2026-12-01", valid_to: "2026-12-31", discount_kind: "rupiah", discount_value: 50000, max_discount: null, item_ids: ["a", "b", "c", "gone"],
-    branch_ids: [], per_patient_limit: 1, reserved: 0, consumed: 1, released: 0, discount_given: 50000 };
+    branch_ids: [], per_patient_limit: 1, min_spend: null, pay_method: null, pay_bank: null, birthday_month: false, reserved: 0, consumed: 1, released: 0, discount_given: 50000 };
   const promo = (o: object = {}) => ({ id: "p", code: "MEMBER10", quota: 50, used: 1, active: true, versions: [v], ...o }) as never;
   const names = ["a", "b", "c"].map((id) => ({ id, name: `Layanan ${id}` }));
   it("reads the newest terms; the last day still counts, the day after is ended", () => {
     expect(promoFacts(promo(), names, [], "2026-12-31")).toMatchObject({
-      status: { label: "Aktif" }, given: 50000, discount: "Rp50.000, paling banyak 1 kali per pasien", items: "Layanan a, Layanan b, dan 2 layanan lain", where: "Semua cabang", period: "1 Des 2026–31 Des 2026",
+      status: { label: "Aktif" }, given: 50000, discount: "Rp50.000", terms: "Paling banyak 1 kali per pasien", items: "Layanan a, Layanan b, dan 2 item lain", where: "Semua cabang", period: "1 Des 2026–31 Des 2026",
     });
     expect(promoFacts(promo(), names, [], "2027-01-01").status.label).toBe("Berakhir");
     expect(promoFacts(promo({ active: false }), names, [], "2026-12-31").status.label).toBe("Nonaktif");

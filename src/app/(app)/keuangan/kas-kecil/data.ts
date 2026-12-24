@@ -12,7 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const READERS = ["owner", "finance", "auditor", "manager"] as const;
 export type KasFilters = Period & { branch: string | null };
 export type KasResult = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; f: KasFilters; d: PettyCash; today: string };
+  | { kind: "ok"; ctx: RenderedContext; f: KasFilters; d: PettyCash; menu: { id: string; name: string }[]; today: string };
 
 export async function loadKas(sp: Record<string, string | string[] | undefined>): Promise<KasResult> {
   await connection();
@@ -26,7 +26,11 @@ export async function loadKas(sp: Record<string, string | string[] | undefined>)
   const branch = c.actingRole !== "manager" && UUID.test(s("cabang") ?? "") ? s("cabang")! : null;
   const f = { ...periodOf({ dari: s("dari"), sampai: s("sampai") }, today), branch };
   try {
-    return { kind: "ok", ctx: renderedContext(c), f, today, d: await withTenantContext(await appPool(), c, (db) => pettyCash(db, { branchId: branch, from: f.from, to: f.to })) };
+    const { d, menu } = await withTenantContext(await appPool(), c, async (db) => ({
+      d: await pettyCash(db, { branchId: c.actingRole === "manager" ? null : branch ?? c.activeBranchId ?? null, from: f.from, to: f.to }), // the header's branch until the page picks another
+      menu: (await db.query<{ id: string; name: string }>(`select id, name from branches order by code`)).rows,
+    }));
+    return { kind: "ok", ctx: renderedContext(c), f, today, d, menu };
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && ["ERR_NOT_FOUND", "ERR_INVALID_INPUT"].includes(e.code)) return { kind: "not-found" };

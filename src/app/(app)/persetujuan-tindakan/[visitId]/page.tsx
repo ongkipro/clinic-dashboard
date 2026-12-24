@@ -3,6 +3,7 @@
 // read to the patient, the signature pad and "Tanda Tangani" (patient or guardian), and the history (superseded
 // and withdrawn versions stay). A plan changed since its consent shows "Perlu persetujuan ulang". Above it who signs and their allergies
 // (patient-header.tsx). "Pasien Menolak" opens its own page (menolak/); each version opens as its document (dokumen/). `dari` (lib/return-to.ts) names the room, sheet or request the person came from, and signing returns there.
+import { cn } from "cn";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
@@ -13,8 +14,8 @@ import { Button } from "../../../../components/ui/button";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { returnTo } from "../../../../lib/return-to";
-import { CurrentMedicines } from "../../pemeriksaan/current-medicines";
-import { Section } from "../../pemeriksaan/section";
+import { CurrentMedicines, MedicinesLoading } from "../../pemeriksaan/current-medicines";
+import { ALERT_PAIR, Section } from "../../pemeriksaan/section";
 import { loadPage } from "../data";
 import { CaptureForm, EndRefusalForm, ReviewForm, WithdrawForm } from "../forms";
 import { CONSENT_STATE, documentState, formatDose, needsConsent, roleLabel, SIGNER_LABEL, UNIT_LABEL } from "../labels";
@@ -23,7 +24,7 @@ import { loadNotes, MinorNote } from "../minor-note";
 import { ReturnAfterSign } from "../return-after-sign";
 import { ExplainBox } from "./explain";
 
-export const metadata: Metadata = { title: "Persetujuan Tindakan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Persetujuan Tindakan" };
 
 const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 const muted = "m-0 text-sm text-muted-foreground";
@@ -43,9 +44,12 @@ async function Body({ params, searchParams }: Props) {
   return (
     <>
       <PageTitle avatar title={patient.name} back={origin ? { label: origin.label.replace("Kembali ke ", ""), href: origin.href } : { label: "Persetujuan Tindakan", href: "/persetujuan-tindakan" }} subtitle={`${patient.mrn}${patient.guardian_required ? " · ditandatangani wali" : ""}`} />
-      <PatientHeader birthDate={d.birthDate} today={d.today} cautions={d.cautions} />
+      {/* who signs and what matters first, beside each other */}
+      <div className={ALERT_PAIR}>
+        <PatientHeader birthDate={d.birthDate} today={d.today} cautions={d.cautions} />
+        {!visit.closed && <Suspense fallback={<MedicinesLoading />}><CurrentMedicines visit={visit.id} /></Suspense>}
+      </div>
       {!visit.closed && <MinorNote visit={visit.id} />}
-      {!visit.closed && <Suspense fallback={null}><CurrentMedicines visit={visit.id} /></Suspense>}
       {origin && <ReturnAfterSign href={origin.href} unsigned={plans.filter((p) => p.items.length > 0 && needsConsent(p.consent)).length} />}
       {!exam && <BlockedState reason="Pemeriksaan belum dimulai" unblock="Persetujuan dibuat dari rencana tindakan dokter" />}
       {exam && plans.length === 0 && <p className={`${muted} rounded-[var(--radius-group)] border border-border bg-card p-[16px]`}>Belum ada rencana tindakan aktif untuk pasien ini.</p>}
@@ -57,8 +61,8 @@ async function Body({ params, searchParams }: Props) {
         const reads = !!text && open.length > 0; // no text to sign (all refused, or no item): the two cards stand side by side, without an empty column
         const gone = p.consent === "refused"; // an earlier consent covers nothing any more, though nobody withdrew it
         return (
-          <section key={p.plan_id} aria-label={p.title} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 ${reads ? "@t3/page:grid-cols-[minmax(0,1fr)_24em] @t5/page:grid-cols-[minmax(0,80em)_26em_26em] @t3/page:grid-rows-[auto_auto_1fr]" : "@t3/page:grid-cols-2"}`}>
-            <div className={`grid min-w-0 gap-1 @t3/page:col-span-2 ${reads ? "@t5/page:col-span-3" : ""}`}>
+          <section key={p.plan_id} aria-label={p.title} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 ${reads ? "@t3/page:grid-cols-[minmax(0,1fr)_24em] @t5/page:grid-cols-[minmax(0,1fr)_28em] @t3/page:grid-rows-[auto_auto_1fr]" : "@t3/page:grid-cols-2"}`}>
+            <div className="grid min-w-0 gap-1 @t3/page:col-span-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{p.title}</h2>
                 <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
@@ -67,7 +71,7 @@ async function Body({ params, searchParams }: Props) {
               {p.consent === "outdated" && text?.terms_changed && <p className={muted}>Sejak pasien menandatangani, biayanya naik atau produk atau areanya berubah. Bacakan teks yang baru, lalu minta tanda tangan lagi.</p>}
               {p.consent === "refused" && <p className={muted}>Pasien menolak semua tindakan dalam rencana ini. Tindakan tidak dapat dimulai.</p>}
             </div>
-            {/* In two columns the text to read and sign stands at the left; what it covers and its history at the right, from t5 a column each. On a phone: items, text, history. */}
+            {/* In two columns the text to read and sign stands at the left; what it covers and its history at the right. From t5 the signature stands beside the text. On a phone: items, text, history. */}
             <Section heading="h3" id={`item-${p.plan_id}`} title="Item dan dosis" className={reads ? "@t3/page:col-start-2" : "self-start"}>
               {p.items.length === 0 ? <p className={muted}>Rencana belum berisi item.</p> : (
                 <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
@@ -100,14 +104,18 @@ async function Body({ params, searchParams }: Props) {
               <Section heading="h3" id={`teks-${p.plan_id}`} title="Teks persetujuan" className="@t3/page:col-start-1 @t3/page:row-start-2 @t3/page:row-span-2"
                 description={needsConsent(p.consent) ? "Bacakan dan jelaskan kepada pasien atau wali sebelum tanda tangan." : undefined}>
                 {/* Framed as a document and kept to a reading measure. */}
+                <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", needsConsent(p.consent) && "@t5/page:grid-cols-2 @t5/page:gap-8")}>
                 <pre tabIndex={0} aria-label="Teks persetujuan tindakan" className="m-0 max-h-[24rem] min-w-0 overflow-auto rounded-md border border-border bg-background p-[16px] font-[inherit] text-sm whitespace-pre-wrap max-w-[72ch] [overflow-wrap:anywhere]">{text.text}</pre>
+                <div className="grid min-w-0 gap-4 empty:hidden @t5/page:[&>section:first-child]:border-t-0 @t5/page:[&>section:first-child]:pt-0">
                 {(needsConsent(p.consent) || (p.consent === "active" && text.rule && text.can_explain)) && <ExplainBox key={text.base_hash} ctx={d.ctx} visit={visit.id} plan={p.plan_id} text={text} doctor={d.isDoctor} signed={p.consent === "active"} at={text.explained ? when(text.explained.at) : null} />}
                 {/* The form stays mounted after signing so its result shows; it then explains that no new consent is needed. */}
-                {!(needsConsent(p.consent) && text.rule && !text.explained && text.items.some((i) => i.risky)) && <CaptureForm ctx={d.ctx} visit={visit.id} plan={p.plan_id} hash={text.content_hash} guardianRequired={patient.guardian_required} consented={p.consent === "active"} />}
+                {!(needsConsent(p.consent) && text.rule && !text.explained && text.items.some((i) => i.risky)) && <CaptureForm ctx={d.ctx} visit={visit.id} plan={p.plan_id} hash={text.content_hash} minor={text.rule && patient.guardian_required ? { patient: patient.name, papers: text.guardians ?? [] } : null} guardianRequired={patient.guardian_required} consented={p.consent === "active"} />}
+                </div>
+                </div>
               </Section>
             )}
             {visit.closed && <p className={`${muted} ${reads ? "@t3/page:col-start-2" : "@t3/page:order-last @t3/page:col-span-2"}`}>Kunjungan sudah selesai. Persetujuan tidak dapat diubah.</p>}
-            <Section heading="h3" id={`riwayat-${p.plan_id}`} title="Riwayat persetujuan" className={reads ? "self-start @t3/page:col-start-2 @t5/page:col-start-3 @t5/page:row-start-2" : "self-start"}>
+            <Section heading="h3" id={`riwayat-${p.plan_id}`} title="Riwayat persetujuan" className={reads ? "self-start @t3/page:col-start-2" : "self-start"}>
               {p.history.length === 0 ? <p className={muted}>Belum ada persetujuan.</p> : (
                 <ol className="m-0 grid min-w-0 list-none gap-2 p-0" aria-label={`Riwayat persetujuan ${p.title}`}>
                   {p.history.map((h) => (

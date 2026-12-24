@@ -5,7 +5,7 @@
 //   it, so pressing again replays. A saved command ends on the appointment's page (the action redirects), so a reload is only a read.
 // - The forms are sent from onSubmit, so React does not reset them: a refusal leaves everything the user filled in place.
 // - Ubah Jadwal and Batalkan show what happens to the DP first and post it (`shown`); the database refuses any other result.
-// - Slots load when the service, the performer and the date are known; one whose performer's permit has run out on that date is marked and,
+// - Slots load when the service, the performer and the date are known; one whose performer's permit has run out or does not hold on that date is marked and,
 //   when chosen, explained. It is a warning: booking stays possible, the treatment start stays blocked by its own gate.
 import { CalendarCheck, CalendarClock, CalendarDays, CalendarX, Ellipsis, UserX } from "lucide-react";
 import Link from "next/link";
@@ -34,7 +34,7 @@ import { ControlChoices } from "./baru/control";
 import { EarlyNotice } from "./baru/early";
 import { cancelAction, confirmAction, createAction, type JadwalState, noShowAction, rescheduleAction, slotsAction, type SlotState, waitlistAddAction } from "./actions";
 import { FindPatient, type Patient, patientLine } from "./forms";
-import { permitText } from "./janji-text";
+import { permitInvalidText, permitText } from "./janji-text";
 import { CHANNEL, dateText, dayTitle } from "./labels";
 
 type Performer = { id: string; name: string };
@@ -57,19 +57,20 @@ function useSend(action: Action) {
   return { s, pending, n: s.n ?? 0, act, onSubmit };
 }
 
-export function PermitWarning({ name, date }: { name: string; date: string }) {
+export function PermitWarning({ name, date, invalid = false }: { name: string; date: string; invalid?: boolean }) { // invalid: not past its end, yet not in force (question 33)
   return (
     <div role="status" data-slot="permit-warning" className="grid min-w-0 gap-1 rounded-lg border border-warning/30 bg-warning-soft/55 p-3 text-sm">
-      <p className="m-0 font-medium [overflow-wrap:anywhere]">{permitText(name, dateText(date))}</p>
-      <p className="m-0 text-[var(--label-2)]">Pilih tenaga lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf.</p>
+      <p className="m-0 font-medium [overflow-wrap:anywhere]">{invalid ? permitInvalidText(name) : permitText(name, dateText(date))}</p>
+      <p className="m-0 text-[var(--label-2)]">{invalid ? "Pilih tenaga lain, atau minta Owner atau Admin Pusat memeriksanya di menu Staf." : "Pilih tenaga lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf."}</p>
     </div>
   );
 }
 
 // The bookable slots of a service on a date; the radios belong to the form `form` and post its `start`. `asked` ties an answer to its question, so a late answer for another date is never shown.
-function Slots({ form, ctx, branch, tz, version, staff, date, performers, value, onPick, onDate, error, onFull }: {
+// `answers`: the known answers of that form; after each one the slots are read again, so one that somebody else just took leaves the list.
+function Slots({ form, ctx, branch, tz, version, staff, date, performers, value, onPick, onDate, error, onFull, answers }: {
   form: string; ctx: RenderedContext; branch: string; tz: string; version: string; staff: string; date: string; performers: Performer[]; value: string; onPick: (v: string) => void;
-  onDate: (d: string) => void; error?: string; onFull?: React.ReactNode;
+  onDate: (d: string) => void; error?: string; onFull?: React.ReactNode; answers: number;
 }) {
   const [s, act, pending] = useActionState<SlotState, FormData>(slotsAction, {});
   const [again, setAgain] = useState(0);
@@ -80,7 +81,7 @@ function Slots({ form, ctx, branch, tz, version, staff, date, performers, value,
     const f = new FormData();
     for (const [k, v] of Object.entries({ ctx_t: t, ctx_r: r, ctx_b: b, branch, version, date, staff, tz })) f.set(k, v);
     startTransition(() => act(f));
-  }, [asked, again, act, t, r, b, branch, version, date, staff, tz]);
+  }, [asked, again, answers, act, t, r, b, branch, version, date, staff, tz]);
   const id = useId();
   if (!asked) return <p className={FIELD_HINT}>Pilih layanan dan tanggal untuk melihat slot yang kosong.</p>;
   if (pending || (!s.error && s.asked !== asked)) return <LoadingList rows={2} label="Memuat slot" />;
@@ -106,7 +107,7 @@ function Slots({ form, ctx, branch, tz, version, staff, date, performers, value,
   const picked = slots.find((x) => x.value === value);
   return (
     <div className="@container grid min-w-0 gap-3">
-      <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={error ? `${id}-e` : undefined}>
+      <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={error && !picked ? `${id}-e` : undefined}>
         <legend className={FIELD_LABEL}>{`Slot kosong ${dayTitle(date)}`}</legend>
         <div className="mt-1.5 grid max-h-[22rem] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 overflow-y-auto p-0.5 @min-[40em]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
           {slots.map((x) => (
@@ -115,14 +116,14 @@ function Slots({ form, ctx, branch, tz, version, staff, date, performers, value,
               <span className="grid min-w-0">
                 <span className="font-semibold tabular-nums">{x.label}</span>
                 {/* the chosen performer is in the field above; a run-out permit is always said */}
-                {x.staff && (!staff || x.expired) && <span className={`text-xs [overflow-wrap:anywhere] ${x.expired ? "text-[var(--warning)]" : "text-muted-foreground"}`}>{x.staff}</span>}
+                {x.staff && (!staff || x.permit) && <span className={`text-xs [overflow-wrap:anywhere] ${x.permit ? "text-[var(--warning)]" : "text-muted-foreground"}`}>{x.staff}</span>}
               </span>
             </label>
           ))}
         </div>
       </fieldset>
-      {error && <p id={`${id}-e`} className="m-0 text-xs font-medium text-destructive">{error}</p>}
-      {picked?.expired && <PermitWarning name={performers.find((p) => p.id === picked.staffId)?.name ?? "tenaga ini"} date={date} />}
+      {error && !picked && <p id={`${id}-e`} className="m-0 text-xs font-medium text-destructive">{error}</p>}
+      {picked?.permit && <PermitWarning invalid={picked.permit === "not_valid"} name={performers.find((p) => p.id === picked.staffId)?.name ?? "tenaga ini"} date={date} />}
       {reload}
     </div>
   );
@@ -142,14 +143,14 @@ function WaitlistOffer({ ctx, branch, patient, item }: { ctx: RenderedContext; b
   );
 }
 
-export function BookForm({ ctx, branch, tz, date, today, services, performers, patient, canSearch, register, back, control }: {
-  ctx: RenderedContext; branch: string; tz: string; date: string; today: string; services: { versionId: string; itemId: string; name: string }[]; performers: Performer[];
+export function BookForm({ ctx, branch, tz, date, today, services, performers, performer = "", patient, canSearch, register, back, control }: {
+  ctx: RenderedContext; branch: string; tz: string; date: string; today: string; services: { versionId: string; itemId: string; name: string }[]; performers: Performer[]; performer?: string; // chosen on Jadwal Dokter
   patient: Patient | null; canSearch: boolean; register: boolean; back: string; control?: string; // the request of Permintaan Kontrol this booking is for
 }) {
   const [picked, setPicked] = useState<Patient | null>(patient);
   const [typed, setTyped] = useState(""); // the search, for a caller who is not found
   const [version, setVersion] = useState("");
-  const [staff, setStaff] = useState("");
+  const [staff, setStaff] = useState(performer);
   const [day, setDay] = useState(date);
   const [start, setStart] = useState("");
   const { s, pending, n, act, onSubmit } = useSend(createAction);
@@ -234,7 +235,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
           {/* the id: "Pilih slot." in the refusal leads here while no slot is listed yet */}
           <div id="start" tabIndex={-1} className="min-w-0 scroll-mt-20 rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
             <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={version} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)}
-              error={start ? undefined : e.start} onFull={picked && item ? <WaitlistOffer ctx={ctx} branch={branch} patient={picked} item={item} /> : undefined} />
+              answers={n} error={e.start} onFull={picked && item ? <WaitlistOffer ctx={ctx} branch={branch} patient={picked} item={item} /> : undefined} />
           </div>
         </FormRow>
       </FormSection>
@@ -361,7 +362,7 @@ export function MoveForm({ ctx, id, branch, tz, versionId, performerId, performe
       </Field>
       <Field label="Tanggal baru">{(c) => <FormDatePicker {...c} min={today} value={day} onChange={(x) => change(setDay)(x.target.value)} />}</Field>
       <FormRow label="Jam baru">
-        <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={versionId} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)} error={start ? undefined : s.fields?.start} />
+        <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={versionId} staff={staff} date={day} performers={performers} value={start} onPick={setStart} onDate={change(setDay)} answers={n} error={s.fields?.start} />
       </FormRow>
       <form id={form} action={act} onSubmit={onSubmit} aria-label="Ubah jadwal" className="grid min-w-0 gap-4">
         <ContextFields ctx={ctx} /><Key key={n} /><input type="hidden" name="id" value={id} /><input type="hidden" name="page" value="1" />
@@ -415,7 +416,7 @@ export function CancelForm({ ctx, id, clinic, shown, clinicShown, visited, depos
     : `${amountText} masuk saldo pasien. DP tidak hangus karena bukan pasien yang membatalkan.`;
   return (
     <form action={act} onSubmit={onSubmit} aria-label="Batalkan janji" className="grid min-w-0">
-      <FormSection id="batal" title="Batalkan Janji" description={clinic ? undefined : "Pembatalan atas permintaan pasien. Bila klinik yang berhalangan, minta manajer cabang membatalkannya agar DP pasien tidak hangus."} foot={
+      <FormSection id="batal" title="Batalkan Janji" description={clinic ? undefined : shown === "waiting" ? "Petugasnya diganti atau tidak ada, jadi DP pasien tidak hangus." : "Pembatalan atas permintaan pasien. Bila klinik yang berhalangan, minta manajer cabang membatalkannya agar DP pasien tidak hangus."} foot={
         <FormFoot>
           <Button asChild variant="outline"><Link href={back} className="no-underline">Kembali</Link></Button>
           <ConfirmSubmit key={`q${n}`} label={refund ? "Batalkan & Kembalikan DP" : "Batalkan Janji"} pending={pending}

@@ -2,6 +2,7 @@
 // seeds in B a top-up (patient balance, cash) and a PPN masukan row through B's own staff; then runs as the caller's own owner and finance:
 // B's amounts and ids are absent from the roll-forward and every export, a filter on B's branch is not found, a VAT fact written by
 // the caller lands only in the caller's tenant, and a Setoran QRIS/EDC naming B's branch is not found (HYG-AUDIT-37). As B's staff (positive control) everything shows B's data and succeeds. Synthetic data.
+import { balanceAge } from "../../../src/modules/balance/age";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { exportRows, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, rollforward } from "../../../src/modules/accounting/subledgers/subledgers";
@@ -111,7 +112,8 @@ export default defineCases(
       const finance = await asMine(env, "finance", (db) => rollforward(db as never, period()));
       // a filter on B's branch is not found (never B's data)
       const other = await asMine(env, "finance", (db) => rollforward(db as never, { ...period(), branchId: env.victim.branchId }).then((x) => x, () => null));
-      return ok({ owner, finance, other: env.actor.tenantId === env.victim.tenantId ? null : other });
+      const age = await asMine(env, "owner", (db) => balanceAge(db as never)); // 0352: names of the caller's own patients only
+      return ok({ owner, finance, age, other: env.actor.tenantId === env.victim.tenantId ? null : other });
     },
   },
   {

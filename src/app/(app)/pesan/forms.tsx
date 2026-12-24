@@ -265,7 +265,7 @@ export function TemplateForm({ ctx }: { ctx: RenderedContext }) {
               </FormSelect>
             )}
           </Field>
-          <Field label="Isi" help={"Tanpa diagnosis, tindakan, obat atau foto. Bagian yang berubah ditulis {{1}}, {{2}}, dan seterusnya; contoh \"Halo {{1}}, jadwal Anda {{2}}\" terkirim sebagai \"Halo Rina, jadwal Anda 3 Des 2026 13.00 WIB\"."}>
+          <Field label="Isi" help={"Tanpa diagnosis, tindakan, obat atau foto. Bagian yang berubah ditulis {{1}}, {{2}}, dan seterusnya; contoh \"Halo {{1}}, jadwal Anda {{2}}\" terkirim sebagai \"Halo Rina, jadwal Anda 3 Des 2026 13.00 WIB\". Templat promosi mendapat baris \"Balas BERHENTI bila tidak ingin menerima pesan promo.\" di akhir."}>
             {(f) => <textarea {...f} name="body" rows={4} maxLength={1024} required defaultValue={v.body ?? ""} placeholder="Contoh: Halo {{1}}, janji Anda besok pukul {{2}}." className={FIELD_TEXTAREA} />}
           </Field>
           {fresh && <FormNotice answer={s.ok ? {} : s} />}

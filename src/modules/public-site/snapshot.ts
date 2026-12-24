@@ -10,6 +10,7 @@
 import { RESERVED_SEGMENTS as RESERVED } from "../../lib/hosts";
 import {
   DEFAULT_LEGAL_TEMPLATES,
+  DEFAULT_LEGAL_VERSION,
   hasContact,
   renderLegalTemplate,
   validateLegalTemplate,
@@ -279,7 +280,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
   // Pin legal templates with version + sha256 (T-129 Finding #9)
   const legalPages = {} as Record<LegalTemplateKind, PublicLegalPageDto>;
   for (const kind of ["kebijakan-privasi", "syarat-ketentuan", "kebijakan-pembatalan"] as const) {
-    const tpl = i.legalTemplates?.[kind] ?? { version: 1, body: DEFAULT_LEGAL_TEMPLATES[kind] };
+    const tpl = i.legalTemplates?.[kind] ?? { version: DEFAULT_LEGAL_VERSION, body: DEFAULT_LEGAL_TEMPLATES[kind] };
     const v = validateLegalTemplate(tpl.body);
     if (!v.ok) return { ok: false, gateReason: "invalid_template", violations: [] };
     legalPages[kind] = Object.freeze({

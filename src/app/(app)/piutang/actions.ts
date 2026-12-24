@@ -14,6 +14,8 @@ import { requestPayout, takeOffLine, withdrawRefund } from "../../../modules/cas
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { cardDetails, PAYLATER_REF } from "../../../modules/cashier/kasir/tender";
+import { parseWhole } from "../../../modules/settings/spec";
 import { rp } from "../kasir/labels";
 import { nAfter } from "../kasir/retry";
 
@@ -53,6 +55,14 @@ const REASON: Record<string, string> = {
   cash_part_only: "Hanya sebagian yang dulu dibayar tunai. Pilih Tunai dan transfer.",
   no_split: "Refund ini tidak perlu dibagi. Pilih Tunai atau Transfer.",
   refund_absorbed_by_fee: "Refund ini habis untuk biaya konsultasi, jadi tidak ada uang yang dibayarkan. Ajukan ulang ke saldo.",
+  // q-market-3, 4 (tender_details)
+  card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
+  paylater_not_to_balance: "Item ini dibayar dengan paylater. Uangnya kembali lewat penyedianya, jadi pilih Uang, bukan saldo.",
+  paylater_first: "Kembalikan dulu bagian yang dibayar dengan paylater, paling banyak sebesar bagian itu. Sisanya diajukan sendiri sesudahnya.",
+  paylater_take_off: "Sebagian item ini dibayar dengan paylater dan melebihi sisa tagihan. Terima dulu sisa tagihannya, lalu pakai Ajukan Refund.",
+  paylater_back: "Refund ini kembali lewat penyedia paylater. Muat ulang halaman, lalu isi nomor referensi pengembaliannya.",
+  not_paid_by_paylater: "Item ini tidak dibayar dengan paylater. Pilih Tunai atau Transfer.",
+  paylater_reference: "Isi nomor referensi pengembalian dari penyedia paylater, 4 sampai 60 huruf atau angka.",
   above_balance: "Jumlah melebihi saldo yang bisa dicairkan.",
   owner_payout: "Owner menyetujui pencairan. Staf lain yang mengajukan.",
   quantity_left: "Jumlahnya melebihi yang belum diberikan.",
@@ -64,8 +74,10 @@ const REASON: Record<string, string> = {
 };
 const CAUSE = new Set(["clinic", "doctor", "patient"]);
 const PICK_CAUSE = "Pilih penyebabnya: klinik, dokter atau pasien.";
+const PICK_DEST = "Pilih dikembalikan ke saldo pasien atau uang.";
+const PAY_WAYS = ["cash", "transfer", "split", "paylater"] as const;
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
+const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const okMoney = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1_000_000_000_000;
 const next = (p: PiutangState, s: PiutangState): PiutangState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
@@ -122,8 +134,9 @@ type Asked = { cause: RefundCause; destination: "balance" | "cash"; patientAgree
 /** Cause, destination, agreement and account, as the three request forms send them; else the refusal. */
 function asked(f: FormData): Asked | PiutangState {
   const cause = str(f, "cause") as RefundCause;
-  const destination = str(f, "destination") === "cash" ? "cash" as const : "balance" as const;
+  const destination = str(f, "destination");
   if (!CAUSE.has(cause)) return { error: PICK_CAUSE, fields: { cause: PICK_CAUSE } };
+  if (destination !== "cash" && destination !== "balance") return { error: PICK_DEST, fields: { destination: PICK_DEST } };
   const patientAgreed = str(f, "agreed") === "on";
   if (destination === "balance" && cause !== "patient" && !patientAgreed) return { error: REASON.patient_agreed, fields: { destination: REASON.patient_agreed } };
   const acc = destination === "cash" ? account(f) : undefined;
@@ -194,13 +207,14 @@ export async function withdrawRefundAction(p: PiutangState, f: FormData): Promis
 }
 export async function payRefundAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const refund = str(f, "refund");
-  const m = str(f, "method");
-  const method = m === "transfer" || m === "split" ? m : "cash";
+  const method = PAY_WAYS.find((x) => x === str(f, "method")); // an unknown way is refused, never paid in cash
   const bank = str(f, "bank");
   const reference = str(f, "reference");
   if (!UUID.test(refund)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (method !== "cash" && (!bank || !reference)) return stay(p, { error: "Isi bank dan nomor referensi transfer.", fields: { [bank ? "reference" : "bank"]: "Isi bank dan nomor referensi transfer." } });
-  return run(p, f, (db, key) => payRefund(db, key, refund, method, method === "cash" ? undefined : { bank, reference }), () => ({ ok: "Refund dibayar." }));
+  if (!method) return stay(p, { error: "Pilih cara bayar.", fields: { method: "Pilih cara bayar." } });
+  if (method === "paylater" && !PAYLATER_REF.test(reference)) return stay(p, { error: REASON.paylater_reference, fields: { reference: REASON.paylater_reference } });
+  if (method !== "cash" && method !== "paylater" && (!bank || !reference)) return stay(p, { error: "Isi bank dan nomor referensi transfer.", fields: { [bank ? "reference" : "bank"]: "Isi bank dan nomor referensi transfer." } });
+  return run(p, f, (db, key) => payRefund(db, key, refund, method, method === "cash" ? undefined : method === "paylater" ? { reference } : { bank, reference }), () => ({ ok: "Refund dibayar." }));
 }
 export async function convertAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const visit = str(f, "visit");
@@ -217,7 +231,8 @@ export async function collectAction(p: PiutangState, f: FormData): Promise<Piuta
   if (!okMoney(amount)) return refuse("Isi jumlah pembayaran.", "amount");
   const tendered = method === "cash" ? money(str(f, "tendered") || String(amount)) : undefined;
   if (tendered !== undefined && (!okMoney(tendered) || tendered < amount)) return refuse("Uang diterima kurang dari jumlah.", "tendered");
-  return run(p, f, (db, key) => collectReceivable(db, key, receivable, { method: method as "cash" | "edc" | "transfer" | "balance", amount, cashTendered: tendered }),
+  const details = cardDetails(method, str(f, "card_type"), str(f, "instalment_months"));
+  return run(p, f, (db, key) => collectReceivable(db, key, receivable, { method: method as "cash" | "edc" | "transfer" | "balance", amount, cashTendered: tendered, ...(Object.keys(details).length ? { details } : {}) }),
     // Paid in full: the form leaves the page with its answer, so the receipt opens (amount and change, to print).
     (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, ...(r.open === 0 ? { go: `/kasir/struk/${r.receipt_id}?dari=${receivable}` } : {}) }));
 }

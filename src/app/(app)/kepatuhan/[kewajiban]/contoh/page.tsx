@@ -5,13 +5,14 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { printedAt } from "../../../privasi/head";
 import { loadSampleHead } from "../../data";
 import { hasSample, SAMPLES } from "../../samples";
 
-export const metadata: Metadata = { title: "Contoh Naskah — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Contoh Naskah" };
 
 async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
   const { kewajiban } = await params;
@@ -22,7 +23,8 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
   const s = SAMPLES[kewajiban];
   return (
     <ListPage as="section" title="Contoh Naskah" state={{ kind: "rows" }} back={{ label: s.title, href: `/kepatuhan/${kewajiban}` }} actionSlot={<PrintButton />}
-      subtitle="Cetak, lengkapi bagian bertitik, periksa isinya, tanda tangani, lalu unggah hasilnya sebagai bukti.">
+      subtitle="Naskah untuk dilengkapi dan ditandatangani klinik.">
+      <PrintPreview title="Cara memakainya" items={["Cetak, lalu lengkapi bagian bertitik.", "Periksa isinya, lalu tanda tangani.", "Unggah hasilnya sebagai bukti di halaman kewajiban ini.", SAVE_PDF]}>
       <PrintDocument clinic={d.head.clinic} branch="Semua cabang" address={d.head.address} title={s.title} printedBy={d.head.by} printedAt={printedAt()} signatures={s.signs.map((role) => ({ role }))}>
         <p><strong>Contoh. Belum diperiksa dokter, apoteker, atau penasihat hukum.</strong></p>
         <p className="mt-2">{s.intro}</p>
@@ -40,6 +42,7 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
         ))}
         <p className="mt-4">Berlaku mulai tanggal: ........................</p>
       </PrintDocument>
+      </PrintPreview>
     </ListPage>
   );
 }

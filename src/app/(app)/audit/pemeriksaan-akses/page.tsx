@@ -21,7 +21,7 @@ import { ZONE } from "../../hari-ini/labels";
 import { loadAccessCheck } from "./data";
 import { CheckForm } from "./form";
 
-export const metadata: Metadata = { title: "Pemeriksaan Akses Rekam Medis — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Pemeriksaan Akses Rekam Medis", robots: { index: false, follow: false } };
 const TITLE = "Pemeriksaan Akses Rekam Medis";
 const PATH = "/audit/pemeriksaan-akses";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -60,7 +60,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <ListPage
         as="section"
         title={TITLE}
-        subtitle={`${label} · ${d.head.branch}. Lihat apakah setiap pembukaan punya alasan melayani pasien.`}
+        subtitle={`${label} · ${d.head.branch}`}
         secondary={[{ label: "Kebijakan Akses", href: "/audit/kebijakan-akses", icon: <FileText /> }]}
         toolbar={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -71,7 +71,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={rows.length > 0 ? { kind: "rows" } : { kind: "empty", message: `Tidak ada rekam medis yang dibuka staf lain pada ${label}.` }}
       >
         <p className={muted}>
-          {`Contoh ${rows.length} dari ${openings} pembukaan: semua pasien yang namanya sama dengan staf, ditambah paling banyak 20 yang dipilih sistem. Rekam medis yang Anda buka sendiri tidak ikut di sini; Owner dapat melihatnya di Log Audit.`}
+          {`Lihat apakah setiap pembukaan punya alasan melayani pasien. Contoh ${rows.length} dari ${openings} pembukaan: semua pasien yang namanya sama dengan staf, ditambah paling banyak 20 yang dipilih sistem. Rekam medis yang Anda buka sendiri tidak ikut di sini; Owner dapat melihatnya di Log Audit.`}
         </p>
         <TableOrRows label="Contoh pembukaan rekam medis" columns={columns} rows={rows} rowKey={(r) => String(r.seq)} row={(r) => (
           <Row key={r.seq} href={`/pasien/${r.patient_id}`} title={r.patient_name} subtitle={`${r.patient_mrn} · ${r.staff_name} (${role(r.acting_role)}) · ${at(r.at)}`}><Signs r={r} /></Row>

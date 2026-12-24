@@ -3,7 +3,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import "server-only";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
-import { type EvidenceDecision, type EvidenceFile, type EvidenceStatus, itemDetail, register, type RegisterRow } from "../../../modules/compliance/compliance";
+import { type EvidenceDecision, type EvidenceFile, type EvidenceStatus, itemDetail, type Proposal, proposalOf, register, type RegisterRow } from "../../../modules/compliance/compliance";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type PaperHead, paperHead } from "../privasi/head";
 import { PAPER_READERS } from "./dokumen/data";
@@ -35,7 +35,7 @@ export type ItemPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string }
   | { kind: "not-found" }
-  | { kind: "ok"; row: RegisterRow; others: { key: string; label: string }[]; files: EvidenceFile[]; decisions: EvidenceDecision[]; ctx: RenderedContext };
+  | { kind: "ok"; row: RegisterRow; others: { key: string; label: string }[]; files: EvidenceFile[]; decisions: EvidenceDecision[]; proposal: Proposal | null; ctx: RenderedContext };
 
 // One obligation by key: tenant items show files and decisions; vendor items status only.
 export async function loadItem(key: string): Promise<ItemPage> {
@@ -50,7 +50,8 @@ export async function loadItem(key: string): Promise<ItemPage> {
     // A feature opens only when all its evidence is approved: what else the features of this item still wait for.
     const others = rows.filter((r) => r !== row && r.status !== "approved" && r.gates.some((g) => row.gates.includes(g))).map((r) => ({ key: r.obligationKey, label: r.label }));
     const detail = row.itemId && row.mayRead ? await itemDetail(db, row.itemId) : { files: [], decisions: [] };
-    return { kind: "ok" as const, row, others, ...detail, ctx: renderedContext(rc.active.context) };
+    const proposal = row.scope === "tenant" && row.mayRead ? await proposalOf(db, key) : null;
+    return { kind: "ok" as const, row, others, ...detail, proposal, ctx: renderedContext(rc.active.context) };
   });
 }
 

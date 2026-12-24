@@ -11,21 +11,29 @@ import { batchWatch, type Watch } from "../../../../modules/inventory/stock";
 import { type InboxRow, listInbox } from "../../../../modules/approvals/inbox";
 import type { ActingContext } from "../../../../modules/org/identity";
 import { completeSet, decidable } from "../../../../modules/org/licences/licences";
-import { clinicalStaff } from "../../../../modules/org/staff/page-data";
+import { clinicalStaff, permitBranches } from "../../../../modules/org/staff/page-data";
 import { listPurchaseOrders, payableOverview, type PayableOverview, type PoRow, purchasingContext } from "../../../../modules/purchasing/payables/payables";
 import { issueQueue } from "../../../../modules/inventory/materials/materials";
+import { rulesOpen } from "../../../../modules/pharmacy/cosmetics";
+import { clinicalValuesOpen } from "../../../../modules/treatment/adopt-values";
+import { openLines } from "../../../../modules/treatment/starting-values";
+import { disposalView } from "../../../../modules/inventory/stock";
 import { prepList } from "../../../../modules/pharmacy/pharmacy";
 import { coldState, logbookOverview } from "../../../../modules/safety/safety";
 import { prepPatients } from "../../apotek/labels";
 import { type Listed, part } from "../part";
 
+/** P20: the start date of the product group rules is not chosen yet. */
+export type RulesOpen = Awaited<ReturnType<typeof rulesOpen>>;
 export type KlinisWaiting = {
   devices?: Listed; permits?: Listed;
   overdue?: { id: string; device: string; kind: "calibration" | "maintenance"; due: string }[]; without?: { id: string; name: string }[];
   check?: { id: string; name: string; n: number }[]; // staff with permits this person may verify now, also a renewal while the old one still holds
+  rules?: RulesOpen;
+  numbers?: ReturnType<typeof openLines>; // what of Angka Awal Klinis is still open in this branch (0344)
   approvals?: InboxRow[]; // what waits for this person in Persetujuan; late corrections have their own figure on this home
 };
-export type ApotekWaiting = { toPrepare?: number; incoming?: Listed; counts?: Listed; onTheWay?: TransferRow[]; due?: DueItem[]; watch?: Watch; cold?: { missing: number; out: number } };
+export type ApotekWaiting = { toPrepare?: number; incoming?: Listed; counts?: Listed; onTheWay?: TransferRow[]; due?: DueItem[]; watch?: Watch; rules?: RulesOpen; reports?: { id: string; name: string; batch_no: string }[]; cold?: { missing: number; out: number } };
 type Invoice = PayableOverview["invoices"][number] & { branch_id: string };
 export type PembelianWaiting = { branches?: Map<string, string>; low?: StockAlert[]; ordered?: OnOrder[]; pos?: PoRow[]; invoices?: Invoice[] };
 
@@ -42,13 +50,14 @@ export async function klinisWaiting(db: pg.ClientBase, c: ActingContext): Promis
   });
   const without = staff && await part(db, async () => {
     const { clinical, credentials, today } = staff;
-    return clinical.filter((s) => !completeSet(credentials.filter((x) => x.staffId === s.staffId), today)).map((s) => ({ id: s.staffId, name: s.name }));
+    const mine = c.allowedBranchIds === "*" ? [branch] : c.allowedBranchIds;
+    return clinical.filter((s) => !completeSet(credentials.filter((x) => x.staffId === s.staffId), today, permitBranches(s, mine))).map((s) => ({ id: s.staffId, name: s.name }));
   });
   const approvals = await part(db, async () => (await listInbox(db, c.actingRole)).rows.filter((r) => !r.own && r.type !== "record_late_correction"));
   return {
     devices: overdue && { n: overdue.length, href: "/logbook?tab=calibration" },
     permits: without && { n: without.length, href: "/staf?segmen=kredensial&status=tanpa" },
-    overdue, without, check, approvals,
+    overdue, without, check, approvals, rules: await part(db, () => rulesOpen(db)), numbers: await part(db, async () => (await clinicalValuesOpen(db)).flatMap(openLines)),
   };
 }
 
@@ -62,6 +71,9 @@ export async function apotekWaiting(db: pg.ClientBase, c: ActingContext): Promis
     toPrepare: await part(db, async () => prepPatients(await prepList(db)) + (await issueQueue(db)).to_issue.length),
     incoming: onTheWay && { n: onTheWay.length, href: "/pembelian/transfer" },
     counts: due && { n: due.length, href: "/stok/opname" },
+    rules: await part(db, () => rulesOpen(db)),
+    // P15: carried out and not reported yet, from the day the app keeps it
+    reports: await part(db, async () => (await disposalView(db, branch)).disposals.filter((x) => x.report_due).map((x) => ({ id: x.id, name: x.name, batch_no: x.batch_no }))),
     onTheWay, due, watch: await part(db, () => batchWatch(db, branch)), cold: await part(db, () => coldToday(db, branch)),
   };
 }

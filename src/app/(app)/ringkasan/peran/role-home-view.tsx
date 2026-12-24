@@ -11,13 +11,16 @@ import type { ApotekHome, AuditHome, KlinisHome, MarketingHome, PembelianHome, R
 import { SOURCE, STAGE } from "../../lead/labels";
 import { apotekLists, klinisLists, pembelianLists } from "./lists";
 import { MARKETING } from "./marketing-cells";
-import { CardRows, Facts, LastCard } from "./parts";
+import { CardRows, Facts, WorkGrid } from "./parts";
 import type { ApotekWaiting, KlinisWaiting, PembelianWaiting } from "./waiting";
 
 const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
 const count = (n: number) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(n);
 const date = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T12:00:00Z`));
 const dayLong = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+// A count as a card's value; when it is zero, its words for the quiet line under the cards (parts.tsx WorkGrid).
+const zero = (x: number, idle: string) => (x === 0 ? { idle } : {});
+const n = (x: number, idle: string) => ({ value: count(x), ...zero(x, idle) });
 const ROWS = 5; // rows of a list shown before "Tampilkan n lainnya"
 // The first rows behind the figures stand under them; without any row the figures are alone.
 const some = (lists: ReturnType<typeof apotekLists>) => lists.some((l) => l && l.rows.length > 0);
@@ -28,35 +31,33 @@ function Klinis({ d, w }: { d: KlinisHome; w: KlinisWaiting }) {
   const koreksi = "/persetujuan?jenis=record_late_correction";
   const kredensial = "/staf?segmen=kredensial";
   // An empty list is the 0 already in its count card, so it gets no card of its own. From t5 the figures stand beside the lists, or
-  // over them when permits or devices bring lists too; one list alone under them ends where a row still reads as one line.
+  // over them when permits or devices bring lists too.
   const both = d.corrections_pending.length > 0 && d.credentials_expiring.length > 0;
   const more = klinisLists(w);
   const over = some(more);
   const list: { span: Span } = { span: both ? { t2: 6, t3: 6, t5: over ? 6 : 4 } : { t3: 12, t5: 6 } };
-  const none = d.corrections_pending.length + d.credentials_expiring.length === 0 && !over;
-  const end = both ? undefined : "@max-t5/page:max-w-[52em]";
   const cells = fillRows([
     { key: "angka", span: { t3: 12, t5: over ? 12 : both ? 4 : 6 } as Span, figures: true, body: (
-      <KpiGrid label="Perlu ditangani" cols={w.permits && w.devices ? 4 : 5} alone={none}>
-        <KpiCard id="keluhan" label="Keluhan klinis terbuka" value={count(d.complaints_open)} basis="Belum selesai" href="/keluhan" />
-        {/* No late correction comes any more (0169), so the card counts everything this person decides in Persetujuan. */}
-        {w.approvals ? <KpiCard id="setuju" label="Persetujuan menunggu" value={count(w.approvals.length + d.corrections_pending.length)} basis="Menunggu keputusan Anda" href="/persetujuan" />
-          : <KpiCard id="koreksi" label="Koreksi menunggu" value={count(d.corrections_pending.length)} basis="Menunggu persetujuan" href={koreksi} />}
-        <KpiCard id="kredensial" label="STR/SIP hampir habis" value={count(d.credentials_expiring.length)} basis="Habis dalam 60 hari" href={kredensial} />
-        <KpiCard id="satusehat" label="SATUSEHAT ditolak" value={count(d.satusehat_rejected)} basis="Gagal atau pengecualian" href="/satusehat" />
-        {w.permits && <KpiCard id="tanpa-izin" label="Staf tanpa izin lengkap" value={count(w.permits.n)} basis="STR atau SIP belum berlaku" href={w.permits.href} />}
-        {w.devices && <KpiCard id="alat" label="Jadwal alat terlewat" value={count(w.devices.n)} basis="Kalibrasi atau perawatan" href={w.devices.href} />}
-        <LastCard of={w.permits && w.devices ? "rest" : 5}><KpiCard id="insiden" label="Insiden terbuka" value={count(d.incidents_open)} basis="Belum ditutup" href="/keluhan/insiden" /></LastCard>
-      </KpiGrid>
+      <WorkGrid label="Perlu ditangani" cards={[
+        { id: "keluhan", label: "Keluhan klinis terbuka", ...n(d.complaints_open, "keluhan klinis"), basis: "Belum selesai", href: "/keluhan" },
+        // No late correction comes any more (0169), so the card counts everything this person decides in Persetujuan.
+        w.approvals ? { id: "setuju", label: "Persetujuan menunggu", ...n(w.approvals.length + d.corrections_pending.length, "persetujuan"), basis: "Menunggu keputusan Anda", href: "/persetujuan" }
+          : { id: "koreksi", label: "Koreksi menunggu", ...n(d.corrections_pending.length, "koreksi"), basis: "Menunggu persetujuan", href: koreksi },
+        { id: "kredensial", label: "STR/SIP hampir habis", ...n(d.credentials_expiring.length, "STR/SIP hampir habis"), basis: "Habis dalam 60 hari", href: kredensial },
+        { id: "satusehat", label: "SATUSEHAT ditolak", ...n(d.satusehat_rejected, "kiriman SATUSEHAT ditolak"), basis: "Gagal atau pengecualian", href: "/satusehat" },
+        ...(w.permits ? [{ id: "tanpa-izin", label: "Staf tanpa izin lengkap", ...n(w.permits.n, "staf tanpa izin lengkap"), basis: "STR atau SIP belum berlaku", href: w.permits.href }] : []),
+        ...(w.devices ? [{ id: "alat", label: "Jadwal alat terlewat", ...n(w.devices.n, "jadwal alat"), basis: "Kalibrasi atau perawatan", href: w.devices.href }] : []),
+        { id: "insiden", label: "Insiden terbuka", ...n(d.incidents_open, "insiden"), basis: "Belum ditutup", href: "/keluhan/insiden" },
+      ]} />
     ) },
     { key: "koreksi", ...list, body: d.corrections_pending.length > 0 && (
-      <SectionCard id="rk-koreksi" title="Koreksi menunggu" className={end}>
+      <SectionCard id="rk-koreksi" title="Koreksi menunggu">
         <CardRows label="Koreksi menunggu" limit={ROWS}
           rows={d.corrections_pending.map((c) => ({ key: c.id, href: koreksi, person: true, title: c.requested_by, subtitle: `Diajukan ${date(c.requested_at)}` }))} />
       </SectionCard>
     ) },
     { key: "str", ...list, body: d.credentials_expiring.length > 0 && (
-      <SectionCard id="rk-str" title="STR/SIP hampir habis" className={end}>
+      <SectionCard id="rk-str" title="STR/SIP hampir habis">
         <CardRows label="STR/SIP hampir habis" limit={ROWS}
           rows={d.credentials_expiring.map((c) => ({ key: c.id, href: kredensial, person: true, title: c.staff, subtitle: `${c.kind.toUpperCase()} · habis ${date(c.expires_on)}` }))} />
       </SectionCard>
@@ -112,7 +113,7 @@ function Marketing({ d }: { d: MarketingHome }) {
           <TableCard id="rm-promo" title="Kode promo bulan ini" link={{ label: "Lihat kode promo", href: "/situs/promo" }}
             caption="Kode promo bulan ini" from="22em" empty="Belum ada kode promo terpakai bulan ini."
             columns={[{ id: "code", label: "Kode" }, { id: "uses", label: "Dipakai", numeric: true }, { id: "discount", label: "Diskon", numeric: true }]}
-            rows={d.promo_this_month.map((p) => ({ key: p.code, cells: { code: p.code, uses: `${count(p.uses)} kali`, discount: rp(p.discount) } }))} />
+            rows={d.promo_this_month.filter((p) => !p.code.startsWith("VCR-")).map((p) => ({ key: p.code, cells: { code: p.code, uses: `${count(p.uses)} kali`, discount: rp(p.discount) } }))} />
         </DashboardCell>
         <DashboardCell {...MARKETING.figures}>
           {/* in the narrow last column of a wide page one above the other */}
@@ -132,25 +133,24 @@ function Marketing({ d }: { d: MarketingHome }) {
 // quarantined and recalled batches and the open vials with their use-by.
 function Apotek({ d, w }: { d: ApotekHome; w: ApotekWaiting }) {
   const lists = apotekLists(w);
-  const karantina = <KpiCard id="karantina" label="Karantina" value={count(d.batches_held.quarantined)} basis="Karantina atau suhu menyimpang" href="/stok/batch" />;
   return (
     <>
       <DashboardHeader title="Ringkasan Apotek" scope={dayLong(d.today)} />
-      <KpiGrid label="Perlu ditangani" cols={w.incoming && w.counts ? 11 : 3} alone={!some(lists)}>
-        <KpiCard id="siapkan" label="Siapkan" value={count(w.toPrepare ?? d.to_prepare)} basis="Pasien dan permintaan bahan yang menunggu" href="/apotek/siapkan" />
-        <KpiCard id="serahkan" label="Serahkan" value={count(d.to_hand_over)} basis="Siap diserahkan" href="/apotek/serahkan" />
-        <KpiCard id="pengembalian" label="Pengembalian bahan" value={d.returns_waiting === undefined ? undefined : count(d.returns_waiting)} unavailable="Angka ini belum dapat dibaca" basis="Menunggu diterima atau dibuang" href="/apotek/pengembalian" />
-        <KpiCard id="kedaluwarsa" label="Hampir kedaluwarsa" value={count(d.near_expiry)} basis="Batch dalam batas hari peringatan" href="/stok/batch" />
-        <KpiCard id="vial-lewat" label="Vial lewat batas pakai" value={count(d.vials_lapsed)} basis="Masih tercatat terbuka" href="/stok/batch" />
-        <KpiCard id="vial-24" label="Vial mendekati batas" value={count(d.vials_due_24h)} basis="Batas pakai dalam 24 jam" href="/stok/batch" />
-        <KpiCard id="penerimaan" label="Penerimaan hari ini" value={count(d.po_received_today)} basis="Barang diterima hari ini" href="/pembelian/penerimaan" />
-        <KpiCard id="recall" label="Recall" value={count(d.batches_held.recalled)} basis="Batch ditarik" href="/stok/batch" />
-        {w.incoming && <KpiCard id="transfer" label="Transfer masuk" value={count(w.incoming.n)} basis="Dalam perjalanan ke cabang ini" href={w.incoming.href} />}
-        {w.counts && <KpiCard id="hitungan" label="Hitungan jatuh tempo" value={count(w.counts.n)} basis="Item yang perlu dihitung" href={w.counts.href} />}
-        {w.cold && <KpiCard id="suhu" label="Suhu belum dicatat" value={count(w.cold.missing)} basis="Tempat simpan, hari ini" note={w.cold.out > 0 ? `${count(w.cold.out)} tempat di luar batas suhu hari ini` : undefined} href="/logbook?tab=temperature" />}
-        {/* with the temperature there are 12 cards: full rows of 2, 3 and 4 */}
-        {w.incoming && w.counts && w.cold ? karantina : <LastCard of={w.incoming && w.counts ? "rest" : 3}>{karantina}</LastCard>}
-      </KpiGrid>
+      <WorkGrid label="Perlu ditangani" cards={[
+        { id: "siapkan", label: "Siapkan", ...n(w.toPrepare ?? d.to_prepare, "obat dan bahan untuk disiapkan"), basis: "Pasien dan permintaan bahan yang menunggu", href: "/apotek/siapkan" },
+        { id: "serahkan", label: "Serahkan", ...n(d.to_hand_over, "obat untuk diserahkan"), basis: "Siap diserahkan", href: "/apotek/serahkan" },
+        { id: "pengembalian", label: "Pengembalian bahan", ...(d.returns_waiting === undefined ? { unavailable: "Angka ini belum dapat dibaca" } : n(d.returns_waiting, "pengembalian bahan")), basis: "Menunggu diterima atau dibuang", href: "/apotek/pengembalian" },
+        { id: "kedaluwarsa", label: "Hampir kedaluwarsa", ...n(d.near_expiry, "batch hampir kedaluwarsa"), basis: "Batch dalam batas hari peringatan", href: "/stok/batch" },
+        { id: "vial-lewat", label: "Vial lewat batas pakai", ...n(d.vials_lapsed, "vial lewat batas pakai"), basis: "Masih tercatat terbuka", href: "/stok/batch" },
+        { id: "vial-24", label: "Vial mendekati batas", ...n(d.vials_due_24h, "vial mendekati batas"), basis: "Batas pakai dalam 24 jam", href: "/stok/batch" },
+        { id: "penerimaan", label: "Penerimaan hari ini", ...n(d.po_received_today, "penerimaan barang hari ini"), basis: "Barang diterima hari ini", href: "/pembelian/penerimaan" },
+        { id: "recall", label: "Penarikan Batch", ...n(d.batches_held.recalled, "penarikan batch"), basis: "Batch ditarik", href: "/stok/batch" },
+        ...(w.incoming ? [{ id: "transfer", label: "Transfer masuk", ...n(w.incoming.n, "transfer masuk"), basis: "Dalam perjalanan ke cabang ini", href: w.incoming.href }] : []),
+        ...(w.counts ? [{ id: "hitungan", label: "Hitungan jatuh tempo", ...n(w.counts.n, "hitungan stok"), basis: "Item yang perlu dihitung", href: w.counts.href }] : []),
+        // a temperature outside its limits needs somebody although every place was recorded: the card stays
+        ...(w.cold ? [{ id: "suhu", label: "Suhu belum dicatat", ...(w.cold.out > 0 ? { value: count(w.cold.missing), note: `${count(w.cold.out)} tempat di luar batas suhu hari ini` } : n(w.cold.missing, "catatan suhu")), basis: "Tempat simpan, hari ini", href: "/logbook?tab=temperature" }] : []),
+        { id: "karantina", label: "Karantina", ...n(d.batches_held.quarantined, "karantina"), basis: "Karantina atau suhu menyimpang", href: "/stok/batch" },
+      ]} />
       <HomeLists lists={lists} />
     </>
   );
@@ -162,13 +162,14 @@ function Pembelian({ d, w }: { d: PembelianHome; w: PembelianWaiting }) {
   return (
     <>
       <DashboardHeader title="Ringkasan Pembelian" scope={dayLong(d.today)} />
-      <KpiGrid label="Perlu ditangani" cols={3} alone={!some(lists)}>
-        {/* F1-03: Master Item filtered "Di bawah minimum" (nav PH PU AP); it shows one branch at a time with its own branch switch. The
-            payload carries branch ids without names, so the split per branch stays on that page */}
-        <KpiCard id="minimum" label="Di bawah minimum" value={`${count(below)} item`} note={below > 0 ? `di ${count(Object.values(d.below_min_by_branch).filter((n) => n > 0).length)} cabang` : undefined} href="/stok/item?tampil=rendah" />
-        <KpiCard id="po" label="PO terbuka" value={count(d.po_open)} note="Terkirim atau diterima sebagian" href="/pembelian/po" />
-        <LastCard of={3}><KpiCard id="utang" label="Utang jatuh tempo" value={rp(d.payables_due.outstanding)} note={`${count(d.payables_due.count)} faktur, jatuh tempo ≤ 7 hari`} href="/pembelian/utang" /></LastCard>
-      </KpiGrid>
+      <WorkGrid label="Perlu ditangani" cards={[
+        // F1-03: Master Item filtered "Di bawah minimum" (nav PH PU AP); it shows one branch at a time with its own branch switch. The
+        // payload carries branch ids without names, so the split per branch stays on that page
+        { id: "minimum", label: "Di bawah minimum", value: `${count(below)} item`, ...(below > 0 ? { note: `di ${count(Object.values(d.below_min_by_branch).filter((x) => x > 0).length)} cabang` } : { idle: "item di bawah minimum" }), href: "/stok/item?tampil=rendah" },
+        { id: "po", label: "PO terbuka", ...n(d.po_open, "PO terbuka"), note: "Terkirim atau diterima sebagian", href: "/pembelian/po" },
+        { id: "utang", label: "Utang jatuh tempo", value: rp(d.payables_due.outstanding), note: `${count(d.payables_due.count)} faktur, jatuh tempo ≤ 7 hari`,
+          ...(d.payables_due.count === 0 && d.payables_due.outstanding === 0 ? { idle: "utang jatuh tempo dalam 7 hari" } : {}), href: "/pembelian/utang" },
+      ]} />
       <HomeLists lists={lists} />
     </>
   );
@@ -182,13 +183,13 @@ function Audit({ d }: { d: AuditHome }) {
   return (
     <>
       <DashboardHeader title="Ringkasan Audit" scope={`Bulan ini sejak ${date(d.month_from)}`} />
-      <KpiGrid label="Perlu ditangani" cols={5}>
-        <KpiCard id="diskon" label="Diskon manual" value={rp(d.manual_discounts.discount)} note={`${count(d.manual_discounts.count)} baris tagihan`} href={href} />
-        <KpiCard id="batal" label="Tagihan dibatalkan" value={count(d.voids.count)} note="Bulan ini" href={href} />
-        <KpiCard id="kas" label="Selisih kas" value={rp(d.cash_variance.absolute)} note={`${count(d.cash_variance.count)} shift berselisih`} href={href} />
-        <KpiCard id="stok" label="Selisih stok" value={count(d.stock_variance.lines)} note={`${count(d.stock_variance.counts)} hitung stok`} href={href} />
-        <LastCard of={5}><KpiCard id="hapus-buku" label="Hapus buku" value={rp(d.write_offs.amount)} note={`${count(d.write_offs.count)} piutang`} href={href} /></LastCard>
-      </KpiGrid>
+      <WorkGrid label="Perlu ditangani" none="Tidak ada bulan ini" cards={[
+        { id: "diskon", label: "Diskon manual", value: rp(d.manual_discounts.discount), note: `${count(d.manual_discounts.count)} baris tagihan`, ...zero(d.manual_discounts.count, "diskon manual"), href },
+        { id: "batal", label: "Tagihan dibatalkan", ...n(d.voids.count, "tagihan dibatalkan"), note: "Bulan ini", href },
+        { id: "kas", label: "Selisih kas", value: rp(d.cash_variance.absolute), note: `${count(d.cash_variance.count)} shift berselisih`, ...zero(d.cash_variance.count, "selisih kas"), href },
+        { id: "stok", label: "Selisih stok", value: count(d.stock_variance.lines), note: `${count(d.stock_variance.counts)} hitung stok`, ...zero(d.stock_variance.lines, "selisih stok"), href },
+        { id: "hapus-buku", label: "Hapus buku", value: rp(d.write_offs.amount), note: `${count(d.write_offs.count)} piutang`, ...zero(d.write_offs.count, "hapus buku"), href },
+      ]} />
     </>
   );
 }

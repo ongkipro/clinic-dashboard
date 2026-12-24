@@ -19,7 +19,7 @@ import { NoBranch } from "../../ruang/no-branch";
 import type { Role } from "../../../../auth/policy";
 import { CONSENT_READERS, decisionNote, doseText, KIND_LABEL, READERS, roleLabel, rupiah, STATE, when } from "../labels";
 
-export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Permintaan Klinis" };
 
 const muted = "m-0 text-sm text-muted-foreground";
 const term = "text-xs font-medium text-muted-foreground";

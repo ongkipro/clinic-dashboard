@@ -13,7 +13,7 @@ import { COUNTER, SEGMENTS } from "../labels";
 import { WaitingPickups } from "../pickups";
 import { ProductSearch } from "../product-search";
 
-export const metadata: Metadata = { title: "Jual Cepat — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jual Cepat — Kasir" };
 const CAP = 50; // kasir_counter_items LIMIT
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -32,7 +32,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {/* P17: the rest or a repeat of a prescription, asked for by the pharmacist */}
       {d.pickups.length > 0 && <ListCard title="Resep menunggu tagihan" note="Sisa atau ulangan resep yang sudah diperiksa apoteker."><WaitingPickups key={d.branch.id} ctx={d.ctx} rows={d.pickups} /></ListCard>}
       {/* A bill of one branch: another branch starts an empty one. A search without a match keeps the chosen lines. */}
-      <IssueForm key={d.branch.id} former={d.former} ctx={d.ctx} branch={branch} initial={[]} options={d.items} label="Jual cepat" cari={cari}
+      <IssueForm key={d.branch.id} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} initial={[]} options={d.items} label="Jual cepat" cari={cari}
         finder={narrow ? <ProductSearch key={cari} branch={branch} cari={cari} note={cari ? "Kosongkan kotak cari untuk melihat semua produk lagi." : `Tampil ${CAP} produk pertama. Cari untuk menemukan yang lain.`} /> : undefined} />
     </ListPage>
   );

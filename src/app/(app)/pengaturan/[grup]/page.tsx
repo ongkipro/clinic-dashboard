@@ -10,7 +10,7 @@ type Props = { params: Promise<{ grup: string }>; searchParams: Promise<Record<s
 // The heading is "Pengaturan" on every section, so the document title names the section (also what a screen reader hears after a link).
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const group = groupOf((await params).grup);
-  return { title: `Pengaturan${group ? ` ${group.label}` : ""} — Clinic Dashboard` };
+  return { title: `Pengaturan${group ? ` ${group.label}` : ""}` };
 }
 
 async function Body({ params, searchParams }: Props) {

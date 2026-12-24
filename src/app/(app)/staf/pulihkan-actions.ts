@@ -22,8 +22,8 @@ const MESSAGES: Record<string, string> = {
   ERR_NOT_FOUND: "Staf tidak ditemukan atau keanggotaannya sudah berakhir.",
   ERR_VERSION_CONFLICT: "Masih ada tautan pemulihan yang berlaku untuk staf ini. Batalkan dulu untuk membuat yang baru.",
   ERR_INVALID_INPUT: "Periksa kembali isian pemulihan akses.",
-  ERR_RECOVERY_OWNER: "Akun Owner dipulihkan lewat vendor (Pemilik Platform), bukan dari halaman ini.",
-  ERR_RECOVERY_SHARED_ACCOUNT: "Akun ini juga dipakai di klinik lain atau di konsol vendor. Pemulihannya lewat vendor.",
+  ERR_RECOVERY_OWNER: "Akun Owner dipulihkan lewat KlinikMu (Pemilik Platform), bukan dari halaman ini.",
+  ERR_RECOVERY_SHARED_ACCOUNT: "Akun ini juga dipakai di klinik lain atau di konsol KlinikMu. Pemulihannya lewat KlinikMu.",
   ERR_STEP_UP_REQUIRED: "Masukkan kode autentikator 6 digit yang masih berlaku untuk verifikasi ulang.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };

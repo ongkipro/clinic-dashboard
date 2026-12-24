@@ -9,7 +9,7 @@ import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { RULE_READERS, loadRules } from "../../data";
 import { SimulatorForm } from "../../forms";
 
-export const metadata: Metadata = { title: "Simulasi Komisi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Simulasi Komisi" };
 const TITLE = "Simulasi Komisi";
 const BACK = { label: "Aturan Komisi", href: "/komisi/aturan" };
 

@@ -12,8 +12,8 @@ const COPY: Record<string, string> = {
   owner_or_invitation_exists: "Klinik ini sudah punya Owner atau undangan Owner yang masih berlaku.",
   owner_exists: "Klinik ini sudah punya Owner.",
   not_pending: "Undangan ini sudah tidak menunggu persetujuan.",
-  not_a_step: "Status tenant sudah berubah. Muat ulang halaman.",
-  not_onboarding: "Tenant ini sudah tidak dalam onboarding; ceklis tidak bisa diubah lagi.",
+  not_a_step: "Status klinik sudah berubah. Muat ulang halaman.",
+  not_onboarding: "Klinik ini sudah tidak dalam onboarding; ceklis tidak bisa diubah lagi.",
   already_vendor_staff: "Email ini sudah terdaftar di Tim Vendor.",
   invitation_open: "Email ini masih punya undangan yang berlaku. Batalkan dulu bila ingin mengundang ulang.",
   self_change: "Anda tidak bisa mengubah akses Anda sendiri.",
@@ -25,6 +25,13 @@ const COPY: Record<string, string> = {
   approver_is_requester: "Pengajuan harus disetujui Pemilik Platform lain, bukan yang membuatnya.",
   effective_month_passed: "Bulan berlaku sudah lewat. Ajukan ulang dengan bulan berikutnya.",
   requester_inactive: "Pembuat pengajuan sudah tidak aktif. Pengajuan tidak dapat disetujui.",
+  // 0331 Pajak & Rekening, transfer bank, faktur pajak, bukti potong
+  settlement_rule_first: "Setujui dulu status lunas dari AutoLaris. Sesudah itu QRIS dan VA bisa dibuka.",
+  status_has_other_meaning: "Status ini sudah disetujui dengan arti lain.",
+  key_reused: "Data ini sudah terkirim dengan isi berbeda. Muat ulang halaman.",
+  reference_used: "Nomor referensi ini sudah dicatat untuk transfer lain.",
+  bill_without_vat: "Tagihan ini terbit tanpa PPN, jadi tidak punya faktur pajak.",
+  number_used: "Nomor faktur pajak ini sudah dipakai tagihan lain.",
   ERR_IDEMPOTENCY_CONFLICT: "Masih ada pengajuan sejenis yang menunggu keputusan.",
   ERR_VERSION_CONFLICT: "Pengajuan ini sudah diputuskan atau berubah. Muat ulang halaman.",
   ERR_NOT_FOUND: "Data ini sudah tidak ada. Muat ulang halaman.",
@@ -54,7 +61,7 @@ const COPY: Record<string, string> = {
   checksum_mismatch: "Berkas ini tidak sama dengan pendapat hukum yang tercatat di profil.",
   stale: "Bukti ini sudah diganti. Muat ulang halaman.",
   not_approved: "Hanya bukti yang sudah disetujui yang bisa dicabut.",
-  already_decided: "Bukti ini sudah diputuskan. Muat ulang halaman.",
+  already_decided: "Ini sudah diputuskan. Muat ulang halaman.",
   config_changed: "Lokasi penyimpanan data berubah sejak bukti diajukan. Ajukan ulang buktinya.",
   expired: "Masa berlaku bukti sudah lewat. Ajukan ulang dengan tanggal yang benar.",
   not_opener: "Hanya pembuka sesi yang dapat memperpanjang atau mengakhirinya.",
@@ -76,11 +83,14 @@ const COPY: Record<string, string> = {
   stale_roles: "Peran anggota ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
   // HYG-AUDIT-94 Pengajuan Demo
   became_tenant: "Pengajuan ini sudah menjadi klinik pelanggan. Datanya mengikuti kontrak kliniknya.",
+  not_due: "Masa simpannya belum lewat, jadi belum perlu dikabari.",
+  not_cleared: "Data ini belum dihapus. Muat ulang halaman.",
+  already_cleared: "Data ini sudah dihapus. Muat ulang halaman.",
   stale_state: "Status pengajuan ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
 };
 
 // Two presses before the button has gone quiet are one request: a form's own `busy` is only known after the next render, and two
-// "Buat Tenant" requests made two clinics (d-start).
+// "Tambah Klinik" requests made two clinics (d-start).
 const underway = new Map<string, Promise<PostResult>>();
 
 export function post(action: string, body: unknown): Promise<PostResult> {
@@ -107,6 +117,6 @@ async function send(action: string, body: unknown): Promise<PostResult> {
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.ok && data.ok) return { ok: true, data };
   // PR-59: a refused go-live names its first blocker.
-  if (data.reason === "go_live_blocked" && typeof data.blocker === "string") return { ok: false, message: `Belum bisa live: ${blockerLabel(data.blocker)}.` };
+  if (data.reason === "go_live_blocked" && typeof data.blocker === "string") return { ok: false, message: `Belum bisa mulai beroperasi: ${blockerLabel(data.blocker)}.` };
   return { ok: false, message: COPY[String(data.reason)] ?? COPY[String(data.code)] ?? "Permintaan tidak dapat diproses. Coba Lagi." };
 }

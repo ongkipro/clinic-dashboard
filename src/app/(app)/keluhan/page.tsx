@@ -8,7 +8,7 @@ import { PaneList } from "../../../components/templates/rows";
 import { loadList } from "./data";
 import { KIND_LABEL, TABS } from "./labels";
 
-export const metadata: Metadata = { title: "Keluhan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Keluhan" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Waiting({ searchParams }: Props) {

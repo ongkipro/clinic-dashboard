@@ -14,6 +14,7 @@ import { QUESTIONS } from "../../../src/modules/treatment/call-questions";
 import { decideCall, followUpCalls, recordCall } from "../../../src/modules/treatment/calls";
 import { bookingEarly, intervalRule, setIntervalRule, visitIntervals } from "../../../src/modules/treatment/intervals";
 import { visitRecord } from "../../../src/modules/treatment/record";
+import { adoptValues, clinicalValues, setRescue } from "../../../src/modules/treatment/adopt-values";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
 import { billAndPay } from "../../support/bill";
 import { stepUpForTests } from "../../support/step-up";
@@ -84,6 +85,13 @@ async function victim(env: IsolationEnv): Promise<V> {
   let s = setup.get(t);
   if (!s) {
     await credential(env, t, b, doctor, staffOf.get(`${t}:owner`)!, staffOf.get(`${t}:facility_head`)!);
+    // who confirms numbers is a doctor with valid permits (0344): B's head, and the caller's own, so that only the clinic stands between them
+    await credential(env, t, b, staffOf.get(`${t}:facility_head`)!, doctor, staffOf.get(`${t}:owner`)!);
+    if (env.actor.tenantId !== t) {
+      for (const r of ["doctor", "owner", "facility_head"] as const) await member(env, env.actor.tenantId, env.actor.branchId, r);
+      const own = (r: string) => staffOf.get(`${env.actor.tenantId}:${r}`)!;
+      await credential(env, env.actor.tenantId, env.actor.branchId, own("facility_head"), own("doctor"), own("owner"));
+    }
     const p = await of("owner", (db) => publish(db, { kind: "service", code: `TL-${t.slice(0, 6).toUpperCase()}` }, {
       name: "Filler Rahasia Telepon", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 500_000, category: "filler", prep_min: 10, treatment_min: 30, buffer_min: 10,
       indications: "Indikasi", consent_template: "Templat persetujuan.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
@@ -149,6 +157,25 @@ export default defineCases(
   {
     kind: "route", id: "/layanan/[id]/jarak", expect: "not-found", marker: source,
     async run(env) { const v = await victim(env); return mine(env, "facility_head", (db) => intervalRule(db, v.item)).then(ok, notFound); },
+  },
+  {
+    kind: "route", id: "/layanan/angka-awal", expect: "filtered", marker: source,
+    async run(env) { await victim(env); return mine(env, "facility_head", (db) => clinicalValues(db)).then(ok, notFound); },
+  },
+  {
+    kind: "action", id: "app/(app)/layanan/angka-awal/actions", marker: source,
+    async run(env) {
+      const v = await victim(env);
+      const seen = await mine(env, "facility_head", (db) => clinicalValues(db)).then((x) => x.seen);
+      // the same numbers as the seed, so that the calls of the other cases stay
+      const row = { item_id: v.item, sort: "filler" as const, min_days: 28, moments: [{ day: 1, by: "telepon" as const }, { day: 14, by: "kontrol" as const }], source: v.source };
+      const attempts = {
+        adopt: await outcome(mine(env, "facility_head", (db) => adoptValues(db, k(), env.victim.branchId, { seen, services: [row] }))),
+        rescue: await outcome(mine(env, "facility_head", (db) => setRescue(db, k(), env.victim.branchId, { kind: "not_offered" }))),
+      };
+      const read = (await mine(env, "facility_head", (db) => clinicalValues(db))).services.map((x) => x.rule?.source ?? "");
+      return { attempts, body: { read } };
+    },
   },
   {
     kind: "route", id: "/ruang/[visitId]/kartu-filler", expect: "not-found", marker,

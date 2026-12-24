@@ -15,7 +15,7 @@ import { Disclosure } from "../../../../components/ui/disclosure";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Credential, completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
-import { loadStaffDetail, STAFF_READERS } from "../../../../modules/org/staff/page-data";
+import { loadStaffDetail, permitBranches, STAFF_READERS } from "../../../../modules/org/staff/page-data";
 import { AssignRoleSheet, RemoveRole, RevokeSession } from "../forms";
 import { EndMembership, WithdrawEnd } from "../leaving-forms";
 import { leavingLines } from "../left-labels";
@@ -25,7 +25,7 @@ import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../kredensial-labe
 import { RecoverySection } from "../pulihkan-section";
 import { EmploymentSection } from "../status-kerja-section";
 
-export const metadata: Metadata = { title: "Detail Staf — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Detail Staf" };
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
@@ -62,6 +62,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const live = d.credentials.filter((c) => !c.superseded && c.state !== "rejected");
   const status = credentialStatus(d.credentials, d.today);
   const badge = statusBadge(status);
+  // The branches this viewer looks after where the permits do not cover the staff member's clinical work yet.
+  const lacking = permitBranches(d.staff, d.branches.map((b) => b.id)).filter((b) => !completeSet(d.credentials, d.today, [b])).map((b) => branchName.get(b) ?? "cabang lain");
   const kredensial = d.clinical
     ? [{
         id: "kredensial",
@@ -75,8 +77,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               )}
             </div>
             {/* Review r1 P1-3: the notice follows a complete set (STR + permit of one profession, verified, in force). */}
-            {!completeSet(d.credentials, d.today) && (
-              <BlockedState reason="Kredensial belum diverifikasi" unblock="Tindakan klinis butuh STR dan SIP cabang yang terverifikasi dan masih berlaku" />
+            {d.staff.active && lacking.length > 0 && (
+              <BlockedState reason={`Izin belum lengkap untuk ${lacking.join(" dan ")}`} unblock="Tindakan klinis di sebuah cabang butuh STR dan SIP cabang itu yang terverifikasi dan masih berlaku" />
             )}
             {d.credentials.length === 0 ? (
               <p className="m-0 text-sm text-muted-foreground">Belum ada kredensial yang dicatat.</p>
@@ -151,8 +153,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   // effective_to is the end of the last working day, so the moment before it names the day.
   const lastDay = d.staff.to && wibDay.format(new Date(d.staff.to.getTime() - 1));
   const left = leavingLines(d.leaving);
+  const behind = leavingLines(d.behind);
   // The manager has no counts here (they are for who ends the access), but the list itself is theirs.
-  const opensWork = d.handsOver ? d.staff.to !== null : left.length > 0 && (d.staff.to !== null || d.staff.roles.length === 0 || d.behind);
+  const opensWork = d.handsOver ? d.staff.to !== null : behind.length > 0;
   return (
     <DetailPage
       back={{ label: "Data Staf", href: "/staf" }}
@@ -246,13 +249,25 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               ),
             }]
           : []),
+        ...(d.unsigned
+          ? [{
+              id: "belum-ditandatangani",
+              label: "Pemeriksaan Belum Ditandatangani",
+              content: (
+                <div className="grid min-w-0 gap-3">
+                  <p className="m-0 text-sm text-muted-foreground">{`${d.unsigned} pemeriksaan oleh ${d.staff.name} masih draf. Hanya dokter pemeriksa yang dapat menandatanganinya.`}</p>
+                  <Link href="/pemeriksaan#belum-ditandatangani" className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Lihat Daftar</Link>
+                </div>
+              ),
+            }]
+          : []),
         ...(opensWork
           ? [{
               id: "pekerjaan",
               label: "Pekerjaan yang Ditinggalkan",
               content: (
                 <div className="grid min-w-0 gap-3">
-                  {left.length > 0 ? <ul className="m-0 grid list-disc gap-0.5 pl-5 text-sm">{left.map((x) => <li key={x}>{x}</li>)}</ul>
+                  {behind.length > 0 ? <ul className="m-0 grid list-disc gap-0.5 pl-5 text-sm">{behind.map((x) => <li key={x}>{x}</li>)}</ul>
                     : <p className="m-0 text-sm text-muted-foreground">Janji dan pekerjaan lain yang masih atas nama staf ini.</p>}
                   <Link href={`/staf/${d.staff.staffId}/pekerjaan`} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Bagi Pekerjaan</Link>
                 </div>

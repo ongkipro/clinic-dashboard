@@ -9,13 +9,14 @@ import { currentText } from "../../../../modules/patients/consents/consents";
 import { loadProfile, type Profile, PROFILE_READERS } from "../../../../modules/patients/profile";
 import { guarded, loadTabs, type ProfileTab, profileTabs, type Tab, tabOf, type Tabs } from "./tabs";
 import { type GuidingManage, guidingBcManagePlans } from "../../../../modules/commission/commission";
+import { type ReadyFacts, readyFacts } from "../../../../modules/privacy/contacts/contacts";
 
 export type Texts = Record<string, { id: string; version: number; body: string } | null>;
 export type ProfileData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext; tabs: Tabs; guiding: Tab<GuidingManage>; bar: ProfileTab[]; tab: ProfileTab };
+  | { kind: "ok"; facts: ReadyFacts; promoWish: string | null; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext; tabs: Tabs; guiding: Tab<GuidingManage>; bar: ProfileTab[]; tab: ProfileTab };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRANTABLE = ["care_notice", "clinical_photo", "marketing_wa", "publication"] as const;
@@ -49,6 +50,7 @@ export async function loadPatientProfile(id: string, section?: string): Promise<
     // BC Pembimbing (HYG-AUDIT-44, 0182): the manager of the active branch reads the guiding BC of each active plan and the branch's BCs.
     const guiding: Tab<GuidingManage> = tab.sections.includes("bc-pendamping")
       ? await guarded(db, "profile_guiding", () => guidingBcManagePlans(db, profile.patient.id)) : { kind: "none" };
-    return { kind: "ok" as const, profile, texts, branchName: (r?.name as string) ?? "Tidak diketahui", age: (r?.age as number) ?? 0, ctx: renderedContext(c), tabs, guiding, bar, tab };
+    const promoWish = tab.sections.includes("persetujuan") || tab === bar[0] ? ((await db.query(`select patient_promo_wish($1) as at`, [profile.patient.id])).rows[0].at as Date | null) : null;
+    return { kind: "ok" as const, facts: await readyFacts(db, profile.patient.registeredBranchId), promoWish: promoWish?.toISOString() ?? null, profile, texts, branchName: (r?.name as string) ?? "Tidak diketahui", age: (r?.age as number) ?? 0, ctx: renderedContext(c), tabs, guiding, bar, tab };
   });
 }

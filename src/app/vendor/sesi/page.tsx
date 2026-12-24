@@ -173,20 +173,22 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
             Semua klinik
           </Link>
           <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
-            ‹ Detail tenant
+            Buka Detail Klinik
           </Link>
         </div>
       )}
-      <section className={s.section}>
-        <OpenSessionForm
-          tenants={[...r.names].map(([id, name]) => ({ id, name: name ?? NO_NAME }))}
-          kinds={r.kinds}
-          tenantId={tenantId}
-        />
-      </section>
-      {r.rows.length === 0 ? (
-        <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />
-      ) : (
+      {/* The list takes the page when it has rows; with none its place is beside the form. */}
+      <div className={r.rows.length === 0 ? s.columns : s.stack}>
+        <section className={s.section}>
+          <OpenSessionForm
+            tenants={[...r.names].map(([id, name]) => ({ id, name: name ?? NO_NAME }))}
+            kinds={r.kinds}
+            tenantId={tenantId}
+          />
+        </section>
+        {r.rows.length === 0 && <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />}
+      </div>
+      {r.rows.length > 0 && (
         <section className={s.section} aria-labelledby="daftar">
           <h2 id="daftar" className={s.sectionTitle}>Daftar sesi dukungan</h2>
           <Sessions rows={r.rows} names={r.names} />

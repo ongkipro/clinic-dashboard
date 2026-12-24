@@ -17,9 +17,9 @@ import { NoBranch } from "../../ruang/no-branch";
 import { amount } from "../../ruang/sisa/labels";
 import { loadHandover } from "../data";
 import { emptyShelf } from "../empty";
-import { BLOCKER_LABEL, STATE_LABEL } from "../labels";
+import { BLOCKER_LABEL, blockerTone, STATE_LABEL } from "../labels";
 
-export const metadata: Metadata = { title: "Serahkan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Serahkan" };
 
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
@@ -33,7 +33,7 @@ const COLUMNS: [DataColumn<Item>, ...DataColumn<Item>[]] = [
   { id: "barang", label: "Barang", cell: (x) => x.item.name },
   { id: "jumlah", label: "Jumlah", numeric: true, cell: qty },
 ];
-const status = (x: Item) => (x.blocker ? <StatusBadge tone="blocked">{BLOCKER_LABEL[x.blocker]}</StatusBadge> : <StatusBadge tone="warning">{STATE_LABEL.prepared}</StatusBadge>);
+const status = (x: Item) => (x.blocker ? <StatusBadge tone={blockerTone(x.blocker)}>{BLOCKER_LABEL[x.blocker]}</StatusBadge> : <StatusBadge tone="warning">{STATE_LABEL.prepared}</StatusBadge>);
 const AKSI: DataColumn<Item> = { id: "aksi", label: "Aksi", numeric: true, cell: next };
 const READY: typeof COLUMNS = [...COLUMNS, { id: "status", label: "Status", cell: status }, AKSI];
 const HANDED: typeof COLUMNS = [...COLUMNS, { id: "jam", label: "Diserahkan", numeric: true, cell: (x) => time(x.handed_at!) }, AKSI];

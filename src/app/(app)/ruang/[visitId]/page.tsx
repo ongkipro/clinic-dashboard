@@ -10,16 +10,17 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FocusMode } from "../../../../components/shell/shell";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { visitLinks } from "../../../../components/templates/visit-links";
 import { Button } from "../../../../components/ui/button";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { VisitTrack } from "../../../../components/visit-track/visit-track";
 import { packageLine } from "../../../../modules/packages/sessions-left";
 import { STAGES, type TreatmentView } from "../../../../modules/treatment/treatment";
-import { CautionBox, CLINICAL_CARD, Section } from "../../pemeriksaan/section";
+import { ALERT_PAIR, CautionBox, CLINICAL_CARD, Section } from "../../pemeriksaan/section";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { AddAllergy } from "../../pemeriksaan/_alergi/forms";
-import { CurrentMedicines } from "../../pemeriksaan/current-medicines";
+import { CurrentMedicines, MedicinesLoading } from "../../pemeriksaan/current-medicines";
 import { loadDetail } from "../data";
 import { ExtraMaterialForm, FinishForm, OpenRequestForm, StageTimer, StartForm, TimerControls } from "../forms";
 import { BLOCKER_LABEL, CLINICAL_CONTROL, CLINICAL_LINK, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
@@ -32,11 +33,11 @@ import { hasAuthenticator } from "../step-up";
 import { batchText, withChoice } from "../record-text";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
 import { EarlyReason, IntervalNotes, loadIntervals } from "../intervals";
-import { Confirmed, DeviceDue, DeviceLines, loadNotes, StartNotes } from "../room-notes";
+import { Advice, Confirmed, DeviceDue, DeviceLines, FillerRescue, loadNotes, SameVisitOrder, StartNotes } from "../room-notes";
 import { track } from "../track";
 import { VialNotices } from "./vial";
 
-export const metadata: Metadata = { title: "Ceklis Tindakan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ceklis Tindakan" };
 
 const muted = "m-0 text-sm text-muted-foreground";
 const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
@@ -97,73 +98,85 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   // The name of who did it: any clinical staff of the branch may be on a finished treatment, also one who may no longer perform it.
   const nameOf = (i: TreatmentView["items"][number]) => [...i.performers, ...v.assistants, ...v.supervisors].find((p) => p.staff_id === i.execution?.performer_staff_id)?.name;
   const born = birth(v.patient.birth_date);
-  // One column of at most 80em; from t3 the open vials of the room stand beside the treatments (ADAPTIVE.md 4.11), from t5 the photos too.
+  // From t3 the open vials of the room stand beside the treatments (ADAPTIVE.md 4.11), from t5 the photos too.
   const vials = v.open_vials.length > 0;
   // The photo before and after is taken where the patient is (SOP 0.17): a nurse has no menu row to the examination sheet.
   const branch = ["doctor", "nurse"].includes(d.role) && v.items.length > 0 ? d.ctx.b : undefined;
   const beside = vials || !!branch;
   return (
-    <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", beside ? "@t5/page:max-w-[calc(106em+16px)]" : "@t5/page:max-w-[80em]")}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {/* The room's 52 px targets (--target-clinical) for the header's back link too. */}
       <div className="min-w-0 [--target:var(--target-clinical)]">
         <PageTitle avatar title={v.patient.name} subtitle={[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")} back={{ label: "Ruang Tindakan", href: "/ruang" }}
+          secondary={visitLinks(d.role, v.visit.id, v.patient.id, "ruang")}
           status={v.visit.closed ? { tone: "neutral", label: "Kunjungan selesai" } : undefined} />
       </div>
       <header aria-label="Ringkasan tindakan" className="grid min-w-0 gap-4">
         {/* The name and birth date of the identity check stand in the head, the allergy cautions right under it, before anything starts. */}
+        <div className={ALERT_PAIR}>
         <CautionBox cautions={d.cautions} unread="Alergi belum dapat ditampilkan · tanyakan ke pasien"
           after={(d.role === "doctor" || !v.visit.closed) && ["doctor", "nurse", "therapist"].includes(d.role) && (
             <div className="min-w-0 [--target:var(--target-clinical)]"><AddAllergy ctx={d.ctx} visit={v.visit.id} back={`/ruang/${v.visit.id}`} doctor={d.role === "doctor"} /></div>
           )} />
+        {!v.visit.closed && <Suspense fallback={<MedicinesLoading />}><CurrentMedicines visit={v.visit.id} /></Suspense>}
+        </div>
         {!v.visit.closed && <MinorNote visit={v.visit.id} />}
-        {waitingRoom && (
-          <div className={`flex min-w-0 flex-wrap items-center gap-3 ${ROOM_BUTTONS}`}>
-            <p className={muted}>{[roomName(v.assigned?.room_id) ?? "Ruang belum ditentukan", v.assistants.find((p) => p.staff_id === v.assigned?.staff_id)?.name ?? "petugas belum ditentukan"].join(", ")}</p>
-            <VisitRoomForm ctx={d.ctx} visit={v.visit.id} rooms={v.rooms} people={v.assistants.map((p) => ({ id: p.staff_id, name: p.name }))} now={v.assigned} />
+        {/* Where and how long at the left, how far the visit is at the right. */}
+        <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-4", (waitingRoom || running) && "@t3/page:grid-cols-[22em_minmax(0,1fr)] @t3/page:gap-6")}>
+          {waitingRoom && (
+            <div className={`${CLINICAL_CARD} gap-3 ${ROOM_BUTTONS}`}>
+              <p className={muted}>{[roomName(v.assigned?.room_id) ?? "Ruang belum ditentukan", v.assistants.find((p) => p.staff_id === v.assigned?.staff_id)?.name ?? "petugas belum ditentukan"].join(", ")}</p>
+              <VisitRoomForm ctx={d.ctx} visit={v.visit.id} rooms={v.rooms} people={v.assistants.map((p) => ({ id: p.staff_id, name: p.name }))} now={v.assigned} />
+            </div>
+          )}
+          {running && <div className={`${CLINICAL_CARD} gap-1`}>
+            <p className={muted}>{`${roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"} · ${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</p>
+            <StageTimer stageStartedAt={running.execution!.stage_started_at} pausedAt={running.execution!.paused_at} serverNow={v.now} />
+          </div>}
+          <div className="grid min-w-0 gap-3">
+            {d.packages === null && <p className={muted}>Sisa sesi paket belum bisa ditampilkan. Tanyakan ke kasir.</p>}
+            {d.packages && d.packages.length > 0 && <ul aria-label="Paket pasien" className={`${muted} grid list-none gap-0.5 p-0 [overflow-wrap:anywhere]`}>{d.packages.map((p) => <li key={p.id}>{packageLine(p)}</li>)}</ul>}
+            {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}
           </div>
-        )}
-        {running && <div className={`${CLINICAL_CARD} gap-1`}>
-          <p className={muted}>{`${roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"} · ${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</p>
-          <StageTimer stageStartedAt={running.execution!.stage_started_at} pausedAt={running.execution!.paused_at} serverNow={v.now} />
-        </div>}
-        {d.packages === null && <p className={muted}>Sisa sesi paket belum bisa ditampilkan. Tanyakan ke kasir.</p>}
-        {d.packages && d.packages.length > 0 && <ul aria-label="Paket pasien" className={`${muted} grid list-none gap-0.5 p-0 [overflow-wrap:anywhere]`}>{d.packages.map((p) => <li key={p.id}>{packageLine(p)}</li>)}</ul>}
-        {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}
+        </div>
       </header>
-      {!v.visit.closed && <Suspense fallback={null}><CurrentMedicines visit={v.visit.id} /></Suspense>}
       <VialNotices ctx={d.ctx} vials={d.vials} />
       {!v.visit.closed && v.items.some((i) => i.execution?.state !== "finished") && <Suspense fallback={null}><KitNotice /></Suspense>}
-      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", vials && "@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]", beside && "@t5/page:grid-cols-[minmax(0,80em)_26em]")}>
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", vials && "@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]", beside && "@t5/page:grid-cols-[minmax(0,1fr)_26em] @t6/page:grid-cols-[minmax(0,1fr)_34em]")}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {!v.visit.closed && <SameVisitOrder notes={notes} open={v.items.filter((i) => i.execution?.state !== "finished" && !i.blockers.includes("consent_refused")).map((i) => i.plan_item_id)} />}
       {v.items.length === 0 && <p className={`${muted} ${CLINICAL_CARD}`}>Belum ada item rencana tindakan untuk pasien ini.</p>}
       {v.items.map((i) => {
         const e = i.execution;
         const refused = !e && i.blockers.includes("consent_refused"); // 0248: nothing to start, and nothing else is asked for it
+        const skipped = refused || (!e && withChoice(i.blockers, v.visit.steps).includes("not_chosen")); // planned, but not on the paid bill: only Tanpa Tagihan stays
         return (
           <section key={i.plan_item_id} aria-label={i.name} className={CLINICAL_CARD}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h2 className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{i.name}</h2>
               {!e && v.visit.closed && <StatusBadge tone="neutral">Tidak dilakukan</StatusBadge>}
-              {!e && !v.visit.closed && <StatusBadge tone={refused ? "neutral" : i.blockers.length ? "blocked" : "success"}>{refused ? "Ditolak pasien" : i.blockers.length ? "Belum siap" : "Siap dimulai"}</StatusBadge>}
+              {!e && !v.visit.closed && <StatusBadge tone={skipped ? "neutral" : i.blockers.length ? "blocked" : "success"}>{refused ? "Ditolak pasien" : skipped ? "Tidak dipilih" : i.blockers.length ? "Belum siap" : "Siap dimulai"}</StatusBadge>}
               {e && e.state !== "finished" && <StatusBadge tone="warning">{`${STATE_LABEL[e.state]} · ${STAGE_LABEL[e.stage]}`}</StatusBadge>}
               {e?.state === "finished" && e.outcome && <StatusBadge tone={e.counted ? "success" : "locked"}>{OUTCOME_LABEL[e.outcome]}</StatusBadge>}
             </div>
             {!e && !v.visit.closed && i.blockers.length > 0 && (
               // long words ("ditandatangani") at 200 % text must wrap inside the card (overflow-wrap is inherited)
               <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-                <BlockedState reason={refused ? BLOCKER_LABEL.consent_refused : withChoice(i.blockers, v.visit.steps).map((b) => BLOCKER_LABEL[b] ?? b).join("; ")} unblock={refused ? "Tindakan ini tidak dilakukan. Bila pasien berubah pikiran, catat di Persetujuan Tindakan" : withChoice(i.blockers, v.visit.steps).every((b) => b === "selection_missing") ? "BC mengonfirmasi pilihan pasien di Pendampingan, lalu kasir membuat tagihannya" : "Dokter, kasir, atau front office menyelesaikannya lebih dulu"} />
+                <BlockedState reason={refused ? BLOCKER_LABEL.consent_refused : skipped ? "Pasien tidak mengambil tindakan ini di kunjungan ini" : withChoice(i.blockers, v.visit.steps).map((b) => BLOCKER_LABEL[b] ?? b).join("; ")} unblock={refused ? "Tindakan ini tidak dilakukan. Bila pasien berubah pikiran, catat di Persetujuan Tindakan" : skipped ? "Tidak perlu dikerjakan. Tindakan ini tetap ada di rencana untuk kunjungan berikutnya" : withChoice(i.blockers, v.visit.steps).every((b) => b === "selection_missing") ? "BC mengonfirmasi pilihan pasien di Pendampingan, lalu kasir membuat tagihannya" : "Dokter, kasir, atau front office menyelesaikannya lebih dulu"} />
                 {/* The consent may be captured by the nurse too (DEC-065): the blocker links to its page. */}
-                {i.blockers.some((b) => CLINICAL_LINK[b]) && (d.role === "doctor" || d.role === "nurse") && (
+                {(refused || !skipped) && i.blockers.some((b) => CLINICAL_LINK[b]) && (d.role === "doctor" || d.role === "nurse") && (
                   <Button asChild variant="outline" className={`${CLINICAL_CONTROL} mt-2 justify-self-start`}><Link href={`/persetujuan-tindakan/${v.visit.id}?dari=/ruang/${v.visit.id}`} className="no-underline">Buka Persetujuan Tindakan</Link></Button>
                 )}
               </div>
             )}
             {!refused && <Suspense fallback={null}><FreeCareMark ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} name={i.name} started={!!e || v.visit.closed} unpaid={i.blockers.includes("payment_unpaid")} /></Suspense>}
-            {!e && !refused && !v.visit.closed && <DeviceDue notes={notes} item={i.plan_item_id} />}
-            {!e && !refused && !v.visit.closed && <StartNotes notes={notes} item={i.plan_item_id} role={d.role} />}
-            {!e && !refused && !v.visit.closed && <IntervalNotes n={gaps} item={i.plan_item_id} />}
-            {!e && !refused && !v.visit.closed && (
-              <StartForm early={Boolean(gaps?.early[i.plan_item_id])} key={`${v.assigned?.room_id}${v.assigned?.staff_id}`} ctx={d.ctx} visit={v.visit.id} item={{ id: i.plan_item_id, name: i.name }} performers={i.performers} supervisors={v.supervisors}
+            {!e && !skipped && !v.visit.closed && <DeviceDue notes={notes} item={i.plan_item_id} />}
+            {!e && !skipped && !v.visit.closed && <StartNotes notes={notes} item={i.plan_item_id} role={d.role} />}
+            {!e && !skipped && !v.visit.closed && <IntervalNotes n={gaps} item={i.plan_item_id} />}
+            {e?.state !== "finished" && !skipped && !v.visit.closed && <Advice notes={notes} item={i.plan_item_id} today={v.now} />}
+            {e?.state !== "finished" && !skipped && !v.visit.closed && <FillerRescue notes={notes} item={i.plan_item_id} />}
+            {!e && !skipped && !v.visit.closed && (
+              <StartForm early={Boolean(gaps?.early[i.plan_item_id] ?? gaps?.pairs?.[i.plan_item_id])} key={`${v.assigned?.room_id}${v.assigned?.staff_id}`} ctx={d.ctx} visit={v.visit.id} item={{ id: i.plan_item_id, name: i.name }} performers={i.performers} supervisors={v.supervisors}
                 assistants={v.assistants} rooms={v.rooms} blockers={i.blockers} me={d.staffId} assigned={v.assigned}
                 requests={startable(v, i.plan_item_id)} />
             )}
@@ -178,11 +191,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                     </li>
                   ))}
                 </ol>
-                <TimerControls ctx={d.ctx} execution={e.id} stage={e.stage} paused={e.state === "paused"} stages={STAGES} />
+                {/* One row of what may be pressed during the treatment; its end stands alone at the foot of the card. */}
                 <div className="flex min-w-0 flex-wrap items-start gap-2">
+                  <TimerControls ctx={d.ctx} execution={e.id} stage={e.stage} paused={e.state === "paused"} stages={STAGES} />
                   <ExtraMaterialForm ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} depots={v.room_depots} stock={v.stock_items} />
                   <Button asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/permintaan/baru?visit=${v.visit.id}`} className="no-underline">Usul Tindakan Tambahan</Link></Button>
                 </div>
+                <DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />
                 {waiting(v, i.plan_item_id, e.material_request_id).map((r) => (
                   <div key={r.id} className="grid min-w-0 gap-2 rounded-md border border-border p-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -206,7 +221,6 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             )}
             {e && <EarlyReason n={gaps} item={i.plan_item_id} />}
             {e?.state === "finished" && <Confirmed notes={notes} item={i.plan_item_id} />}
-            {e && e.state !== "finished" && <DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />}
             {/* A medical stop may be an incident; the form comes filled in and is reported only by its own button (CLINICAL-28). */}
             {e?.state === "finished" && e.outcome === "medical_stop" && (
               <Button asChild variant="outline" className={`${CLINICAL_CONTROL} justify-self-start`}><Link href={`/keluhan/insiden/baru?tindakan=${e.id}`} className="no-underline">Catat Insiden</Link></Button>

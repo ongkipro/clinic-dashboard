@@ -5,7 +5,7 @@
 import type pg from "pg";
 import { APPROVAL_TYPES } from "../../../../modules/approvals/inbox";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
-import { licenceComplete, listBranches } from "../../../../modules/org/branches/branches";
+import { licenceComplete, licenceGaps, listBranches } from "../../../../modules/org/branches/branches";
 import { listCredentials } from "../../../../modules/org/licences/licences";
 import { listStaff } from "../../../../modules/org/staff/staff";
 import { type AdminHomeData, assemble, localDate, type Raw, waitingFor } from "./model";
@@ -25,14 +25,14 @@ export async function readBranchFacts(db: pg.ClientBase, now: Date = new Date())
   const credentials = await listCredentials(db);
   return {
     branches: branches.map((b) => ({
-      id: b.id, code: b.code, name: b.name, timezone: b.timezone, licenceComplete: licenceComplete(b),
+      id: b.id, code: b.code, name: b.name, timezone: b.timezone, licenceComplete: licenceComplete(b), licenceGaps: licenceGaps(b),
       published: !!b.publishFrom && b.publishFrom <= now && (!b.publishUntil || b.publishUntil > now),
     })),
     hours: countBy(hours), rooms: countBy(rooms),
     services: Object.fromEntries(services.map((r) => [r.branch_id as string, r.ids as string[]])),
     activeServiceIds: catalog.filter((c) => c.kind === "service").map((c) => c.itemId),
     staff: staff.map((s) => ({ staffId: s.staffId, name: s.name, active: s.active, roles: s.roles })),
-    credentials: credentials.map((c) => ({ staffId: c.staffId, state: c.state, kind: c.kind, profession: c.profession, validFrom: c.validFrom, expiresOn: c.expiresOn, superseded: c.superseded })),
+    credentials: credentials.map((c) => ({ staffId: c.staffId, state: c.state, kind: c.kind, profession: c.profession, branchId: c.branchId, validFrom: c.validFrom, expiresOn: c.expiresOn, superseded: c.superseded })),
     today: Object.fromEntries(branches.map((b) => [b.id, localDate(b.timezone, now)])),
   };
 }

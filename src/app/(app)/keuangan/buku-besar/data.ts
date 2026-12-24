@@ -27,11 +27,12 @@ export async function loadBukuBesar(f: Filters): Promise<NotOk | { kind: "ok"; c
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
+  const at = f.branch ?? c.activeBranchId ?? null; // the header's branch until the page picks another
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
-      const r = await report(db, { from: f.from, to: f.to, branchId: f.branch });
-      const j = await journal(db, { from: f.from, to: f.to, branchId: f.branch });
-      const hx = await handoverExceptions(db, { from: f.from, to: f.to, branchId: f.branch });
+      const r = await report(db, { from: f.from, to: f.to, branchId: at });
+      const j = await journal(db, { from: f.from, to: f.to, branchId: at });
+      const hx = await handoverExceptions(db, { from: f.from, to: f.to, branchId: at });
       const branches = (await db.query<{ id: string; name: string }>(`select id, name from branches order by code`)).rows;
       return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, r, j, hx, branches };
     });

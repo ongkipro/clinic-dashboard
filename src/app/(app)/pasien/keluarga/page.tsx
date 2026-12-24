@@ -10,7 +10,7 @@ import { LINK_CAP, loadKeluarga } from "./data";
 import { Households } from "./list";
 import { households } from "./model";
 
-export const metadata: Metadata = { title: "Keluarga / Wali — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Keluarga / Wali" };
 const TITLE = "Keluarga / Wali";
 
 async function Body() {

@@ -11,7 +11,7 @@ import { Fresh } from "../../../forms";
 import { PoForm } from "../../po-form";
 import { editable } from "./model";
 
-export const metadata: Metadata = { title: "Ubah PO — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ubah PO — Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

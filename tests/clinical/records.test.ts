@@ -12,7 +12,8 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
-import { examSheet, openExam, saveExam, setMark } from "../../src/modules/clinical/exam/exam";
+import { examSheet, openExam, removeMark, saveAnswers, saveExam, setMark, verifyFact } from "../../src/modules/clinical/exam/exam";
+import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
 import { addRecordAddendum, correctRecord, getRecord, requestRecordCopy, retentionUntil, signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { switchContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -210,6 +211,51 @@ describe("signing (PR-13, PR-3)", () => {
     expect((await as(DOC, (db) => signRecord(db, key(), examId, STEP, current))).versionId).toBe(versionId);
     expect(await why(as(DOC, (db) => signRecord(db, key(), examId, STEP, stale)))).toBe("ERR_VERSION_CONFLICT:stale_version");
     expect((await as(DOC, (db) => getRecord(db, examId))).current).toMatchObject({ subjective: "Diubah dari tab lain", assessment: "Akne vulgaris sedang" });
+  });
+
+  // Owner question 47 (0338): the signature covers the marks, the verified facts and the safety answers the page showed, not only the text.
+  it("a mark, a removal, a decision or an answer from a second tab refuses the signature; the own mark and answer do not once the page shows them", async () => {
+    const { v, examId } = await draft(A, DOC, await patient(A));
+    const { intakeId } = await as(BC, (db) => openIntake(db, key(), v));
+    await as(BC, (db) => saveIntake(db, key(), intakeId, { complaint: "Jerawat", facts: [{ kind: "medication", value: "Tretinoin" }] }));
+    await as(BC, (db) => sendIntake(db, key(), intakeId));
+    const page = async () => { const s = await as(DOC, (db) => examSheet(db, v)); return { text: s.examination!.updated_at, parts: s.examination!.shown_parts, facts: s.intake?.facts ?? [] }; };
+    const sign = (p: { text: string; parts: string }) => why(as(DOC, (db) => signRecord(db, key(), examId, STEP, p.text, p.parts)));
+    const STALE = "ERR_VERSION_CONFLICT:stale_version";
+    const p0 = await page();
+    const mark = await as(DOC, (db) => setMark(db, key(), examId, { template: "face_front", layer: "keluhan", x: 10, y: 20, label: "Papul" }));
+    expect(await sign(p0)).toBe(STALE);
+    const p1 = await page();
+    expect(p1.text).toBe(p0.text); // the text did not change: only the second check sees the mark
+    await as(DOC, (db) => removeMark(db, key(), examId, mark.markId));
+    expect(await sign(p1)).toBe(STALE);
+    const p2 = await page();
+    await as(DOC, (db) => verifyFact(db, key(), examId, p2.facts[0].id, "confirmed", null, p2.facts[0].shown));
+    expect(await sign(p2)).toBe(STALE);
+    const p3 = await page();
+    await as(DOC, (db) => saveAnswers(db, key(), examId, { cold_sore: { a: "yes" } }));
+    expect(await sign(p3)).toBe(STALE);
+    // A text save hands back a new version, not the marks of the other tab.
+    const p4 = await page();
+    await as(DOC, (db) => setMark(db, key(), examId, { template: "face_front", layer: "keluhan", x: 30, y: 40, label: "Tab kedua" }));
+    await as(DOC, (db) => saveExam(db, key(), examId, { subjective: "Disimpan di tab pertama", assessment: "Akne" }));
+    expect(await sign({ text: (await page()).text, parts: p4.parts })).toBe(STALE);
+    expect((await h.admin.query(`select state from examinations where id = $1`, [examId])).rows[0].state).toBe("draft");
+    // The other checks keep their own codes; an empty hash is no pass.
+    const now = await page();
+    expect(await code(as(DOC2, (db) => signRecord(db, key(), examId, STEP, now.text, p0.parts)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(DOCB2, (db) => signRecord(db, key(), examId, STEP, now.text, now.parts)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BDOC, (db) => signRecord(db, key(), examId, STEP, now.text, now.parts)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(DOC, (db) => db.query(`select record_sign($1, $2::timestamptz, null)`, [examId, now.text])))).toBe("raw:22023");
+    // The page after the own answer: the editor still holds the text version it was opened with, and that signs.
+    await as(DOC, (db) => saveAnswers(db, key(), examId, { infection: { a: "no" } }));
+    const shown = await page();
+    expect(shown.text).toBe(now.text);
+    const k = key();
+    const first = await as(DOC, (db) => signRecord(db, k, examId, STEP, now.text, shown.parts));
+    expect(await as(DOC, (db) => signRecord(db, k, examId, STEP, now.text, shown.parts))).toEqual({ versionId: first.versionId, replayed: true });
+    expect((await as(DOC, (db) => signRecord(db, key(), examId, STEP, now.text, shown.parts))).versionId).toBe(first.versionId);
+    expect((await as(DOC, (db) => getRecord(db, examId))).current).toMatchObject({ marks: [{ label: "Tab kedua" }], safety_answers: { cold_sore: { a: "yes" }, infection: { a: "no" } } });
   });
 
   it("a save that commits while the signature waits for the row is seen: the signature is refused", async () => {

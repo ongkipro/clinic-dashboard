@@ -81,15 +81,15 @@ export function TenantList({ rows, status = null, healthLink = false }: { rows: 
 
   if (rows.length === 0) {
     return (
-      <ListEmpty title="Belum ada tenant.">Klinik tampil di sini setelah didaftarkan.</ListEmpty>
+      <ListEmpty title="Belum ada klinik.">Klinik tampil di sini setelah ditambahkan.</ListEmpty>
     );
   }
   return (
     <section className={s.section} aria-labelledby="daftar">
       <div className={s.head}>
-        <h2 id="daftar" className={s.sectionTitle}>Daftar tenant</h2>
+        <h2 id="daftar" className={s.sectionTitle}>Daftar klinik</h2>
         <p className={s.help}>
-          {status ? `${count.format(shown.length)} dari ${count.format(rows.length)} tenant · ${STATUS_FILTER[status].label}` : `${count.format(rows.length)} tenant, ${count.format(totalBranches)} cabang`}
+          {status ? `${count.format(shown.length)} dari ${count.format(rows.length)} klinik · ${STATUS_FILTER[status].label}` : `${count.format(rows.length)} klinik, ${count.format(totalBranches)} cabang`}
         </p>
       </div>
       <div className={s.sectionHead}>
@@ -110,12 +110,12 @@ export function TenantList({ rows, status = null, healthLink = false }: { rows: 
         )}
       </div>
       {shown.length === 0 ? (
-        <ListEmpty filtered title="Tidak ada tenant untuk filter ini." />
+        <ListEmpty filtered title="Tidak ada klinik untuk filter ini." />
       ) : (
         <>
-          <div className={s.tableWrap} role="region" aria-label="Daftar tenant" tabIndex={0}>
+          <div className={s.tableWrap} role="region" aria-label="Daftar klinik" tabIndex={0}>
             <table className={`${s.table} [&_:is(th,td)]:px-2!`}>
-              <caption className="sr-only">Daftar tenant</caption>
+              <caption className="sr-only">Daftar klinik</caption>
               <thead>
                 <tr>
                   <th scope="col">Klinik</th>
@@ -126,7 +126,7 @@ export function TenantList({ rows, status = null, healthLink = false }: { rows: 
                   <th scope="col" className={s.num}>
                     Cabang
                   </th>
-                  <th scope="col">Go-live</th>
+                  <th scope="col">Mulai Beroperasi</th>
                   <th scope="col">Status Bayar</th>
                   <th scope="col">Kesehatan</th>
                 </tr>
@@ -155,7 +155,7 @@ export function TenantList({ rows, status = null, healthLink = false }: { rows: 
               </tbody>
             </table>
           </div>
-          <ul className={s.cards} aria-label="Daftar tenant">
+          <ul className={s.cards} aria-label="Daftar klinik">
             {shown.map((t) => (
               <li key={t.id} className={s.card}>
                 <div className={`${s.rowHead} items-center!`}>
@@ -176,7 +176,7 @@ export function TenantList({ rows, status = null, healthLink = false }: { rows: 
                     <dd className={s.num}>{count.format(t.branches)}</dd>
                   </div>
                   <div>
-                    <dt>Go-live</dt>
+                    <dt>Mulai Beroperasi</dt>
                     <dd>{goLive(t.go_live)}</dd>
                   </div>
                   <div>

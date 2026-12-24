@@ -21,20 +21,25 @@ const SAY: Record<VisitNextState["step"], string> = {
 };
 
 // `refund`: the pharmacist stopped something that was paid, so not everything is done.
-export function VisitNextCard({ ctx, next, refund = false }: { ctx: RenderedContext; next: VisitNextState; refund?: boolean }) {
+// `reserve`: this is the bill of a package and no session is held for the visit yet; a bill that is still to make offers that itself.
+export function VisitNextCard({ ctx, next, refund = false, reserve = false }: { ctx: RenderedContext; next: VisitNextState; refund?: boolean; reserve?: boolean }) {
+  const hold = reserve && !["choice", "bill"].includes(next.step);
+  const way = "inline-flex min-h-[var(--target)] items-center justify-self-start text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline";
   const link = `${buttonVariants({ variant: "outline" })} no-underline`;
   return (
     <FormSection title="Kunjungan" stacked action={next.step === "closed" ? <StatusBadge tone="success">Selesai</StatusBadge> : undefined}>
       <p role="status" className="m-0 text-sm [overflow-wrap:anywhere]">{next.step === "blocked" && next.blocker ? `Kunjungan belum bisa ditutup: ${BLOCKER_COPY[next.blocker].toLowerCase()}.` : refund && next.step === "close" ? "Kembalikan dulu uang barang yang dibatalkan apoteker, lalu tutup kunjungan." : SAY[next.step]}</p>
+      {hold && <p className="m-0 text-sm">Bila sesi paketnya dipakai hari ini, pesan dulu untuk kunjungan ini.</p>}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {hold && <Link href={`/kasir/paket-saldo/${next.patientId}#paket`} className={link}>Pesan Sesi</Link>}
         {next.step === "choice" && <Link href={`/kasir/kunjungan/${next.id}`} className={link}>Buat Tagihan</Link>}
         {next.step === "package" && next.sale && <Link href={next.sale} className={link}>Jual Paket</Link>}
         {next.step === "bill" && <Link href={`/kasir/kunjungan/${next.id}`} className={link}>Tagih Tindakan Tambahan</Link>}
         {next.step === "product" && <Link href={`/kasir/kunjungan/${next.id}`} className={link}>Tagih Produk dan Obat</Link>}
         {next.step === "close" && <CloseVisit ctx={ctx} id={next.id} label={next.label} />}
         <Link href={`/jadwal/baru?${new URLSearchParams({ pasien: next.patientId })}`} className={link}>Buat Janji Berikutnya</Link>
-        <Link href="/hari-ini" className={`${buttonVariants({ variant: "ghost" })} no-underline`}>Buka Hari Ini</Link>
       </div>
+      <Link href="/hari-ini" className={way}>Buka Hari Ini</Link>
     </FormSection>
   );
 }

@@ -1,6 +1,12 @@
 // The rows of a commission slip, in the order they add up. Pure: tests/ui/komisi-pages.test.ts holds the sums.
-import type { Slip } from "../../../modules/commission/commission";
+import type { Slip, TaxMethod } from "../../../modules/commission/commission";
 
+// 0349: how the difference was settled; more: tax was withheld too little
+export const SETTLED: Record<TaxMethod, (more: boolean) => string> = {
+  transfer: (more) => (more ? "dikembalikan lewat transfer" : "dibayarkan lewat transfer"), petty_cash: (more) => (more ? "dikembalikan tunai" : "dibayarkan tunai"),
+  salary: (more) => (more ? "dipotong dari gaji" : "ditambahkan ke gaji"), clinic: () => "ditanggung klinik",
+};
+const date = (d: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 export type SlipRow = { label: string; amount: number; total?: boolean };
 export function slipRows(s: Slip, type: Record<string, string>, month: (key: string) => string): SlipRow[] {
   const n = (v: number | null) => Number(v ?? 0);
@@ -16,5 +22,6 @@ export function slipRows(s: Slip, type: Record<string, string>, month: (key: str
     ...rest.filter((r) => r.amount !== 0),
     { label: s.withheld === null ? "Dibayarkan" : "Jumlah sebelum pajak", amount: n(s.net_payable), total: true },
     ...(s.withheld === null ? [] : [{ label: "Pajak dipotong", amount: less(s.withheld) }, { label: "Diterima", amount: n(s.net_payable) - n(s.withheld), total: true }]),
+    ...(s.tax_corrections ?? []).map((c) => ({ label: `Koreksi pajak ${date(c.on)}, ${SETTLED[c.method](n(c.amount) > 0)}`, amount: less(c.amount) })),
   ];
 }

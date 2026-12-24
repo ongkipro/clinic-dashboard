@@ -12,20 +12,20 @@ import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadPo } from "../../data";
 import { PoCancel, PoClose, PoSend } from "../../forms";
-import { branchQ, factLink, muted, NotOkState, Saved } from "../../frame";
+import { branchQ, factLink, FOOT_CARD, muted, NotOkState, Saved } from "../../frame";
 import { MedicinePanel } from "./medicine";
 import { PoApprovalPanel, poActionState } from "./approval";
 import { canSee, date, openLines, poState, qty, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Purchase Order — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Order Pembelian (PO) — Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
   const { id } = await params;
   const { ok } = await searchParams;
   const d = await loadPo(id);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Purchase Order" page="/pembelian/po" />;
-  if (!canSee(d.p.role, "po")) return <NotOkState d={{ kind: "forbidden", role: d.p.role }} title="Purchase Order" page="/pembelian/po" />;
+  if (d.kind !== "ok") return <NotOkState d={d} title="Order Pembelian (PO)" page="/pembelian/po" />;
+  if (!canSee(d.p.role, "po")) return <NotOkState d={{ kind: "forbidden", role: d.p.role }} title="Order Pembelian (PO)" page="/pembelian/po" />;
   const po = d.po;
   const send = d.p.can_po && poActionState(po.state, d.approval) === "draft";
   const rest = openLines(po);
@@ -45,7 +45,7 @@ async function Body({ params, searchParams }: Props) {
   ];
   return (
     <>
-      <DetailPage as="section" title={po.number} avatar={<ClipboardList />} back={{ label: "Purchase Order & Penerimaan", href: `/pembelian/po${branchQ(d.p.role, po.branch_id)}` }} status={poState(po)}
+      <DetailPage as="section" title={po.number} avatar={<ClipboardList />} back={{ label: "Order Pembelian (PO) & Penerimaan", href: `/pembelian/po${branchQ(d.p.role, po.branch_id)}` }} status={poState(po)}
         secondary={[...(po.state === "draft" && d.p.can_po && d.p.money ? [{ label: "Ubah PO", href: `/pembelian/po/${po.id}/ubah`, icon: <Pencil /> }] : []),
           ...(po.state !== "cancelled" ? [{ label: d.facts.medicine ? "Cetak Surat Pesanan" : "Cetak PO", href: `/pembelian/po/${po.id}/cetak`, icon: <Printer /> }] : []),
           ...(toInvoice ? [{ label: "Catat Faktur", href: `/pembelian/utang/baru?cabang=${po.branch_id}&pemasok=${po.supplier_id}&po=${po.id}`, icon: <ReceiptText /> }] : [])]}
@@ -86,8 +86,8 @@ async function Body({ params, searchParams }: Props) {
           <PoApprovalPanel ctx={d.ctx} po={po} a={d.approval} role={d.p.role} />
         </div>
       </DetailPage>
-      {d.p.can_po && po.state === "partially_received" && !d.facts.draft && <PoClose ctx={d.ctx} po={po.id} rest={rest.map((l) => `${l.name} ${qty(Number(l.ordered) - Number(l.received))} ${l.unit}`).join(", ")} />}
-      {d.p.can_po && ["draft", "sent"].includes(po.state) && <PoCancel ctx={d.ctx} po={po.id} />}
+      {d.p.can_po && po.state === "partially_received" && !d.facts.draft && <div className={FOOT_CARD}><PoClose ctx={d.ctx} po={po.id} rest={rest.map((l) => `${l.name} ${qty(Number(l.ordered) - Number(l.received))} ${l.unit}`).join(", ")} /></div>}
+      {d.p.can_po && ["draft", "sent"].includes(po.state) && <div className={FOOT_CARD}><PoCancel ctx={d.ctx} po={po.id} /></div>}
     </>
   );
 }

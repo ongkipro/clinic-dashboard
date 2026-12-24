@@ -134,11 +134,18 @@ const SEGMENT: Record<Column, VisitStep> = {
   preparation: "Persiapan", treatment: "Tindakan", dispensing: "Serahkan",
 };
 const TRACK: Record<Step, StepState> = { not_started: "belum", in_progress: "berjalan", done: "selesai", not_needed: "tidak_perlu", blocked: "terblokir" };
-export function trackStates(v: Visit): { states: Partial<Record<VisitStep, StepState>>; blocker?: string } {
+// `waits`: the text says what is still to be done in the ordinary course (medicine, bill, treatment), not that something went wrong. Only a
+// blocker somebody wrote and a step the database blocked are faults, and only those are drawn in red (DECIDED-q-ux UX-8).
+/** C15: the treatment comes first, then the counter (rulebook 141). */
+export const TREATMENT_FIRST = "Tindakan dulu, produk diserahkan setelahnya.";
+// `treatmentWaits`: a treatment paid here or held on a package is still to come. An open hand-over keeps its own state; Tindakan stands before it, so it is the current step.
+export function trackStates(v: Visit, treatmentWaits = false): { states: Partial<Record<VisitStep, StepState>>; blocker?: string; waits?: true } {
   const states: Partial<Record<VisitStep, StepState>> = { Daftar: "selesai", Selesai: v.closedAt ? "selesai" : "belum" };
   for (const c of STEP_COLUMNS) states[SEGMENT[c]] = TRACK[v[c]];
   const cb = v.closedAt ? null : closeBlocker(v);
   const anyBlocked = STEP_COLUMNS.some((c) => v[c] === "blocked");
-  const text = v.blocker?.trim() || (cb ? BLOCKER_COPY[cb] : anyBlocked ? "Menunggu penyelesaian kendala" : "");
-  return text ? { states, blocker: text } : { states };
+  const first = treatmentWaits && v.closedAt === null && v.dispensing === "in_progress" && v.treatment === "not_started";
+  if (first) states.Tindakan = "berjalan";
+  const text = v.blocker?.trim() || (first && cb === "pending_dispensing" ? TREATMENT_FIRST : cb ? BLOCKER_COPY[cb] : anyBlocked ? "Menunggu penyelesaian kendala" : "");
+  return !text ? { states } : v.blocker?.trim() || anyBlocked ? { states, blocker: text } : { states, blocker: text, waits: true };
 }

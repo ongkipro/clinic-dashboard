@@ -16,7 +16,7 @@ import { loadCompounding } from "../../../rx-data";
 import { CompoundForm } from "../../../rx-forms";
 
 const TITLE = "Buat Racikan";
-export const metadata: Metadata = { title: "Buat Racikan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Racikan" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -42,7 +42,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </div>
         )
         : d.blocker !== "not_compounded" ? <BlockedState reason={d.blocker ? BLOCKER_LABEL[d.blocker] : "Racikan ini tidak perlu dibuat sekarang"} unblock="Racikan dibuat setelah resep ditandatangani dan tagihannya dibayar" />
-        : <CompoundForm ctx={r.ctx} dispensing={d.id} today={o.today} batches={o.batches.map((b) => ({ value: `${b.batch_id}:${b.depot_id}`, label: `${b.item.name}, batch ${b.batch_no}, ${b.depot} (${amount(Number(b.held), b.item.unit)}, kedaluwarsa ${date(b.expiry)})` }))} /> }]} />
+        : <CompoundForm ctx={r.ctx} dispensing={d.id} today={o.today} days={o.supply_days} forms={o.forms} batches={o.batches.map((b) => ({ value: `${b.batch_id}:${b.depot_id}`, label: `${b.item.name}, batch ${b.batch_no}, ${b.depot} (${amount(Number(b.held), b.item.unit)}, kedaluwarsa ${date(b.expiry)})` }))} /> }]} />
   );
 }
 

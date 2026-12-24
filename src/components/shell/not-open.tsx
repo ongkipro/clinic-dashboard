@@ -1,7 +1,7 @@
 "use client";
 // A clinic that is still being set up (state "provisioning" or "onboarding"; data.ts): the database refuses patient work until KlinikMu opens it, so the shell says
-// so once above every page, with the next step of the reader's role, and an error panel of such a page gives this reason instead of "belum
-// dapat ditampilkan" (d-start). Never drawn for a clinic that is live, suspended or closed.
+// so once above every page, with the next step of the reader's role, and in place of an error panel ("belum dapat ditampilkan") such a page
+// says that it fills once the clinic is open (d-start). Never drawn for a clinic that is live, suspended or closed.
 import { Hourglass } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -40,8 +40,9 @@ export function NotOpenArea({ notOpen, role, children }: { notOpen?: boolean; ro
 // On every other page a failure is a real one and keeps its own words.
 const PATIENT_WORK = /^\/(ringkasan\/peran|hari-ini|antrean|pendampingan|pemeriksaan|persetujuan-tindakan|ruang|permintaan|pelimpahan|keluhan|logbook|templat|salinan-rekam-medis|ekspor)(\/|$)/;
 
-/** The line of an error panel: before the clinic opens, what a page of patient work waits for; else the page's own words. */
-export function ErrorLine({ message }: { message: string }) {
+export const FILLED_LATER = "Halaman ini baru terisi setelah klinik dibuka.";
+/** An error panel of a page of patient work (`children`), or, before the clinic opens, the quiet panel that says what the page waits for: nothing failed, and trying again does not help. */
+export function WhenOpen({ children, before }: { children: React.ReactNode; before: React.ReactNode }) {
   const here = usePathname();
-  return useContext(NotOpen) && PATIENT_WORK.test(here ?? "") ? "Halaman ini baru terisi setelah klinik dibuka." : message;
+  return useContext(NotOpen) && PATIENT_WORK.test(here ?? "") ? before : children;
 }

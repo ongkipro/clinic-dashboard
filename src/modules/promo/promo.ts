@@ -5,14 +5,19 @@
 import type pg from "pg";
 import { runCommand, type Json } from "../../lib/command";
 import { call } from "../cashier/kasir/kasir";
+import type { PayWith } from "./terms";
 
 export type PromoTerms = {
   validFrom: string; validTo: string; discountKind: "percent" | "rupiah"; discountValue: number; maxDiscount?: number | null;
   itemIds: string[]; branchIds?: string[]; perPatientLimit?: number | null;
+  // q-market-2 (0327), all optional: a term left out is no condition
+  minSpend?: number | null; payMethod?: PayWith | null; payBank?: string | null; birthdayMonth?: boolean;
 };
 const terms = (t: PromoTerms) => ({
   valid_from: t.validFrom, valid_to: t.validTo, discount_kind: t.discountKind, discount_value: t.discountValue, max_discount: t.maxDiscount ?? null,
   item_ids: t.itemIds, branch_ids: t.branchIds ?? [], per_patient_limit: t.perPatientLimit ?? null,
+  // sent only when set, so a retry across the upgrade is still the same request
+  ...(t.minSpend ? { min_spend: t.minSpend } : {}), ...(t.payMethod ? { pay_method: t.payMethod } : {}), ...(t.payMethod === "edc" && t.payBank ? { pay_bank: t.payBank } : {}), ...(t.birthdayMonth ? { birthday_month: true } : {}),
 });
 async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
@@ -37,6 +42,7 @@ export async function setPromoCode(db: pg.ClientBase, key: string, promoId: stri
 export type PromoVersionRow = {
   id: string; version: number; valid_from: string; valid_to: string; discount_kind: "percent" | "rupiah"; discount_value: number;
   max_discount: number | null; item_ids: string[]; branch_ids: string[]; per_patient_limit: number | null;
+  min_spend: number | null; pay_method: PayWith | null; pay_bank: string | null; birthday_month: boolean;
   reserved: number; consumed: number; released: number; discount_given: number;
 };
 export type PromoCodeRow = { id: string; code: string; quota: number; used: number; active: boolean; versions: PromoVersionRow[] };

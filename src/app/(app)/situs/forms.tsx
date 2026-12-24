@@ -100,8 +100,8 @@ export function SiteSettingsForm({
             <Check name="showDoctors" on={site?.showDoctors ?? false}>Tampilkan halaman Dokter (hanya dokter yang sudah setuju)</Check>
           </div>
         </FormRow>
-        <FormRow label="Izin dari pendapat hukum" help={counselGateOpen ? "Nyalakan hanya bila pendapat hukum situs mengizinkannya." : "Bisa dinyalakan setelah bukti pendapat hukum situs disetujui di Kepatuhan."}>
-          <div role="group" aria-label="Izin dari pendapat hukum" className="-my-1.5 grid min-w-0">
+        <FormRow label="Harga dan gelar" help={counselGateOpen ? "Harga biasa boleh ditampilkan dengan yang termasuk di dalamnya. Gelar hanya sebagai keterangan di profil dokter, bukan di kalimat promosi." : "Bisa dinyalakan setelah Owner mengaktifkan isi situs di Kepatuhan."}>
+          <div role="group" aria-label="Harga dan gelar" className="-my-1.5 grid min-w-0">
             <Check name="tariffListAllowed" on={site?.tariffListAllowed ?? false} disabled={!counselGateOpen}>Tampilkan harga untuk perawatan yang ditandai</Check>
             <Check name="doctorTitlesAllowed" on={site?.doctorTitlesAllowed ?? false} disabled={!counselGateOpen}>Tampilkan gelar tambahan dokter</Check>
           </div>
@@ -132,7 +132,7 @@ export function PublishControls({
 
   const said = [
     offline === "blocked" ? "Situs sudah diterbitkan, tetapi sedang tidak bisa dibuka calon pasien karena hal di atas."
-      : offline === "renewed" ? "Pendapat hukum situs sudah diperbarui, jadi situs sedang tidak bisa dibuka calon pasien. Terbitkan versi baru supaya tayang lagi."
+      : offline === "renewed" ? "Isi situs sudah diaktifkan ulang, jadi situs sedang tidak bisa dibuka calon pasien. Terbitkan versi baru supaya tayang lagi."
       : live ? `Situs sedang tayang di alamat /${slug}. Perubahan isi tampil setelah situs diterbitkan lagi.`
       : siteState === "unpublished" ? "Situs sedang diturunkan. Halaman publik dan booking online tidak bisa dibuka."
       : "Situs belum tayang. Hanya staf yang melihat isinya.",

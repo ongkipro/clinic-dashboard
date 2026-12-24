@@ -10,7 +10,7 @@ const born = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "long"
 export function PatientHeader({ birthDate, today, cautions }: { birthDate: string | null; today: string; cautions: Caution[] | null }) {
   const age = ageAt(birthDate, today);
   return (
-    <section aria-label="Identitas dan alergi pasien" className="min-w-0">
+    <section aria-label="Identitas dan alergi pasien" className="grid min-w-0">
       <CautionBox cautions={cautions} unread="Alergi belum dapat ditampilkan. Tanyakan ke pasien sebelum tanda tangan.">
         <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{birthDate ? `Lahir ${born(birthDate)}${age === null ? "" : ` (${age} tahun)`}` : "Tanggal lahir belum tercatat"}</p>
       </CautionBox>

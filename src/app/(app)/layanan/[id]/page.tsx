@@ -21,7 +21,7 @@ import { BranchPriceTab } from "../../katalog/harga-cabang/summary";
 import { WithdrawReview } from "../forms";
 import { IntervalSection } from "../interval-section";
 
-export const metadata: Metadata = { title: "Layanan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Layanan" };
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const num = new Intl.NumberFormat("id-ID");
 const minutes = (v: { prepMin: number | null; treatmentMin: number | null; bufferMin: number | null }) => (v.prepMin ?? 0) + (v.treatmentMin ?? 0) + (v.bufferMin ?? 0);
@@ -56,6 +56,7 @@ function Clinical({ v, names }: { v: Version; names: Record<string, string> }) {
 
 const NOT_BOOKABLE = {
   staf: "Belum ada staf yang boleh melakukannya. Isi di Staf & Delegasi, lalu Penanggung Jawab Klinik memeriksanya.",
+  diperiksa: "Staf yang boleh melakukannya sudah diajukan dan menunggu pemeriksaan Penanggung Jawab Klinik.",
   cabang: "Belum ditawarkan di cabang mana pun. Owner atau Admin Pusat mencentangnya di bagian Layanan setiap cabang.",
 };
 
@@ -96,7 +97,7 @@ async function Body({ params, searchParams }: Props) {
         <ul className="m-0 grid list-none gap-3 p-0">
           {missing.map((m) => (
             <li key={m} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 flex-[1_1_16rem]">{NOT_BOOKABLE[m]}</span>
+              <span className="min-w-0 flex-[1_1_16rem]">{NOT_BOOKABLE[m === "staf" && pending?.rows.eligibility.length ? "diperiksa" : m]}</span>
               <span className="flex flex-wrap gap-2 empty:hidden">
                 {m === "staf" && p.canEdit && !pending && <Button asChild variant="outline" size="sm"><Link href={`/layanan/${p.item.id}/ubah`} className="no-underline">Isi Staf &amp; Delegasi</Link></Button>}
                 {m === "cabang" && ["owner", "admin_pusat"].includes(p.role) && p.prices?.branches.map((b) => (

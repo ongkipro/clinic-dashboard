@@ -75,7 +75,7 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
 // what landed in the account; the MDR fee (borne by the clinic, SET-14) is their difference, shown before saving. A recorded payout is
 // never edited, so the press first asks with the figures read from the form (ConfirmSubmit). `clearing`: what is still to be paid out per
 // method at the page's last day, in the branch the page is filtered to (null: all branches); a method is chosen for the user only when it is the single one with money open.
-const METHODS = ["qris", "qris_manual", "edc", "va", "payment_link"] as const;
+const METHODS = ["qris", "qris_manual", "edc", "va", "payment_link", "paylater"] as const;
 const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 // `open` (Mutasi Pembayaran): what each provider still has to pay today; then only a method with money open in the chosen branch is offered, with its amount.
 export function SettlementForm({ ctx, branches, today, clearing, open, at }: {

@@ -1052,7 +1052,7 @@ describe("readers (r1 P2-3): own rows only, the batch roles, Admin Pusat none, t
     const file = { period: "2026-01", approved_on: "2026-02-03", paid_on: "2026-02-05", paid_method: "transfer", rows: [row] };
     expect(exportCsv(file)).toBe("Periode,Penerima,Status Kerja,Kotor,Penurunan,Utang Masuk,Potongan Utang,Potongan Pertama Dibayar,Sebelum Pajak,Utang Dibawa,Tanggal Disetujui,Tanggal Dibayar\r\n2026-01,'=SUM(A1),Belum dicatat,1,0,0,0,,1,0,2026-02-03,2026-02-05\r\n");
     // tax only where it was recorded; a batch from before 0269 keeps its columns
-    expect(exportCsv({ ...file, rows: [{ ...row, net_payable: 100, withheld: 3 }] }).split("\r\n")[0]).toContain("Utang Dibawa,Pajak Dipotong,Diterima,Tanggal Disetujui");
+    expect(exportCsv({ ...file, rows: [{ ...row, net_payable: 100, withheld: 3 }] }).split("\r\n")[0]).toContain("Utang Dibawa,Masa Pajak,Dasar Bruto PPh 21,Pajak Dipotong,Koreksi Pajak,Diterima,Tanggal Disetujui");
     expect(exportCsv({ ...file, rows: [{ ...row, lowered: null, recovered: null, debt: null }] }).split("\r\n")[0]).toBe("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar");
   });
 });

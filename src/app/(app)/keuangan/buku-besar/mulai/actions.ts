@@ -62,7 +62,7 @@ export async function openingAction(p: FormState, f: FormData): Promise<FormStat
   if (!START.test(startsOn)) return stay(p, BLOCK.start_date);
   if (source.length < 10 || source.length > 500) return stay(p, "Tulis sumber angkanya, 10 sampai 500 huruf.");
   if (lines.some((l) => !Number.isSafeInteger(l.amount) || (l.branchId !== null && !UUID.test(l.branchId)))) return stay(p, "Isi jumlah dalam rupiah bulat.");
-  return run(p, f, "Saldo awal disimpan. Langkah berikutnya: persetujuan akuntan di Kepatuhan.", (db, key) => saveOpening(db, key, { startsOn, source, lines }));
+  return run(p, f, "Saldo awal disimpan. Langkah berikutnya: tanda tangani saldo awal di Kepatuhan.", (db, key) => saveOpening(db, key, { startsOn, source, lines }));
 }
 
 export async function activateAction(p: FormState, f: FormData): Promise<FormState> {

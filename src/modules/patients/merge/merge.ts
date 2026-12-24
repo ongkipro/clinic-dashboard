@@ -47,6 +47,10 @@ export const unmergeWithMoney = (db: pg.ClientBase, key: string, mergeId: string
   command<Undone>(db, "patients.unmerge_money", key, { merge: mergeId, reason, choices, stamp },
     `select patient_unmerge_money($1, $2, $3::jsonb, $4) as r`, [mergeId, reason, JSON.stringify(choices), stamp]);
 
+// N7: how often each record was used and when last, over the whole clinic.
+export const mergeVisits = async (db: pg.ClientBase, ids: string[]) =>
+  (await call(() => db.query(`select patient_merge_visits($1::uuid[]) as r`, [ids]))).rows[0].r as Record<string, { n: number; last: string | null }>;
+
 export type Who = "survivor" | "merged";
 export type MergeItem = { item: "balance_entry" | "package" | "booking_deposit" | "receivable" | "refund" | "package_session"; kind: string; amount: number };
 export type MergeRow = { kind: string; id: string; day: string; branch: string | null; timezone: string | null; person: Who; asked: boolean; items: MergeItem[] };

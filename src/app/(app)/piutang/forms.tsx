@@ -15,6 +15,7 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { rp, thousands } from "../kasir/labels";
+import { CardFields } from "../kasir/card-fields";
 import { useKept } from "../kasir/kept";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Field } from "../../../components/ui/field";
@@ -44,6 +45,7 @@ export function CollectForm({ ctx, receivable, open, office = false }: { ctx: Re
   const [s, act] = useActionState<PiutangState, FormData>(collectAction, {});
   const kept = useKept(s);
   const [method, setMethod] = useState(office ? "transfer" : "cash");
+  const [card, setCard] = useState<Record<string, string>>({});
   const err = s.fields ?? {};
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" className="grid min-w-0 gap-4">
@@ -58,6 +60,7 @@ export function CollectForm({ ctx, receivable, open, office = false }: { ctx: Re
       <Field label={`Jumlah (sisa ${rp(open)})`} error={err.amount}>
         {(c) => <FormInput {...c} lock="rupiah" name="amount" {...kept("amount", thousands(open))} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
       </Field>
+      {method === "edc" && <CardFields value={card} onChange={setCard} />}
       {method === "cash" && (
         <Field label="Uang diterima" help="Kosongkan jika uang pas." error={err.tendered}>
           {(c) => <FormInput {...c} lock="rupiah" name="tendered" {...kept("tendered")} placeholder="Contoh: 500.000" className="tabular-nums" />}

@@ -1,13 +1,13 @@
 // Kampanye & Segmen (PR-94, UX-19; T-100, migration 0115, DEC-112). Segments are saved filters over non-clinical rules (branch, last visit
 // window, birthday month, age band, sex), always intersected with an active marketing_wa consent (PR-4); members are counted, never listed.
-// A campaign is scheduled with a segment, an approved marketing template and a date; sending is gated by the Q-15 counsel evidence
-// (campaign_sending, PR-97): while it is not approved, sending is refused and nothing is queued. When it is open the consented members are
+// A campaign is scheduled with a segment, an approved marketing template and a date; sending is gated by the obligation
+// campaign_rules (campaign_sending, PR-97; 0333: the clinic's owner signs the app's proposal): while it is not in force, sending is refused and nothing is queued. When it is open the consented members are
 // queued under the per-patient cap; delivery outcomes are read from the outbound queue. No message leaves through this module directly.
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 
-export const SEND_LOCKED = "Pengiriman kampanye terkunci sampai bukti hukum disetujui";
+export const SEND_LOCKED = "Kampanye belum bisa dikirim sampai diaktifkan Owner";
 
 export class CampaignError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
@@ -61,7 +61,7 @@ export async function unscheduleCampaign(db: pg.ClientBase, key: string, campaig
 }
 
 export type SendResult = { queued: number; skipped: Record<string, number> };
-// ERR_GATE_CLOSED (the Q-15 evidence is not approved) → nothing queued; the caller shows SEND_LOCKED.
+// ERR_GATE_CLOSED (campaign_rules is not in force) → nothing queued; the caller shows SEND_LOCKED.
 export async function sendCampaign(db: pg.ClientBase, key: string, campaignId: string) {
   const out = await keyed<{ queued: number; skipped: { [k: string]: Json } }>(db, "campaign_send", key, "marketing_message", { campaign_id: campaignId },
     `select campaign_send($1) r`, [campaignId]);

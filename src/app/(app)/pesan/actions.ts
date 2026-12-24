@@ -14,6 +14,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { searchPatients } from "../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
+import { withStopLine } from "../../../modules/public-site/rules/promotion";
 
 // needsReason (P27): the chat's number is not on the picked patient, so the form asks why
 // unanswered: the error is WhatsApp's missing answer; the message is stored, so the form offers a reload instead of another press
@@ -34,7 +35,7 @@ const REASON: Record<string, string> = {
   promo_not_allowed: "Promo tidak dapat dikirim ke nomor ini.",
   review_template: "Ajakan ulasan dikirim otomatis, sama untuk semua pasien. Tidak dapat dikirim satu per satu.",
   promo_hours: "Promo hanya dapat dikirim pukul 07.00 sampai 21.00 waktu cabang.",
-  campaign_sending: "Kirim promo masih dikunci untuk klinik ini. Balasan biasa tetap dapat dikirim.",
+  campaign_sending: "Kirim promo belum diaktifkan Owner di Kepatuhan. Balasan biasa tetap dapat dikirim.",
   match_reason_required: "Nomor chat ini tidak tercatat pada pasien itu. Pilih alasannya, lalu tekan Pilih lagi.",
   number_not_sending: "Nomor WhatsApp ini sedang tidak dapat mengirim.",
   already_routed: "Percakapan ini sudah diarahkan ke cabang.",
@@ -149,11 +150,12 @@ export async function findPatientAction(p: FindState, f: FormData): Promise<Find
 export async function saveTemplateAction(p: PesanState, f: FormData): Promise<PesanState> {
   const name = str(f, "name");
   const category = str(f, "category");
-  const body = str(f, "body");
+  const typed = str(f, "body");
+  const body = category === "marketing" && typed ? withStopLine(typed) : typed; // every promo message ends with the way out (q-privacy-7)
   const params = (body.match(/\{\{\d+\}\}/g) ?? []).length;
   if (!/^[a-z][a-z0-9_]{1,127}$/.test(name)) return stay(p, { error: "Nama: huruf kecil, angka dan garis bawah (contoh: pengingat_janji).", values: keep(f) });
   if (!["utility", "marketing", "authentication"].includes(category)) return stay(p, { error: "Pilih kategori.", values: keep(f) });
-  if (!body || body.length > 1024) return stay(p, { error: "Tulis isi templat (maksimal 1.024 karakter).", values: keep(f) });
+  if (!body || body.length > 1024) return stay(p, { error: `Tulis isi templat (maksimal 1.024 karakter${category === "marketing" ? ", termasuk baris BERHENTI" : ""}).`, values: keep(f) });
   return run(p, f, (tx, key) => tx((db) => saveTemplate(db, key, { name, category, body, paramCount: params })), "Draf templat disimpan.", true, "/pesan/templat");
 }
 export async function syncTemplatesAction(p: PesanState, f: FormData): Promise<PesanState> {

@@ -123,6 +123,15 @@ describe("/privasi Terbitkan Versi Baru key rule", () => {
     expect(s2.n).toBe(6);
     expect(s2.ok).toMatch(/Versi 2 sudah diterbitkan sebelumnya/);
 
+    // The question said "versi 2"; somebody else's text became version 2 first, so this one (version 3) is undone and stays in the field.
+    publish.mockResolvedValueOnce({ id: "t2", version: 3, replayed: false });
+    const late = await publishTextAction(s2, form(crypto.randomUUID(), { ...fields, latest: "1" }));
+    expect(late.ok).toBeUndefined();
+    expect(late.error).toContain("Orang lain baru saja menerbitkan");
+    expect(late.values?.body).toBe(fields.body);
+    publish.mockResolvedValueOnce({ id: "t2", version: 3, replayed: false });
+    expect((await publishTextAction(s2, form(crypto.randomUUID(), { ...fields, latest: "2" }))).ok).toBe("Versi 3 diterbitkan.");
+
     publish.mockRejectedValueOnce(new CommandError("ERR_FORBIDDEN"));
     const s3 = await publishTextAction(s2, form(crypto.randomUUID(), fields));
     expect(s3.n).toBe(7);

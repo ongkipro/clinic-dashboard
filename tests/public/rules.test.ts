@@ -301,7 +301,7 @@ describe("T-123 legal templates & canonical PublicSiteDto guards", () => {
   it("ACCESS-30: the privacy text names WhatsApp and the person in charge, never an email place; without a number nothing is published", () => {
     const vars = { "klinik.nama": "Klinik Mawar", "klinik.alamat": "Jl. Senopati 10", "klinik.kontak": "+6281234567890", "klinik.email": "WhatsApp +6281234567890", "vendor.nama": "PT Platform Klinik Nusantara" };
     const text = renderLegalTemplate(DEFAULT_LEGAL_TEMPLATES["kebijakan-privasi"], vars);
-    expect(text).toContain("Petugas Pelindungan Data Klinik Mawar lewat WhatsApp +6281234567890");
+    expect(text).toContain("Petugas Pelindungan Data kami lewat WhatsApp +6281234567890");
     for (const body of Object.values(DEFAULT_LEGAL_TEMPLATES)) expect(body).not.toContain("klinik.email");
     const build = (kontak: string) => buildPublicSiteDto({
       brand: "Klinik Mawar", slug: "klinik-mawar", accent: null, heroPhoto: null, oneLine: null, now: new Date("2026-11-24T05:00:00Z"), counselApproved: true, tariffListAllowed: false,

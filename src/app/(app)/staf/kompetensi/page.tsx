@@ -14,7 +14,7 @@ import { loadCompetence } from "./data";
 import { LetterForm, PlacesForm } from "./forms";
 
 const TITLE = "Surat Kompetensi Dokter";
-export const metadata: Metadata = { title: "Surat Kompetensi Dokter — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Surat Kompetensi Dokter" };
 const STATE = { missing: ["danger", "Belum ada"], expired: ["danger", "Sudah habis"], ending: ["warning", "Hampir habis"], valid: ["success", "Berlaku"] } as const;
 
 async function Body() {
@@ -28,7 +28,7 @@ async function Body() {
   const many = (x: CompetenceDoctor) => x.too_many && <StatusBadge tone="warning">Lebih dari 3 tempat</StatusBadge>;
   const forms = (x: CompetenceDoctor) => <span className="flex min-w-0 flex-wrap gap-2"><LetterForm ctx={ctx} doctor={x} /><PlacesForm ctx={ctx} doctor={x} /></span>;
   return (
-    <ListPage as="section" title={TITLE} subtitle="Surat kompetensi tambahan untuk pelayanan estetika dan jumlah tempat praktik setiap dokter. Halaman ini memberi peringatan dan tidak menghentikan pelayanan."
+    <ListPage as="section" title={TITLE} subtitle="Mengingatkan surat yang hampir habis, tidak menghentikan pelayanan."
       toolbar={o.shared_heads.length > 0 && (
         <section aria-label="Penanggung Jawab Klinik di lebih dari satu cabang" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
           <h2 className="m-0 text-sm font-semibold text-warning">Satu orang memimpin lebih dari satu cabang</h2>

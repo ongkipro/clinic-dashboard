@@ -40,13 +40,14 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
 
 // ── Writers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type OpenInput = { branchId?: string | null; patientId?: string | null; visitId?: string | null; counter?: boolean };
+export type OpenInput = { branchId?: string | null; patientId?: string | null; visitId?: string | null; counter?: boolean; closingBcId?: string | null };
+// closingBcId: named by the same form in a command of its own (attributeSale); here it only belongs to what the key stands for
 export async function openKasirInvoice(db: pg.ClientBase, key: string, o: OpenInput) {
   const p: Record<string, Json> = {};
   if (o.patientId) p.patient_id = o.patientId;
   if (o.visitId) p.visit_id = o.visitId;
   if (o.counter) p.counter = true;
-  const out = await command<string>(db, "invoice_open", key, { branch_id: o.branchId ?? null, invoice: p }, `select invoice_open($1, $2, $3::jsonb) as r`,
+  const out = await command<string>(db, "invoice_open", key, { branch_id: o.branchId ?? null, invoice: p, ...(o.closingBcId ? { closing_bc_staff_id: o.closingBcId } : {}) }, `select invoice_open($1, $2, $3::jsonb) as r`,
     [key, o.branchId ?? null, JSON.stringify(p)]);
   return { invoiceId: out.result, replayed: out.replayed };
 }
@@ -69,13 +70,13 @@ export async function issueKasirInvoice(db: pg.ClientBase, key: string, invoiceI
 }
 
 // qris_manual (HYG-AUDIT-35, 0161): a counter tender like EDC — no port; details.reference (RRN / transaction id) required, once per tenant.
-export const TENDER_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance"] as const;
+export const TENDER_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance", "paylater"] as const; // paylater: tender_details, off until SET-14 lists it
 export type TenderMethod = (typeof TENDER_METHODS)[number];
 export type Tender = {
   method: TenderMethod;
   amount: number;
   cashTendered?: number;
-  details?: { card_type?: string; bank?: string; trace?: string; approval_code?: string; reference?: string };
+  details?: { card_type?: string; bank?: string; trace?: string; approval_code?: string; reference?: string; instalment_months?: string; provider?: string };
 };
 export type Received = { receipt_id: string; number: string; paid: number; change: number; outstanding: number };
 export async function receivePayment(db: pg.ClientBase, key: string, invoiceId: string, tenders: Tender[]) {
@@ -162,7 +163,7 @@ export type PortCharge = {
 export type KasirInvoice = InvoiceRow & {
   branch: { id: string; name: string }; is_pkp_at_issue: boolean | null; patient_balance: number | null; voided_at: string | null; role: string; can_pay: boolean;
   lines: KasirLineRow[];
-  receipts: { id: string; number: string; total: number; issued_at: string; is_simulated: boolean; payments: { seq: number; method: TenderMethod; amount: number; change: number | null }[] }[];
+  receipts: { id: string; number: string; total: number; issued_at: string; is_simulated: boolean; payments: { seq: number; method: TenderMethod; amount: number; change: number | null; instalment_months?: string | null; provider?: string | null }[] }[];
   tenders: TenderOption[];
   port: { provider: string; simulated: boolean } | null;
   charges: PortCharge[];

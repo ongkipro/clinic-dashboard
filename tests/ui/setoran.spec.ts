@@ -148,6 +148,9 @@ try {
 
   // the fee as typed; Enter in a field only asks (ConfirmSubmit step 1), naming the figures
   let f = await openForm(fin.p);
+  // d-money: an unfinished form is pointed at by the browser; it was asked "Rp0 dicairkan, Rp0 masuk rekening?" before
+  await f.getByRole("button", { name: "Simpan Setoran" }).click();
+  flow.push(["an empty form asks nothing", (await fin.p.getByRole("button", { name: "Ya, Simpan Setoran" }).count()) === 0]);
   await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
   await pickOption(f.getByLabel("Metode"), "qris_manual");
   await f.getByLabel("Nomor referensi di rekening koran").fill("STL-UI-0001");
@@ -157,14 +160,14 @@ try {
   await f.getByLabel("Masuk rekening (Rp)").press("Enter");
   const q1 = await fin.p.getByRole("alert").filter({ hasText: "Catat setoran QRIS Manual Cabang Kemang" }).first().innerText();
   flow.push(["the MDR fee shows as typed (Rp2.800); Enter only asks, naming method, branch, cleared, received and fee",
-    fee1 && /Rp400\.000 dicairkan dari kliring, Rp397\.200 masuk rekening, biaya MDR Rp2\.800/.test(q1)]);
+    fee1 && /Rp400\.000 dicairkan, Rp397\.200 masuk rekening, biaya MDR Rp2\.800/.test(q1)]);
   await measure(fin.p, "setoran-confirm-1440", "setoran-confirm-1440");
   await fin.p.setViewportSize({ width: 390, height: 900 });
   await measure(fin.p, "setoran-confirm-390", "setoran-confirm-390");
   await fin.p.setViewportSize({ width: 1440, height: 900 });
   // above the open manual-QRIS clearing (Rp300.000): refused, the form keeps what was typed
   await fin.p.getByRole("button", { name: "Ya, Simpan Setoran" }).click();
-  await fin.p.getByRole("alert").filter({ hasText: "melebihi kliring yang belum cair" }).first().waitFor();
+  await fin.p.getByRole("alert").filter({ hasText: "melebihi uang yang masih menunggu cair" }).first().waitFor();
   f = await openForm(fin.p);
   flow.push(["a payout above the open clearing is refused in Bahasa Indonesia; the reference is kept",
     (await f.getByLabel("Nomor referensi di rekening koran").inputValue()) === "STL-UI-0001"]);
@@ -182,7 +185,7 @@ try {
   const c1 = await row(fin.p, "gateway_clearing");
   const b1 = await row(fin.p, "cash_bank");
   flow.push(["recorded: Setoran dicatat with the MDR; Kliring gateway shows Setoran QRIS/EDC −Rp300.000 and closes at Rp500.000; Kas & Bank Rp297.900",
-    /Rp300\.000 dicairkan dari kliring, biaya MDR Rp2\.100/.test(ok) && /Setoran QRIS\/EDC\s*-?−?Rp300\.000/.test(c1) && /Saldo akhir\s*Rp500\.000/.test(c1)
+    /Rp300\.000 dicairkan, biaya MDR Rp2\.100/.test(ok) && /Setoran QRIS\/EDC\s*-?−?Rp300\.000/.test(c1) && /Saldo akhir\s*Rp500\.000/.test(c1)
       && /Setoran QRIS\/EDC\s*Rp297\.900/.test(b1)]);
   await layouts(fin.p, L, "kewajiban-after");
   await fin.c.close();

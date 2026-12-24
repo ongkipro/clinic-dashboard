@@ -1299,7 +1299,7 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
     expect(doctorNote((await ownerRow())!)).toMatch(/masa tayang/);
     await h.admin.query(`UPDATE branches SET publish_until = NULL WHERE id = $1`, [b2]);
     await h.admin.query(`UPDATE evidence_items SET state = 'rejected' WHERE id = $1`, [evItemB]);
-    expect(siteNote((await view("owner", ownerB)).site)).toMatch(/Pendapat hukum situs tidak lagi berlaku/);
+    expect(siteNote((await view("owner", ownerB)).site)).toMatch(/Isi situs belum diaktifkan Owner atau masanya habis/);
     await h.admin.query(`UPDATE evidence_items SET state = 'approved' WHERE id = $1`, [evItemB]);
 
     // Deactivated: listed because of the consent, no new consent, and the withdrawal still removes the photo.

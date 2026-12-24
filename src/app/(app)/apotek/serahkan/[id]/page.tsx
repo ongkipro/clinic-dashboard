@@ -16,17 +16,18 @@ import { CLINICAL_CARD } from "../../../pemeriksaan/section";
 import { NoBranch } from "../../../ruang/no-branch";
 import { amount } from "../../../ruang/sisa/labels";
 import { AddAllergy } from "../../../pemeriksaan/_alergi/forms";
-import { CurrentMedicines } from "../../../pemeriksaan/current-medicines";
+import { CurrentMedicines, MedicinesLoading } from "../../../pemeriksaan/current-medicines";
 import { AllergyPanel } from "../../allergy";
 import { loadDispensing } from "../../data";
 import { CancelForm, HandOverForm, LabelForm, PrepareForm } from "../../forms";
 import { ReleaseForm, SettleDeclineForm } from "../../release-forms";
 import { Compounded } from "../../compounded";
-import { batchText, BLOCKER_LABEL, CHECK_LABEL, date, STATE_LABEL, STORE_LABEL } from "../../labels";
+import { batchText, BLOCKER_LABEL, CHECK_LABEL, CLASS_LABEL, date, RELATION_LABEL, STATE_LABEL, STORE_LABEL } from "../../labels";
 import { LabelPrint } from "../../label-print";
 import { DaysForm, SplitForm } from "../../rx-forms";
+import { RX_REASON } from "../../rx-reasons";
 
-export const metadata: Metadata = { title: "Rincian Penyerahan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Rincian Penyerahan" };
 const TITLE = "Rincian Penyerahan";
 
 const card = `${CLINICAL_CARD} gap-2`;
@@ -43,7 +44,7 @@ const UNBLOCK: Partial<Record<Blocker, string>> = {
   refund_pending: "Tunggu refund diputuskan dan dibayar, atau ditolak",
   refunded: "Kasir menagihnya lagi bila pasien jadi mengambil, atau batalkan penyerahan ini",
   stock_unavailable: "Pilih depot lain atau lepaskan batch yang ditahan di Stok",
-  needs_prescription: "Kasir mengembalikan uangnya, atau dokter menulis resep",
+  needs_prescription: "Obat ini diserahkan dengan resep dokter klinik. Dokter menulis resepnya, atau kasir mengembalikan uangnya",
   product_incomplete: "Lengkapi golongan dan nomor izin edarnya di Golongan Produk",
   batch_too_short: "Pakai batch dengan kedaluwarsa lebih lama, atau serahkan sebagian",
   not_compounded: "Buat racikannya dulu",
@@ -88,12 +89,12 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <LabelPrint d={d} head={r.label} />
       <div className="@container min-w-0 print:hidden">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t3/page:grid-cols-[minmax(0,1fr)_22em] @t5/page:grid-cols-[minmax(0,1fr)_26em]">
-          <div className="grid min-w-0 gap-4 @t2/page:@max-t3/page:grid-cols-2 @t2/page:@max-t3/page:[&>:only-child]:col-span-2 @t3/page:col-start-2 @t3/page:row-start-1">
+          <div className="grid min-w-0 gap-4 @t2/page:@max-t3/page:grid-cols-2 @t2/page:@max-t3/page:[&>:last-child:nth-child(odd)]:col-span-2 @t3/page:col-start-2 @t3/page:row-start-1">
             <AllergyPanel item={d.item.name} cautions={d.cautions} open={open} history={d.allergy_history}>
               {/* Rule 108: heard at the counter of the pharmacy; a counter sale, a rest or a repeat has no visit to record it on. */}
               {open && hasVisit && r.ctx.r === "pharmacist" && <AddAllergy ctx={r.ctx} visit={d.patient.visit_id} back={`/apotek/serahkan/${d.id}`} />}
             </AllergyPanel>
-            {open && hasVisit && <Suspense fallback={null}><CurrentMedicines visit={d.patient.visit_id} patient={d.patient.patient_id} /></Suspense>}
+            {open && hasVisit && <Suspense fallback={<MedicinesLoading />}><CurrentMedicines visit={d.patient.visit_id} patient={d.patient.patient_id} /></Suspense>}
             {patient.length > 0 && (
               <section aria-label="Pasien" className={card}>
                 <h2 className={h2}>Pasien</h2>
@@ -111,6 +112,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           <div className="grid min-w-0 gap-4 @t3/page:col-start-1 @t3/page:row-start-1">
             <section aria-label="Etiket" className={card}>
               <h2 className={h2}>{`${d.item.name} · ${amount(Number(d.quantity), d.item.unit)}`}</h2>
+              {d.class && <p className={`${muted} print:hidden`}>{`${CLASS_LABEL[d.class]}, dari nomor izin edarnya.`}</p>}
               {d.external_use && <p className="m-0 text-sm font-medium text-primary">Etiket biru: obat luar, tidak untuk diminum</p>}
               {d.prescription && <p className="m-0 [overflow-wrap:anywhere]">{d.prescription.signa}</p>}
               {/* P17: a compounded medicine carries its own use-by date and storage on the label */}
@@ -125,26 +127,15 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               {d.blocker === "not_compounded" && open && <Link href={`/apotek/serahkan/${d.id}/racik`} className={cn(buttonVariants({ variant: "default" }), "justify-self-start no-underline print:hidden")}>Buat Racikan</Link>}
               {/* the label is stuck on before the seven checks, so its button stands above them */}
               {d.state === "prepared" && <LabelForm ctx={r.ctx} dispensing={d.id} external={d.external_use} printed={d.label?.print_count ?? 0} />}
+              {d.label && <p className={`${muted} print:hidden`}>{`Etiket dicetak ${d.label.print_count}× · terakhir ${when(d.label.last_printed_at)}`}</p>}
               {d.state === "queued" && (d.blocker === null || d.blocker === "stock_unavailable") && (
                 <div className="border-t border-border pt-4 print:hidden">
                   <PrepareForm ctx={r.ctx} dispensing={d.id} name={d.item.name} depots={r.depots} depot={d.depot?.id ?? null} main={d.prescription ? "Siapkan Obat" : "Siapkan Produk"} />
                 </div>
               )}
             </section>
-            {open && !cosmetic && d.group !== "device" && d.supply_days !== undefined && (
-              <section aria-label="Lama pakai" className={`${card} print:hidden`}>
-                <h2 className={h2}>Lama Pakai</h2>
-                <DaysForm ctx={r.ctx} dispensing={d.id} days={d.supply_days} needed={d.days_needed} prescribed={!!d.prescription} />
-              </section>
-            )}
-            {d.compounding && <section aria-label="Racikan" className={`${card} print:hidden`}><h2 className={h2}>Racikan</h2><Compounded c={d.compounding} unit={d.item.unit} /></section>}
-            {open && d.declined && (
-              <section aria-label="Tidak diambil" className={`${card} print:hidden`}>
-                <h2 className={h2}>Tidak Diambil</h2>
-                <SettleDeclineForm ctx={r.ctx} dispensing={d.id} units={d.declined.units} total={Number(d.quantity)} unit={d.item.unit} prescribed={!!d.prescription} />
-              </section>
-            )}
-            {d.release && d.state !== "cancelled" && <p className={`${muted} print:hidden`}>{d.release === "safety" ? "Diizinkan diserahkan sebelum dibayar, untuk keselamatan pasien." : "Gratis untuk pasien: untuk menangani keluhan atau insiden."}</p>}
+            {/* What the doctor wrote and how long it lasts, beside each other where there is room. */}
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 empty:hidden @t5/page:grid-cols-2 [&>:only-child]:col-span-full">
             {d.prescription && (
               <section aria-label="Resep" className={`${card} print:hidden`}>
                 <h2 className={h2}>Resep</h2>
@@ -156,11 +147,31 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 {d.prescription.kfa_code && <p className={muted}>{`Kode KFA ${d.prescription.kfa_code}`}</p>}
               </section>
             )}
+            {open && !cosmetic && d.group !== "device" && d.supply_days !== undefined && (
+              <section aria-label="Lama pakai" className={`${card} print:hidden`}>
+                <h2 className={h2}>Lama Pakai</h2>
+                <DaysForm ctx={r.ctx} dispensing={d.id} days={d.supply_days} needed={d.days_needed} prescribed={!!d.prescription} />
+              </section>
+            )}
+            </div>
+            {d.compounding && <section aria-label="Racikan" className={`${card} print:hidden`}><h2 className={h2}>Racikan</h2><Compounded c={d.compounding} unit={d.item.unit} /></section>}
+            {open && d.declined && (
+              <section aria-label="Tidak diambil" className={`${card} print:hidden`}>
+                <h2 className={h2}>Tidak Diambil</h2>
+                <SettleDeclineForm ctx={r.ctx} dispensing={d.id} units={d.declined.units} total={Number(d.quantity)} unit={d.item.unit} prescribed={!!d.prescription} />
+              </section>
+            )}
+            {d.release && d.state !== "cancelled" && <p className={`${muted} print:hidden`}>{d.release === "safety" ? "Diizinkan diserahkan sebelum dibayar, untuk keselamatan pasien." : "Gratis untuk pasien: untuk menangani keluhan atau insiden."}</p>}
+            {/* P3 (0328): a medicine leaves by a pharmacist with a SIPA of this branch; before the clinic's start date it is only said. */}
+            {open && d.sipa && (
+              <p role="status" className="m-0 text-sm font-medium text-warning [overflow-wrap:anywhere] print:hidden">{d.sipa_stops ? RX_REASON[d.sipa === "own" ? "sipa_missing" : "no_pharmacist_here"] : "Nomor SIPA Anda untuk cabang ini belum tercatat atau sudah lewat. Lengkapi di Staf sebelum aturan golongan produk berlaku: setelah itu obat hanya diserahkan apoteker dengan SIPA berlaku."}</p>
+            )}
             {d.state === "prepared" && <section aria-label="Penyerahan" className={`${card} print:hidden`}><HandOverForm ctx={r.ctx} dispensing={d.id} blocked={d.blocker && BLOCKER_LABEL[d.blocker]} needed={d.checks_needed} /></section>}
             {d.state === "handed" && d.checks && (
               <section aria-label="Penyerahan tercatat" className={`${card} print:hidden`}>
                 <h2 className={h2}>Penyerahan tercatat</h2>
                 <p className={muted}>{`Diserahkan ${when(d.handed_at!)} oleh ${d.handed_by ?? "apoteker"}`}</p>
+                {d.receiver && <p className={muted}>{`Diterima oleh ${d.receiver.name} (${RELATION_LABEL[d.receiver.relation].toLowerCase()})`}</p>}
                 <ul className="m-0 grid list-none gap-1 p-0">
                   {(Object.keys(CHECK_LABEL) as (keyof typeof CHECK_LABEL)[]).filter((c) => d.checks![c] !== undefined).map((c) => <li key={c}>{`${d.checks![c] ? "✓" : "✗"} ${CHECK_LABEL[c]}`}</li>)}
                 </ul>
@@ -184,7 +195,6 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 )}
               </section>
             )}
-            {d.label && <p className={`${muted} print:hidden`}>{`Etiket dicetak ${d.label.print_count}× · terakhir ${when(d.label.last_printed_at)}`}</p>}
             <section aria-label="Pilihan lain" className={`${card} print:hidden has-[>div:empty]:hidden`}>
             <h2 className={h2}>Pilihan lain</h2>
             <div className="flex min-w-0 flex-wrap items-start gap-2">
@@ -204,7 +214,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function RincianPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t6/page:max-w-[calc(106em+16px)]">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<><PageTitle title={TITLE} back={{ label: "Serahkan", href: "/apotek/serahkan" }} /><LoadingList rows={4} /></>}>
         <Body params={params} />
       </Suspense>

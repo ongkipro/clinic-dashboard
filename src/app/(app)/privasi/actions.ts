@@ -73,8 +73,19 @@ export async function publishTextAction(prev: PrivState, f: FormData): Promise<P
   if (!PURPOSES.includes(purpose) || body.length < 10 || body.length > 5000) return done(prev, { error: "Pilih jenis persetujuan dan tulis teksnya (10–5000 huruf).", values: keep(f) });
   const draft = draftRefusal(body);
   if (draft) return done(prev, { error: draft, values: keep(f) });
-  return write(prev, f, (db, key) => publishConsentTextKeyed(db, key, { purpose: purpose as never, body }),
-    (r) => (r.replayed ? `Versi ${r.version} sudah diterbitkan sebelumnya; tidak ada versi baru.` : `Versi ${r.version} diterbitkan.`));
+  // The question named the version this text becomes (`latest`: the newest one on the page). When somebody published another text in between,
+  // this one is not put over it unseen: the throw undoes the publish, and the page comes back with the newer text beside the typed one.
+  const latest = str(f, "latest");
+  let newer = false;
+  const s = await write(prev, f, async (db, key) => {
+    const r = await publishConsentTextKeyed(db, key, { purpose: purpose as never, body });
+    newer = !r.replayed && latest !== "" && r.version !== Number(latest) + 1;
+    if (newer) throw new CommandError("ERR_VERSION_CONFLICT");
+    return r;
+  }, (r) => (r.replayed ? `Versi ${r.version} sudah diterbitkan sebelumnya; tidak ada versi baru.` : `Versi ${r.version} diterbitkan.`));
+  if (!newer) return s;
+  revalidatePath("/privasi");
+  return { ...s, error: "Orang lain baru saja menerbitkan teks untuk jenis ini. Baca dulu teksnya di halaman ini; tulisan Anda masih ada di sini." };
 }
 
 export async function processorAction(prev: PrivState, f: FormData): Promise<PrivState> {

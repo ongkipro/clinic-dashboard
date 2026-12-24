@@ -151,7 +151,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             Semua klinik
           </Link>
           <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
-            ‹ Detail tenant
+            Buka Detail Klinik
           </Link>
         </div>
       ) : null}

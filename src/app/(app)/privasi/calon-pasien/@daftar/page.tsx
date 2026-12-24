@@ -43,7 +43,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ status?: string 
   ];
   const n = (v: boolean) => d.v.filter((r) => waiting(r) !== v).length;
   return (
-    <ListPage pane as="section" title={CONTACTS.label} subtitle="Orang yang belum pernah menjadi pasien dan bertanya tentang datanya atau minta dihapus. Dijawab dalam 3×24 jam."
+    <ListPage pane as="section" title={CONTACTS.label} subtitle="Permintaan orang yang belum menjadi pasien. Dijawab dalam 3×24 jam."
       tabs={segments("calon-pasien", d.role)} secondary={[{ label: EXPIRED.label, href: EXPIRED.href }]}
       filters={d.v.length === 0 ? undefined : [
         { label: "Menunggu", href: CONTACTS.href, active: !done, count: n(false) }, { label: "Selesai", href: `${CONTACTS.href}?status=selesai`, active: done, count: n(true) },

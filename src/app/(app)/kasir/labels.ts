@@ -41,7 +41,7 @@ export const time = (iso: string) => `${t.format(new Date(iso))} WIB`;
 // A visit still open from an earlier day (kasir_queue lists it until it is closed) names its date; one of today only its time.
 export const arrived = (iso: string, now: string) => (day(iso) === day(now) ? time(iso) : when(iso));
 
-export const TENDER: Record<TenderMethod, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link", balance: "Saldo" };
+export const TENDER: Record<TenderMethod, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link", balance: "Saldo", paylater: "Paylater" };
 export const TENDER_BLOCKED: Record<string, { reason: string; unblock: string }> = {
   payment_port: { reason: "Belum tersedia, menunggu pembayaran online diaktifkan", unblock: "Owner dapat mengaktifkannya di Pengaturan › Pembayaran" },
   balance: { reason: "Pasien ini belum punya saldo", unblock: "Gunakan Tunai, EDC, atau Transfer" },

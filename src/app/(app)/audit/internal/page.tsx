@@ -9,7 +9,7 @@ import { AUDIT_INTERNAL_TITLE } from "./labels";
 import { loadAuditInternalPage } from "./server";
 import { AuditInternalView } from "./view";
 
-export const metadata: Metadata = { title: `${AUDIT_INTERNAL_TITLE} — Clinic Dashboard` };
+export const metadata: Metadata = { title: AUDIT_INTERNAL_TITLE };
 
 async function Body({
   searchParams,
@@ -38,7 +38,7 @@ async function Body({
       />
     );
   }
-  return <AuditInternalView data={res.data} today={todayJakarta()} />;
+  return <AuditInternalView data={res.data} header={res.header} today={todayJakarta()} />;
 }
 
 export default function AuditInternalPage({

@@ -54,7 +54,7 @@ function JobRow({ j, now, ctx }: { j: Job; now: string; ctx: RenderedContext | n
 }
 
 // F2-06 (a): the page container lives on <main> (page.tsx) like every other page; this view fills it.
-export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: RenderedContext | null }) {
+export function EksporView({ model, ctx = null, role }: { model: EksporModel; ctx?: RenderedContext | null; role?: string }) {
   const history = model.kind === "ok" && (
     <FormSection title="Riwayat ekspor" description="Statusnya berubah sendiri." stacked>
       {!model.canStart && <WorklistRefresh />}
@@ -71,9 +71,9 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
     <ListPage
       as="section"
       title={TITLE}
-      subtitle="Salin seluruh data klinik, semua cabang, ke satu berkas ZIP."
+      subtitle={model.kind === "blocked" ? undefined : "Salin seluruh data klinik, semua cabang, ke satu berkas ZIP."}
       state={
-        model.kind === "blocked" ? { kind: "blocked", reason: model.reason, unblock: model.unblock }
+        model.kind === "blocked" ? { kind: "permission", object: "ekspor data klinik", page: ROUTE, role }
         : model.kind === "error" ? { kind: "error", message: "Daftar ekspor belum dapat ditampilkan. Tidak ada yang berubah.", retryHref: ROUTE }
         : { kind: "rows" }
       }
@@ -81,7 +81,6 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
       {model.kind === "ok" && (
         <FormColumns
           side={
-            <>
               <FormSection title="Isi berkas" stacked>
                 <ul className="m-0 grid list-disc gap-1 pl-5 text-sm text-foreground">
                   <li>Rekam medis (PDF dan format standar FHIR)</li>
@@ -92,9 +91,6 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
                   <p className={muted}>Rekam medis sebagai bundle FHIR dan PDF per rekam, media klinis terpisah, data keuangan dan CRM sebagai CSV, dengan manifest SHA-256 untuk setiap berkas.</p>
                 </Disclosure>
               </FormSection>
-              {/* the exports so far: beside the form from t3, under it below that */}
-              {history}
-            </>
           }
         >
           {model.canStart && ctx ? (
@@ -104,6 +100,7 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
               <p role="status" className="m-0 text-sm font-medium">{`${model.startBlocked ?? "Ekspor tidak tersedia saat ini"}.`}</p>
             </FormSection>
           )}
+          {history}
         </FormColumns>
       )}
     </ListPage>

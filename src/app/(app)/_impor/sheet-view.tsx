@@ -78,7 +78,7 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
         </dl>
       </FormSection>
     )}>
-      <FormSection title="1. Pilih berkas" description="Isi templat di spreadsheet, simpan sebagai CSV, lalu pilih berkasnya di sini. Arti tiap kolom ada di Panduan kolom." stacked
+      <FormSection title="1. Pilih berkas" description={`Isi templat di spreadsheet, simpan sebagai CSV, lalu pilih berkasnya di sini.${kind === "stock" ? " Hanya bisa selama cabang belum punya stok masuk atau keluar yang lain." : ""}`} stacked
         action={(
           <Button asChild variant="outline" size="sm">
             <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download={templateName} className="no-underline"><Download aria-hidden="true" />Unduh Templat CSV</a>

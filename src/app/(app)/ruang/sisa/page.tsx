@@ -16,7 +16,7 @@ import { NoBranch } from "../no-branch";
 import { loadLeftovers } from "./data";
 import { amount, when } from "./labels";
 
-export const metadata: Metadata = { title: "Sisa Bahan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Sisa Bahan" };
 const TITLE = "Sisa Bahan";
 
 async function Body() {
@@ -31,7 +31,7 @@ async function Body() {
   const rest = (r: Request) => (left(r).length > 0 ? left(r).join(", ") : "Semua sisa sudah dikembalikan");
   const next = (r: Request) => <RowLink href={href(r)} name={r.patient_name} step={left(r).length > 0 ? "Catat Sisa" : undefined} className={`${CLINICAL_CONTROL} px-5`} />;
   return (
-    <ListPage as="section" title={TITLE} subtitle="Bahan yang tersisa setelah tindakan. Kembalikan ke apoteker atau buang di ruang."
+    <ListPage as="section" title={TITLE} subtitle="Bahan yang tersisa setelah tindakan: kembalikan atau buang."
       state={d.requests.length === 0 ? { kind: "empty", message: "Tidak ada sisa bahan. Sisa muncul di sini setelah hasil tindakan disimpan.", art: <BeresScene /> } : { kind: "rows" }}>
       <TableOrRows label={TITLE} rows={d.requests} rowKey={(r) => r.id}
         columns={[

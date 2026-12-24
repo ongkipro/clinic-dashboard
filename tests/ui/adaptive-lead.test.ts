@@ -90,10 +90,10 @@ describe("Ringkasan Marketing, Pembelian and Audit", () => {
     expect(out).toContain("@t5/page:[&amp;&gt;div]:grid-cols-1");
     expect(loading(MARKETING_LOADING)).toEqual(spansOf(out));
   });
-  it("a home of figures only stops growing, and so does its loading page", () => {
+  it("a home of figures only fills the frame, and so does its loading page", () => {
     const buy = html(h(RoleHomeView, { data: { home: "pembelian", today: "2026-12-24", below_min_by_branch: {}, po_open: 0, payables_due: { outstanding: 0, count: 0 } } as unknown as RoleHome }));
     const skeleton = html(h(DashboardSkeleton, { title: "T", kpis: 3, cells: [] }));
-    for (const out of [buy, skeleton]) expect(out).toMatch(/role="group"[^>]*class="[^"]*max-w-\[80em\]/);
+    for (const out of [buy, skeleton]) expect(out).toMatch(/role="group"[^>]*class="(?![^"]*max-w-\[)[^"]*"/);
     expect(spansOf(skeleton)).toEqual([]);
   });
 });
@@ -130,7 +130,7 @@ describe("Ringkasan Audit: the rows behind the figures", () => {
   const data = {
     manualDiscounts: [discount("a", {}), discount("b", { discount: 0, requested: 9000 }), discount("c", { invoice_state: "void" })],
     voids: [{ id: "v", number: "INV-V", voidedAt: at, total: 5000, ...branch }],
-    cashVariances: [{ id: "k", shiftId: "s", seq: 1, difference: -2000, countedAt: at, ...branch }],
+    cashVariances: [{ id: "k", shiftId: "s", seq: 1, difference: -2000, countedAt: at, ...branch }, { id: "k2", shiftId: "s2", seq: 1, difference: -9000, replaced: true, countedAt: at, ...branch }],
     stockVariances: [{ countId: "h", itemName: "Serum", batchNo: "B1", unit: "botol", difference: 2, countedAt: at, ...branch }],
     writeOffs: [{ id: "w", amount: 7000, ownerSelf: true, createdAt: at, ...branch }],
   } as unknown as AuditInternalData;
@@ -138,6 +138,7 @@ describe("Ringkasan Audit: the rows behind the figures", () => {
     const out = html(h(AuditLists, { d: data }));
     expect(out).toContain("Diskon manual (1)");
     expect(out).not.toMatch(/INV-[bc]/);
+    expect(out).toContain("Hitungan kas berselisih (1)"); // the count that was done again is not in the figure either
     expect(out).toContain('href="/kasir/tutup/s"');
     expect(full(out).map((s) => s[4])).toEqual([4, 4, 4, 6, 6]);
   });

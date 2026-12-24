@@ -45,7 +45,8 @@ export function ExplainBox({ ctx, visit, plan, text, doctor, at, signed = false 
       {text.explained ? <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`Dijelaskan oleh ${text.explained.by}${at ? `, ${at}` : ""}`}</p>
         : <p className={muted}>{waits ? "Tanda tangan menunggu dokter mengonfirmasi bahwa isi teks ini sudah dijelaskan." : "Belum ada dokter yang mengonfirmasi penjelasan. Nama penjelas belum tercetak di dokumen."}</p>}
       {!text.explained ? form : change}
-      {text.explained?.mine && <p className={muted}>Minta perawat atau dokter lain mengambil tanda tangannya, supaya ada saksi di dokumen.</p>}
+      {/* UU 17/2023 Pasal 293(8): a warning, nothing is blocked. The rule who counts is the database's (0276). */}
+      {text.witness === false && !(waits && !text.explained) && <p role="note" className="m-0 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">{text.explained ? "Belum ada saksi. Minta perawat atau tenaga kesehatan lain yang mengambil tanda tangan." : "Belum ada saksi. Dokter mengonfirmasi penjelasannya dulu, lalu perawat atau tenaga kesehatan lain yang mengambil tanda tangan."}</p>}
       {doctor && !text.can_explain && !text.explained && <p className={muted}>STR atau SIP Anda belum tercatat berlaku di cabang ini, jadi dokter lain yang mengonfirmasi.</p>}
       <FormNotice answer={s} />
     </section>

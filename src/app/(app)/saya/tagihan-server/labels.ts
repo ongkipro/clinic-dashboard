@@ -7,9 +7,9 @@ export const ATTEMPT: Record<string, string> = {
   creating: "Sedang dibuat", pending: "Menunggu pembayaran", unknown: "Menunggu kepastian dari AutoLaris", paid: "Terbayar", expired: "Kedaluwarsa",
   failed: "Gagal dibuat",
 };
-export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode" };
+export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode", withholding: "Dipotong PPh 23" };
 export const CHANNEL: Record<string, string> = { QRIS: "QRIS", VABNI: "VA Bank BNI", VAMANDIRI: "VA Bank Mandiri", VABCA: "VA Bank BCA", VABRI: "VA Bank BRI", VAPERMATA: "VA Bank Permata" };
-export const rupiah = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
+export const rupiah = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, ""); // Rp1.000.000, as every other page
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 const fmtT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 export const day = (s: string) => fmt.format(new Date(s));

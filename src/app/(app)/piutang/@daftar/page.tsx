@@ -7,7 +7,7 @@ import { DataTable, UntilTier } from "../../../../components/templates/data-tabl
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { ReceivableRow as Receivable } from "../../../../modules/cashier/receivables/receivables";
 import { nameParts } from "../../kasir/tutup/labels";
@@ -47,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           { id: "pasien", label: "Pasien", cell: (f) => <Person p={f.patient} href={f.kind === "deposit" ? undefined : `/piutang/refund/${f.id}`} more={<><UntilTier at="t3">{to(f)}</UntilTier><UntilTier at="t4">{`Diajukan ${date(f.requested_at)}`}</UntilTier><UntilTier at="t4">{why(f)}</UntilTier></>} /> },
           { id: "jumlah", label: "Jumlah", numeric: true, cell: (f) => noWrap(rp(f.amount)) },
           { id: "tujuan", label: "Tujuan", at: "t3", cell: to },
-          { id: "sebab", label: "Sebab", at: "t4", fill: true, cell: (f) => why(f) ?? "Tidak dicatat" },
+          { id: "sebab", label: "Sebab", at: "t4", cell: (f) => noWrap(why(f) ?? "Tidak dicatat") },
           { id: "diajukan", label: "Diajukan", at: "t4", cell: (f) => noWrap(date(f.requested_at)) },
           { id: "tenggat", label: "Dibayar paling lambat", cell: (f) => {
             if (!open(f)) return "Selesai";
@@ -85,7 +85,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage pane as="section" title="Piutang & Refund" subtitle="Tagihan yang belum dilunasi pasien." tabs={tabs} figures={all.length > 0 && <PiutangFigures rows={all} />}
       toolbar={(
-        <LinkTabs as="nav" label="Filter piutang" ariaCurrent="true" items={[
+        <SecondTrack label="Filter piutang" short="Umur" items={[
           { label: "Semua terbuka", href: bucketHref({}), active: !settled && !umur },
           ...BUCKETS.map((b) => ({ label: `${b} hari`, href: bucketHref({ umur: b }), active: !settled && b === umur })),
           { label: "Lunas & dihapus buku", href: bucketHref({ status: "selesai" }), active: settled },
@@ -102,7 +102,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           { id: "umur", label: "Umur", numeric: true, cell: (r: Receivable) => noWrap(`${r.age_days} hari`) },
           { id: "penagih", label: "Penanggung tagih", cell: who, off: (r: Receivable) => !r.collector },
           { id: "sisa", label: "Sisa", numeric: true, cell: (r: Receivable) => <span className="whitespace-nowrap font-medium">{rp(r.open)}</span> },
-          ...(writer ? [{ id: "aksi", label: "Aksi", cell: (r: Receivable) => (
+          ...(writer ? [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Receivable) => (
             <Link href={`/piutang/${r.id}`} prefetch={false} aria-label={`Terima Pembayaran ${r.patient?.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`}><span>Terima<span className="@min-[28rem]:@max-[42rem]:hidden"> Pembayaran</span></span></Link>
           ) }] : []),
         ]),

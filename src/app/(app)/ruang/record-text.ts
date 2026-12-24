@@ -24,6 +24,9 @@ export const materialText = (m: UsedMaterial) => `${m.name}, ${formatQtyId(m.amo
 export const batchText = (batches: { batch_no: string; expiry: string; issued: number }[]) => batches.filter((b) => b.issued > 0).map((b) => `batch ${b.batch_no}, kedaluwarsa ${day(b.expiry)}`).join("; ");
 // The note that counts now: the newest correction, else the first one.
 export const currentNote = (notes: TreatmentNote[]) => [...notes].reverse().find((n) => n.kind !== "addendum");
+// A bill of this visit is paid in full and this treatment was not on it: the patient did not take it, so no cashier has anything to finish.
 // The bill waits because the choice was never sent: nothing is billed yet and Pendampingan has not confirmed it. Then the cashier cannot help.
 export const withChoice = (codes: string[], steps: Pick<Steps, "selection" | "payment">): string[] =>
-  codes.map((c) => (c === "payment_unpaid" && steps.payment === "not_started" && (steps.selection === "not_started" || steps.selection === "in_progress") ? "selection_missing" : c));
+  codes.map((c) => (c !== "payment_unpaid" ? c
+    : steps.payment === "done" && steps.selection === "done" ? "not_chosen"
+    : steps.payment === "not_started" && (steps.selection === "not_started" || steps.selection === "in_progress") ? "selection_missing" : c));

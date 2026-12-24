@@ -17,6 +17,7 @@ export async function loadShell(opts: { counts?: boolean } = {}): Promise<ShellD
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   if (rc.kind === "blocked") return { kind: "blocked" };
   const context = shellFromActive(rc.active);
+  context.locksAfterMs = rc.locksAfterMs;
   if (opts.counts) {
     context.menuOpen = sidebarOpen((await cookies()).get(SIDEBAR_COOKIE)?.value);
     context.menuCounts = menuCounts(await appPool(), rc.active.context); // not awaited: it streams in (menu-count.tsx)

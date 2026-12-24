@@ -20,6 +20,7 @@ export type TreatmentRecord = {
   devices: { device: string; area: string; settings: string }[]; notes: TreatmentNote[];
   asked?: boolean; // false: finished before notes were asked for (0242 treatment_notes_from)
   performer_change?: { from: string; reason: string; signed_by: string; signed_as: "doctor" | "nurse" | "therapist"; signed_at: string }; // the last signed correction of who did it (0255)
+  assistant_change?: { from: string | null; reason: string; signed_by: string; signed_as: "doctor" | "nurse" | "therapist"; signed_at: string }; // and of who assisted (0347)
 };
 /** What the reader may do with the note: write it for the performer, sign it, correct it, add to it, or nothing. */
 export type NoteStep = "write" | "sign" | "correct" | "add" | null;

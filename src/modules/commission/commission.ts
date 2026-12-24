@@ -7,6 +7,7 @@ import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import { EMPLOYMENT, type Employment } from "./kinds";
+import type { TaxRule } from "./tax";
 import { countEachTenant } from "../../lib/each-tenant";
 
 export class CommissionError extends CommandError {
@@ -33,7 +34,7 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
   return { result: out.result, replayed: out.replayed };
 }
 
-export const CONTRIBUTION_TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer"] as const;
+export const CONTRIBUTION_TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer", "assistant"] as const;
 export type ContributionType = (typeof CONTRIBUTION_TYPES)[number];
 export type RuleValue = { kind: "percent"; basisPoints: number } | { kind: "fixed"; fixedAmount: number };
 export type RuleInput = RuleValue & {
@@ -137,10 +138,27 @@ export async function submitBatch(db: pg.ClientBase, key: string, batchId: strin
 export async function sendBatch(db: pg.ClientBase, key: string, batchId: string, p: { payOn: string | null; seen: string }) {
   return (await command<string>(db, "commission_batch_send", key, { batch_id: batchId, pay_on: p.payOn, seen: p.seen }, `select commission_batch_send($1, $2::date, $3) as r`, [batchId, p.payOn, p.seen])).result;
 }
-// taxes (0278, rulebook 99): tax withheld per person as the accountant worked it out, 0 too; only while the gate commission_tax_withheld is open.
-export async function markBatchPaid(db: pg.ClientBase, key: string, batchId: string, method: "cash" | "transfer", taxes?: Record<string, number>) {
-  await command(db, "commission_batch_mark_paid", key, { batch_id: batchId, method, ...(taxes ? { taxes } : {}) }, `select commission_batch_pay($1, $2, $3::jsonb) as r`, [batchId, method, taxes ? JSON.stringify(taxes) : null]);
+// taxes (0278, rulebook 99): tax withheld per person, 0 too; only while the gate commission_tax_withheld is open. bases (0349): the gross the tax of somebody who
+// is not an employee is counted on, when it is more than the commission (what the patient paid for the doctor).
+export async function markBatchPaid(db: pg.ClientBase, key: string, batchId: string, method: "cash" | "transfer", taxes?: Record<string, number>, bases?: Record<string, number>) {
+  await command(db, "commission_batch_mark_paid", key, { batch_id: batchId, method, ...(taxes ? { taxes } : {}), ...(bases ? { bases } : {}) }, `select commission_batch_pay($1, $2, $3::jsonb, $4::jsonb) as r`,
+    [batchId, method, taxes ? JSON.stringify(taxes) : null, bases ? JSON.stringify(bases) : null]);
 }
+// 0349 (T1): what the payment page proposes. steps: the rates of Pasal 17, counted on base_percent of the month's gross (tax.ts counts the same for the page).
+export type TaxPerson = { staff_id: string; staff: string; employment: Employment | null; earned: number; net: number; gross_before: number; proposed: number | null };
+export type TaxSheet = { month: string; approved_on: string; rule: TaxRule | null; people: TaxPerson[] };
+export const taxSheet = (db: pg.ClientBase, batchId: string) => call(async () => (await db.query(`select commission_tax_sheet($1) as r`, [batchId])).rows[0].r as TaxSheet);
+// 0349 (T1b): the right amount of a paid batch. clinic: the clinic pays what was withheld too little.
+export const TAX_METHODS = ["transfer", "petty_cash", "salary", "clinic"] as const;
+export type TaxMethod = (typeof TAX_METHODS)[number];
+export type TaxCorrection = { id: string; staff: string; amount: number; withheld_after: number; method: TaxMethod; reason: string; on: string; by: string };
+export async function correctTax(db: pg.ClientBase, key: string, batchId: string, c: { staffId: string; withheld: number; seen: number; method: TaxMethod; reason: string }) {
+  const p = { staff_id: c.staffId, withheld: c.withheld, seen: c.seen, method: c.method, reason: c.reason };
+  return (await command<string>(db, "commission_tax_correct", key, { batch_id: batchId, correction: p }, `select commission_tax_correct($1, $2, $3::jsonb) as r`, [key, batchId, JSON.stringify(p)])).result;
+}
+export type TaxDue = { month: string; amount: number; deposit_by: string; return_by: string; deposit_late: boolean };
+/** PPh 21 withheld from commission last month, until its return is due (owner, finance, auditor). */
+export const taxDue = (db: pg.ClientBase) => call(async () => (await db.query(`select commission_tax_due() as r`)).rows[0].r as TaxDue | null);
 // P11 (0269): the owner decides what a person who left still owes: received (how, when, which proof), waived (why), together the whole debt.
 export const DEBT_METHODS = ["transfer", "petty_cash", "salary"] as const;
 export type DebtMethod = (typeof DEBT_METHODS)[number];
@@ -169,7 +187,7 @@ export const listRules = (db: pg.ClientBase) => call(async () => (await db.query
 export const sameScope = (rules: Rule[], ruleId: string) => {
   const scope = (r: Rule) => JSON.stringify([r.contribution_type, r.role, r.category, r.priority, r.staff?.id ?? null, r.item?.id ?? null]);
   const own = rules.find((r) => r.id === ruleId);
-  return own && rules.find((r) => r.id !== ruleId && scope(r) === scope(own) && r.versions.some((v) => v.state === "draft" || v.state === "active"));
+  return own && rules.find((r) => r.id !== ruleId && scope(r) === scope(own) && r.versions.some((v) => v.state === "draft" || v.state === "active" || v.in_force));
 };
 /** What the warnings of rule 70 need (cautions.ts): staff with a clinical role, items that are medicine. */
 export type RuleCautions = { clinical_staff: string[]; medicine_items: string[] };
@@ -178,7 +196,7 @@ export type Simulation = { basis: number; contributions: { type: ContributionTyp
   basis_points: number | null; fixed_amount: number | null; amount: number; pays: boolean }[]; // pays: false without a rule
   quantity: number; over: boolean }; // over: what the rules ask together is more than the net price (0255)
 export const simulateRule = (db: pg.ClientBase, p: { itemId: string; price: number; quantity?: number; at?: string | null; closingBcId?: string | null; guidingBcId?: string | null;
-  registrarId?: string | null; performerId?: string | null }) => {
+  registrarId?: string | null; performerId?: string | null; assistantId?: string | null }) => {
   const q: Record<string, Json> = { item_id: p.itemId, price: p.price };
   if (p.quantity) q.quantity = p.quantity;
   if (p.at) q.at = p.at;
@@ -186,6 +204,7 @@ export const simulateRule = (db: pg.ClientBase, p: { itemId: string; price: numb
   if (p.guidingBcId) q.guiding_bc_staff_id = p.guidingBcId;
   if (p.registrarId) q.registrar_staff_id = p.registrarId;
   if (p.performerId) q.performer_staff_id = p.performerId;
+  if (p.assistantId) q.assistant_staff_id = p.assistantId;
   return call(async () => (await db.query(`select commission_rule_simulate($1::jsonb) as r`, [JSON.stringify(q)])).rows[0].r as Simulation);
 };
 export const BATCH_STATES = ["draft", "pending_approval", "approved", "paid"] as const;
@@ -199,6 +218,7 @@ export const listBatches = (db: pg.ClientBase) => call(async () => (await db.que
 // lowered: corrections of this batch's own earnings; recovered: taken for an earlier debt (at most half, 0269). Null on a batch from before 0269.
 export type Taken = { lowered: number | null; recovered: number | null; set_off: number | null };
 export type BatchLine = Taken & { withheld?: number | null; // tax taken from the payment (0278); null: not recorded
+  tax_corrected?: number | null; // what corrections added to it since (0349)
    staff_id: string; staff: string; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; types: ContributionType[] };
 // between: what this branch paid for another branch of the same person (sums to zero).
 export type BatchBranch = { branch: string; earned: number; lowered: number; recovered: number; paid: number; between: number };
@@ -206,6 +226,7 @@ export type BatchDetail = { role: string; can_submit: boolean; can_approve: bool
   branches: BatchBranch[]; preview: BatchLine[]; // preview: a draft as it stands now
   window: { first: string; last: string; suggested: string; late: boolean } | null; seen: string | null; // a draft: the days it may be paid on, what the preview says
   tax_on: boolean; // tax is recorded with the payment
+  can_correct_tax?: boolean; tax_corrections?: TaxCorrection[]; // 0349
   batch: Omit<BatchSummary, "submitted_by" | "recipients" | "net_payable"> & { submitted_by_me: boolean; approval_state: string | null } };
 export const getBatch = (db: pg.ClientBase, batchId: string) => call(async () => (await db.query(`select commission_batch_get($1) as r`, [batchId])).rows[0].r as BatchDetail);
 // The file for the tax adviser (rulebook 72, 0278; audited in the database). It stands alone as the monthly PPh 21 input: the month, the working status, amounts before
@@ -213,7 +234,8 @@ export const getBatch = (db: pg.ClientBase, batchId: string) => call(async () =>
 export type MonthAmount = { month: string | null; amount: number };
 // debt: what was owed back before this batch took its part. lowered / recovered / debt: null on a batch from before 0269, whose file keeps its columns.
 export type ExportRow = { staff_id: string; staff_name: string; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number;
-  lowered: number | null; recovered: number | null; debt: number | null; withheld: number | null; employment: Employment | null; recovered_months: MonthAmount[] };
+  lowered: number | null; recovered: number | null; debt: number | null; withheld: number | null; employment: Employment | null; recovered_months: MonthAmount[];
+  tax_corrected?: number | null; tax_base?: number | null; tax_month?: string | null }; // 0349
 export type BatchFile = { period: string; approved_on: string | null; paid_on: string | null; paid_method: string | null; rows: ExportRow[] };
 export const exportBatch = (db: pg.ClientBase, batchId: string) => call(async () => (await db.query(`select commission_batch_file($1) as r`, [batchId])).rows[0].r as BatchFile);
 // CSV of the export (RFC 4180; a formula-leading name is prefixed with ' so a spreadsheet never evaluates it).
@@ -231,19 +253,20 @@ export function exportCsv(f: BatchFile) {
     ...(now ? [["Status Kerja", (r) => (r.employment ? EMPLOYMENT[r.employment] : "Belum dicatat")], ["Kotor", (r) => r.gross], ["Penurunan", (r) => r.lowered ?? 0], ["Utang Masuk", (r) => r.debt ?? 0], ["Potongan Utang", (r) => r.recovered ?? 0],
       ["Potongan Pertama Dibayar", (r) => r.recovered_months.map((m) => `${m.month ?? "tidak diketahui"}: ${m.amount}`).join("; ")], ["Sebelum Pajak", (r) => r.net_payable], ["Utang Dibawa", (r) => r.carry_forward_out]] as [string, (r: ExportRow) => string | number][]
     : [["Kotor", (r) => r.gross], ["Penyesuaian", (r) => r.adjustments], ["Bawaan Masuk", (r) => r.carry_forward_in], ["Dibayar", (r) => r.net_payable], ["Bawaan Keluar", (r) => r.carry_forward_out]] as [string, (r: ExportRow) => string | number][]),
-    ...(tax ? [["Pajak Dipotong", (r) => r.withheld ?? ""], ["Diterima", (r) => r.net_payable - (r.withheld ?? 0)]] as [string, (r: ExportRow) => string | number][] : []),
+    ...(tax ? [["Masa Pajak", (r) => r.tax_month ?? ""], ["Dasar Bruto PPh 21", (r) => r.tax_base ?? ""], ["Pajak Dipotong", (r) => r.withheld ?? ""], ["Koreksi Pajak", (r) => r.tax_corrected ?? 0], ["Diterima", (r) => r.net_payable - (r.withheld ?? 0)]] as [string, (r: ExportRow) => string | number][] : []),
     ...(now || tax ? [["Tanggal Disetujui", () => f.approved_on ?? ""], ["Tanggal Dibayar", () => f.paid_on ?? ""]] as [string, (r: ExportRow) => string | number][] : [])];
   return [cols.map(([h]) => h), ...rows.map((r) => cols.map(([, of]) => of(r)))].map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 // The slip of one paid batch (rulebook 71: every payment comes with a written breakdown). Without a person: the reader's own.
 export type Slip = Taken & { clinic: string; staff: string; printed_by: string; printed_at: string; timezone: string; period: string; period_start: string; period_end: string; paid_on: string; paid_method: "cash" | "transfer";
-  gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; withheld: number | null; types: { type: ContributionType; count: number; amount: number }[]; recovered_months: MonthAmount[] };
+  gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; withheld: number | null; types: { type: ContributionType; count: number; amount: number }[]; recovered_months: MonthAmount[];
+  tax_corrections?: { on: string; amount: number; method: TaxMethod }[] }; // 0349
 export const getSlip = (db: pg.ClientBase, batchId: string, staffId?: string) => call(async () => (await db.query(`select commission_slip($1, $2) as r`, [batchId, staffId ?? null])).rows[0].r as Slip);
 export type MineRow = { id: string; kind: "entitlement" | "adjustment"; at: string; type: ContributionType; amount: number; basis?: number; cause?: string;
   after_payout?: boolean; item: string | null; invoice: string | null; branch: string | null;
   rule?: { kind: string; basis_points: number | null; fixed_amount: number | null; version: number } };
 export type Mine = { role: string; month: string; rows: MineRow[];
   debt: number; // what is still to be taken from later batches, with corrections since the last one (0274)
-  lines: (Taken & { batch_id: string; pay_on: string | null; withheld: number | null; period: string; state: BatchState; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; paid_at: string | null })[];
+  lines: (Taken & { batch_id: string; pay_on: string | null; withheld: number | null; tax_corrected?: number | null; period: string; state: BatchState; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; paid_at: string | null })[];
   receivables: { amount: number; state: string }[] };
 export const myCommission = (db: pg.ClientBase, month: string) => call(async () => (await db.query(`select commission_mine($1) as r`, [month])).rows[0].r as Mine);

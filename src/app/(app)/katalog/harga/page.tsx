@@ -9,13 +9,14 @@ import type { DataColumn } from "../../../../components/templates/data-table";
 import { ItemCell } from "../../../../components/templates/person";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
+import { CopyText } from "../../../../components/ui/copy-text";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { minDp } from "../../layanan/paket/model";
 import { KIND_LABEL, rupiah } from "../labels";
 import { loadPriceList, type PriceLine } from "./data";
 
-export const metadata: Metadata = { title: "Daftar Harga — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Daftar Harga" };
 const TITLE = "Daftar Harga";
 const PATH = "/katalog/harga";
 const KINDS = Object.entries(KIND_LABEL).filter(([k]) => k !== "material");
@@ -43,6 +44,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const rows = p.rows.filter((r) => (!kind || r.kind === kind) && (!cari || `${r.name} ${r.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"))));
   const next = (r: PriceLine) => (r.price.next ? `mulai ${day.format(r.price.next.effectiveFrom)}: ${rupiah(r.price.next.price ?? r.normalPrice)}` : null);
   const none = p.rows.length === 0;
+  // The official price only, for a chat: no promo, and nothing the branch cannot sell yet.
+  const sold = rows.filter((r) => !notYet(r));
+  const text = [`Harga di ${p.branch.name}, ${day.format(new Date())}`, ...sold.map((r) => `${r.name}: ${rupiah(r.price.now)}`), "", "Harga bisa berubah."].join("\n");
   const columns: [DataColumn<PriceLine>, ...DataColumn<PriceLine>[]] = [
     { id: "item", label: "Item", cell: (r) => <span className="grid justify-items-start gap-1"><ItemCell name={r.name} code={r.code} />{notYet(r) && <StatusBadge tone="neutral">{notYet(r)!}</StatusBadge>}</span> },
     { id: "jenis", label: "Jenis", cell: kindText },
@@ -57,6 +61,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage
       title={TITLE}
       subtitle={`Harga hari ini di ${p.branch.name}. Promo dan diskon dihitung di kasir.`}
+      actionSlot={sold.length > 0 ? <CopyText text={text} name={cari || kind ? "harga yang tampil" : "daftar harga"} /> : undefined}
       branch={none ? undefined : <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path={PATH} keep={{ jenis: kind, cari }} />}
       filters={none ? undefined : [{ label: "Semua", href: branchHref(PATH, picked, { cari }), active: !kind }, ...KINDS.map(([k, label]) => ({ label, href: branchHref(PATH, picked, { cari, jenis: k }), active: kind === k }))]}
       search={none ? undefined : { name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: PATH, keep: { ...(kind && { jenis: kind }), ...(picked && { cabang: picked }) } }}

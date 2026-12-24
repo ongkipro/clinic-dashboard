@@ -5,6 +5,7 @@
 // dismiss, snooze, assign) and its refusals, readers and masking per role, tenants, the guard, events with ids and codes only, the unbound
 // scan. Source rows that the real flows make slowly are inserted by the admin connection with their guards paused (as other suites do).
 // Synthetic data (MIG-2); no network (DEC-082).
+import { forfeitTerms } from "../cashier/dp-forfeit";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -173,6 +174,7 @@ beforeAll(async () => {
     if (days.length) await as(OWN, (db) => setWeek(db, A.b1, week, [DOC.staffId], days.map((d) => ({ staffId: DOC.staffId, date: d, starts: "00:00", ends: "23:45", kind: "work" as const }))));
   }
   await as(OWN, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP tindak lanjut" }));
+  await as(OWN, forfeitTerms);
 }, 300_000);
 afterAll(async () => {
   await app?.end();

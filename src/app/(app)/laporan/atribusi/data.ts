@@ -4,6 +4,7 @@ import type pg from "pg";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/subledgers/subledgers";
 import { kpi, type KpiResult } from "../../../../modules/reporting/dashboards/dashboards";
+import { type ReferralCounts, referralCounts } from "../../../../modules/crm/referrals/referrals";
 import { leadAssignees } from "../../../../modules/reporting/review/review";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,7 @@ export type AtribusiData = {
   bySource: NamedFunnel[];
   byBranch: NamedFunnel[];
   byAssignee: NamedFunnel[];
+  referrals: ReferralCounts | null; // Diajak oleh (q-market-7): counts only, no names
   raw: KpiResult;
 };
 
@@ -84,6 +86,7 @@ export async function loadAtribusiIn(
   });
 
   const names = await leadAssignees(db, filters);
+  const referrals = await referralCounts(db, filters);
   const totals = countsOf(res.by_dim);
   const bySource: NamedFunnel[] = Object.entries(res.by_grp1 ?? {})
     .map(([key, c]) => ({ key, label: key === "-" ? "Tanpa sumber" : key, ...countsOf(c) }))
@@ -108,6 +111,7 @@ export async function loadAtribusiIn(
     bySource,
     byBranch,
     byAssignee,
+    referrals,
     raw: res,
   };
 }

@@ -10,7 +10,7 @@ import { LoadingList, PermissionState } from "../../../../../components/ui/state
 import { loadReport } from "../data";
 import { ReportForm } from "../forms";
 
-export const metadata: Metadata = { title: "Catat Insiden — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Catat Insiden" };
 const TITLE = "Catat Insiden";
 const BACK = { label: "Insiden Keselamatan Pasien", href: "/keluhan/insiden" };
 
@@ -25,7 +25,7 @@ async function Body({ searchParams }: { searchParams: Q }) {
   return (
     <>
       <PageTitle title={TITLE} back={BACK} subtitle={d.branch.name} />
-      {d.branches.length > 1 && <BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/keluhan/insiden/baru" />}
+      {d.branches.length > 1 && <div className="flex min-w-0"><BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/keluhan/insiden/baru" /></div>}
       {d.from === null && <p role="status" className="m-0 text-sm text-muted-foreground">Data tindakan atau keluhan tidak dapat diambil. Isi laporan ini sendiri.</p>}
       {d.from?.recorded && <p role="status" className="m-0 text-sm text-warning">Kejadian ini sudah pernah dicatat sebagai insiden. Simpan lagi hanya bila ini kejadian lain.</p>}
       <ReportForm key={d.branch.id} ctx={d.ctx} branch={d.branch.id} patients={d.patients} now={d.now} from={d.from} />

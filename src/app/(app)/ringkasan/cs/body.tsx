@@ -23,6 +23,6 @@ export async function csBody(searchParams: Promise<SearchParams>) {
   const r = await loadCsPage({ cabang: one(sp.cabang) });
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound(); // another tenant's branch id (TEN-1)
-  if (r.kind === "forbidden") return <ListPage as="section" title="Ringkasan CS" state={{ kind: "permission", object: "ringkasan CS", page: "/ringkasan/cs" }} />;
+  if (r.kind === "forbidden") return <ListPage as="section" title="Ringkasan CS" state={{ kind: "permission", object: "ringkasan CS", page: "/ringkasan/cs", role: r.role }} />;
   return <CsSummary as="section" {...r.props} tabs={scopeTabs(r.branches, r.branchId)} />;
 }

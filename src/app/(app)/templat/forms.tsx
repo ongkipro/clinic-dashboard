@@ -120,7 +120,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, 
             )}</Field>
           )}
           {v.kind === "receipt" && (
-            <Field label="Ukuran kertas">{(c) => (
+            <Field label="Ukuran kertas" help="Lebar struk mengikuti kertas yang dipilih di printer, 58 atau 80 mm. Pilihan ini mencatat ukuran yang dipakai klinik.">{(c) => (
               <FormSelect {...c} name="paper" value={v.paper} onChange={(e) => set({ paper: e.target.value })}>
                 {Object.entries(PAPER_LABEL).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
               </FormSelect>
@@ -139,7 +139,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, 
         )}
         {draft && (
           <div role="note" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">
-            <p className="m-0">Teks ini masih draf dan belum diperiksa. Baca bersama dokter penanggung jawab dan ahli hukum, lalu hapus tandanya. Selama masih draf, dokter belum dapat memakainya.</p>
+            <p className="m-0">Teks ini masih draf dan belum diperiksa. Baca bersama dokter penanggung jawab, lalu hapus tandanya. Selama masih draf, dokter belum dapat memakainya.</p>
             <Button type="button" variant="outline" size="sm" onClick={() => { set({ body: clearDraftMark(v.body) }); setSaid("Tanda draf dihapus. Simpan untuk memakainya."); area.current?.focus(); }}>Sudah Diperiksa, Hapus Tanda Draf</Button>
           </div>
         )}
@@ -189,7 +189,7 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
 }) {
   const [s, act] = useActionState<DocFormState, FormData>(createLetterAction, {});
   return (
-    <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
+    <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key />
       <FormSection title="Surat baru" description="Isi surat disusun dari templat dan masih dapat Anda ubah sebelum ditandatangani.">
         <Field label="Pasien">{(c) => (
@@ -226,7 +226,7 @@ export function LetterBodyForm({ ctx, letter, body, version, mode }: { ctx: Rend
   return (
     <form ref={ref} id={letterFormId(letter, mode)} action={act} key={`b${s.n ?? 0}`} aria-label={mode === "draft" ? "Ubah draf surat" : "Koreksi surat"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="letter" value={letter} />
-      {mode === "draft" && <ShownVersion editor={letterFormId(letter, mode)} version={shown} />}
+      {mode === "draft" ? <ShownVersion editor={letterFormId(letter, mode)} version={shown} /> : <input type="hidden" name="seen" value={shown} />}
       <Field label={mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}>{(c) => (
         <textarea {...c} name="body" required minLength={10} maxLength={40000} defaultValue={s.values?.body ?? body} placeholder="Tulis isi surat" className={bodyArea} />
       )}</Field>

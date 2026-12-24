@@ -29,6 +29,7 @@ export const FIELDS: Record<string, string> = {
   belum_jadwal: `${NAME_PLACE}, {{3}} tanggal kunjungan`, rencana: NAME_PLACE, isi_ulang: NAME_PLACE, ulang_tahun: NAME_PLACE, ulasan: NAME_PLACE,
 };
 export const ONE_FIELD = "Templat promo dengan satu isian saja: {{1}} berisi cabang, bukan nama.";
+export const WAITS_LOCKED = "WhatsApp belum mengirim pesan, aturan sudah tersimpan. Pesan promo juga menunggu dokumen persetujuan promo klinik disetujui.";
 export const LOCKED = "Kirim promo masih dikunci sampai dokumen persetujuan promo klinik disetujui. Skenario promo belum membuat pesan. Pesan perawatan tetap berjalan.";
 export const STATE_FILTERS: [string, string][] = [["all", "Semua"], ["queued", "Antre"], ["sent", "Terkirim"], ["capped", "Batas tercapai"], ["skipped", "Dilewati"], ["failed", "Gagal"], ["unknown", "Belum pasti"]];
 export const DELIVERY: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {

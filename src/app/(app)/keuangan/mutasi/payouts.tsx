@@ -27,6 +27,9 @@ export function Payouts({ desk, branches }: { desk: SettlementDesk | null; branc
       {desk && desk.open.length > 0 && (
         <p className={`${muted} tabular-nums`}>{`Menunggu cair hari ini: ${desk.open.map((o) => `${methodLabel(o.method)} ${name(o.branch_id)} ${rp(o.amount)}`).join(", ")}.`}</p>
       )}
+      {!!desk?.split?.length && (
+        <p className={`${muted} tabular-nums`}>{`Diterima pada periode ini: ${desk.split.map((x) => `${x.method === "edc" ? `EDC cicilan kartu ${x.label} bulan` : `Paylater ${x.label}`} ${name(x.branch_id)} ${rp(x.amount)} (${x.count} pembayaran)`).join(", ")}.`}</p>
+      )}
       {desk && (desk.rows.length === 0
         ? <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Belum ada pencairan yang dicatat pada periode ini.</p>
         : <TableOrRows label="Pencairan dari penyedia pembayaran" columns={columns} rows={desk.rows} rowKey={(r) => r.id} row={(r) => (

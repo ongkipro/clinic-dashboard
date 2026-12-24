@@ -35,11 +35,13 @@ function RuleFields({ typed, rule, today, r }: { typed: Typed; rule: ConsentRule
       {mode === "on" && <Field label="Berlaku mulai">{(c) => <FormDatePicker {...c} name="from" required min={today} defaultValue={typed("from", today)} />}</Field>}
       {mode === "on" && rule === "text" && (
         <>
-          <Field label="Ahli hukum yang membaca teksnya">{(c) => <input {...c} name="read_by" required minLength={3} maxLength={120} defaultValue={typed("read_by")} placeholder="Tulis nama lengkap" className={FIELD_INPUT} />}</Field>
-          <Field label="Dibaca pada">{(c) => <FormDatePicker {...c} name="read_on" required max={today} defaultValue={typed("read_on")} />}</Field>
+          <Field label="Dokter penanggung jawab">{(c) => <input {...c} name="responsible" required minLength={3} maxLength={120} defaultValue={typed("responsible")} placeholder="Tulis nama lengkap Anda" className={FIELD_INPUT} />}</Field>
+          <Field label="Dibaca pada">{(c) => <FormDatePicker {...c} name="responsible_on" required max={today} defaultValue={typed("responsible_on", today)} />}</Field>
+          <Field label="Ahli hukum" optional help="Isi bila teksnya juga dibaca ahli hukum.">{(c) => <input {...c} name="lawyer" minLength={3} maxLength={120} defaultValue={typed("lawyer")} placeholder="Tulis nama lengkap" className={FIELD_INPUT} />}</Field>
+          <label className="flex min-h-[var(--target)] cursor-pointer items-start gap-2 py-2 text-sm"><input type="checkbox" name="agree" required defaultChecked={typed("agree") === "on"} className="mt-0.5 size-4 shrink-0 accent-primary" /><span>Saya sudah membaca teksnya dan daftar layanan yang belum lengkap, dan bertanggung jawab atas pemakaiannya di cabang ini.</span></label>
         </>
       )}
-      <Field label="Alasan">{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} defaultValue={typed("reason")} placeholder="Contoh: Sudah disetujui ahli hukum" className={FIELD_INPUT} />}</Field>
+      <Field label="Alasan">{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} defaultValue={typed("reason")} placeholder="Contoh: Teks sudah dibaca dan sesuai" className={FIELD_INPUT} />}</Field>
     </>
   );
 }

@@ -17,7 +17,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadGabung, type Side } from "./data";
 import { Find, MergeForm } from "./forms";
 
-export const metadata: Metadata = { title: "Gabung Data Ganda — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Gabung Data Ganda" };
 type Q = { a?: string; b?: string; ok?: string };
 // The notice after a committed merge (the action redirects with ?ok=merged); anything else, including a repeated parameter, shows nothing.
 const MERGED = "Data pasien digabung. Penggabungan dapat dibatalkan dari riwayat di bawah.";
@@ -25,9 +25,10 @@ const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground";
 // lazy: merges carry no branch zone; Jakarta clock labelled WIB.
 const at = (d: Date) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d))} WIB`;
 const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
-const Main = ({ children }: { children: React.ReactNode }) => <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[80em]">{children}</main>;
+const Main = ({ children }: { children: React.ReactNode }) => <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 const TITLE = "Gabung Data Ganda";
+const visits = (s: Side) => s.lastVisit ? `${s.visits}, terakhir ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(s.lastVisit))}` : "Belum pernah";
 
 // The search sits in the card it fills; once a patient is chosen it folds away under Ganti.
 function Card({ title, side, find }: { title: string; side: Side | null; find: React.ReactNode }) {
@@ -38,7 +39,7 @@ function Card({ title, side, find }: { title: string; side: Side | null; find: R
         <>
           <PersonCell name={side.fullName} href={`/pasien/${side.id}`} detail={side.mrn} badge={side.mergedInto && <StatusBadge tone="locked">Sudah digabung ke data lain</StatusBadge>} />
           <dl className="m-0 flex min-w-0 flex-wrap gap-x-8 gap-y-3 border-t border-border pt-4">
-            {[["Tanggal lahir", day(side.birthDate)], ["Nomor HP", side.phone ?? "Tanpa nomor HP"]].map(([k, v]) => (
+            {[["Tanggal lahir", day(side.birthDate)], ["Nomor HP", side.phone ?? "Tanpa nomor HP"], ["Kunjungan", visits(side)]].map(([k, v]) => (
               <div key={k} className="grid min-w-0 gap-0.5"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{v}</dd></div>
             ))}
           </dl>
@@ -63,7 +64,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     : same || merged ? null : "Berikutnya: bandingkan keduanya, pilih data yang dipertahankan, lalu tulis alasannya.";
   return (
     <Main>
-      <PageTitle title={TITLE} subtitle="Satukan dua data milik orang yang sama. Riwayat tidak dihapus, dan bisa dibatalkan."
+      <PageTitle title={TITLE} subtitle="Satukan dua data milik orang yang sama. Bisa dibatalkan."
         secondary={p.a || p.b ? [{ label: "Mulai dari awal", href: "/pasien/gabung", icon: <RotateCcw aria-hidden="true" /> }] : []} />
       {q.ok === "merged" && <SuccessNotice message={MERGED} />}
       {next && <p className="m-0 text-sm font-medium text-foreground">{next}</p>}
@@ -74,7 +75,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       </div></div>
       {same && <p role="alert" className="m-0 text-sm font-medium text-destructive">Pasien A dan B sama. Pilih dua data yang berbeda.</p>}
       {!same && merged && p.a && p.b && <p role="status" className={muted}>Salah satu data sudah digabung. Batalkan penggabungannya dulu bila perlu.</p>}
-      {p.a && p.b && !same && !merged && <MergeForm ctx={p.ctx} a={{ id: p.a.id, label: label(p.a) }} b={{ id: p.b.id, label: label(p.b) }} />}
+      {p.a && p.b && !same && !merged && <MergeForm ctx={p.ctx} a={{ id: p.a.id, label: label(p.a), detail: `Kunjungan: ${visits(p.a).toLowerCase()}` }} b={{ id: p.b.id, label: label(p.b), detail: `Kunjungan: ${visits(p.b).toLowerCase()}` }} />}
       {(p.a || p.b) && (
         <section aria-labelledby="riwayat" className={`grid min-w-0 gap-4 ${SURFACE_CARD}`}>
           <h2 id="riwayat" className={SECTION_H2}>Riwayat penggabungan</h2>

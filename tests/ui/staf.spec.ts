@@ -132,7 +132,7 @@ async function run() {
     const oldBody = await (await other.request.get(oldLink)).text();
     flow.push(["old path-form response body carries no token", !oldBody.includes(link.split("#")[1]) && oldBody.includes("location.replace")]);
     await p2.goto(oldLink);
-    await p2.getByRole("heading", { name: "Undangan Staf" }).waitFor();
+    await p2.getByRole("heading", { name: "Undangan", exact: true }).waitFor();
     await p2.getByText(/Dewi FO Baru/).first().waitFor(); // streamed after the heading (Suspense)
     flow.push(["token gone from the address bar and the page (HYG-AUDIT-69)", p2.url() === `${BASE}/undangan` && !(await p2.content()).includes(link.split("#")[1])]);
     flow.push(["invite page shows clinic and person", (await p2.locator("main").innerText()).includes("PT Klinik Aurelia Sintetis") && (await p2.locator("main").innerText()).includes("Dewi FO Baru")]);

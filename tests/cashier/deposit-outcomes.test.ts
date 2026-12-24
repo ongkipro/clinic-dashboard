@@ -1,6 +1,7 @@
 // P07 (rulebook 1 to 5, 7, 8 and 14; migration 0262): what happens to a booking DP when the ordinary road ends. The patient came and the booked service is
 // not billed, or costs less than the DP; the doctor or the clinic stops the visit; the clinic cancels or moves the date; she was here on another visit;
 // the forfeit was wrong; the DP comes from the old system. Every command: wrong role, other branch, other clinic, double click. Synthetic data (MIG-2).
+import { forfeitTerms } from "./dp-forfeit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openAppPool } from "../../src/db/rls/pool";
 import { APP_GROUP_ROLE } from "../../src/db/rls/context";
@@ -18,7 +19,7 @@ import { openExam } from "../../src/modules/clinical/exam/exam";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { topUpBalance } from "../../src/modules/packages/packages";
 import {
-  appointmentDetail, cancelAppointment, cancelAppointmentShown, cancelByClinicShown, markNoShow, reschedule, rescheduleByClinic,
+  appointmentDetail, cancelAppointment, cancelAppointmentShown, cancelByClinicShown, markNoShow, noShowResults, reschedule, rescheduleByClinic, rescheduleShown,
 } from "../../src/modules/scheduling/appointments/appointments";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { rollforward } from "../../src/modules/accounting/subledgers/subledgers";
@@ -54,6 +55,7 @@ beforeAll(async () => {
     await w.as(w.OWN, (db) => setWeek(db, w.A.b1, week, [w.DOC.staffId], days.map((d) => ({ staffId: w.DOC.staffId, date: d, starts: "00:00", ends: "23:45", kind: "work" as const }))));
   }
   await w.as(w.OWN, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP" }));
+  await w.as(w.OWN, forfeitTerms);
 }, 300_000);
 afterAll(() => w?.close());
 
@@ -347,6 +349,71 @@ describe("the clinic cancels or moves the date (rulebook 3 and 4)", () => {
     expect(await why(w.as(w.OWN, (db) => chooseDeposit(db, key(), b.d, "money")))).toBe("ERR_FORBIDDEN:owner_payout");
     expect(await why(w.as(w.FO, (db) => chooseDeposit(db, key(), b.d, "money", { bank: "B", holder: "X", number: "1" })))).toBe("ERR_INVALID_INPUT:account");
     expect((await dep(b.d)).state).toBe("held"); // a refused request changes nothing
+  });
+});
+
+describe("the clinic is the cause, whoever presses the button (P28, question 52; 0325)", () => {
+  const ended = async (p: P) => { await w.h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [p.staffId]); };
+  const with_ = (id: string, p: P) => guardOff("appointments", () => q(`update appointments set performer_staff_id = $2 where id = $1`, [id, p.staffId]));
+  // A booking one hour from now, past the limit of 24 hours, whose performer the clinic has taken away.
+  async function lost(how: "left" | "away", o: Parameters<typeof booking>[2] = {}) {
+    const x = await w.person(w.A, "doctor", w.A.b1);
+    const pid = await w.patient(w.A, w.A.b1, "Pasien Klinik Penyebab");
+    if (o?.method === "balance") await w.as(w.FO, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: DP, cashTendered: DP }));
+    const b = await booking(pid, 1, o);
+    await with_(b.apt, x);
+    if (how === "left") await ended(x);
+    else await q(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) select $1, $2, $3, 'sick', $4, $4, 'Sakit', $5`, [w.A.tenantId, w.A.b1, x.staffId, (await q(`select (starts_at at time zone 'Asia/Jakarta')::date::text d from appointments where id = $1`, [b.apt]))[0].d, w.MGR.staffId]);
+    return { ...b, pid, x };
+  }
+  const past = (id: string) => guardOff("appointments", () => q(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '1 minute' where id = $1`, [id]));
+  const shownNow = async (id: string) => (await w.as(w.FO, (db) => appointmentDetail(db, id))).deposit?.resultNow;
+
+  it("cancelled an hour before by front office, Central CS or the manager: what was announced happens, the patient chooses, nothing is forfeited", async () => {
+    for (const p of [w.FO, CS, w.MGR]) {
+      const b = await lost("left");
+      expect(await shownNow(b.apt), p.role).toBe("waiting");
+      await w.as(p, (db) => cancelAppointment(db, key(), b.apt, "Pasien tidak jadi"));
+      expect([(await dep(b.d)).state, await claim(b.d), await w.balance(b.pid)], p.role).toMatchObject(["held", { state: "waiting", cause: "clinic" }, 0]);
+      expect(await desk(w.FO, "waiting")).toContain(b.d);
+    }
+  });
+  it("the performer is away that day; a DP paid from the balance goes straight back", async () => {
+    const a = await lost("away");
+    await w.as(w.FO, (db) => cancelAppointment(db, key(), a.apt, "Pasien tidak jadi"));
+    expect((await claim(a.d)).state).toBe("waiting");
+    const b = await lost("left", { method: "balance" });
+    expect(await shownNow(b.apt)).toBe("moved_to_balance");
+    await w.as(w.FO, (db) => cancelAppointment(db, key(), b.apt, "Pasien tidak jadi"));
+    expect([(await dep(b.d)).state, await w.balance(b.pid)]).toEqual(["moved_to_balance", DP]);
+  });
+  it("moved to another day: the DP waits too; pressed twice it is one move", async () => {
+    const b = await lost("left");
+    const k = key(); const to = new Date(`${dayAt(4)}T14:00:00+07:00`);
+    const go = () => w.as(w.FO, (db) => reschedule(db, k, b.apt, to, w.DOC.staffId));
+    const [x, y] = await Promise.all([go(), go()]);
+    expect(x.appointmentId).toBe(y.appointmentId);
+    expect([(await dep(b.d)).state, (await claim(b.d)).state]).toEqual(["held", "waiting"]);
+  });
+  it("Tidak Datang with nobody there to treat: said before it is pressed, and not forfeited; with the performer there it is", async () => {
+    const b = await lost("left"); const ok = await booking(await w.patient(w.A, w.A.b1), 1);
+    await past(b.apt); await past(ok.apt);
+    await q(`update memberships set effective_from = now() - interval '9 days', effective_to = now() - interval '2 days' where id = (select membership_id from staff where id = $1)`, [b.x.staffId]); // gone before the appointment, not after it
+    const said = await w.as(w.FO, (db) => noShowResults(db, w.A.b1, dayAt(-1), dayAt(1)));
+    expect([said[b.apt], said[ok.apt]]).toEqual(["waiting", "forfeited"]);
+    for (const id of [b.apt, ok.apt]) await w.as(w.FO, (db) => markNoShow(db, key(), id));
+    expect([(await dep(b.d)).state, (await claim(b.d)).state, (await dep(ok.d)).state]).toEqual(["held", "waiting", "forfeited"]);
+  });
+  it("the list of results: another branch, another clinic and a role that changes no appointment read nothing", async () => {
+    for (const p of [w.FO2, w.BMGR, BFO]) expect(await why(w.as(p, (db) => noShowResults(db, w.A.b1, dayAt(), dayAt())))).toMatch(/^ERR_NOT_FOUND/);
+    for (const p of [w.DOC, w.NUR, w.FIN]) expect(await why(w.as(p, (db) => noShowResults(db, w.A.b1, dayAt(), dayAt()))), p.role).toMatch(/^ERR_FORBIDDEN/);
+  });
+  it("the same time with the same performer is no move (N9): refused, and the DP stays", async () => {
+    const b = await booking(await w.patient(w.A, w.A.b1), 1);
+    const at = (await q(`select starts_at t from appointments where id = $1`, [b.apt]))[0].t as Date;
+    expect(await why(w.as(w.FO, (db) => rescheduleShown(db, key(), b.apt, at, w.DOC.staffId, "forfeited")))).toBe("ERR_INVALID_INPUT:same_slot");
+    expect(await why(w.as(w.MGR, (db) => rescheduleByClinic(db, key(), b.apt, at, w.DOC.staffId, "waiting", "Alat rusak")))).toBe("ERR_INVALID_INPUT:same_slot");
+    expect((await dep(b.d)).state).toBe("held");
   });
 });
 

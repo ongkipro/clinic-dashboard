@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { SITE_PAGES } from "../../lib/hosts";
 
 // The version of /kebijakan-privasi; HYG-AUDIT-94 stores it with each application's consent. Change it with the text.
-export const SITE_PRIVACY_VERSION = "2026-12-15";
+export const SITE_PRIVACY_VERSION = "2026-12-24";
 
 // Plain <a> full-document links on purpose (as the tenant site does): every site page is its own per-request response with a
 // fresh CSP nonce and no-store, never an RSC prefetch or a client-side navigation through the rewrite.

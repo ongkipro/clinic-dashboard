@@ -1,6 +1,6 @@
 // HYG-AUDIT-61: in-repo seed for tests/ui/vendor-tagihan.spec.ts and tagihan-server.spec.ts (pnpm ui:run; not part of pnpm test).
 // T-103 browser check seed (synthetic; run by scripts/ui-run.sh). Auth, app and vendor logins; a complete vendor profile with an
-// evidenced non-PKP status and a test tax-treatment reference (fixture standing in for BILL-33); the fee bearer opened as "tenant" (fixture
+// evidenced non-PKP status and a test tax-treatment reference (fixture standing in for BILL-33); the fee bearer opened as "vendor" (fixture
 // standing in for Q-16); the settlement rule stays UNCONFIRMED (Q-13). Vendor: platform owner, a second platform owner, vendor finance, a
 // vendor auditor (accounts without TOTP: the browser enrols). Clinic A (live from 21 Nov of the previous month) with an owner, finance,
 // Admin Pusat, auditor and a manager; live from the 21st three months back: the first invoice (prorated), two monthly ones and the current
@@ -13,12 +13,13 @@ import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../../src
 import { createAuth } from "../../../src/auth/server";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
-import { bayar, issue, reminders, runAdvice } from "../../../src/modules/vendor/billing/billing";
+import { bayar, runAdvice } from "../../../src/modules/vendor/billing/billing";
 import { adviceSettled, SETTLED_STATUS } from "../../../src/modules/vendor/billing/fixtures";
 import { mockAutolarisPort } from "../../../src/modules/vendor/billing/mock";
 import { bootstrapVendor, createVendorStaff } from "../../../src/modules/vendor/staff/staff";
 import { createHarness, testPool } from "../../rls/harness";
 import { completeVendorProfile } from "../../vendor/go-live-ready";
+import { issue, reminders } from "../../vendor/billing/issue";
 
 it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   process.env.DEPLOY_ENV = "local";
@@ -41,7 +42,7 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`update vendor_profile set is_pkp = false, pkp_effective_from = null, tax_evidence_ref = 'SURAT-NON-PKP-UJI' where id = 1`);
   await h.admin.query(`alter table vendor_profile enable trigger user`);
   await h.admin.query(`alter table vendor_billing_policy disable trigger vendor_billing_policy_guard`);
-  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'tenant', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
+  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'vendor', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
   await h.admin.query(`alter table vendor_billing_policy enable always trigger vendor_billing_policy_guard`);
   // vendor staff
   const mk = async (email: string, name: string) => (await auth.createStaffAccount({ email, name, password })).id;
@@ -94,7 +95,7 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
     people.ownb = { email: "ownb.t103@klinik-sintetis.test", acc: u.id, role: "owner" };
   }
   // invoices: the first (prorated), last month's, the current month's
-  await issue(exec, now);
+  await issue(h.admin, now);
   const all = (await h.admin.query(`select id, number from vendor_invoices where tenant_id = $1 order by period`, [a])).rows;
   if (all.length !== 4) throw new Error(`expected 4 invoices, got ${all.length}`);
   const inv = [all[0], all[3]];

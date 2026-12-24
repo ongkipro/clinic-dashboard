@@ -9,8 +9,8 @@ export function siteNote(site: DoctorConsents["site"]): string | null {
   if (!site) return "Data tampil setelah klinik menerbitkan situs dan menyalakan bagian Dokter.";
   if (!site.published) return "Situs belum terbit, jadi belum ada dokter yang tampil. Persetujuan tetap bisa dicatat dari sekarang.";
   if (!site.showDoctors) return "Bagian Dokter di Situs Klinik masih mati, jadi belum ada dokter yang tampil.";
-  if (site.counsel === "none") return "Pendapat hukum situs tidak lagi berlaku, jadi belum ada dokter yang tampil. Perbarui di Kepatuhan, lalu terbitkan versi baru.";
-  if (site.counsel === "renewed") return "Pendapat hukum situs sudah diperbarui. Terbitkan versi baru di Situs Klinik supaya dokter tampil lagi.";
+  if (site.counsel === "none") return "Isi situs belum diaktifkan Owner atau masanya habis, jadi belum ada dokter yang tampil. Aktifkan di Kepatuhan, lalu terbitkan versi baru.";
+  if (site.counsel === "renewed") return "Isi situs sudah diaktifkan ulang. Terbitkan versi baru di Situs Klinik supaya dokter tampil lagi.";
   return null;
 }
 

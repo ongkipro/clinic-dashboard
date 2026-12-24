@@ -4,9 +4,11 @@
 // (Q-13); nothing is issued while the VAT treatment or the vendor's tax status is unknown (BILL-33); Bayar is refused while the channel-fee
 // bearer is undecided (Q-16). Mock HTTP with guide-shaped fixtures only; no live provider call.
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { staff } from "../../org/schema";
-import { tenantsRegistry, vendorRequests } from "../schema";
+import { tenantsRegistry, vendorRequests, vendorStaff } from "../schema";
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 const MONTH = (c: unknown) => sql`${c} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`;
 const KEY = (c: unknown) => sql`${c} ~ '^[A-Za-z0-9_.:-]{8,128}$'`;
@@ -119,10 +121,10 @@ export const vendorPaymentAttempts = pgTable(
       and ${t.amountRupiah} > 0 and ${t.state} in ('creating','pending','unknown','paid','expired','failed') and ${t.generation} >= 1
       and (${t.providerTrxId} is null or ${t.providerTrxId} ~ '^[A-Za-z0-9_-]{1,64}$') and (${t.rc} is null or ${t.rc} ~ '^[0-9A-Za-z]{1,8}$')
       and (${t.ket} is null or length(${t.ket}) <= 200) and (${t.providerAdmin} is null or ${t.providerAdmin} >= 0)
-      and (${t.providerTotal} is null or ${t.providerTotal} >= ${t.amountRupiah}) and (${t.instruction} is null or jsonb_typeof(${t.instruction}) = 'object')
+      and (${t.providerTotal} is null or ${t.providerTotal} >= 0) and (${t.instruction} is null or jsonb_typeof(${t.instruction}) = 'object')
       and ${t.createdAs} in ('owner','finance') and ${t.adviceCount} >= 0
       and (${t.state} <> 'pending' or ${t.providerTrxId} is not null) and (${t.state} <> 'paid' or ${t.providerTrxId} is not null)
-      and (${t.closedBy} is null or ${t.closedBy} in ('advice','create_rc'))
+      and (${t.closedBy} is null or ${t.closedBy} in ('advice','create_rc','total_mismatch'))
       and (${t.finishTokenHash} is null or ${t.finishTokenHash} ~ '^[0-9a-f]{64}$')`),
   ],
 );
@@ -181,11 +183,12 @@ export const vendorPayments = pgTable(
   {
     id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
     tenantId: uuid("tenant_id").notNull(),
-    attemptId: uuid("attempt_id").notNull(),
+    attemptId: uuid("attempt_id"),
+    transferId: uuid("transfer_id"), // 0331: a payment comes from an attempt or from a confirmed bank transfer
     invoiceId: uuid("invoice_id").notNull(),
     settledRupiah: integer("settled_rupiah").notNull(),
     settledAt: timestamp("settled_at", { withTimezone: true }).notNull(),
-    observationId: uuid("observation_id").notNull(),
+    observationId: uuid("observation_id"),
   },
   (t) => [
     unique("vendor_payments_tenant_id_id_key").on(t.tenantId, t.id),
@@ -193,7 +196,9 @@ export const vendorPayments = pgTable(
     foreignKey({ name: "vendor_payments_attempt_fk", columns: [t.tenantId, t.attemptId], foreignColumns: [vendorPaymentAttempts.tenantId, vendorPaymentAttempts.id] }).onDelete("restrict"),
     foreignKey({ name: "vendor_payments_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
     foreignKey({ name: "vendor_payments_observation_fk", columns: [t.tenantId, t.observationId], foreignColumns: [vendorAdviceObservations.tenantId, vendorAdviceObservations.id] }).onDelete("restrict"),
-    check("vendor_payments_check", sql`${t.settledRupiah} > 0`),
+    unique("vendor_payments_transfer_key").on(t.transferId),
+    foreignKey({ name: "vendor_payments_transfer_fk", columns: [t.tenantId, t.transferId], foreignColumns: [vendorBankTransfers.tenantId, vendorBankTransfers.id] }).onDelete("restrict"),
+    check("vendor_payments_check", sql`${t.settledRupiah} > 0 and (${t.attemptId} is null) = (${t.observationId} is null) and (${t.attemptId} is null) <> (${t.transferId} is null)`),
   ],
 );
 
@@ -228,6 +233,7 @@ export const vendorCreditNotes = pgTable(
     reason: text("reason").notNull(),
     requestId: uuid("request_id").references(() => vendorRequests.id, { onDelete: "restrict" }),
     paymentId: uuid("payment_id"),
+    slipId: uuid("slip_id"), // 0331: an accepted PPh 23 slip
     requestedBy: uuid("requested_by"),
     approvedBy: uuid("approved_by"),
     createdBy: text("created_by").notNull(),
@@ -239,11 +245,13 @@ export const vendorCreditNotes = pgTable(
     uniqueIndex("vendor_credit_notes_payment_key").on(t.paymentId).where(sql`${t.paymentId} is not null`),
     uniqueIndex("vendor_credit_notes_exit_key").on(t.sourceInvoiceId).where(sql`${t.kind} = 'exit_remainder'`),
     foreignKey({ name: "vendor_credit_notes_invoice_fk", columns: [t.tenantId, t.sourceInvoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
+    unique("vendor_credit_notes_slip_key").on(t.slipId),
+    foreignKey({ name: "vendor_credit_notes_slip_fk", columns: [t.tenantId, t.slipId], foreignColumns: [vendorWithholdingSlips.tenantId, vendorWithholdingSlips.id] }).onDelete("restrict"),
     foreignKey({ name: "vendor_credit_notes_payment_fk", columns: [t.tenantId, t.paymentId], foreignColumns: [vendorPayments.tenantId, vendorPayments.id] }).onDelete("restrict"),
-    check("vendor_credit_notes_check", sql`${t.kind} in ('waiver','credit','overpayment','exit_remainder') and ${t.amountRupiah} > 0
+    check("vendor_credit_notes_check", sql`${t.kind} in ('waiver','credit','overpayment','exit_remainder','withholding') and ${t.amountRupiah} > 0
       and ${t.remainingRupiah} between 0 and ${t.amountRupiah} and length(btrim(${t.reason})) between 3 and 500
       and (${t.kind} in ('waiver','credit')) = (${t.requestId} is not null and ${t.requestedBy} is not null and ${t.approvedBy} is not null)
-      and (${t.kind} = 'overpayment') = (${t.paymentId} is not null) and (${t.requestedBy} is null or ${t.requestedBy} <> ${t.approvedBy})`),
+      and (${t.kind} = 'overpayment') = (${t.paymentId} is not null) and (${t.kind} = 'withholding') = (${t.slipId} is not null) and (${t.requestedBy} is null or ${t.requestedBy} <> ${t.approvedBy})`),
   ],
 );
 
@@ -285,7 +293,8 @@ export const vendorAttemptNotes = pgTable(
   ],
 );
 
-// The two undecided money policies (addendum a1-3, a1-4), one platform row, no writer in this task: NULL keeps Bayar and issuance closed.
+// The two money policies (addendum a1-3, a1-4), one platform row, written by an approved vendor_billing_decisions row (0331): NULL keeps Bayar and
+// issuance closed. Only the vendor carries the channel cost (PBI 23/6/PBI/2021 Pasal 52).
 export const vendorBillingPolicy = pgTable(
   "vendor_billing_policy",
   {
@@ -295,7 +304,7 @@ export const vendorBillingPolicy = pgTable(
     taxTreatmentRef: text("tax_treatment_ref"),
   },
   (t) => [
-    check("vendor_billing_policy_check", sql`${t.id} = 1 and (${t.channelFeeBearer} is null or ${t.channelFeeBearer} in ('tenant','vendor'))
+    check("vendor_billing_policy_check", sql`${t.id} = 1 and (${t.channelFeeBearer} is null or ${t.channelFeeBearer} = 'vendor')
       and (${t.channelFeeBearer} is null) = (${t.feeBearerRef} is null) and (${t.taxTreatmentRef} is null or length(btrim(${t.taxTreatmentRef})) between 3 and 200)`),
   ],
 );
@@ -313,7 +322,7 @@ export const vendorReminders = pgTable(
   (t) => [
     unique("vendor_reminders_key").on(t.invoiceId, t.kind),
     foreignKey({ name: "vendor_reminders_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
-    check("vendor_reminders_check", sql`${t.kind} in ('due','plus7','plus14')`),
+    check("vendor_reminders_check", sql`${t.kind} in ('due','plus7','plus14','slip_ended')`),
   ],
 );
 
@@ -331,7 +340,162 @@ export const vendorBillingReviews = pgTable(
   },
   (t) => [
     uniqueIndex("vendor_billing_reviews_key").on(t.tenantId, t.kind, sql`coalesce(${t.subjectId}::text, ${t.period})`),
-    check("vendor_billing_reviews_check", sql`${t.kind} in ('advice_unconfirmed','amount_mismatch','attempt_unknown','tax_status_unknown')
+    check("vendor_billing_reviews_check", sql`${t.kind} in ('advice_unconfirmed','amount_mismatch','attempt_unknown','tax_status_unknown','total_mismatch')
       and (${t.subjectId} is not null) <> (${t.period} is not null) and (${t.period} is null or ${MONTH(t.period)})`),
+  ],
+);
+
+// 0331 (DECIDED-q-vendor.md V2–V5). A billing value of the vendor: asked by one vendor person, approved by another (a platform owner). The latest
+// approved row is the value in force; older rows stay as history.
+export const vendorBillingDecisions = pgTable(
+  "vendor_billing_decisions",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull(),
+    evidenceRef: text("evidence_ref").notNull(),
+    responsibleName: text("responsible_name"),
+    responsibleOn: date("responsible_on"),
+    effectiveFrom: date("effective_from").notNull(),
+    reason: text("reason").notNull(),
+    state: text("state").notNull().default("pending"),
+    requestedBy: uuid("requested_by").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedBy: uuid("decided_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [
+    uniqueIndex("vendor_billing_decisions_one_pending").on(t.kind).where(sql`${t.state} = 'pending'`),
+    check("vendor_billing_decisions_check", sql`${t.kind} in ('tax_status','tax_treatment','income_tax','bank_account','fee_bearer','settlement_rule')
+      and jsonb_typeof(${t.payload}) = 'object' and length(btrim(${t.evidenceRef})) between 3 and 200 and length(btrim(${t.reason})) between 3 and 500
+      and (${t.kind} in ('tax_status','tax_treatment','income_tax')) = (${t.responsibleName} is not null and ${t.responsibleOn} is not null)
+      and (${t.responsibleName} is null or length(btrim(${t.responsibleName})) between 3 and 120)
+      and ${t.requestedAs} in ('vendor_finance','platform_owner') and ${t.state} in ('pending','approved','rejected','cancelled')
+      and (${t.state} = 'pending') = (${t.decidedAt} is null) and (${t.state} in ('approved','rejected')) = (${t.decidedBy} is not null)
+      and (${t.decidedBy} is null or ${t.decidedBy} <> ${t.requestedBy}) and (${t.state} <> 'rejected' or ${t.decisionReason} is not null)`),
+  ],
+);
+
+// Money seen on the vendor's own bank statement: recorded by vendor finance, confirmed by a different person. A bank reference is used once.
+export const vendorBankTransfers = pgTable(
+  "vendor_bank_transfers",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    receivedOn: date("received_on").notNull(),
+    amountRupiah: integer("amount_rupiah").notNull(),
+    senderName: text("sender_name").notNull(),
+    bankReference: text("bank_reference").notNull(),
+    referenceKey: text("reference_key").notNull(),
+    state: text("state").notNull().default("recorded"),
+    recordedBy: uuid("recorded_by").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedBy: uuid("decided_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [
+    unique("vendor_bank_transfers_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("vendor_bank_transfers_command_key").on(t.commandKey),
+    uniqueIndex("vendor_bank_transfers_reference_key").on(t.referenceKey).where(sql`${t.state} <> 'rejected'`),
+    index("vendor_bank_transfers_invoice_idx").on(t.invoiceId),
+    foreignKey({ name: "vendor_bank_transfers_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
+    check("vendor_bank_transfers_check", sql`${KEY(t.commandKey)} and ${t.amountRupiah} > 0
+      and length(btrim(${t.senderName})) between 2 and 120 and length(btrim(${t.bankReference})) between 4 and 80 and ${t.referenceKey} ~ '^[A-Z0-9]{4,80}$'
+      and ${t.recordedAs} = 'vendor_finance' and ${t.state} in ('recorded','confirmed','rejected')
+      and (${t.state} = 'recorded') = (${t.decidedBy} is null) and (${t.state} = 'recorded') = (${t.decidedAt} is null)
+      and (${t.decidedBy} is null or ${t.decidedBy} <> ${t.recordedBy}) and (${t.state} <> 'rejected' or ${t.decisionReason} is not null)`),
+  ],
+);
+
+// PPh 23 the clinic withholds from one bill (rate and basis frozen at the choice) and the slip it sends; vendor finance checks the slip.
+export const vendorWithholdings = pgTable(
+  "vendor_withholdings",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    decisionId: uuid("decision_id").notNull().references(() => vendorBillingDecisions.id, { onDelete: "restrict" }),
+    rateBp: integer("rate_bp").notNull(),
+    basisRupiah: integer("basis_rupiah").notNull(),
+    amountRupiah: integer("amount_rupiah").notNull(),
+    sourceText: text("source_text").notNull(),
+    state: text("state").notNull().default("active"),
+    chosenBy: uuid("chosen_by").notNull(),
+    chosenAs: text("chosen_as").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("vendor_withholdings_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("vendor_withholdings_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("vendor_withholdings_one_active").on(t.invoiceId).where(sql`${t.state} = 'active'`),
+    foreignKey({ name: "vendor_withholdings_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
+    foreignKey({ name: "vendor_withholdings_by_fk", columns: [t.tenantId, t.chosenBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("vendor_withholdings_check", sql`${KEY(t.commandKey)} and ${t.rateBp} between 0 and 10000 and ${t.basisRupiah} >= 0
+      and ${t.amountRupiah} between 0 and ${t.basisRupiah} and length(btrim(${t.sourceText})) between 3 and 300 and ${t.chosenAs} in ('owner','finance')
+      and ${t.state} in ('active','cancelled') and (${t.state} = 'cancelled') = (${t.cancelledAt} is not null)`),
+  ],
+);
+export const vendorWithholdingSlips = pgTable(
+  "vendor_withholding_slips",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    withholdingId: uuid("withholding_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    slipNumber: text("slip_number").notNull(),
+    slipDate: date("slip_date").notNull(),
+    amountRupiah: integer("amount_rupiah").notNull(),
+    fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull(),
+    sha256: text("sha256").notNull(),
+    content: bytea("content").notNull(),
+    state: text("state").notNull().default("submitted"),
+    submittedBy: uuid("submitted_by").notNull(),
+    submittedAs: text("submitted_as").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedBy: uuid("decided_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [
+    unique("vendor_withholding_slips_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("vendor_withholding_slips_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("vendor_withholding_slips_one_open").on(t.withholdingId).where(sql`${t.state} <> 'rejected'`),
+    uniqueIndex("vendor_withholding_slips_number_key").on(t.tenantId, t.slipNumber).where(sql`${t.state} <> 'rejected'`),
+    foreignKey({ name: "vendor_withholding_slips_withholding_fk", columns: [t.tenantId, t.withholdingId], foreignColumns: [vendorWithholdings.tenantId, vendorWithholdings.id] }).onDelete("restrict"),
+    foreignKey({ name: "vendor_withholding_slips_by_fk", columns: [t.tenantId, t.submittedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("vendor_withholding_slips_check", sql`${KEY(t.commandKey)} and ${t.slipNumber} ~ '^[A-Z0-9./-]{4,60}$' and ${t.amountRupiah} >= 0
+      and length(${t.fileName}) between 1 and 200 and ${t.mediaType} in ('application/pdf','image/png','image/jpeg') and ${t.sha256} ~ '^[0-9a-f]{64}$'
+      and octet_length(${t.content}) between 1 and 5242880 and ${t.submittedAs} in ('owner','finance') and ${t.state} in ('submitted','accepted','rejected')
+      and (${t.state} = 'submitted') = (${t.decidedBy} is null) and (${t.state} = 'submitted') = (${t.decidedAt} is null)
+      and (${t.state} <> 'rejected' or ${t.decisionReason} is not null)`),
+  ],
+);
+
+// The tax invoice made in Coretax, outside the app: number and date on the bill. Append-only; the latest row counts.
+export const vendorTaxInvoices = pgTable(
+  "vendor_tax_invoices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    number: text("number").notNull(),
+    issuedOn: date("issued_on").notNull(),
+    recordedBy: uuid("recorded_by").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("vendor_tax_invoices_invoice_idx").on(t.invoiceId, t.recordedAt),
+    foreignKey({ name: "vendor_tax_invoices_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
+    check("vendor_tax_invoices_check", sql`${t.number} ~ '^[0-9]{16,17}$' and ${t.recordedAs} = 'vendor_finance'`),
   ],
 );

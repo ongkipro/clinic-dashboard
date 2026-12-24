@@ -5,6 +5,7 @@ import type pg from "pg";
 import { CommandError, type ErrorCode, type Json, runCommand } from "../../../lib/command";
 import { blindIndex } from "../../../lib/keys/envelope";
 import { ensureTenantKeys, EncryptionUnavailableError, kekRing, tenantKeys } from "../../../lib/keys/runtime";
+import { formatPhone } from "../../../lib/phone";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_GATE_CLOSED"]);
@@ -87,17 +88,50 @@ export async function askedToBeRemoved(db: pg.ClientBase, phone: string): Promis
   return mark !== null && (await call(async () => (await db.query(`select contact_do_not_contact($1) as r`, [mark])).rows[0].r as boolean));
 }
 
-// ── Clearing by time (ACCESS-12, -13; migration 0264): a draft that is switched off while data_clearing_rules has no rule in force ───────────
+// ── Clearing by time (ACCESS-12, -13; migrations 0264, 0334): off until the clinic's data officer sets a period; the person is told 3x24 hours before ──
+export type NoticeOutcome = "told" | "unreachable" | "keep";
 export type DueContact = {
   lead_id: string | null; conversation_id: string | null; last_contact_at: string; branch_name: string | null; leads: number; conversations: number; messages: number; files: number;
-  blocked: "complaint" | "processing" | "asked" | null;
+  blocked: "complaint" | "processing" | "asked" | null; outcome: Exclude<NoticeOutcome, "keep"> | null; channel: string | null; told_at: string | null; opens_at: string | null;
 };
 /** People who never became a patient, without contact for `months`; `active` false: they are only shown, nothing can be cleared. */
 export const dueContacts = (db: pg.ClientBase) =>
   call(async () => (await db.query(`select contact_clearing_due() as r`)).rows[0].r as { active: boolean; months: number; rows: DueContact[] });
-/** The number of one person who is due, to tell them first; null while clearing by time is off or when nobody is due by this id. */
+/** The number of one person who is due, to tell them; null while clearing by time is off or when nobody is due by this id. */
 export const duePhone = (db: pg.ClientBase, c: { lead_id: string | null; conversation_id: string | null }) =>
   call(async () => (await db.query(`select contact_clearing_due_phone($1, $2) as r`, [c.lead_id, c.conversation_id])).rows[0].r as string | null);
-export const clearExpired = (db: pg.ClientBase, key: string, c: { leadId?: string; conversationId?: string; told: string; nothingOpen: boolean }) =>
-  command<string>(db, "privacy.contact_expire", key, { lead: c.leadId ?? null, conversation: c.conversationId ?? null, told: c.told, nothing_open: c.nothingOpen },
-    `select contact_clearing_expire($1, $2, $3::jsonb) as r`, [c.leadId ?? null, c.conversationId ?? null, JSON.stringify({ told: c.told, nothing_open: c.nothingOpen })]);
+type Who = { leadId?: string; conversationId?: string };
+export const noticeContact = (db: pg.ClientBase, key: string, c: Who & { outcome: NoticeOutcome; channel: string; toldAt: Date }) =>
+  command<string>(db, "privacy.contact_notice", key, { lead: c.leadId ?? null, conversation: c.conversationId ?? null, outcome: c.outcome, channel: c.channel, told_at: c.toldAt.toISOString() },
+    `select contact_clearing_notice($1, $2, $3::jsonb) as r`, [c.leadId ?? null, c.conversationId ?? null, JSON.stringify({ outcome: c.outcome, channel: c.channel, told_at: c.toldAt.toISOString() })]);
+/** `phone`: read before the clearing and returned once, for the message afterwards; null when a second press replays the answer. Never stored. */
+export async function clearExpired(db: pg.ClientBase, key: string, c: Who & { nothingOpen: boolean }): Promise<{ id: string; phone: string | null }> {
+  const phone = await duePhone(db, { lead_id: c.leadId ?? null, conversation_id: c.conversationId ?? null });
+  const id = await command<string>(db, "privacy.contact_expire", key, { lead: c.leadId ?? null, conversation: c.conversationId ?? null, nothing_open: c.nothingOpen },
+    `select contact_clearing_expire($1, $2, $3::jsonb) as r`, [c.leadId ?? null, c.conversationId ?? null, JSON.stringify({ nothing_open: c.nothingOpen })]);
+  return { id, phone };
+}
+
+export type ClearingRule = { id: string; months: number | null; starts_on: string; responsible_name: string; responsible_on: string; set_at: string; set_by: string };
+/** `months`: the period in force today, null = off. */
+export const clearingRule = (db: pg.ClientBase) =>
+  call(async () => (await db.query(`select contact_clearing_rule() as r`)).rows[0].r as { months: number | null; rules: ClearingRule[] });
+export const setClearingRule = (db: pg.ClientBase, key: string, r: { months: number | null; from: string; responsible: string; responsibleOn: string }) => {
+  const p = { months: r.months, from: r.from, responsible: r.responsible, responsible_on: r.responsibleOn };
+  return command<string>(db, "privacy.contact_rule", key, p, `select contact_clearing_rule_set($1::jsonb) as r`, [JSON.stringify(p)]);
+};
+
+/** The clinic's own public facts for messages staff copy (0334). */
+export type MessageFacts = { clinic: string; contact: string | null; site_slug: string | null; vendor: string | null; officer: string | null };
+export const messageFacts = (db: pg.ClientBase, branchId: string | null) =>
+  call(async () => (await db.query(`select clinic_message_facts($1) as r`, [branchId])).rows[0].r as MessageFacts);
+/** The same facts in the words of a ready message (lib/ready-messages.ts). What the clinic has not filled in stays a visible blank. */
+export type ReadyFacts = { clinic: string; contact: string; vendor: string; privacyLink: string | null; officer: string | null };
+export async function readyFacts(db: pg.ClientBase, branchId: string | null = null, env: Partial<Record<string, string>> = process.env): Promise<ReadyFacts> {
+  const f = await messageFacts(db, branchId);
+  const host = env.BOOKING_HOST?.trim();
+  return {
+    clinic: f.clinic, contact: f.contact ? `WhatsApp ${formatPhone(f.contact)}` : "[isi: nomor WhatsApp klinik]", vendor: f.vendor ?? "KlinikMu", officer: f.officer,
+    privacyLink: host && f.site_slug ? `https://${host}/${f.site_slug}/kebijakan-privasi` : null,
+  };
+}

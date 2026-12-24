@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { overview } from "../../../../modules/privacy/privacy";
@@ -14,7 +15,7 @@ import { ROLE } from "../labels";
 import { segments } from "../permintaan/view";
 import { ACTIVITIES, ACTIVITY_NOTES, PERIODS, POLICY } from "./text";
 
-export const metadata: Metadata = { title: "Kebijakan Penyimpanan Data — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kebijakan Penyimpanan Data" };
 const TITLE = "Kebijakan Penyimpanan Data";
 const LIST = "Daftar Pengolahan Data";
 const HREF = "/privasi/kebijakan";
@@ -30,11 +31,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const papers = [{ label: "Kebijakan", href: HREF, active: !list }, { label: LIST, href: `${HREF}?bagian=pengolahan`, active: list }];
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }} tabs={bar.length > 0 ? bar : papers} actionSlot={<PrintButton />}
-      subtitle="Draf untuk dicek, dicetak, dan ditandatangani. Isinya belum diperiksa penasihat hukum."
+      subtitle="Naskah untuk dibaca, diberi tanggal, dan ditandatangani klinik."
       filters={bar.length > 0 ? papers : undefined}>
+      <PrintPreview title="Sebelum dipakai" items={["Naskah ini hasil riset penyusun aplikasi, belum diperiksa advokat.", "Berlaku setelah pemilik klinik dan petugas pelindungan datanya membaca, mengisi tanggal, dan menandatangani.", list && "Pihak yang menerima data diambil dari Privasi, bagian Pemroses.", SAVE_PDF]}>
       <PrintDocument clinic={head.clinic} branch="Semua cabang" address={head.address} title={list ? LIST : TITLE} printedBy={head.by} printedAt={printedAt()}
         signatures={[{ role: "Pemilik klinik" }, { role: "Petugas Pelindungan Data" }]}>
-        <p><strong>Draf. Belum diperiksa penasihat hukum.</strong></p>
+        <p>Berlaku mulai tanggal: ........................</p>
         {list ? (
           <>
             <table className="mt-3">
@@ -67,6 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         ))}
         <p className="mt-4">Berlaku mulai tanggal: ........................</p>
       </PrintDocument>
+      </PrintPreview>
     </ListPage>
   );
 }

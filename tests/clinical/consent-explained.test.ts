@@ -1,5 +1,6 @@
 // P23 (0271): the new consent text and its start date, "sudah menjelaskan" by a doctor, the price that rose, the written withdrawal, the warning under 18 and who
 // opens which photo. Off by default: old consents, old texts and old photos keep their result.
+import { createHash } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -8,6 +9,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, checkTreatmentStart, consentPage, consentText, withdrawConsent } from "../../src/modules/clinical/consent/consent";
+import { guardianText } from "../../src/modules/clinical/consent/guardian-text";
 import { confirmExplanation, consentRules, setConsentRule, signWithdrawal, visitNotes, withdrawalText } from "../../src/modules/clinical/consent/rules";
 import { consentDocument } from "../../src/modules/clinical/consent/refusal";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
@@ -154,7 +156,7 @@ afterAll(async () => {
 const today = async () => (await h.admin.query(`select (now() at time zone 'Asia/Jakarta')::date::text as d`)).rows[0].d as string;
 const day = async (n: number) => (await h.admin.query(`select ((now() at time zone 'Asia/Jakarta')::date + $1::int)::text as d`, [n])).rows[0].d as string;
 const text = (who: P, v: string, plan: string) => as(who, (db) => consentText(db, v, plan));
-const on = async (who = FH) => as(who, async (db) => setConsentRule(db, key(), who.branch!, { rule: "text", from: await today(), reason: "Sudah dibaca", readBy: "Ahli Hukum Sintetis", readOn: await today() }));
+const on = async (who = FH) => as(who, async (db) => setConsentRule(db, key(), who.branch!, { rule: "text", from: await today(), reason: "Sudah dibaca", responsible: "dr. Penanggung Jawab Uji", responsibleOn: await today() }));
 const off = async (rule: "text" | "bc_body_photos" = "text") => as(FH, (db) => setConsentRule(db, key(), A.b1, { rule, from: null, reason: "Selesai diuji" }));
 const explain = async (who: P, s: { v: string; planId: string }, scopes: Record<string, string> = {}, k = key()) => {
   const t = await text(who, s.v, s.planId);
@@ -188,6 +190,8 @@ describe("without a start date (CLINICAL-24: only a warning)", () => {
     expect(a.explanationId).toBe(b.explanationId);
     expect((await explain(DOC2, s)).explanationId).toBe(a.explanationId);
     expect(await rows("procedure_explanations")).toBe(before + 1);
+    // the page is told who counts as witness: not who explained, not a nurse without a licence (the rule of the signature itself)
+    expect(await Promise.all([DOC2, NUR, NUR2].map(async (w) => (await text(w, s.v, s.planId)).witness))).toEqual([false, true, false]);
     const { consentId } = await consent(NUR, s.v, s.planId);
     const d = await as(DOC, (db) => consentDocument(db, consentId));
     expect(d).toMatchObject({ captured_as: "nurse", explained_by_name: (await text(DOC, s.v, s.planId)).explained!.by });
@@ -215,23 +219,29 @@ describe("without a start date (CLINICAL-24: only a warning)", () => {
 });
 
 describe("the start date", () => {
-  it("the facility head alone sets it, with who read the text; not in the past; a double click is one row; the pages of others stay closed", async () => {
+  it("the facility head alone sets it, under the own name of the responsible doctor (a lawyer is optional); not in the past; a double click is one row; the pages of others stay closed", async () => {
     const d = await today();
-    const i = { rule: "text" as const, from: await day(3), reason: "Mulai minggu depan", readBy: "Ahli Hukum Sintetis", readOn: d };
+    const i = { rule: "text" as const, from: await day(3), reason: "Mulai minggu depan", responsible: "dr. Penanggung Jawab Uji", responsibleOn: d };
     for (const who of [OWN, DOC, NUR, FO]) expect(await code(as(who, (db) => setConsentRule(db, key(), A.b1, i)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(FH, (db) => setConsentRule(db, key(), A.b2, i)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(FH, (db) => setConsentRule(db, key(), B.b1, i)))).toBe("ERR_FORBIDDEN");
-    expect(await reason(as(FH, (db) => setConsentRule(db, key(), A.b1, { ...i, readBy: "" })))).toBe("read_by");
-    expect(await reason(as(FH, async (db) => setConsentRule(db, key(), A.b1, { ...i, readOn: await day(1) })))).toBe("read_on");
+    expect(await reason(as(FH, (db) => setConsentRule(db, key(), A.b1, { ...i, responsible: "" })))).toBe("responsible");
+    expect(await reason(as(FH, (db) => setConsentRule(db, key(), A.b1, { ...i, lawyer: "x" })))).toBe("lawyer");
+    expect(await reason(as(FH, async (db) => setConsentRule(db, key(), A.b1, { ...i, responsibleOn: await day(1) })))).toBe("responsible_on");
     expect(await reason(as(FH, async (db) => setConsentRule(db, key(), A.b1, { ...i, from: await day(-1) })))).toBe("from");
     const before = await rows("consent_rule_starts");
     const k = key();
     await Promise.all([1, 2].map(() => as(FH, (db) => setConsentRule(db, k, A.b1, i))));
     expect(await rows("consent_rule_starts")).toBe(before + 1);
     const r = await as(FH, (db) => consentRules(db));
-    expect(r.rules.text).toMatchObject({ on: false, from: i.from, read_by: "Ahli Hukum Sintetis" });
+    expect(r.rules.text).toMatchObject({ on: false, from: i.from, responsible: "dr. Penanggung Jawab Uji", responsible_on: d, read_by: null });
+    await as(FH, (db) => setConsentRule(db, key(), A.b1, { ...i, lawyer: "Ahli Hukum Sintetis" }));
+    expect((await as(FH, (db) => consentRules(db))).rules.text).toMatchObject({ responsible: "dr. Penanggung Jawab Uji", read_by: "Ahli Hukum Sintetis" });
     expect(r.rules.bc_body_photos).toMatchObject({ on: false, from: null });
-    expect(r.text).toContain("Hasil tindakan tidak dijamin");
+    for (const x of ["Hasil setiap orang berbeda dan tidak dijamin", "Alasan tindakan:", "tidak menghapus tanggung jawab klinik", "pendapat dokter lain"]) expect(r.text).toContain(x);
+    // both texts of their own have Indikasi, but not the other two lines the law names
+    expect(r.incomplete.map((x) => [x.name, x.missing])).toEqual([["Botox Dahi", ["Risiko pilihan lain", "Bila tidak dilakukan"]], ["Peeling Kimia", ["Risiko pilihan lain", "Bila tidak dilakukan"]]]);
+    expect(r.without_text).toEqual([]);
     for (const who of [DOC, OWN, NUR]) expect(await code(as(who, (db) => consentRules(db)))).toBe("ERR_FORBIDDEN");
     await off();
   });
@@ -327,6 +337,37 @@ describe("under 18 (CLINICAL-25: a warning)", () => {
     const grown = await planned([{ version: facial, qty: 1 }], await patient(A, "Pasien Dewasa", adult));
     expect(await as(DOC, (db) => visitNotes(db, grown.v))).toMatchObject({ minor: false, cosmetic: [] });
     for (const who of [BC, FO, OWN, DOCB2, BDOC]) expect(await code(as(who, (db) => visitNotes(db, minor.v)))).toBe("ERR_NOT_FOUND");
+  });
+});
+
+describe("a parent or guardian under the new text (q-privacy-12)", () => {
+  it("signs one more paragraph, the same as shown, naming the paper that was seen; an adult and the old text get none", async () => {
+    const birth = (await h.admin.query(`select ((now() at time zone 'Asia/Jakarta')::date - interval '15 years')::date::text as d`)).rows[0].d as string;
+    const pid = await patient(A, "Pasien Remaja", birth);
+    await h.admin.query(`insert into guardians (tenant_id, patient_id, guardian_name, relation, document_seen) values ($1, $2, 'Ibu Uji', 'ibu', 'kartu_keluarga')`, [A.tenantId, pid]);
+    const s = await planned([{ version: facial, qty: 1 }], pid);
+    const signed = async (name: string) => {
+      const { consentId } = await consent(NUR, s.v, s.planId, { signer: "guardian", guardianName: name, guardianRelation: "ibu" });
+      return as(DOC, (db) => consentDocument(db, consentId));
+    };
+    expect((await signed("Ibu Uji")).text).not.toContain("yang belum berusia 18 tahun");
+    await on();
+    try {
+      const t = await text(NUR, s.v, s.planId);
+      await as(DOC, (db) => addPlanItem(db, key(), s.examId, s.planId, { stage: 2, catalog_version_id: facial, qty: 1 }));
+      const now = await text(NUR, s.v, s.planId);
+      const shown = guardianText(" ibu uji", "ibu", "Pasien Remaja", now.guardians);
+      expect(shown).toContain("Saya sudah menunjukkan kartu keluarga.");
+      expect(t.guardians).toEqual(now.guardians);
+      const d = await signed("ibu uji");
+      expect(d.text).toBe(`${now.text}\n\n${shown}`);
+      expect(d.content_hash).toBe(createHash("sha256").update(d.text).digest("hex"));
+      const grown = await planned([{ version: facial, qty: 1 }]);
+      const { consentId } = await consent(NUR, grown.v, grown.planId, { signer: "guardian", guardianName: "Pendamping Uji", guardianRelation: "lainnya" });
+      expect((await as(DOC, (db) => consentDocument(db, consentId))).text).not.toContain("yang belum berusia 18 tahun");
+    } finally {
+      await off();
+    }
   });
 });
 

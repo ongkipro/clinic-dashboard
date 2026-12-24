@@ -10,7 +10,7 @@ import { Field } from "../../../components/ui/field";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
-import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
+import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import type { RefundCause, RefundLine } from "../../../modules/cashier/receivables/receivables";
 import { takeOffValue } from "../../../modules/cashier/refunds/value";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -20,7 +20,7 @@ import { rp, thousands } from "../kasir/labels";
 import { payoutAction, payRefundAction, type PiutangState, refundAction, takeOffAction, withdrawRefundAction } from "./actions";
 import { AccountFields, CauseField, choice, DestinationField, hint } from "./refund-fields";
 import { cashRefundHold, neverGiven } from "./refund-limit";
-import { bankPaid, paidWith, PAY, payWays, reversible } from "./refund-model";
+import { bankPaid, paidWith, PAY, payWays, reversible, refundQuestion } from "./refund-model";
 
 const digits = (v: string) => Number(v.replace(/\D/g, "") || 0);
 const area = `${FIELD_INPUT} py-2`;
@@ -38,7 +38,7 @@ export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }:
   const open = lines.filter((l) => !l.blocked);
   const [line, setLine] = useState(open[0]?.id ?? "");
   const [cause, setCause] = useState<RefundCause | "">("");
-  const [dest, setDest] = useState<"balance" | "cash">("balance");
+  const [picked, setDest] = useState<"balance" | "cash">("balance");
   const [agreed, setAgreed] = useState(false);
   const [ret, setRet] = useState(false);
   const [goods, setGoods] = useState<"outside" | "inside">("outside");
@@ -46,7 +46,9 @@ export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }:
   const id = useId();
   const err = s.fields ?? {};
   const sel = open.find((l) => l.id === line);
-  const amount = kept(`amount:${line}`, sel ? thousands(sel.room) : "");
+  const later = sel?.paylater ?? 0; // q-market-4: this part goes back through the provider, before any other money of the item
+  const dest = later > 0 ? "cash" as const : picked;
+  const amount = kept(`amount:${line}`, sel ? thousands(later > 0 ? Math.min(later, sel.room) : sel.room) : "");
   if (!sel) return <p className={hint}>Tidak ada item yang dapat direfund.</p>;
   const asked = digits(amount.value);
   const product = sel.kind !== "service" && !sel.substitution;
@@ -56,9 +58,7 @@ export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }:
   const hold = dest === "cash" && !sel.delivered ? cashRefundHold(sel) : null;
   const fee = cause === "patient" && asked >= sel.room ? Math.min(sel.fee, asked) : 0;
   const undo = dest === "cash" ? reversible(sel, now) : null;
-  const ask = () => whole
-    ? `Refund ${rp(asked)} untuk ${sel.name} langsung masuk saldo pasien dan tidak dapat dibatalkan. Lanjutkan?`
-    : `Refund ${rp(asked)} untuk ${sel.name} dihitung sebagai potongan. Bila masih dalam batas Anda, langsung masuk saldo pasien. Bila tidak, menunggu persetujuan. Lanjutkan?`;
+  const ask = (f: FormData) => refundQuestion({ cause, reason: String(f.get("reason") ?? ""), asked, price: sel.line_total, name: sel.name, whole });
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Ajukan refund" className="min-w-0">
       <ContextFields ctx={ctx} /><Key />
@@ -79,14 +79,21 @@ export function RefundForm({ ctx, lines, complaints, cashApprover, owner, now }:
         <Field label="Jumlah" error={err.amount} help={sel.given > 0 ? `Potongan yang sudah diberikan di item ini: ${rp(sel.given)}.` : undefined}>
           {(c) => <FormInput {...c} lock="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah refund" className="tabular-nums" />}
         </Field>
-        <DestinationField value={dest} onChange={setDest} cause={cause} agreed={agreed} onAgreed={setAgreed} owner={owner} approver={cashApprover} error={err.destination}>
+        {later > 0 ? (
+          <FormRow label="Dikembalikan ke">
+            <input type="hidden" name="destination" value="cash" />
+            <p className={hint}>{`Lewat penyedia paylater, paling banyak ${rp(later)}. Bukan uang tunai dan bukan saldo. ${owner ? "Staf lain yang mengajukan, lalu Owner menyetujui." : `Perlu persetujuan ${cashApprover}.`}`}</p>
+            {later < sel.room && <p className={hint}>Bagian yang dibayar dengan cara lain diajukan sendiri sesudahnya.</p>}
+            {err.destination && <p className={FIELD_ERROR}>{err.destination}</p>}
+          </FormRow>
+        ) : <DestinationField value={dest} onChange={setDest} cause={cause} agreed={agreed} onAgreed={setAgreed} owner={owner} approver={cashApprover} error={err.destination}>
           {dest === "cash" && bankPaid(sel.methods) && <p className={hint}>Yang dulu dibayar lewat EDC, QRIS atau transfer dikembalikan lewat transfer bank, bukan uang tunai.</p>}
           {dest === "cash" && sel.methods.balance > 0 && cause === "patient" && <p className={hint}>Bagian yang dulu dibayar dari saldo kembali ke saldo pasien.</p>}
           {undo && <p className={hint}>{undo}</p>}
           {hold && <p className={hint}>{hold}</p>}
           {fee > 0 && <Told>{`Biaya konsultasi ${rp(fee)} ditagih kembali. Pasien menerima ${rp(asked - fee)}.`}</Told>}
-        </DestinationField>
-        {dest === "cash" && <AccountFields kept={kept} errors={err} />}
+        </DestinationField>}
+        {dest === "cash" && later === 0 && <AccountFields kept={kept} errors={err} />}
         <Field label="Alasan" error={err.reason}>
           {(c) => <textarea {...c} name="reason" rows={2} maxLength={500} {...kept("reason")} placeholder="Tulis alasan refund" className={area} />}
         </Field>
@@ -222,14 +229,14 @@ export function PayoutForm({ ctx, patient, branch, room, cash, waiting = false, 
   );
 }
 
-export function PayRefundForm({ ctx, refund, money, cash }: { ctx: RenderedContext; refund: string; money: number | null; cash: number | null }) {
+export function PayRefundForm({ ctx, refund, money, cash, byPaylater = false }: { ctx: RenderedContext; refund: string; money: number | null; cash: number | null; byPaylater?: boolean }) {
   const [s, act, pending] = useActionState<PiutangState, FormData>(payRefundAction, {});
   const kept = useKept(s);
-  const ways = payWays(money, cash);
+  const ways = payWays(money, cash, byPaylater);
   const [picked, setPicked] = useState<keyof typeof PAY>(ways[0]);
   const method = ways.includes(picked) ? picked : ways[0];
   const err = s.fields ?? {};
-  const told = money === null ? null : method === "split" ? `Serahkan ${rp(cash)} tunai dan transfer ${rp(money - (cash ?? 0))}.` : method === "cash" ? `Serahkan ${rp(money)} tunai.` : `Transfer ${rp(money)}.`;
+  const told = money === null ? null : method === "paylater" ? `Ajukan ${rp(money)} lewat aplikasi penyedia paylater, lalu catat nomor referensinya di sini.` : method === "split" ? `Serahkan ${rp(cash)} tunai dan transfer ${rp(money - (cash ?? 0))}.` : method === "cash" ? `Serahkan ${rp(money)} tunai.` : `Transfer ${rp(money)}.`;
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Bayar refund" className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="refund" value={refund} />
@@ -242,8 +249,8 @@ export function PayRefundForm({ ctx, refund, money, cash }: { ctx: RenderedConte
           )}
         </Field>
         {told && <FormRow label="Yang dibayar"><Told>{told}</Told></FormRow>}
-        {method !== "cash" && <Field label="Bank" error={err.bank}>{(c) => <FormInput {...c} lock="letters" name="bank" {...kept("bank")} maxLength={60} placeholder="Contoh: BCA" />}</Field>}
-        {method !== "cash" && <Field label="No. referensi" error={err.reference}>{(c) => <FormInput {...c} name="reference" {...kept("reference")} maxLength={60} placeholder="Nomor referensi transfer" />}</Field>}
+        {method !== "cash" && method !== "paylater" && <Field label="Bank" error={err.bank}>{(c) => <FormInput {...c} lock="letters" name="bank" {...kept("bank")} maxLength={60} placeholder="Contoh: BCA" />}</Field>}
+        {method !== "cash" && <Field label="No. referensi" error={err.reference}>{(c) => <FormInput {...c} name="reference" {...kept("reference")} maxLength={60} placeholder={method === "paylater" ? "Nomor referensi pengembalian" : "Nomor referensi transfer"} />}</Field>}
         <FormNotice answer={s} />
       </FormSection>
     </form>

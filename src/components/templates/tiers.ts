@@ -10,7 +10,9 @@ export const STICKY_PANE = "[@media(min-height:40rem)]:sticky [@media(min-height
 
 /** The cards of a page (its direct `<section>`s) two beside each other from t5, each as high as its content. What is not a card (a notice, a
  *  line, figures) keeps the full row. The full row also suits a card with a table of six or more columns: give it `ROW`. */
-export const CARD_PAIRS = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 [&>section]:h-auto @t5/page:grid-cols-2 @t5/page:[&>:not(section)]:col-span-full @t5/page:[&>section:only-of-type]:col-span-full";
+export const CARD_PAIRS = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 [&>section]:h-auto @t5/page:grid-cols-2 @t5/page:[&>:not(section)]:col-span-full @t5/page:[&>section:only-of-type]:col-span-full " +
+  // an odd last card takes the row, so the page ends on its frame; not where a card asked for its own row (ROW), which breaks the count
+  "@t5/page:[&:not(:has(>[class*=col-span-full]))>section:last-of-type:nth-of-type(odd)]:col-span-full";
 export const ROW = "@t5/page:col-span-full";
 
 /** The list beside an open record (`pane` of ListPage): the same place as STICKY_PANE from t4, but its rows scroll, not its toolbar. */

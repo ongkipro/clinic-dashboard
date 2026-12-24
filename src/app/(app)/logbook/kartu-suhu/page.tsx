@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { loadLogbook } from "../data";
 import { limits, roleLabel, when } from "../labels";
 
-export const metadata: Metadata = { title: "Kartu Suhu — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Kartu Suhu", robots: { index: false, follow: false } };
 const TITLE = "Kartu Suhu Penyimpanan";
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -25,18 +26,20 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (places.length === 0) return <ListPage as="section" title={TITLE} back={back} state={{ kind: "empty", message: "Belum ada tempat penyimpanan. Apoteker atau Penanggung Jawab Klinik menambahkannya lebih dulu." }} />;
   return (
     <>
-      <PageTitle title={TITLE} back={back} subtitle="Kartu kosong untuk satu bulan. Salin isinya ke logbook setiap hari." actionSlot={<PrintButton />} />
-      <PrintDocument clinic={d.branch.name} branch="Logbook suhu penyimpanan obat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())}>
-        {places.map((x) => (
-          <section key={x.id} className="mt-4">
-            <p><strong>{x.name}</strong>{` · batas ${limits(x.low, x.high)} · bulan: ........................`}</p>
-            <table>
-              <thead><tr><th>Tanggal</th><th>Pagi (°C)</th><th>Sore (°C)</th><th>Terendah</th><th>Tertinggi</th><th>Paraf</th></tr></thead>
-              <tbody>{DAYS.map((n) => <tr key={n}><td>{n}</td><td /><td /><td /><td /><td /></tr>)}</tbody>
-            </table>
-          </section>
-        ))}
-      </PrintDocument>
+      <PageTitle title={TITLE} back={back} subtitle="Kartu kosong untuk satu bulan." actionSlot={<PrintButton />} />
+      <PrintPreview title="Cara memakai kartu" items={["Gantung di dekat tempat penyimpanan, satu kartu untuk satu bulan.", "Tulis suhu pagi dan sore, lalu beri paraf.", "Salin isinya ke logbook setiap hari.", SAVE_PDF]}>
+        <PrintDocument clinic={d.branch.name} branch="Logbook suhu penyimpanan obat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())}>
+          {places.map((x) => (
+            <section key={x.id} className="mt-4">
+              <p><strong>{x.name}</strong>{` · batas ${limits(x.low, x.high)} · bulan: ........................`}</p>
+              <table>
+                <thead><tr><th>Tanggal</th><th>Pagi (°C)</th><th>Sore (°C)</th><th>Terendah</th><th>Tertinggi</th><th>Paraf</th></tr></thead>
+                <tbody>{DAYS.map((n) => <tr key={n}><td>{n}</td><td /><td /><td /><td /><td /></tr>)}</tbody>
+              </table>
+            </section>
+          ))}
+        </PrintDocument>
+      </PrintPreview>
     </>
   );
 }
@@ -44,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 export default function KartuSuhuPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} />}><Body searchParams={searchParams} /></Suspense>
+      <Suspense fallback={<><PageTitle title={TITLE} /><LoadingList rows={4} /></>}><Body searchParams={searchParams} /></Suspense>
     </main>
   );
 }

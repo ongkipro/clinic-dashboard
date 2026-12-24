@@ -1,7 +1,7 @@
 // Ruang (UX-9, 19:102; T-064): today's visits at the active branch with treatment items. Open visits first, in the order of Pasien berikutnya
 // (ringkasan/peran/ruang-saya/next.ts roomOrder): under treatment, ready to start, still waiting for something, treated but not closed. They are
-// grouped by room (an execution's room, else the appointment's treatment room, else "Belum ditentukan"), the room of the first patient first.
-// Each room is a card, beside each other on a wide page, each row: patient, what the start still waits for, allergy badge, treatments and the VisitTrack; blocked visits stay listed with their blocker.
+// grouped by room (an execution's room, else the appointment's treatment room), the room of the first patient first; who has none yet stands in a card over the row.
+// Each room is a card, beside each other on a wide page, each row: patient, what the start still waits for, allergy badge, treatments and the step in words with a thin bar, the ten steps open in place (visit-track/visit-line.tsx); blocked visits stay listed with their blocker.
 // Closed visits are one line each under "Selesai". Doctor, nurse, therapist.
 import { cn } from "cn";
 import type { Metadata } from "next";
@@ -15,7 +15,8 @@ import { Disclosure } from "../../../components/ui/disclosure";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
-import { VisitTrack } from "../../../components/visit-track/visit-track";
+import { OneVisitOpen, VisitLine, VisitMore } from "../../../components/visit-track/visit-line";
+import { currentStep, VisitTrack } from "../../../components/visit-track/visit-track";
 import type { RoomVisit, Waits } from "../../../modules/treatment/treatment";
 import { isNegated } from "../pemeriksaan/labels";
 import { waitMinutes, waitText } from "../pemeriksaan/worklist";
@@ -29,7 +30,7 @@ import { loadList } from "./data";
 import { CLINICAL_CONTROL, STAGE_LABEL, STATE_LABEL } from "./labels";
 import { NoBranch } from "./no-branch";
 
-export const metadata: Metadata = { title: "Ruang Tindakan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ruang Tindakan" };
 
 const TITLE = "Ruang Tindakan";
 const time = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
@@ -45,6 +46,7 @@ function readiness(v: RoomVisit, waits: Waits | null): { tone: StatusTone; label
 
 function VisitRow({ v, now, waits, allergies }: { v: RoomVisit; now: string; waits: Waits | null; allergies: string[] }) {
   const t = track(v);
+  const at = currentStep(t.states)?.step ?? "Selesai";
   const start = readiness(v, waits);
   const running = v.items.some((i) => i.execution && i.execution.state !== "finished");
   return (
@@ -57,6 +59,7 @@ function VisitRow({ v, now, waits, allergies }: { v: RoomVisit; now: string; wai
         {start && <StatusBadge tone={start.tone}>{start.label}</StatusBadge>}
       </>}
       detail={[v.patient_mrn, v.taken_by && `petugas ${v.taken_by}`, `datang ${time(v.checked_in_at)}`, isWaiting(v) ? waitText(waitMinutes(v.checked_in_at, now)) : ""].filter(Boolean).join(" · ")}
+      mid={<VisitLine id={v.visit_id} name={v.patient_name} at={at} states={t.states} note={t.blocker} tone="danger" />}
       next={<RowLink href={`/ruang/${v.visit_id}`} name={v.patient_name} step={running ? "Lanjutkan" : start?.tone === "success" ? "Mulai" : undefined} className={`${CLINICAL_CONTROL} px-5`} />}>
       <ul aria-label={`Tindakan ${v.patient_name}`} className="m-0 grid min-w-0 list-none gap-1 p-0">
         {v.items.map((i) => (
@@ -70,8 +73,21 @@ function VisitRow({ v, now, waits, allergies }: { v: RoomVisit; now: string; wai
           </li>
         ))}
       </ul>
-      {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} summary /> : <VisitTrack states={t.states} summary />}
+      <VisitMore id={v.visit_id}>{t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}</VisitMore>
     </WorkRow>
+  );
+}
+
+// `wide`: the card has the whole row, so from t5 its patients stand two beside each other, with one line between them.
+function RoomCard({ name, count, wide, children }: { name: string; count: number; wide: boolean; children: React.ReactNode }) {
+  return (
+    <section aria-label={name} className={cn(CLINICAL_CARD, wide && count > 1 && "@t5/page:[&_[data-slot=row-list]]:grid-cols-2 @t5/page:[&_[data-slot=row-list]>*:nth-child(even)]:border-l @t5/page:[&_[data-slot=row-list]>*:nth-child(odd):nth-last-child(2)]:border-b-0")}>
+      <div className="grid min-w-0 gap-1">
+        <h2 className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{name}</h2>
+        <p className="m-0 text-xs text-muted-foreground">{`${count} pasien`}</p>
+      </div>
+      <RowList label={`Pasien di ${name}`}>{children}</RowList>
+    </section>
   );
 }
 
@@ -94,28 +110,27 @@ async function Body({ searchParams }: { searchParams: Promise<{ tampil?: string 
     g.visits.push(v);
     rooms.set(k, g);
   }
+  const rows = (list: RoomVisit[]) => list.map((v) => <VisitRow key={v.visit_id} v={v} now={now} waits={d.waits} allergies={d.allergies?.get(v.visit_id) ?? []} />);
+  const named = [...rooms].filter(([k]) => k), none = rooms.get("")?.visits ?? [];
+  const first = [...rooms.keys()][0] !== ""; // a room comes first
+  const noRoom = none.length > 0 && <RoomCard name={NO_ROOM} count={none.length} wide>{rows(none)}</RoomCard>;
   const done = (v: RoomVisit) => v.items.map((i) => (i.execution ? i.name : `${i.name} (tidak dilakukan)`)).join(", ");
   return (
-    <ListPage as="section" title={TITLE} subtitle={`Pasien dengan tindakan hari ini di ${branch_name}. Yang bisa dimulai lebih dulu ada di atas.`}
+    // one visit track open at a time, over all room cards
+    <OneVisitOpen>
+    <ListPage as="section" title={TITLE} subtitle="Pasien dengan tindakan hari ini. Yang bisa dimulai ada di atas."
       tabsLabel="Pasien yang ditampilkan" tabs={[{ label: "Semua pasien", href: "/ruang", active: !mine }, { label: "Tugas saya", href: "/ruang?tampil=saya", active: mine }]}
       toolbar={<Suspense fallback={null}><NotesDue /></Suspense>}
       state={visits.length === 0 && mine ? { kind: "empty", message: "Belum ada pasien untuk Anda hari ini. Petugas dipilih di Ceklis Tindakan pasien.", action: "Lihat Semua Pasien", actionHref: "/ruang" } : visits.length === 0 ? { kind: "empty", message: `Belum ada pasien dengan tindakan hari ini di ${branch_name}.`, art: <HariTenangScene /> } : { kind: "rows" }}>
       {open.length === 0 && <p role="status" className="m-0 text-sm text-muted-foreground">Tidak ada pasien yang menunggu tindakan.</p>}
       {open.length > 0 && d.allergies === null && <p role="status" className="m-0 text-sm text-warning">Catatan alergi belum bisa dibaca. Tanyakan ke pasien sebelum mulai.</p>}
-      {/* By the tier of the page: two rooms beside each other from t3, three from t5; a single one ends where a row still reads as one line. */}
-      {rooms.size > 0 && <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", rooms.size === 1 ? "@t5/page:max-w-[80em]" : "@t3/page:grid-cols-2", rooms.size > 2 && "@t5/page:grid-cols-3")}>
-      {[...rooms.entries()].map(([k, g]) => (
-        <section key={k || "none"} aria-label={g.name} className={CLINICAL_CARD}>
-          <div className="grid min-w-0 gap-1">
-            <h2 className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{g.name}</h2>
-            <p className="m-0 text-xs text-muted-foreground">{`${g.visits.length} pasien`}</p>
-          </div>
-          <RowList label={`Pasien di ${g.name}`}>
-            {g.visits.map((v) => <VisitRow key={v.visit_id} v={v} now={now} waits={d.waits} allergies={d.allergies?.get(v.visit_id) ?? []} />)}
-          </RowList>
-        </section>
-      ))}
+      {/* Rooms beside each other: two from t3, three from t5. Who has no room yet is no room: that card takes the row, its patients in columns, before the
+          rooms only when the first patient is there. */}
+      {!first && noRoom}
+      {named.length > 0 && <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", named.length > 1 && "@t3/page:grid-cols-2 @t3/page:@max-t5/page:[&>:last-child:nth-child(odd)]:col-span-2", named.length > 2 && named.length !== 4 && "@t5/page:grid-cols-3")}>
+        {named.map(([k, g]) => <RoomCard key={k} name={g.name} count={g.visits.length} wide={named.length === 1}>{rows(g.visits)}</RoomCard>)}
       </div>}
+      {first && noRoom}
       {closed.length > 0 && (
         <Disclosure summary="Selesai" count={closed.length} tone="heading" id="selesai" open={open.length === 0} className="rounded-[var(--radius-group)] border border-border bg-card px-[16px] py-2 [--target:var(--target-clinical)] @t4/page:px-[24px]">
           <div className="min-w-0 pt-1 pb-3">
@@ -131,6 +146,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ tampil?: string 
         </Disclosure>
       )}
     </ListPage>
+    </OneVisitOpen>
   );
 }
 

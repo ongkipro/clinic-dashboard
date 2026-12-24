@@ -12,6 +12,7 @@ import { CatalogError, type CatalogFields, publish } from "../../../modules/cata
 import { parseWholeId } from "../../../modules/import/sheet";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { clinicIsPkp, joinBasis } from "../../../modules/tax/start";
 import { CONTENT_EDITORS } from "./data";
 import { DP_TOO_HIGH, outsideLimits } from "./limits";
 
@@ -60,7 +61,7 @@ function fieldsOf(f: FormData): CatalogFields | { error: string; fields: Record<
   const fields: CatalogFields = {
     name: str(f, "name"),
     tax_category: tax as CatalogFields["tax_category"],
-    tax_basis: str(f, "tax_basis"),
+    tax_basis: joinBasis(str(f, "tax_basis"), tax === "exempt_medical" ? str(f, "tax_by") : ""),
     normal_price: n.normal_price,
     control_count: n.control_count ?? 0,
     control_validity_days: n.control_validity_days,
@@ -100,8 +101,10 @@ export async function publishAction(_p: KatalogState, f: FormData): Promise<Kata
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values: keep(f) };
   let result;
   try {
-    result = await withTenantContext(await appPool(), rc.active.context, (db) =>
-      publish(db, itemId ? { itemId } : { kind: kind as (typeof KINDS)[number], code }, fields, reason));
+    result = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (fields.tax_category === "exempt_medical" && str(f, "tax_by").length < 3 && await clinicIsPkp(db)) return null;
+      return publish(db, itemId ? { itemId } : { kind: kind as (typeof KINDS)[number], code }, fields, reason);
+    });
   } catch (e) {
     if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_FORBIDDEN, values: keep(f) };
     // A new item's only conflict is its code (catalog_publish).
@@ -110,6 +113,7 @@ export async function publishAction(_p: KatalogState, f: FormData): Promise<Kata
     console.error("katalog: publish failed", { error: e instanceof Error ? e.message : String(e) });
     return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) };
   }
+  if (!result) return { ...refused("tax_by", "Tulis siapa di klinik yang bertanggung jawab atas pilihan bebas PPN ini.", "Wajib untuk klinik PKP."), values: keep(f) };
   revalidatePath("/katalog");
   // A new package holds nothing yet and cannot be sold (package_empty): its contents come next (N12).
   if (!itemId && kind === "package" && CONTENT_EDITORS.includes(rc.active.context.actingRole)) redirect(`/kasir/paket-saldo/isi-paket?versi=${result.versionId}`);

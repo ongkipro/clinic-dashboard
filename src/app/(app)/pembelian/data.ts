@@ -7,6 +7,7 @@ import { CommandError } from "../../../lib/command";
 import { getDepot, listDepots, listTransfers, type DepotDetail, type DepotRow, type TransferRow } from "../../../modules/inventory/depots/depots";
 import { onOrder } from "../../../modules/inventory/alerts/alerts";
 import { type ItemRow, listItems } from "../../../modules/inventory/stock";
+import { cosmeticInjected } from "../../../modules/inventory/groups";
 import { itemPacks } from "../../../modules/inventory/pack";
 import { openTransfers, transferCase } from "../../../modules/inventory/transfers/transfers";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
@@ -91,7 +92,7 @@ export async function loadReceiveForm(q: { cabang?: string; po?: string; siap?: 
     const id = draft?.po_id ?? q.po ?? null;
     const po = id ? ((await getPurchaseOrder(db, id)) as PoDetail) : null;
     const at = draft?.branch_id ?? po?.branch_id ?? f.branch.id;
-    return { draft, po, own: po ? (await poFacts(db, po.id)).own : false, facts: await receivingFacts(db, at), at: f.p.branches.find((b) => b.id === at) ?? f.branch };
+    return { draft, po, own: po ? (await poFacts(db, po.id)).own : false, facts: { ...(await receivingFacts(db, at)), never: await cosmeticInjected(db) }, at: f.p.branches.find((b) => b.id === at) ?? f.branch };
   });
 }
 export async function loadReceipt(id: string) {

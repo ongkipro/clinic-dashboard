@@ -13,14 +13,18 @@ import { day } from "./record-text";
 export const loadIntervals = cache((visit: string) => own("intervals", (db) => visitIntervals(db, visit)));
 
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+/** A different treatment before this one (0344). The app does not know the area, so the text says it. */
+export const pairText = (p: VisitIntervals["pairs"][string]) => `${p.name} terakhir ${p.days === 0 ? "hari ini" : `${p.days} hari lalu`} (${day(p.last_on)}). Untuk area yang sama disarankan mulai ${day(p.from)}. Dokter yang memutuskan.`;
 export function IntervalNotes({ n, item }: { n: VisitIntervals | null; item: string }) {
   const e = n?.early[item];
   const skin = n?.skin;
-  if (!e) return skin ? <p className={muted}>{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p> : null;
+  const p = n?.pairs?.[item];
+  if (!e && !p) return skin ? <p className={muted}>{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p> : null;
   return (
     <section aria-label="Jarak perawatan" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      <p className="m-0 font-medium">{`Baru ${e.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${day(e.from)}.`}</p>
-      {skin && <p className="m-0">{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p>}
+      {e && <p className="m-0 font-medium">{`Baru ${e.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${day(e.from)}.`}</p>}
+      {p && <p className="m-0 font-medium">{pairText(p)}</p>}
+      {skin && skin.name !== p?.name && <p className="m-0">{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p>}
       <p className="m-0">Tindakan tetap bisa dimulai. Tulis alasannya di bawah.</p>
     </section>
   );

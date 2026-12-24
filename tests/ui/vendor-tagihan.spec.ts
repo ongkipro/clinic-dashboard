@@ -116,9 +116,9 @@ try {
   await fin.p.goto(`${VENDOR}/vendor/tagihan`);
   await fin.p.getByRole("heading", { name: "Tagihan Server" }).waitFor();
   const l0 = await fin.p.locator("main").innerText();
-  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", (await fin.p.locator('main [data-decision="settlement"][data-done="false"]').count()) === 1
-    && /Aturan kapan pembayaran AutoLaris dianggap lunas/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
-    && (await fin.p.locator('main [data-decision="vendor-tax"][data-done="true"]').count()) === 1
+  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", (await fin.p.locator('main [data-decision="settlement_rule"][data-done="false"]').count()) === 1
+    && /Status lunas dari AutoLaris/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
+    && (await fin.p.locator('main [data-decision="tax_status"][data-done="true"]').count()) === 1
     && /PT Klinik Tagihan Sintetis/.test(l0) && !leak(await fin.p.content())]);
   await layouts(fin.p, "/vendor/tagihan", "Tagihan Server", "list");
   await fin.p.goto(`${VENDOR}${detail}`);

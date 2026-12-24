@@ -11,7 +11,7 @@ import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { requestContext } from "../../../modules/org/context/store";
 import { REPORT_NOTE } from "./notes";
 
-export const metadata: Metadata = { title: "Laporan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Laporan" };
 
 // By nav page id, as REPORT_NOTE.
 const ICON: Record<string, LucideIcon> = {

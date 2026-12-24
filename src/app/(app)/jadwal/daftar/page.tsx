@@ -19,7 +19,7 @@ import { CALENDAR_READERS, addDays, loadAppointments, WAITLIST_READERS } from ".
 import { countByStatus, filterReservations, listState, parseStatus, STATUS_FILTERS } from "./model";
 import { appointmentColumns, AppointmentRow, DateSteps, segments } from "./view";
 
-export const metadata: Metadata = { title: "Daftar Reservasi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Daftar Reservasi" };
 type Q = { cabang?: string; dari?: string; hari?: string; status?: string };
 const HEAD = { title: "Daftar Reservasi", subtitle: "Janji 7 atau 30 hari ke depan di satu cabang, urut waktu." };
 

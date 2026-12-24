@@ -26,7 +26,7 @@ import { loadLog } from "./data";
 import { collapseReads } from "./collapse";
 import { ACTION_LABEL, actorRole, OBJECT_LABEL, objectHref, objectLabel, rowObject, rowTitle } from "./labels";
 
-export const metadata: Metadata = { title: "Log Audit — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Log Audit", robots: { index: false, follow: false } };
 
 type SP = Record<string, string | string[] | undefined>;
 type Q = { aksi?: string; sebagai?: string; staf?: string; objek?: string; id?: string; sesi?: string; dari?: string; sampai?: string; sebelum?: string };
@@ -96,7 +96,7 @@ function What({ r, cell, times = 1, since }: Entry & { cell?: boolean }) {
   );
 }
 const VendorSession = ({ r }: Entry) => r.vendorSessionId && (
-  <Link href={`/audit?sesi=${r.vendorSessionId}`} prefetch={false} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center text-xs text-muted-foreground underline underline-offset-2">Sesi dukungan vendor</Link>
+  <Link href={`/audit?sesi=${r.vendorSessionId}`} prefetch={false} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center text-xs text-muted-foreground underline underline-offset-2">Sesi dukungan KlinikMu</Link>
 );
 const Time = ({ r }: Entry) => <time dateTime={r.at} className="tabular-nums">{when(r.at)}</time>;
 const who = ({ r, name }: Entry) => name ?? actorRole(r.actingRole) ?? "Layanan sistem";
@@ -157,7 +157,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   if (q.staf) applied.push({ label: `Staf: ${names.get(q.staf) ?? "staf lain"}`, clearHref: without({ staf: undefined }) });
   if (q.objek) applied.push({ label: `Objek: ${objectLabel(q.objek)}`, clearHref: without({ objek: undefined }) });
   if (q.id && !masked) applied.push({ label: "Hanya satu objek", clearHref: without({ id: undefined }) });
-  if (q.sesi) applied.push({ label: "Hanya satu sesi dukungan vendor", clearHref: without({ sesi: undefined }) });
+  if (q.sesi) applied.push({ label: "Hanya satu sesi dukungan KlinikMu", clearHref: without({ sesi: undefined }) });
   const filtered = applied.length > 0;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   const last = d.rows.at(-1);

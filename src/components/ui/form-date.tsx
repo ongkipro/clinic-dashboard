@@ -93,8 +93,8 @@ export function parseUserDateInput(raw: string): string | null {
   const direct = parseIsoDate(s);
   if (direct) return toIsoDate(direct.y, direct.m, direct.d);
 
-  // DD/MM/YYYY or DD-MM-YYYY
-  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  // DD/MM/YYYY, also with - . or spaces, and the eight digits alone (24122026)
+  const dmy = /^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})$/.exec(s) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(s);
   if (dmy) {
     const d = Number(dmy[1]);
     const m = Number(dmy[2]);
@@ -225,10 +225,11 @@ export function parseUserDateTimeInput(raw: string): string | null {
 export function parseUserTimeInput(raw: string, opts?: TimeParseOptions): string | null {
   const s = raw.trim();
   if (!s) return "";
-  const m = /^(\d{1,2})[:.](\d{2})$/.exec(s);
+  // 09.00, and without the dot: 0900, 900, or the hour alone (9)
+  const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(s);
   if (!m) return null;
   const hh = Number(m[1]);
-  const mm = Number(m[2]);
+  const mm = Number(m[2] ?? 0);
   if (opts?.allowMidnightEnd && hh === 24 && mm === 0) return "24:00";
   if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
   return `${pad2(hh)}:${pad2(mm)}`;

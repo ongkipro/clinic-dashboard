@@ -122,7 +122,7 @@ afterAll(async () => {
 
 describe("marks and packs on the item", () => {
   it("removing 'toksin' or 'nilai tinggi' needs a reason, is kept and tells the branch managers; older callers change nothing", async () => {
-    const it1 = await newItem("PK-TOX", "Toksin Uji", { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, toxin: true });
+    const it1 = await newItem("PK-TOX", "Toksin Uji", { unit: "U", vialSize: "100", openedUseHours: 24, openedUseSource: "Leaflet uji halaman 2", storage: "dingin", highValue: true, toxin: true });
     const body: ItemInput = { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true };
     await as(PH, (db) => saveItem(db, key(), it1, body)); // no toxin key: unchanged
     expect((await as(PH, (db) => getItem(db, it1, null))).toxin).toBe(true);

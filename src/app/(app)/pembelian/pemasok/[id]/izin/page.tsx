@@ -9,7 +9,7 @@ import { Fresh } from "../../../forms";
 import { Main, NotOkState } from "../../../frame";
 import { LicenceForm } from "../../../rules-forms";
 
-export const metadata: Metadata = { title: "Catat Izin Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Catat Izin Pemasok — Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

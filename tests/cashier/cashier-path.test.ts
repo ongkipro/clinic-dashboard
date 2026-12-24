@@ -10,7 +10,8 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { billPrint } from "../../src/app/(app)/kasir/bill-print";
-import { nextOf, visitNext } from "../../src/app/(app)/kasir/visit-next";
+import { packageUses } from "../../src/app/(app)/kasir/package-use";
+import { nextOf, saleVisitNext, visitNext } from "../../src/app/(app)/kasir/visit-next";
 import { chargeConsultationFee } from "../../src/modules/cashier/consultation/consultation";
 import { kasirAdditionQueue, visitAdditions } from "../../src/modules/cashier/additions/additions";
 import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, kasirQueue, kasirVisitLines, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
@@ -21,7 +22,8 @@ import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/ex
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { releaseSession, reserveSession, setPackageContents } from "../../src/modules/packages/packages";
+import { packageServices } from "../../src/modules/packages/contents";
+import { patientPackages, releaseSession, reserveSession, setPackageContents } from "../../src/modules/packages/packages";
 import { choosePackage, recordNoPurchase, unchoosePackage, visitChoices, waitingForChoice, withdrawNoPurchase } from "../../src/modules/pharmacy/choices";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -185,6 +187,42 @@ describe("a reserved package session is not billed again (N01.1, PR-20, B-15)", 
     expect(await why(issue(inv, [{ itemId: facial, quantity: 1 }]))).toBe("ERR_VERSION_CONFLICT:session_reserved");
     expect(await why(as(FO, (db) => closeVisit(db, key(), v)))).toBe("ok");
     expect((await h.admin.query(`select count(*)::int c from invoices where visit_id = $1 and state = 'issued'`, [v])).rows[0].c).toBe(0);
+  });
+
+  it("the bill of a visit points to the package first: one chosen and not sold is sold, then its session is reserved; the package bill leads back to the visit", async () => {
+    const { pid, v, items } = await seen([facialV, laserV, packV]);
+    const uses = async (who = FO) => {
+      const l = (await as(who, (db) => kasirVisitLines(db, v))).lines.filter((x) => x.kind === "service" && !x.session);
+      const chosen = ((await as(who, (db) => kasirQueue(db))).packages ?? []).filter((x) => x.visit_id === v);
+      const holds = await as(who, (db) => packageServices(db, chosen.map((x) => x.item_id)));
+      return packageUses(v, l, await as(who, (db) => patientPackages(db, pid)), chosen.map((x) => ({ name: x.name!, services: holds[x.item_id] ?? [], href: "/jual" })));
+    };
+    await choose(v, [items[0], items[1]]);
+    expect(await uses()).toEqual([]); // no package chosen, none owned: billed as always
+    await as(BC, (db) => choosePackage(db, key(), v, items[2]));
+    expect(await uses()).toEqual([{ kind: "sell", service: facial, name: "Facial Jalur", package: "Paket Jalur", href: "/jual" }]); // the laser is not in it
+    const inv = await draft(pid, null);
+    await issue(inv, [{ itemId: pack, quantity: 1 }]);
+    await pay(inv, 500_000); // opens one session of two
+    const [u] = await uses();
+    expect(u).toMatchObject({ kind: "reserve", need: 0, visit: { id: v } });
+    const next = (who: P, branch = A.b1) => as(who, (db) => saleVisitNext(db, who.role, pid, branch)).catch(() => null);
+    expect(await next(FO)).toMatchObject({ id: v, step: "choice", reserved: false });
+    for (const who of [PH, BFO]) expect(await next(who), who.role).toBeNull();
+    expect(await next(FOB2, A.b2)).toBeNull();
+    await as(FO, (db) => reserveSession(db, key(), (u as { pkg: string }).pkg, v, u.service));
+    expect(await uses()).toEqual([]);
+    expect(await next(FO)).toMatchObject({ reserved: true });
+    expect(await as(BC, (db) => packageServices(db, [pack]))).toEqual({ [pack]: [facial] }); // the consultant's form reads the same
+    expect(await as(BFO, (db) => packageServices(db, [pack]))).toEqual({});
+  });
+  it("a package whose next session is not paid yet names what is missing; a visit of another day reserves nothing", () => {
+    const mine = { can_reserve: true, shared_packages: [], visits: [{ id: "v", checked_in_at: "" }],
+      packages: [{ id: "p", name: "Paket", state: "active", next_need: 250_000, invoice_id: "i", sessions: [{ state: "available", service_item_id: "s" }] }] } as unknown as Parameters<typeof packageUses>[2];
+    const line = [{ item_id: "s", name: "Facial" }, { item_id: "s", name: "Facial" }];
+    expect(packageUses("v", line, mine, [])).toEqual([{ kind: "reserve", service: "s", name: "Facial", package: "Paket", pkg: "p", visit: { id: "v", checked_in_at: "" }, need: 250_000, invoice: "i" }]);
+    expect(packageUses("w", line, mine, [])).toEqual([]);
+    expect(packageUses("v", line, { ...mine!, can_reserve: false }, [])).toEqual([]);
   });
 
   it("two facials and one session: one is billed, not two; another service beside it is billed as always", async () => {
@@ -467,6 +505,10 @@ describe("who may not (every new command and reader)", () => {
     const rows = [pack, both].map((x) => ({ id: x.v, closed: false, doctor: "done" })) as unknown as Parameters<typeof waitingForChoice>[2];
     const waits = async (who = BC) => (await as(who, (db) => waitingForChoice(db, who.branch!, rows))).map((x) => x.id);
     expect(await waits()).toEqual([pack.v, both.v]);
+    // Hari Ini asks the same for the front desk, which does not offer Tutup Kunjungan then; a plan of packages only is left to its own reader
+    const desk = async (who = FO) => (await as(who, (db) => waitingForChoice(db, BC.branch!, rows, async () => true))).map((x) => x.id);
+    expect(await desk()).toEqual([both.v]);
+    expect(await desk(BFO).catch(() => [])).toEqual([]);
     for (const who of [BC2, BBC]) expect(await as(who, (db) => waitingForChoice(db, BC.branch!, rows)).catch(() => [])).toEqual([]);
     await as(BC, (db) => choosePackage(db, key(), pack.v, pack.items[0]));
     await as(BC, (db) => choosePackage(db, key(), both.v, both.items[0]));
@@ -474,6 +516,7 @@ describe("who may not (every new command and reader)", () => {
     await as(BC, (db) => unchoosePackage(db, key(), both.v, both.items[0]));
     await as(BC, (db) => recordNoPurchase(db, key(), both.v, "price"));
     expect(await waits()).toEqual([]);
+    expect(await desk()).toEqual([]);
   });
 
   it("another role, another branch and another clinic are refused, and read nothing", async () => {

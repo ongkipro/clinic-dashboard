@@ -3,8 +3,8 @@
 //     the reports are throttled, same-origin POSTs with no body and no query. (2) The same page left untouched locks at
 //     120 s and sends no report, also when a script dispatches events or the pointer only moves. (3) FO types, then
 //     leaves: no report after the last key, and the session is locked 120 s after it. (4) A key held down by an object in a text field (auto-repeat)
-//     counts once: locked 120 s after the press. (5) After the device slept, the first key reports at once. (6) A form sent after the lock stays on the page with its text (the identity number
-//     is never sent back), and registers once the screen is unlocked in another tab. No console error.
+//     counts once: locked 120 s after the press. (5) After the device slept, the first key reports at once. (6) The page covers itself at the limit;
+//     the password on the cover gives the same page back with what was typed. No console error.
 // Seed: tests/ui/seeds/pasien-baru.seed.ts — run: pnpm ui:run tests/ui/idle-lock.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
@@ -48,7 +48,7 @@ async function run() {
     await p.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`));
     const sent: Sent[] = [];
     p.on("request", (r: P) => {
-      if (new URL(r.url()).pathname !== "/api/v1/activity") return;
+      if (new URL(r.url()).pathname !== "/api/v1/activity" || r.method() !== "POST") return; // DELETE is the lock itself (6)
       sent.push({ at: Date.now(), method: r.method(), url: r.url(), body: r.postData(), status: r.response().then((x: P) => x?.status(), () => undefined) });
     });
     await p.goto(`${BASE}/pasien/baru`, { waitUntil: "networkidle" }); // hydrated: the listeners are on
@@ -163,31 +163,31 @@ async function run() {
     flow.push([`the first key after a 110 s sleep is reported at once (${before}, then ${sent.length})`, before === 1 && sent.length === 2]);
   }
 
-  // 6. A form sent after the lock.
-  async function sentLocked() {
+  // 6. The page covers itself (DECIDED-q-ux UX-10): the names are not readable, and the password on the cover gives the same page back.
+  async function covered() {
     const { p, form } = await open("203.0.113.86", true);
     await fill(form, "Rina Kartika", "0813-3333-4444", "3171010101900002");
     await form.getByLabel("Pekerjaan", { exact: true }).fill("Guru");
-    await p.waitForTimeout(LIMIT + 1_000);
-    await form.getByRole("button", { name: "Daftarkan" }).click();
-    const notice = await p.getByText("Sesi terkunci karena tidak ada aktivitas.").first().waitFor({ timeout: 20_000 }).then(() => true, () => false);
+    const cover = p.locator("[data-screen-lock]");
+    const up = await cover.waitFor({ timeout: LIMIT + 5_000 }).then(() => true, () => false);
+    flow.push(["an untouched page covers itself, on the same address, without a word of the form", up && new URL(p.url()).pathname === "/pasien/baru" && (await p.title()) === "Layar Terkunci"
+      && !(await p.evaluate(() => document.body.innerText)).includes("Rina Kartika")]);
+    flow.push(["nothing under the cover can be reached", await p.evaluate(() => [...document.body.children].every((e) => e.hasAttribute("inert") || (e as HTMLElement).dataset.screenLock !== undefined))]);
+    await p.screenshot({ path: `${OUT}/covered.png`, fullPage: true });
+    await cover.getByLabel("Kata sandi").fill("salah sekali ini");
+    await p.keyboard.press("Enter");
+    flow.push(["a wrong password stays covered", (await cover.getByRole("alert").innerText()) === "Kata sandi salah."]);
+    await cover.getByLabel("Kata sandi").fill(seed.password);
+    await p.keyboard.press("Enter");
+    await cover.waitFor({ state: "detached", timeout: 20_000 });
     const value = (label: string) => form.getByLabel(label, { exact: true }).inputValue();
-    flow.push(["Daftarkan on a locked session answers on the page", notice && new URL(p.url()).pathname === "/pasien/baru"]);
-    flow.push(["the typed fields are kept, the NIK is not", (await value("Nama lengkap")) === "Rina Kartika" && (await value("Pekerjaan")) === "Guru" && (await value("NIK (16 digit)")) === ""]);
-    await p.screenshot({ path: `${OUT}/sent-locked.png`, fullPage: true });
-    const other: P = await p.context().newPage();
-    await other.goto(`${BASE}/terkunci`);
-    await other.getByLabel("Kata sandi").fill(seed.password);
-    await other.getByRole("button", { name: "Buka Kunci" }).click();
-    await other.waitForURL((u: URL) => !u.pathname.startsWith("/terkunci"));
-    await form.getByLabel("NIK (16 digit)", { exact: true }).fill("3171010101900002");
+    flow.push(["unlocked: the same page with everything that was typed", new URL(p.url()).pathname === "/pasien/baru" && (await value("Nama lengkap")) === "Rina Kartika" && (await value("Pekerjaan")) === "Guru"]);
     await form.getByRole("button", { name: "Daftarkan" }).click();
-    flow.push(["unlocked in another tab, the same form registers the patient",
-      await p.getByText("Pasien terdaftar").waitFor({ timeout: 20_000 }).then(() => true, () => false)]);
+    flow.push(["the form registers the patient", await p.getByText("Pasien terdaftar").waitFor({ timeout: 20_000 }).then(() => true, () => false)]);
   }
 
   try {
-    await Promise.all([typing(), untouched(), abandoned(), heldKey(), slept(), sentLocked()]);
+    await Promise.all([typing(), untouched(), abandoned(), heldKey(), slept(), covered()]);
   } catch (e) {
     report.error = String(e instanceof Error ? e.stack : e).slice(0, 1500);
   }

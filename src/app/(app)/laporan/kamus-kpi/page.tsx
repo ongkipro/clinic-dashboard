@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { kamusBody, type SearchParams } from "./body";
 import { KamusKpiView } from "./view";
 
-export const metadata: Metadata = { title: "Kamus KPI — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kamus KPI" };
 
 async function Body({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return kamusBody(searchParams);

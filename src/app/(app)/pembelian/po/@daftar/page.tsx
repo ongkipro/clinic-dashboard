@@ -16,8 +16,8 @@ import { loadPos } from "../../data";
 import { listQ, NotOkState, siblings, wideRole } from "../../frame";
 import { canSee, date, matches, PO_STATE, poApprovalBadge, poState, poStateOf, rp, runs } from "../../labels";
 
-const TITLE = "Purchase Order";
-const ABOUT = "Pesanan barang ke pemasok, dari draf sampai barang datang.";
+const TITLE = "Order Pembelian (PO)";
+const ABOUT = "Barang yang dipesan ke pemasok, dari draf sampai barangnya datang.";
 const SHOWN = 30; // finished POs
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 

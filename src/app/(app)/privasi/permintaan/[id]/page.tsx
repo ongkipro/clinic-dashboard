@@ -7,7 +7,7 @@ import { EmptyState, LoadingList, PermissionState } from "../../../../../compone
 import { loadDsrDetail } from "../data";
 import { LIST, RequestDetailView } from "../view";
 
-export const metadata: Metadata = { title: "Detail Permintaan Data — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Detail Permintaan Data" };
 const TITLE = "Detail Permintaan Data";
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +16,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (loaded.kind === "redirect") redirect(loaded.to);
   if (loaded.kind === "forbidden") return <><PageTitle title={TITLE} /><PermissionState object="permintaan data pasien" roles={["owner", "admin_pusat"]} role={loaded.role} /></>;
   if (loaded.kind === "not_found") return <><PageTitle title={TITLE} back={LIST} /><EmptyState message="Permintaan data tidak ditemukan." /></>;
-  return <RequestDetailView detail={loaded.detail} options={loaded.linkOptions} copy={loaded.copy} ctx={loaded.ctx} />;
+  return <RequestDetailView detail={loaded.detail} options={loaded.linkOptions} copy={loaded.copy} ctx={loaded.ctx} facts={loaded.facts} />;
 }
 
 // The <main> is the frame's (../layout.tsx): from t4 the list stands beside this page.

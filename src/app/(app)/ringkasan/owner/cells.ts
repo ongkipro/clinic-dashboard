@@ -22,7 +22,7 @@ const loading = (branches: boolean): readonly SkeletonCell[] => {
     { ...at.trend, h: "chart" },
     { ...at.side, h: "card", n: branches ? 2 : undefined },
     { ...at.funnel, h: "table" },
-    { ...at.figures, h: "card", n: 4 },
+    { ...at.figures, h: "card", n: 2 },
   ];
 };
 export const OWNER_LOADING = loading(true);

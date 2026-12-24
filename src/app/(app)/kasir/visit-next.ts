@@ -4,7 +4,7 @@ import type { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { visitAdditions, type VisitAdditions } from "../../../modules/cashier/additions/additions";
 import { type KasirQueue, kasirQueue, kasirVisitLines } from "../../../modules/cashier/kasir/kasir";
-import { type CloseBlocker, closeBlocker, today, type Visit } from "../../../modules/visits/visits";
+import { arrivalFactsOrNull, type CloseBlocker, closeBlocker, today, type Visit } from "../../../modules/visits/visits";
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 const BOARD = new Set(["owner", "manager", "fo_cashier"]);
@@ -48,4 +48,16 @@ export async function visitNext(db: Db, role: string, visitId: string, branchId:
     if (e instanceof CommandError) return null;
     throw e;
   }
+}
+
+// The same for a package bill: the open visit of its patient at this branch, and whether a session is reserved for it already.
+export async function saleVisitNext(db: Db, role: string, patientId: string, branchId: string): Promise<(VisitNextState & { reserved: boolean }) | null> {
+  if (!BOARD.has(role)) return null;
+  const facts = (await arrivalFactsOrNull(db, branchId))?.visits ?? {};
+  for (const [id, f] of Object.entries(facts)) {
+    if (f.patientId !== patientId) continue;
+    const next = await visitNext(db, role, id, branchId);
+    if (next && next.step !== "closed") return { ...next, reserved: f.package === "reserved" };
+  }
+  return null;
 }

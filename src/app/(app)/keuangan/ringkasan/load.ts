@@ -7,6 +7,8 @@ import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
+import { taxDue } from "../../../../modules/commission/commission";
+import { reviewsDue } from "../../../../modules/compliance/compliance";
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
 import { READERS as REKON } from "../rekon/load";
 import { SETTLEMENT_FORM } from "../period";
@@ -54,6 +56,7 @@ export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Dat
     const settlement = role === undefined ? undefined
       : role === "finance" ? { href: SETTLEMENT_FORM, label: "Catat Setoran QRIS/EDC" } : { href: `${HREF.kewajiban}?${windowQuery(w)}#h-gateway_clearing`, label: "Lihat Kliring gateway" };
     const data = role ? withLinks(read, w, { settlement: settlement?.href, mutasi: role === "finance", sales: navAdmits("/laporan/penjualan", role), rekon: (REKON as readonly string[]).includes(role) }) : read;
+    if (role) data.cues = { ...data.cues, reviews: await reviewsDue(db, now), tax: ["owner", "finance", "auditor"].includes(role) ? await taxDue(db) : null };
     await db.query("release savepoint ringkasan_keuangan_page");
     return { kind: "ok", props: { scope, settlement, ledgerHref: `${HREF.ledger}?${windowQuery(w)}`, closeHref: role && navAdmits("/keuangan/tutup-bulan", role) ? "/keuangan/tutup-bulan" : undefined, state: { kind: "ready", data } } };
   } catch (e) {

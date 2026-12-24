@@ -11,6 +11,7 @@ import { packageDefaults, type PackageDefaults } from "../../../modules/packages
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import type { BranchPrices } from "./harga-cabang/summary";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { clinicIsPkp } from "../../../modules/tax/start";
 
 export const EDITORS = ["owner", "admin_pusat", "manager"] as const;
 // Isi Paket (package_contents_set): the manager makes a package, but only these two roles fill it.
@@ -19,12 +20,12 @@ export const CLINICAL_READERS = ["owner", "admin_pusat", "manager", "facility_he
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Base = { canEdit: boolean; seesClinical: boolean; role: string; staffId: string; ctx: RenderedContext };
-export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[]; empty: Set<string>; defaults: PackageDefaults } & Base);
+export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[]; empty: Set<string>; defaults: PackageDefaults; pkp: boolean } & Base);
 export type DetailData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults } & Base);
+  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults; pkp: boolean } & Base);
 
 async function context() {
   const rc = await requestContext();
@@ -45,14 +46,14 @@ export async function loadCatalog(): Promise<ListData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   const UNPUBLISHED_READERS = ["owner", "admin_pusat", "manager", "facility_head"];
-  const { rows, unpublished, empty, defaults } = await withTenantContext(await appPool(), x.c, async (db) => {
+  const { rows, unpublished, empty, defaults, pkp } = await withTenantContext(await appPool(), x.c, async (db) => {
     const rows = await commercialCatalog(db);
     // Items without an active version (first version waiting, rejected or withdrawn): editors and
     // facility heads only (review round 1, P2); not sellable.
     const unpublished = UNPUBLISHED_READERS.includes(x.c.actingRole) ? await unpublishedItems(db) : [];
-    return { rows, unpublished, defaults: await packageDefaults(db), empty: await emptyPackageVersions(db, [...rows, ...unpublished].filter((r) => r.kind === "package").map((r) => r.versionId)) };
+    return { rows, unpublished, pkp: await clinicIsPkp(db), defaults: await packageDefaults(db), empty: await emptyPackageVersions(db, [...rows, ...unpublished].filter((r) => r.kind === "package").map((r) => r.versionId)) };
   });
-  return { kind: "ok", rows, unpublished, empty, defaults, ...x.base };
+  return { kind: "ok", rows, unpublished, empty, defaults, pkp, ...x.base };
 }
 
 export async function loadItem(id: string): Promise<DetailData> {
@@ -74,6 +75,6 @@ export async function loadItem(id: string): Promise<DetailData> {
     // A package: what the version sold now holds, or the one that waits for its review.
     const held = item.kind === "package" ? commercial?.versionId ?? pending?.id : undefined;
     const contents = held ? { versionId: held, rows: await packageVersionRows(db, held) } : null;
-    return { kind: "ok" as const, item, commercial, versions, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), ...x.base };
+    return { kind: "ok" as const, item, commercial, versions, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), pkp: await clinicIsPkp(db), ...x.base };
   });
 }

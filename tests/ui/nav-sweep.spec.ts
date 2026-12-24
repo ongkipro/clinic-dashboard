@@ -65,7 +65,7 @@ const NAV_FROM_PROSE: Record<string, string> = {
 // Nav page → the 07 capability that grants it. Every role on the page must have that capability (column not "–").
 const CAPABILITY: Record<string, string | string[]> = {
   "jadwal-praktik": "Staff schedules", "kalender": "Booking & schedule", "daftar-reservasi": "Booking & schedule", "booking-online": "Booking & schedule",
-  "daftar-tunggu": "Booking & schedule", "janji-terdampak": "Booking & schedule", "permintaan-kontrol": "Booking & schedule", "bertugas": "Booking & schedule", "daftar-pasien": "Patient identity", "pendaftaran": "Patient identity", "gabung-data": "Patient identity",
+  "daftar-tunggu": "Booking & schedule", "janji-terdampak": "Booking & schedule", "permintaan-kontrol": "Booking & schedule", "bertugas": "Booking & schedule", "jadwal-dokter": "Booking & schedule", "daftar-pasien": "Patient identity", "pendaftaran": "Patient identity", "gabung-data": "Patient identity",
   "keluarga": "Patient identity", "impor-pasien": "Patient identity", "antrean-dokter": "Examination, plan, sign", "pendampingan": "Intake / observasi kulit",
   // decide (doctor, delegated nurse) or propose from the room (therapist; PROPOSERS)
   "permintaan-klinis": ["Clinical requests decide", "Treatment checklist"],
@@ -87,7 +87,7 @@ const CAPABILITY: Record<string, string | string[]> = {
   "matriks-persetujuan": "Tenant/branch settings", "jam-operasional": "Tenant/branch settings", "ruang-alat": "Tenant/branch settings",
   "target-staf": "Staff schedules",
   "kasir": "Cashier & receipts", "jual-cepat": "Cashier & receipts", "tagihan-terbuka": "Cashier & receipts", "dp-pasien": "Cashier & receipts", "laporan-gratis": "Ledger, periods, exports", "paket-saldo": "Cashier & receipts",
-  "tutup-kasir": "Cashier & receipts", "master-layanan": "Catalog & branch prices", "templat-paket": "Catalog & branch prices", "daftar-harga": "Catalog & branch prices",
+  "tutup-kasir": "Cashier & receipts", "master-layanan": "Catalog & branch prices", "angka-awal": "Clinical notes, diagnosis", "templat-paket": "Catalog & branch prices", "daftar-harga": "Catalog & branch prices", "promo-berlaku": "Catalog & branch prices",
   "kode-promo": "Public site & promos", "situs": "Public site & promos", "siapkan": "Prescribe / dispense", "serahkan": "Prescribe / dispense",
   "master-item": "Stock & purchasing", "kartu-stok": "Stock & purchasing", "batch": "Stock & purchasing", "pengembalian-bahan": "Stock & purchasing", "peringatan-stok": "Stock & purchasing", "sampel": "Stock & purchasing", "nilai-stok": "Stock & purchasing", "sisa-bahan": "Treatment checklist", "opname": "Stock & purchasing",
   "depot": "Stock & purchasing", "pemasok": "Stock & purchasing", "utang-pemasok": "Stock & purchasing", "po": "Stock & purchasing",
@@ -182,6 +182,8 @@ const GUARDS: Guard[] = [
   { page: "hari-ini", file: "hari-ini/data", name: "BOARD", load: () => import("../../src/app/(app)/hari-ini/data") },
   { page: "permintaan-kontrol", file: "jadwal/kontrol/labels", name: "READERS", load: () => import("../../src/app/(app)/jadwal/kontrol/labels") },
   { page: "bertugas", file: "jadwal/bertugas/data", name: "READERS", load: () => import("../../src/app/(app)/jadwal/bertugas/data") },
+  { page: "promo-berlaku", file: "katalog/promo/data", name: "READERS", load: () => import("../../src/app/(app)/katalog/promo/data") },
+  { page: "jadwal-dokter", file: "jadwal/dokter/schedule", name: "READERS", load: () => import("../../src/app/(app)/jadwal/dokter/schedule") },
   { page: "daftar-reservasi", file: "jadwal/daftar/data", name: "CALENDAR_READERS", load: () => import("../../src/app/(app)/jadwal/daftar/data") },
   { page: "pajak", file: "keuangan/pajak/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/pajak/data") },
   { page: "buku-besar", file: "keuangan/buku-besar/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/buku-besar/data") },

@@ -20,7 +20,7 @@ import { date, UNFIT_LABEL, when } from "../labels";
 import { loadPemusnahan } from "./data";
 import { candidates, daysLabel, DISPOSAL_STATE, soon } from "./model";
 
-export const metadata: Metadata = { title: "Pemusnahan — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pemusnahan — Stok" };
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
@@ -85,7 +85,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             { id: "jumlah", label: "Jumlah", numeric: true, cell: (x) => <Two a={`${qf.format(x.quantity)} ${x.unit}`} b={`sekitar ${rp(x.value)}`} /> },
             { id: "sebab", label: "Sebab", cell: (x) => <Two a={UNFIT_LABEL[x.cause] ?? "Lainnya"} b={x.reason} /> },
             { id: "dicatat", label: "Dicatat", cell: (x) => (x.requested_by_name ? <PersonCell name={x.requested_by_name} detail={when(x.requested_at)} /> : <Two a="Tidak diketahui" b={when(x.requested_at)} />) },
-            { id: "berkas", label: "Berkas", cell: (x) => (x.state === "posted" ? <Link href={`/stok/pemusnahan/${x.id}/laporan`} aria-label={`Berita acara ${x.name}, batch ${x.batch_no}`} className={link}>Berita acara</Link> : "Belum ada"), off: (x) => x.state !== "posted" },
+            { id: "berkas", label: "Berkas", cell: (x) => (x.state === "posted" ? <Link href={`/stok/pemusnahan/${x.id}/laporan`} aria-label={`Berita acara ${x.name}, batch ${x.batch_no}${x.report_due ? ", belum dilaporkan" : ""}`} className={link}>{x.report_due ? "Berita acara, belum dilaporkan" : "Berita acara"}</Link> : "Belum ada"), off: (x) => x.state !== "posted" },
             { id: "saksi", label: "Saksi", cell: (x) => (x.witness_name ? <PersonCell name={x.witness_name} /> : "Tidak diketahui"), off: (x) => !x.witness_name },
           ]} />
         </Section>

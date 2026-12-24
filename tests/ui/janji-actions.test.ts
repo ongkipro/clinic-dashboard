@@ -50,6 +50,17 @@ describe("Batalkan and Ubah Jadwal without the DP result shown", () => {
   });
 });
 
+describe("Batalkan oleh klinik with the DP to the balance", () => {
+  const go = async (deposit: string) => (await import("../../src/app/(app)/jadwal/actions")).cancelAction({}, form({ ctx_t: U(1), ctx_r: "manager", ctx_b: U(3), id: U(9), key: U(8), page: "1", cause: "klinik",
+    reason: "Dokter berhalangan", shown: "waiting", dp: "saldo", deposit }));
+  it("without the DP it is refused, not half done; a DP of another appointment cancels nothing", async () => {
+    expect((await go("")).error).toBe("Data sudah berubah. Muat ulang halaman.");
+    expect(io.sql).toEqual([]);
+    expect((await go(U(10))).ok).toBeUndefined(); // the fake database finds no such DP on this appointment
+    expect(io.sql).toEqual(["select 1 from booking_deposits where id = $1 and appointment_id = $2"]);
+  });
+});
+
 describe("links", () => {
   const row = (state: string) => ({ id: U(5), state, startsAt: new Date("2026-12-30T02:00:00Z"), endsAt: new Date("2026-12-30T02:30:00Z"), patientId: U(6), patientName: "Pasien Uji", patientMrn: "RM-1",
     serviceName: "Konsultasi", performerName: "dr. Uji", channel: "phone", rooms: [], devices: [] }) as unknown as CalendarRow;

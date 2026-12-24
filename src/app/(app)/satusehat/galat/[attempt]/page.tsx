@@ -13,7 +13,7 @@ import { loadAnswer } from "../../data";
 import { ResendForm } from "../../forms";
 import { issuesOf, LINK, noResend, resendable, TONE, TYPE, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Jawaban SATUSEHAT — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jawaban SATUSEHAT" };
 const TITLE = "Jawaban SATUSEHAT";
 const back = { label: "SATUSEHAT", href: "/satusehat" };
 const facts = "m-0 grid min-w-0 gap-x-4 gap-y-3 text-sm min-[700px]:grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]";

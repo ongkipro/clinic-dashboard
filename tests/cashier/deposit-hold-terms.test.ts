@@ -1,6 +1,7 @@
 // P08 (rulebook DEPOSIT-06, 10 to 12, 15 to 18, 21; migration 0277): the lawyer's lock on DP, the terms stored at the booking and at the receipt (the milder binds),
 // DP by manual QRIS, DP for new patients only, the no-show time of a booking with a DP, a late patient, and an online booking that waits for its DP. Every
 // command: wrong role, other branch, other clinic, double click. Synthetic data (MIG-2).
+import { forfeitTerms } from "./dp-forfeit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
@@ -14,7 +15,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { openExam } from "../../src/modules/clinical/exam/exam";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { topUpBalance } from "../../src/modules/packages/packages";
-import { getPublicBookingCatalog, requestPublicBookingOtp, verifyPublicBookingOtpAndBook } from "../../src/modules/public-site/booking/db";
+import { getPublicBookingCatalog, getPublicBookingSlots, requestPublicBookingOtp, verifyPublicBookingOtpAndBook } from "../../src/modules/public-site/booking/db";
 import { appointmentDetail, cancelAppointment, markNoShow, reschedule, rescheduleByClinic } from "../../src/modules/scheduling/appointments/appointments";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -92,9 +93,9 @@ async function refuses(run: (by: P) => Promise<unknown>, role: P = w.DOC) {
   expect(await code(run(BFO))).toBe("ERR_NOT_FOUND");
 }
 
-describe("the lawyer's answer (DEPOSIT-15)", () => {
+describe("the DP terms are switched on by the owner (DEPOSIT-15, 0332)", () => {
   const stamp = (env: string) => q(`update platform_environment set deploy_env = $1 where id = 1`, [env]);
-  const answer = (over: Partial<LegalAnswer> = {}): LegalAnswer => ({ kind: "approved", approvedOn: dayAt(), lawyer: "Advokat Sintetis", termsVersion: 1, forfeits: true, maxAmount: DP, ...over }) as LegalAnswer;
+  const answer = (over: Partial<LegalAnswer> = {}): LegalAnswer => ({ kind: "approved", approvedOn: dayAt(), responsible: "Pemilik Sintetis", termsVersion: 2, forfeits: false, maxAmount: DP, ...over }) as LegalAnswer;
   it("real patients: DP cannot be switched on and is not taken before the owner recorded it; a withdrawn answer closes it again", async () => {
     const pid = await patient();
     const a = await put(pid, soon(48));
@@ -102,25 +103,30 @@ describe("the lawyer's answer (DEPOSIT-15)", () => {
     try {
       expect(await code(rule())).toBe("ERR_NOT_AVAILABLE");
       expect(await why(cash(a))).toBe("ERR_NOT_AVAILABLE:deposit_off");
-      expect(await w.as(w.OWN, depositLegal)).toMatchObject({ practice: false, approved: false, version: 1, history: [] });
+      expect(await w.as(w.OWN, depositLegal)).toMatchObject({ practice: false, approved: false, version: 2, history: [] });
       for (const by of [w.MGR, w.FO, w.FIN]) expect(await code(w.as(by, (db) => recordDepositLegal(db, key(), answer())))).toBe("ERR_FORBIDDEN");
       expect(await code(w.as(w.MGR, depositLegal))).toBe("ERR_FORBIDDEN");
-      expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ termsVersion: 2 } as never))))).toBe("ERR_VERSION_CONFLICT:terms_changed");
+      expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ termsVersion: 1 } as never))))).toBe("ERR_VERSION_CONFLICT:terms_changed");
       expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ approvedOn: dayAt(3) }))))).toBe("ERR_INVALID_INPUT:approved_on");
-      expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), { kind: "withdrawn", approvedOn: dayAt(), lawyer: "Advokat Sintetis" })))).toBe("ERR_VERSION_CONFLICT:not_approved");
+      expect(await why(w.as(w.OWN, (db) => recordDepositLegal(db, key(), { kind: "withdrawn", approvedOn: dayAt(), responsible: "Pemilik Sintetis" })))).toBe("ERR_VERSION_CONFLICT:not_approved");
+      // the variant that costs the patient money: the clinic's own adviser and the warning, both
+      const lose = { forfeits: true, lawyer: "Penasihat Sintetis", warned: true };
+      for (const over of [{ ...lose, warned: false }, { ...lose, lawyer: "" }, { ...lose, lawyer: undefined }]) expect(await code(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer(over as never))))).toBe("ERR_INVALID_INPUT");
+      expect(await code(w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ responsible: "  " } as never))))).toBe("ERR_INVALID_INPUT");
       const k = key();
       const first = await w.as(w.OWN, (db) => recordDepositLegal(db, k, answer({ maxAmount: DP - 1 } as never)));
       expect(await w.as(w.OWN, (db) => recordDepositLegal(db, k, answer({ maxAmount: DP - 1 } as never)))).toEqual(first);
       expect(await w.as(w.BOWN, depositLegal)).toMatchObject({ approved: false, history: [] });
       await rule();
       expect(await why(cash(a))).toBe("ERR_NOT_AVAILABLE:deposit_over_limit");
-      await w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer({ forfeits: false } as never)));
+      await w.as(w.OWN, (db) => recordDepositLegal(db, key(), answer()));
+      expect(await w.as(w.OWN, depositLegal)).toMatchObject({ approved: true, forfeits: false, responsible: "Pemilik Sintetis", approved_on: dayAt() });
       const d = await cash(a);
       expect(await dep(d)).toMatchObject({ state: "held", forfeits: false });
       const body = (await q(`select r.body from receipts r join booking_deposits d on d.receipt_id = r.id where d.id = $1`, [d]))[0].body as string;
       expect(body).toContain("Uang muka (DP) Rp200.000 adalah bagian dari harga layanan");
       expect(body).not.toContain("menjadi hak klinik");
-      await w.as(w.OWN, (db) => recordDepositLegal(db, key(), { kind: "withdrawn", approvedOn: dayAt(), lawyer: "Advokat Sintetis" }));
+      await w.as(w.OWN, (db) => recordDepositLegal(db, key(), { kind: "withdrawn", approvedOn: dayAt(), responsible: "Pemilik Sintetis" }));
       expect(await why(cash(await put(await patient(), soon(48))))).toBe("ERR_NOT_AVAILABLE:deposit_off");
       const h = await w.as(w.OWN, depositLegal);
       expect(h.history.map((x) => x.kind)).toEqual(["withdrawn", "approved", "approved"]);
@@ -133,6 +139,22 @@ describe("the lawyer's answer (DEPOSIT-15)", () => {
 });
 
 describe("the terms of a DP (DEPOSIT-16 and 18)", () => {
+  it("nothing recorded: no DP is ever forfeited, also after a late change and a no-show, and the text says she may ask for the money (UU 8/1999 Pasal 18(1)c)", async () => {
+    const pid = await patient();
+    const gone = await put(pid, soon(-25)), late = await put(await patient(), soon(3));
+    const d = await cash(gone), e = await cash(late);
+    expect([await dep(d), await dep(e)]).toMatchObject([{ forfeits: false, cut: 24 }, { forfeits: false, cut: 24 }]);
+    await w.as(w.FO, (db) => markNoShow(db, key(), gone));
+    await w.as(w.FO, (db) => cancelAppointment(db, key(), late, "Pasien berhalangan"));
+    expect([await dep(d), await dep(e)]).toMatchObject([{ state: "moved_to_balance", code: "no_show_kept" }, { state: "moved_to_balance" }]);
+    expect(await w.balance(pid)).toBe(DP);
+    const body = (await q(`select r.body from receipts r join booking_deposits d on d.receipt_id = r.id where d.id = $1`, [d]))[0].body as string;
+    expect(body).toContain("Anda juga dapat memintanya kembali sebagai uang");
+    expect(body).toContain("Mohon beri tahu kami paling lambat 24 jam sebelumnya");
+    expect(body).not.toMatch(/hak klinik|persetujuan klinik|\{/);
+    await w.as(w.OWN, forfeitTerms); // the tests below are about the other text
+    expect([(await dep(d)).state, (await dep(e)).state]).toEqual(["moved_to_balance", "moved_to_balance"]);
+  });
   it("a rule changed between booking and payment: the milder of the two binds, in both directions, and is printed", async () => {
     for (const [atBooking, atReceipt] of [[24, 48], [48, 24]]) {
       await rule(atBooking);
@@ -403,6 +425,36 @@ describe("the public booking page's database", () => {
     expect(cat2.state === "open" && cat2.treatments[0]).toMatchObject({ dpRequired: true, dpNewOnly: true });
     const mid = Math.floor(s.slots.length / 2);
     expect((await book(mid, "Sari Sintetis", "+628111000222")).state).toBe("confirmed");
+  });
+});
+
+describe("the promo box of the online booking (0345)", () => {
+  it("is a wish the desk sees, not a consent; without the tick, under 18, after a consent or for another clinic there is nothing", async () => {
+    const env = { owner: w.owner, app: w.app, worker: w.worker, victimSecret: () => {}, actor: { tenantId: w.B.tenantId, branchId: w.B.b1 }, victim: { tenantId: w.B.tenantId, branchId: w.B.b1 } } as never as IsolationEnv;
+    const s = await ensureBookableSeed(env, w.B.tenantId, w.B.b1);
+    let n = 0;
+    const book = async (name: string, phone: string, promoWish: boolean, birthDate = "1991-02-03") => {
+      const intentToken = `wish-${++n}-${key()}`, otpCode = "123456";
+      const open = await getPublicBookingSlots(w.app, { slug: s.slug, treatmentSlug: s.treatmentSlug, branchSlug: s.branchSlug, date: s.slotDate });
+      if (open.state !== "open") throw new Error(open.state);
+      const slot = open.slots[0].startsAt; // the first one still free
+      expect((await requestPublicBookingOtp(w.app, { slug: s.slug, treatmentSlug: s.treatmentSlug, branchSlug: s.branchSlug, slotStartIso: slot, sourceTag: "situs", phoneE164: phone, patientName: name, birthDate, sex: "female", otpCode, intentToken,
+        clientIp: `10.0.9.${n}`, promoWish }, { ...process.env, DEPLOY_ENV: "local" })).state).toBe("otp_sent");
+      expect(["held", "confirmed"]).toContain((await verifyPublicBookingOtpAndBook(w.app, { slug: s.slug, intentToken, otpCode, commandKey: `pubbook:${key()}` })).state);
+      return (await q(`select id from patients where tenant_id = $1 and full_name = $2`, [w.B.tenantId, name]))[0].id as string;
+    };
+    const wish = async (by: Parameters<typeof w.as>[0], id: string) => (await w.as(by, (db) => db.query(`select patient_promo_wish($1) as at`, [id]))).rows[0].at as Date | null;
+    const yes = await book("Mau Promo Sintetis", "+628111000551", true);
+    const no = await book("Tidak Promo Sintetis", "+628111000552", false);
+    const teen = await book("Remaja Sintetis", "+628111000553", true, new Date(Date.now() - 16 * 366 * 86_400_000).toISOString().slice(0, 10));
+    expect((await wish(BFO, yes))?.getTime()).toBeGreaterThan(Date.now() - 5 * MIN);
+    expect([await wish(BFO, no), await wish(BFO, teen)]).toEqual([null, null]);
+    expect((await q(`select count(*)::int c from consents where patient_id = $1`, [yes]))[0].c).toBe(0); // nothing was agreed yet
+    expect(await wish(w.FO, yes)).toBeNull(); // another clinic
+    expect(await wish(w.BOWN, yes)).toBeNull(); // a role that records no consent
+    const text = (await q(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as) values ($1, 'marketing_wa', 1, 'Teks sintetis untuk pesan promo klinik ini.', now(), $2, 'owner') returning id`, [w.B.tenantId, w.BOWN.staffId]))[0].id as string;
+    await w.as(BFO, (db) => db.query(`select consent_grant($1, 'marketing_wa', $2, 'in_person')`, [yes, text]));
+    expect(await wish(BFO, yes)).toBeNull();
   });
 });
 

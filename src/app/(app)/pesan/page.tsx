@@ -2,6 +2,7 @@
 // top (inbox_list, 0202) — filters (Semua, Belum Dibalas with its count, Belum Ditugaskan, Milikku, label,
 // Selesai), the 24 h window and the reply-pending marker per conversation. CS, FO/cashier, BC and manager work it; the owner reads it.
 // Message bodies never show in the list (W-10: only the thread opens them).
+import { BadgePercent, Stethoscope, Tags } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -10,11 +11,12 @@ import { NotActive } from "../../../components/ui/not-active";
 import { LoadingList } from "../../../components/ui/states";
 import { PesanSepiScene } from "../../../components/art/scenes";
 import { inboxSending } from "../../../lib/sending";
+import { READERS } from "../jadwal/dokter/schedule";
 import { Inbox } from "./conversations";
 import { loadInbox } from "./data";
 import { FILTERS, SEGMENTS, unansweredText } from "./labels";
 
-export const metadata: Metadata = { title: "Pesan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pesan" };
 const TITLE = "Pesan";
 const ABOUT = "Percakapan WhatsApp dengan pasien, yang paling lama menunggu di atas.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -39,7 +41,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // An inbox with no open conversation has nothing to filter; the finished ones stay one tap away.
   const quiet = filter === "all" && none;
   return (
-    <ListPage as="section" title={TITLE} subtitle={ABOUT} tabs={segs.length > 1 ? segs : undefined} tabsLabel="Bagian Pesan" filters={quiet ? undefined : filters}
+    // "Dokternya ada kapan?" and "berapa harganya?" are asked here; both pages have a text to paste into the reply.
+    <ListPage as="section" title={TITLE} subtitle={ABOUT} secondary={READERS.includes(d.role) ? [{ label: "Jadwal Dokter", href: "/jadwal/dokter", icon: <Stethoscope aria-hidden="true" /> }, { label: "Daftar Harga", href: "/katalog/harga", icon: <Tags aria-hidden="true" /> }, { label: "Promo Berlaku", href: "/katalog/promo", icon: <BadgePercent aria-hidden="true" /> }] : undefined}
+      tabs={segs.length > 1 ? segs : undefined} tabsLabel="Bagian Pesan" filters={quiet ? undefined : filters}
       toolbar={<>
         {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini belum sampai ke pasien.</NotActive>}
         {unanswered && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning [overflow-wrap:anywhere]">{unanswered}</p>}

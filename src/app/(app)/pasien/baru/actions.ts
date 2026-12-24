@@ -11,6 +11,7 @@ import {
   findMatches, identityIndexForSearch, type IdentityType, type Match, normaliseIdentity, normalisePhone, registerPatient, type RegistrationFields,
   sealIdentity, verifySealed,
 } from "../../../../modules/patients/patients";
+import { recordReferral, REFERRAL_REFUSAL } from "../../../../modules/crm/referrals/referrals";
 import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
@@ -18,7 +19,7 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 const TYPES: IdentityType[] = ["nik", "passport", "kitas", "newborn_via_guardian"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Fields kept for a re-render after an error: never the identity number (plan r1 P1-2).
-const KEEP = ["full_name", "birth_date", "sex", "phone", "identity_type", "no_identity_reason", "religion", "occupation", "education", "marital_status", "address", "branch_id", "g_name", "g_relation", "g_phone", "g_document"];
+const KEEP = ["full_name", "birth_date", "sex", "phone", "identity_type", "no_identity_reason", "religion", "occupation", "education", "marital_status", "address", "branch_id", "g_name", "g_relation", "g_phone", "g_document", "inviter", "inviter_name", "inviter_may_know"];
 
 export type SearchState = { error?: string; matches?: Match[]; searched?: boolean; values?: Record<string, string> };
 export type RegisterState = {
@@ -43,6 +44,7 @@ const missing = (x: RegistrationFields): Record<string, string> => Object.fromEn
 ] as const).filter(([, bad]) => bad).map(([name, , message]) => [name, message]));
 
 const COPY: Record<string, string> = {
+  ...REFERRAL_REFUSAL,
   ERR_FORBIDDEN: "Peran Anda tidak dapat mendaftarkan pasien.",
   ERR_NOT_FOUND: "Pilih cabang pendaftaran.",
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima pasien baru.",
@@ -134,6 +136,12 @@ export async function registerAction(_p: RegisterState, f: FormData): Promise<Re
         }
       }
       const r = await registerPatient(db, fields, sealed ? { enc: sealed.enc, bidx: sealed.bidx } : null, decision);
+      // Diajak oleh (q-market-7), in the same transaction: a refusal here registers nobody
+      const inviter = str(f, "inviter");
+      if (r.ok && inviter) {
+        if (!UUID.test(inviter)) throw new CommandError("ERR_INVALID_INPUT");
+        await recordReferral(db, crypto.randomUUID(), { patientId: r.patientId }, { inviterId: inviter, mayKnow: f.get("inviter_may_know") === "on" });
+      }
       if (r.ok) return { done: { patientId: r.patientId, mrn: r.mrn, name: fields.full_name } } as RegisterState;
       return { pause: { code: r.code, matches: r.matches, sealed: r.code === "duplicate_decision_required" ? sealed : null } } as RegisterState;
     });

@@ -49,3 +49,21 @@ export const myTarget = (db: pg.ClientBase, period?: string | null) =>
 // Target & Scorecard Staf: the owner (tenant-wide or a branch) and a manager (its branch).
 export const listTargets = (db: pg.ClientBase, o: { period?: string | null; branchId?: string | null } = {}) =>
   call(async () => (await db.query(`select target_list($1, $2) as r`, [o.period ?? null, o.branchId ?? null])).rows[0].r as TargetList);
+
+// ── Target cabang (q-market-6, migration branch_targets) ──
+// One amount per branch and month, set by the owner. `actual` is K3 (Penjualan setelah diskon, tanpa PPN) as dashboard_kpi gives it to the reader.
+export type BranchTarget = { branch_id: string; name: string; target: number | null; actual: number; remaining: number | null; days_left: number | null; per_day: number | null };
+export type BranchTargets = { month: string; can_set: boolean; over: boolean; rows: BranchTarget[] };
+/** The owner: every branch or one; a manager: the active branch. null: this database does not have the target yet (an older demo). */
+export const branchTargets = (db: pg.ClientBase, o: { month?: string | null; branchId?: string | null } = {}) =>
+  call(async () => {
+    const there = (await db.query(`select to_regprocedure('public.branch_target_progress(text,uuid)') is not null as t`)).rows[0].t as boolean;
+    return there ? ((await db.query(`select branch_target_progress($1, $2) as r`, [o.month ?? null, o.branchId ?? null])).rows[0].r as BranchTargets) : null;
+  });
+export async function setBranchTarget(db: pg.ClientBase, key: string, branchId: string, month: string, amount: number) {
+  await assertProductionGoLive(db);
+  const out = await call(() => runCommand<string>(db, { command: "branch_target_set", key, body: { branch_id: branchId, month, amount } },
+    async (c) => (await c.query(`select branch_target_set($1, $2, $3, $4) as r`, [key, branchId, month, amount])).rows[0].r as string));
+  if (!out.ok) throw out.error;
+  return { targetId: out.result, replayed: out.replayed };
+}

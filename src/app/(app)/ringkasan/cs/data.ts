@@ -7,10 +7,10 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type CsPage, csIn, type Query, readers } from "./load";
 
-export async function loadCsPage(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | CsPage> {
+export async function loadCsPage(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | CsPage> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !readers().includes(rc.active.context.actingRole as Role)) return { kind: "forbidden" };
+  if (rc.kind === "blocked" || !readers().includes(rc.active.context.actingRole as Role)) return { kind: "forbidden", role: rc.kind === "ok" ? rc.active.context.actingRole : undefined };
   const c = rc.active.context;
   return withTenantContext(await appPool(), c, (db) => csIn(db, q, now));
 }

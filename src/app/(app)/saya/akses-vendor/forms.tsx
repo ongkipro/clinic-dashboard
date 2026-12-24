@@ -32,7 +32,7 @@ export function EndSession({ sessionId, ctx, label }: { sessionId: string; ctx: 
       <ContextFields ctx={ctx} />
       {confirm ? (
         <>
-          <p className="m-0">Akhiri sesi ini sekarang? Vendor tidak bisa membaca data lagi lewat sesi ini.</p>
+          <p className="m-0">Akhiri sesi ini sekarang? KlinikMu tidak bisa membaca data lagi lewat sesi ini.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirm(false)}>Batal</Button>
             <Button type="submit" variant="destructive" aria-disabled={pending}>Akhiri Sesi</Button>
@@ -71,7 +71,7 @@ export function RevokeDualIdentity({ requestId, ctx, label }: { requestId: strin
       <ContextFields ctx={ctx} />
       {confirm ? (
         <>
-          <p className="m-0">Cabut identitas ganda {label}? Akun itu langsung berhenti menjadi staf klinik ini dan keluar dari semua perangkat. Akun vendornya tidak berubah.</p>
+          <p className="m-0">Cabut identitas ganda {label}? Akun itu langsung berhenti menjadi staf klinik ini dan keluar dari semua perangkat. Akun KlinikMu-nya tidak berubah.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirm(false)}>Batal</Button>
             <Button type="submit" variant="destructive" aria-disabled={pending}>Cabut</Button>

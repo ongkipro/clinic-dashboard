@@ -65,10 +65,8 @@
   --control-text: 1rem;
   --target-clinical: 52px;
   --button-primary: 40px;
-  /* Canonical 3-tier page container widths (Narrow form · Standard workspace · Wide matrix). */
-  --page-narrow: 760px;
-  --page-standard: 1200px;
-  --page-wide: 1280px;
+  /* The one width of a staff page (ADAPTIVE.md 14): every page fills the panel up to here. No page, template or card names another. */
+  --page-max: 144em;
 
   /* Motion. A name says what it is for; curves and durations are written here only (DESIGN.md Motion). */
   --spring: cubic-bezier(0.22, 1, 0.36, 1); /* bounce 0 */

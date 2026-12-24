@@ -31,7 +31,7 @@ const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").re
 const html = (p: Props) => renderToStaticMarkup(h(AdminHome, p));
 const TODAY = "2026-11-19";
 const cred = (staffId: string, kind: string, over: Partial<Raw["credentials"][number]> = {}): Raw["credentials"][number] =>
-  ({ staffId, kind, profession: "dokter", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
+  ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
 
 // Branch A complete; branch B has no opening hours (the scenario) and nothing else missing.
 function raw(over: Partial<Raw> = {}): Raw {
@@ -74,15 +74,25 @@ describe("Scenario PR-33g Admin Pusat setup view", () => {
     const b = model.assemble(r).branches.find((x) => x.id === "b")!;
     expect(b.issues.map((i) => i.key)).toEqual(["jam", "ruang", "harga", "kredensial", "izin"]);
     expect(b.issues.find((i) => i.key === "harga")!.text).toBe("1 layanan belum punya harga aktif");
-    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP yang sudah diperiksa: Dokter A. Tanpa itu tindakan tidak bisa dimulai atas nama mereka");
+    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP cabang ini yang sudah diperiksa: Dokter A. Tanpa itu tindakan tidak bisa dimulai atas nama mereka");
     expect(model.assemble(raw({ services: { a: ["s1"] }, staff: [] })).branches.find((x) => x.id === "b")!.issues.map((i) => i.key)).toEqual(["jam", "layanan", "staf"]);
   });
 
+  it("the permit data names what is missing, and that the responsible person is invited first (d-start)", () => {
+    const izin = (staff: Raw["staff"]) => model.assemble(raw({ staff, branches: [{ ...raw().branches[1], licenceComplete: false, licenceGaps: ["NIB", "penanggung jawab"] }] })).branches[0].issues.find((i) => i.key === "izin")!.text;
+    expect(izin([])).toBe("Data izin belum lengkap: NIB, penanggung jawab (undang dulu stafnya)");
+    expect(izin([{ staffId: "h", name: "dr. H", active: true, roles: [{ role: "facility_head", branchIds: ["b"] }] }])).toBe("Data izin belum lengkap: NIB, penanggung jawab");
+  });
+
   it("credentials: an expired permit or a pending one is incomplete", () => {
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY)).toBe(true);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY)).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY)).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY)).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "a")).toBe(true);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY, "a")).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY, "a")).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY, "a")).toBe(false);
+    // the permit of one branch does not cover the next one, where the database refuses the treatment
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "b")).toBe(false);
+    const both = model.assemble(raw({ staff: [{ staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a", "b"] }] }] }));
+    expect(both.branches.map((x) => [x.id, x.issues.some((i) => i.key === "kredensial")]).sort()).toEqual([["a", false], ["b", true]]);
   });
 });
 
@@ -140,7 +150,7 @@ describe("loader (existing readers only, Admin Pusat only)", () => {
   it("refuses every role except Admin Pusat before touching the database", async () => {
     for (const role of ["owner", "manager", "finance", "fo_cashier", "doctor", "auditor"]) {
       io.ctx = ctx(role);
-      expect(await loadAdminHome()).toEqual({ kind: "forbidden" });
+      expect(await loadAdminHome()).toEqual({ kind: "forbidden", role });
     }
     io.ctx = { kind: "redirect", to: "/masuk" };
     expect(await loadAdminHome()).toEqual({ kind: "redirect", to: "/masuk" });
@@ -332,7 +342,7 @@ describe("T-115 route mount: page and error boundary (no database)", () => {
   it("the route exports only a default page and metadata; the title names the page", async () => {
     const m = await import("../../src/app/(app)/ringkasan/admin-pusat/page");
     expect(Object.keys(m).sort()).toEqual(["default", "metadata"]);
-    expect((m.metadata as { title: string }).title).toBe("Ringkasan Admin Pusat — Clinic Dashboard");
+    expect((m.metadata as { title: string }).title).toBe("Ringkasan Admin Pusat");
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a branch or a request", async () => {
     const m = await import("../../src/app/(app)/ringkasan/admin-pusat/page");
@@ -345,12 +355,12 @@ describe("T-115 route mount: page and error boundary (no database)", () => {
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/admin-pusat/error");
     const retry = vi.fn();
-    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { children: { props: { onRetry: unknown } }[] } };
+    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as unknown as { props: { onRetry: unknown } };
     const out = renderToStaticMarkup(el as never);
     expect(out).toContain("Ringkasan Admin Pusat belum bisa dimuat. Tidak ada yang berubah.");
     expect(out).toContain('role="alert"');
     expect(out).toContain("Coba Lagi");
     expect(out).not.toContain("rahasia");
-    expect(el.props.children[1].props.onRetry).toBe(retry);
+    expect(el.props.onRetry).toBe(retry);
   });
 });

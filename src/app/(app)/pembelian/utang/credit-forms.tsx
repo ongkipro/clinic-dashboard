@@ -13,7 +13,7 @@ import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../kasir/confirm";
 import { type BuyFormState, creditRefundAction, writeOffAction } from "../actions";
-import { Key, stay } from "../forms";
+import { GRID, Key, ONE, stay } from "../forms";
 import { rp } from "../labels";
 
 export function WriteOffForm({ ctx, ret, label, amount, owner }: { ctx: RenderedContext; ret: string; label: string; amount: number; owner: boolean }) {
@@ -22,10 +22,10 @@ export function WriteOffForm({ ctx, ret, label, amount, owner }: { ctx: Rendered
   if (s.ok) return <FormNotice answer={s} />;
   return (
     <Disclosure tone="danger" summary={<>{verb}<span className="sr-only">{` ${label}`}</span></>}>
-      <form action={act} onReset={stay} aria-label={`${verb} ${label}`} className="grid min-w-0 max-w-3xl gap-2 pb-2">
+      <form action={act} onReset={stay} aria-label={`${verb} ${label}`} className="grid min-w-0 gap-2 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="return" value={ret} />
         <p className="m-0 max-w-[65ch] text-sm">{owner ? `${rp(amount)} dicatat sebagai kerugian cabang ini.` : `Owner memutuskan di Persetujuan. Bila disetujui, ${rp(amount)} dicatat sebagai kerugian cabang ini.`}</p>
-        <Field label="Alasan" error={s.fields?.reason}>{(c) => <input {...c} name="reason" required minLength={10} maxLength={300} placeholder="Contoh: pemasok menolak menerbitkan nota kredit" className={FIELD_INPUT} />}</Field>
+        <Field label="Alasan" error={s.fields?.reason} className={ONE}>{(c) => <input {...c} name="reason" required minLength={10} maxLength={300} placeholder="Contoh: pemasok menolak menerbitkan nota kredit" className={FIELD_INPUT} />}</Field>
         <FormNotice answer={s} />
         <ConfirmSubmit label={verb} pending={pending}
           ask={(f) => String(f.get("reason") ?? "").trim().length < 10 ? null : `${verb} ke ${label} senilai ${rp(amount)}? Returnya tetap tercatat.`} />
@@ -40,10 +40,10 @@ export function CreditRefundForm({ ctx, credit, label, available, today }: { ctx
   const err = s.fields ?? {};
   return (
     <Disclosure summary={<>Catat Uang Kembali<span className="sr-only">{` ${label}`}</span></>}>
-      <form action={act} onReset={stay} aria-label={`Catat uang kembali ${label}`} className="grid min-w-0 max-w-3xl gap-3 pb-2">
+      <form action={act} onReset={stay} aria-label={`Catat uang kembali ${label}`} className="grid min-w-0 gap-3 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="credit" value={credit} />
         <p className="m-0 max-w-[65ch] text-sm">Bila pemasok mentransfer uangnya, bukan memotong faktur berikutnya.</p>
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2">
+        <div className={GRID}>
           <Field label="Jumlah masuk bank (Rp)" error={err.amount}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="amount" required defaultValue={available} />}</Field>
           <Field label="Tanggal masuk" error={err.date}>{(c) => <FormDatePicker {...c} name="date" required value={date} onValueChange={setDate} max={today} />}</Field>
           <Field label="Nomor referensi transfer" error={err.reference}>{(c) => <input {...c} name="reference" required maxLength={40} placeholder="Contoh: TRF-20261224" className={FIELD_INPUT} />}</Field>

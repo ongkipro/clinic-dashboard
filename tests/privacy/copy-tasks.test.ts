@@ -9,7 +9,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { approveCopyTask, copyTaskFor, copyTasks, moveCopyTask, openTaskCopy, sendCopyTask } from "../../src/modules/privacy/copy-tasks";
+import { approveCopyTask, copyTaskFor, copyTasks, moveCopyTask, openTaskCopy, sendCopyTask, setCopyReady } from "../../src/modules/privacy/copy-tasks";
 import { breachLetterPrinted, recordBreach } from "../../src/modules/privacy/privacy";
 import { closeDsr, confirmCopyHandoff, logDsr, verifyDsrIdentity } from "../../src/modules/privacy/requests";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -130,6 +130,26 @@ describe("the copy of a record as a task (CLINICAL-39)", () => {
     // 0312: checked, so nobody of the branch is asked any more; the officer's own notice waits for the hand-over and the answer.
     expect(await waiting(task)).toBe(0);
     expect(await waiting(id)).toBe(1);
+  });
+
+  it("the officer sets the day and the branch where the copy waits (0343): the last one counts, once per press; refused for others", async () => {
+    const pt = await mkPatient(A, "+6281400000098", FO);
+    await visit(A, A.b1, pt, FO); await visit(A, A.b2, pt, FO);
+    const wib = (days: number) => new Date(Date.now() + 7 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
+    const unverified = await request(pt, false);
+    expect(await why(as(OWN, (db) => setCopyReady(db, key(), unverified, A.b1, wib(2))))).toBe("ERR_VERSION_CONFLICT:identity_unverified");
+    await as(OWN, (db) => closeDsr(db, unverified, { outcome: "withdrawn", basisCode: "withdrawn_by_requester", withdrawalSource: "in_person", withdrawalAttestation: "Uji sintetis" }));
+    const id = await request(pt);
+    expect((await as(OWN, (db) => copyTaskFor(db, id))).ready ?? null).toBeNull();
+    for (const day of [-1, 61]) expect(await why(as(OWN, (db) => setCopyReady(db, key(), id, A.b1, wib(day))))).toBe("ERR_INVALID_INPUT:ready_on");
+    const k = key();
+    const first = await as(APD, (db) => setCopyReady(db, k, id, A.b1, wib(2)));
+    expect(await as(APD, (db) => setCopyReady(db, k, id, A.b1, wib(2)))).toBe(first); // double click
+    await as(OWN, (db) => setCopyReady(db, key(), id, A.b2, wib(3)));
+    expect((await as(OWN, (db) => copyTaskFor(db, id))).ready).toMatchObject({ ready_on: wib(3) });
+    for (const p of [AP, FO, RO, DOC, FH]) expect(await why(as(p, (db) => setCopyReady(db, key(), id, A.b1, wib(2)))), p.role).toMatch(/^ERR_FORBIDDEN/);
+    expect(await why(as(BOWN, (db) => setCopyReady(db, key(), id, B.b1, wib(2))))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await why(as(OWN, (db) => setCopyReady(db, key(), id, B.b1, wib(2))))).toMatch(/^ERR_NOT_FOUND/); // a branch of another clinic
   });
 
   it("after 48 hours without a doctor the facility head may check it", async () => {

@@ -14,11 +14,16 @@ import {
 } from "../../../modules/cashier/kasir/kasir";
 import { refundOptions } from "../../../modules/cashier/receivables/receivables";
 import { formerPrices } from "../../../modules/cashier/kasir/listed-price";
+import { promoBillTerms, promoOffers } from "../../../modules/promo/offers";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { cosmeticList } from "../../../modules/pharmacy/cosmetics";
 import { billPrint } from "./bill-print";
 import { COUNTER, PAYERS, READERS, rp } from "./labels";
-import { visitNext } from "./visit-next";
+import { patientPackages } from "../../../modules/packages/packages";
+import { packageServices } from "../../../modules/packages/contents";
+import { packageUses, type PackageUse } from "./package-use";
+import { packageSale, saleVisitNext, visitNext } from "./visit-next";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
@@ -66,8 +71,11 @@ const listedReady = async (db: Reader) => Boolean((await db.query<{ t: string | 
 const former = async (db: Reader, branch: string, items: string[]) => (items.length && (await listedReady(db)) ? formerPrices(db, branch, [...new Set(items)].slice(0, 200)) : {});
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db, role) => {
+  return frame(async (db, role, active) => {
     const inv = (await kasirInvoice(db, id)) as KasirInvoice;
+    // P3B (0328): paid cosmetics on this bill that the front office itself may hand over now
+    const waits = role === "fo_cashier" && active && inv.outstanding === 0 ? inv.lines.flatMap((l) => (l.dispensing && ["queued", "prepared"].includes(l.dispensing.state) ? [l.dispensing.id] : [])) : [];
+    const atDesk = waits.length > 0 ? (await cosmeticList(db)).waiting.filter((w) => waits.includes(w.id)).map((w) => ({ id: w.id, name: w.item.name })) : [];
     // Who decides a void here (SET-43 "void"): a manager on the issue day then the owner, or always the owner (kasir_manager_may_void).
     const v = (await db.query(`select setting_value_at('SET-43', null, clock_timestamp()) ->> 'void' as s`)).rows[0];
     // E1-17: the sale attribution and the BCs of the tagihan's branch (a non-counter, issued tagihan only).
@@ -75,6 +83,8 @@ export async function loadInvoice(id: string) {
     const staff = attribution ? ((await kasirBranchStaff(db, inv.branch.id)) as BranchStaff) : null;
     // One path (N01): the visit's next step once this bill has nothing left to pay.
     const next = inv.visit_id && inv.state === "issued" && inv.outstanding === 0 ? await visitNext(db, role, inv.visit_id, inv.branch.id) : null;
+    // A package bill has no visit of its own: when its patient is here now, the cashier goes on with that visit (reserve the session, bill the rest).
+    const onSale = !inv.visit_id && !inv.counter && inv.patient && inv.state === "issued" && inv.outstanding < inv.total ? await saleVisitNext(db, role, inv.patient.id, inv.branch.id) : null;
     // P03: what the pharmacist cancelled after it came on this bill, while the bill still asks money for it.
     const fully = inv.state === "issued" && inv.outstanding === 0;
     // Paid in full: the money goes back by Ajukan Refund, until it is asked for (`room` is what is left of the payment). A bill without a visit
@@ -96,7 +106,8 @@ export async function loadInvoice(id: string) {
       .map((x) => [x.id as string, `Harga lama di daftar, bukan ${rp(Number(x.system_price))} · ${x.note as string}`]));
     // the refunds asked for on this bill, a refused one not
     const refunds = (await db.query<{ id: string; state: string; amount: number }>(`select id, state, amount::float8 as amount from refunds where invoice_id = $1 and state <> 'failed' order by requested_at`, [inv.id])).rows;
-    return { inv, why, listed, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, stopped, back, taken, refunds };
+    const due = inv.state === "issued" && inv.outstanding > 0 && inv.lines.some((l) => l.promo_code) ? await promoBillTerms(db, inv.id) : [];
+    return { inv, why, listed, due, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, stopped, back, taken, refunds, atDesk };
   });
 }
 export async function loadBillPrint(id: string) {
@@ -122,7 +133,16 @@ export async function loadVisit(id: string) {
     const touchUps: TouchUpOption[] = v.patient && !v.closed && PAYERS.has(role) ? await touchUpOptions(db, v.patient.id) : [];
     const old = !v.closed && PAYERS.has(role) ? await former(db, v.branch_id, [...v.lines, ...v.products, ...v.rebill, ...additions.additions].map((x) => x.item_id)) : {};
     const packages = v.closed ? [] : (q.packages ?? []).filter((x) => x.visit_id === v.visit_id); // N01: chosen, not sold yet
-    return { v, issued, arrived, packages, touchUps, former: old, additions: additions.additions, collectors: staff?.collectors ?? [], covered, next: covered ? await visitNext(db, role, v.visit_id, v.branch_id) : null };
+    const offers = !v.closed && PAYERS.has(role) ? await promoOffers(db, v.branch_id, v.patient?.id ?? null) : [];
+    // what is about to be billed and stands in a package of the patient, or in one chosen and not sold yet
+    const open = v.closed || !v.patient || !PAYERS.has(role) ? [] : [...(issued ? [] : v.lines.filter((l) => l.kind === "service" && !l.billed && !l.session && !l.free && !l.dropped)),
+      ...additions.additions.filter((a) => !a.invoice_line_id && !a.session && !a.free)].map((l) => ({ item_id: l.item_id, name: l.name }));
+    let uses: PackageUse[] = [];
+    if (open.length > 0) {
+      const holds = await packageServices(db, packages.map((x) => x.item_id));
+      uses = packageUses(v.visit_id, open, await patientPackages(db, v.patient!.id), packages.filter((x) => x.patient).map((x) => ({ name: x.name ?? "Paket", services: holds[x.item_id] ?? [], href: packageSale(x) })));
+    }
+    return { v, uses, issued, arrived, packages, offers, touchUps, former: old, additions: additions.additions, collectors: staff?.collectors ?? [], covered, next: covered ? await visitNext(db, role, v.visit_id, v.branch_id) : null };
   });
 }
 // P17: before 0253 there are none; the auditor may not read them
@@ -131,7 +151,7 @@ const pickups = async (db: Parameters<typeof waitingPickups>[0], role: string, b
 export const loadCounter = (cabang: string | undefined, query: string | undefined) => frame(async (db, role, active) => {
   const q = (await kasirQueue(db, pick(cabang, active))) as KasirQueue;
   const items = (await kasirCounterItems(db, q.branch.id, query?.slice(0, 80) || null)) as CounterItem[];
-  return { branch: q.branch, items, former: await former(db, q.branch.id, items.map((x) => x.item_id)), pickups: await pickups(db, role, q.branch.id) };
+  return { branch: q.branch, items, offers: COUNTER.has(role) ? await promoOffers(db, q.branch.id) : [], former: await former(db, q.branch.id, items.map((x) => x.item_id)), pickups: await pickups(db, role, q.branch.id) };
 });
 export async function loadReceipt(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };

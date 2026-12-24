@@ -331,9 +331,9 @@ try {
   const blind = await main(ph.p);
   flow.push(["blind count: the system quantity is hidden", blind.includes("Kasa Steril · Batch KAS-1") && !/angka sistem \d/.test(blind)]);
   await layouts(ph.p, countUrl, "hitungan");
-  await ph.p.getByRole("form", { name: "Hitung Kasa Steril batch KAS-1" }).getByLabel("Terhitung (pcs)").fill("40");
-  await ph.p.getByRole("form", { name: "Hitung Kasa Steril batch KAS-1" }).getByRole("button", { name: "Catat" }).click();
-  await ok(ph.p, "Tercatat.");
+  await ph.p.getByLabel(/^Terhitung \(pcs\), Kasa Steril batch KAS-1/).fill("40");
+  await ph.p.getByRole("button", { name: "Simpan Dulu" }).click();
+  await ok(ph.p, "1 batch tercatat.");
   await ph.p.goto(`${BASE}${countUrl}`);
   await ph.p.getByRole("heading", { name: /^Hitung /, level: 1 }).waitFor();
   await ph.p.getByRole("form", { name: "Ajukan hitungan" }).getByLabel("Keterangan").fill("Opname bulanan gudang");

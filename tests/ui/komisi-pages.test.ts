@@ -4,7 +4,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ role: "finance", r: null as unknown, fail: "", fresh: [] as string[] }));
+const io = vi.hoisted(() => ({ role: "finance", r: null as unknown, fail: "", fresh: [] as string[], debt: [] as { id: string; agreed: boolean }[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { io.fresh.push(p); } }));
@@ -12,7 +12,7 @@ vi.mock("../../src/modules/org/context/store", () => ({
   appPool: async () => ({}),
   requestContext: async () => ({ kind: "ok", active: { context: { tenantId: "00000000-0000-4000-8000-000000000001", actingRole: io.role, staffId: "00000000-0000-4000-8000-000000000021" } } }),
 }));
-vi.mock("../../src/db/rls/context", () => ({ withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ query: async (q: string) => { if (io.fail && /approval_decide|commission_attribute_sale|commission_batch_(send|pay)/.test(q)) throw new Error(io.fail); return { rows: [{ r: io.r }], rowCount: 1 }; } }) }));
+vi.mock("../../src/db/rls/context", () => ({ withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ query: async (q: string) => { if (/staff_deduction_agreements/.test(q)) return { rows: io.debt }; if (io.fail && /approval_decide|commission_attribute_sale|commission_batch_(send|pay)/.test(q)) throw new Error(io.fail); return { rows: [{ r: io.r }], rowCount: 1 }; } }) }));
 
 const ID = "00000000-0000-4000-8000-0000000000b1";
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -36,7 +36,7 @@ const old = { lowered: null, recovered: null, set_off: null }; // a batch from b
 const table = (html: string) => /<table[\s\S]*<\/table>/.exec(html)![0];
 const heads = (html: string) => [...table(html).matchAll(/<th[^>]*scope="col"[^>]*>([^<]*)/g)].map((m) => m[1]);
 
-beforeEach(() => { io.role = "finance"; io.fail = ""; });
+beforeEach(() => { io.role = "finance"; io.fail = ""; io.debt = []; });
 
 describe("Aturan Komisi", () => {
   it("shows the value in force once, a draft with its own value, and no version numbers", async () => {
@@ -261,6 +261,20 @@ describe("one batch", () => {
     expect(n[0] + n[1] + n[2]).toBe(n[3]);
     expect(text(html)).toContain("paling banyak setengah dari komisi bulan itu");
   });
+  it("0352: taking a debt from an employee says that payroll deductions count, whose agreement is missing and whose deduction passes half; a paid batch does not", async () => {
+    const lines = [line("Ayu BC", { recovered: 60_000, net_payable: 40_000 }), line("Rani BC", { recovered: 40_000, net_payable: 60_000 })];
+    io.debt = [{ id: "Ayu BC", agreed: true }, { id: "Rani BC", agreed: false }];
+    io.r = batch("approved", lines);
+    const t = text(await render(await page()));
+    expect(t).toContain("Potongan lewat gaji ikut dihitung.");
+    expect(t).toContain("Kesepakatan tertulis belum dicatat: Rani BC.");
+    expect(t).toContain("Potongan lebih dari setengah: Ayu BC,");
+    io.r = batch("paid", lines);
+    expect(text(await render(await page()))).not.toContain("Potongan lewat gaji");
+    io.debt = []; // nobody of them is an employee: the contract decides
+    io.r = batch("approved", lines);
+    expect(text(await render(await page()))).not.toContain("Potongan lewat gaji");
+  });
   it("0269: a draft shows names and amounts as they stand, and says they may still change", async () => {
     io.r = { ...batch("draft", []), preview: [line("Ayu BC", { types: [] })] };
     const t = text(await render(await page()));
@@ -295,7 +309,10 @@ describe("one batch", () => {
     io.r = { ...b, tax_on: false };
     expect(await render(await page())).toContain('aria-label="Tandai dibayar"');
     await expect(render(pay)).rejects.toThrow(`redirect /komisi/batch/${ID}`);
-    io.r = { ...b, tax_on: true };
+    const person = (staff: string, over: object = {}) => ({ staff_id: staff, staff, employment: "independent", net: 100_000, earned: 100_000, gross_before: 0, ...over });
+    const sheet = { month: "2026-12", approved_on: "2026-12-03", rule: { version: "PMK168-2023", from: "2024-01-01", base_percent: 50, source: "PMK 168/2023", steps: [{ percent: 5, up_to: 60_000_000 }, { percent: 15, up_to: null }] },
+      people: [person("Ayu BC"), person("Rani BC", { net: 0, earned: 0 })] };
+    io.r = { ...b, ...sheet, tax_on: true };
     const html = await render(await page());
     expect([html.includes(`href="/komisi/batch/${ID}/bayar"`), html.includes('aria-label="Tandai dibayar"')]).toEqual([true, false]);
     const form = await render(pay);
@@ -314,7 +331,8 @@ describe("one batch", () => {
     expect((await submitBatchAction({}, form({ seen: "abc", pay_on: "" }))).error).toBe("Isi tanggal bayar.");
     const s = await markPaidAction({}, form({ method: "cash", [`tax_${ID}`]: "", tax_x: "5.000" }));
     expect([s.error, s.values?.tax_x, s.values?.method, s.n]).toEqual(["Isi pajak untuk setiap orang. Isi 0 bila tidak ada pajak yang dipotong.", "5.000", "cash", 0]);
-    expect((await markPaidAction({}, form({ method: "cash", tax_x: "-5" }))).error).toMatch(/^Pajak harus angka bulat/);
+    for (const t of ["-5", "Rp", "Rp.", ".", "12.50", "1e5", "0x10"]) expect((await markPaidAction({}, form({ method: "cash", tax_x: t }))).error, t).toMatch(/^Pajak harus angka bulat/);
+    expect((await submitBatchAction({}, form({ seen: "abc", pay_on: "2026-02-30" }))).error).toBe("Isi tanggal bayar.");
   });
   it("0285: tax that became due while the short form was open leads to the page that asks for it; a batch paid meanwhile says so; the pay date is offered again", async () => {
     vi.stubEnv("DEPLOY_ENV", "local");

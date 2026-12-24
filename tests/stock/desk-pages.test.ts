@@ -25,7 +25,7 @@ process.env.DEPLOY_ENV = "local";
 const { decideApproval } = await import("../../src/modules/approvals/approvals");
 const { publish } = await import("../../src/modules/catalog/catalog");
 const { receiveCosted } = await import("../../src/modules/inventory/costing/costing");
-const { batchWatch, getCount, getItem, receiveStock, saveItem, startCount } = await import("../../src/modules/inventory/stock");
+const { batchWatch, getCount, getItem, holdBatch, receiveStock, saveItem, startCount } = await import("../../src/modules/inventory/stock");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const stok = await import("../../src/app/(app)/stok/actions");
 const beli = await import("../../src/app/(app)/pembelian/actions");
@@ -109,10 +109,11 @@ describe("a blind count on screen", () => {
   it("hides the system quantity from its counter until the approver has decided; then the difference, its reason and the report", async () => {
     const { countId } = await as(PH, (db) => startCount(db, key(), true, [filler]));
     const line = (await as(PH, (db) => getCount(db, countId))).lines[0].id;
-    const f = { count: countId, line, counted: "7.316" };
+    const f = { count: countId, do: "save", [`t:${line}`]: "Filler Meja batch FL-1", [`w:${line}`]: "", [`c:${line}`]: "7.316" };
     const once = key();
-    expect((await act(PH, stok.recordCountAction, { ...f, key: once })).ok).toBe("Tercatat."); // no word about a difference
-    expect((await act(PH, stok.recordCountAction, { ...f, key: once })).ok).toBe("Tercatat.");
+    expect((await act(PH, stok.submitCountAction, { ...f, key: once })).ok).toBe("1 batch tercatat."); // no word about a difference
+    expect((await act(PH, stok.submitCountAction, { ...f, key: once })).ok).toBe("1 batch tercatat.");
+    expect(text(await page(PH, COUNT, { id: countId }))).not.toMatch(/selisih [+-]|7\.319/); // nor on the page
     const sent = await act(PH, stok.submitCountAction, { count: countId, reason: "Hitung mingguan" });
     expect(sent.ok).toBe("Hitungan diajukan dan menunggu persetujuan. Stok belum berubah.");
 
@@ -147,9 +148,11 @@ describe("a blind count on screen", () => {
     const html = await page(PH, COUNT, { id: countId });
     expect(html).toMatch(/aria-label="Terhitung \(pcs\), Filler Meja batch FL-1, [^"]+"/);
     expect(html).toMatch(/aria-label="Alasan bila berbeda, Filler Meja batch FL-1, [^"]+"/);
-    expect((await act(PH, stok.recordCountAction, { count: countId, line, counted: "7.310" })).ok).toBe("Tercatat, selisih −6 pcs. Tulis alasannya, lalu tekan Catat lagi.");
+    expect((await act(PH, stok.submitCountAction, { count: countId, do: "save", [`c:${line}`]: "7.310" })).ok).toBe("1 batch tercatat.");
+    expect(text(await page(PH, COUNT, { id: countId }))).toContain("Dihitung 7.310 pcs, selisih -6 pcs. Tulis alasannya.");
     expect((await act(PH, stok.submitCountAction, { count: countId, reason: "Hitung ulang" })).error).toMatch(/tanpa alasan/);
-    expect((await act(PH, stok.recordCountAction, { count: countId, line, counted: "7.310", note: "Bocor" })).ok).toBe("Tercatat, selisih −6 pcs.");
+    expect((await act(PH, stok.submitCountAction, { count: countId, do: "save", [`w:${line}`]: "7.310", [`c:${line}`]: "7.310", [`n:${line}`]: "Bocor" })).ok).toBe("1 batch tercatat.");
+    expect(text(await page(PH, COUNT, { id: countId }))).not.toContain("Tulis alasannya.");
     const found = { count: countId, found_item: filler, batch_no: "FL-9", expiry: day(200), counted: "2", note: "Di laci bawah", source: "jelas" };
     expect(await act(PH, stok.addFoundAction, { ...found, expiry: "" })).toMatchObject({ error: expect.stringMatching(/tanggal kedaluwarsa/), values: { batch_no: "FL-9", note: "Di laci bawah" } });
     const once = key();
@@ -157,6 +160,37 @@ describe("a blind count on screen", () => {
     expect((await as(PH, (db) => getCount(db, countId))).lines.filter((l) => l.batch_no === "FL-9")).toHaveLength(1);
     for (const p of [PHB2, BPH, NUR]) expect((await act(p, stok.addFoundAction, { ...found, batch_no: "FL-8" })).error, p.role).toBeTruthy();
     await act(PH, stok.cancelCountAction, { count: countId });
+  });
+
+  it("one form for all lines: Ajukan keeps what was typed last, leaves a colleague's line alone, and the page names a recalled batch", async () => {
+    const x = await item("MJ-FRM", "Kapas Meja", {});
+    for (const [batchNo, quantity] of [["KP-1", "10"], ["KP-2", "20"], ["KP-3", "30"]])
+      await as(PH, (db) => receiveCosted(db, key(), null, { itemId: x, batchNo, expiry: day(300), quantity, reason: "stok_awal", unitCost: 1_000 }));
+    const bad = (await as(PH, (db) => getItem(db, x, A.b1))).batches.find((b) => b.batch_no === "KP-3")!.id;
+    await as(PH, (db) => holdBatch(db, key(), bad, "recalled", "Ditarik produsen"));
+    const { countId } = await as(PH, (db) => startCount(db, key(), true, [x]));
+    const of = async () => new Map((await as(PH, (db) => getCount(db, countId))).lines.map((l) => [l.batch_no, l]));
+    const l1 = (await of()).get("KP-1")!.id; const l2 = (await of()).get("KP-2")!.id;
+    expect((await of()).size).toBe(2);
+    expect(text(await page(PH, COUNT, { id: countId }))).toContain("Batch yang ditarik tidak ikut dihitung: Kapas Meja batch KP-3.");
+    const blank = { count: countId, [`t:${l1}`]: "KP-1", [`w:${l1}`]: "", [`c:${l1}`]: "", [`t:${l2}`]: "KP-2", [`w:${l2}`]: "", [`c:${l2}`]: "" };
+    expect((await act(PH, stok.submitCountAction, { ...blank, do: "save" })).error).toBe("Belum ada jumlah baru yang diisi.");
+    expect((await act(PH, stok.submitCountAction, { ...blank, do: "save", [`c:${l2}`]: "abc" })).error).toMatch(/^KP-2: isi jumlah terhitung/);
+    expect((await act(PH, stok.submitCountAction, { ...blank, do: "save", [`c:${l1}`]: "9" })).ok).toBe("1 batch tercatat.");
+    // the manager's page was opened before that: its first line is still blank and stays as the pharmacist wrote it
+    expect((await act(MGR, stok.submitCountAction, { ...blank, do: "submit", reason: "Hitung bersama" })).error).toBe("Isi jumlah terhitung untuk setiap batch.");
+    expect((await act(MGR, stok.submitCountAction, { ...blank, do: "save", [`c:${l2}`]: "20" })).ok).toBe("1 batch tercatat.");
+    expect([(await of()).get("KP-1")!.counted_qty, (await of()).get("KP-2")!.counted_qty]).toEqual([9, 20]);
+    for (const p of [PHB2, BPH, NUR]) expect((await act(p, stok.submitCountAction, { ...blank, do: "save", [`c:${l1}`]: "1" })).error, p.role).toBeTruthy();
+    // 9 is shown, 10 is typed over it and Ajukan is pressed at once: 10 is what counts
+    const once = { count: countId, do: "submit", reason: "Hitung bersama", key: key(), [`t:${l1}`]: "KP-1", [`w:${l1}`]: "9", [`c:${l1}`]: "10", [`t:${l2}`]: "KP-2", [`w:${l2}`]: "20", [`c:${l2}`]: "20" };
+    for (let i = 0; i < 2; i++) expect((await act(PH, stok.submitCountAction, once)).ok).toBe("Selisih dalam batas. Stok sudah disesuaikan.");
+    expect((await of()).get("KP-1")!.counted_qty).toBe(10);
+  });
+
+  it("goods given to a room: out of the store on one line, into the room on the other", async () => {
+    const { moveName } = await import("../../src/app/(app)/stok/labels");
+    expect([moveName({ kind: "issue", quantity: -4 }), moveName({ kind: "issue", quantity: 4 }), moveName({ kind: "receive", quantity: 4 })]).toEqual(["Keluar ke ruang", "Masuk ke ruang", "Terima"]);
   });
 
   it("Hitung Stok lists what is due and the costly items without a mark", async () => {
@@ -171,7 +205,7 @@ describe("a blind count on screen", () => {
     await as(PH, (db) => receiveCosted(db, key(), null, { itemId: x, batchNo: "BT-1", expiry: day(300), quantity: "4173", reason: "stok_awal", unitCost: 1_000 }));
     const { countId } = await as(PH, (db) => startCount(db, key(), true, [x]));
     const line = (await as(PH, (db) => getCount(db, countId))).lines[0].id;
-    expect((await act(MGR, stok.recordCountAction, { count: countId, line, counted: "4.000" })).ok).toBe("Tercatat.");
+    expect((await act(MGR, stok.submitCountAction, { count: countId, do: "save", [`c:${line}`]: "4.000" })).ok).toBe("1 batch tercatat.");
     await act(PH, stok.submitCountAction, { count: countId, reason: "Hitung berdua" });
     const id = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id as string;
     const seen = await page(MGR, DETAIL, { id });
@@ -321,7 +355,7 @@ describe("Penarikan Batch, stok awal and pemusnahan", () => {
 
   it("the owner and the accountant see the opening stock total, the pharmacist does not", async () => {
     const NILAI = () => import("../../src/app/(app)/stok/nilai/page") as never;
-    for (const p of [OWN, FIN]) expect(text(await page(p, NILAI)), p.role).toMatch(/Stok awal .*Rp12\.102\.000/);
+    for (const p of [OWN, FIN]) expect(text(await page(p, NILAI)), p.role).toMatch(/Stok awal .*Rp12\.162\.000/);
     expect(text(await page(MGR, NILAI))).not.toContain("Terbuka, sampai");
   });
 

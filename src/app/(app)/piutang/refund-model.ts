@@ -14,14 +14,14 @@ export const causeLabel = (c: RefundCause | null) => CAUSES.find((x) => x.value 
 export const KIND: Record<RefundKind, string> = {
   undelivered: "Belum diberikan", returned: "Barang dikembalikan", goodwill: "Potongan setelah layanan", harm: "Keluhan setelah tindakan", balance: "Pencairan saldo",
 };
-export const TENDER: Record<string, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link Bayar", balance: "Saldo pasien" };
+export const TENDER: Record<string, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link Bayar", balance: "Saldo pasien", paylater: "Paylater" };
 export const paidWith = (methods: Record<string, number>) => Object.entries(methods).map(([m, a]) => `${TENDER[m] ?? "Lainnya"} ${rp(a)}`).join(" + ");
-export const bankPaid = (methods: Record<string, number>) => Object.keys(methods).some((m) => m !== "cash" && m !== "balance");
+export const bankPaid = (methods: Record<string, number>) => Object.keys(methods).some((m) => m !== "cash" && m !== "balance" && m !== "paylater");
 
-export const PAY = { cash: "Tunai", transfer: "Transfer", split: "Tunai dan transfer" } as const;
+export const PAY = { cash: "Tunai", transfer: "Transfer", split: "Tunai dan transfer", paylater: "Lewat penyedia paylater" } as const;
 /** money and cash: what leaves and the part that came in cash; null on a refund from before the rule (0249), which keeps any method. */
-export const payWays = (money: number | null, cash: number | null): (keyof typeof PAY)[] =>
-  money === null || cash === null ? ["cash", "transfer"] : cash <= 0 ? ["transfer"] : cash >= money ? ["cash", "transfer"] : ["split", "transfer"];
+export const payWays = (money: number | null, cash: number | null, byPaylater = false): (keyof typeof PAY)[] =>
+  byPaylater ? ["paylater"] : money === null || cash === null ? ["cash", "transfer"] : cash <= 0 ? ["transfer"] : cash >= money ? ["cash", "transfer"] : ["split", "transfer"];
 
 const day = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric" });
 const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
@@ -37,3 +37,11 @@ export const DEADLINE: Record<Deadline["state"], { label: string; tone: StatusTo
 };
 /** A plain date (2027-01-11) in words. */
 export const plainDay = (d: string) => day.format(new Date(`${d}T00:00:00+07:00`));
+
+/** The question of Refund ke Saldo. Null for what the server refuses for certain (no cause, no reason, more than the item cost): no question first. */
+export function refundQuestion({ cause, reason, asked, price, name, whole }: { cause: string; reason: string; asked: number; price: number; name: string; whole: boolean }): string | null {
+  if (!cause || reason.trim().length < 3 || !(asked > 0) || asked > price) return null;
+  return whole
+    ? `Refund ${rp(asked)} untuk ${name} langsung masuk saldo pasien dan tidak dapat dibatalkan. Lanjutkan?`
+    : `Refund ${rp(asked)} untuk ${name} dihitung sebagai potongan. Bila masih dalam batas Anda, langsung masuk saldo pasien. Bila tidak, menunggu persetujuan. Lanjutkan?`;
+}

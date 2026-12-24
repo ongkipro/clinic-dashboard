@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { PageTitle } from "../../../../components/templates/templates";
+import { CARD_PAIRS } from "../../../../components/templates/tiers";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { ItemCell } from "../../../../components/templates/person";
@@ -13,7 +14,7 @@ import { AskBranch, branchQ, factLink, Main, muted, NotOkState } from "../frame"
 import { date } from "../labels";
 import { DelegationForm, DelegationRevoke, RulesStartForm } from "../rules-forms";
 
-export const metadata: Metadata = { title: "Aturan Pembelian Obat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Aturan Pembelian Obat" };
 const TITLE = "Aturan Pembelian Obat";
 const RULES = [
   "PO berisi obat ditandatangani Apoteker cabang yang SIPA-nya masih berlaku.",
@@ -36,6 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle title={TITLE} subtitle={d.branch.name} back={back} status={{ tone: f.rules_on ? "success" : "warning", label: state }}
         actionSlot={<BranchSelect ctx={d.ctx} branches={d.p.branches} active={d.branch.id} path="/pembelian/aturan-obat" />} />
+      <div className={CARD_PAIRS}>
       <Section id="aturan-isi" title="Yang diwajibkan" description={f.rules_on ? "Berlaku untuk cabang ini sekarang." : "Belum diwajibkan di cabang ini. Pastikan SIPA Apoteker dan izin pemasok obat sudah dicatat sebelum memulainya."}>
         <ul className="m-0 list-disc space-y-1.5 pl-5 text-sm">{RULES.map((r) => <li key={r}>{r}</li>)}</ul>
         {f.rules_on && f.next && !f.next.active && f.can_start && <><p className={muted}>{`Aturan ini akan berhenti ${date(f.next.starts_on)}. Simpan tanggal hari ini bila aturannya tetap berlaku.`}</p>
@@ -64,6 +66,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           : x.candidates.length === 0 ? <p className={muted}>Belum ada petugas farmasi lain di cabang ini.</p>
           : <DelegationForm ctx={d.ctx} today={f.today} staff={x.candidates} count={x.rows.length} />)}
       </Section>
+      </div>
     </>
   );
 }

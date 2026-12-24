@@ -16,7 +16,7 @@ import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../compo
 import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, RowList } from "../../../../components/templates/templates";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { SuccessNotice } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { FollowupRow, FollowupRule, FollowupScope } from "../../../../modules/crm/followups/followups";
@@ -189,7 +189,7 @@ async function FollowUps({ sp }: { sp: SP }) {
       toolbar={
         <form method="get" action="/lead" className={FILTER_FORM}>
           {done && <div className="basis-full"><SuccessNotice message={done} /></div>}
-          <LinkTabs as="nav" label="Tampilan tindak lanjut" ariaCurrent="page" items={FU_VIEWS.map(([k, label]) => ({ label, href: q("tampilan", k), active: view[0] === k }))} />
+          <SecondTrack label="Tampilan tindak lanjut" short="Tampilan" items={FU_VIEWS.map(([k, label]) => ({ label, href: q("tampilan", k), active: view[0] === k }))} />
           <input type="hidden" name="segmen" value="tindak-lanjut" />
           <input type="hidden" name="tampilan" value={view[0]} />
           {(l.can_write || reasons.length > 1) && (
@@ -207,10 +207,11 @@ async function FollowUps({ sp }: { sp: SP }) {
         {rows.map((f) => l.can_write && d.staffId ? (
           <FollowupItem key={`${f.id}|${f.due_on}|${f.assignee_staff_id ?? ""}`} ctx={d.ctx} id={f.id} me={d.staffId} {...facts(f)}
             complaint={f.rule_code === "survey_low" && f.source_id && ["central_cs", "manager"].includes(l.role) ? { survey: f.source_id, reported: d.reported.get(f.source_id) } : undefined}
-            contact={f.patient_id ? d.contact[f.patient_id] : undefined} assignee={f.assignee_staff_id} snoozeMin={addDays(f.due_on > today ? f.due_on : today, 1)} snoozeMax={addDays(today, 90)} view={view[0]} scope={scope} reason={rule} />
+            contact={f.patient_id ? d.contact[f.patient_id] : undefined} assignee={f.assignee_staff_id} snoozeMin={addDays(f.due_on > today ? f.due_on : today, 1)} snoozeMax={addDays(today, 90)} view={view[0]} scope={scope} reason={rule}
+            canPhone={f.state === "open" && (f.assignee_staff_id ? f.assignee_staff_id === d.staffId : f.role_queue === (l.role === "bc" ? "bc" : "cs"))} />
         ) : <WorkRow key={f.id} person {...facts(f)} />)}
       </RowList>
-      {Object.values(d.contact).some((c) => c.masked && !c.conversation) && <p className={muted}>Nomor pasien disamarkan. Pasien tanpa percakapan WhatsApp dihubungi oleh front office cabangnya.</p>}
+      {Object.values(d.contact).some((c) => c.masked && !c.conversation) && <p className={muted}>Nomor pasien disamarkan. Tekan Tampilkan Nomor pada tugas yang Anda pegang untuk menghubunginya. Setiap kali nomor dibuka, tercatat di Log Audit.</p>}
       {rows.length >= 200 && <p role="status" className={muted}>Menampilkan 200 tugas pertama. Pakai filter untuk mempersempit daftar.</p>}
     </ListPage>
   );

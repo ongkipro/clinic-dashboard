@@ -5,11 +5,11 @@
 Scenario: PR-87 vendor console tree
   Given one vendor staff member for each vendor role
   When the vendor console opens
-  Then a platform owner sees Tenant, Pengajuan Demo, Onboarding, Tagihan Server, Kesehatan Platform, Tim Vendor, Audit Vendor, Profil Vendor, Feature Flag Platform and Templat Global
-  And an onboarding specialist sees Tenant, Pengajuan Demo, Onboarding and Sesi Dukungan
-  And a support operator sees Tenant, Integrasi, Sesi Dukungan and Kesehatan Platform
-  And vendor finance sees Tenant and Tagihan Server
-  And a vendor auditor sees Tenant, Tagihan Server and Audit Vendor
+  Then a platform owner sees Klinik, Pengajuan Demo, Onboarding, Tagihan Server, Kesehatan Platform, Tim Vendor, Audit Vendor, Profil Vendor, Fitur Khusus Klinik and Templat Global
+  And an onboarding specialist sees Klinik, Pengajuan Demo, Onboarding and Sesi Dukungan
+  And a support operator sees Klinik, Integrasi, Sesi Dukungan and Kesehatan Platform
+  And vendor finance sees Klinik and Tagihan Server
+  And a vendor auditor sees Klinik, Tagihan Server and Audit Vendor
   And no role sees a page outside its list, and every sidebar page of the console tree is listed for at least one role
 
 ## Appendix A — KPI Dictionary (K1–K27)
@@ -24,7 +24,7 @@ Source: `BIG-BRAND-DASHBOARD-CRM-REQUIREMENTS.md` §4, with decided values (D-06
 | K4 | Piutang | Patient receivables + unpaid lines of closed visits, aged 0–30/31–60/61–90/>90; excludes unpaid package remainders and open bills of in-progress visits | Branch of invoice | Invoices, receivables |
 | K5 | Kewajiban prabayar | Paid-not-delivered + package liability + patient balance + booking DP; expiry slice for packages only | Tenant (branch view = where liability arose) | Liability sub-ledgers |
 | K6 | Paket kedaluwarsa ke saldo | Paid-unused value moved to balance at expiry | Selling branch | Package close events |
-| K7 | Kontribusi | K2 − material cost − product cost (moving average) − performer commission (executing branch; selling/guiding BC commission stays at selling branch, B-17); marked "estimasi" where consumption is standard | Executing branch | K2, consumption, commission |
+| K7 | Kontribusi | K2 − material cost − product cost (moving average) − performer and assistant commission (executing branch; selling/guiding BC commission stays at selling branch, B-17); marked "estimasi" where consumption is standard | Executing branch | K2, consumption, commission |
 | K8 | Konsultasi jadi pembelian | Consultation visits with a qualifying purchase on that visit ÷ consultation visits | Visit branch | Visits, invoices |
 | K9 | Rencana dipilih | Plan items selected ÷ recommended (count and value) within 30/60/90 days | Visit branch | Plans, selections |
 | K10 | Pasien baru vs kembali | First visit in tenant vs repeat | Visit branch | Visits |
@@ -32,13 +32,13 @@ Source: `BIG-BRAND-DASHBOARD-CRM-REQUIREMENTS.md` §4, with decided values (D-06
 | K12 | Tidak datang / batal < 24 jam | No-shows + late cancels ÷ booked | Booking branch | Appointments |
 | K13 | Konversi lead | Lead → booked → arrived → paid, by source, branch, assignee | Lead branch | Leads, appointments, payments |
 | K14 | Respons lead | Median first response; % within 15 min in opening hours | Lead branch | Message timestamps |
-| K15 | Utilisasi performer | Booked or executed minutes ÷ rostered minutes | Branch | Schedules, appointments |
+| K15 | Waktu petugas terpakai | Booked or executed minutes ÷ rostered minutes | Branch | Schedules, appointments |
 | K16 | Lampiran produk | Treatment visits with a product sale ÷ treatment visits | Visit branch | Invoice lines |
 | K17 | Komisi terutang | Unpaid commission: entitlements − adjustments − paid, by staff, role, contribution, with approval state; paid commission taken back is staff debt, shown beside it | Branch of contribution | Commission ledger |
 | K18 | Risiko stok | Items below minimum; batches expiring within 30 days; count variance | Branch | Stock ledger |
 | K19 | Target BC | Closing value per month vs target; plans fully selected | BC's branch | Targets, attribution |
 | K20 | Rata-rata transaksi | K3 ÷ number of issued invoices with K3 > 0 in the period (a package sale counts once at sale; redemptions, top-ups and voided invoices excluded; refunds reduce K3 in the refund period) | Selling branch | Invoices |
-| K21 | Churn | Patients with a visit in the previous 12 months and none in the last SET-22 dormant days ÷ patients active in the previous 12 months | Last-visit branch | Visits |
+| K21 | Pasien tidak kembali | Patients with a visit in the previous 12 months and none in the last SET-22 dormant days ÷ patients active in the previous 12 months | Last-visit branch | Visits |
 | K22 | Pasien teratas / LTV | Cumulative K3 per patient since first visit (net of refunds and cancelled unpaid package remainders as in K3; top-ups and redemptions excluded; family redemptions attributed to the package owner) | Selling branch | Invoices, refunds |
 | K23 | Penjualan dan uang masuk per shift | K3 of invoices issued in the shift and K1 received in the shift, shown side by side | Shift branch | Invoices and payments with shift link |
 | K24 | Waktu tunggu apotek | Median handed_at − queued_at per dispensing | Branch | Dispensings |

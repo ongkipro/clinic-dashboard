@@ -27,20 +27,21 @@ export function DashboardHeader({ title, scope, tabs, actions = [], primary }: {
   primary?: { label: string; href: string };
 }) {
   return (
-    <header data-slot="page-header" className="group/head grid min-w-0 grid-cols-[minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-4 max-[699px]:flex-[1_1_16rem]">
+    // on a low screen one line, as PageTitle (templates.tsx)
+    <header data-slot="page-header" data-line="" className="group/head grid min-w-0 grid-cols-[minmax(0,1fr)] low:flex low:flex-wrap low:items-center low:gap-x-4 low:gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-3 low:contents">
+        <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-4 max-[699px]:flex-[1_1_16rem] @min-[40em]:min-h-[3.375rem] low:min-h-[2.25rem] low:basis-auto">
           <TitleMark />
           <div className="grid min-w-0 flex-1 gap-0.5">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <h1 className="m-0 min-w-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] max-[699px]:text-xl max-[699px]:leading-7">{title}</h1>
               <OwnTabsMenu tabs={tabs} />
             </div>
-            {scope && <div className="min-w-0 max-w-[65ch] text-pretty text-sm text-muted-foreground [overflow-wrap:anywhere]">{scope}</div>}
+            {scope && <div data-slot="page-subtitle" className="low:hidden min-w-0 max-w-[65ch] text-pretty text-sm text-muted-foreground [overflow-wrap:anywhere]">{scope}</div>}
           </div>
         </div>
         {(primary || actions.length > 0) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 low:order-2 low:ml-auto print:hidden">
             {actions.map(({ label, href, icon: Icon, download }) => {
               const cls = cn(buttonVariants({ variant: "outline" }), "no-underline max-md:min-w-[44px] @max-[44em]:px-2.5");
               const body = <><Icon aria-hidden="true" className="size-4" /><span className="@max-[44em]:sr-only">{label}</span></>;
@@ -103,12 +104,12 @@ const PAIR = {
 } as const;
 // Two twelfths of the widest page are one figure card wide, not two.
 const STACKED = "@t6/page:[&_[role=group]]:grid-cols-[minmax(0,1fr)]";
-export type CellLayout = { span: Span; pair?: keyof typeof PAIR; figures?: boolean }; // figures: a KpiGrid; it ends at the lower edge of its row, and only the space under the values grows
-export function DashboardCell({ span, pair, figures, children }: CellLayout & { children: React.ReactNode }) {
+export type CellLayout = { span: Span; pair?: keyof typeof PAIR; figures?: boolean; start?: boolean }; // start: cards end with their own content (a form beside long lists), not at the lower edge of the row; figures: a KpiGrid; it ends at the lower edge of its row, and only the space under the values grows
+export function DashboardCell({ span, pair, figures, start, children }: CellLayout & { children: React.ReactNode }) {
   const s = full(span);
   return (
     <div data-slot="dashboard-cell" data-span={STEPS.map((t) => s[t]).join(" ")}
-      className={cn("@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", STEPS.map((t) => SPAN[t][s[t]]), pair && PAIR[pair], figures && ["[&_[role=group]]:auto-rows-[min-content_min-content_auto]", s.t6 === 2 && STACKED])}>
+      className={cn("@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", STEPS.map((t) => SPAN[t][s[t]]), start && "content-start", pair && PAIR[pair], figures && ["[&_[role=group]]:auto-rows-[min-content_min-content_auto]", s.t6 === 2 && STACKED])}>
       {children}
     </div>
   );

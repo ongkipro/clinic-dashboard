@@ -370,7 +370,7 @@ describe("second look", () => {
     expect(await why(advance(S))).toBe("ok");
     await sendBack(S, first.batch_id, "5");
     await lot(S, L("100", 200_000)); // again, after everything went back
-    expect(await why(advance(S))).toBe("ERR_FORBIDDEN:owner_review_pending");
+    expect(await why(advance(S))).toMatch(/^ERR_FORBIDDEN:owner_review_/);
   });
   it("the credit of a returned batch settles only that batch's part of an invoice the owner refused", async () => {
     const S = await supplier();

@@ -7,7 +7,7 @@ import { loadSupplier } from "../../../data";
 import { Fresh, SupplierForm } from "../../../forms";
 import { Main, NotOkState } from "../../../frame";
 
-export const metadata: Metadata = { title: "Ubah Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ubah Pemasok — Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

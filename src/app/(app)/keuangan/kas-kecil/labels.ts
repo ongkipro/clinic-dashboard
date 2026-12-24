@@ -5,7 +5,7 @@ export { day, instant, rp, termLabel } from "../kewajiban/labels";
 import { rp } from "../kewajiban/labels";
 
 export const TITLE = "Kas Kecil";
-export const SUBTITLE = "Uang tunai cabang untuk belanja kecil, dan uang kasir yang menunggu disetor ke bank.";
+export const SUBTITLE = "Uang tunai untuk belanja kecil dan setoran kasir.";
 export const PLACE: Record<CashMove["from"], string> = { drawer: "Laci kasir", petty_cash: "Kas kecil", transit: "Uang yang akan disetor", bank: "Bank" };
 export const FILL: Partial<Record<MoveKind, string>> = { fill: "Diambil dari bank", fill_transit: "Dari uang yang menunggu disetor" };
 export const OUT: Partial<Record<MoveKind, string>> = { deposit: "Uang kasir yang menunggu disetor", return: "Kelebihan kas kecil" };

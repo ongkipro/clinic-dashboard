@@ -5,7 +5,7 @@ import { PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { SwitchBody } from "../switch-page";
 
-export const metadata: Metadata = { title: "Ganti Peran — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ganti Peran" };
 
 export default function Page() {
   return (

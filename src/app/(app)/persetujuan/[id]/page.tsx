@@ -19,7 +19,7 @@ import { type CorrectionView, loadDetail } from "../data";
 import { DecideForm } from "../decide-form";
 import { Pair, QueueBar, SubjectSection } from "./subject";
 
-export const metadata: Metadata = { title: "Detail Persetujuan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Detail Persetujuan" };
 
 const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const fmt = { format: (d: Date) => `${fmtAt.format(d)} WIB` };
@@ -74,7 +74,7 @@ async function Body({ params, searchParams }: Props) {
     // the record's branch (never decided blind, HYG-AUDIT-22) and says so.
     : d.type === "record_late_correction"
       ? <DecideForm key={d.id} id={d.id} ctx={p.ctx} rejectOnly={`Isi klinis yang sudah lewat 2×24 jam tidak dapat dikoreksi (Permenkes 24/2022 Pasal 30). Tolak permintaan ini; dokter menambahkan adendum bertanda tangan di Lembar Pemeriksaan.${p.correction?.kind === "unavailable" ? ` Isi koreksi tidak ditampilkan di sini; bila Tolak tidak diterima, buka sebagai Petugas Rekam Medis atau Penanggung Jawab Klinik${d.branchName ? ` di cabang ${d.branchName}` : ""}.` : ""}`} />
-      : <DecideForm key={d.id} id={d.id} ctx={p.ctx} />;
+      : <DecideForm key={d.id} id={d.id} ctx={p.ctx} alone={d.alone} />;
   const amount = d.amountRupiah !== null ? rupiah(d.amountRupiah)
     : p.subject?.amount === null ? null : p.subject || p.catalog || p.correction ? p.subject?.amount ?? "Tanpa nilai uang" : "Tidak dapat ditampilkan";
   return (

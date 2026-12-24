@@ -19,7 +19,7 @@ import { formatValue, type Value } from "../../../../modules/settings/spec";
 import { plain } from "../../pengaturan/wording";
 import { FIXED_RULES, matrix, type MatrixRow, TYPE_FIELDS } from "./model";
 
-export const metadata: Metadata = { title: "Matriks Persetujuan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Matriks Persetujuan" };
 const TITLE = "Matriks Persetujuan";
 const READERS = ["owner", "admin_pusat"];
 
@@ -59,7 +59,7 @@ async function Body() {
     { id: "pengaturan", label: "Pengaturan berlaku", cell: (r) => (r.setting ? shown(r.type, r.setting) : "Tidak ada batas khusus"), off: (r) => !r.setting },
   ];
   return (
-    <ListPage as="section" title={TITLE} back={{ label: "Pengaturan", href: "/pengaturan" }} subtitle="Siapa yang menyetujui setiap jenis permintaan. Halaman ini hanya untuk dilihat." state={{ kind: "rows" }}
+    <ListPage as="section" title={TITLE} back={{ label: "Pengaturan", href: "/pengaturan" }} subtitle="Siapa yang menyetujui tiap jenis permintaan. Hanya untuk dilihat." state={{ kind: "rows" }}
       secondary={[{ label: "Ubah di Pengaturan", href: "/pengaturan/uang", icon: <SlidersHorizontal /> }]}
       side={{ below: true, content: (
         <FormSection title="Aturan tetap" description="Berlaku selalu dan tidak dapat diubah." stacked>

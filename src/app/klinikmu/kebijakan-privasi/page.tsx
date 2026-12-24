@@ -1,7 +1,7 @@
 // KlinikMu /kebijakan-privasi on SITE_HOST (HYG-AUDIT-93, RES2-28, DEC-219): the application data only, stated as HYG-AUDIT-94
 // stores it (its fields, the consent time and SITE_PRIVACY_VERSION, a keyed IP hash for the quota, Pemilik Platform and
-// Onboarding as the only readers through the application). Facts, no legal characterisation: counsel reviews the text before production (DEC-219),
-// and the retention period is an open owner decision, so the page says it is not set rather than inventing one.
+// Onboarding as the only readers through the application). Facts, no legal characterisation (DEC-219).
+// The period is data_clearing_rules 'demo_application' (0334, q-privacy-8): change both together and raise SITE_PRIVACY_VERSION.
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { formatPhone } from "../../../lib/phone";
@@ -67,12 +67,16 @@ export default async function KlinikMuPrivacy() {
 
         <h2 className={H2}>Siapa yang dapat melihatnya</h2>
         <p className={P}>
-          Lewat aplikasi, hanya tim KlinikMu yang menangani pengajuan di konsol vendor (peran Pemilik Platform dan Onboarding) yang dapat
+          Lewat aplikasi, hanya tim KlinikMu yang menangani pengajuan di konsol KlinikMu (peran Pemilik Platform dan Onboarding) yang dapat
           melihatnya, dan setiap perubahan status pengajuan tercatat. Klinik lain dan pengguna aplikasi klinik tidak dapat melihatnya.
         </p>
 
         <h2 className={H2}>Berapa lama data disimpan</h2>
-        <p className={P}>Masa simpan data pengajuan belum ditetapkan. Sampai ditetapkan, data tidak dihapus otomatis.</p>
+        <p className={P}>
+          Data pengajuan disimpan 12 bulan sejak status terakhirnya, lalu dihapus. Kami memberi tahu Anda sebelum dan sesudah penghapusan. Bila
+          klinik Anda menjadi pelanggan, data itu mengikuti masa simpan kontrak. Anda dapat meminta data dilihat, diperbaiki, atau dihapus lebih
+          awal; kami menjawab paling lambat 3 x 24 jam. Data dapat disimpan lebih lama bila masih ada sengketa yang belum selesai.
+        </p>
 
         <h2 className={H2}>Analitik dan cookie</h2>
         <p className={P}>Situs ini tidak memasang analitik, piksel iklan atau cookie pelacak.</p>

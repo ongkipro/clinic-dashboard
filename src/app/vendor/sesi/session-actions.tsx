@@ -85,6 +85,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
       <div className={s.field} role="group" aria-labelledby="s-scope">
         <p className={s.boxText} id="s-scope"><span className={s.label}>Data yang perlu dibuka</span></p>
         <p className={s.help}>Buka satu kelompok, lalu pilih hanya yang diperlukan.</p>
+        <div className="grid min-w-0 gap-1">
         {groups.map((g) => {
           const items = kinds.filter((k) => k.class === g).sort((a, b) => supportKindLabel(a.table).localeCompare(supportKindLabel(b.table), "id"));
           const n = chosen[g] ?? 0;
@@ -109,6 +110,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
             </Disclosure>
           );
         })}
+        </div>
       </div>
       {alert}
       <div className={s.actions}>

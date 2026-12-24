@@ -7,7 +7,7 @@ import { loadIndex } from "./data";
 import { settingsSections } from "./frame";
 import { SettingsGroup, SettingsMain } from "./group-view";
 
-export const metadata: Metadata = { title: "Pengaturan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pengaturan" };
 
 async function Body() {
   const p = await loadIndex();

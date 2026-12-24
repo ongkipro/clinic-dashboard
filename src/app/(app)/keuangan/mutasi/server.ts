@@ -24,9 +24,10 @@ export async function loadMutasiPage(
   const parsed = parseMutasiFilters(sp);
   if (!parsed.ok) return { kind: "not-found" };
 
+  const filters = { ...parsed.filters, branchId: parsed.filters.branchId ?? ctx.activeBranchId ?? null }; // the header's branch until the page picks another
   try {
     return await withTenantContext(await appPool(), ctx, async (db) => ({
-      kind: "ok" as const, ctx: renderedContext(ctx), data: await loadMutasiIn(db, parsed.filters), desk: await settlementDesk(db, parsed.filters),
+      kind: "ok" as const, ctx: renderedContext(ctx), data: await loadMutasiIn(db, filters), desk: await settlementDesk(db, filters),
     }));
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: ctx.actingRole };

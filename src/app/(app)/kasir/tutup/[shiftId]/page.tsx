@@ -25,7 +25,7 @@ import { nameParts, ROLE, rp, SHIFT_STATE, signed, TENDER, TENDER_NOTE, when } f
 import { PrintSummary } from "../print";
 import { UnbilledVisits } from "../unbilled";
 
-export const metadata: Metadata = { title: "Shift Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Shift Kasir" };
 const APPROVAL: Record<string, string> = { pending: "Menunggu persetujuan", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan" };
 const LATER = "Tampil setelah uang di laci dihitung";
 

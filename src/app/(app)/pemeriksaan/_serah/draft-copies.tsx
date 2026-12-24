@@ -2,7 +2,7 @@
 import { Disclosure } from "../../../../components/ui/disclosure";
 import type { DraftCopy, SafetyQuestion } from "../../../../modules/clinical/exam/exam";
 import { formatVital, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, VITALS } from "../labels";
-import { ANSWER_LABEL, DOCTOR_QUESTION } from "../safety";
+import { answerText, DOCTOR_QUESTION } from "../safety";
 import { PART } from "../section";
 
 const at = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
@@ -34,7 +34,7 @@ export function DraftCopies({ copies }: { copies: DraftCopy[] }) {
                   {tpl && <p><strong>Templat:</strong> {[TEMPLATE_LABEL[tpl], TEMPLATE_FIELDS[tpl]?.filter((x) => c.content.template_values[x.key]).map((x) => `${x.label} ${c.content.template_values[x.key]}`).join(", ")].filter(Boolean).join(" · ")}</p>}
                   {text.map((k) => <p key={k}><strong>{SECTION_LABEL[k]}:</strong> {c.content[k]}</p>)}
                   {vitals.length > 0 && <p className="tabular-nums"><strong>Tanda vital:</strong> {vitals.map((v) => `${v.label} ${formatVital(v.key, c.content.vitals[v.key])} ${v.unit}`).join(" · ")}</p>}
-                  {answers.map((q) => <p key={q}><strong>{DOCTOR_QUESTION[q]}</strong> {[ANSWER_LABEL[c.content.safety_answers![q]!.a], c.content.safety_answers![q]!.note].filter(Boolean).join(" · ")}</p>)}
+                  {answers.map((q) => <p key={q}><strong>{DOCTOR_QUESTION[q]}</strong> {answerText(c.content.safety_answers![q]!)}</p>)}
                   {c.content.icd10_codes.length > 0 && <p><strong>ICD-10:</strong> {c.content.icd10_codes.join(", ")}</p>}
                   {c.content.marks.length > 0 && <p><strong>Peta:</strong> {c.content.marks.map((m) => m.label).join(", ")}</p>}
                   {empty && <p className="text-sm text-muted-foreground">Belum ada isi yang tersimpan saat itu.</p>}

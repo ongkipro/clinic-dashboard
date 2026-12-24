@@ -60,6 +60,7 @@ export type WriteOffRow = {
 
 export type StockVarianceRow = {
   countId: string;
+  cancelled: boolean; // N5: a count taken back after its shortage was known stays in the list, outside the numbers above it
   branchId: string;
   branchName: string;
   countedAt: string;
@@ -81,6 +82,7 @@ export type CashVarianceRow = {
   countedCash: number;
   difference: number;
   escalated: boolean;
+  replaced: boolean; // a first count that the next count of the same shift took over: listed, not in the number and not in the sum
   countedAs: string;
   countedAt: string;
 };
@@ -306,6 +308,7 @@ export async function loadAuditInternalIn(
         if (line.difference === null || line.difference === 0) continue;
         stockVariances.push({
           countId: c.id,
+          cancelled: c.state === "cancelled",
           branchId: b.id,
           branchName: b.name,
           countedAt: at,
@@ -335,12 +338,15 @@ export async function loadAuditInternalIn(
       threshold: string;
       counted_as: string;
       counted_at: Date;
+      replaced: boolean;
     }>(
       `select c.id, c.branch_id, c.shift_id, c.seq,
               c.counted_cash::bigint as counted_cash,
               c.expected_cash::bigint as expected_cash,
               c.threshold::bigint as threshold,
-              c.counted_as, c.counted_at
+              c.counted_as, c.counted_at,
+              c.approval_id is null and exists (select 1 from cash_shift_counts n
+                where n.tenant_id = c.tenant_id and n.shift_id = c.shift_id and n.seq > c.seq) as replaced
          from cash_shift_counts c
         where c.counted_cash <> c.expected_cash
           and ($1::uuid is null or c.branch_id = $1::uuid)
@@ -365,6 +371,7 @@ export async function loadAuditInternalIn(
       countedCash: counted,
       difference: diff,
       escalated: escalatedByShift.get(r.shift_id) ?? Math.abs(diff) > threshold,
+      replaced: r.replaced,
       countedAs: r.counted_as,
       countedAt: r.counted_at.toISOString(),
     };

@@ -2,7 +2,7 @@
 // and online booking; services with a change waiting for review are marked. Owner, Admin Pusat and
 // Manager add services; facility heads and pharmacists read.
 import type { Metadata } from "next";
-import { Plus } from "lucide-react";
+import { ClipboardCheck, Plus } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { RakKosongScene } from "../../../components/art/scenes";
@@ -18,7 +18,7 @@ import { rupiah, STATE_LABEL } from "../katalog/labels";
 import { RefusedPage } from "../katalog/page-parts";
 import { loadServices } from "./data";
 
-export const metadata: Metadata = { title: "Master Layanan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Master Layanan" };
 
 type Listed = CommercialRow | UnpublishedRow; // `state`: no active version yet
 const status = (r: Listed) =>
@@ -56,7 +56,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage
       title="Master Layanan"
       subtitle="Perawatan yang bisa dibooking dan dijual, dengan durasi dan harganya."
-      primaryAction={p.canEdit && !none ? { label: "Tambah Layanan", href: "/layanan/baru", icon: <Plus /> } : undefined}
+      primaryAction={p.canEdit && !none ? { label: "Tambah Layanan", href: "/layanan/baru", icon: <Plus /> } : p.role === "facility_head" ? { label: "Angka Awal Klinis", href: "/layanan/angka-awal", icon: <ClipboardCheck /> } : undefined}
       filters={used.length > 1 ? filters : undefined}
       search={none ? undefined : { name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: "/layanan", keep: cat ? { kategori: cat } : undefined }}
       state={

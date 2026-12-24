@@ -131,7 +131,7 @@ export const SETTINGS: SettingDef[] = [
     key: "SET-14", group: "uang", label: "Metode bayar aktif, provider, masa berlaku link bayar", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value",
     spec: obj([
-      ["metode", "Metode bayar", { t: "list", min: 1, max: 5, unique: true, of: { t: "enum", of: [{ v: "tunai", l: "Tunai" }, { v: "qris", l: "QRIS" }, { v: "edc", l: "EDC" }, { v: "transfer", l: "Transfer" }, { v: "saldo", l: "Saldo" }] } }],
+      ["metode", "Metode bayar", { t: "list", min: 1, max: 6, unique: true, of: { t: "enum", of: [{ v: "tunai", l: "Tunai" }, { v: "qris", l: "QRIS" }, { v: "edc", l: "EDC" }, { v: "transfer", l: "Transfer" }, { v: "saldo", l: "Saldo" }, { v: "paylater", l: "Paylater" }] } }],
       ["provider", "Provider", { t: "enum", of: [{ v: "mock", l: "Mock (belum ada mitra)" }] }],
       ["link_jam", "Masa berlaku link bayar", I(1, 72, "jam")],
     ]),

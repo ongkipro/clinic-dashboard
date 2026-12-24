@@ -33,6 +33,7 @@ export function RecordView({ r, devices }: { r: TreatmentRecord; devices?: React
         {facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="m-0 [overflow-wrap:anywhere]">{v}</dd></div>)}
       </dl>
       {r.performer_change && <p className={muted}>{`Pelaksana dikoreksi dari ${r.performer_change.from}, ditandatangani ${r.performer_change.signed_by} (${NOTE_ROLE[r.performer_change.signed_as]}) ${moment(r.performer_change.signed_at, tz)}. Alasan: ${r.performer_change.reason}`}</p>}
+      {r.assistant_change && <p className={muted}>{`Asisten dikoreksi, sebelumnya ${r.assistant_change.from ?? "tidak ada"}, ditandatangani ${r.assistant_change.signed_by} (${NOTE_ROLE[r.assistant_change.signed_as]}) ${moment(r.assistant_change.signed_at, tz)}. Alasan: ${r.assistant_change.reason}`}</p>}
       <div className="grid min-w-0 gap-1">
         <h3 className={H3}>Bahan yang dipakai</h3>
         {r.materials.length === 0 ? <p className={muted}>Tidak ada bahan yang dicatat.</p> : <ul aria-label={`Bahan ${r.name}`} className={list}>{r.materials.map((m, i) => <li key={i}>{materialText(m)}</li>)}</ul>}

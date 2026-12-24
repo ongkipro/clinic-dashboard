@@ -375,7 +375,7 @@ async function run() {
     }
 
     page = await at("owner", "/ringkasan/owner", { reducedMotion: "reduce" });
-    await page.locator('[data-slot="sidebar-container"] button', { hasText: "Klinis" }).first().click();
+    await page.locator('[data-slot="sidebar-container"] button', { hasText: "Kasir" }).first().click();
     await page.locator('button[aria-label^="Rincian cepat"]').first().click();
     await page.waitForTimeout(40);
     const moving: string[] = await page.evaluate(() => [...new Set(document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline).flatMap((a) => (a as CSSTransition).transitionProperty ?? (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))]);

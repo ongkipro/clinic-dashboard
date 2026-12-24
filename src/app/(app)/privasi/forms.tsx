@@ -12,7 +12,7 @@ import { FileInput } from "../../../components/ui/file-input";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { blanksIn, clearDraftMark, isDraftText } from "../../../lib/draft-text";
-import { consentTextStarter } from "../../../modules/privacy/consent-text-starters";
+import { consentTextStarter, type TextFacts } from "../../../modules/privacy/consent-text-starters";
 import type { Processor } from "../../../modules/privacy/privacy";
 import {
   assessAction, closeAction, concludeAction, noticeAction, type PrivState, processorAction, processorActiveAction, publishTextAction, recordBreachAction,
@@ -51,22 +51,22 @@ const Buttons = ({ children }: { children: React.ReactNode }) => (
   </DrawerFooter>
 );
 
-export function PublishText({ ctx, latest }: { ctx: RenderedContext; latest: Record<string, number> }) {
+export function PublishText({ ctx, latest, facts }: { ctx: RenderedContext; latest: Record<string, number>; facts?: TextFacts }) {
   const [s, act, pending] = useActionState<PrivState, FormData>(publishTextAction, {});
   return (
     <FormSheet label="Terbitkan Versi Baru" note="Teks yang dibaca dan disetujui pasien." icon={<FilePlus2 aria-hidden="true" />} prominent answer={s}>
-      {(key) => <PublishTextForm key={s.n ?? 0} ctx={ctx} latest={latest} s={s} act={act} pending={pending} hidden={key} />}
+      {(key) => <PublishTextForm key={s.n ?? 0} ctx={ctx} latest={latest} facts={facts} s={s} act={act} pending={pending} hidden={key} />}
     </FormSheet>
   );
 }
 
 // The starting text of a purpose, offered while the field is empty; as a draft it cannot be published (draftRefusal in actions.ts).
-function TextStarter({ purpose, value, onChange }: { purpose: string; value: string; onChange: (text: string) => void }) {
-  const starter = consentTextStarter(purpose);
+function TextStarter({ purpose, value, onChange, facts }: { facts?: TextFacts; purpose: string; value: string; onChange: (text: string) => void }) {
+  const starter = consentTextStarter(purpose, facts);
   if (!value.trim()) return starter && (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       <Button type="button" variant="outline" size="sm" onClick={() => onChange(starter)}>Pakai Teks Awal</Button>
-      <span className="text-xs text-muted-foreground">Draf untuk Anda lengkapi dan periksa bersama ahli hukum.</span>
+      <span className="text-xs text-muted-foreground">Hasil riset penyusun aplikasi, belum diperiksa advokat. Petugas data klinik membaca, melengkapi, lalu menerbitkannya.</span>
     </div>
   );
   const blanks = [...new Set(blanksIn(value))];
@@ -82,7 +82,7 @@ function TextStarter({ purpose, value, onChange }: { purpose: string; value: str
 
 // HYG-AUDIT-49 (2): a published version is permanent and in force at once, so the first press asks, naming the purpose and the version
 // it becomes (latest: the newest version per purpose on the page; the database assigns the number).
-export function PublishTextForm({ ctx, latest, s, act, pending, hidden }: Sheet & { latest: Record<string, number>; pending: boolean }) {
+export function PublishTextForm({ ctx, latest, facts, s, act, pending, hidden }: Sheet & { facts?: TextFacts; latest: Record<string, number>; pending: boolean }) {
   const [purpose, setPurpose] = useState(s.values?.purpose ?? "care_notice");
   const [body, setBody] = useState(s.values?.body ?? "");
   return (
@@ -96,8 +96,9 @@ export function PublishTextForm({ ctx, latest, s, act, pending, hidden }: Sheet 
       <Field label="Teks persetujuan" help="Versi lama tetap tersimpan. Persetujuan yang sudah dicatat tetap merujuk teks yang ditunjukkan saat itu.">
         {(c) => <textarea {...c} name="body" className={area} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Tulis teks persetujuan untuk pasien" />}
       </Field>
-      <TextStarter purpose={purpose} value={body} onChange={setBody} />
-      <FormNotice answer={s} />
+      <TextStarter facts={facts} purpose={purpose} value={body} onChange={setBody} />
+      <input type="hidden" name="latest" value={latest[purpose] ?? 0} />
+      <FormNotice answer={body === (s.values?.body ?? "") ? s : {}} /> {/* what was refused is no longer what stands in the field */}
       <Buttons>
         <ConfirmSubmit label="Terbitkan Versi Baru" variant="default" pending={pending} ask={(f) => {
           const purpose = String(f.get("purpose") ?? "");

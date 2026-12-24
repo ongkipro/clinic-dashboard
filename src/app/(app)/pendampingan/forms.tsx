@@ -123,6 +123,7 @@ export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], 
                 <input id={`${id}-${kind}`} name={`fact_${kind}`} maxLength={500} defaultValue={current.get(kind)?.value ?? ""} className={input}
                   placeholder={h && !cleared ? "Tulis yang berubah" : "Kosongkan bila tidak ada"} />
               )}
+              {!isSame && kind === "pregnancy" && answer[kind] === "yes" && <p role="note" className="m-0 text-sm text-warning">Tanyakan ke dokter dulu sebelum menyarankan perawatan.</p>}
             </div>
           );
         })}
@@ -167,35 +168,40 @@ export function selectionQuestion(rows: Row[], f: FormData): string | null {
     const typed = String(f.get(`qty_${r.id}`) ?? "").trim();
     const parsed = typed === "" ? String(r.qty) : parseQtyId(typed); // round 4: the app's one quantity rule
     const q = parsed === null ? NaN : Number(parsed);
+    if (q <= 0) return null; // no question about a choice of nothing: the server names the field
     total = total !== null && r.unit_price != null && Number.isSafeInteger(q) ? total + r.unit_price * q : null;
   }
   if (n === 0) return null; // nothing chosen: no question; the press posts and the server says "Pilih minimal satu item…"
   return `Konfirmasi ${n} item${total !== null ? ` senilai perkiraan ${rp(total)}` : ""} dan kirim ke Kasir? Pilihan hanya dapat dikonfirmasi sekali per kunjungan.`;
 }
 // A package is marked under the list (choices.tsx), so only services and products are rows here. sessions (N01): the reserved package sessions of the
-// visit; that many rows of the service, one unit each, are paid by them and cost nothing at the cashier.
-export function SelectionForm({ ctx, visit, plans, sessions = [] }: { ctx: RenderedContext; visit: string; plans: Plan[]; sessions?: { service_item_id: string; count: number }[] }) {
+// visit; that many rows of the service, one unit each, are paid by them and cost nothing at the cashier. taken: the packages the patient takes and
+// the cashier has not sold yet; the first unit of a service in one is paid by it (Kasir sells the package first, kasir/package-use.ts).
+export function SelectionForm({ ctx, visit, plans, sessions = [], taken = [] }: { ctx: RenderedContext; visit: string; plans: Plan[]; sessions?: { service_item_id: string; count: number }[]; taken?: { name: string; services: string[] }[] }) {
   const [s, act, pending] = useActionState<IntakeState, FormData>(confirmAction, {});
   const id = useId();
   const left = new Map(sessions.map((x) => [x.service_item_id, x.count]));
+  const byPackage = new Set<string>();
   const rows = plans.flatMap((p) => p.items.filter((i) => i.kind !== "package").map((i) => {
     const session = !i.refused && !i.held && i.kind === "service" && Number(i.qty) === 1 && (left.get(i.item_id) ?? 0) > 0;
     if (session) left.set(i.item_id, left.get(i.item_id)! - 1);
-    return { plan: p.title, ...i, unit_price: session ? 0 : i.unit_price, session };
+    const inPackage = !session && !i.refused && !i.held && i.kind === "service" && Number(i.qty) === 1 && !byPackage.has(i.item_id) ? taken.find((x) => x.services.includes(i.item_id))?.name : undefined;
+    if (inPackage) byPackage.add(i.item_id);
+    return { plan: p.title, ...i, unit_price: session || inPackage ? 0 : i.unit_price, session, inPackage };
   }));
   return (
     <form action={act} onReset={keepTyped} aria-label="Konfirmasi pilihan pasien" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key key={`c${s.n ?? 0}`} /><input type="hidden" name="visit" value={visit} />
       <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
         {rows.map((r) => {
-          const selectable = !r.refused && !r.held && (r.kind === "service" || r.kind === "product"); // refused in writing (0248)
+          const selectable = !r.refused && !r.held && !r.rx && (r.kind === "service" || r.kind === "product"); // refused in writing (0248)
           return (
             <li key={r.id} className="grid min-w-0 gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center">
               <label className="flex min-h-[44px] min-w-0 items-center gap-2">
                 <input type="checkbox" name="item" value={r.id} defaultChecked={selectable} disabled={!selectable} className="size-5 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-semibold">{r.name}</span>
-                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.refused ? " · ditolak pasien" : r.held ? " · ditahan dokter" : r.session ? " · memakai sesi paket" : r.unit_price != null ? ` · ${rp(r.unit_price)} / satuan` : ""}`}</span>
+                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.refused ? " · ditolak pasien" : r.held ? " · ditahan dokter" : r.rx ? " · lewat resep dokter, tidak dipilih di sini" : r.session ? " · memakai sesi paket" : r.inPackage ? ` · termasuk ${r.inPackage}, tidak dibayar lagi` : r.unit_price != null ? ` · ${rp(r.unit_price)} / satuan` : ""}`}</span>
                 </span>
               </label>
               {selectable && (

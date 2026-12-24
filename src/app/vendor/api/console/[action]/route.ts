@@ -8,8 +8,10 @@ import { LINK_TOKEN } from "../../../../../auth/link-token";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
 import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
-import { clearDemoApplication, setDemoApplication } from "../../../../../modules/vendor/demo/demo";
-import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
+import { clearDemoApplication, setDemoApplication, tellDemoApplication } from "../../../../../modules/vendor/demo/demo";
+import {
+  cancelBilling, cancelDecision, decideBilling, decideDecision, decideSlip, decideTransfer, issueBilling, noteAttempt, recordTaxInvoice, recordTransfer, requestBilling, requestDecision,
+} from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
 import {
   decideVendorEvidence, saveLegalTemplate, setIpAllowlistRange, setIpEnforcement, saveVendorProfile, setVendorResidencyOpinion, submitVendorEvidence,
@@ -56,6 +58,9 @@ const EXACT_JSON_CT = /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset=utf-8)?[ 
 const isExactJsonContentType = (ct: string | null) => ct !== null && EXACT_JSON_CT.test(ct);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const INT4 = 2_147_483_647;
+// A real calendar day, else null (the database then refuses the row and logs it).
+const day = (v: unknown) => (typeof v === "string" && DATE.test(v) && isoTimestamp(`${v}T00:00:00Z`) ? v : null);
 const int = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) ? v : -1);
 const PROFILE_FIELDS = ["legal_name", "nib", "pse_number", "npwp", "meta_business_id", "website", "privacy_url", "support_email", "support_phone"] as const;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -174,6 +179,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "billing-note":
       r = await noteAttempt(db, c, uuid(body.attemptId), str(body.evidenceRef, 120), str(body.reason, 500));
       break;
+    // 0331 Pajak & Rekening: one of the six billing values, asked by one person and put in force by another platform owner.
+    case "billing-decision-request": {
+      const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload) && JSON.stringify(body.payload).length <= 1000 ? body.payload : null;
+      if (!payload) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await requestDecision(db, c, { kind: str(body.kind, 32), payload, evidence: str(body.evidence, 200), responsible: str(body.responsible, 120) || null,
+        responsibleOn: day(body.responsibleOn), effectiveFrom: day(body.effectiveFrom), reason: str(body.reason, 500) });
+      break;
+    }
+    case "billing-decision-decide":
+      if (typeof body.approve !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await decideDecision(db, c, uuid(body.id), body.approve, str(body.reason, 500));
+      break;
+    case "billing-decision-cancel":
+      r = await cancelDecision(db, c, uuid(body.id));
+      break;
+    // 0331 bank transfer (recorded by vendor finance, confirmed by another person), the Coretax tax invoice number, the clinic's PPh 23 slip.
+    case "billing-transfer-record": {
+      const amount = int(body.amountRupiah);
+      r = await recordTransfer(db, c, { invoiceId: uuid(body.invoiceId), key: str(body.key, 128), receivedOn: day(body.receivedOn), amount: amount > 0 && amount <= INT4 ? amount : null,
+        sender: str(body.sender, 120), reference: str(body.reference, 80) });
+      break;
+    }
+    case "billing-transfer-decide":
+      if (typeof body.approve !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await decideTransfer(db, c, uuid(body.id), body.approve, str(body.reason, 500));
+      break;
+    case "billing-tax-invoice":
+      r = await recordTaxInvoice(db, c, uuid(body.invoiceId), str(body.number, 40), day(body.issuedOn));
+      break;
+    case "billing-slip-decide":
+      if (typeof body.approve !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await decideSlip(db, c, uuid(body.id), body.approve, str(body.reason, 500));
+      break;
     case "staff-invite": {
       const roles = Array.isArray(body.roles) ? body.roles.filter((x): x is string => typeof x === "string").slice(0, 5) : [];
       r = await inviteMember(db, c, str(body.email), str(body.name, 120), roles);
@@ -283,6 +321,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       break;
     case "demo-application-clear":
       r = await clearDemoApplication(db, c, uuid(body.id), str(body.expected, 16));
+      break;
+    case "demo-application-told":
+      r = await tellDemoApplication(db, c, uuid(body.id), str(body.phase, 8), str(body.channel, 16), str(body.expected, 16));
       break;
     case "audit-export": {
       const absent = (v: unknown) => v === undefined || v === null || v === "";

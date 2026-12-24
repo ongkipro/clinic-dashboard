@@ -56,15 +56,17 @@ const off = (c: Cell) => typeof c !== "string" && c.kind === "unavailable";
 // Columns that hold a person: the avatar and name of every other list. The column says "Dokter", so the name's own "(Dokter)" is not drawn.
 const PERSON: Record<string, { role?: string }> = { doctor: { role: "Dokter" }, name: {} };
 
-// Phones: two across (one with enlarged text); the last card of an odd number fills its row. One or two figures stay tile-sized.
-const COLS: Record<number, string> = { 3: "@min-[40em]:grid-cols-3", 5: "@min-[40em]:grid-cols-3 @min-[60em]:grid-cols-5", 6: "@min-[40em]:grid-cols-3" };
+// Phones: two across (one with enlarged text); the last card of an odd number fills its row. From a tablet on the cards of a row
+// share it whole, whatever their number, so the figures end where the table under them ends.
+const COLS: Record<number, string> = { 1: "@min-[20em]:grid-cols-1", 2: "", 3: "@min-[40em]:grid-cols-3", 5: "@min-[40em]:grid-cols-3 @min-[60em]:grid-cols-5", 6: "@min-[40em]:grid-cols-3",
+  7: "@min-[40em]:@max-[52em]:[&>li:last-child]:col-span-2 @min-[52em]:grid-cols-12 @min-[52em]:[&>li]:col-span-3 @min-[52em]:[&>li:nth-child(n+5)]:col-span-4" }; // four, then three wider ones
 
 // KPI header, the dashboard's card (components/dashboard/kpi-card.tsx) with a link of its own at the right of the label: the figure's entry in
 // Kamus KPI (Scenario PR-95: the definition of churn opens its dictionary entry).
 export function KpiHeader({ items }: { items: ReportKpi[] }) {
   return (
     <div className="@container min-w-0">
-    <ul aria-label="Angka utama" className={cn(items.length <= 3 && "max-w-[80em]", "m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @min-[20em]:grid-cols-2 @max-[40em]:[&>li:last-child:nth-child(odd)]:col-span-full @min-[40em]:gap-4", COLS[items.length] ?? "@min-[52em]:grid-cols-4", items.length === 5 && "@min-[40em]:@max-[60em]:[&>li:last-child]:col-span-2")}>
+    <ul aria-label="Angka utama" className={cn("m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @min-[20em]:grid-cols-2 @max-[40em]:[&>li:last-child:nth-child(odd)]:col-span-full @min-[40em]:gap-4", COLS[items.length] ?? "@min-[52em]:grid-cols-4", items.length === 5 && "@min-[40em]:@max-[60em]:[&>li:last-child]:col-span-2")}>
       {items.map((k) => {
         const name = k.label ?? BY_ID.get(k.id)!.label;
         const u = k.metric.kind === "unavailable";
@@ -123,6 +125,7 @@ const Part = ({ t }: { t: ReportTableData }) => (
   </section>
 );
 const MORE = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-2";
+const WIDER = "@t4/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"; // the first table has more columns: it gets the room to stay a table
 
 // notice: why a download brought the reader back here.
 export function ReportView({ props: p, state, notice }: { props: ReportProps; state: ReportState; notice?: string }) {
@@ -144,7 +147,7 @@ export function ReportView({ props: p, state, notice }: { props: ReportProps; st
       {/* the breakdowns two beside each other from t4 (one alone keeps the whole row); from t5 in a column beside the main table, which they fill */}
       {p.table && more.length > 0
         ? <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"><Part t={p.table} /><div className={cn(MORE, more.length === 1 && "@t4/page:grid-cols-1", "@t5/page:grid-cols-1 @t5/page:[&_[role=region]]:w-full")}>{more.map((t) => <Part key={t.caption} t={t} />)}</div></div>
-        : p.table ? <Part t={p.table} /> : more.length > 0 && <div className={more.length === 1 && more[0].columns.length > 4 ? "min-w-0" : MORE}>{more.map((t) => <Part key={t.caption} t={t} />)}</div>}
+        : p.table ? <Part t={p.table} /> : more.length > 0 && <div className={more.length === 1 && more[0].columns.length > 4 ? "min-w-0" : cn(MORE, more.length === 2 && more[0].columns.length > more[1].columns.length + 1 && WIDER)}>{more.map((t) => <Part key={t.caption} t={t} />)}</div>}
       {p.links && p.links.length > 0 && (
         <ul aria-label="Rincian" className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
           {p.links.map((l) => (

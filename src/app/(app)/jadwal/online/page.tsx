@@ -17,7 +17,7 @@ import { onlineQueue } from "../daftar/model";
 import { appointmentColumns, AppointmentRow, segments } from "../daftar/view";
 import { LapsedHolds } from "./lapsed";
 
-export const metadata: Metadata = { title: "Booking Online Masuk — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Booking Online Masuk" };
 type Q = { cabang?: string; hasil?: string };
 const HEAD = { title: "Booking Online Masuk", subtitle: "Booking 30 hari ke depan yang menunggu DP atau konfirmasi." };
 

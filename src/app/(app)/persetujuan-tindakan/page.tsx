@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { HariTenangScene, PilihCabangScene } from "../../../components/art/scenes";
 import { PersonCell } from "../../../components/templates/person";
+import { UntilTier } from "../../../components/templates/data-table";
 import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { LoadingList } from "../../../components/ui/states";
@@ -17,7 +18,7 @@ import { RowLink } from "../pemeriksaan/row-link";
 import { loadQueue } from "./data";
 import { CONSENT_STATE, isAgreed, needsConsent } from "./labels";
 
-export const metadata: Metadata = { title: "Persetujuan Tindakan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Persetujuan Tindakan" };
 
 const FILTERS = [
   { key: "semua", label: "Semua" },
@@ -63,7 +64,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage
       as="section"
       title="Persetujuan Tindakan"
-      subtitle={`Rencana tindakan pasien hari ini di ${d.queue.branch_name}. Pasien menandatangani sebelum tindakan dimulai.`}
+      subtitle="Pasien hari ini. Tanda tangan diminta sebelum tindakan dimulai."
       sortLabel="Status"
       sort={open.length === 0 ? undefined : FILTERS.map((f) => ({ label: f.label, href: `/persetujuan-tindakan?status=${f.key}`, active: f.key === filter, count: matching(f.key).length }))}
       state={
@@ -73,12 +74,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       }
     >
       {d.allergies === null && <p role="status" className="m-0 text-sm text-warning">Catatan alergi belum bisa dibaca. Tanyakan ke pasien sebelum meminta persetujuan.</p>}
-      <TableOrRows label="Pasien hari ini" rows={shown} rowKey={(v) => v.visit_id}
+      <TableOrRows label="Pasien hari ini" from="40em" rows={shown} rowKey={(v) => v.visit_id}
         columns={[
-          { id: "pasien", label: "Pasien", cell: (v) => <PersonCell {...person(v)} detail={v.patient_mrn} /> },
-          { id: "datang", label: "Datang", cell: (v) => <span className="tabular">{time(v.checked_in_at)}</span> },
-          { id: "rencana", label: "Rencana", fill: true, cell: plans },
-          { id: "perhatian", label: "Perhatian", cell: (v) => <span className="flex min-w-0 flex-wrap gap-1.5">{warnings(v)}</span> },
+          { id: "pasien", label: "Pasien", cell: (v) => <PersonCell {...person(v)} detail={<>{v.patient_mrn}<UntilTier at="t3">{`datang ${time(v.checked_in_at)}`}</UntilTier><UntilTier at="t4">{plans(v)}</UntilTier><UntilTier at="t3">{warnings(v)}</UntilTier></>} /> },
+          { id: "datang", label: "Datang", at: "t3", cell: (v) => <span className="tabular whitespace-nowrap">{time(v.checked_in_at)}</span> },
+          { id: "rencana", label: "Rencana", fill: true, at: "t4", cell: plans },
+          { id: "perhatian", label: "Perhatian", at: "t3", cell: (v) => <span className="flex min-w-0 flex-wrap gap-1.5">{warnings(v)}</span> },
           { id: "status", label: "Status", cell: status },
           { id: "aksi", label: "Aksi", numeric: true, cell: next },
         ]}

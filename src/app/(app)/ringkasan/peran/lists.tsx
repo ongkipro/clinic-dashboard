@@ -5,15 +5,21 @@ import { branchHref } from "../../../../components/shell/branch-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { PAY_UNBLOCK, PO_STATE, rp } from "../../pembelian/labels";
 import { BATCH_STATE, date, orderedText, qty, UNFIT_LABEL, when } from "../../stok/labels";
-import type { ApotekWaiting, KlinisWaiting, PembelianWaiting } from "./waiting";
+import type { ApotekWaiting, KlinisWaiting, PembelianWaiting, RulesOpen } from "./waiting";
 
 type Lists = (HomeList | undefined)[];
+/** P20: a reminder while no start date is chosen; nothing once it is. */
+export const rulesRow = (id: string, r: RulesOpen | undefined): HomeList | undefined => (r && !r.started ? { id, title: "Aturan golongan produk", href: "/stok/golongan", rows: [{
+  key: "mulai", href: "/stok/golongan", title: "Tanggal mulai belum ditetapkan", subtitle: r.incomplete > 0 ? `${r.incomplete} dari ${r.products} produk belum lengkap. Sebaiknya mulai sebelum 4 Mei 2027.` : "Semua produk sudah lengkap. Sebaiknya mulai sebelum 4 Mei 2027.",
+}] } : undefined);
 const days = (n: number) => (n === 0 ? "Kedaluwarsa hari ini" : `${n} hari lagi`);
 const DAY = 86_400_000;
 
 // Beside the two lists of the home's own reader (corrections, permits about to end). Complaints and incidents have no rows: those name a patient.
 export function klinisLists(w: KlinisWaiting): Lists {
   return [
+    w.numbers?.length ? { id: "rk-angka", title: "Persiapan klinis", href: "/layanan/angka-awal", rows: w.numbers.map((x) => ({ key: x.key, href: x.href, title: x.text, subtitle: "Buka Angka Awal Klinis" })) } : undefined,
+    rulesRow("rk-golongan", w.rules),
     w.approvals && { id: "rk-setuju", title: "Persetujuan menunggu Anda", href: "/persetujuan", rows: w.approvals.map((a) => ({ key: a.id, href: `/persetujuan/${a.id}`, title: a.typeLabel, subtitle: `Diajukan ${a.requesterName ?? "staf"} ${when(a.requestedAt.toISOString())}` })) },
     w.check && { id: "rk-periksa", title: "Izin menunggu Anda verifikasi", href: "/staf?segmen=kredensial&status=menunggu", rows: w.check.map((s) => ({ key: s.id, href: `/staf/${s.id}#kredensial`, person: true, title: s.name, subtitle: `${s.n} izin baru dicatat` })) },
     w.without && w.permits && { id: "rk-izin", title: "Staf tanpa izin lengkap", href: w.permits.href, rows: w.without.map((s) => ({ key: s.id, href: w.permits!.href, person: true, title: s.name, subtitle: "STR atau SIP belum berlaku" })) },
@@ -24,6 +30,8 @@ export function klinisLists(w: KlinisWaiting): Lists {
 export function apotekLists(w: ApotekWaiting, now = Date.now()): Lists {
   const vials = w.watch?.vials.filter((v) => v.lapsed || Date.parse(v.use_by) <= now + DAY);
   return [
+    rulesRow("ra-golongan", w.rules),
+    w.reports && { id: "ra-musnah", title: "Pemusnahan belum dilaporkan", href: "/stok/pemusnahan", rows: w.reports.map((x) => ({ key: x.id, href: `/stok/pemusnahan/${x.id}/laporan`, title: x.name, subtitle: `Batch ${x.batch_no}` })) },
     w.watch && { id: "ra-batch", title: "Batch perlu perhatian", href: "/stok/batch", rows: w.watch.batches.map((b) => ({
       key: b.id, href: `/stok/item/${b.item_id}`, title: b.name, subtitle: `Batch ${b.batch_no} · sisa ${qty(b.quantity, b.unit)} · ${date(b.expiry)}`,
       badge: b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge>

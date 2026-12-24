@@ -4,14 +4,15 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../../components/print/print-preview";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { NotOkState } from "../../frame";
-import { date, MOVE_LABEL, otherSide, qty, when } from "../../labels";
+import { date, moveName, otherSide, qty, when } from "../../labels";
 import { loadCardPrint, PRINT_LIMIT } from "../../data";
 
 const TITLE = "Kartu Stok";
-export const metadata: Metadata = { title: "Cetak Kartu Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cetak Kartu Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -27,7 +28,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle title="Cetak Kartu Stok" subtitle={i.name} back={{ label: TITLE, href: back }} actionSlot={d.more ? undefined : <PrintButton />} />
       {d.more ? <p role="alert" className="m-0 text-sm text-destructive">{`Lebih dari ${PRINT_LIMIT} catatan. Pilih periode yang lebih pendek di Kartu Stok.`}</p> : (
-        <PrintDocument clinic={d.clinic} branch={d.branch.name} title={TITLE} printedBy={d.by} printedAt={when(new Date().toISOString())}>
+        <PrintPreview title="Kartu ini" items={["Isinya mengikuti barang dan periode yang dipilih di Kartu Stok.", "Nama pasien tidak ikut tercetak.", SAVE_PDF]}>
+      <PrintDocument clinic={d.clinic} branch={d.branch.name} title={TITLE} printedBy={d.by} printedAt={when(new Date().toISOString())}>
           <table><tbody>{facts.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody></table>
           <table>
             <thead><tr><th scope="col">Tanggal</th><th scope="col">Nomor dokumen</th><th scope="col">Jenis, sumber atau tujuan</th><th scope="col">Jumlah</th><th scope="col">Sisa batch</th><th scope="col">Batch, kedaluwarsa</th><th scope="col">Petugas</th></tr></thead>
@@ -35,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               {card.rows.toReversed().map((m) => (
                 <tr key={m.id}>
                   <td>{when(m.created_at)}</td><td>{documents[m.id]?.number ?? "-"}</td>
-                  <td>{[MOVE_LABEL[m.kind] ?? "Lainnya", documents[m.id]?.party ?? otherSide(m), m.depot].filter(Boolean).join(", ")}</td>
+                  <td>{[moveName(m), documents[m.id]?.party ?? otherSide(m), m.depot].filter(Boolean).join(", ")}</td>
                   <td>{`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`}</td><td>{qty(m.balance_after, i.unit)}</td><td>{`${m.batch_no}, ${date(m.expiry)}`}</td><td>{m.created_by_name ?? "Sistem"}</td>
                 </tr>
               ))}
@@ -43,6 +45,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             </tbody>
           </table>
         </PrintDocument>
+      </PrintPreview>
       )}
     </>
   );

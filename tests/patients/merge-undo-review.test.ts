@@ -228,3 +228,72 @@ describe("two people in one record at the same time", () => {
     expect((await view(mc)).outcome!.stamp).not.toBe(before);
   });
 });
+
+describe("the same two people merged a second time", () => {
+  const top = (v: MergeView) => asked(v, (r) => r.kind === "balance_top_up");
+  const pays = async (pid: string, visitId: string, amount: number) => {
+    const { invoiceId } = await w.as(w.FO, (db) => openKasirInvoice(db, key(), { visitId, patientId: pid }));
+    await w.as(w.FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: w.facial, quantity: 1 }]));
+    await w.as(w.FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "balance", amount }] as never));
+  };
+  it("a visit the first undo gave to the second person is still hers: she paid it with her own money", async () => {
+    const [kept, dup] = await people(2);
+    const first = await merge(kept, dup);
+    const visit = await w.visit(kept, w.A.b1);
+    await topUp(kept, 100_000);
+    await pays(kept, visit, 100_000);
+    const hers = asked(await view(first), () => true);
+    expect(await undo(first, hers)).toMatchObject({ moved: 0, short: 0 });
+    const again = await merge(kept, dup);
+    await topUp(kept, 500_000);
+    const inv = (await w.h.admin.query(`select id from invoices where visit_id = $1`, [visit])).rows[0].id as string;
+    await w.as(w.FO, (db) => receivePayment(db, key(), inv, [{ method: "balance", amount: 500_000 }] as never));
+    expect(await undo(again, top(await view(again)))).toMatchObject({ moved: 0, short: 0 });
+  });
+  it("in the other direction too: her visit's money is not the kept person's", async () => {
+    const [kept, dup] = await people(2);
+    const first = await merge(kept, dup);
+    const visit = await w.visit(kept, w.A.b1);
+    await topUp(kept, 100_000);
+    await pays(kept, visit, 100_000);
+    await undo(first, asked(await view(first), () => true));
+    const again = await merge(dup, kept);
+    await topUp(dup, 500_000); // the second person's, who is the kept one now
+    const inv = (await w.h.admin.query(`select id from invoices where visit_id = $1`, [visit])).rows[0].id as string;
+    await w.as(w.FO, (db) => receivePayment(db, key(), inv, [{ method: "balance", amount: 500_000 }] as never));
+    expect(await undo(again)).toMatchObject({ moved: 0, short: 0 });
+  });
+  it("with a third person there all the time: what the first undo took out is not counted as the kept person's", async () => {
+    const [kept, b, c] = await people(3);
+    const mc = await merge(kept, c);
+    const mb = await merge(kept, b);
+    await topUp(kept, 600_000); // C's
+    const cTop = top(await view(mc));
+    await topUp(kept, 600_000); // B's
+    const bTop = top(await view(mb)).filter((x) => x.id !== cTop[0].id);
+    expect(await undo(mb, bTop)).toMatchObject({ moved: 600_000, short: 0 });
+    await pay(b, 600_000); // B spends her own
+    const again = await merge(kept, b);
+    const visit = await pay(kept, 600_000); // B's, with C's money
+    expect(await undo(mc, cTop)).toMatchObject({ moved: 0, short: 600_000 });
+    await approve(mc);
+    expect(await undo(again, [{ kind: "visit", id: visit }])).toMatchObject({ moved: 0, short: 0 });
+    expect([await w.balance(kept), await w.balance(b), await w.balance(c)]).toEqual([0, 0, 600_000]);
+  });
+});
+
+describe("both used each other's money", () => {
+  it("a purchase with the second person's money, cancelled: the split is as before that purchase", async () => {
+    const [kept, dup] = await people(2);
+    await topUp(kept, 3_000_000);
+    const m = await merge(kept, dup);
+    const first = await buy(kept); // the second person, with the kept person's money
+    await topUp(kept, 3_000_000); // the second person's
+    const hers = [{ kind: "invoice", id: first.invoiceId }, ...asked(await view(m), (r) => r.kind === "balance_top_up")];
+    const before = (await view(m, hers)).outcome!;
+    expect(before).toMatchObject({ moved: 3_000_000, short: 3_000_000 });
+    const second = await buy(kept); // the kept person
+    await w.as(w.MGR, (db) => cancelPackage(db, key(), second.pkg, "Batal uji"));
+    expect((await view(m, hers)).outcome).toMatchObject({ moved: before.moved, left: before.left, short: before.short, short_person: before.short_person });
+  });
+});

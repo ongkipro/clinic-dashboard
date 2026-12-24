@@ -18,7 +18,7 @@ import { BranchPriceTab } from "../harga-cabang/summary";
 import { KIND_LABEL, rupiah, SCOPE_LABEL, TAX_LABEL } from "../labels";
 import { Facts, KIND_ICON, RefusedPage, VersionList } from "../page-parts";
 
-export const metadata: Metadata = { title: "Item Katalog — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Item Katalog" };
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 function Clinical({ v }: { v: VersionRow }) {

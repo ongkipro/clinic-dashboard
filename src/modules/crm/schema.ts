@@ -479,3 +479,40 @@ export const surveys = pgTable(
       and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and ${t.recordedAs} in (${inList(SURVEY_RECORDERS)})`),
   ],
 );
+
+// Diajak oleh (q-market-7): which patient brought a new one, on the patient or on the lead they came from. One level; no money, no code. A change supersedes; rows stay.
+// may_know: the new patient agreed that the inviter is told.
+export const patientReferrals = pgTable(
+  "patient_referrals",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id"), // where it was written down
+    patientId: uuid("patient_id"),
+    leadId: uuid("lead_id"),
+    inviterId: uuid("inviter_id").notNull(),
+    mayKnow: boolean("may_know").notNull(),
+    state: text("state", { enum: ["active", "superseded"] }).notNull().default("active"),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    unique("patient_referrals_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("patient_referrals_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("patient_referrals_one_patient").on(t.tenantId, t.patientId).where(sql`${t.state} = 'active' and ${t.patientId} is not null`),
+    uniqueIndex("patient_referrals_one_lead").on(t.tenantId, t.leadId).where(sql`${t.state} = 'active' and ${t.leadId} is not null`),
+    index("patient_referrals_inviter_idx").on(t.tenantId, t.inviterId),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_referrals_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_referrals_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_referrals_lead_fk", columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_referrals_inviter_fk", columns: [t.tenantId, t.inviterId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_referrals_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("patient_referrals_check", sql`${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and num_nonnulls(${t.patientId}, ${t.leadId}) = 1
+      and ${t.inviterId} is distinct from ${t.patientId} and ${t.recordedAs} in ('owner','manager','fo_cashier','central_cs','bc')
+      and ${t.state} in ('active','superseded') and ((${t.state} = 'superseded') = (${t.supersededAt} is not null))`),
+  ],
+);

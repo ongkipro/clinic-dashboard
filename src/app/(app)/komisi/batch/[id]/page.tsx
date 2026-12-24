@@ -2,7 +2,7 @@
 // Ajukan Persetujuan (finance, after the closing day), Setujui Batch in Persetujuan (owner, not the requester), Tandai Dibayar (finance),
 // Ekspor per penerima (CSV, once submitted). No patient data.
 import { cn } from "cn";
-import { Banknote, Download, HandCoins, ListChecks, Percent } from "lucide-react";
+import { Banknote, Download, HandCoins, ListChecks, Percent, ReceiptText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -14,15 +14,16 @@ import { DetailPage, ListPage } from "../../../../../components/templates/templa
 import { buttonVariants } from "../../../../../components/ui/button";
 import { FormNotice } from "../../../../../components/ui/form-notice";
 import { LoadingList, SuccessNotice } from "../../../../../components/ui/states";
-import type { BatchBranch, BatchLine } from "../../../../../modules/commission/commission";
+import type { BatchBranch, BatchLine, TaxCorrection } from "../../../../../modules/commission/commission";
 import { LIMIT_REACHED } from "../../../keuangan/export-refusal";
 import { BATCH_READERS, loadBatch } from "../../data";
 import { MarkPaidForm, SubmitBatchForm } from "../../forms";
+import { SETTLED } from "../../slip-rows";
 import { BATCH, closes, day, METHOD, month, overdue, rp, TYPE } from "../../labels";
 
-export const metadata: Metadata = { title: "Batch Komisi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Batch Komisi" };
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const BACK = { label: "Rekap Komisi & Batch", href: "/komisi" };
+const BACK = { label: "Rekap Komisi", href: "/komisi" };
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -48,6 +49,7 @@ function columns(lines: BatchLine[], slip?: (staff: string) => string): [DataCol
     ...parts,
     { id: "dibayarkan", label: taxed ? "Sebelum pajak" : "Dibayarkan", numeric: true, cell: (l) => <span className="font-semibold">{rp(Number(l.net_payable))}</span>, total: rp(sum(lines, (l) => Number(l.net_payable))) },
     ...(taxed ? [{ id: "pajak", label: "Pajak dipotong", numeric: true, cell: (l: BatchLine) => rp(less(l.withheld ?? 0)), total: rp(less(sum(lines, (l) => Number(l.withheld ?? 0)))) },
+      ...part("koreksi-pajak", "Koreksi pajak", (l) => less(l.tax_corrected ?? 0)),
       { id: "diterima", label: "Diterima", numeric: true, cell: (l: BatchLine) => rp(Number(l.net_payable) - Number(l.withheld ?? 0)), total: rp(sum(lines, (l) => Number(l.net_payable) - Number(l.withheld ?? 0))) }] : []),
     ...(now ? part("sisa", "Sisa utang", (l) => Number(l.carry_forward_out)) : []),
   ];
@@ -59,7 +61,28 @@ const byBranch = (rows: BatchBranch[]): [DataColumn<BatchBranch>, ...DataColumn<
   return [{ id: "cabang", label: "Cabang", cell: (b) => b.branch }, col("komisi", "Komisi", (b) => b.earned - b.lowered), col("potongan", "Potongan utang lama", (b) => minus(b.recovered)),
     ...(rows.some((b) => b.between !== 0) ? [col("antar", "Antar cabang", (b) => minus(b.between))] : []), col("dibayarkan", "Dibayarkan", (b) => b.paid)];
 };
+// 0349: every correction of the tax of a paid batch, newest first
+const corrections: [DataColumn<TaxCorrection>, ...DataColumn<TaxCorrection>[]] = [
+  { id: "orang", label: "Penerima", cell: (x) => x.staff }, { id: "tanggal", label: "Dicatat", cell: (x) => `${day(x.on)} · ${x.by}` }, { id: "alasan", label: "Alasan", cell: (x) => x.reason },
+  { id: "selisih", label: "Selisihnya", cell: (x) => SETTLED[x.method](Number(x.amount) > 0) }, { id: "nilai", label: "Pajak", numeric: true, cell: (x) => `${Number(x.amount) > 0 ? "+" : ""}${rp(Number(x.amount))}` },
+  { id: "menjadi", label: "Menjadi", numeric: true, cell: (x) => rp(Number(x.withheld_after)) },
+];
 const HALF = "Utang lama dipotong paling banyak setengah dari komisi bulan itu. Sisanya dibawa ke batch berikutnya.";
+// Question 49 (PP 36/2021 Pasal 63(3), 65): of an employee all deductions of one payment together stay within half, also those in payroll, and a debt needs a
+// written agreement. set_off (the same money earned again) can bring the batch itself above half; it is said by name, never changed here.
+const over = (l: BatchLine) => 2 * Number(l.recovered) > Number(l.gross) - Number(l.lowered);
+function DebtNotes({ lines, debt }: { lines: BatchLine[]; debt: { employees: string[]; missing: string[] } }) {
+  if (debt.employees.length === 0) return null;
+  const names = (ids: string[]) => lines.filter((l) => ids.includes(l.staff_id)).map((l) => l.staff).join(", ");
+  const high = debt.employees.filter((id) => lines.some((l) => l.staff_id === id && over(l)));
+  return (
+    <section aria-label="Potongan utang pegawai" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] bg-warning-soft px-4 py-3 text-sm text-warning [overflow-wrap:anywhere]">
+      <p className="m-0">Untuk pegawai, semua potongan sekali bayar paling banyak setengah upahnya. Potongan lewat gaji ikut dihitung.</p>
+      {debt.missing.length > 0 && <p className="m-0"><strong className="font-medium">Kesepakatan tertulis belum dicatat: </strong>{`${names(debt.missing)}. Owner atau Admin Pusat mencatatnya di Staf, bagian Status Kerja.`}</p>}
+      {high.length > 0 && <p className="m-0"><strong className="font-medium">Potongan lebih dari setengah: </strong>{`${names(high)}, karena komisi yang sama dihitung ulang bulan ini. Jangan potong lagi lewat gaji.`}</p>}
+    </section>
+  );
+}
 
 async function Body({ params, searchParams }: Props) {
   const { id } = await params;
@@ -85,30 +108,37 @@ async function Body({ params, searchParams }: Props) {
         : <Link href="/persetujuan" className={cn(buttonVariants(), "no-underline")}><ListChecks aria-hidden="true" />Setujui di Persetujuan</Link>)
     : b.state === "approved" ? <p className={muted}>Menunggu Keuangan menandai batch ini dibayar.</p>
     : null;
+  const waits = !step || d.d.can_submit || d.d.can_pay || (b.state === "pending_approval" && d.d.can_approve && !b.submitted_by_me) ? null : step; // only a sentence: no card for it
+  const notes = [preview.length > 0 && "Angka sementara, masih bisa berubah sampai batch diajukan.", lines.some((l) => Number(l.recovered) > 0) && HALF,
+    lines.length > 0 && lines.every((l) => l.withheld === null || l.withheld === undefined) && "Angka di sini sebelum pajak penghasilan."].filter(Boolean).join(" ");
   return (
     <DetailPage
       back={BACK}
       title={`Batch ${month(b.period)}`}
       avatar={<HandCoins />}
-      subtitle={`Komisi staf sampai ${until} yang belum pernah dibayar`}
+      subtitle={b.state === "paid" ? `Komisi staf sampai ${until}` : `Komisi staf sampai ${until} yang belum pernah dibayar`}
       meta={[b.state === "paid" && b.paid_at && `Dibayar ${day(b.paid_at)} · ${METHOD[b.paid_method ?? "transfer"]}`, b.state !== "paid" && b.pay_on && `Tanggal bayar ${day(b.pay_on)}${overdue(b) ? ", sudah lewat" : ""}`, d.d.role === "auditor" && "Mode baca"].filter(Boolean).join(" · ") || undefined}
       status={{ tone: BATCH[b.state][1], label: BATCH[b.state][0] }}
-      secondary={[{ label: "Aturan Komisi", href: "/komisi/aturan", icon: <Percent aria-hidden="true" /> }, ...(b.state === "draft" ? [] : [{ label: "Ekspor per penerima (CSV)", href: `/komisi/batch/${b.id}/ekspor`, icon: <Download aria-hidden="true" />, download: true }])]}
+      secondary={[{ label: "Aturan Komisi", href: "/komisi/aturan", icon: <Percent aria-hidden="true" /> }, ...(b.state === "draft" ? [] : [{ label: "Ekspor per penerima (CSV)", href: `/komisi/batch/${b.id}/ekspor`, icon: <Download aria-hidden="true" />, download: true }]),
+        ...(d.d.can_correct_tax ? [{ label: "Koreksi Pajak", href: `/komisi/batch/${b.id}/koreksi-pajak`, icon: <ReceiptText aria-hidden="true" /> }] : [])]}
       sections={[
-        ...(step ? [{ id: "aksi", label: "Langkah berikutnya", content: step }] : []),
+        // beside a short table; a table with the parts of the amount needs the whole row
+        ...(step && !waits ? [{ id: "aksi", label: "Langkah berikutnya", side: cols.length <= 5, content: step }] : []),
         lines.length > 0
           ? { id: "penerima", label: `Penerima (${lines.length})`, bare: true, content: <DataTable caption="Penerima komisi" from={cols.length > 3 ? "64em" : "48em"} rows={lines} rowKey={(l) => l.staff_id} columns={cols} /> }
           : { id: "penerima", label: "Penerima", content: <p className={muted}>{b.state === "draft"
             ? "Belum ada komisi untuk batch ini."
             : "Tidak ada komisi di batch ini."}</p> },
         ...(branches.length > 1 ? [{ id: "cabang", label: "Per cabang", bare: true, content: <DataTable caption="Batch per cabang" from="48em" rows={branches} rowKey={(x) => x.branch} columns={byBranch(branches)} /> }] : []),
+        ...((d.d.tax_corrections ?? []).length > 0 ? [{ id: "koreksi", label: "Koreksi pajak", bare: true, content: <DataTable caption="Koreksi pajak" from="48em" rows={d.d.tax_corrections!} rowKey={(x) => x.id} columns={corrections} /> }] : []),
       ]}
     >
       {sp.ekspor === "batas" && <FormNotice answer={{ error: LIMIT_REACHED }} />}
       {sp.diajukan === "1" && b.state !== "draft" && <SuccessNotice message="Batch diajukan. Owner menyetujuinya di Persetujuan." />}
-      {preview.length > 0 && <p className={muted}>Angka sementara, masih bisa berubah sampai batch diajukan.</p>}
-      {lines.some((l) => Number(l.recovered) > 0) && <p className={muted}>{HALF}</p>}
-      {lines.length > 0 && lines.every((l) => l.withheld === null || l.withheld === undefined) && <p className={muted}>Angka di sini sebelum pajak penghasilan.</p>}
+      {waits}
+      {d.debt && b.state !== "paid" && <DebtNotes lines={lines} debt={d.debt} />}
+      {notes && <p className={cn(muted, "max-w-[70ch]")}>{notes}</p>}
+      {sp.koreksi === "1" && (d.d.tax_corrections ?? []).length > 0 && <SuccessNotice message="Koreksi dicatat. Slip orang itu sudah memuatnya. Perbaiki juga bukti potongnya di Coretax." />}
       {sp.dibayar === "1" && b.state === "paid" && <SuccessNotice message="Batch ditandai dibayar." />}
     </DetailPage>
   );

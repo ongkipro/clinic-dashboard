@@ -6,11 +6,12 @@ import { Building2, ClipboardList, Receipt, Wallet } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { StatusBadge } from "../../../components/ui/status-badge";
-import { billingList, type BillingGates } from "../../../modules/vendor/billing/console";
+import { billingList, type BillingGates, type DecisionKind } from "../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { Attention, ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen } from "../_lib/shell";
 import s from "../_lib/console.module.css";
-import { rupiah } from "./labels";
+import { day, rupiah } from "./labels";
+import { KIND, nearPkpLimit, SETTINGS_HREF } from "./pengaturan/labels";
 
 export const metadata: Metadata = { title: "Tagihan Server" };
 
@@ -18,40 +19,15 @@ const HREF = "/vendor/tagihan";
 const TITLE = "Tagihan Server";
 const count = new Intl.NumberFormat("id-ID");
 
-// The owner decisions that hold billing (Q-13, Q-16, BILL-33). Codes stay out of the copy; each row says what is held. The console has
-// no write path for these rows (vendor_billing_policy, autolaris_settlement_rules, vendor_profile tax evidence are set by the platform
-// operator outside the console), so the list says so once and links to no form.
-function decisions(g: BillingGates) {
-  return [
-    {
-      key: "settlement",
-      done: g.settlement_confirmed,
-      title: "Aturan kapan pembayaran AutoLaris dianggap lunas",
-      held: "Pembayaran yang tampak lunas harus ditinjau dulu, tidak otomatis lunas.",
-    },
-    {
-      key: "fee-bearer",
-      done: g.fee_bearer !== null,
-      title: "Siapa yang menanggung biaya QRIS/VA",
-      answer: g.fee_bearer === "tenant" ? "Klinik" : "Vendor",
-      held: "Klinik belum bisa membayar lewat QRIS/VA.",
-      // The database takes payments only with "tenant" (0120 fee_policy_unsupported), so this answer still holds them.
-      still: g.fee_bearer === "vendor" ? "Klinik belum bisa membayar lewat QRIS/VA: sistem baru mendukung biaya yang ditanggung klinik." : undefined,
-    },
-    {
-      key: "tax-treatment",
-      done: g.tax_treatment_set,
-      title: "Perlakuan pajak tagihan",
-      held: "Tagihan baru belum bisa terbit.",
-    },
-    {
-      key: "vendor-tax",
-      done: g.vendor_tax_status_set,
-      title: "Status pajak vendor (PKP atau bukan) dan buktinya",
-      held: "Tagihan baru belum bisa terbit.",
-    },
-  ];
-}
+// The values that hold billing while they are empty (Q-13, Q-16, BILL-33; 0331): asked and approved on Pajak & Rekening.
+const decisions = (g: BillingGates): { kind: DecisionKind; done: boolean }[] => [
+  { kind: "tax_status", done: g.vendor_tax_status_set },
+  { kind: "tax_treatment", done: g.tax_treatment_set },
+  { kind: "bank_account", done: g.bank_account_set },
+  { kind: "income_tax", done: g.income_tax_set },
+  { kind: "settlement_rule", done: g.settlement_confirmed },
+  { kind: "fee_bearer", done: g.fee_bearer !== null },
+];
 
 export default async function TagihanPage() {
   const gate = await consoleGate();
@@ -70,17 +46,27 @@ export default async function TagihanPage() {
   const totalRequests = tenants.reduce((acc, t) => acc + t.pending_requests, 0);
   const rows = decisions(gates);
   const waiting = rows.filter((c) => !c.done).length;
-  // Only the platform owner decides; the other roles read who decides.
-  const decider = gate.user.roles.includes("platform_owner") ? "Anda (Pemilik Platform)" : "Pemilik Platform";
+  const first = tenants.filter((t) => t.first_bill !== null);
+  const transfers = tenants.filter((t) => t.transfers_waiting > 0);
+  const slips = tenants.filter((t) => t.slips_waiting > 0);
+  const work = (t: (typeof tenants)[number]) => [t.transfers_waiting > 0 && `${t.transfers_waiting} transfer menunggu konfirmasi`, t.slips_waiting > 0 && `${t.slips_waiting} bukti potong perlu diperiksa`]
+    .filter(Boolean).join(", ");
 
   return shell(
     <div className={s.page}>
-      <div className={s.head}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya.</p>
+      <div className={s.header}>
+        <div className={s.head}>
+          <h1 className={s.title}>{TITLE}</h1>
+          <p className={s.lead}>Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya.</p>
+        </div>
+        <Link prefetch={false} className={s.plain} href={SETTINGS_HREF}>Pajak & Rekening</Link>
       </div>
       {waiting > 0 && (
-        <Attention href="#keputusan" goes="Lihat keputusan">Penagihan tertahan: {waiting} keputusan belum diambil.</Attention>
+        <Attention href={SETTINGS_HREF} goes="Buka Pajak & Rekening">{`${waiting} nilai penagihan belum lengkap.`}</Attention>
+      )}
+      {gates.pending_decisions > 0 && <Attention href={`${SETTINGS_HREF}#menunggu`} goes="Lihat pengajuan">{`${gates.pending_decisions} pengajuan nilai penagihan menunggu persetujuan.`}</Attention>}
+      {nearPkpLimit(r.data.billed_this_year, r.data.is_pkp) && (
+        <Attention href={SETTINGS_HREF} goes="Buka Pajak & Rekening">{`Tagihan tahun ini ${rupiah(r.data.billed_this_year)}, mendekati batas wajib PKP Rp4,8 miliar.`}</Attention>
       )}
       {tenants.length > 0 && (
         <ul className={s.kpiGrid} aria-label="Ringkasan tagihan server">
@@ -105,6 +91,35 @@ export default async function TagihanPage() {
             <p className={s.kpiValue}>{count.format(totalReviews)}</p>
           </li>
         </ul>
+      )}
+      {first.length > 0 && (
+        <section className={s.section} aria-labelledby="pertama">
+          <h2 id="pertama" className={s.sectionTitle}>Menunggu Tagihan Pertama</h2>
+          <ul className={`${s.facts} list-none`}>
+            {first.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-first-bill>
+                <div className="min-w-0 flex-[1_1_16rem]">
+                  <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link>
+                  <p className={s.boxMuted}>{`Beroperasi sejak ${day(t.first_bill!.since)}. Biaya ${rupiah(t.first_bill!.fee)} sebulan${t.first_bill!.fee_default ? ", biaya standar" : ""}. ${t.first_bill!.bills} tagihan siap terbit.`}</p>
+                </div>
+                {t.first_bill!.held ? <StatusBadge tone="warning">Tertahan: pajak belum lengkap</StatusBadge> : <Link prefetch={false} className={s.plain} href={`/vendor/tagihan/${t.id}`}>Periksa dan Terbitkan</Link>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(transfers.length > 0 || slips.length > 0) && (
+        <section className={s.section} aria-labelledby="diperiksa">
+          <h2 id="diperiksa" className={s.sectionTitle}>Perlu Diperiksa</h2>
+          <ul className={`${s.facts} list-none`}>
+            {tenants.filter((t) => t.transfers_waiting > 0 || t.slips_waiting > 0).map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link>
+                <span className={s.boxMuted}>{work(t)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {tenants.length === 0 ? (
         <ListEmpty title="Belum ada klinik yang ditagih.">Klinik muncul di sini setelah statusnya Aktif.</ListEmpty>
@@ -152,23 +167,19 @@ export default async function TagihanPage() {
         </section>
       )}
       <section className={s.section} aria-labelledby="keputusan">
-        <h2 id="keputusan" className={`${s.sectionTitle} scroll-mt-20`}>Keputusan Penagihan</h2>
-        {waiting > 0 && (
-          <p className={s.boxMuted}>
-            Diputuskan oleh {decider}. Belum ada formulirnya di konsol ini: kirim keputusan dan buktinya ke pengelola server untuk dicatat.
-          </p>
-        )}
+        <h2 id="keputusan" className={`${s.sectionTitle} scroll-mt-20`}>Nilai Penagihan</h2>
         <ul className={`${s.facts} list-none`}>
           {rows.map((d) => (
-            <li key={d.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border py-3 last:border-b-0" data-decision={d.key} data-done={d.done}>
+            <li key={d.kind} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-decision={d.kind} data-done={d.done}>
               <div className="min-w-0 flex-[1_1_16rem]">
-                <p className={s.cardTitle}>{d.title}</p>
-                {(!d.done || d.still) && <p className={s.boxMuted}>{d.still ?? d.held}</p>}
+                <p className={s.cardTitle}>{KIND[d.kind].title}</p>
+                {!d.done && <p className={s.boxMuted}>{KIND[d.kind].held}</p>}
               </div>
-              <StatusBadge tone={d.done ? "success" : "warning"}>{d.done ? d.answer ?? "Sudah diputuskan" : "Belum diputuskan"}</StatusBadge>
+              <StatusBadge tone={d.done ? "success" : "warning"}>{d.done ? "Sudah berlaku" : "Belum diisi"}</StatusBadge>
             </li>
           ))}
         </ul>
+        <p className={s.boxMuted}>Diajukan Keuangan Vendor atau Pemilik Platform, lalu disetujui Pemilik Platform lain di <Link prefetch={false} className={s.inlineLink} href={SETTINGS_HREF}>Pajak & Rekening</Link>.</p>
       </section>
     </div>,
   );

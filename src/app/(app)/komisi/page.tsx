@@ -13,7 +13,7 @@ import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
-import { LinkTabs } from "../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../components/templates/own-tabs";
 import { EmptyState, LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { BatchSummary } from "../../../modules/commission/commission";
@@ -22,8 +22,8 @@ import { OpenBatchForm } from "./forms";
 import { BATCH, closes, day, month, overdue, rp } from "./labels";
 import { debtState } from "./piutang";
 
-export const metadata: Metadata = { title: "Rekap Komisi & Batch — Clinic Dashboard" };
-const TITLE = "Rekap Komisi & Batch";
+export const metadata: Metadata = { title: "Rekap Komisi" };
+const TITLE = "Rekap Komisi";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 // The recipients of a draft are fixed when it is submitted (0102), so its figures are not Rp0; the batch itself shows them as they stand (0269).
@@ -43,7 +43,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const open = l.receivables.filter((r) => r.state === "open" && !r.deferred);
   const adj = Number(l.unbatched.adjustments);
   return (
-    <ListPage as="section" title={TITLE} subtitle="Komisi staf dikumpulkan per bulan dalam satu batch, lalu disetujui Owner dan dibayar." tabs={siblings(l.role, "rekap-komisi")} state={{ kind: "rows" }}
+    <ListPage as="section" title={TITLE} subtitle="Komisi staf per bulan dalam satu batch, disetujui Owner, lalu dibayar." tabs={siblings(l.role, "rekap-komisi")} state={{ kind: "rows" }}
       actionSlot={l.can_open && <OpenBatchForm ctx={d.ctx} period={lastMonth()} max={lastMonth()} />}>
       {l.role === "auditor" && <p className={muted}>Mode baca: auditor melihat batch tanpa mengubahnya.</p>}
       <Card role="region" aria-label="Komisi belum masuk batch">
@@ -67,7 +67,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
           {l.batches.length > 0 && (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <LinkTabs label="Status batch" ariaCurrent="true" items={chips} />
+              <SecondTrack label="Status batch" short="Status" items={chips} />
               {state && <Link href="/komisi" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "no-underline")}>Hapus Filter</Link>}
             </div>
           )}

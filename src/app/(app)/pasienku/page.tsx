@@ -10,7 +10,7 @@ import { PASIENKU_LOADING } from "./cells";
 import { loadPasienku } from "./data";
 import { Pasienku } from "./view";
 
-export const metadata: Metadata = { title: "Pasienku — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pasienku" };
 const TITLE = "Pasienku";
 
 async function Body() {

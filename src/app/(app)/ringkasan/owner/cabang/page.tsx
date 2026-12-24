@@ -11,7 +11,7 @@ import { LEAGUE_KEYS, type LeagueKey } from "../model";
 import { periodTabs } from "../period";
 import { BranchLeague, LeagueLoading } from "../view";
 
-export const metadata: Metadata = { title: "Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cabang" };
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 

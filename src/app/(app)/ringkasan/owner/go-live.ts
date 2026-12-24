@@ -37,7 +37,7 @@ const POINT: Record<string, { title: string; href?: string; vendor?: string; fac
   entity_tax: { title: "Badan usaha dan pajak", href: "/pengaturan/pajak", facts: (k) => k === "pajak" },
   money_settings: { title: "Uang dan kasir", href: "/pengaturan/uang", facts: (k) => k === "metode-bayar" },
   // What a branch offers and holds can only be chosen once services and items exist, so those facts wait here and not under the branch.
-  catalog: { title: "Layanan, harga dan barang", href: "/layanan", facts: (k) => ["katalog", "pelaksana", "barang"].includes(k) || /-(layanan|harga|stok)$/.test(k) },
+  catalog: { title: "Layanan, harga dan barang", href: "/layanan", facts: (k) => ["katalog", "pelaksana", "barang"].includes(k) || /-(layanan|harga|stok|depot)$/.test(k) },
   payment_port: { title: "Pembayaran QRIS dan kartu", vendor: "KlinikMu menyiapkan sambungannya." },
   waba: { title: "Nomor WhatsApp klinik", vendor: "KlinikMu menyiapkan sambungannya." },
   satusehat: { title: "Sambungan SATUSEHAT", vendor: "KlinikMu menyiapkan sambungannya." },
@@ -111,11 +111,13 @@ export function goLiveRows(codes: readonly string[], branches: readonly GoLiveBr
         clinicPoint(ORDER.indexOf(item), code, p.title, items.some((i) => i.key.endsWith("-staf")) ? "/staf" : p.href!, code, items);
       }
     } else if (early && code === "checklist:not_seeded") {
-      add(ORDER.indexOf("start"), { key: code, title: "KlinikMu memulai penyiapan", who: "KlinikMu", note: "Setelah perjanjian disetujui. Lalu data cabang, staf, layanan, stok, dan pajak muncul di daftar ini.", codes: [code], items: [] });
+      add(ORDER.indexOf("start"), { key: code, title: "KlinikMu memulai penyiapan", who: "KlinikMu", note: `${codes.some((c) => c.startsWith("agreement:")) ? "Setelah perjanjian disetujui." : "Perjanjian sudah disetujui; kabari KlinikMu bila belum dimulai."} Lalu data cabang, staf, layanan, stok, dan pajak muncul di daftar ini.`, codes: [code], items: [] });
     } else if (kind === "vendor") shared("vendor", "Kesiapan KlinikMu", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
     else shared("other", "Pemeriksaan akhir", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
   }
-  if (rows.length > 0 && !early) Object.entries(FIRST_PATIENT).forEach(([key, r], n) => {
+  // Every point ticked, and the clinic still closed: the list says who acts now instead of leaving the page (the line above every page points here).
+  if (codes.length === 0) add(ORDER.length, { key: "open", title: "KlinikMu membuka klinik", who: "KlinikMu", note: "Semua syarat sudah lengkap. Setelah dibuka, pasien bisa dilayani. Kabari KlinikMu bila belum juga dibuka.", codes: [], items: [] });
+  if (!early) Object.entries(FIRST_PATIENT).forEach(([key, r], n) => {
     const [i] = take((x) => x.key === key);
     if (i) add(ORDER.indexOf("first_patient") + n / 10, { key, title: r.title, who: "Klinik", note: r.note, href: i.href, codes: [], items: [] });
   });

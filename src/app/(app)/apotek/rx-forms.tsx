@@ -13,6 +13,7 @@ import { FIELD_HINT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelPickupAction, compoundAction, copyAction, daysAction, pickupAction, type RxFormState, splitAction } from "./rx-actions";
+import { FORM_LABEL } from "./labels";
 import { MAX_INGREDIENTS } from "./rx-model";
 
 function Key() {
@@ -125,12 +126,26 @@ export function CancelPickupForm({ ctx, pickup, name }: { ctx: RenderedContext; 
 }
 
 export type BatchChoice = { value: string; label: string };
-export function CompoundForm({ ctx, dispensing, batches, today }: { ctx: RenderedContext; dispensing: string; batches: BatchChoice[]; today: string }) {
+const plus = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86_400_000).toISOString().slice(0, 10);
+export function CompoundForm({ ctx, dispensing, batches, today, days, forms }: { ctx: RenderedContext; dispensing: string; batches: BatchChoice[]; today: string; days: number | null; forms: { form: string; proposal: number; maximum: number }[] }) {
   const [s, act] = useActionState<RxFormState, FormData>(compoundAction, {});
   const [count, setCount] = useState(2);
   const [from, setFrom] = useState<Record<number, string>>({});
+  const [kind, setKind] = useState("");
+  const [dry, setDry] = useState(false);
+  const [useBy, setUseBy] = useState("");
+  const [store, setStore] = useState("ruang");
   if (s.ok) return <FormNotice answer={s} />;
   const v = s.values ?? {};
+  // P8: the form fills in the date, never past what it keeps; the pharmacist may change it
+  const limit = forms.find((x) => x.form === (kind === "setengah_padat" && dry ? "salep_tanpa_air" : kind));
+  const pick = (k: string, noWater: boolean) => {
+    setKind(k); setDry(noWater);
+    const f = forms.find((x) => x.form === (k === "setengah_padat" && noWater ? "salep_tanpa_air" : k));
+    if (f) setUseBy(plus(today, f.proposal));
+    if (k === "cair") setStore("dingin");
+  };
+  const long = !!limit && !!useBy && useBy > plus(today, limit.proposal);
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Buat racikan" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
@@ -156,9 +171,22 @@ export function CompoundForm({ ctx, dispensing, batches, today }: { ctx: Rendere
       </FieldGroup>
       <FieldGroup title="Etiket">
         <div className="grid min-w-0 gap-3 @t2/page:grid-cols-2">
-          <Field label="Batas pakai" help="Tidak melewati kedaluwarsa bahannya, paling lama 180 hari. Sediaan yang mengandung air biasanya jauh lebih singkat.">{(c) => <FormDatePicker {...c} name="use_by" required min={today} defaultValue={v.use_by ?? ""} />}</Field>
+          <Field label="Bentuk sediaan">{(c) => (
+            <FormSelect {...c} name="form" required value={kind} onValueChange={(k) => pick(k, dry)}>
+              <option value="" disabled>Pilih bentuk</option>
+              {(["setengah_padat", "kering", "cair", "cair_pengawet"] as const).map((k) => <option key={k} value={k}>{FORM_LABEL[k]}</option>)}
+            </FormSelect>
+          )}</Field>
+          <Field label="Batas pakai" help={limit ? `Usulan ${limit.proposal} hari, paling lama ${limit.maximum} hari, dan tidak melewati kedaluwarsa bahannya.` : "Terisi setelah bentuk sediaan dipilih."}>{(c) => <FormDatePicker {...c} key={`u${kind}${dry}`} name="use_by" required min={today} max={limit && plus(today, limit.maximum)} defaultValue={useBy} onValueChange={setUseBy} />}</Field>
+          {kind === "setengah_padat" && (
+            <label className="flex min-h-[var(--target)] min-w-0 items-center gap-3 text-sm @t2/page:col-span-2">
+              <input type="checkbox" name="tanpa_air" defaultChecked={dry} onChange={(e) => pick(kind, e.target.checked)} className="size-5 shrink-0 accent-primary" /><span className="min-w-0">Salep tanpa air (dasar vaselin atau minyak saja)</span>
+            </label>
+          )}
+          {long && <Field label="Alasan lebih lama dari usulan" className="@t2/page:col-span-2">{(c) => <FormInput {...c} name="use_by_reason" lock="none" required minLength={3} maxLength={200} defaultValue={v.use_by_reason ?? ""} placeholder="Contoh: dasar dari pabrik, stabil menurut lembar datanya" />}</Field>}
+          {limit && !!days && days > limit.maximum && <p role="status" className="m-0 text-sm font-medium text-warning [overflow-wrap:anywhere] @t2/page:col-span-2">{`Lama pakainya ${days} hari, lebih panjang dari umur racikan ini. Kembali ke Rincian Penyerahan dan serahkan sebagian dulu.`}</p>}
           <Field label="Cara simpan">{(c) => (
-            <FormSelect {...c} name="storage" required defaultValue={v.storage ?? "ruang"}>
+            <FormSelect {...c} name="storage" required value={store} onValueChange={setStore}>
               <option value="ruang">Suhu ruang, di bawah 30°C</option>
               <option value="sejuk">Tempat sejuk, 8 sampai 15°C</option>
               <option value="dingin">Kulkas, 2 sampai 8°C</option>

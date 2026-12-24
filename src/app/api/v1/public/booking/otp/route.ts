@@ -192,6 +192,7 @@ export async function POST(request: NextRequest) {
       otpCode,
       intentToken,
       clientIp,
+      promoWish: form.get("promo") === "ya",
     });
 
     if (res.state === "not_found") {

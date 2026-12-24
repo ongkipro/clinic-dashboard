@@ -5,13 +5,15 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { EmptyState, LoadingList, PermissionState } from "../../../../../../components/ui/states";
+import { readyFacts } from "../../../../../../modules/privacy/contacts/contacts";
 import { breachLetterPrinted, overview } from "../../../../../../modules/privacy/privacy";
 import { officerFrame } from "../../../calon-pasien/data";
 import { paperHead, printedAt } from "../../../head";
 import { at } from "../../../labels";
 import { BreachLetter } from "./letter";
+import { longDay, longTime } from "../../../../../../lib/ready-messages";
 
-export const metadata: Metadata = { title: "Surat Pemberitahuan Kebocoran — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Surat Pemberitahuan Kebocoran", robots: { index: false, follow: false } };
 const TITLE = "Surat Pemberitahuan Kebocoran";
 const BACK = { label: "Kebocoran", href: "/privasi?bagian=kebocoran" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,17 +22,17 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const d = UUID.test(id) ? await officerFrame(async (db, staffId) => {
     await breachLetterPrinted(db, id);
-    return { head: await paperHead(db, staffId), b: (await overview(db)).breaches.find((x) => x.id === id) };
+    return { head: await paperHead(db, staffId), facts: await readyFacts(db), b: (await overview(db)).breaches.find((x) => x.id === id) };
   }) : { kind: "not_found" as const };
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <><PageTitle title={TITLE} /><PermissionState object="register kebocoran" roles={["owner", "admin_pusat"]} role={d.role} /></>;
   if (d.kind === "not_found" || !d.v.b) return <><PageTitle title={TITLE} back={BACK} /><EmptyState message="Catatan kebocoran ini tidak ditemukan." /></>;
-  const { head, b } = d.v;
+  const { head, facts, b } = d.v;
   return (
     <>
-      <PageTitle title={TITLE} back={BACK} status={{ tone: "warning", label: "Draf" }} subtitle={`Batas mengirim ${at(b.deadlineAt)} WIB. Setelah dikirim, simpan buktinya di register kebocoran.`} />
-      <BreachLetter clinic={head.clinic} address={head.address} by={head.by} at={printedAt()} data={b.dataCategories}
-        how={`Diketahui pada ${at(b.awareAt)} WIB. ${b.description}`} contact={`Petugas Pelindungan Data ${head.clinic}${head.whatsapp ? `, WhatsApp ${head.whatsapp}` : ""}`} />
+      <PageTitle title={TITLE} back={BACK} subtitle={`Batas mengirim ${at(b.deadlineAt)} WIB.`} />
+      <BreachLetter legal={head.clinic} clinic={facts.clinic} address={head.address} by={head.by} at={printedAt()} today={longDay(new Date())} aware={longTime(b.awareAt)}
+        data={b.dataCategories} how={b.description} affected={b.affectedCount === null ? "" : `${b.affectedCount} orang`} officer={facts.officer ?? head.by} contact={facts.contact} />
     </>
   );
 }

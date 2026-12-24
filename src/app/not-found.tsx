@@ -7,9 +7,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "../components/ui/button";
+import { PRODUCT } from "../lib/product";
 
 export const metadata: Metadata = {
-  title: "Halaman tidak ditemukan — Clinic Dashboard",
+  title: `Halaman tidak ditemukan — ${PRODUCT}`,
   robots: { index: false, follow: false },
 };
 

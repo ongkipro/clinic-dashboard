@@ -1,9 +1,20 @@
 // Penarikan Batch (N08; migration 0221): the batches the facility head and the pharmacist may trace. Read-only and without patients: the
 // people a batch reached come from recallTrace (pharmacy.ts), which writes the audit log.
 import type pg from "pg";
-import { read } from "./stock";
+import { command, read } from "./stock";
 
 export const RECALL_MAX = 100; // one more is read, so the page knows whether it shows everything
 export type RecallRow = { id: string; name: string; unit: string; batch_no: string; expiry: string; state: "active" | "quarantined" | "temperature_excursion" | "recalled"; quantity: number;
-  hold: { reason: string; at: string } | null };
-export const recallList = (db: pg.ClientBase, query: string) => read<{ branch_name: string; rows: RecallRow[] }>(db, `select stock_recall_list($1) as r`, [query]);
+  hold: { reason: string; at: string } | null; letter: RecallLetter | null };
+export type RecallClass = "I" | "II" | "III";
+/** P14 (0330): the letter behind a recall. `contact_by`: when its patients should have been called (house rule); `outer_by`: the outer limit counted from the letter. */
+export type RecallLetter = { class: RecallClass | null; letter_no: string | null; letter_date: string | null; return_by: string | null; returned_on: string | null; note: string | null;
+  contact_by: string | null; outer_by: string | null };
+export type RecallLetterInput = { class?: RecallClass | null; letterNo?: string | null; letterDate?: string | null; returnBy?: string | null; returnedOn?: string | null; note?: string | null };
+/** All of it is optional, one of it is needed. A save is a new row; only for a batch that is recalled. */
+export async function saveRecallLetter(db: pg.ClientBase, key: string, batchId: string, l: RecallLetterInput) {
+  const p = Object.fromEntries(Object.entries({ class: l.class, letter_no: l.letterNo, letter_date: l.letterDate, return_by: l.returnBy, returned_on: l.returnedOn, note: l.note }).filter(([, v]) => v)) as Record<string, string>;
+  const out = await command<string>(db, "stock_recall_letter_save", key, { batch_id: batchId, letter: p }, `select stock_recall_letter_save($1, $2, $3::jsonb) as r`, [key, batchId, JSON.stringify(p)]);
+  return { id: out.result, replayed: out.replayed };
+}
+export const recallList = (db: pg.ClientBase, query: string) => read<{ today: string; branch_name: string; rows: RecallRow[] }>(db, `select stock_recall_list($1) as r`, [query]);

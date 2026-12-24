@@ -16,7 +16,7 @@ import { KIND_LABEL, rupiah } from "../labels";
 import { RefusedPage } from "../page-parts";
 import { type ListRow, loadPrices } from "./data";
 
-export const metadata: Metadata = { title: "Harga Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Harga Cabang" };
 
 const day = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: tz }).format(d);
 const nextText = (s: BranchSummary, b: PriceBranch) => (s.next ? `mulai ${day(s.next.effectiveFrom, b.timezone)}: ${s.next.price === null ? "harga normal" : rupiah(s.next.price)}` : null);

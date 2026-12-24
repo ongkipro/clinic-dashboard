@@ -18,7 +18,9 @@ import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_LABEL, SECTION_H2, SURFACE_CARD, SURFACE_PANEL } from "../../../../components/ui/form-styles";
 import type { LinkTabItem } from "../../../../components/ui/link-tabs";
 import { BlockedState } from "../../../../components/ui/states";
+import { ReadyText } from "../../../../components/ui/ready-text";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { longDay, longTime, repliesFor, type ReplyKey, REQUEST_REPLIES, requestReply } from "../../../../lib/ready-messages";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
   allowedLinkKinds,
@@ -40,7 +42,7 @@ import {
 } from "../../../../modules/privacy/requests";
 import { at, PURPOSE, type Section, SECTIONS, timeLeft } from "../labels";
 import type { CopyTaskFor } from "../../../../modules/privacy/copy-tasks";
-import { AssignDsrForm, BindSubjectForm, CloseDsrForm, ConfirmCopyHandoffForm, LinkEvidenceForm, MoveCopyTaskForm, SendCopyTaskForm, VerifyIdentityForm } from "./forms";
+import { AssignDsrForm, BindSubjectForm, CloseDsrForm, ConfirmCopyHandoffForm, CopyReadyForm, LinkEvidenceForm, MoveCopyTaskForm, SendCopyTaskForm, VerifyIdentityForm } from "./forms";
 import { counts, evidenceOf, type Filter, LINK_KIND, nextStep, OUTCOME, REFUSED, REQUESTER, shapeList, STATE, type Step, URGENCY, type ViewRow } from "./model";
 
 export const LIST = { label: "Permintaan Data Pasien", href: "/privasi/permintaan" };
@@ -137,7 +139,7 @@ export function RequestListView({ rows, filter, now, role }: { rows: DsrListRow[
       pane
       as="section"
       title={LIST.label}
-      subtitle="Permintaan pasien untuk melihat, memperbaiki, atau menghapus datanya. Dijawab dalam 3×24 jam."
+      subtitle="Permintaan pasien atas datanya. Dijawab dalam 3×24 jam."
       primaryAction={{ label: "Catat Permintaan", href: `${LIST.href}/baru`, icon: <Plus aria-hidden="true" /> }}
       tabs={segments("permintaan", role)}
       filters={rows.length === 0 ? undefined : (["open", "closed", "all"] as const).map((s) => ({
@@ -229,7 +231,7 @@ const NEXT_NOTE: Record<Step, string | undefined> = {
   tutup: undefined,
 };
 
-export function RequestDetailView({ detail, options, copy, ctx }: { detail: DsrDetail; options: DsrLinkOptions; copy: CopyTaskFor; ctx: RenderedContext }) {
+export function RequestDetailView({ detail, options, copy, ctx, facts }: { detail: DsrDetail; options: DsrLinkOptions; copy: CopyTaskFor; ctx: RenderedContext; facts?: { contact: string } }) {
   const u = urgency(detail, detail.now);
   const closed = detail.state === "closed";
   const next = nextStep(detail, options);
@@ -245,6 +247,14 @@ export function RequestDetailView({ detail, options, copy, ctx }: { detail: DsrD
   const handed = detail.right === "access" ? options.recordCopies[0] : undefined;
   const wibInput = (t: Date) => new Date(t.getTime() + 7 * 3_600_000).toISOString().slice(0, 19); // as the form's time field posts it
   const step = { ctx, id: detail.id };
+  const replies = repliesFor({ right: detail.right, verified: !!verified, closed });
+  const purposes = detail.restrictionStatuses.map((s) => RESTRICTION_PURPOSE_LABEL[s.purpose].toLowerCase()).join(", ");
+  const words = {
+    at: longTime(detail.receivedAt), due: longTime(deadlineAt(detail.receivedAt)), today: longDay(detail.now), contact: facts?.contact,
+    ready: copy.ready ? longDay(new Date(copy.ready.ready_on)) : undefined, branch: copy.ready?.branch_name, purpose: purposes || undefined,
+    reason: detail.outcomeBasisCode ? OUTCOME_BASIS_LABEL[detail.outcomeBasisCode].toLowerCase() : undefined,
+  };
+  const reply = (k: ReplyKey) => <ReadyText key={k} name={REQUEST_REPLIES[k][0]} text={requestReply(k, words)} />;
   const done = [
     detail.patientId && `Pasien: ${detail.mrn ?? "sudah dipilih"}`,
     verified && `Identitas diverifikasi: ${detail.identityMethod ? `${IDENTITY_METHOD_LABEL[detail.identityMethod]}, ` : ""}${at(verified)} WIB`,
@@ -339,6 +349,11 @@ export function RequestDetailView({ detail, options, copy, ctx }: { detail: DsrD
                   : <ConfirmCopyHandoffForm {...step} main={next === "salinan"} verifiedAt={verified} copies={copies} />}
                 {!task && copy.branches.length > 0 && copies.length > 0 && <Disclosure summary="Minta dokter memeriksa salinannya dulu"><div className="pt-1"><SendCopyTaskForm {...step} main={false} branches={copy.branches} /></div></Disclosure>}
                 {elsewhere.length > 0 && <Disclosure summary="Pindahkan ke cabang lain"><div className="pt-1"><MoveCopyTaskForm {...step} main={false} branches={elsewhere} /></div></Disclosure>}
+                {copy.branches.length > 0 && (
+                  <Disclosure summary={copy.ready ? `Salinan siap ${longDay(new Date(copy.ready.ready_on))} di ${copy.ready.branch_name}` : "Salinan siap tanggal"} open={!!task?.approved_at && !copy.ready}>
+                    <div className="pt-1"><CopyReadyForm ctx={ctx} id={detail.id} branches={copy.branches} today={wibInput(detail.now).slice(0, 10)} last={wibInput(new Date(detail.now.getTime() + 60 * 86_400_000)).slice(0, 10)} ready={copy.ready?.ready_on ?? null} /></div>
+                  </Disclosure>
+                )}
                 {copies.length === 0 && REFUSE}
               </Part>
             )}
@@ -374,6 +389,16 @@ export function RequestDetailView({ detail, options, copy, ctx }: { detail: DsrD
                 </Disclosure>
               )}
             </section>
+            {facts && (
+              <section aria-labelledby="pesan-siap" className={`grid min-w-0 gap-3 ${SURFACE_CARD}`}>
+                <div className="grid min-w-0 gap-1">
+                  <h2 id="pesan-siap" className={SECTION_H2}>Pesan untuk pemohon</h2>
+                  <p className={FIELD_HINT}>Salin, lengkapi yang di dalam kurung siku, lalu kirim dari ponsel klinik. Sebut jenis datanya saja, jangan isi rekam medis.</p>
+                </div>
+                {replies.slice(0, 2).map(reply)}
+                <Disclosure summary="Pesan lain"><div className="grid min-w-0 gap-3 pt-1">{(Object.keys(REQUEST_REPLIES) as ReplyKey[]).filter((k) => !replies.slice(0, 2).includes(k)).map(reply)}</div></Disclosure>
+              </section>
+            )}
             {(detail.links.length > 0 || closed) && (
               <section aria-labelledby="bukti-tertaut" className={`grid min-w-0 gap-2 ${SURFACE_CARD}`}>
                 <h2 id="bukti-tertaut" className={SECTION_H2}>{`Bukti yang ditautkan (${detail.links.length})`}</h2>

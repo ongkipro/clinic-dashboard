@@ -8,7 +8,7 @@ import { PaneList } from "../../../components/templates/rows";
 import { ReversalsWaiting } from "../kasir/paket-saldo/koreksi-sesi/list";
 import { loadInbox } from "./data";
 
-export const metadata: Metadata = { title: "Persetujuan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Persetujuan" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Kinds({ searchParams }: Props) {

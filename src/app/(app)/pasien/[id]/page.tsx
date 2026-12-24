@@ -8,7 +8,7 @@
 // Foto & Dokumen (HYG-AUDIT-43): the photos by angle across visits with Bandingkan, documents as download links (_media/panel.tsx).
 // Ubah Data (patient_update, revisioned) sits under Ringkasan for its editors; Salinan Rekam Medis is its own section for the
 // copy roles (HYG-AUDIT-22, 17:235), under Rekam Medis. BC Pembimbing (HYG-AUDIT-44) sits on the overview for the manager of the active branch.
-import { CalendarCheck, CalendarPlus, Wallet } from "lucide-react";
+import { CalendarCheck, CalendarPlus, TicketPercent, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -21,8 +21,10 @@ import { DetailPage, ListPage, PageTitle, RowList } from "../../../../components
 import { Button } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { ReadyText } from "../../../../components/ui/ready-text";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { adultText } from "../../../../lib/ready-messages";
 import { missingData, NO_OCCUPATION } from "../../../../modules/patients/empty";
 import { editSnapshot, NIK_COMPLETABLE, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
@@ -36,14 +38,15 @@ import { loadPatientProfile } from "./data";
 import { CompleteData } from "./complete";
 import { CorrectNik, EditPatient, GrantConsent, GuidingReplace, WithdrawConsent } from "./forms";
 import { RecordCopyPart } from "./record-copy";
+import { ReferralPart, VoucherPart } from "./voucher-part";
 import { ownConsent } from "./own-consent";
 import { CHANNEL, EDUCATION, GUARDIAN_DOC, IDENTITY, MARITAL, NO_NUMBER, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
-import { contactView, type InvoiceRow, SECTION, type Tab, type Tabs, type VisitRow } from "./tabs";
+import { CONTACT_MASKED, contactView, type InvoiceRow, SECTION, type Tab, type Tabs, type VisitRow } from "./tabs";
 import type { GuidingManage } from "../../../../modules/commission/commission";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PatientPackages } from "../../../../modules/packages/packages";
 
-export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Profil Pasien" };
 const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground";
 const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 // lazy: the profile carries no branch zone; Jakarta clock labelled WIB (upgrade: the registered branch's timezone from data.ts).
@@ -254,7 +257,7 @@ function Facts({ rows, lines = false }: { rows: [string, string][]; lines?: bool
 }
 
 const PART: Record<string, string> = { kontak: "Kontak", "catat-persetujuan": "Catat persetujuan" };
-const SIDE = ["kontak", "wali", "salinan", "catat-persetujuan"];
+const SIDE = ["kontak", "wali", "diajak-oleh", "voucher", "salinan", "catat-persetujuan"];
 const BACK = { label: "Daftar Pasien", href: "/pasien" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ bagian?: string | string[] }> };
 async function Body({ params, searchParams }: Props) {
@@ -271,6 +274,7 @@ async function Body({ params, searchParams }: Props) {
   // at 18 what was signed before can be signed again by the patient; under 18 a promo consent is not offered
   const taken = own.minor ? [...active, "marketing_wa" as const] : active.filter((x) => !own.old.includes(x));
   const contact = contactView(role, p.phone, p.address);
+  const shared = p.guardians.some((g) => g.phone !== null && g.phone === p.phone); // the guardian's number is not the patient's own
   const phone = (v: string | null) => contactView(role, v).phone;
   const visits = d.tabs.visits;
   const missing = missingData(p);
@@ -280,6 +284,10 @@ async function Body({ params, searchParams }: Props) {
     ringkasan: (
       <div className="grid min-w-0 gap-6">
         {own.ask && <p role="status" className="m-0 max-w-[70ch] text-sm" data-slot="sudah-18">Pasien sudah 18 tahun. Pastikan nomor HP ini miliknya sendiri dan minta persetujuannya sendiri di tab Persetujuan.</p>}
+        {own.ask && canRecordConsent && p.phone && !CONTACT_MASKED.includes(role) && (shared
+          ? <p className={muted}>Nomor HP ini juga nomor walinya, jadi jangan dikirimi pesan. Tanyakan langsung saat pasien datang.</p>
+          : <Disclosure summary="Pesan untuk pasien yang sudah 18 tahun"><ReadyText name="Pesan pembaruan izin" text={adultText(d.facts, p.fullName)} phone={p.phone} note="Kirim hanya kalau sudah dipastikan nomor ini dipakai pasien sendiri. Kalau belum pasti, tanyakan saat pasien datang." /></Disclosure>)}
+        {d.promoWish && <p role="status" className="m-0 max-w-[70ch] text-sm" data-slot="mau-promo">{`Pasien mencentang mau menerima promo saat booking online, ${at(d.promoWish)}. Bacakan teks Pesan promo, lalu catat persetujuannya di tab Persetujuan.`}</p>}
         {completes && <CompleteData ctx={d.ctx} patient={p.id} before={editSnapshot(p)} missing={missing} nik={NIK_COMPLETABLE.includes(p.identityType)} />}
         {!completes && missing.length > 0 && <p className="m-0 max-w-[70ch] text-sm" data-slot="data-kurang">{`Belum diisi: ${missing.join(", ")}. Tanyakan saat pasien datang.`}</p>}
         <Facts rows={[
@@ -343,6 +351,8 @@ async function Body({ params, searchParams }: Props) {
     resep: <Prescriptions tab={d.tabs.prescriptions} />,
     salinan: <Suspense fallback={<LoadingList rows={2} label="Memuat salinan" />}><RecordCopyPart ctx={d.ctx} patient={p.id} /></Suspense>,
     komunikasi: <Conversations tab={d.tabs.conversations} />,
+    voucher: <Suspense fallback={<LoadingList rows={2} label="Memuat voucher" />}><VoucherPart ctx={d.ctx} patient={p.id} /></Suspense>,
+    "diajak-oleh": <Suspense fallback={<LoadingList rows={1} label="Memuat pengajak" />}><ReferralPart ctx={d.ctx} patient={p.id} /></Suspense>,
     "bc-pendamping": <Guiding tab={d.guiding} ctx={d.ctx} patient={p.id} />,
   };
   // The parts of the tab; the overview also shows Kontak, and Persetujuan the form beside the list. Short parts stand in the side column.
@@ -358,6 +368,7 @@ async function Body({ params, searchParams }: Props) {
       primaryAction={BOOKERS.includes(role) ? { label: "Buat Janji", href: `/jadwal/baru?pasien=${p.id}`, icon: <CalendarPlus aria-hidden="true" /> } : undefined}
       secondary={[
         ...(CONTROL_ROLES.includes(role) ? [{ label: "Kontrol Gratis", href: `/jadwal/kontrol/gratis?pasien=${p.id}`, icon: <CalendarCheck aria-hidden="true" /> }] : []),
+        ...(["owner", "manager"].includes(role) ? [{ label: "Beri Voucher", href: `/pasien/${p.id}?bagian=voucher#beri-voucher`, icon: <TicketPercent aria-hidden="true" /> }] : []),
         ...(KASIR_READERS.has(role) ? [{ label: "Paket & Saldo di Kasir", href: `/kasir/paket-saldo/${p.id}`, icon: <Wallet aria-hidden="true" /> }] : []),
       ]}
       sections={parts.map((x) => ({ id: x, label: PART[x] ?? SECTION[x], content: content[x], side: SIDE.includes(x) }))}

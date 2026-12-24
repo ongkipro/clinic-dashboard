@@ -7,6 +7,8 @@ import { CommandError } from "../../../../lib/command";
 import { coretaxStatus, type CoretaxStatus, isPeriod } from "../../../../modules/accounting/coretax/coretax";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { type BalanceVat, balanceVat } from "../../../../modules/tax/balance-vat";
+import { type BadDebt, badDebts, type FreeRow, freeList } from "../../../../modules/tax/lists";
 import { getTaxProfile, type TaxProfile } from "../../../../modules/tax/tax";
 
 export const READERS = new Set(["owner", "finance", "auditor"]);
@@ -39,13 +41,20 @@ async function profileOf(db: pg.ClientBase): Promise<TaxProfile | null> {
   }
 }
 
-export async function loadPajak(p: string): Promise<NotOk | { kind: "ok"; role: string; ctx: RenderedContext; s: CoretaxStatus; profile: TaxProfile | null }> {
+// T14 (0352): a month in which some day fell under PKP, also when the clinic registered or left within it.
+const pkpIn = async (db: pg.ClientBase, p: string) => {
+  const t = (await db.query<{ on: boolean }>(`select is_pkp and pkp_effective_from <= ($1 || '-01')::date + interval '1 month' - interval '1 day' as "on" from tenants`, [p])).rows[0];
+  return t?.on === true;
+};
+
+export async function loadPajak(p: string): Promise<NotOk | { kind: "ok"; role: string; ctx: RenderedContext; s: CoretaxStatus; profile: TaxProfile | null; saldo: BalanceVat; free: FreeRow[] | null; lost: BadDebt[] }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, role: c.actingRole, ctx: renderedContext(c), s: await coretaxStatus(db, p), profile: await profileOf(db) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, role: c.actingRole, ctx: renderedContext(c), s: await coretaxStatus(db, p), profile: await profileOf(db), saldo: await balanceVat(db),
+      free: await pkpIn(db, p) ? await freeList(db, p) : null, lost: await badDebts(db, Number(p.slice(0, 4))) }));
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && e.code === "ERR_INVALID_INPUT") return { kind: "bad-period" };

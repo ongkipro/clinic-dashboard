@@ -11,7 +11,7 @@ import { paidWith } from "../../../piutang/refund-model";
 import { Main, muted, NotOkState } from "../../frame";
 import { rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Batalkan Item — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Batalkan Item" };
 const BLOCKED: Record<string, string> = {
   invoice_not_issued: "Tagihan tidak aktif", invoice_without_patient: "Penjualan tanpa nama pasien", consultation_line: "Biaya konsultasi tidak dibatalkan di sini",
   package_line: "Paket: batalkan di Paket & Saldo", line_on_receivable: "Sudah menjadi piutang", discount_pending: "Diskon masih menunggu persetujuan",

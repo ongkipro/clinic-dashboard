@@ -137,6 +137,13 @@ export async function rescheduleByClinic(db: pg.ClientBase, key: string, id: str
 export const permitsExpired = async (db: pg.ClientBase, branchId: string, date: string): Promise<string[]> =>
   (await call(() => db.query(`select booking_permits_expired($1, $2::date) as r`, [branchId, date]))).rows[0].r as string[];
 
+// Performers whose permit does not hold on a date for another reason (not recorded, not checked yet, suspended or withdrawn): ids only, and never which reason (0325).
+export const permitsNotValid = async (db: pg.ClientBase, branchId: string, date: string): Promise<string[]> =>
+  (await call(() => db.query(`select booking_permits_not_valid($1, $2::date) as r`, [branchId, date]))).rows[0].r as string[];
+// What 'Tidak Datang' does to the held DP of each booking of these days (0325); a booking that is not named holds no DP.
+export const noShowResults = async (db: pg.ClientBase, branchId: string, from: string, to: string): Promise<Record<string, DepositResult>> =>
+  (await call(() => db.query(`select deposit_no_show_results($1, $2::date, $3::date) as r`, [branchId, from, to]))).rows[0].r as Record<string, DepositResult>;
+
 // ── Janji terdampak (PLAN rank 18): the live upcoming appointments of a performer, a room or a device. A read only: nothing is moved,
 // cancelled or sent from here.
 export type AffectedCause = { kind: "staff" | "room" | "device"; id: string };

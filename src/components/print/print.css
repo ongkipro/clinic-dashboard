@@ -39,6 +39,9 @@
   border-collapse: collapse;
   overflow-wrap: break-word; /* on a phone the table scrolls instead of cutting words */
 }
+[data-print="a4"] table + table {
+  margin-top: 12px;
+}
 [data-print="a4"] :is(th, td) {
   padding: 6px 8px;
   border: 1px solid var(--separator);

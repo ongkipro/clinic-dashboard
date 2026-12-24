@@ -11,7 +11,7 @@ import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { loadFlag } from "../data";
 import { FlagForm } from "../forms";
 
-export const metadata: Metadata = { title: "Laporkan Keluhan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Laporkan Keluhan" };
 
 const TITLE = "Laporkan Keluhan";
 const BACK = { label: "Keluhan", href: "/keluhan" };

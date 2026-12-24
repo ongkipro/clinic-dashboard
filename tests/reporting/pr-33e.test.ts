@@ -305,7 +305,7 @@ describe("T-113 route mount: page, error boundary and page body (no database)", 
   it("the route exports only a default page and metadata (a Next page file may export nothing else); the title names the page", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cs/page");
     expect(Object.keys(m).sort()).toEqual(["default", "metadata"]);
-    expect((m.metadata as { title: string }).title).toBe("Ringkasan CS — Clinic Dashboard");
+    expect((m.metadata as { title: string }).title).toBe("Ringkasan CS");
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a figure", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cs/page");
@@ -318,13 +318,13 @@ describe("T-113 route mount: page, error boundary and page body (no database)", 
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/cs/error");
     const retry = vi.fn();
-    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { children: { props: { onRetry: unknown } }[] } };
+    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { onRetry: unknown } };
     const out = renderToStaticMarkup(el as never);
     expect(out).toContain("Ringkasan CS belum bisa dimuat. Tidak ada yang berubah.");
     expect(out).toContain('role="alert"');
     expect(out).toContain("Coba Lagi");
     expect(out).not.toContain("rahasia");
-    expect(el.props.children[1].props.onRetry).toBe(retry);
+    expect(el.props.onRetry).toBe(retry);
   });
   it("csBody gate: every role outside the nav row (central CS only) gets the permission state BEFORE any read; there is no pool to read from", async () => {
     gate.pool = null;
@@ -538,7 +538,7 @@ describe("readCsSummary on the real readers (PostgreSQL, synthetic; role and bra
     expect(await loadCsPage({})).toMatchObject({ kind: "ok", props: { scope: "Semua Cabang" } });
     for (const p of [MGR, MK, FO]) {
       gate.rc = { kind: "ok", active: { context: await ctx(p) } };
-      expect(await loadCsPage({}), p.role).toEqual({ kind: "forbidden" });
+      expect(await loadCsPage({}), p.role).toEqual({ kind: "forbidden", role: p.role });
     }
     gate.rc = { kind: "redirect", to: "/masuk" };
     expect(await loadCsPage({})).toEqual({ kind: "redirect", to: "/masuk" });

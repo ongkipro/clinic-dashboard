@@ -55,6 +55,17 @@ export type ShiftCash = {
 export const shiftCash = (db: pg.ClientBase, shiftId: string) => call(async () => (await db.query(`select cash_shift_cash($1) as r`, [shiftId])).rows[0].r as ShiftCash);
 /** The drawer money the acting cashier's next shift would start with, per branch; a branch where nothing waits is left out. */
 export type FloatWaiting = { branch_id: string; left: number; added: number; from_cashier: string | null; own: boolean }; // own: left by the person who opens, not by a colleague
+// N8: the first payment of a cashier without an open shift opens one, and takes over the one drawer a colleague left money in (0282). `during` runs the
+// payment; the answer says whose drawer it became, or null. Called in the payment's transaction, so nobody else can have taken it in between.
+export type TakenFloat = { shift: string; amount: number; from: string | null };
+export async function withTakenFloat<R>(db: pg.ClientBase, during: () => Promise<R>): Promise<{ r: R; taken: TakenFloat | null }> {
+  const mine = () => call(async () => (await db.query(`select cash_shift_mine(null) as r`)).rows[0].r as { id: string; opening_float: number; auto_opened: boolean } | null);
+  const had = await mine();
+  const left = had ? [] : (await floatWaiting(db, null)).filter((x) => !x.own);
+  const r = await during();
+  const now = left.length === 1 ? await mine() : null;
+  return { r, taken: now?.auto_opened && now.opening_float > 0 ? { shift: now.id, amount: now.opening_float, from: left[0].from_cashier } : null };
+}
 export const floatWaiting = (db: pg.ClientBase, branchId: string | null) => call(async () => (await db.query(`select cash_shift_float($1) as r`, [branchId])).rows[0].r as FloatWaiting[]);
 
 /** Counted cash that nobody divided yet, for who may divide it (0282). */

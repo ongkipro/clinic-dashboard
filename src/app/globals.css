@@ -6,6 +6,10 @@
 
 /* A link stays pressed until its page is there: every `active:` look also holds for a link marked data-pressed (components/shell/going.tsx). */
 @custom-variant active (&:active, &[data-pressed]);
+/* A low laptop or a tablet on its side (DECIDED-q-ux UX-2): half of the desktop screens in Indonesia are 720 to 800 px high, and the browser
+   takes a part. There a page gives its first lines to the list: title, tabs and buttons on one line, no muted line, no box in a box.
+   THE one height value: change it here. */
+@custom-variant low (@media (min-width: 700px) and (max-height: 800px));
 /* The name of a row opens it: the row answers with it. Unlayered, so the row's own hover fill does not win. */
 #konten tbody tr:has(a[href]:active, a[data-pressed]) {
   background-color: var(--pressed);

@@ -1,7 +1,13 @@
 // Onboarding checklist labels (T-027, UX-41): item keys and the database's blocker strings as
 // Indonesian text. No server imports: used by server pages and by the console's client code.
-export const CHECKLIST_ITEMS = ["entity_tax", "catalog", "staff_credentials", "money_settings", "payment_port", "waba", "satusehat", "branch_setup"] as const;
+// In the order the owner works through them (ringkasan/owner/go-live.ts), so that both sides of a call read the same list.
+export const CHECKLIST_ITEMS = ["branch_setup", "staff_credentials", "catalog", "entity_tax", "money_settings", "payment_port", "waba", "satusehat"] as const;
 export type ChecklistItemKey = (typeof CHECKLIST_ITEMS)[number];
+/** Place of an item key or a `checklist:<item>` blocker in that order; every other blocker (the clinic's papers, the vendor's own) comes after. */
+export const checklistPlace = (code: string) => {
+  const at = CHECKLIST_ITEMS.indexOf(code.replace(/^checklist:/, "").split("@")[0] as ChecklistItemKey);
+  return at < 0 ? CHECKLIST_ITEMS.length : at;
+};
 
 // The blocker string the database names (`agreement:processor_agreement_signed`, `checklist:<item>[@<branch code>]`,
 // `vendor:<reason>`, `clinical:<obligation>`) as Indonesian text for the console.
@@ -16,7 +22,7 @@ export const ITEM_LABEL: Record<ChecklistItemKey, string> = {
   branch_setup: "Data cabang",
 };
 const VENDOR_LABEL: Record<string, string> = {
-  vendor_staff_maker_checker: "Tim vendor belum dua orang (platform owner dan keuangan vendor aktif dengan 2FA)",
+  vendor_staff_maker_checker: "Tim vendor belum dua orang (Pemilik Platform dan Keuangan Vendor aktif dengan 2FA)",
   profile_missing: "Profil vendor belum diisi",
   residency_opinion_required: "Opini residensi data belum ada",
   residency_opinion_negative: "Opini residensi data negatif",

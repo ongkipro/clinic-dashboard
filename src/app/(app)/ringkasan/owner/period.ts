@@ -14,11 +14,11 @@ const monthStart = (d: string) => `${d.slice(0, 8)}01`;
 const previousMonthStart = (d: string) => monthStart(addDays(monthStart(d), -1));
 
 export type PeriodKind = "hari" | "minggu" | "bulan";
-export type Periods = { kind: PeriodKind; cur: Win; prev: Win; label: string; previousLabel: string; comparison: string; basis: string; weeks: Win[] }; // comparison: which days the deltas set side by side (scope line)
+export type Periods = { kind: PeriodKind; cur: Win; prev: Win; label: string; previousLabel: string; comparison: string; basis: string; weeks: Win[]; /** the day beside today is over, today is not: its amount is shown, never a rise or a fall */ whole?: string }; // comparison: which days the deltas set side by side (scope line)
 export const WEEKS = 8; // the K1 / K2 trend: this calendar week and the seven before it (bounded: 2 reader calls per week)
 export const BASIS = "Tanggal bayar dan tanggal layanan, hari setempat cabang";
 
-export const parseKind = (v: unknown): PeriodKind => (v === "hari" || v === "bulan" ? v : "minggu");
+export const parseKind = (v: unknown): PeriodKind => (v === "minggu" || v === "bulan" ? v : "hari"); // the page opens on today (DECIDED-q-ux UX-5): the one default
 // The period buttons of the owner's pages. `to`: the page's own address with that period.
 export const periodTabs = (now: PeriodKind, to: (k: PeriodKind) => string) =>
   ([["hari", "Hari ini"], ["minggu", "Minggu ini"], ["bulan", "Bulan ini"]] as const).map(([k, label]) => ({ label, href: to(k), active: k === now }));
@@ -33,7 +33,7 @@ export function periods(kind: PeriodKind, today: string): Periods {
   if (kind === "hari") {
     const day = addDays(today, -7);
     const last = `${weekday.format(new Date(`${day}T12:00:00Z`))} lalu`;
-    return { kind, cur: { from: today, to: today }, prev: { from: day, to: day }, weeks, label: "Hari ini", previousLabel: last, comparison: `Dibanding ${last}, sehari penuh`, basis: BASIS };
+    return { kind, cur: { from: today, to: today }, prev: { from: day, to: day }, weeks, label: "Hari ini", previousLabel: last, whole: `${last} sehari penuh`, comparison: `Dibanding ${last}, sehari penuh`, basis: BASIS };
   }
   if (kind === "minggu") {
     const from = monday(today);

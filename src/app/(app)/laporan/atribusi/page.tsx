@@ -15,7 +15,7 @@ import { loadAtribusiIn, parseAtribusiFilters, todayJakarta, type NamedFunnel } 
 import { ReportFilter } from "../_components/report-filter";
 import { BACK } from "../notes";
 
-export const metadata: Metadata = { title: "Atribusi & Sumber Rujukan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Atribusi & Sumber Rujukan" };
 const TITLE = "Atribusi & Sumber Rujukan";
 const ROLES = new Set(["marketing", "owner"]);
 
@@ -98,6 +98,16 @@ async function Body({
         ]}
       />
 
+      {data.referrals && (
+        <section aria-labelledby="h-ajak" className="grid min-w-0 content-start gap-3">
+          <h2 id="h-ajak" className="m-0 text-base font-semibold text-foreground">Diajak pasien lain</h2>
+          <p className="m-0 text-sm text-muted-foreground">Pasien baru yang pengajaknya dicatat pada periode ini, tanpa nama. Tidak ada komisi atau uang dari ajakan.</p>
+          <Figures items={[
+            { id: "diajak", label: "Pasien baru yang diajak", value: String(data.referrals.brought), note: "Dicatat di pendaftaran atau lead" },
+            { id: "diajak-bayar", label: "Sudah datang dan membayar", value: String(data.referrals.paid), note: `Dari ${data.referrals.brought} yang diajak` },
+          ]} />
+        </section>
+      )}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-2">
       <FunnelTable id="h-sumber" title="Per sumber & rujukan" first="Sumber" rows={data.bySource} label={(r) => SOURCE[r.key] ?? r.label} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t3/page:@max-t5/page:grid-cols-2">

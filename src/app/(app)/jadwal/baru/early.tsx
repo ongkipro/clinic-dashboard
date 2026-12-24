@@ -17,7 +17,7 @@ export function EarlyNotice({ ctx, patient, version, date }: { ctx: RenderedCont
   if (s.asked !== asked || !s.early) return null;
   return (
     <p role="status" data-slot="early-warning" className="m-0 min-w-0 rounded-lg border border-warning/30 bg-warning-soft/55 p-3 text-sm [overflow-wrap:anywhere]">
-      {`Baru ${s.early.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${dateText(s.early.from)}. Janji tetap bisa dibuat.`}
+      {s.early.other ? `Terlalu dekat dengan perawatan sebelumnya. Tanyakan ke dokter atau perawat. Disarankan mulai ${dateText(s.early.from)}. Janji tetap bisa dibuat.` : `Baru ${s.early.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${dateText(s.early.from)}. Janji tetap bisa dibuat.`}
     </p>
   );
 }

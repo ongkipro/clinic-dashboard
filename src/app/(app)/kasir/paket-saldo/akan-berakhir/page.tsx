@@ -13,7 +13,7 @@ import { Main, NotOkState } from "../../frame";
 import { day } from "../../labels";
 import { READERS, loadExpiring } from "../data";
 
-export const metadata: Metadata = { title: "Paket Akan Berakhir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Paket Akan Berakhir" };
 const at = (x: ExpiringPackage) => (x.patient ? `/kasir/paket-saldo/${x.patient.id}` : "/kasir/paket-saldo");
 const COLUMNS: [DataColumn<ExpiringPackage>, ...DataColumn<ExpiringPackage>[]] = [
   { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient?.name ?? "Pasien"} detail={x.patient?.mrn} href={at(x)} /> },
@@ -29,7 +29,7 @@ async function Body() {
   if (d.kind !== "ok") return <NotOkState d={d} title="Paket Akan Berakhir" page="/kasir/paket-saldo" roles={[...READERS] as Role[]} object="daftar ini" />;
   return (
     <ListPage as="section" title="Paket Akan Berakhir" back={{ label: "Paket & Saldo", href: "/kasir/paket-saldo" }}
-      subtitle={`Paket dengan sesi tersisa yang berakhir dalam ${d.days} hari. Hubungi pasien untuk membuat janji.`}
+      subtitle={`Sesi masih tersisa dan berakhir dalam ${d.days} hari. Hubungi pasiennya.`}
       state={d.rows.length ? { kind: "rows" } : { kind: "empty", message: `Tidak ada paket yang berakhir dalam ${d.days} hari.` }}>
       <TableOrRows label="Paket akan berakhir" columns={COLUMNS} rows={d.rows} rowKey={(x) => x.id}
         row={(x) => <Row key={x.id} href={at(x)} title={x.patient?.name ?? "Pasien"} subtitle={`${x.name} · sisa ${x.left} sesi · sampai ${day(x.last_day)} · ${x.branch}`} />} />

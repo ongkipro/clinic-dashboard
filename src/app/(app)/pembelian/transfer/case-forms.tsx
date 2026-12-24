@@ -18,11 +18,10 @@ import {
   type BuyFormState, transferActAction, transferDecideAction, transferDisposeAction, transferLossMoveAction, transferReceiveAction, transferReleaseAction, transferRequestAction,
 } from "../actions";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import { FORM, FormEnd, Key, stay } from "../forms";
+import { FORM, FormEnd, GRID, Key, ONE, stay } from "../forms";
 import { FILE_HELP, FILES, RequestFields } from "./request-fields";
 
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2";
-const inner = "mt-1 grid min-w-0 max-w-3xl gap-4 pb-2";
+const inner = "mt-1 grid min-w-0 gap-4 pb-2";
 const quiet = "m-0 max-w-[70ch] text-sm text-muted-foreground [overflow-wrap:anywhere]";
 type Opt = { id: string; name: string };
 export type ReceiveTransferLine = { id: string; name: string; unit: string; batch_no: string; expiry: string; quantity: number };
@@ -70,7 +69,7 @@ export function ReceiveTransferForm({ ctx, transfer, from, lines, depots, cold }
               <legend className="float-left w-full text-sm font-medium [overflow-wrap:anywhere]">{`${l.name}, dikirim ${formatQtyId(l.quantity)} ${l.unit}`}
                 <span className="block text-xs font-normal text-muted-foreground">{`Batch ${l.batch_no}, kedaluwarsa ${l.expiry}`}</span></legend>
               <input type="hidden" name={`line:${i}`} value={l.id} />
-              <div className={grid2}>
+              <div className={GRID}>
                 <Field label="Datang baik" error={err[`good:${i}`]} help={`Dalam ${l.unit}. Hanya ini yang masuk stok.`}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name={`good:${i}`} required value={got[i].good} onChange={(e) => set(i, { good: e.target.value })} />}</Field>
                 <Field label="Datang rusak" optional error={err[`damaged:${i}`]} help="Simpan terpisah. Jangan dipakai atau dibuang dulu.">{(c) => <FormInput {...c} lock="none" inputMode="decimal" name={`damaged:${i}`} value={got[i].damaged} onChange={(e) => set(i, { damaged: e.target.value })} placeholder="0" />}</Field>
               </div>
@@ -87,7 +86,7 @@ export function ReceiveTransferForm({ ctx, transfer, from, lines, depots, cold }
 }
 
 /** What the open part of a difference turned out to be. Damaged goods are only a loss here: whether they are good is the receiver's pharmacist's. */
-export function DecideForm({ ctx, difference, kind, open, unit, from, to }: { ctx: RenderedContext; difference: string; kind: "damaged" | "missing"; open: number; unit: string; from: string; to: string }) {
+export function DecideForm({ ctx, difference, kind, open, unit, from, to, alone = false }: { ctx: RenderedContext; difference: string; kind: "damaged" | "missing"; open: number; unit: string; from: string; to: string; alone?: boolean }) { // alone: the owner sent or received it and nobody else can decide (N3)
   const [s, act] = useActionState<BuyFormState, FormData>(transferDecideAction, {});
   const err = s.fields ?? {};
   const all = formatQtyId(open);
@@ -95,14 +94,15 @@ export function DecideForm({ ctx, difference, kind, open, unit, from, to }: { ct
     <form action={act} onReset={stay} aria-label="Putuskan selisih" className={inner}>
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="difference" value={difference} />
       <p className={quiet}>{kind === "damaged" ? `${all} ${unit} datang rusak di ${to}. Bila memang rusak, nilainya menjadi kerugian ${from}.` : `${all} ${unit} belum jelas. Tulis yang sudah ditemukan dan yang memang hilang; yang belum jelas biarkan kosong.`} Barang bernilai tinggi, toksin, vial, dan kerugian besar masih menunggu persetujuan orang kedua.</p>
-      <div className={grid2}>
+      {alone && <p className={quiet}>Anda ikut mengirim atau menerima transfer ini, dan tidak ada Owner atau Manajer lain yang bisa memutuskan. Keputusan Anda tampil di Aktivitas Mencurigakan.</p>}
+      <div className={GRID}>
         {kind === "missing" && <>
           <Field label={`Ditemukan di ${from}`} optional error={err.found_from}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="found_from" placeholder="0" />}</Field>
           <Field label={`Ditemukan di ${to}`} optional error={err.found_to}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="found_to" placeholder="0" />}</Field>
         </>}
         <Field label={kind === "damaged" ? "Rusak, tidak dapat dipakai" : "Hilang"} optional={kind === "missing"} error={err.lost} help={`Dalam ${unit}. Menjadi kerugian ${from}.`}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="lost" required={kind === "damaged"} placeholder={`Paling banyak ${all}`} />}</Field>
       </div>
-      <Field label="Alasan" error={err.reason}>{(c) => <textarea {...c} name="reason" required minLength={3} maxLength={500} rows={2} placeholder="Contoh: sudah dicek ke kurir dan gudang" className={FIELD_TEXTAREA} />}</Field>
+      <Field label="Alasan" error={err.reason} className={ONE}>{(c) => <textarea {...c} name="reason" required minLength={alone ? 10 : 3} maxLength={500} rows={2} placeholder="Contoh: sudah dicek ke kurir dan gudang" className={FIELD_TEXTAREA} />}</Field>
       <FormNotice answer={s} />
       <SubmitButton className="justify-self-start">Simpan Keputusan</SubmitButton>
     </form>
@@ -127,11 +127,11 @@ export function ReleaseDamagedForm({ ctx, difference, open, unit }: { ctx: Rende
       <form action={act} onReset={stay} aria-label="Masukkan barang yang ternyata baik" className={inner}>
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="difference" value={difference} />
         <p className={quiet}>Dipakai setelah Anda memeriksa barangnya. Jumlah ini masuk stok cabang ini.</p>
-        <div className={grid2}>
+        <div className={GRID}>
           <Field label="Jumlah yang baik" error={err.qty} help={`Paling banyak ${formatQtyId(open)} ${unit}.`}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name="qty" required />}</Field>
           <Field label="Catatan suhu atau jawaban pabrik" error={err.file} help={FILE_HELP}>{(c) => <FileInput {...c} name="file" accept={FILES} />}</Field>
         </div>
-        <Field label="Alasan" error={err.reason}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} placeholder="Contoh: hanya kardus luarnya yang penyok" className={FIELD_INPUT} />}</Field>
+        <Field label="Alasan" error={err.reason} className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} placeholder="Contoh: hanya kardus luarnya yang penyok" className={FIELD_INPUT} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton className="justify-self-start">Masukkan ke Stok</SubmitButton>
       </form>
@@ -148,7 +148,7 @@ export function DisposeDamagedForm({ ctx, decision, amount, witnesses }: { ctx: 
       <form action={act} onReset={stay} aria-label="Catat pemusnahan barang rusak" className={inner}>
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="decision" value={decision} />
         <p className={quiet}>Dicatat setelah barangnya dimusnahkan bersama saksi. Stok tidak berubah, karena barang rusak ini belum pernah masuk stok cabang ini.</p>
-        <div className={grid2}>
+        <div className={GRID}>
           <Field label="Saksi" error={err.witness}>{(c) => (
             <FormSelect {...c} name="witness" required value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="" disabled>Pilih saksi</option>
@@ -175,7 +175,7 @@ export function MoveLossForm({ ctx, decision, bearer, to }: { ctx: RenderedConte
       <form action={act} onReset={stay} aria-label={`Pindahkan beban kerugian ke ${to}`} className={inner}>
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="decision" value={decision} /><input type="hidden" name="bearer" value={bearer} />
         <p className={quiet}>{`Dipakai bila kerugiannya terbukti karena kesalahan ${to}. Catatan yang lama tetap tersimpan.`}</p>
-        <Field label="Alasan" error={s.fields?.reason}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} placeholder="Contoh: paket lengkap saat diterima, lalu salah simpan" className={FIELD_INPUT} />}</Field>
+        <Field label="Alasan" error={s.fields?.reason} className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} placeholder="Contoh: paket lengkap saat diterima, lalu salah simpan" className={FIELD_INPUT} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton className="justify-self-start">Pindahkan Beban</SubmitButton>
       </form>
@@ -189,7 +189,7 @@ export function RequestForm({ ctx, transfer, today, again }: { ctx: RenderedCont
     <Disclosure summary={again ? "Perbaiki permintaan tertulis" : "Catat permintaan tertulis"}>
       <form action={act} onReset={stay} aria-label="Catat permintaan tertulis" className={inner}>
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="transfer" value={transfer} />
-        <div className={grid2}><RequestFields err={s.fields ?? {}} today={today} /></div>
+        <div className={GRID}><RequestFields err={s.fields ?? {}} today={today} /></div>
         <FormNotice answer={s} />
         <SubmitButton className="justify-self-start">Simpan Permintaan</SubmitButton>
       </form>

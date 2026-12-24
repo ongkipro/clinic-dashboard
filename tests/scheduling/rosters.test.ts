@@ -11,7 +11,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { addClosure, setHours } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { addLeave, branchLeave, cancelLeave, isStaffAvailable, rosterWindow, setWeek, weekShifts, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters";
+import { addLeave, branchLeave, cancelLeave, isStaffAvailable, otherBranches, returnFromLeave, rosterWindow, setWeek, weekShifts, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 let h: Harness;
@@ -275,6 +275,49 @@ describe("authority and readers", () => {
     await expect(h.admin.query(`update staff_leave set to_date = to_date + 1 where id = $1`, [id])).rejects.toThrow(/never edited/);
     await expect(h.admin.query(`truncate staff_leave`)).rejects.toThrow();
     expect(await reason(as(MGR, (db) => cancelLeave(db, id, "x")))).toBe("ERR_INVALID_INPUT:reason");
+  });
+
+  it("leave: the same days are recorded once per person and branch, also when two managers press at the same moment; after a cancel they are free again", async () => {
+    const d = plus(W, 20);
+    const add = (to: string, from = d, branch = A.b1, p = MGR) => as(p, (db) => addLeave(db, { branchId: branch, staffId: DOC.staffId, kind: "leave", from, to, reason: "Cuti dua kali" }));
+    const both = await Promise.all([reason(add(d)), reason(add(d))]);
+    expect(both.sort()).toEqual(["ERR_VERSION_CONFLICT:leave_overlap", "ok"]);
+    expect(await reason(add(plus(d, 3), plus(d, -2)))).toBe("ERR_VERSION_CONFLICT:leave_overlap");
+    expect(await reason(add(plus(d, 1), plus(d, 1)))).toBe("ok"); // the next day is another leave
+    expect(await reason(add(d, d, A.b2, MGR2))).toBe("ok"); // per branch
+    const [first] = await as(MGR, (db) => branchLeave(db, A.b1, d, d));
+    await as(MGR, (db) => cancelLeave(db, first.id, "Salah catat"));
+    expect(await reason(add(d))).toBe("ok");
+  });
+
+  it("back before the leave ends: today is free again, the days taken stay, once, and only for who may write there", async () => {
+    const today = localDay("Asia/Jakarta");
+    const leave = async (from: string, to: string) => {
+      await h.admin.query(`alter table staff_leave disable trigger staff_leave_guard`); // leave_add takes no past day
+      try {
+        return (await h.admin.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'sick', $4, $5, 'Sakit', $3) returning id`,
+          [A.tenantId, A.b1, DOC2.staffId, from, to])).rows[0].id as string;
+      } finally {
+        await h.admin.query(`alter table staff_leave enable always trigger staff_leave_guard`);
+      }
+    };
+    const id = await leave(plus(today, -2), plus(today, 3));
+    expect(await code(as(MGR2, (db) => returnFromLeave(db, id)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FO, (db) => returnFromLeave(db, id)))).toBe("ERR_FORBIDDEN");
+    await expect(h.admin.query(`update staff_leave set to_date = $2 where id = $1`, [id, plus(today, 1)])).rejects.toThrow(/never edited/);
+    await as(MGR, (db) => returnFromLeave(db, id));
+    expect((await as(MGR, (db) => branchLeave(db, A.b1, plus(today, -3), plus(today, 5)))).filter((l) => l.id === id)).toEqual([expect.objectContaining({ from: plus(today, -2), to: plus(today, -1), cancelledAt: null })]);
+    expect((await as(FO, (db) => rosterWindow(db, A.b1, today, plus(today, 3)))).leave.some((l) => l.staffId === DOC2.staffId)).toBe(false);
+    expect(await reason(as(MGR, (db) => returnFromLeave(db, id)))).toBe("ERR_VERSION_CONFLICT:leave_not_running");
+    expect((await h.admin.query(`select to_char(planned_to, 'YYYY-MM-DD') as p from staff_leave where id = $1`, [id])).rows[0].p).toBe(plus(today, 3));
+    expect((await h.admin.query(`select reason_code, reason from audit_events where object_id = $1`, [id])).rows).toEqual([{ reason_code: "leave_returned", reason: null }]);
+    const later = await as(MGR, (db) => addLeave(db, { branchId: A.b1, staffId: DOC2.staffId, kind: "leave", from: plus(today, 1), to: plus(today, 1), reason: "Belum mulai" }));
+    expect(await reason(as(MGR, (db) => returnFromLeave(db, later)))).toBe("ERR_VERSION_CONFLICT:leave_not_running");
+  });
+
+  it("the other branches of a person are named, for a leave that counts at one branch only", async () => {
+    expect(await as(MGR, (db) => otherBranches(db, DOC.staffId, A.b1))).toEqual(["J2", "JM"]);
+    expect(await as(MGR, (db) => otherBranches(db, NUR.staffId, A.b1))).toEqual([]);
   });
 
   it("readers: shifts for booking roles at the branch and the staff themselves; leave only for writers and self", async () => {

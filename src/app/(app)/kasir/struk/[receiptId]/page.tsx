@@ -6,27 +6,28 @@ import type { Metadata } from "next";
 import { FileText, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { LoadingList } from "../../../../../components/ui/states";
 import { loadReceipt } from "../../data";
-import { Main, NotOkState } from "../../frame";
-import { PAYERS, rp, when } from "../../labels";
+import { NotOkState, pair } from "../../frame";
+import { PAYERS, rp, TENDER, when } from "../../labels";
 import { VisitNextCard } from "../../visit-next-card";
 import { receiptLines } from "../body";
-import { PrintReceipt } from "./print";
+import { PrinterHelp, PrintOnce, PrintReceipt } from "./print";
 
-export const metadata: Metadata = { title: "Struk — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Struk — Kasir" };
 // "<label>  Rp585.000" or "Total dibayar Rp333.000": a line with exactly one amount, at its end (a methods line
 // "Tunai Rp200.000, EDC Rp133.000" stays as text).
 const MONEY_TAIL = /^(.*?)\s+(Rp[\d.]+)$/;
 const oneAmount = (l: string) => (l.match(/Rp[\d.]+/g) ?? []).length === 1;
 
-type Props = { params: Promise<{ receiptId: string }>; searchParams: Promise<{ lebar?: string | string[]; dari?: string | string[] }> };
+type Props = { params: Promise<{ receiptId: string }>; searchParams: Promise<{ lebar?: string | string[]; dari?: string | string[]; cetak?: string | string[] }> };
 
 async function Body({ params, searchParams }: Props) {
   const { receiptId } = await params;
-  const { lebar, dari } = await searchParams; // dari: the receivable this receipt was opened from
+  const { lebar, dari, cetak } = await searchParams; // dari: the receivable this receipt was opened from; cetak: "Cetak Struk" in the payment answer (print-slip.tsx)
   const width = lebar === "58" || lebar === "80" ? lebar : undefined;
   const d = await loadReceipt(receiptId);
   if (d.kind !== "ok") return <NotOkState d={d} title="Struk" missing="Struk tidak ditemukan di cabang ini." />;
@@ -38,15 +39,15 @@ async function Body({ params, searchParams }: Props) {
     <>
       <PageTitle title={`Struk ${r.number}`} back={typeof dari === "string" && /^[0-9a-f-]{36}$/i.test(dari) ? { label: "Piutang", href: `/piutang/${dari}` } : { label: "Kasir", href: "/kasir" }}
         subtitle={[rp(r.total), change > 0 && `Kembalian ${rp(change)}`, when(r.issued_at)].filter(Boolean).join(" · ")}
-        secondary={r.invoice_id ? [{ label: "Lihat Tagihan", href: `/kasir/${r.invoice_id}`, icon: <ReceiptText aria-hidden="true" /> }] : []}
         actionSlot={(
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <a href={`/kasir/struk/${r.id}/pdf`} className={`${buttonVariants({ variant: "outline" })} no-underline`}><FileText aria-hidden="true" /> Buka PDF Struk</a>
             <PrintReceipt second={owes} />
           </div>
         )} />
-      {/* The preview at receipt width, like the printed slip. Still one <pre> of the frozen text (phrasing content only: block spans). */}
-      <section aria-label="Isi struk" data-print="struk" data-lebar={width} className="mx-auto w-full max-w-sm min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">
+      {cetak === "1" && <PrintOnce />}
+      {/* The preview at receipt width, like the printed slip, beside what comes after it. A direct child of <main>: the print rules count on it. Still one <pre> of the frozen text (phrasing content only: block spans). */}
+      <section aria-label="Isi struk" data-print="struk" data-lebar={width} className="w-full max-w-sm min-w-0 self-start rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">
         <pre className="m-0 whitespace-normal font-[inherit] text-sm">
           {lines.map((l, i) => {
             if (!l.trim()) return <span key={i} aria-hidden="true" className="my-1.5 block border-t border-[var(--separator)]" />;
@@ -67,16 +68,26 @@ async function Body({ params, searchParams }: Props) {
         </pre>
       </section>
       {/* One path (N01): what is left to pay, else the visit's next step. Not part of the printed slip. */}
-      {PAYERS.has(d.role) && (d.owes > 0 || d.next) && (
-        <div className="mx-auto grid w-full max-w-sm min-w-0 gap-4 print:hidden">
-          {owes && <Link href={`/kasir/${r.invoice_id}`} className={`${buttonVariants({ variant: "default" })} no-underline`}>{`Terima Sisa ${rp(d.owes)}`}</Link>}
-          {d.next && <VisitNextCard ctx={d.ctx} next={d.next} />}
-        </div>
-      )}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 print:hidden">
+        <FormSection title="Pembayaran" stacked>
+          <dl className="m-0 grid min-w-0 gap-2 text-sm tabular-nums">
+            {r.payments.map((x) => <div key={x.seq} className={pair}><dt className="text-muted-foreground">{TENDER[x.method]}</dt><dd className="m-0 font-medium">{rp(x.amount)}</dd></div>)}
+            {change > 0 && <div className={pair}><dt className="text-muted-foreground">Kembalian</dt><dd className="m-0 font-medium">{rp(change)}</dd></div>}
+            {owes && <div className={`${pair} border-t border-border pt-3`}><dt className="font-medium">Sisa tagihan</dt><dd className="m-0 text-lg font-bold">{rp(d.owes)}</dd></div>}
+          </dl>
+          {r.invoice_id && <Link href={`/kasir/${r.invoice_id}`} className={`${buttonVariants({ variant: owes ? "default" : "outline" })} justify-self-start no-underline`}>{owes ? `Terima Sisa ${rp(d.owes)}` : <><ReceiptText aria-hidden="true" />Lihat Tagihan</>}</Link>}
+        </FormSection>
+        {PAYERS.has(d.role) && d.next && <VisitNextCard ctx={d.ctx} next={d.next} />}
+        <PrinterHelp />
+      </div>
     </>
   );
 }
 
 export default function StrukPage({ params, searchParams }: Props) {
-  return <Main><Suspense fallback={<LoadingList rows={3} />}><Body params={params} searchParams={searchParams} /></Suspense></Main>;
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:has-[>[data-print=struk]]:grid-cols-2 @t2/page:[&>[data-slot=page-header]]:col-span-full @t3/page:has-[>[data-print=struk]]:grid-cols-[24rem_minmax(0,1fr)]">
+      <Suspense fallback={<LoadingList rows={3} />}><Body params={params} searchParams={searchParams} /></Suspense>
+    </main>
+  );
 }

@@ -120,7 +120,7 @@ export function CreateTenantForm() {
           Batal
         </Link>
         <button type="submit" className={s.primary} aria-disabled={busy}>
-          {busy ? "Membuat…" : "Buat Tenant"}
+          {busy ? "Menambahkan…" : "Tambah Klinik"}
         </button>
       </div>
     </form>

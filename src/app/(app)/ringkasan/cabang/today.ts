@@ -7,6 +7,8 @@ import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { CommandError, type ErrorCode } from "../../../../lib/command";
 import { openTransfers } from "../../../../modules/inventory/transfers/transfers";
+import type { BranchTargets } from "../../../../modules/commission/targets/targets";
+import { branchLeftWork } from "../../../../modules/org/staff/leaving";
 import { listStaff } from "../../../../modules/org/staff/staff";
 import { calendar } from "../../../../modules/scheduling/appointments/appointments";
 import { branchLeave, weekShifts } from "../../../../modules/scheduling/rosters/rosters";
@@ -30,6 +32,8 @@ export type BranchToday = {
   unbilledAdditions: Listed; // visits with an approved addition that is not billed yet
   openReceivables: Listed;
   unconfirmed: Listed; // reservations of the next 7 days not confirmed yet
+  leftWork?: { name: string; n: number; href: string }[]; // one row per person who left with work still in their name (P28); read by load.ts
+  target?: BranchTargets | null; // the branch's sales against the owner's amount this month (q-market-6); read by load.ts
   transferDifferences?: Listed; // transfers this branch sent that came short or damaged and wait for its manager (0247); read by load.ts, after the summary
 };
 type Counts = {
@@ -61,6 +65,11 @@ export async function unconfirmedAt(db: pg.ClientBase, branchId: string, today: 
 export async function transferDifferencesAt(db: pg.ClientBase, branchId: string): Promise<Listed> {
   const own = (await openTransfers(db, branchId)).filter((t) => t.from_branch_id === branchId && t.open > 0);
   return { n: own.length, href: own.length === 1 ? `/pembelian/transfer/${own[0].id}` : "/pembelian/transfer" };
+}
+
+// What someone who left still has in their name here: one row per person, because each has a page of their own (Pekerjaan yang Ditinggalkan).
+export async function leftWorkAt(db: pg.ClientBase, branchId: string) {
+  return (await branchLeftWork(db, branchId)).map((x) => ({ name: x.name, n: x.n, href: `/staf/${x.staff_id}/pekerjaan` }));
 }
 
 export async function readBranchToday(db: pg.ClientBase, branchId: string): Promise<BranchToday> {

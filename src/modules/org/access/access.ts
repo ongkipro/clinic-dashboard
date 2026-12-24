@@ -149,7 +149,7 @@ export const CAPABILITY_LABEL: Record<string, string> = {
   "Templates & reminder rules": "Templat & aturan pengingat",
   "Manual discount above limit (approve)": "Diskon manual di atas batas (persetujuan)",
   "Server-fee invoices (view, pay)": "Tagihan biaya server (lihat, bayar)",
-  "Vendor access (Akses Vendor)": "Akses Vendor",
+  "Vendor access (Akses Vendor)": "Akses KlinikMu",
   "Compliance register (PR-97)": "Register kepatuhan",
 };
 

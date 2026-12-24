@@ -13,7 +13,7 @@ import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BuyFormState, vatCreditAction } from "../actions";
-import { Key, stay } from "../forms";
+import { Key, ONE, stay } from "../forms";
 import { rp } from "../labels";
 
 export type TaxTyped = { mode: "" | "under" | "inside"; amount: string };
@@ -49,11 +49,11 @@ export function VatCreditForm({ ctx, invoice, left, number, today }: { ctx: Rend
   const [date, setDate] = useState(today);
   if (s.ok) return <FormNotice answer={s} />;
   return (
-    <form action={act} onReset={stay} aria-label="Kreditkan PPN faktur" className="grid min-w-0 max-w-3xl gap-3">
+    <form action={act} onReset={stay} aria-label="Kreditkan PPN faktur" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="number" value={number} />
       <p className="m-0 max-w-[65ch] text-sm">{`${rp(left)} pindah dari harga beli ke PPN Masukan, dan mengurangi PPN yang disetor klinik.`}</p>
       <input type="hidden" name="amount" value={left} />
-      <Field label="Dikreditkan pada tanggal" error={s.fields?.date} help="Bulannya menjadi masa pajak pelaporannya.">{(c) => <FormDatePicker {...c} name="date" required value={date} onValueChange={setDate} max={today} />}</Field>
+      <Field className={ONE} label="Dikreditkan pada tanggal" error={s.fields?.date} help="Bulannya menjadi masa pajak pelaporannya.">{(c) => <FormDatePicker {...c} name="date" required value={date} onValueChange={setDate} max={today} />}</Field>
       <FormNotice answer={s} />
       <SubmitButton className="justify-self-start">Kreditkan PPN</SubmitButton>
     </form>

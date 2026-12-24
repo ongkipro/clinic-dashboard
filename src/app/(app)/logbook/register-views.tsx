@@ -41,7 +41,7 @@ export function StoredSection({ stored, today }: { stored: StoredWaste[]; today:
 export function KitSection({ o, common }: { o: LogbookOverview; common: Form }) {
   const k = o.kit;
   return (
-    <FormSection stacked title="Kit darurat cabang ini" action={o.can_place && <KitListForm {...common} list={o.kit_list} />}
+    <FormSection stacked title="Kit darurat cabang ini" action={<div className="flex min-w-0 flex-wrap gap-2">{o.can_place && <KitListForm {...common} list={o.kit_list} />}<Link href={`/logbook/kartu-reaksi?cabang=${common.branch}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}><Printer aria-hidden="true" />Kartu Bila Terjadi Reaksi</Link></div>}
       description="Diperiksa sebulan sekali, juga setelah dibuka. Kit yang terlambat diperiksa memberi peringatan dan tidak menghentikan pelayanan.">
       <div className="grid min-w-0 gap-4">
         <div className="flex min-w-0 flex-wrap gap-2">
@@ -57,7 +57,7 @@ export function KitSection({ o, common }: { o: LogbookOverview; common: Form }) 
           <Fact label="Tempat kit">{o.kit_list?.place ?? "Belum diisi"}</Fact>
           <Fact label="Isi kit"><span className="whitespace-pre-wrap">{o.kit_list?.contents ?? "Belum diisi. Dokter penanggung jawab dan apoteker menentukan isinya."}</span></Fact>
         </dl>
-        {o.can_decide && k.problems.length > 0 && !k.decision && (
+        {o.can_decide && k.checked && k.problems.length > 0 && !k.decision && (
           <div className="grid min-w-0 justify-items-start gap-2">
             <p className="m-0 text-sm">Putuskan apakah tindakan suntik dan laser hari ini tetap berjalan.</p>
             <KitDecisionForm {...common} />
@@ -90,7 +90,7 @@ export function PlaceSection({ o, common }: { o: LogbookOverview; common: Form }
       )}>
       {warm.length > 0 && (
         <p role="status" className="m-0 text-sm font-medium text-warning [overflow-wrap:anywhere]">{`Suhu ${warm.map((x) => x.name).join(", ")} di luar batas hari ini. Jangan pakai dulu isinya: `}
-          {common.ctx.r === "pharmacist" ? <><Link href="/stok/item" className="text-primary no-underline hover:underline">buka itemnya di Master Item</Link>, tekan Suhu Menyimpang pada batch yang terkena, lalu putuskan masih layak atau dimusnahkan.</> : "beri tahu apoteker, yang memutuskan batchnya masih layak atau dimusnahkan."}
+          {common.ctx.r === "pharmacist" ? <><Link href={warm.some((x) => x.kind === "fridge") ? "/stok/item?tampil=dingin" : "/stok/item"} className="text-primary no-underline hover:underline">buka itemnya di Master Item</Link>, tekan Suhu Menyimpang pada batch yang terkena, lalu putuskan masih layak atau dimusnahkan.</> : "beri tahu apoteker, yang memutuskan batchnya masih layak atau dimusnahkan."}
         </p>
       )}
       {o.places.length === 0 ? <p className={muted}>{o.can_place ? "Belum ada tempat penyimpanan. Tambahkan kulkas atau ruang obat lebih dulu." : "Belum ada tempat penyimpanan. Apoteker atau Penanggung Jawab Klinik menambahkannya."}</p> : (

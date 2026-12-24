@@ -17,7 +17,7 @@ import { isTab, NotOkState, Section } from "../frame";
 import { date, ORDERERS, orderedText, qty, when } from "../labels";
 import { loadAlerts } from "./data";
 
-export const metadata: Metadata = { title: "Peringatan Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Peringatan Stok" };
 const TITLE = "Peringatan Stok";
 const SECTIONS: [kind: StockAlertKind, title: string, note: string, none: string][] = [
   ["low", "Di bawah minimum", "Batas minimum diatur per item di Master Item.", "Semua item di atas minimum."],

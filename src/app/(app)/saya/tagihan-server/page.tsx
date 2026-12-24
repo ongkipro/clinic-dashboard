@@ -1,7 +1,7 @@
 // Saya › Tagihan Server (UX-49, 17 :88, 19 :185, 07 :67; T-103 increment 2): the vendor's monthly server-fee invoices of this clinic, what is
-// still payable, credits applied, and Bayar (owner, finance) — QRIS / VA through the vendor's AutoLaris account. Admin Pusat and the auditor
-// read. Payment is available only where the port exists (local mock; no live adapter yet) and the vendor decided the channel-fee bearer
-// (Q-16); otherwise the page says "Pembayaran belum tersedia". An invoice is marked paid only from a confirmed AutoLaris settlement (Q-13).
+// still payable, credits applied, how to pay (0331): bank transfer to the account two people of the vendor approved, or QRIS / VA through the
+// vendor's AutoLaris account where the port exists and the vendor carries its cost (Q-16); the clinic's PPh 23 choice and slip (owner, finance).
+// Admin Pusat and the auditor read. An invoice is paid only by a confirmed AutoLaris settlement (Q-13) or a transfer a second person confirmed.
 // States: loading, empty, error, success (?ok=), blocked, permission.
 import { cn } from "cn";
 import type { Metadata } from "next";
@@ -10,28 +10,92 @@ import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { buttonVariants } from "../../../../components/ui/button";
+import { CopyText } from "../../../../components/ui/copy-text";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { channels } from "../../../../modules/vendor/billing/billing";
+import { channels, type TenantInvoice, type TenantView } from "../../../../modules/vendor/billing/billing";
 import { billingPort } from "../../../../modules/vendor/billing/server-port";
-import { loadTagihanServer } from "./data";
-import { BayarForm } from "./forms";
+import { loadTagihanServer, type TagihanServer } from "./data";
+import { BatalPotongForm, BayarForm, BuktiPotongForm, PotongForm } from "./forms";
 import { ATTEMPT, CHANNEL, CREDIT, day, INVOICE, period, rupiah, when } from "./labels";
 import { QrisCode } from "./qris";
 
-export const metadata: Metadata = { title: "Tagihan Server — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tagihan Server" };
 const TITLE = "Tagihan Server";
 const panel = "grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6";
 const card = "grid min-w-0 gap-2 rounded-lg border border-border p-3 text-sm";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 // BR-4: the fee covers the use of the system; Meta bills the WhatsApp messages to the clinic itself.
-const COVERS = "Biaya server bulanan untuk memakai sistem KlinikMu. Biaya pesan WhatsApp tidak termasuk: Meta menagihnya langsung ke klinik.";
+const COVERS = "Biaya server bulanan. Biaya pesan WhatsApp ditagih Meta langsung ke klinik.";
 type SP = Record<string, string | string[] | undefined>;
 const DONE: Record<string, string> = {
   dibuat: "Instruksi pembayaran dibuat. Selesaikan pembayaran sebelum batas waktu.",
   menunggu: "Pembayaran sedang menunggu kepastian dari AutoLaris. Statusnya diperbarui otomatis.",
   gagal: "AutoLaris menolak pembuatan pembayaran. Coba metode lain.",
 };
+
+const cost = (c: { tipe_admin: string; admin: string | number }, amount: number) => (c.tipe_admin === "persen" ? (amount * (Number(c.admin) || 0)) / 100 : Number(c.admin) || 0);
+// Who confirmed the money, by the real way it came in (V2).
+const proof = (p: TenantInvoice["payments"]) => {
+  const transfer = p.some((x) => x.method === "transfer");
+  return p.some((x) => x.method !== "transfer") ? (transfer ? "Dikonfirmasi AutoLaris dan KlinikMu." : "Dikonfirmasi AutoLaris.") : "Dikonfirmasi KlinikMu dari mutasi bank.";
+};
+const percent = (bp: number) => `${(bp / 100).toLocaleString("id-ID")}%`;
+
+function CaraBayar({ account, online }: { account: TenantView["bank_account"]; online: boolean }) {
+  if (!account) {
+    return <BlockedState reason={online ? "Transfer bank belum tersedia" : "Cara membayar belum tersedia"}
+      unblock={`${online ? "Bayar lewat QRIS atau VA di tagihan" : "Hubungi KlinikMu untuk cara membayar"}. Jangan transfer ke nomor rekening yang tidak tertulis di halaman ini`} />;
+  }
+  return (
+    <section className={panel} aria-labelledby="cara-bayar">
+      <h2 id="cara-bayar" className="m-0 text-base font-semibold text-foreground">Cara Membayar</h2>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <p className="m-0 text-sm text-muted-foreground">{`Transfer ke ${account.bank}`}</p>
+          <p className="m-0 text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{account.number.replace(/(\d{4})(?=\d)/g, "$1 ")}</p>
+          <p className="m-0 text-sm [overflow-wrap:anywhere]">{`atas nama ${account.holder}`}</p>
+        </div>
+        <CopyText text={account.number} name="Nomor rekening" label="Salin Nomor" />
+      </div>
+      <p className={muted}>{`Tulis nomor tagihan di berita transfer. Tagihan menjadi lunas setelah KlinikMu menemukan transfernya di mutasi bank.${online ? " Bisa juga lewat QRIS atau VA di tiap tagihan." : ""}`}</p>
+    </section>
+  );
+}
+
+// PPh 23 of one bill (V3): the choice, what is awaited and until when, the slip.
+function Potong({ d, i, today, open }: { d: TagihanServer; i: TenantInvoice; today: string; open: boolean }) {
+  const h = i.withholding;
+  const bill = { ctx: d.ctx, invoice: i.id, number: i.number };
+  if (!h) {
+    // a paid bill keeps the offer for three months: the slip belongs to a payment of last month at the latest
+    const recent = i.state === "issued" || (i.state === "paid" && Date.parse(today) - Date.parse(i.issue_date) <= 92 * 86_400_000);
+    if (!d.can_pay || d.withholding_rate_bp === null || open || !recent) return null;
+    return <PotongForm {...bill} rate={percent(d.withholding_rate_bp)} amount={Math.round((i.amount * d.withholding_rate_bp) / 10_000)} paid={i.state === "paid"} />;
+  }
+  const slip = h.slip;
+  const send = !slip || slip.state === "rejected";
+  return (
+    <section className={card} aria-label={`PPh 23 ${i.number}`}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="m-0 font-medium">{`PPh 23 ${percent(h.rate_bp)}: ${rupiah(h.amount)}`}</p>
+        <StatusBadge tone={slip?.state === "accepted" ? "success" : slip?.state === "rejected" || h.lapsed ? "danger" : "warning"}>
+          {slip?.state === "accepted" ? "Bukti potong diterima" : slip?.state === "submitted" ? "Bukti potong diperiksa" : slip?.state === "rejected" ? "Bukti potong ditolak" : h.lapsed ? "Bukti potong belum datang" : "Menunggu bukti potong"}
+        </StatusBadge>
+      </div>
+      {slip && <p className={muted}>{`Nomor ${slip.number}, ${day(slip.date)}, ${rupiah(slip.amount)}.${slip.reason ? ` Alasan: ${slip.reason}.` : ""}`}</p>}
+      {send && <p className={muted}>{h.lapsed ? "Batas waktunya lewat, jadi bagian ini kembali menjadi sisa tagihan. Bukti yang datang terlambat tetap bisa dikirim."
+        : h.expected_by && h.ends_on ? `Kirim paling lambat ${day(h.expected_by)}. Bila belum ada pada ${day(h.ends_on)}, bagian ini kembali menjadi sisa tagihan.`
+        : "Bayar bagian lainnya dulu, lalu kirim bukti potong setelah PPh disetor."}</p>}
+      {send && d.can_pay && (
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <BuktiPotongForm {...bill} amount={h.amount} today={today} />
+          <BatalPotongForm {...bill} />
+        </div>
+      )}
+    </section>
+  );
+}
 
 async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -41,20 +105,20 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const d = r.d;
   const done = typeof sp.ok === "string" && Object.hasOwn(DONE, sp.ok) ? DONE[sp.ok] : undefined;
   if (d.invoices.length === 0) {
-    return <ListPage as="section" title={TITLE} subtitle={COVERS} state={{ kind: "empty", message: "Belum ada tagihan biaya server dari vendor. Tagihan pertama terbit saat klinik mulai beroperasi, lalu setiap tanggal 1." }} />;
+    return <ListPage as="section" title={TITLE} subtitle={COVERS} state={{ kind: "empty", message: "Belum ada tagihan biaya server. Tagihan pertama terbit setelah klinik mulai beroperasi, lalu setiap tanggal 1." }} />;
   }
   const payable = d.can_pay && d.portAvailable && d.payment_available;
   const port = payable ? billingPort() : null;
-  const offered = port ? (await channels(port)).map((c) => ({ code: c.channel_code, fee: c.tipe_admin === "persen" ? `${c.admin}%` : rupiah(Number(c.admin) || 0) })) : [];
+  const list = port ? await channels(port) : [];
+  // the channel that costs KlinikMu least comes first: a flat VA fee before the QRIS percentage once the bill is large (V5)
+  const offered = (amount: number) => [...list].sort((a, b) => cost(a, amount) - cost(b, amount)).map((c) => c.channel_code);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   return (
     <ListPage as="section" title={TITLE} subtitle={COVERS} state={{ kind: "rows" }}>
       {/* The provider refused: not a green message. */}
       {done && <FormNotice answer={sp.ok === "gagal" ? { error: done } : { ok: done }} />}
-      {d.can_pay && !(d.portAvailable && d.payment_available) && (
-        <BlockedState reason="Pembayaran belum tersedia" unblock="Tagihan tetap tercatat. Vendor akan memberi tahu bila pembayaran QRIS/VA sudah bisa dipakai" />
-      )}
-      <p className={muted}>Tagihan dianggap lunas setelah AutoLaris mengonfirmasi pembayaran. Nomor tagihan bukan faktur pajak.</p>
-      {d.credit_balance > 0 && <p className="m-0 text-sm font-medium">{`Saldo kredit dari vendor: ${rupiah(d.credit_balance)} (dipotong otomatis pada tagihan berikutnya).`}</p>}
+      {d.invoices.some((i) => i.state === "issued") && <CaraBayar account={d.bank_account} online={payable} />}
+      {d.credit_balance > 0 && <p className="m-0 text-sm font-medium">{`Saldo di KlinikMu: ${rupiah(d.credit_balance)} (dipotong otomatis pada tagihan berikutnya).`}</p>}
       <ul className="m-0 grid list-none gap-4 p-0" aria-label="Daftar tagihan server">
         {d.invoices.map((i) => {
           const st = INVOICE[i.state] ?? INVOICE.issued;
@@ -80,7 +144,10 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                   <div key={k} className="flex min-w-0 flex-wrap justify-between gap-x-3"><dt>{CREDIT[cr.kind] ?? cr.kind}</dt><dd className="m-0 min-w-0 tabular-nums [overflow-wrap:anywhere]">{`− ${rupiah(cr.amount)}`}</dd></div>
                 ))}
                 <div className="flex min-w-0 flex-wrap justify-between gap-x-3 font-semibold [&>dt]:text-foreground"><dt>Sisa tagihan</dt><dd className="m-0 min-w-0 tabular-nums [overflow-wrap:anywhere]">{rupiah(i.outstanding)}</dd></div>
+                {i.payable !== i.outstanding && <div className="flex min-w-0 flex-wrap justify-between gap-x-3 font-semibold [&>dt]:text-foreground"><dt>Dibayar sekarang</dt><dd className="m-0 min-w-0 tabular-nums [overflow-wrap:anywhere]">{rupiah(i.payable)}</dd></div>}
               </dl>
+              <p className={muted}>{i.tax_invoice ? `Faktur pajak ${i.tax_invoice.number}, ${day(i.tax_invoice.date)}.` : i.vat_status === "pkp" ? "Faktur pajak menyusul dari KlinikMu. Tagihan ini bukan faktur pajak." : "Bukan faktur pajak."}</p>
+              {i.transfers.length > 0 && <p className="m-0 text-sm">{i.transfers.map((t) => `Transfer ${rupiah(t.amount)} tanggal ${day(t.received_on)} sedang dicocokkan KlinikMu.`).join(" ")}</p>}
               {i.attempts.length > 0 && (
                 <ul className="m-0 grid list-none gap-2 p-0" aria-label={`Pembayaran ${i.number}`}>
                   {i.attempts.map((a) => (
@@ -95,7 +162,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                           {a.instruction.payment_code && <p className="m-0 [overflow-wrap:anywhere]">{`Kode bayar: ${a.instruction.payment_code}`}</p>}
                           {a.instruction.qr && <QrisCode payload={a.instruction.qr} label={`Kode QRIS untuk ${i.number}`} />}
                           {a.instruction.url && /^https:\/\//.test(a.instruction.url) && <a href={a.instruction.url} rel="noopener noreferrer" className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Buka halaman pembayaran</a>}
-                          <p className={muted}>{`Total dibayar ${rupiah(a.total ?? a.amount)} (termasuk biaya channel ${rupiah(a.admin ?? 0)}) · bayar sebelum ${when(a.expires_at)}`}</p>
+                          <p className={muted}>{`Total dibayar ${rupiah(a.total ?? a.amount)}, tanpa biaya tambahan. Bayar sebelum ${when(a.expires_at)}.`}</p>
                         </div>
                       )}
                     </li>
@@ -106,13 +173,14 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                 <section aria-label={`Bukti pembayaran ${i.number}`} className={card}>
                   <p className="m-0 font-medium">Bukti Pembayaran</p>
                   {i.payments.map((p, k) => (
-                    <p key={k} className="m-0 [overflow-wrap:anywhere]">{`${when(p.settled_at)} · ${rupiah(p.amount)} · ${CHANNEL[p.channel] ?? p.channel} · ${p.reff_id}`}</p>
+                    <p key={k} className="m-0 [overflow-wrap:anywhere]">{`${p.method === "transfer" ? day(p.settled_at) : when(p.settled_at)} · ${rupiah(p.amount)} · ${p.method === "transfer" ? "Transfer bank" : CHANNEL[p.channel ?? ""] ?? p.channel} · ${p.reff_id}`}</p>
                   ))}
-                  <p className={muted}>Dikonfirmasi oleh AutoLaris. Bukti ini bukan faktur pajak.</p>
+                  <p className={muted}>{`${proof(i.payments)} Bukti ini bukan faktur pajak.`}</p>
                 </section>
               )}
-              {i.state === "issued" && i.outstanding > 0 && payable && !open && (
-                <BayarForm ctx={d.ctx} invoice={i.id} number={i.number} channels={offered} />
+              <Potong d={d} i={i} today={today} open={open !== undefined} />
+              {i.state === "issued" && i.payable > 0 && payable && !open && (
+                <BayarForm ctx={d.ctx} invoice={i.id} number={i.number} channels={offered(i.payable)} />
               )}
               {i.state === "issued" && open && open.state === "unknown" && <p className={muted}>Pembayaran sebelumnya menunggu kepastian dari AutoLaris; pembayaran baru belum bisa dibuat.</p>}
             </li>

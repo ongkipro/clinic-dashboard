@@ -182,7 +182,7 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
     }
     expect((await apply(OWN, one)).error).toBeUndefined();
     const v = (await h.admin.query(`select v.tax_category, v.tax_basis from catalog_versions v join catalog_items i on i.id = v.item_id where i.tenant_id = $1 and i.code = 'LAY-PJK'`, [OWN.tenantId])).rows;
-    expect(v).toEqual([{ tax_category: "taxable_service", tax_basis: "Belum ditinjau penasihat pajak" }]);
+    expect(v).toEqual([{ tax_category: "taxable_service", tax_basis: "Belum ditinjau bagian pajak klinik" }]);
   });
 });
 

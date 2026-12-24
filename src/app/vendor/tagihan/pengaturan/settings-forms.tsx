@@ -1,0 +1,151 @@
+"use client";
+// Pajak & Rekening writers: one request form for the six billing values (vendor finance or a platform owner), and approve / refuse / cancel.
+// The database validates every value again, allows one waiting request per value and refuses the requester as approver.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { FormInput } from "../../../../components/ui/form-input";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import type { BankAccount } from "../../../../modules/vendor/billing/billing";
+import type { DecisionKind } from "../../../../modules/vendor/billing/console";
+import { ConfirmButton } from "../../_lib/confirm-button";
+import { post } from "../../_lib/post";
+import s from "../../_lib/console.module.css";
+import { KIND, SETTINGS_HREF, TAX_KINDS } from "./labels";
+
+export function useSend(to = "") {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  async function send(action: string, body: unknown, done: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    const r = await post(action, body);
+    setBusy(false);
+    if (!r.ok) return setError(r.message);
+    router.push(`${to}?ok=${done}`);
+    router.refresh();
+  }
+  return { busy, send, alert: error && <p className={s.alert} role="alert">{error}</p> };
+}
+
+const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+function payload(kind: DecisionKind, f: FormData): object {
+  switch (kind) {
+    case "tax_status": return text(f, "pkp") === "ya" ? { is_pkp: true, from: text(f, "from") } : { is_pkp: false, from: null };
+    case "tax_treatment": return {};
+    case "income_tax": return { rate_bp: Number(text(f, "rate")), valid_until: text(f, "rate") === "200" ? null : text(f, "until") };
+    case "bank_account": return { bank: text(f, "bank"), number: text(f, "number").replace(/\D/g, ""), holder: text(f, "holder") };
+    case "settlement_rule": return { meaning: text(f, "meaning"), status: text(f, "status").toUpperCase() };
+    case "fee_bearer": return { bearer: text(f, "bearer") };
+  }
+}
+// What the evidence is, and the proposal it opens with (read from the regulation, confirmed by the person named below it).
+const EVIDENCE: Record<DecisionKind, { label: string; value: string; help: string }> = {
+  tax_status: { label: "Bukti status", value: "", help: "Nomor surat pengukuhan PKP, atau tulis hasil cek status di Coretax beserta tanggalnya." },
+  tax_treatment: { label: "Dasar aturan", value: "PMK 131/2024 Pasal 3; PER-11/PJ/2025 Pasal 129", help: "Usulan dari aturan yang dibaca Desember 2026. Ganti bila orang pajak KlinikMu memakai dasar lain." },
+  income_tax: { label: "Dasar aturan", value: "PMK 141/PMK.03/2015 Pasal 1", help: "Untuk tarif selain 2%, tulis nomor surat keterangannya." },
+  bank_account: { label: "Bukti rekening", value: "", help: "Misalnya nama dokumen: halaman depan buku tabungan atau surat bank." },
+  settlement_rule: { label: "Bukti dari AutoLaris", value: "", help: "Nomor tiket atau tanggal surat AutoLaris yang menyebut arti status ini." },
+  fee_bearer: { label: "Bukti keputusan", value: "", help: "Tanggal keputusan KlinikMu dan tanggal konfirmasi tertulis AutoLaris bahwa klinik tidak dikenai biaya tambahan." },
+};
+
+export function DecisionForm({ kind, today, person, account }: { kind: DecisionKind; today: string; person: string; account: BankAccount | null }) {
+  const { busy, send, alert } = useSend(SETTINGS_HREF);
+  const [pkp, setPkp] = useState("tidak");
+  const [rate, setRate] = useState("200");
+  const e = EVIDENCE[kind];
+  const field = (label: string, control: React.ReactNode, help?: string) => (
+    <label className={s.field}><span className={s.label}>{label}</span>{control}{help && <span className={s.help}>{help}</span>}</label>
+  );
+  return (
+    <form method="post" className={s.form} aria-labelledby="ubah-nilai" onSubmit={(ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.currentTarget);
+      void send("billing-decision-request", { kind, payload: payload(kind, f), evidence: text(f, "evidence"), responsible: text(f, "responsible") || null,
+        responsibleOn: text(f, "responsible_on") || null, effectiveFrom: text(f, "effective") || null, reason: text(f, "reason") }, "diajukan");
+    }}>
+      <h2 id="ubah-nilai" className={s.sectionTitle}>{KIND[kind].title}</h2>
+      {kind === "tax_status" && (
+        <>
+          {field("KlinikMu sudah dikukuhkan sebagai PKP?", <NativeSelect name="pkp" value={pkp} onChange={(x) => setPkp(x.target.value)}>
+            <option value="tidak">Belum, bukan PKP</option><option value="ya">Ya, sudah PKP</option></NativeSelect>, "Bukan PKP: tagihan tanpa PPN dan bertuliskan Bukan faktur pajak.")}
+          {pkp === "ya" && field("PKP berlaku sejak", <input className={s.input} type="date" name="from" min="2000-01-01" required />, "Tagihan sebelum tanggal ini tetap tanpa PPN.")}
+        </>
+      )}
+      {kind === "tax_treatment" && <p className={s.boxText}>PPN 12% dihitung dari 11/12 biaya. Setengah rupiah atau lebih dibulatkan ke atas. Biaya Rp1.000.000 menghasilkan PPN Rp110.000. Dipakai hanya selama KlinikMu PKP.</p>}
+      {kind === "income_tax" && (
+        <>
+          {field("Tarif", <NativeSelect name="rate" value={rate} onChange={(x) => setRate(x.target.value)}>
+            <option value="200">2%, tarif biasa untuk jasa</option><option value="50">0,5%, ada Surat Keterangan PPh final</option><option value="0">0%, ada Surat Keterangan Bebas</option></NativeSelect>,
+            "Dihitung dari biaya penuh tanpa PPN. Klinik yang memutuskan memotong atau tidak; angka ini hanya usulan di halaman klinik.")}
+          {rate !== "200" && field("Surat berlaku sampai", <input className={s.input} type="date" name="until" min={today} required />, "Sesudah tanggal ini tarif kembali ke 2%.")}
+          {field("Dipakai mulai", <input className={s.input} type="date" name="effective" defaultValue={today} required />)}
+        </>
+      )}
+      {kind === "bank_account" && (
+        <>
+          {field("Bank", <input className={s.input} name="bank" minLength={2} maxLength={60} defaultValue={account?.bank} placeholder="Contoh: Bank Mandiri" required />)}
+          {field("Nomor rekening", <FormInput unstyled lock="digits" className={s.input} name="number" minLength={6} maxLength={20} defaultValue={account?.number} placeholder="Hanya angka" required />)}
+          {field("Atas nama", <input className={s.input} name="holder" minLength={3} maxLength={120} defaultValue={account?.holder} placeholder="Nama badan usaha di buku tabungan" required />,
+            "Harus sama dengan nama badan usaha KlinikMu. Klinik membaca nomor ini setelah disetujui.")}
+        </>
+      )}
+      {kind === "settlement_rule" && (
+        <>
+          {field("Status dari AutoLaris", <input className={s.input} name="status" minLength={2} maxLength={40} pattern="[A-Za-z0-9_]{2,40}" title="Huruf, angka atau garis bawah." placeholder="Contoh: SUCCESS" required />, "Tulis persis seperti di jawaban AutoLaris.")}
+          {field("Artinya", <NativeSelect name="meaning" defaultValue="settled"><option value="settled">Lunas, uang sudah diterima</option><option value="expired">Kedaluwarsa</option><option value="failed">Gagal</option></NativeSelect>)}
+        </>
+      )}
+      {kind === "fee_bearer" && field("Pembayaran lewat QRIS dan VA", <NativeSelect name="bearer" defaultValue="vendor">
+        <option value="vendor">Buka, biaya ditanggung KlinikMu</option><option value="none">Tutup</option></NativeSelect>,
+        "Biaya penyedia tidak boleh ditagih ke klinik (PBI 23/6/PBI/2021 Pasal 52). Baru bisa dibuka setelah status lunas dari AutoLaris disetujui.")}
+      {field(e.label, <input className={s.input} name="evidence" minLength={3} maxLength={200} placeholder="Tulis nomor atau letak buktinya" defaultValue={e.value} required />, e.help)}
+      {TAX_KINDS.has(kind) && (
+        <>
+          {field("Penanggung jawab pajak", <input className={s.input} name="responsible" minLength={3} maxLength={120} placeholder="Nama orang pajak KlinikMu" required />, "Orang yang memeriksa nilai ini. Aplikasi hanya mengusulkan.")}
+          {field("Diperiksa tanggal", <input className={s.input} type="date" name="responsible_on" max={today} defaultValue={today} required />)}
+        </>
+      )}
+      {field("Alasan", <input className={s.input} name="reason" minLength={3} maxLength={500} placeholder="Tulis alasan pengajuan" required />)}
+      <p className={s.help}>{`Diajukan oleh ${person}. Baru dipakai setelah Pemilik Platform lain menyetujui, dan tagihan yang sudah terbit tidak berubah.`}</p>
+      {alert}
+      <div className={s.actions}>
+        <Link prefetch={false} href={SETTINGS_HREF} className={s.plain}>Batal</Link>
+        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengirim…" : "Ajukan"}</button>
+      </div>
+    </form>
+  );
+}
+
+export function DecisionActions({ id, summary, canDecide, canCancel }: { id: string; summary: string; canDecide: boolean; canCancel: boolean }) {
+  const { busy, send, alert } = useSend(SETTINGS_HREF);
+  const [reason, setReason] = useState("");
+  const [short, setShort] = useState(false);
+  if (!canDecide && !canCancel) return null;
+  return (
+    <div className={s.form}>
+      {alert}
+      {canDecide && (
+        <>
+          <label className={s.field}><span className={s.label}>Alasan (wajib bila menolak)</span>
+            <input className={s.input} value={reason} aria-invalid={short || undefined} onChange={(e) => { setReason(e.target.value); setShort(false); }} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
+          {short && <p className={s.fieldError} role="alert">Isi alasan penolakan.</p>}
+          <div className={s.actions}>
+            <ConfirmButton label="Setujui" tone="plain" question={`Setujui ${summary}? Langsung dipakai untuk tagihan berikutnya.`} busy={busy}
+              onConfirm={() => void send("billing-decision-decide", { id, approve: true, reason }, "disetujui")} />
+            <ConfirmButton label="Tolak" question="Tolak pengajuan ini? Nilai yang berlaku sekarang tetap dipakai." busy={busy} check={() => { const ok = reason.trim().length >= 3; setShort(!ok); return ok; }}
+              onConfirm={() => void send("billing-decision-decide", { id, approve: false, reason }, "ditolak")} />
+          </div>
+        </>
+      )}
+      {canCancel && (
+        <div className={s.actions}>
+          <ConfirmButton label="Batalkan Pengajuan" question="Batalkan pengajuan ini? Nilai yang berlaku sekarang tetap dipakai." busy={busy}
+            onConfirm={() => void send("billing-decision-cancel", { id }, "dibatalkan")} />
+        </div>
+      )}
+    </div>
+  );
+}

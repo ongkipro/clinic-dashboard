@@ -248,6 +248,7 @@ export async function requestPublicBookingOtp(
     otpCode: string;
     intentToken: string;
     clientIp: string;
+    promoWish?: boolean; // the empty promo box was ticked: a wish the desk asks about, never the consent itself (0345)
   },
   env: Partial<Record<string, string>> = process.env,
   otpPort: PublicBookingOtpPort = configuredPublicBookingOtpPort(env),
@@ -278,6 +279,7 @@ export async function requestPublicBookingOtp(
         hmacHex(`ip:${ipQuotaKey(params.clientIp)}`, env),
       ],
     );
+    if (params.promoWish && rows[0]?.res.state === "otp_sent") await c.query(`SELECT public.public_booking_promo_wish($1::text,$2::text)`, [params.slug, intentHash]);
     return rows[0]?.res ?? { state: "not_found" as const };
   });
 

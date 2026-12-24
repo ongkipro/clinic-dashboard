@@ -4,9 +4,10 @@
 // Tindakan Tambahan (E1-05, PR-15, BILL-22): each approved addition not yet billed — Izinkan Mulai Sebelum Bayar (FO/cashier, manager:
 // a collector named) and Buat Tagihan Tambahan (its own all-addition tagihan at the approved quantities).
 import type { Metadata } from "next";
+import { cn } from "cn";
 import Link from "next/link";
 import { Suspense } from "react";
-import { FormSection } from "../../../../../components/templates/form-page";
+import { FormColumns, FormSection } from "../../../../../components/templates/form-page";
 import { ItemCell, PersonCell } from "../../../../../components/templates/person";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
@@ -24,9 +25,10 @@ import { firstRows, waitingRows } from "../../visit-lines";
 import { VisitDeposit } from "../../dp/visit-deposit";
 import { packageSale } from "../../visit-next";
 import { VisitNextCard } from "../../visit-next-card";
+import { PackageUses } from "../../package-uses";
 import { LaterBills, StoppedProducts, VisitProducts } from "../../visit-products";
 
-export const metadata: Metadata = { title: "Buat Tagihan — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Tagihan — Kasir" };
 
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
@@ -45,19 +47,26 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const settled = !d.issued && !d.covered && first.length === 0 && v.later.length > 0;
   const rebill = pays ? v.rebill.filter((r) => r.price !== null) : [];
   const patient = v.patient?.id ?? null;
-  return (
+  // A package can pay this now: that comes first, and the bill without it stands folded under it.
+  const usable = d.uses.some((u) => u.kind === "sell" || u.need === 0);
+  const bill = <IssueForm former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} touchUps={d.touchUps} label="Buat tagihan kunjungan" initial={first} />;
+  // nothing left to bill here: the bill stands beside the patient and the next step, not in one card under the other
+  const quiet = (!!d.issued || settled || v.closed || !!d.covered || !PAYERS.has(d.role)) && waiting.length === 0 && more.length === 0 && rebill.length === 0;
+  const next = d.next && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.next} />;
+  // whose bill this is, before anything else
+  const who = (
+    <section aria-label="Pasien" className={cn(card, !quiet && "min-[700px]:py-[16px]")}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        {v.patient && name
+          ? <PersonCell name={name} detail={v.patient.mrn} href={(PROFILE_READERS as readonly string[]).includes(d.role) ? `/pasien/${v.patient.id}` : undefined} />
+          : <span className="text-sm font-medium">Pasien</span>}
+        {d.arrived && <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Datang ${when(d.arrived)}`}</span>}
+      </div>
+    </section>
+  );
+  const parts = (
     <>
-      <PageTitle title={d.issued || settled ? "Tagihan Kunjungan" : "Buat Tagihan"} back={{ label: "Kasir", href: "/kasir" }}
-        subtitle={d.issued || settled ? "Tagihan yang sudah terbit untuk kunjungan ini." : "Periksa pilihan pasien di kunjungan ini, lalu terbitkan tagihannya."} />
-      {/* Whose bill this is, before anything else. */}
-      <section aria-label="Pasien" className={`${card} min-[700px]:py-[16px]`}>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
-          {v.patient && name
-            ? <PersonCell name={name} detail={v.patient.mrn} href={(PROFILE_READERS as readonly string[]).includes(d.role) ? `/pasien/${v.patient.id}` : undefined} />
-            : <span className="text-sm font-medium">Pasien</span>}
-          {d.arrived && <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Datang ${when(d.arrived)}`}</span>}
-        </div>
-      </section>
+      <PackageUses ctx={d.ctx} uses={d.uses} />
       {/* The tagihan first: a closed visit's bill is still what this page was opened for. */}
       {d.issued && st ? (
           <section aria-label="Tagihan kunjungan" className={card}>
@@ -68,6 +77,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                   <span className="font-medium">{d.issued.number ?? "Tagihan"}</span>
                   <span className="tabular-nums">{rp(d.issued.total)}</span>
                   <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                  {owes && d.issued.outstanding < d.issued.total && <span className="tabular-nums text-muted-foreground">{`Sisa ${rp(d.issued.outstanding)}`}</span>}
                 </p>
               </div>
               <Link href={`/kasir/${d.issued.id}`} className={`${buttonVariants({ variant: owes || more.length === 0 ? "default" : "outline" })} no-underline`}>
@@ -85,12 +95,12 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </section>
         )
         : settled || (first.length === 0 && (d.packages.length > 0 || more.length > 0)) ? null
-        : <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} touchUps={d.touchUps} label="Buat tagihan kunjungan" initial={first} />}
+        : usable ? <Disclosure summary="Tagih sekarang tanpa memakai paket">{bill}</Disclosure> : bill}
       {/* N01: a package has its own bill, so a visit may need both: this list keeps the second one from being forgotten. */}
-      {pays && d.packages.some((r) => r.patient) && (
+      {pays && d.packages.some((r) => r.patient && !d.uses.some((u) => u.kind === "sell" && u.href === packageSale(r))) && (
         <FormSection title="Paket dipilih" description="Paket dijual dengan tagihan sendiri." stacked>
           <ul aria-label="Paket dipilih" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
-            {d.packages.filter((r) => r.patient).map((r) => (
+            {d.packages.filter((r) => r.patient && !d.uses.some((u) => u.kind === "sell" && u.href === packageSale(r))).map((r) => (
               <li key={r.item_id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
                 <ItemCell name={r.name ?? "Paket"} />
                 <Link href={packageSale(r)} aria-label={`Jual Paket ${r.name ?? ""}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Jual Paket</Link>
@@ -101,7 +111,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       )}
       {/* The next bill for products and medicines only: the first one is out, or package sessions pay the treatments. */}
       {(d.issued || d.covered) && waiting.length > 0 && (
-        <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Buat tagihan produk dan obat" second={owes} initial={waiting} />
+        <IssueForm former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Buat tagihan produk dan obat" second={owes} initial={waiting} />
       )}
       <Suspense fallback={null}><VisitDeposit visit={v.visit_id} /></Suspense>
       <LaterBills rows={v.later} />
@@ -109,14 +119,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       <VisitProducts ctx={d.ctx} products={v.products} marks={!v.closed && MARKERS.has(d.role)} />
       {rebill.length > 0 && (
         <Disclosure summary="Tagih lagi yang uangnya sudah dikembalikan">
-          <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Tagih lagi" second
+          <IssueForm former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Tagih lagi" second
             initial={rebill.map((r) => ({ item_id: r.item_id, name: r.name ?? "Item", price: r.price, quantity: r.units }))} />
         </Disclosure>
       )}
       <SessionLines names={[...v.lines.filter((l) => l.session), ...d.additions.filter((a) => a.session)].map((l) => l.name)}
         manage={v.patient && !v.closed && !d.issued ? `/kasir/paket-saldo/${v.patient.id}#paket` : null} />
       <FreeLines names={[...v.lines.filter((l) => l.free), ...d.additions.filter((a) => a.free)].map((l) => l.name)} />
-      {d.next && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.next} />}
+      {!quiet && next}
       {pays && <p className={muted}>Tagihan berisi pilihan pasien dan obat dari resep. Produk lain dijual di <Link href="/kasir/jual-cepat" className="font-medium text-primary">Jual Cepat</Link>.</p>}
       {d.additions.length > 0 && (
         <FormSection title="Tindakan Tambahan" description="Tindakan yang ditambahkan dokter. Ditagih terpisah dari tagihan pertama." stacked>
@@ -146,9 +156,16 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         </FormSection>
       )}
       {more.length > 0 && (
-        <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={v.patient?.id ?? null} touchUps={d.touchUps} label="Buat tagihan tindakan tambahan" second={!d.issued || owes}
+        <IssueForm former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={v.patient?.id ?? null} touchUps={d.touchUps} label="Buat tagihan tindakan tambahan" second={!d.issued || owes}
           initial={more.map((a) => ({ item_id: a.item_id, name: a.name, price: a.price, quantity: a.quantity, plan_item_id: a.plan_item_id }))} />
       )}
+    </>
+  );
+  return (
+    <>
+      <PageTitle title={d.issued || settled ? "Tagihan Kunjungan" : "Buat Tagihan"} back={{ label: "Kasir", href: "/kasir" }}
+        subtitle={d.issued || settled ? "Tagihan yang sudah terbit untuk kunjungan ini." : "Periksa pilihan pasien di kunjungan ini, lalu terbitkan tagihannya."} />
+      {quiet ? <FormColumns side={<>{who}{next}</>}>{parts}</FormColumns> : <>{who}{parts}</>}
     </>
   );
 }

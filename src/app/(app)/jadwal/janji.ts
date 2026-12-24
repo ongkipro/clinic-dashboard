@@ -10,7 +10,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { staffOptions } from "../../../modules/org/staff/leaving";
 import {
-  AFFECTED_DAYS, type AffectedCause, affectedAppointments, type AppointmentDetail, appointmentDetail, calendar, type CalendarRow, type DepositResult, type ResourceDown, resourcesDown, withUnstaffed,
+  AFFECTED_DAYS, type AffectedCause, affectedAppointments, type AppointmentDetail, appointmentDetail, calendar, type CalendarRow, type DepositResult, permitsNotValid, type ResourceDown, resourcesDown, withUnstaffed,
 } from "../../../modules/scheduling/appointments/appointments";
 import { CONTACT_MASKED } from "../pasien/[id]/tabs";
 import { CLINIC_CAUSE, READERS, WRITERS } from "./data";
@@ -42,6 +42,7 @@ export async function contacts(db: Db, role: string, patientIds: string[]): Prom
 export type JanjiData = NotOk | {
   kind: "ok"; ctx: RenderedContext; role: string; write: boolean; clinic: boolean; dpPaidBy: string | null; dpForfeits: boolean; byClinic: DepositResult; desk: DeskFacts | null; a: AppointmentDetail; day: string; today: string;
   performers: { id: string; name: string }[]; contact: Contact;
+  permitInvalid: boolean; // the performer's permit does not hold on that day, for another reason than its end (question 33); never which
   replacements: { id: string; name: string }[] | null; // who can take it over at its time, when the performer is gone; null: this role or state cannot change it
 };
 export async function loadJanji(id: string): Promise<JanjiData> {
@@ -63,9 +64,10 @@ export async function loadJanji(id: string): Promise<JanjiData> {
       const dpPaidBy = paid?.method ?? null;
       const byClinic = clinicResult(a.deposit, paid?.method === "balance" || paid?.is_opening === true);
       return {
-        kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, clinic, dpPaidBy, dpForfeits: !paid || (paid.forfeits && !paid.is_opening), byClinic, desk: write ? await deskFacts(db, id) : null, a, day, today: localDate(a.now, a.branch.timezone),
+        kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, clinic, dpPaidBy, dpForfeits: !paid || (paid.forfeits && !paid.is_opening && a.deposit?.resultNow !== "waiting"), byClinic, desk: write ? await deskFacts(db, id) : null, a, day, today: localDate(a.now, a.branch.timezone),
         performers: write ? (await calendar(db, a.branch.id, day, day)).performers : [],
-        replacements: write && a.unstaffed && (a.state === "booked" || a.state === "confirmed") ? await staffOptions(db, id) : null,
+        permitInvalid: write && !a.unstaffed && !a.permitExpired && (a.state === "held" || a.state === "booked" || a.state === "confirmed") && (await permitsNotValid(db, a.branch.id, day)).includes(a.performerId),
+        replacements: write && a.unstaffed && (a.state === "held" || a.state === "booked" || a.state === "confirmed") ? await staffOptions(db, id) : null,
         contact: write ? (await contacts(db, c.actingRole, [a.patientId]))[a.patientId] : { conversation: null, phone: null, masked: true },
       };
     });
@@ -99,8 +101,9 @@ export async function loadTerdampak(q: { cabang?: string; sebab?: string; dari?:
     const asked = isDate(q.sampai) ? q.sampai : addDays(from, 13);
     const to = asked < from ? from : asked > addDays(from, AFFECTED_DAYS) ? addDays(from, AFFECTED_DAYS) : asked;
     const down = await resourcesDown(db, branch.id);
-    // The branch's performers, and those who left it while they still have bookings here.
-    const performers = [...(await calendar(db, branch.id, today, today)).performers, ...down.filter((x) => x.kind === "staff").map((x) => ({ id: x.id, name: x.name, left: true }))];
+    // The branch's performers, and those who left it while they still have bookings here (one with an announced last day is still a performer).
+    const here = (await calendar(db, branch.id, today, today)).performers;
+    const performers = [...here, ...down.filter((x) => x.kind === "staff" && !here.some((p) => p.id === x.id)).map((x) => ({ id: x.id, name: x.name, left: true }))];
     const rooms = (await branchRooms(db, branch.id)).map((x) => ({ id: x.id, name: x.name, active: x.active }));
     const devices = (await branchDevices(db, branch.id)).map((x) => ({ id: x.id, name: x.label, active: x.active }));
     const wanted = parseCause(q.sebab);

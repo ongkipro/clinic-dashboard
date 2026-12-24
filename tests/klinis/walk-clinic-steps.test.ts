@@ -28,7 +28,7 @@ const ids = { ctx, visit: U(3), exam: U(4) } as never;
 
 describe("answers typed but not saved", () => {
   it("the signature waits for the safety questions and offers to save them", () => {
-    const sign = () => draw(h(SignExam, { ids, items: 1 }));
+    const sign = () => draw(h(SignExam, { ids, parts: "", items: 1 }));
     expect(sign()).not.toContain("Simpan Jawaban");
     io.unsaved = [safetyFormId(U(4))];
     const waiting = sign();

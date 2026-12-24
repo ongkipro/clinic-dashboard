@@ -10,7 +10,7 @@ import { LETTER_READERS, TEMPLATE_WRITERS } from "./labels";
 async function Body() {
   const { to, role } = await homeFor();
   if (to) redirect(to);
-  return <PermissionState object="dokumen" roles={[...new Set([...TEMPLATE_WRITERS, ...LETTER_READERS])] as Role[]} role={role} />;
+  return <PermissionState title="Dokumen" object="dokumen" roles={[...new Set([...TEMPLATE_WRITERS, ...LETTER_READERS])] as Role[]} role={role} />;
 }
 
 export default function TemplatIndex() {

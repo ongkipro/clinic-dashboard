@@ -24,7 +24,7 @@ import { SayaFrame } from "../frame";
 import { roleAndBranch, sayaPages } from "../switches";
 import { endOwnSessionAction } from "./actions";
 
-export const metadata: Metadata = { title: "Profil & Keamanan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Profil & Keamanan" };
 
 const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const linkCls = cn(buttonVariants({ variant: "outline" }), "no-underline");

@@ -22,9 +22,9 @@ import { segments } from "../daftar/view";
 import { WaitlistAdd, WaitlistRowActions } from "../forms";
 import { ZONE } from "../labels";
 
-export const metadata: Metadata = { title: "Daftar Tunggu — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Daftar Tunggu" };
 type Q = { cabang?: string };
-const HEAD = { title: "Daftar Tunggu", subtitle: "Pasien yang minta dikabari bila ada slot kosong untuk layanan di cabang ini." };
+const HEAD = { title: "Daftar Tunggu", subtitle: "Pasien yang minta dikabari bila ada slot kosong." };
 // The branch's own clock and zone word ("1 Des 2026, 13.15 WIB").
 const at = (iso: string, tz: string) =>
   `${new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(new Date(iso))} ${ZONE[tz] ?? ""}`.trim();
@@ -56,7 +56,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <ListPage
       {...HEAD}
-      subtitle={search ? HEAD.subtitle : `${HEAD.subtitle} Pasien dimasukkan dari Buat Janji di Kalender, saat slotnya penuh.`}
+      toolbar={!search && <p className="m-0 text-sm text-muted-foreground">Pasien dimasukkan dari Buat Janji di Kalender, saat slotnya penuh.</p>}
       actionSlot={search ? <WaitlistAdd ctx={p.ctx} branch={p.branch.id} services={p.bookable} /> : undefined}
       secondary={search ? [] : [{ label: "Buka Kalender", href: `/jadwal?cabang=${p.branch.id}`, icon: <CalendarDays /> }]}
       tabs={segments({ active: "tunggu", role: p.role, cabang: p.branch.id, waitlist: true })}

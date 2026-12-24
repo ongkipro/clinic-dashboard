@@ -10,7 +10,7 @@ import { loadStaffDetail, STAFF_READERS } from "../../../../../../modules/org/st
 import { KIND_LABEL } from "../../../kredensial-labels";
 import { type OldCredential, RecordCredentialForm } from "../forms";
 
-export const metadata: Metadata = { title: "Tambah Kredensial — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tambah Kredensial" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -22,12 +22,13 @@ async function Body({ params, searchParams }: Props) {
   if (d.kind === "forbidden") return <PermissionState title="Tambah Kredensial" object="data staf" roles={STAFF_READERS as Role[]} />;
   const name = d.staff.name;
   const back = { label: name, href: `/staf/${d.staff.staffId}#kredensial` };
+  const open = { label: "Buka Data Staf", href: back.href };
   if (!d.canRecord || !d.clinical) {
     return (
       <>
         <PageTitle title="Tambah Kredensial" back={back} />
         <BlockedState reason={!d.clinical ? "Staf ini tidak memegang peran klinis" : !d.staff.active ? "Keanggotaan staf ini sudah berakhir" : "Anda tidak dapat mencatat kredensial"}
-          unblock={!d.clinical ? "Beri peran klinis di halaman staf lebih dulu" : !d.staff.active ? "Undang staf ini lagi lebih dulu" : "Minta Owner atau Admin Pusat mencatatnya"} />
+          unblock={!d.clinical ? "Beri peran klinis di halaman staf lebih dulu" : !d.staff.active ? "Undang staf ini lagi lebih dulu" : "Minta Owner atau Admin Pusat mencatatnya"} link={open} />
       </>
     );
   }
@@ -53,7 +54,7 @@ async function Body({ params, searchParams }: Props) {
     return (
       <>
         <PageTitle title="Perpanjang Kredensial" back={back} />
-        <BlockedState reason="Izin lama ini tidak bisa diperpanjang lagi" unblock="Izin ini sudah punya pengganti atau sudah ditolak. Buka daftar kredensial staf untuk melihat yang terbaru" />
+        <BlockedState reason="Izin lama ini tidak bisa diperpanjang lagi" unblock="Izin ini sudah punya pengganti atau sudah ditolak. Buka daftar kredensial staf untuk melihat yang terbaru" link={open} />
       </>
     );
   }

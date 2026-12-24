@@ -5,7 +5,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { createLead } from "../../../src/modules/crm/leads/leads";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { clearExpired, contactRequest, contactRequests, decideContact, dueContacts, requestContactClearing } from "../../../src/modules/privacy/contacts/contacts";
+import { clearExpired, contactRequest, contactRequests, decideContact, dueContacts, noticeContact, requestContactClearing } from "../../../src/modules/privacy/contacts/contacts";
 import { registerCaller } from "../../../src/modules/patients/patients";
 import { approveCopyTask, copyTasks, openTaskCopy, sendCopyTask } from "../../../src/modules/privacy/copy-tasks";
 import { breachLetterPrinted, overview, recordBreach, saveProcessor } from "../../../src/modules/privacy/privacy";
@@ -118,8 +118,9 @@ export default defineCases(
     kind: "action", id: "app/(app)/privasi/lewat-masa-simpan/actions", marker: marker("old"),
     async run(env) {
       const v = await victim(env);
-      const expire = await outcome(as(env, env.actor.tenantId, "owner", (db) => clearExpired(db, key(), { leadId: v.old, told: "phone", nothingOpen: true })));
-      return { attempts: { expire }, body: { expire, lead: expire === "done" ? v.old : null } };
+      const expire = await outcome(as(env, env.actor.tenantId, "owner", (db) => clearExpired(db, key(), { leadId: v.old, nothingOpen: true })));
+      const notice = await outcome(as(env, env.actor.tenantId, "owner", (db) => noticeContact(db, key(), { leadId: v.old, outcome: "told", channel: "phone", toldAt: new Date() })));
+      return { attempts: { expire, notice }, body: { expire, notice, lead: expire === "done" ? v.old : null } };
     },
   },
   {

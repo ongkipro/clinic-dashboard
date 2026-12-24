@@ -9,7 +9,7 @@ import { ConsoleShell, mayOpen, RefusedScreen } from "../_lib/shell";
 import { parseStatus, type TenantRow, TenantList } from "./tenant-list";
 import s from "../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Tenant" };
+export const metadata: Metadata = { title: "Klinik" };
 
 export default async function TenantPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const gate = await consoleGate();
@@ -25,12 +25,12 @@ export default async function TenantPage({ searchParams }: { searchParams: Promi
       <div className={s.page}>
         <div className={s.header}>
           <div className={s.head}>
-            <h1 className={s.title}>Tenant</h1>
-            <p className={s.lead}>Klinik yang terdaftar: status, biaya bulanan, cabang, go-live, status bayar, dan kesehatan.</p>
+            <h1 className={s.title}>Klinik</h1>
+            <p className={s.lead}>Klinik yang terdaftar: status, biaya bulanan, cabang, tanggal mulai beroperasi, status bayar, dan kesehatan.</p>
           </div>
           {gate.user.roles.some((r) => r === "onboarding" || r === "platform_owner") && (
             <Link prefetch={false} className={s.primary} href="/vendor/tenant/baru">
-              Buat Tenant
+              Tambah Klinik
             </Link>
           )}
         </div>

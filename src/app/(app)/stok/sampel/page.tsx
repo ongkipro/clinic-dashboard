@@ -14,7 +14,7 @@ import { loadSampel } from "./data";
 import { SampleForm } from "./forms";
 import { monthChips, monthName } from "./model";
 
-export const metadata: Metadata = { title: "Sampel — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Sampel — Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

@@ -15,7 +15,7 @@ import { loadLeftover } from "../data";
 import { LeftoverForm } from "../forms";
 import { amount, moveLabel, when } from "../labels";
 
-export const metadata: Metadata = { title: "Sisa Bahan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Sisa Bahan" };
 const TITLE = "Sisa Bahan";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -93,7 +93,7 @@ async function Body({ params }: { params: Promise<{ requestId: string }> }) {
 
 export default function SisaDetailPage({ params }: { params: Promise<{ requestId: string }> }) {
   return (
-    <main className="@container grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:[&:has(#catatan):not(:has(#riwayat))]:max-w-[80em] @t6/page:max-w-[calc(106em+16px)]">
+    <main className="@container grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<><PageTitle title={TITLE} back={{ label: TITLE, href: "/ruang/sisa" }} /><LoadingList rows={4} /></>}><Body params={params} /></Suspense>
     </main>
   );

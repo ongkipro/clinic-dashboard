@@ -11,11 +11,11 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { readAdminHome } from "./load";
 import { type AdminHomeData, mayOpen } from "./model";
 
-export type AdminHome = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; data: AdminHomeData };
+export type AdminHome = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "ok"; data: AdminHomeData };
 
 export async function loadAdminHome(): Promise<AdminHome> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !mayOpen(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked" || !mayOpen(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.kind === "ok" ? rc.active.context.actingRole : undefined };
   return withTenantContext(await appPool(), rc.active.context, async (db) => ({ kind: "ok" as const, data: await readAdminHome(db) }));
 }

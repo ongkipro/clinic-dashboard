@@ -14,7 +14,7 @@ import { SitusFrame } from "../frame";
 import { type DoctorRow, DOCTOR_CONSENT_READERS, loadDoctorConsents } from "./data";
 import { doctorNote, siteNote, when } from "./labels";
 
-export const metadata: Metadata = { title: "Persetujuan Dokter — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Persetujuan Dokter" };
 
 const consent = (x: DoctorRow) =>
   x.active ? [`Disetujui ${when(x.active.grantedAt)}.`, doctorNote(x)].filter(Boolean).join(" ") : x.history[0]?.withdrawnAt ? `Ditarik ${when(x.history[0].withdrawnAt)}` : "Belum ada persetujuan";

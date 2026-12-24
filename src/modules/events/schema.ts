@@ -36,6 +36,7 @@ export const domainEvents = pgTable(
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("domain_events_tenant_id_id_key").on(t.tenantId, t.id),
+    index("domain_events_staff_replaced_idx").on(t.tenantId, t.aggregateId).where(sql`${t.type} = 'AppointmentStaffReplaced'`), // was this performer replaced (0325)
     check("domain_events_type_check", sql`${t.type} ~ '^[A-Z][A-Za-z]{2,60}$'`),
     check("domain_events_version_check", sql`${t.version} between 1 and 1000 and ${t.aggregateVersion} >= 1`),
     check("domain_events_aggregate_kind_check", sql`${t.aggregateKind} ~ '^[a-z][a-z_]{1,40}$'`),

@@ -11,7 +11,7 @@ import { appPool, requestContext } from "../../../../../modules/org/context/stor
 import { COMMON, refuseExport } from "../../../keuangan/export-refusal";
 import { csvCell } from "../../../laporan/_components/export";
 import { cardDates } from "../../data";
-import { MOVE_LABEL, otherSide, REASON_LABEL, ROLE_LABEL, when } from "../../labels";
+import { moveName, otherSide, REASON_LABEL, ROLE_LABEL, when } from "../../labels";
 import { CARD_EXPORTERS } from "../period";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
       line(["Kartu Stok", r.i.name]), line(["Satuan", r.i.unit]), line(["Periode", `${from ?? "awal"} s.d. ${to ?? "sekarang"}`]),
       line(["Saldo sebelum periode", r.card.opening]), line(["Saldo akhir", r.card.closing]), "",
       line(["Waktu", "Jenis", "Dari/ke", "Jumlah", "Sisa batch", "Batch", "Kedaluwarsa", "Depot", "Alasan", "Dicatat oleh", "Peran"]),
-      ...r.card.rows.map((m) => line([when(m.created_at), MOVE_LABEL[m.kind] ?? "Lainnya", otherSide(m), Number(m.quantity), Number(m.balance_after), m.batch_no, m.expiry, m.depot,
+      ...r.card.rows.map((m) => line([when(m.created_at), moveName(m), otherSide(m), Number(m.quantity), Number(m.balance_after), m.batch_no, m.expiry, m.depot,
         m.reason && (REASON_LABEL[m.reason] ?? m.reason), m.created_by_name ?? "Sistem", ROLE_LABEL[m.created_as] ?? ""])),
     ].join("\r\n");
     return new Response(`\uFEFF${body}\r\n`, {

@@ -7,7 +7,7 @@ import { DashboardSkeleton } from "../../../../components/dashboard/skeleton";
 import { financeBody, type SearchParams, TITLE } from "./body";
 import { LOADING } from "./cells";
 
-export const metadata: Metadata = { title: "Ringkasan Keuangan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ringkasan Keuangan" };
 
 async function Body({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return financeBody(searchParams);

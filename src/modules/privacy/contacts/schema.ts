@@ -37,7 +37,47 @@ export const contactClearings = pgTable(
   ],
 ).enableRLS();
 
-// Keeping periods of clearing by time, from a date (0264). A platform table; EMPTY = switched off. Filled by a migration only, after the lawyer's answer.
+// 0334: clearing by time per clinic. The data officer sets the months with name and date (null = off from that day); insert only.
+export const contactClearingRules = pgTable(
+  "contact_clearing_rules",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    months: integer("months"),
+    startsOn: date("starts_on").notNull(),
+    responsibleName: text("responsible_name").notNull(),
+    responsibleOn: date("responsible_on").notNull(),
+    setBy: uuid("set_by").notNull(),
+    setAs: text("set_as").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [unique("contact_clearing_rules_tenant_id_id_key").on(t.tenantId, t.id), index("contact_clearing_rules_at_idx").on(t.tenantId, t.startsOn, t.setAt)],
+).enableRLS();
+
+// 0334: the notice before a clearing by time; clearing opens 3x24 hours after `told`. Insert only.
+export const contactClearingNotices = pgTable(
+  "contact_clearing_notices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    leadId: uuid("lead_id"),
+    conversationId: uuid("conversation_id"),
+    outcome: text("outcome", { enum: ["told", "unreachable", "keep"] }).notNull(),
+    channel: text("channel", { enum: ["whatsapp", "phone", "in_person", "letter"] }).notNull(),
+    toldAt: timestamp("told_at", { withTimezone: true }).notNull(),
+    toldBy: uuid("told_by").notNull(),
+    toldAs: text("told_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("contact_clearing_notices_tenant_id_id_key").on(t.tenantId, t.id),
+    index("contact_clearing_notices_lead_idx").on(t.tenantId, t.leadId, t.toldAt).where(sql`${t.leadId} is not null`),
+    index("contact_clearing_notices_conversation_idx").on(t.tenantId, t.conversationId, t.toldAt).where(sql`${t.conversationId} is not null`),
+  ],
+).enableRLS();
+
+// Keeping periods of clearing by time, from a date (0264). A platform table, filled by a migration only: demo applications 12 months (0334); a clinic's
+// chats and leads follow contact_clearing_rules.
 export const dataClearingRules = pgTable(
   "data_clearing_rules",
   {

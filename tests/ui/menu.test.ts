@@ -1,4 +1,4 @@
-// The clinic menu (19 §2.0; PLAN section 2, approved by the owner): 121 pages grouped into at most 27 sidebar items per role.
+// The clinic menu (19 §2.0; PLAN section 2, approved by the owner): 121 pages grouped into at most 29 sidebar items per role.
 // Grouping only moves a page: it keeps its address and every role that had it. The rows and the 2.4 table below are frozen copies of
 // what was approved, so a change of the menu shows up here as a change of the plan. Pure: no database, no server.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { AREA_ICON } from "../../src/components/art/icons";
 import { FIGURE_SUBJECT } from "../../src/components/dashboard/kpi-icons";
-import { areaAt, areaOf, BELOW, besideTabs, isAddressOf, isSummary, landingFor, listedUnder, menuFor, NAV, pageTabsFor, placeOf, ROLE_LABEL, SAYA, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "../../src/components/shell/nav";
+import { areaAt, areaOf, areaOfGroup, BELOW, besideTabs, isAddressOf, isShortMenu, isSummary, landingFor, listedUnder, menuFor, NAV, pageTabsFor, placeOf, ROLE_LABEL, SAYA, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "../../src/components/shell/nav";
 import { sidebarCookie, sidebarOpen, splitName } from "../../src/components/shell/sidebar";
 
 const APP = join(import.meta.dirname, "../../src/app/(app)");
@@ -158,6 +158,9 @@ const NEW: Record<string, [href: string, roles: string]> = {
   "permintaan-kontrol": ["/jadwal/kontrol", "FO CS"], // GAPS N04 (0238)
   "telepon-pasien": ["/keluhan/telepon", "N D FH FO"], // RULES-BUILD P21 (0258)
   bertugas: ["/jadwal/bertugas", "FO CS"], // GAPS N02: the others have Jadwal Staf
+  "jadwal-dokter": ["/jadwal/dokter", "FO CS BC"], // q-market-1 (0323)
+  "angka-awal": ["/layanan/angka-awal", "FH"], // DECIDED-q-clinical C1 (0344)
+  "promo-berlaku": ["/katalog/promo", "FO CS BC"], // q-market-2 (0327)
   laporan: ["/laporan", "O F M MK CS PH PU AU"],
   pengaturan: ["/pengaturan", "O AP M FH PH MK PU"],
   "pelaksana-komisi": ["/komisi/pelaksana", "F M"], // RULES-BUILD P10 (0255)
@@ -166,9 +169,9 @@ const NEW: Record<string, [href: string, roles: string]> = {
   kompetensi: ["/staf/kompetensi", "O AP FH"], // RULES-BUILD P22 (0231)
   "aturan-persetujuan": ["/persetujuan-tindakan/aturan", "FH"], // RULES-BUILD P23 (0271)
   "pengembalian-bahan": ["/apotek/pengembalian", "PH"],
-  penarikan: ["/stok/penarikan", "FH"], // GAPS N08
+  penarikan: ["/stok/penarikan", "FH PH"], // GAPS N08; the pharmacist keeps the letter (P14, 0330)
   "resep-berlanjut": ["/apotek/resep", "PH"], // RULES-BUILD P17 (0253)
-  "golongan-produk": ["/stok/golongan", "PH O"], // RULES-BUILD P17 (0253)
+  "golongan-produk": ["/stok/golongan", "PH O FH"], // RULES-BUILD P17 (0253)
   "peringatan-stok": ["/stok/peringatan", "PH PU M O AP AU"],
   "nilai-stok": ["/stok/nilai", "O F PU M AP AU"],
   sampel: ["/stok/sampel", "PH O M AU"], // RULES-BUILD P03 (0233)
@@ -182,29 +185,30 @@ const NEW: Record<string, [href: string, roles: string]> = {
   "saldo-bank": ["/keuangan/rekon/bank", "F O AU"], // RULES-BUILD P13 (0273)
   "tutup-bulan": ["/keuangan/tutup-bulan", "F O"], // GAPS N10 point 4 (0286)
   "dp-pasien": ["/kasir/dp", "O F M FO AU"], // RULES-BUILD P07 (0262)
+  "serahkan-produk": ["/apotek/produk", "FO D"], // DECIDED-q-pharma P3B (0328)
 };
 
 // Not a tab: the address only opens the item's own page.
 const SAME_PAGE: Record<string, string> = { "papan-klinik": "/hari-ini", "check-in": "/hari-ini" };
 
-// PLAN 2.4: the sidebar per role, [headings, items].
+// 19 §2.0: the sidebar per role, [headings, items]. Approved in PLAN 2.4, regrouped after the way of the patient on 24 December 2026 (lane f-nav).
 const TARGET: Record<Role, [number, string]> = {
-  owner: [8, "Ringkasan · Persetujuan · Jadwal · Pasien · Keluhan & Insiden · Logbook Alat & Limbah · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Layanan & Harga · Peringatan Stok · Pemusnahan · Pesan · Lead · Otomasi & Templat · Kampanye & Promo · Situs Klinik · Ringkasan Keuangan · Piutang & Kewajiban · Kas Kecil · Buku Besar · Komisi · Laporan · Audit · Privasi & Data · Kepatuhan · SATUSEHAT · Staf · Jadwal Staf · Pengaturan"],
-  admin_pusat: [6, "Ringkasan · Jadwal · Pasien · Insiden · Logbook Alat & Limbah · Layanan & Harga · Master Item · Peringatan Stok · Otomasi & Templat · Kampanye & Promo · Situs Klinik · Tagihan Server · Kepatuhan · SATUSEHAT · Staf · Jadwal Staf · Pengaturan"],
-  manager: [8, "Ringkasan · Persetujuan · Hari Ini · Jadwal · Antrean · Pasien · Keluhan & Insiden · Logbook Alat & Limbah · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Layanan & Harga · Peringatan Stok · Hitung Stok (Opname) · Pembelian · Pesan · Lead · Tindak Lanjut · Otomasi & Templat · Biaya & Kas Kecil · Aturan Komisi · Laporan · SATUSEHAT · Staf · Jadwal Staf · Pengaturan"],
-  facility_head: [5, "Ringkasan · Persetujuan · Pasien · Antrean Dokter · Pelimpahan Tindakan · Permintaan Klinis · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Penarikan Batch · Otomasi & Templat · Situs Klinik · Log Audit · Kepatuhan · SATUSEHAT · Staf · Pengaturan"],
-  records_officer: [2, "Persetujuan · Pasien · Surat · Insiden · Log Audit · SATUSEHAT"],
-  fo_cashier: [2, "Hari Ini · Jadwal · Booking Online Masuk · Antrean · Pasien · Keluhan & Insiden · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Daftar Harga · Pesan"],
-  central_cs: [2, "Ringkasan · Jadwal · Booking Online Masuk · Pasien · Keluhan & Insiden · Daftar Harga · Pesan · Lead · Tindak Lanjut · Otomasi & Templat · Laporan"],
-  bc: [3, "Pasienku · Jadwal · Pasien · Pendampingan · Keluhan & Insiden · Daftar Harga · Pesan · Lead · Tindak Lanjut"],
-  doctor: [2, "Jadwal · Pasien · Antrean Dokter · Ruang Tindakan · Persetujuan Tindakan · Permintaan Klinis · Keluhan & Insiden · Logbook Alat & Limbah · SATUSEHAT"],
-  nurse: [2, "Ruang Saya · Jadwal · Pasien · Ruang Tindakan · Persetujuan Tindakan · Permintaan Klinis · Keluhan & Insiden · Logbook Alat & Limbah"],
-  therapist: [2, "Ruang Saya · Jadwal · Pasien · Ruang Tindakan · Permintaan Klinis · Insiden · Logbook Alat & Limbah"],
-  pharmacist: [2, "Ringkasan · Persetujuan · Pasien · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Siapkan · Serahkan · Stok · Pembelian · Laporan · Pengaturan"],
-  finance: [4, "Pasien · Insiden · Kasir · Piutang & Refund · Shift Kasir · Nilai Stok · Utang Pemasok · Ringkasan Keuangan · Piutang & Kewajiban · Rekonsiliasi · Biaya & Kas Kecil · Pajak · Buku Besar · Komisi · Laporan · Kepatuhan"],
-  marketing: [1, "Ringkasan · Pasien · Insiden · Lead · Otomasi & Templat · Kampanye & Promo · Situs Klinik · Laporan · Pengaturan"],
+  owner: [8, "Ringkasan · Persetujuan · Jadwal · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pesan · Lead · Pengingat & Aftercare · Kampanye & Promo · Situs Klinik · Ringkasan Keuangan · Piutang & Kewajiban · Buku Besar · Komisi · Laporan · Audit · Privasi & Data · Kepatuhan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
+  admin_pusat: [6, "Ringkasan · Jadwal · Pasien · Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pengingat & Aftercare · Kampanye & Promo · Situs Klinik · Tagihan Server · Kepatuhan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
+  manager: [8, "Ringkasan · Persetujuan · Hari Ini · Jadwal · Antrean · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Stok · Pembelian · Pesan · Lead · Tindak Lanjut · Pengingat & Aftercare · Biaya & Kas Kecil · Aturan Komisi · Laporan · SATUSEHAT · Staf · Jadwal Praktik · Pengaturan"],
+  facility_head: [6, "Ringkasan · Persetujuan · Pasien · Antrean Dokter · Pelimpahan Tindakan · Permintaan Klinis · Keluhan & Insiden · Logbook Alat & Limbah · Layanan & Harga · Penarikan Batch · Pengingat & Aftercare · Situs Klinik · Log Audit · Kepatuhan · SATUSEHAT · Staf · Pengaturan"],
+  records_officer: [1, "Persetujuan · Pasien · Surat · Insiden · Log Audit · SATUSEHAT"],
+  fo_cashier: [2, "Hari Ini · Jadwal · Booking Online Masuk · Antrean · Pasien · Kasir · Paket & Saldo · Piutang & Refund · Shift Kasir · Keluhan & Insiden · Harga & Promo · Pesan"],
+  central_cs: [2, "Ringkasan · Jadwal · Booking Online Masuk · Pasien · Keluhan & Insiden · Harga & Promo · Pesan · Lead · Tindak Lanjut · Pengingat & Aftercare · Laporan"],
+  bc: [2, "Pasienku · Jadwal · Pasien · Pendampingan · Keluhan & Insiden · Harga & Promo · Pesan · Lead · Tindak Lanjut"],
+  doctor: [3, "Antrean Dokter · Jadwal · Pasien · Ruang Tindakan · Persetujuan Tindakan · Permintaan Klinis · Serahkan Produk · Keluhan & Insiden · Logbook Alat & Limbah · SATUSEHAT"],
+  nurse: [3, "Ruang Saya · Jadwal · Pasien · Ruang Tindakan · Persetujuan Tindakan · Permintaan Klinis · Keluhan & Insiden · Telepon Pasien · Logbook Alat & Limbah"],
+  therapist: [3, "Ruang Saya · Jadwal · Pasien · Ruang Tindakan · Permintaan Klinis · Insiden · Logbook Alat & Limbah"],
+  pharmacist: [2, "Ringkasan · Persetujuan · Pasien · Keluhan & Insiden · Logbook Alat & Limbah · Siapkan Obat & Bahan · Serahkan Obat & Produk · Layanan & Harga · Stok · Pembelian · Laporan · Pengaturan"],
+  finance: [4, "Ringkasan Keuangan · Pasien · Kasir · Piutang & Refund · Shift Kasir · Insiden · Nilai Stok · Utang Pemasok · Piutang & Kewajiban · Rekonsiliasi · Biaya & Kas Kecil · Pajak · Buku Besar · Komisi · Laporan · Kepatuhan"],
+  marketing: [1, "Ringkasan · Pasien · Insiden · Lead · Pengingat & Aftercare · Kampanye & Promo · Situs Klinik · Laporan · Pengaturan"],
   purchasing: [1, "Ringkasan · Insiden · Stok · Pembelian · Laporan · Pengaturan"],
-  auditor: [3, "Ringkasan · Logbook Alat & Limbah · Kasir · Piutang & Refund · Shift Kasir · Stok · Tagihan Server · Kas Kecil · Buku Besar · Laporan · Audit · Kepatuhan"],
+  auditor: [3, "Ringkasan · Kasir · Piutang & Refund · Shift Kasir · Logbook Alat & Limbah · Stok · Tagihan Server · Kas Kecil · Buku Besar · Laporan · Audit · Kepatuhan"],
 };
 
 const items = (role: Role) => sidebarFor(role).flatMap((g) => g.items);
@@ -272,6 +276,21 @@ describe("clinic menu", () => {
     expect(groups).toEqual(NAV.map((g) => [g.label, ...g.pages.map((p) => p.label)]));
   });
 
+  it.each(ROLES)("puts the page %s starts on first, and every page of a short menu at most two presses away", (role) => {
+    const groups = sidebarFor(role);
+    const landing = landingFor(role).id;
+    expect(groups[0].items[0].pages.map((p) => p.id)).toContain(landing);
+    expect(groups[0].label).toBeNull();
+    // The day's roles see every row at once: a row is one press, a tab of it two (menu-search.test.ts holds the words for the rest).
+    const day: Role[] = ["fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist", "pharmacist"];
+    if (day.includes(role)) expect(isShortMenu(groups)).toBe(true);
+    expect(isShortMenu(sidebarFor("owner"))).toBe(false);
+  });
+
+  it("keeps the way of the patient: schedule and patient, treatment, till, and only then complaints and logbooks", () => {
+    expect(NAV.map((g) => g.id)).toEqual(["dashboard", "front-office", "klinis", "kasir", "mutu", "apotek", "marketing", "keuangan", "laporan", "staf"]);
+  });
+
   it("opens the two list pages for exactly the roles that have a row on them", () => {
     for (const id of ["laporan", "pengaturan"]) {
       const under = pages.filter((p) => p.parent?.includes(id));
@@ -286,12 +305,12 @@ describe("clinic menu", () => {
   });
 
   it("gives related pages one tab bar, the same on each of them", () => {
-    expect(tabs("fo_cashier", "kasir")).toEqual(["Siap Ditagih", "Jual Cepat", "Tagihan Terbuka", "DP Perlu Diputuskan"]);
+    expect(tabs("fo_cashier", "kasir")).toEqual(["Siap Ditagih", "Jual Cepat", "Tagihan Terbuka", "DP Perlu Diputuskan", "Serahkan Produk"]);
     expect(tabs("auditor", "tagihan-terbuka")).toEqual(["Siap Ditagih", "Tagihan Terbuka", "DP Perlu Diputuskan"]);
     expect(tabs("owner", "ringkasan-cabang")).toEqual(["Ringkasan", "Perbandingan Cabang"]);
     expect(tabs("admin_pusat", "ringkasan-ap")).toEqual(["Ringkasan", "Data Cabang"]);
     // A queue with its own sidebar item is still one tap from the calendar.
-    expect(tabs("fo_cashier", "kalender")).toEqual(["Kalender", "Daftar Reservasi", "Booking Online Masuk", "Daftar Tunggu", "Janji Terdampak", "Permintaan Kontrol", "Bertugas Hari Ini", "Antrean"]);
+    expect(tabs("fo_cashier", "kalender")).toEqual(["Kalender", "Daftar Reservasi", "Booking Online Masuk", "Jadwal Dokter", "Daftar Tunggu", "Janji Terdampak", "Permintaan Kontrol", "Bertugas Hari Ini", "Antrean"]);
     for (const role of ROLES) for (const p of pages.filter((x) => x.roles.includes(role))) {
       const bar = pageTabsFor(role, p.id);
       if (bar.length && !SAME_PAGE[p.id]) expect(bar.map((t) => t.id), `${role} ${p.id}`).toContain(p.id);
@@ -322,9 +341,9 @@ describe("clinic menu", () => {
     expect(at("admin_pusat", "/pengaturan/cabang")).toEqual(["ringkasan-cabang", "Ringkasan · Data Cabang"]);
     expect(at("owner", "/pengaturan/cabang/jam")).toEqual(["jam-operasional", "Pengaturan · Jam Operasional & Libur"]);
     expect(at("owner", "/pengaturan")).toEqual(["pengaturan", "Pengaturan"]);
-    // Neither the page nor its parent is in the menu, but pages beside it are: their entry is marked, the breadcrumb says the area.
+    // Neither the page nor its parent is in the menu, but pages beside it are: their entry is marked, the breadcrumb says its name.
     for (const loc of ["/stok/item", "/stok/kartu", "/stok/batch", "/stok/opname"]) expect(at("owner", loc)[0], loc).toBe("peringatan-stok");
-    expect(at("owner", "/stok/item")[1]).toBe("Layanan & Stok · Master Item");
+    expect(at("owner", "/stok/item")[1]).toBe("Stok · Master Item");
     // A page the role does not have (refused): still named; its parent is marked when the role has that.
     expect(at("owner", "/keuangan/mutasi")).toEqual(["ringkasan-keuangan", "Ringkasan Keuangan · Mutasi Pembayaran"]);
     expect(at("nurse", "/kasir/tutup")).toEqual([undefined, "Kasir · Shift Kasir"]);
@@ -340,7 +359,7 @@ describe("clinic menu", () => {
   });
 
   it.each(ROLES)("gives the rows of %s that stand on the icon rail an icon each of their own", (role) => {
-    const icons = sidebarFor(role).flatMap((g) => (g.label === null ? g.items.map((i) => areaOf(i.id)) : [g.id]));
+    const icons = sidebarFor(role).flatMap((g) => (g.label === null ? g.items.map((i) => areaOf(i.id)) : [areaOfGroup(g.id)]));
     expect(new Set([...icons, "saya"]).size, icons.join()).toBe(icons.length + 1);
     for (const i of icons) expect(Object.keys(AREA_ICON), i).toContain(i);
   });
@@ -376,11 +395,11 @@ describe("clinic menu", () => {
 
 // APPLE-LAYER 2.1: one colour per area, the same for its menu row, the head of its pages and its figures.
 describe("the subject of an area", () => {
-  const PLAN = { dashboard: "main", "front-office": "care", klinis: "care", kasir: "care", apotek: "goods", marketing: "goods", keuangan: "office", laporan: "office", staf: "office" };
+  const PLAN = { dashboard: "main", "front-office": "care", klinis: "care", kasir: "care", mutu: "care", apotek: "goods", marketing: "goods", keuangan: "office", laporan: "office", staf: "office" };
 
   it("every menu group has one, and the sidebar of every role carries it", () => {
     expect(Object.fromEntries(NAV.map((g) => [g.id, g.subject]))).toEqual(PLAN);
-    for (const role of ROLES) for (const g of sidebarFor(role)) expect(g.subject, `${role} ${g.id}`).toBe(PLAN[g.id as keyof typeof PLAN]);
+    for (const role of ROLES) for (const g of sidebarFor(role)) expect(g.subject, `${role} ${g.id}`).toBe(g.id === "home" ? subjectOf(g.items[0].href) : PLAN[g.id as keyof typeof PLAN]);
   });
 
   it("every page and every address below one has the subject of its group; own pages and unknown addresses are main", () => {

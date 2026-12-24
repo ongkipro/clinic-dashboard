@@ -14,3 +14,11 @@ export function returnTo(dari: string | string[] | undefined): ReturnTo | null {
   const o = ORIGINS.find((x) => x.path.test(dari));
   return o ? { href: dari, label: o.label } : null;
 }
+
+// The page a locked screen was on (/terkunci). The address comes from the browser's own memory of that tab, so it is checked like any other:
+// a path of the clinic app, by its first word, and nothing else (no other host, no scheme, no sign-in step, no API); otherwise the start.
+export function lockedPage(from: unknown, areas: ReadonlySet<string>): string {
+  if (typeof from !== "string" || from.length > 500 || !/^\/[a-z]/.test(from) || /[\\\s\x00-\x1f]/.test(from)) return "/";
+  const at = new URL(from, "http://app.invalid");
+  return at.origin === "http://app.invalid" && areas.has(at.pathname.split("/")[1]) ? at.pathname + at.search : "/";
+}

@@ -5,7 +5,8 @@ import { cn } from "cn";
 import { AlertCircle, ChevronLeft, ChevronRight, Download, History } from "lucide-react";
 import Link from "next/link";
 import { Children, isValidElement, useId } from "react";
-import { ErrorLine } from "../shell/not-open";
+import { ShowMore } from "../dashboard/section-card";
+import { FILLED_LATER, WhenOpen } from "../shell/not-open";
 import { buttonVariants } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { HeaderAnchor, HeaderMenu, type HeaderLink } from "./header-menu";
@@ -16,7 +17,7 @@ import { StatusBadge, type StatusTone } from "../ui/status-badge";
 import { TabRow } from "../ui/tab-row";
 import { type DataColumn, DataTable, Pager, type TableFrom } from "./data-table";
 import { PageHeading, RecordLink } from "./list-record";
-import { type OwnTabs, OwnTabsMenu, TabsLine } from "./own-tabs";
+import { type OwnTabs, OwnTabsMenu, SecondTrack, TabsLine } from "./own-tabs";
 import { PersonAvatar, PersonName } from "./person";
 import { CARD_PAIRS, PICKED, SIDE_PAIRS, STICKY_LIST } from "./tiers";
 import { RecordMark, TitleMark } from "./title-tabs";
@@ -53,9 +54,8 @@ export type ListPageProps = Pick<PageTitleProps, "title" | "subtitle" | "back" |
   // Existing content the page already has (counts, a second list) in a 24em column beside the list from this tier of the page. Before it the
   // column is not drawn, or with `below` it stands under the list. Only while there are rows.
   side?: { from?: "t4" | "t5"; below?: boolean; content: React.ReactNode };
-  // For a body of cards: `pair` puts them two beside each other from t5 (CARD_PAIRS in tiers.ts). `end="form"`: the body is FormSections.
+  // For a body of cards: `pair` puts them two beside each other from t5 (CARD_PAIRS in tiers.ts).
   pair?: boolean;
-  end?: "form";
   // The list of a ListRecord (list-record.tsx): from t4 it stands at the left of the open record while it has something to choose.
   pane?: boolean;
   // Figures over the whole list (a KpiRow), between the title and the list. A `pane` drops them from t4: ChooseRecord shows them there.
@@ -104,6 +104,9 @@ export function BackLink({ label, href }: { label: string; href: string }) {
   );
 }
 
+// The height of a title with its muted line, also without one: the first block of every page starts at the same distance (ADAPTIVE.md 14).
+const TITLE_ROOM = "min-[700px]:min-h-[3.375rem]";
+
 // The page header (DESIGN.md Layout): back link, title + status, one muted line, meta; actions at the right of the title and under it on a
 // phone; then the tabs of the sibling pages, which the app layout provides (title-tabs.tsx).
 export function PageTitle({ title, subtitle, back, status, meta, action, actionSlot, secondary = [], avatar, role, facts = [], tabs }: PageTitleProps) {
@@ -114,9 +117,9 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
     </Link>
   ) : actionSlot;
   const line = (
-    <div className={cn("flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-3 min-[700px]:pointer-coarse:gap-y-4.5", avatar ? "items-center" : "items-end")}>
+    <div data-slot="title-line" className={cn("flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-3 min-[700px]:pointer-coarse:gap-y-4.5", avatar ? "items-center" : "items-end low:contents")}>
       {/* 20rem from a tablet on: the actions go to a line of their own before a two-word title breaks */}
-      <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-4 min-[700px]:flex-[1_1_20rem]">
+      <div className={cn("flex min-w-0 flex-[1_1_16rem] items-center gap-4 min-[700px]:flex-[1_1_20rem]", !avatar && [TITLE_ROOM, "low:min-h-[2.25rem] low:basis-auto"])}>
         {avatar === true || typeof avatar === "string" ? <PersonAvatar name={avatar === true ? title : avatar} large /> : avatar && <RecordMark icon={avatar} />}
         {!avatar && <TitleMark />}
         <div className="grid min-w-0 flex-1 gap-0.5">
@@ -127,19 +130,19 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
             {status && <StatusBadge tone={status.tone}>{status.label}</StatusBadge>}
             <OwnTabsMenu tabs={tabs} />
           </div>
-          {subtitle && <p className="m-0 max-w-[65ch] text-pretty text-sm text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>}
+          {subtitle && <p data-slot="page-subtitle" className="m-0 low:hidden max-w-[65ch] text-pretty text-sm text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>}
           {meta && <div className="m-0 text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]">{meta}</div>}
         </div>
       </div>
       {(primary || secondary.length > 0) && (
         // The margins keep the title at the same height with and without a button, which is taller than the title line; the wider gap by touch
         // gives them back where the buttons stand under the title.
-        <div className="flex min-w-0 flex-wrap items-center gap-2 min-[700px]:-my-0.5 min-[700px]:pointer-coarse:-my-1.5 print:hidden">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 min-[700px]:-my-0.5 min-[700px]:pointer-coarse:-my-1.5 low:in-data-line:order-2 low:in-data-line:my-0 low:in-data-line:ml-auto print:hidden">
           {secondary.slice(0, VISIBLE_SECONDARY).map((l) => (
             <HeaderAnchor
               key={l.href}
               link={l}
-              className={cn(buttonVariants({ variant: "outline" }), "no-underline", secondary.length > 1 && "max-[700px]:hidden")}
+              className={cn(buttonVariants({ variant: "outline" }), "no-underline", secondary.length > 1 && "max-[700px]:hidden low:hidden")}
             />
           ))}
           {secondary.length > 1 && <HeaderMenu links={secondary} visible={VISIBLE_SECONDARY} />}
@@ -148,6 +151,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
       )}
     </div>
   );
+  // On a low screen (globals.css, `low`) title, tabs and buttons are one flex line of the header itself, and what does not fit goes under it.
   const row = facts.length > 0 && (
     <dl className={cn("m-0 flex min-w-0 flex-wrap gap-x-8 gap-y-3 @t2/page:@max-t3/page:grid @t2/page:@max-t3/page:grid-cols-3", avatar ? "border-t border-border pt-4" : "pt-3")}>
       {facts.map(([label, value]) => (
@@ -159,7 +163,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
     </dl>
   );
   return (
-    <header data-slot="page-header" className="group/head col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)]">
+    <header data-slot="page-header" data-line={avatar ? undefined : ""} className={cn("group/head col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)]", !avatar && "low:flex low:flex-wrap low:items-center low:gap-x-4 low:gap-y-2 low:[&>[data-slot=page-back]]:basis-full low:[&>dl]:order-3 low:[&>dl]:basis-full low:[&>dl]:pt-0")}>
       {back && <BackLink {...back} />}
       {avatar
         ? <div data-slot="record-head" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">{line}{row}</div>
@@ -192,7 +196,8 @@ function WithArt({ art, panel = false, children }: { art?: React.ReactNode; pane
   );
 }
 
-function StateView({ state }: { state: Exclude<ListState, { kind: "rows" }> }) {
+/** The state box alone, for a dashboard that draws its own head (DashboardHeader). */
+export function StateView({ state }: { state: Exclude<ListState, { kind: "rows" }> }) {
   switch (state.kind) {
     case "loading":
       return <LoadingList />;
@@ -212,9 +217,11 @@ function StateView({ state }: { state: Exclude<ListState, { kind: "rows" }> }) {
       );
     case "error":
       return (
-        <StateBox role="alert" danger message={<ErrorLine message={state.message} />}>
-          <Link href={state.retryHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Coba Lagi</Link>
-        </StateBox>
+        <WhenOpen before={<StateBox of="empty" message={FILLED_LATER} />}>
+          <StateBox role="alert" danger message={state.message}>
+            <Link href={state.retryHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Coba Lagi</Link>
+          </StateBox>
+        </WhenOpen>
       );
     case "blocked":
       return <WithArt art={state.art}><BlockedState reason={state.reason} unblock={state.unblock} /></WithArt>;
@@ -243,12 +250,9 @@ function onlyList(children: React.ReactNode): OneList | null {
 const LONG_LIST = 10; // Volum's page of rows
 
 // 24 px of room from tier t3 only: on an upright tablet it would push the table under the width where it becomes a list.
-const LIST_CARD = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] @t3/page:p-[24px]";
-// A list fills the page (ADAPTIVE.md section 13): the spare room goes to its text column (`fill` of a DataColumn) and to columns that stood
-// under the name. Only a page of FormSections ends early, where a field still stands near its label.
-const FORM_END = "@t3/page:max-w-[64em]";
-// The same with a `side`: from t5 the forms keep that width and the column beside them takes the rest, as in SettingsFrame.
-const FORM_SIDE = { page: "@t3/page:@max-t5/page:max-w-[64em]", grid: "@t5/page:grid-cols-[minmax(0,64em)_minmax(20em,1fr)]" };
+const LIST_CARD = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] @t3/page:p-[24px] low:gap-3 low:p-[16px] low:[&_[data-slot=table-box]]:rounded-none low:[&_[data-slot=table-box]]:border-x-0 low:[&_[data-slot=table-box]]:border-b-0";
+// No template here has a width of its own (ADAPTIVE.md section 14): every page ends where the frame ends (--page-max, shell.module.css). A list
+// gives the spare room to its text column (`fill` of a DataColumn) and to columns that stood under the name.
 // The list of a ListRecord from t4: a card in the left column under the page's title, whose rows scroll by themselves in a high window. The
 // toolbar stays above them, and its panel opens over the record.
 const PANE = "min-w-0 @t4/page:z-10 @t4/page:flex @t4/page:flex-col";
@@ -266,7 +270,7 @@ export function ListPage(p: ListPageProps) {
   if (p.state.kind === "permission") {
     return (
       <Root className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-        <PageTitle title={p.title} back={p.back} />
+        <PageTitle title={p.title} subtitle={p.subtitle} back={p.back} />
         <StateView state={p.state} />
       </Root>
     );
@@ -274,9 +278,9 @@ export function ListPage(p: ListPageProps) {
   // A filter form (list-toolbar.tsx) joins the toolbar row; a line of text stays under it.
   const form = isValidElement(p.toolbar) && p.toolbar.type === "form";
   const row = Boolean(p.branch || p.search || p.filters?.length || p.sort?.length || p.exportHref || form);
-  // A filter that hides every row keeps the card, so the toolbar stays where it was.
+  // A view without rows keeps the card, so the toolbar stays where it was and its tabs never stand under those of the title.
   const only = onlyList(p.children);
-  const list = p.state.kind === "rows" || p.state.kind === "filtered-empty" ? only : null;
+  const list = p.state.kind === "rows" || p.state.kind === "filtered-empty" || (p.state.kind === "empty" && row) ? only : null;
   const beside = p.pane && ["loading", "rows", "filtered-empty"].includes(p.state.kind); // else there is nothing to choose
   const count = p.state.kind === "rows" && list?.count !== undefined ? `Menampilkan ${list.count} data` : undefined;
   const body = (
@@ -299,8 +303,8 @@ export function ListPage(p: ListPageProps) {
             </form>
           )}
           {p.branch}
-          {p.filters && <LinkTabs as="div" label="Tampilan tersimpan" items={p.filters} ariaCurrent="true" />}
-          {p.sort && <LinkTabs as="div" label={p.sortLabel ?? "Urutkan"} items={p.sort} ariaCurrent="true" />}
+          {p.filters && <SecondTrack label="Tampilan tersimpan" short="Tampilan" items={p.filters} />}
+          {p.sort && <SecondTrack label={p.sortLabel ?? "Urutkan"} items={p.sort} />}
           {form && p.toolbar}
           {p.exportHref && (
             <Link
@@ -325,7 +329,7 @@ export function ListPage(p: ListPageProps) {
   const card = list ? (
     <div data-slot="list-card" className={cn(LIST_CARD, beside && PANE_CARD)}>
       {/* The list itself carries this name for assistive technology. */}
-      <div aria-hidden="true" className="grid min-w-0 gap-1">
+      <div aria-hidden="true" data-slot="list-head" className="grid min-w-0 gap-1 low:hidden">
         <p className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{list.label === p.title ? `Daftar ${p.title}` : list.label}</p>
         {count && <p className="m-0 text-xs tabular-nums text-muted-foreground">{count}</p>}
       </div>
@@ -337,12 +341,12 @@ export function ListPage(p: ListPageProps) {
   const side = p.state.kind === "rows" ? p.side : undefined;
   const at = SIDE[side?.from ?? "t5"];
   return (
-    <Root data-pane={beside ? "list" : undefined} className={cn("grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4", p.end === "form" && (side ? FORM_SIDE.page : FORM_END), beside && "@t4/page:contents")}>
+    <Root data-pane={beside ? "list" : undefined} className={cn("grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 low:gap-3", beside && "@t4/page:contents")}>
       <PageTitle title={p.title} subtitle={p.subtitle} back={p.back} action={p.primaryAction} actionSlot={p.actionSlot} secondary={p.secondary}
         tabs={p.tabs?.length ? { label: p.tabsLabel ?? "Bagian", items: p.tabs, pages: true } : undefined} />
       {p.figures && <div data-slot="list-figures" className={cn("min-w-0", beside && "@t4/page:hidden")}>{p.figures}</div>}
       {beside ? <div data-slot="list-body" className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", PANE, STICKY_LIST)}>{card}</div> : side ? (
-        <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", p.end === "form" ? FORM_SIDE.grid : at.grid)}>
+        <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", at.grid)}>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{card}</div>
           <div data-slot="list-side" className={cn("min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4", side.below ? "grid" : at.hidden)}>{side.content}</div>
         </div>
@@ -351,17 +355,13 @@ export function ListPage(p: ListPageProps) {
   );
 }
 
-// On a page of several blocks a list of Rows or WorkRows ends at 52em, so a badge, an amount or a button stays near its name; rows with a VisitTrack
-// under them have use for 80em. The one list of a ListPage fills its card, and so does a list in a card of a settings page.
-const WORK_WIDTH = "not-in-data-[slot=list-card]:not-in-data-[slot=settings-frame]:[&:has(>[data-work]):not(:has(>[data-work=track]))]:max-w-[52em] not-in-data-[slot=list-card]:[&:has(>[data-work=track])]:max-w-[80em]";
-
 // Bordered grouped list with drill-in rows.
 export function RowList({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <ul
       aria-label={label}
       data-slot="row-list"
-      className={cn("m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0", WORK_WIDTH)}
+      className="m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0"
     >
       {children}
     </ul>
@@ -429,11 +429,11 @@ export type DetailPageProps = Omit<PageTitleProps, "action"> & {
 };
 
 // The columns of a record (ADAPTIVE.md 4.4). Side sections AND a timeline or related records get a column each from t5 (`two`). Beside its
-// list (list-record.tsx) the record counts the room of its own column. They end where the main column of a record with a side has 80em.
+// list (list-record.tsx) the record counts the room of its own column. On the widest page the side takes a share of the room too.
 const RECORD = {
-  one: { page: "@t6/page:max-w-[calc(105em+16px)]", grid: "@t3/page:grid-cols-[minmax(0,1fr)_20em] @t4/page:grid-cols-[minmax(0,1fr)_23em] @t5/page:grid-cols-[minmax(0,1fr)_25em]", aside: "" },
-  two: { page: "@t6/page:max-w-[calc(130em+32px)]", grid: "@t3/page:grid-cols-[minmax(0,1fr)_20em] @t4/page:grid-cols-[minmax(0,1fr)_23em] @t5/page:grid-cols-[minmax(0,1fr)_25em_25em]", aside: "@t5/page:col-span-2 @t5/page:grid-cols-2" },
-  none: { page: "@t6/page:max-w-[calc(105em+16px)]", grid: "", aside: "" }, // the same right edge as a record with a side column
+  one: { grid: "@t3/page:grid-cols-[minmax(0,1fr)_20em] @t4/page:grid-cols-[minmax(0,1fr)_23em] @t5/page:grid-cols-[minmax(0,1fr)_25em] @t6/page:grid-cols-[minmax(0,1fr)_34em]", aside: "" },
+  two: { grid: "@t3/page:grid-cols-[minmax(0,1fr)_20em] @t4/page:grid-cols-[minmax(0,1fr)_23em] @t5/page:grid-cols-[minmax(0,1fr)_25em_25em]", aside: "@t5/page:col-span-2 @t5/page:grid-cols-2" },
+  none: { grid: "", aside: "" },
 } as const;
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -451,6 +451,20 @@ export const JumpLinks = ({ items }: { items: readonly { id: string; label: stri
   <TabRow aria-label="Bagian" className={LINK_ROW}>
     {items.map((s) => <a key={s.id} href={`#${s.id}`} className={ROW_LINK}>{s.label}</a>)}
   </TabRow>
+);
+
+// The history of a record: the newest eight, the rest in place, so the column never grows far past the cards beside it.
+const EVENTS = 8;
+const Events = ({ items }: { items: NonNullable<DetailPageProps["timeline"]> }) => (
+  <ol className="m-0 grid list-none divide-y divide-border p-0">
+    {items.map((t, i) => (
+      <li key={i} className="grid gap-0.5 py-3 first:pt-0 last:pb-0">
+        <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{t.label}</span>
+        {t.detail && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.detail}</span>}
+        <time dateTime={t.at} className="tabular text-xs text-muted-foreground">{safeDate(t.at)}</time>
+      </li>
+    ))}
+  </ol>
 );
 
 export function DetailPage(p: DetailPageProps) {
@@ -522,34 +536,23 @@ export function DetailPage(p: DetailPageProps) {
                   {p.timeline.length === 0 ? (
                     <p className="m-0 text-sm text-muted-foreground">Belum ada riwayat.</p>
                   ) : (
-                    <ol className="m-0 grid list-none divide-y divide-border p-0">
-                      {p.timeline.map((t, i) => (
-                        <li key={i} className="grid gap-0.5 py-3 first:pt-0 last:pb-0">
-                          <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{t.label}</span>
-                          {t.detail && (
-                            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.detail}</span>
-                          )}
-                          <time dateTime={t.at} className="tabular text-xs text-muted-foreground">
-                            {safeDate(t.at)}
-                          </time>
-                        </li>
-                      ))}
-                    </ol>
+                    <>
+                      <Events items={p.timeline.slice(0, EVENTS)} />
+                      {p.timeline.length > EVENTS && <div className="mt-3 border-t border-border pt-2"><ShowMore n={p.timeline.length - EVENTS}><Events items={p.timeline.slice(EVENTS)} /></ShowMore></div>}
+                    </>
                   )}
                 </CardContent>
               </Card>
             </section>
           )}
           {p.related && p.related.length > 0 && (
-            <section aria-labelledby={`${uid}-terkait`} className="grid gap-2">
-              <h2 id={`${uid}-terkait`} className="m-0 text-base font-semibold text-foreground">
-                Data terkait
-              </h2>
-              <RowList label="Data terkait">
-                {p.related.map((r) => (
-                  <Row key={`${r.href}|${r.label}`} href={r.href} title={r.label} />
-                ))}
-              </RowList>
+            <section aria-labelledby={`${uid}-terkait`} className="min-w-0">
+              <Card className="gap-0 py-0">
+                <CardHeader className="border-b py-4 [.border-b]:pb-4"><h2 id={`${uid}-terkait`} className="m-0 text-base font-semibold text-foreground">Data terkait</h2></CardHeader>
+                <CardContent className="py-(--card-spacing)">
+                  <RowList label="Data terkait">{p.related.map((r) => <Row key={`${r.href}|${r.label}`} href={r.href} title={r.label} />)}</RowList>
+                </CardContent>
+              </Card>
             </section>
           )}
           {p.auditHref && (
@@ -566,7 +569,7 @@ export function DetailPage(p: DetailPageProps) {
       </div>
     </>
   );
-  return <Root className={cn("grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4", shape.page)}>{record}</Root>;
+  return <Root className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{record}</Root>;
 }
 
 // Reports (NAV-7, 19 §2.13): KPI header first, then the shared DataTable (a list on narrow containers).
@@ -578,7 +581,7 @@ export type Kpi = {
 };
 export type ReportColumn = { id: string; label: string; numeric?: boolean };
 
-// Two across on a phone (one when the text is enlarged), by width from 700 px; a single figure stays a tile. A value too long for half
+// Two across on a phone (one when the text is enlarged), by width from 700 px; whatever their number they fill the row. A value too long for half
 // a phone shrinks with its tile, never below 18 px.
 const KPI_COLS =
   "grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,50%_-_0.5rem)),1fr))] min-[700px]:grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]";
@@ -586,11 +589,9 @@ const KPI_COLS =
 const KPI_FOUR = "@t2/page:@max-t3/page:grid-cols-2 @t3/page:grid-cols-4";
 // Three stand in one row from t2, never two and one.
 const KPI_THREE = "@t2/page:grid-cols-3";
-// One or two figures end early; three or more fill the row, so they end where the cards under them end. Beside a list the column is the measure.
-const KPI_MAX = ["", "max-w-80", "max-w-[57em]"];
 export function KpiRow({ items }: { items: Kpi[] }) {
   return (
-    <dl className={cn("m-0 grid min-w-0 gap-3", KPI_MAX[items.length], items.length === 1 ? "grid-cols-[minmax(0,1fr)]" : KPI_COLS, items.length === 3 && KPI_THREE, items.length === 4 && KPI_FOUR, "in-data-[slot=choose-record]:max-w-none")}>
+    <dl className={cn("m-0 grid min-w-0 gap-3", items.length === 1 ? "grid-cols-[minmax(0,1fr)]" : KPI_COLS, items.length === 3 && KPI_THREE, items.length === 4 && KPI_FOUR)}>
       {items.map((k) => (
         <div
           key={k.label}

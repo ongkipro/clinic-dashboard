@@ -70,19 +70,29 @@ describe("Hari Ini", () => {
   } as Visit);
   const owing = (i: number) => visit(i, { payment: "in_progress" });
   const arrival = (i: number) => ({ id: `a${i}`, state: "confirmed", startsAt: at(i < 2 ? "10:30" : "16:00"), checkInFrom: at(i < 2 ? "08:30" : "14:00"), patientId: `q${i}`, patientName: NAMES[(i + 4) % 8], patientMrn: `RM-00001${i}`, serviceName: "Facial Glow Signature" });
-  const day = (visits: Visit[], arrivals: number, undone: string[] = []) => {
-    io.board = { kind: "ok", ctx, branches: [kemang], branch: kemang, openPack: true, facts: { visits: {}, missing: {} }, late: {}, sales: {}, undone,
+  const day = (visits: Visit[], arrivals: number, undone: string[] = [], choosing: string[] = []) => {
+    io.board = { kind: "ok", ctx, branches: [kemang], branch: kemang, openPack: true, facts: { visits: {}, missing: {} }, late: {}, sales: {}, undone, choosing,
       numbers: Object.fromEntries(visits.map((v, i) => [v.id, { number: `A00${i + 1}`, list: "menunggu" }])),
       board: { now: at("10:00"), timezone: "Asia/Jakarta", today: "2026-12-24", visits, arrivals: Array.from({ length: arrivals }, (_, i) => arrival(i)) } };
     return page(HariIniPage as never);
   };
   const closed = visit(7, { closedAt: at("09:50"), payment: "done" });
 
+  // the row names the step in the track's words and what is the matter with it (visit-track/visit-line.tsx)
+  const waits = (step: string) => new RegExp(`${step}, langkah \\d+ dari 10[^A-Z]*Menunggu`);
+  const words = (o: string) => o.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
   it("a visit that is paid and not treated waits for the treatment; Tutup Kunjungan is its step only when nothing paid is left", async () => {
     const paid = visit(1, { ...Object.fromEntries(STEP_COLUMNS.map((c) => [c, "done"])), treatment: "not_started" });
-    expect(await day([paid], 0, ["v1"])).toContain("Menunggu: Tindakan");
+    expect(words(await day([paid], 0, ["v1"]))).toMatch(waits("Tindakan"));
     expect(await day([paid], 0, ["v1"])).not.toContain(">Tutup Kunjungan</button>");
     expect(await day([paid], 0)).toContain(">Tutup Kunjungan</button>");
+  });
+  it("a plan the BC still has to talk over is not closed as the next step", async () => {
+    const examined = { ...visit(1, { intake: "done", doctor: "done" }), patientName: "Sari Sintetis" } as Visit;
+    const board = async (choosing: string[]) => { const b = day([examined], 0, [], choosing); (io.board as { numbers: Record<string, { list: string }> }).numbers.v1.list = "dilayani"; return b; };
+    expect(words(await board(["v1"]))).toMatch(waits("Pilihan"));
+    expect(await board(["v1"])).not.toContain(">Tutup Kunjungan</button>");
+    expect(await board([])).toContain(">Tutup Kunjungan</button>");
   });
   it("who pays and who comes share the first row on a tablet; on a wide screen they stand at the left of the open visits", async () => {
     const out = await day([owing(0), owing(1), visit(2), visit(3), visit(4), closed], 4);
@@ -131,9 +141,8 @@ describe("Ringkasan CS", () => {
     fills(cs(true, 0), 2); fills(cs(false, 5), 2); fills(cs(false, 0), 1);
     expect(loading(CS_LOADING)).toEqual(spansOf(cs(true, 5)));
   });
-  it("the table alone in its row stops growing", () => {
-    expect(cs(false, 0)).toMatch(/id="sumber"[^>]*max-w-\[80em\]/);
-    expect(cs(true, 5)).not.toMatch(/id="sumber"[^>]*max-w-\[80em\]/);
+  it("the table alone in its row fills the frame", () => {
+    for (const out of [cs(false, 0), cs(true, 5)]) expect(out).not.toMatch(/id="sumber"[^>]*max-w-/);
   });
 });
 
@@ -218,6 +227,12 @@ describe("lists that are a home", () => {
     expect(alone).toContain("Sari Melati");
     expect(alone).not.toContain("list-side");
     expect(await doctor(4, 0)).not.toContain("list-side");
+  });
+  it("Antrean Dokter: a facility head who is a doctor too is sent to that role; nobody else is", async () => {
+    await doctor(2, 0);
+    const as = async (o: object) => { io.exams = { ...(io.exams as object), ...o }; return page(PemeriksaanPage as never); };
+    expect(await as({ isDoctor: false, alsoDoctor: true })).toMatch(/Anda juga Dokter di klinik ini\.[\s\S]*href="\/saya\/peran"/);
+    expect(await as({ isDoctor: false, alsoDoctor: false })).not.toContain("Anda juga Dokter");
   });
   const inbox = (types: number) => {
     const all = [["record_late_correction", "Koreksi rekam medis"], ["stock_adjustment", "Penyesuaian stok"], ["refund", "Pengembalian dana"]].slice(0, types).map(([key, label]) => ({ key, label, count: 2 }));

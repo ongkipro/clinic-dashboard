@@ -5,10 +5,11 @@
 import { cn } from "cn";
 import { Check } from "lucide-react";
 import Link from "next/link";
+import { TabMenu } from "../dashboard/tab-menu";
 import { TabRow } from "./tab-row";
 
-// The track is as wide as its tabs and always one row; what does not fit scrolls inside it (H-06a), at every width as in Volum. Pills wrap
-// from 700 px. Each chip keeps its 44 px height and its width; the page itself never scrolls sideways.
+// The track is as wide as its tabs and always one row. One that does not fit becomes a button with a menu from 700 px (tab-menu.tsx, UX-4),
+// on a phone it scrolls inside itself (H-06a). Pills wrap from 700 px. Each chip keeps its 44 px height and its width; the page itself never scrolls sideways.
 // Every chip is at least var(--target) wide (DEC-168: 44 px compact or coarse, 36 px on a fine pointer from 768 px), so a short
 // label ("PO") is never a narrower target than the rule (GAP-14 NFR-4 sweep).
 const FOCUS = "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring";
@@ -46,6 +47,7 @@ export function LinkTabs({
     <TabRow
       as={Root}
       track={!pills}
+      fold={pills ? undefined : <TabMenu label={label} items={items} named={ariaCurrent === "true"} />}
       current={`${items.length}|${items.find((i) => i.active)?.href}`}
       role={Root === "div" ? "group" : undefined}
       aria-label={label}

@@ -8,7 +8,7 @@ import { MUTASI_SUBTITLE, MUTASI_TITLE } from "./labels";
 import { loadMutasiPage } from "./server";
 import { MutasiView } from "./view";
 
-export const metadata: Metadata = { title: `${MUTASI_TITLE} — Clinic Dashboard` };
+export const metadata: Metadata = { title: MUTASI_TITLE };
 
 async function Body({
   searchParams,

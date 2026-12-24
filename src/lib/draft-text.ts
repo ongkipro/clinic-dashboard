@@ -1,6 +1,6 @@
 // The two marks of a starting text (N12): the line that says nobody has checked it yet, and a part that still has to be written. Both are plain
 // text inside the document, so they need no column and nobody can overlook them. No server imports: forms, actions and modules use it.
-export const DRAFT_LINE = "[DRAF: periksa bersama dokter penanggung jawab dan ahli hukum, lalu hapus baris ini]";
+export const DRAFT_LINE = "[DRAF: periksa bersama penanggung jawabnya di klinik, lalu hapus baris ini]";
 const MARK = /\[\s*DRAF\b[^\]\n]*\]?/i;
 const BLANK = /\[\s*isi\s*:\s*([^\]\n]*)\]?/gi;
 

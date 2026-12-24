@@ -4,6 +4,8 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Disclosure } from "../../../../components/ui/disclosure";
+import { Field } from "../../../../components/ui/field";
+import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormSelect } from "../../../../components/ui/form-select";
@@ -15,7 +17,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ConfirmSubmit } from "../../kasir/confirm";
 import type { Answer } from "../action-context";
 import { safetyFormId, soapFormId, TotpField } from "../forms";
-import { ANSWERS, DOCTOR_QUESTION } from "../safety";
+import { ANSWERS, DOCTOR_HINT, DOCTOR_QUESTION } from "../safety";
 import { answersAction, moveAction } from "./actions";
 
 type Ids = { ctx: RenderedContext; visit: string; exam: string };
@@ -90,7 +92,7 @@ export function MoveExam({ from, fromName, patient, move, doctors, ...ids }: Ids
 
 // The doctor's questions. Nothing blocks: an open question is counted before signing; only ticked and unsaved answers are waited for.
 // `allergies`: the ones on record, said beside a "Tidak" that contradicts them.
-export function SafetyForm({ questions, stored, allergies = [], ...ids }: Ids & { questions: SafetyQuestion[]; stored: SafetyAnswers; allergies?: string[] }) {
+export function SafetyForm({ questions, stored, allergies = [], today, ...ids }: Ids & { questions: SafetyQuestion[]; stored: SafetyAnswers; allergies?: string[]; today: string }) {
   const [s, act] = useActionState<Answer, FormData>(answersAction, {});
   const [a, setA] = useState<Partial<Record<SafetyQuestion, string>>>(() => Object.fromEntries(questions.map((q) => [q, stored[q]?.a ?? ""])));
   const id = useId();
@@ -104,11 +106,19 @@ export function SafetyForm({ questions, stored, allergies = [], ...ids }: Ids & 
       <Hidden {...ids} /><Key key={s.n ?? 0} />
       {questions.map((q) => (
         <div key={q} role="group" aria-labelledby={`${id}-${q}`} className="grid min-w-0 items-center gap-x-4 gap-y-1.5 border-t border-border pt-3 first-of-type:border-t-0 first-of-type:pt-0 @min-[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <span id={`${id}-${q}`} className={FIELD_LABEL}>{DOCTOR_QUESTION[q]}</span>
+          <span className="grid min-w-0 gap-0.5">
+            <span id={`${id}-${q}`} className={FIELD_LABEL}>{DOCTOR_QUESTION[q]}</span>
+            {DOCTOR_HINT[q] && <span className={hint}>{DOCTOR_HINT[q]}</span>}
+          </span>
           <FormSegmented name={`a_${q}`} value={a[q] ?? ""} onValueChange={(v) => setA((x) => ({ ...x, [q]: v }))} options={ANSWERS} allowEmpty={!stored[q]} aria-labelledby={`${id}-${q}`} />
           {a[q] === "yes" && (
             <input name={`note_${q}`} maxLength={200} required={q === "allergy"} defaultValue={stored[q]?.note ?? ""} onChange={() => setNoted(true)} aria-label={`Keterangan: ${DOCTOR_QUESTION[q]}`}
               placeholder={q === "allergy" ? "Nama alerginya, contoh: penisilin" : "Keterangan (boleh kosong)"} className={`${FIELD_INPUT} @min-[36rem]:col-start-2`} />
+          )}
+          {q === "isotretinoin" && a[q] === "yes" && (
+            <Field label="Terakhir minum" help="Boleh kosong. Isi hari ini bila masih diminum." className="@min-[36rem]:col-start-2">
+              {(c) => <FormDatePicker {...c} name="last_isotretinoin" max={today} defaultValue={stored[q]?.last ?? ""} onValueChange={() => setNoted(true)} />}
+            </Field>
           )}
           {q === "allergy" && a[q] === "no" && allergies.length > 0 && (
             <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] @min-[36rem]:col-start-2">{`Alergi ${allergies.join(", ")} masih tercatat. Bila sudah tidak benar, hapus di kotak alergi di atas.`}</p>

@@ -57,7 +57,7 @@ export async function requestRefund(db: pg.ClientBase, key: string, lineId: stri
     `select refund_request($1, $2, $3::jsonb) as r`, [key, lineId, JSON.stringify(p)]);
   return out.result;
 }
-export async function payRefund(db: pg.ClientBase, key: string, refundId: string, method: "cash" | "transfer" | "split", details?: { bank?: string; reference?: string }) {
+export async function payRefund(db: pg.ClientBase, key: string, refundId: string, method: "cash" | "transfer" | "split" | "paylater", details?: { bank?: string; reference?: string }) {
   const p: Record<string, Json> = { method };
   if (details) p.details = details;
   const out = await command<{ refund_id: string; state: string; fee_deducted: number }>(db, "refund_pay", key, { refund_id: refundId, pay: p },
@@ -116,7 +116,7 @@ export type RefundLine = {
   id: string; name: string; kind: "service" | "product" | "package" | "material"; quantity: number; unit_price: number; substitution: boolean;
   line_total: number; room: number; delivered: boolean; blocked: string | null;
   // 0249
-  paid: number; cancelled: number; moved: number; given: number; methods: Record<string, number>; last_paid_at: string | null; fee: number; units_left: number; take_off: string | null;
+  paid: number; cancelled: number; moved: number; given: number; methods: Record<string, number>; /** paid with a paylater and not back yet: goes through the provider first */ paylater?: number; last_paid_at: string | null; fee: number; units_left: number; take_off: string | null;
 };
 export type RefundOptions = { invoice_id: string; number: string | null; state: string; patient: Patient | null; lines: RefundLine[]; complaints: { id: string; at: string }[] };
 export const refundOptions = (db: pg.ClientBase, invoiceId: string) =>

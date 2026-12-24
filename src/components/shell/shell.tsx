@@ -78,8 +78,9 @@ import { AREA_ICON } from "../art/icons";
 import { PATIENT_SEARCHERS } from "../../modules/patients/search/roles";
 import type { MenuCounts } from "./counts";
 import { MenuCount } from "./menu-count";
-import { areaOf, hasInbox, isSummary, type MenuGroup, type MenuItem, menuFor, NAV, type NavPage, placeOf, type QuickAction, quickActionsFor, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "./nav";
+import { areaOf, areaOfGroup, hasInbox, isShortMenu, isSummary, type MenuGroup, type MenuItem, menuFor, NAV, type NavPage, placeOf, type QuickAction, quickActionsFor, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "./nav";
 import { HIT, onHit, PatientHits, wantsPatients } from "./patient-hits";
+import { matchPages } from "./search";
 import { sidebarCookie, splitName } from "./sidebar";
 import s from "./shell.module.css";
 
@@ -204,11 +205,6 @@ function branchMark(name: string, branches: readonly { name: string }[]): string
   const own = branches.map((b) => b.name.slice(sharedPrefix(branches).length).toUpperCase());
   const mine = own[branches.findIndex((b) => b.name === name)] ?? name.toUpperCase();
   return mine.slice(0, own.filter((o) => o[0] === mine[0]).length > 1 ? 2 : 1);
-}
-
-function matchPages(pages: NavPage[], q: string): NavPage[] {
-  const t = q.trim().toLocaleLowerCase("id");
-  return t ? pages.filter((p) => p.label.toLocaleLowerCase("id").includes(t)) : pages;
 }
 
 // The chip slides when the current place changes; while a group opens or the menu folds it stays on its row (shell.module.css, [data-still]).
@@ -497,7 +493,8 @@ const chip = (here: boolean) => (here ? "chip-item" : "");
 
 // Phone tabs are read by icon first (H-19): a page's own icon where two tabs of one role
 // would otherwise share their area's icon; other tabs fall back to the area icon, drawn without its tone.
-const PAGE_ICON: Record<string, typeof Bell> = {
+const PAGE_ICON: Record<string, typeof Bell | typeof AREA_ICON.saya> = {
+  "ringkasan-keuangan": AREA_ICON.keuangan,
   "ringkasan-cabang": Building2,
   "master-layanan": ClipboardList,
   "data-staf": Users,
@@ -536,7 +533,7 @@ type TreeProps = {
   here?: string; // where the chip stands: the current page, or the one that is on its way
   staffId: string;
   counts?: Promise<MenuCounts>;
-  // The sidebar: only the current group open, the groups the user opened remembered. Else the phone's Menu sheet: Saya first and closed,
+  // The sidebar: every group of a short menu open, else only the current one; what the user opened or closed is remembered. Else the phone's Menu sheet: Saya first and closed,
   // every other group open (the sheet is a full page to scroll and search).
   sidebar?: boolean;
   collapsed?: boolean;
@@ -546,8 +543,12 @@ type TreeProps = {
 function Tree({ groups, saya, current, here, staffId, counts, sidebar = false, collapsed = false, onNavigate }: TreeProps) {
   const OPEN_KEY = openKey(staffId);
   const opened = useList(OPEN_KEY);
-  const setOpened = (id: string, open: boolean) => writeList(OPEN_KEY, open ? [...new Set([...opened, id])] : opened.filter((x) => x !== id));
-  const remembered = (id: string) => (sidebar ? { open: opened.includes(id), set: (open: boolean) => setOpened(id, open) } : undefined);
+  // What is kept is the user's own choice against the start of this menu: a long one starts closed ("kasir" = opened), a short one open ("-kasir" = closed).
+  const short = isShortMenu(groups);
+  const keep = (key: string, on: boolean) => writeList(OPEN_KEY, on ? [...new Set([...opened, key])] : opened.filter((x) => x !== key));
+  const remembered = (id: string) => (!sidebar ? undefined
+    : short ? { open: !opened.includes(`-${id}`), set: (open: boolean) => keep(`-${id}`, !open) }
+    : { open: opened.includes(id), set: (open: boolean) => keep(id, open) });
   const row = { current, here, counts, collapsed, onNavigate };
   // The groups the person had opened come with the first script: the chip does not slide then.
   const track = useRef<HTMLDivElement>(null);
@@ -707,9 +708,9 @@ function Group({
   const setOpen = (next: boolean) => {
     if (!remembered) return setSheetOpen(next);
     if (hasCurrent) setClosed(!next);
-    remembered.set(next); // the user's own click; a current group that opened by itself is not stored
+    remembered.set(next); // the user's own click; a group that opened by itself is not stored
   };
-  const Icon = AREA_ICONS[id] ?? AREA_ICON.saya;
+  const Icon = AREA_ICONS[areaOfGroup(id)] ?? AREA_ICON.saya;
   const listId = `grup-${id}-${useId()}`;
   // The chip is on the page's own row; a closed group, and the rail, wear it for their page. The tile of the area is solid either way.
   const onGroup = hasHere && (collapsed || !open);
@@ -1110,6 +1111,7 @@ function MenuSheet(props: {
   const togglePin = (id: string) =>
     writeList(PIN_KEY, pinned.includes(id) ? pinned.filter((x) => x !== id) : [id, ...pinned].slice(0, 8));
   const hits = matchPages(props.all, q);
+  const actions = q.trim() ? matchPages(props.quick, q) : [];
   return (
     <DialogPrimitive.Root open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPrimitive.Portal>
@@ -1134,12 +1136,15 @@ function MenuSheet(props: {
           </label>
           <div className={s.sheetBody}>
             {q.trim() ? (
-              hits.length === 0 ? (
+              hits.length + actions.length === 0 ? (
                 <p className={s.empty} role="status">
                   Tidak ada halaman untuk pencarian ini.
                 </p>
               ) : (
-                <PageList title="Hasil" pages={hits.map((p) => ({ ...p, note: props.note(p) }))} pinned={pinned} onPin={togglePin} onNavigate={close} current={props.current} here={props.here} />
+                <>
+                  {actions.length > 0 && <PageList title="Aksi cepat" icon={Plus} pages={actions} onNavigate={close} />}
+                  {hits.length > 0 && <PageList title="Hasil" pages={hits.map((p) => ({ ...p, note: props.note(p) }))} pinned={pinned} onPin={togglePin} onNavigate={close} current={props.current} here={props.here} />}
+                </>
               )
             ) : (
               <>
@@ -1235,7 +1240,7 @@ function Palette(props: {
   const [selected, setSelected] = useState("");
   const router = useRouter();
   const hits = matchPages(props.all, q).slice(0, 14);
-  const actions = props.quick.filter((a) => a.label.toLocaleLowerCase("id").includes(q.trim().toLocaleLowerCase("id")));
+  const actions = matchPages(props.quick, q);
   const go = (href: string) => {
     if (!props.open) return; // a second Enter while the search closes
     setQ("");

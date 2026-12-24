@@ -11,8 +11,9 @@ import { LoadingList, PermissionState, SuccessNotice } from "../../../../../comp
 import { DOCTOR_CONSENT_READERS, loadDoctorConsents } from "../data";
 import { DoctorConsentForm, WithdrawConsentForm } from "../forms";
 import { doctorNote, siteNote, suggestSlug, when } from "../labels";
+import { PromoRules } from "../../../../../components/templates/promo-rules";
 
-export const metadata: Metadata = { title: "Persetujuan Dokter — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Persetujuan Dokter" };
 const DONE: Record<string, string> = { disetujui: "Persetujuan tersimpan.", ditarik: "Persetujuan ditarik. Dokter tidak lagi tampil di situs." };
 const as = (role: string) => (ROLE_LABEL as Record<string, string>)[role] ?? role;
 type SP = Record<string, string | string[] | undefined>;
@@ -29,7 +30,7 @@ async function Body({ params, searchParams }: { params: Promise<{ staffId: strin
   const c = x.active;
   const note = (c && doctorNote(x)) ?? siteNote(d.site);
   const done = typeof sp.ok === "string" && Object.hasOwn(DONE, sp.ok) ? DONE[sp.ok] : undefined;
-  const titles = c?.showTitleAndSip ? (d.site && !d.site.titlesAllowed ? "Disetujui dokter, tetapi belum diizinkan di Situs Klinik" : "Ya, bila pendapat hukum situs mengizinkan") : "Tidak";
+  const titles = c?.showTitleAndSip ? (d.site && !d.site.titlesAllowed ? "Disetujui dokter, tetapi belum diizinkan di Situs Klinik" : "Ya, bila dinyalakan di Situs Klinik") : "Tidak";
   const facts: [string, string][] = c ? [
     ["Nama di situs", c.displayName],
     ["Alamat halaman", `/dokter/${c.publicSlug}`],
@@ -68,6 +69,7 @@ async function Body({ params, searchParams }: { params: Promise<{ staffId: strin
         <FormSection title={c ? "Perbarui persetujuan" : "Catat persetujuan"}
           description={[!c && none, x.isDoctor ? "Persetujuan dicatat oleh dokter sendiri, Owner, atau Penanggung Jawab Klinik." : "Persetujuan baru hanya bisa dicatat untuk dokter aktif.", !c && note].filter(Boolean).join(" ")}>{null}</FormSection>
       )}
+      {d.canRecord && x.isDoctor && <PromoRules />}
       {x.history.length > 0 && (
         <FormSection title="Riwayat" stacked>
           <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">

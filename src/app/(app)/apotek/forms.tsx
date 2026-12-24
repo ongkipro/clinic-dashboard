@@ -13,7 +13,9 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { type Check, CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
 import { cancelAction, cancelRequestAction, handOverAction, issueRequestAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
+import { formatQtyId } from "../../../modules/import/sheet";
 import { CHECK_LABEL, depotLabel, PLAIN_CHECK } from "./labels";
+import { ReceiverFields, useTaker } from "./receiver";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
@@ -37,12 +39,19 @@ const useSaid = (action: Action, said?: string) => {
   }, {});
 };
 
-// Petakan (one unmapped recipe row): the stock item and its quantity per treatment.
-export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedContext; version: string; row: number; material: string; items: ItemRef[] }) {
+// Petakan (one unmapped recipe row): the stock item and its quantity per treatment. An item with the name the recipe wrote is offered first, with
+// the recipe's own quantity where both count in the same unit; the pharmacist checks and saves it.
+const plain = (x: string) => x.trim().replace(/\s+/g, " ").toLowerCase();
+export function mapStart(material: string, recipe: { qty: number; unit: string }, items: readonly ItemRef[]): { item: string; qty: string } {
+  const same = items.find((x) => plain(x.name) === plain(material));
+  return { item: same?.stock_item_id ?? "", qty: same && plain(same.unit) === plain(recipe.unit) ? formatQtyId(recipe.qty) : "" };
+}
+export function MapForm({ ctx, version, row, material, recipe, items }: { ctx: RenderedContext; version: string; row: number; material: string; recipe: { qty: number; unit: string }; items: ItemRef[] }) {
   const [s, act, pending] = useSaid(mapAction, `${material} sudah dipetakan.`);
   const [open, setOpen] = useState(false);
-  const [item, setItem] = useState("");
-  const [qty, setQty] = useState("");
+  const [start] = useState(() => mapStart(material, recipe, items));
+  const [item, setItem] = useState(start.item);
+  const [qty, setQty] = useState(start.qty);
   const id = useId();
   if (s.ok) return null;
   const opener = <Button type="button" variant="outline" className="justify-self-start" onClick={() => setOpen(true)}>{`Petakan ${material}…`}</Button>;
@@ -155,6 +164,7 @@ export function HandOverForm({ ctx, dispensing, blocked, needed = CHECKS }: { ct
   // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
+  const taker = useTaker();
   const id = useId();
   if (s.ok) return <FormNotice answer={s} />;
   const four = needed.length < CHECKS.length; // P17: a cosmetic without a prescription
@@ -162,7 +172,7 @@ export function HandOverForm({ ctx, dispensing, blocked, needed = CHECKS }: { ct
   return (
     <form action={act} key={`h${s.n ?? 0}`} aria-label="Serahkan" className="grid min-w-0 gap-3 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} /><input type="hidden" name="asked" value={needed.join(" ")} />
-      <fieldset className="m-0 grid min-w-0 gap-0 border-0 p-0">
+      <fieldset className="m-0 grid min-w-0 gap-x-8 gap-y-0 border-0 p-0 @t5/page:grid-cols-2">
         <legend className="mb-1 text-base font-semibold text-foreground">{four ? "Empat cek apoteker" : "Tujuh cek apoteker"}</legend>
         {needed.map((c) => (
           <label key={c} className="flex min-h-[var(--target)] min-w-0 items-center gap-3 py-1 text-sm">
@@ -171,6 +181,7 @@ export function HandOverForm({ ctx, dispensing, blocked, needed = CHECKS }: { ct
           </label>
         ))}
       </fieldset>
+      <ReceiverFields {...taker} />
       {missing && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-n`} className={FIELD_LABEL}>Catatan pengecualian</label>

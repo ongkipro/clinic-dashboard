@@ -18,7 +18,7 @@ import { SharingForm } from "./forms";
 import { packageTerms } from "../../../../modules/packages/terms";
 import { minDp, rupiah, sessions, sharingLabel } from "./model";
 
-export const metadata: Metadata = { title: "Templat Paket — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Templat Paket" };
 
 async function Body() {
   const p = await loadPaket();

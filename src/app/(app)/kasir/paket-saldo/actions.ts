@@ -20,6 +20,7 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 // go out under a fresh one after an unknown outcome and an edit.
 import { known } from "../retry";
 import { rp } from "../labels";
+import { cardDetails } from "../../../../modules/cashier/kasir/tender";
 
 export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string; seen?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +49,7 @@ const REASON: Record<string, string> = {
   reason: "Tulis alasan (3–500 karakter).",
   contents: "Pilih layanan (tanpa duplikat) dan jumlah 1–50.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
+  card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
   // T-082 sharing
   sharing_disabled: "Paket ini tidak dapat dibagi (templatnya tidak mengizinkan saat dijual).",
   beneficiary_owner: "Pemilik paket tidak perlu didaftarkan sebagai penerima manfaat.",
@@ -153,6 +155,7 @@ export async function topUpAction(p: PaketState, f: FormData): Promise<PaketStat
   if (tendered !== null && (!MONEY.test(tendered) || Number(tendered) < Number(amount))) return stay(p, { error: "Uang diterima kurang dari jumlah." });
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
   const details = method === "cash" ? {} : Object.fromEntries((["bank", "reference"] as const).map((k): [string, string] => [k, str(f, k)]).filter(([, v]) => v));
+  Object.assign(details, cardDetails(method, str(f, "card_type"), str(f, "instalment_months")));
   if (Object.values(details).some((v) => v.length > 60)) return stay(p, { error: "Bank dan nomor referensi paling banyak 60 huruf." });
   return run(p, f, (db, key) => topUpBalance(db, key, patient, branch, { method: method as "cash" | "edc" | "transfer", amount: Number(amount),
     ...(tendered !== null ? { cashTendered: Number(tendered) } : {}), ...(Object.keys(details).length ? { details } : {}) }),

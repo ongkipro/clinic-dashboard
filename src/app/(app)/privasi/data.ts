@@ -6,8 +6,9 @@ import { CommandError } from "../../../lib/command";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Overview, overview } from "../../../modules/privacy/privacy";
+import { type ReadyFacts, readyFacts } from "../../../modules/privacy/contacts/contacts";
 
-export type PrivasiData = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "ok"; ctx: RenderedContext; o: Overview; owner: boolean };
+export type PrivasiData = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "ok"; ctx: RenderedContext; o: Overview; owner: boolean; facts: ReadyFacts };
 
 export async function loadPrivasi(): Promise<PrivasiData> {
   const rc = await requestContext();
@@ -16,7 +17,8 @@ export async function loadPrivasi(): Promise<PrivasiData> {
   const c = rc.active.context;
   if (!["owner", "admin_pusat"].includes(c.actingRole)) return { kind: "forbidden", role: c.actingRole };
   try {
-    return { kind: "ok", ctx: renderedContext(c), owner: c.actingRole === "owner", o: await withTenantContext(await appPool(), c, (db) => overview(db)) };
+    const v = await withTenantContext(await appPool(), c, async (db) => ({ o: await overview(db), facts: await readyFacts(db) }));
+    return { kind: "ok", ctx: renderedContext(c), owner: c.actingRole === "owner", ...v };
   } catch (e) {
     // Admin Pusat without the duty: the database refuses.
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };

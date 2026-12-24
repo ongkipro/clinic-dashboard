@@ -12,7 +12,7 @@ import { wideRole } from "../frame";
 import { Section } from "../../stok/frame";
 import { canSee, PO_STATE, poStateOf, rp } from "../labels";
 
-export const metadata: Metadata = { title: "Purchase Order — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Order Pembelian (PO) — Pembelian" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 // The same read as the list (cached), which says a refusal or a failure.

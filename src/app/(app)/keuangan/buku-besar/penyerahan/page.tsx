@@ -12,9 +12,9 @@ import { loadHandovers, period } from "./data";
 import { SettleForm } from "./form";
 import { CAUSE, causesOf } from "./labels";
 
-export const metadata: Metadata = { title: "Produk Belum Ditagih — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Produk Belum Ditagih" };
 const TITLE = "Produk Belum Ditagih";
-const SUBTITLE = "Produk yang sudah diserahkan ke pasien, tetapi belum ada di tagihannya.";
+const SUBTITLE = "Sudah diserahkan ke pasien, belum ada di tagihan.";
 const BACK = { label: "Jurnal & Buku Besar", href: "/keuangan/buku-besar" };
 const list = "m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border bg-card p-0";
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
@@ -42,7 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const { open, settled, can_settle } = x.list;
   const facts = (h: { branch_id: string; handed_at: string; quantity: number }) => [x.branches[h.branch_id] ?? "Cabang", `diserahkan ${day(local(h.handed_at))}`, `${qf.format(h.quantity)} unit`];
   return (
-    <ListPage as="section" title={TITLE} back={BACK} subtitle={`${SUBTITLE} ${day(f.from)} sampai ${day(f.to)}.`}
+    <ListPage as="section" title={TITLE} back={BACK} subtitle={`${SUBTITLE} ${day(f.from)} – ${day(f.to)}`}
       state={open.length + settled.length === 0 ? { kind: "empty", message: "Semua produk yang diserahkan sudah ada di tagihan." } : { kind: "rows" }}>
       {open.length > 0 && (
         <section aria-labelledby="belum" className="grid min-w-0 gap-3">

@@ -18,7 +18,7 @@ import { loadCatalog } from "./data";
 import { KIND_LABEL, rupiah, STATE_LABEL, TAX_LABEL } from "./labels";
 import { RefusedPage } from "./page-parts";
 
-export const metadata: Metadata = { title: "Katalog — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Katalog" };
 
 type Listed = (CommercialRow | UnpublishedRow) & { empty?: boolean }; // `state`: no active version yet; `empty`: a package without contents
 const status = (r: Listed) =>

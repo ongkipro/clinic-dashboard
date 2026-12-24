@@ -66,8 +66,10 @@ export async function createDepotAction(prev: DepotState, f: FormData): Promise<
   const name = str(f, "name");
   const kind = str(f, "kind") as DepotKind;
   const branch = str(f, "branch");
+  const room = kind === "ruang" ? str(f, "room") : "";
+  if (room && !UUID.test(room)) return { error: "Pilih ruang tindakan dari daftar.", n: prev.n ?? 0 };
   if (name.length < 2 || name.length > 60 || !["gudang", "ruang", "apotek"].includes(kind)) return { error: "Isi nama depot (2–60 huruf) dan pilih jenisnya.", n: prev.n ?? 0 };
-  return run(prev, f, "Depot ditambahkan.", (db, key) => createDepot(db, key, { branchId: UUID.test(branch) ? branch : null, name, kind }));
+  return run(prev, f, "Depot ditambahkan.", (db, key) => createDepot(db, key, { branchId: UUID.test(branch) ? branch : null, name, kind, roomId: room || null }));
 }
 
 export async function moveAction(prev: DepotState, f: FormData): Promise<DepotState> {

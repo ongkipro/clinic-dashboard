@@ -48,11 +48,8 @@ describe("columns by priority (DataTable at)", () => {
     expect(wide(2)).toMatch(/<td[^>]*data-variant=ghost\]:first-child\]:-ms-4/);
   });
   const wide = (n: number, more: object = {}) => html(h(DataTable<object>, { caption: "X", rows: [{}], columns: Array.from({ length: n }, (_, i) => ({ id: `${i}`, label: "K", cell: () => "1", ...(i === 0 ? more : {}) })) as never }));
-  it("a table fills its place; only two or three columns with a number outside the card of a list end with their content, at a least width", () => {
-    const least = (n: number, more?: object) => /@t3\/page:not-in-data-\[slot=list-card\]:w-fit max-w-full @t3\/page:min-w-\[min\(100%,(\d+em)\)\]/.exec(wide(n, more))?.[1];
-    expect([2, 3, 4, 7].map((n) => least(n, { numeric: true }))).toEqual(["56em", "84em", undefined, undefined]);
-    expect([1, 2, 3].map((n) => least(n))).toEqual([undefined, undefined, undefined]);
-    expect(wide(4)).not.toContain("w-fit");
+  it("a table fills its place, whatever the number and kind of its columns", () => {
+    for (const n of [1, 2, 3, 4, 7]) for (const more of [{}, { numeric: true }]) expect(wide(n, more)).not.toMatch(/w-fit|min-w-\[min\(100%/);
   });
   it("fill: the column with the longest text takes the spare room from t4, once", () => {
     expect(wide(4, { fill: true }).match(/<th[^>]*@t4\/page:w-2\/5 @t5\/page:w-1\/2/g)).toHaveLength(1);
@@ -62,9 +59,8 @@ describe("columns by priority (DataTable at)", () => {
 
 describe("ListPage", () => {
   const page = (more: object = {}, state: object = { kind: "rows" }) => html(h(ListPage, { title: "Lead", state: state as never, ...more }, h(DataTable<R>, { caption: "Lead", columns, rows })));
-  it("a list fills the page, with rows and with none; only a page of form sections ends early", () => {
+  it("a list fills the page, with rows and with none", () => {
     for (const out of [page(), page({}, { kind: "filtered-empty", message: "Kosong.", clearHref: "/x" }), page({ side: { content: "SAMPING" } })]) expect(out).toMatch(/^<main class="(?![^"]*max-w-)[^"]*"/);
-    expect(page({ end: "form" })).toMatch(/^<main class="[^"]*@t3\/page:max-w-\[64em\]/);
   });
   it("pane: only a list with something to choose stands beside the record; its rows scroll under the toolbar", () => {
     const pane = (state?: object) => page({ pane: true }, state);
@@ -111,48 +107,38 @@ describe("rows, cards, forms, settings", () => {
     const source = readFileSync("src/components/templates/rows.tsx", "utf8");
     expect(source.slice(source.indexOf("function PaneList"), source.indexOf("function RowMenu"))).toContain("prefetch={false}");
   });
-  it("a worklist row says whether it carries a track, which sets where its list ends outside a card", () => {
+  it("a worklist row says whether it carries a track; its list fills the frame", () => {
     const list = (track: boolean) => html(h(RowList, { label: "X", children: h(WorkRow, { name: "Sinta" }, track ? h("i") : undefined) }));
     expect(list(false)).toContain('data-work="line"');
     expect(list(true)).toContain('data-work="track"');
-    expect(list(true)).toContain("max-w-[52em]");
+    expect(list(true)).not.toMatch(/<ul[^>]*max-w-/);
   });
-  it("link cards go to one, two, three and four across; one or two figures end early, more fill the row", () => {
-    expect(html(h(LinkCards, { label: "X", items: [] }))).toContain("@t2/page:grid-cols-2 @t2/page:gap-4 @t3/page:grid-cols-3 @t5/page:grid-cols-4");
+  it("link cards go to one, two, three and four across; figures fill the row whatever their number", () => {
+    expect(html(h(LinkCards, { label: "X", items: Array.from({ length: 4 }, (_, i) => ({ href: `/laporan/${i}`, title: "L", icon: h("svg") })) }))).toContain("@t2/page:gap-4 @t2/page:grid-cols-2 @t3/page:grid-cols-3 @t5/page:grid-cols-4");
     const kpi = (n: number) => html(h(KpiRow, { items: Array.from({ length: n }, (_, i) => ({ label: `${i}`, value: "1", basis: "x" })) }));
-    expect([1, 2, 4].map((n) => /<dl class="[^"]*?(?<![:\w])(max-w-\S+?)(?=[ "])/.exec(kpi(n))?.[1])).toEqual(["max-w-80", "max-w-[57em]", undefined]);
+    for (const n of [1, 2, 4]) expect(kpi(n)).not.toMatch(/<dl class="[^"]*max-w-/);
     expect([2, 3, 4].map((n) => kpi(n).includes("@t2/page:grid-cols-3"))).toEqual([false, true, false]); // three stand in one row on an upright tablet, never two and one
   });
   it("the form's side column follows the fields, and the foot after it ends the main column", () => {
     const out = html(h("form", null, h(FormColumns, { side: "SAMPING", children: "UTAMA" }), h(FormFoot, null, "SIMPAN")));
-    expect(out).toContain("@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @t5/page:grid-cols-[minmax(0,56em)_26em]");
+    expect(out).toContain("@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]");
     expect(["UTAMA", "SAMPING", "SIMPAN"].map((x) => out.indexOf(x)).every((x, i, l) => x > (l[i - 1] ?? -1))).toBe(true);
     expect(out).toContain('data-slot="form-columns"');
   });
-  it("the actions of a record fill a wide page: the side cards take the rest in pairs, and the frame does not end the page early", () => {
+  it("the actions of a record fill a wide page: the side cards take the rest in pairs", () => {
     const out = html(h(FormColumns, { record: true, side: "SAMPING", children: "UTAMA" }));
-    expect(out).toContain('data-fills=""');
     expect(out).toContain("@t5/page:grid-cols-[minmax(0,64em)_minmax(26em,1fr)]");
-    expect(html(h(FormColumns, { side: "SAMPING", children: "UTAMA" }))).not.toContain("data-fills");
   });
-  it("a record ends at the same edge with and without a side column", () => {
-    const edge = (side: boolean) => /<main class="[^"]*?(@t\d\/page:max-w-\S+?)[" ]/.exec(html(h(DetailPage, { title: "X", sections: [{ id: "a", label: "A", content: "y", side }] })))![1];
-    expect(edge(false)).toBe(edge(true));
-  });
-  it("the settings cards end at 64em and the section column never locks a low window", () => {
+  it("the section column of the settings never locks a low window", () => {
     const out = html(h(SettingsFrame, { label: "Bagian", items: [{ href: "/a", label: "A", icon: h("svg"), active: true }], children: "ISI" }));
-    expect(out).toMatch(/max-w-\[64em\][^"]*">ISI/);
     expect(out).toContain("[@media(min-height:40rem)]:sticky");
     expect(out).not.toMatch(/(^|[ "])sticky/);
   });
 });
 
 describe("one set of steps", () => {
-  it("no template arranges by the window or by an old step, and the frame ends at 160em", () => {
+  it("no template arranges by the window or by an old step", () => {
     const dir = "src/components/templates";
     for (const f of readdirSync(dir)) expect(readFileSync(`${dir}/${f}`, "utf8"), f).not.toMatch(/(min-\[(900|1024|1180)px\]|@min-\[(52rem|68em)\]|@\[60rem\]):grid-cols|orientation:|\border-(first|last|\d)/);
-    const frame = readFileSync("src/app/(app)/layout.tsx", "utf8");
-    expect(frame).toContain('"min-w-0 max-w-[160em] ');
-    for (const slot of ["[data-slot=form-columns]:not([data-fills])", "[data-slot=settings-frame]:not([data-fills])"]) expect(frame).toContain(`[&>main:has(${slot})]:max-w-`); // the slots the parts carry, above
   });
 });

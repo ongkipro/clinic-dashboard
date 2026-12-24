@@ -1,38 +1,51 @@
-// Lewat Masa Simpan (/privasi/lewat-masa-simpan; ACCESS-12, -13, 0264): chats and leads of people who never became a patient and had no contact for
-// the keeping period. A draft: while no keeping rule is in force the page only shows them and says so. With a rule a privacy officer clears one person
-// at a time (?pilih=) and sees that person's number, to tell them first. No name, number or message stands in the list. Reached from Permintaan Calon Pasien.
+// Lewat Masa Simpan (/privasi/lewat-masa-simpan; ACCESS-12, -13, 0264, 0334): chats and leads of people who never became a patient and had no contact
+// for the clinic's own keeping period. Off until the clinic's data officer sets the period here with name and date. One person at a time (?pilih=):
+// tell them, wait 3x24 hours, clear. No name, number or message stands in the list. Reached from Permintaan Calon Pasien.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { DataColumn } from "../../../../components/templates/data-table";
 import { ItemCell } from "../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { Disclosure } from "../../../../components/ui/disclosure";
+import { SURFACE_PANEL } from "../../../../components/ui/form-styles";
 import { BlockedState, LoadingList, PermissionState, SuccessNotice } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { type DueContact, dueContacts, duePhone } from "../../../../modules/privacy/contacts/contacts";
+import { clearingRule, type DueContact, dueContacts, duePhone, readyFacts } from "../../../../modules/privacy/contacts/contacts";
 import { officerFrame } from "../calon-pasien/data";
 import { CONTACTS } from "../calon-pasien/labels";
-import { ExpireForm } from "./form";
-import { countOf, day, EXPIRED, idOf, WAITS } from "./labels";
+import { ClearFlow, RuleForm } from "./form";
+import { countOf, day, EXPIRED, idOf, isOpen, NOTICE, NOTICE_CHANNEL, PROPOSED_MONTHS, time, WAITS } from "./labels";
 
-export const metadata: Metadata = { title: "Lewat Masa Simpan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Lewat Masa Simpan" };
 type Q = { pilih?: string | string[]; ok?: string | string[] };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
+  const pick = typeof q.pilih === "string" && UUID.test(q.pilih) ? q.pilih : null;
   const d = await officerFrame(async (db) => {
     const due = await dueContacts(db);
-    const picked = due.active ? due.rows.find((r) => !r.blocked && idOf(r) === q.pilih) : undefined;
-    return { ...due, picked, phone: picked ? await duePhone(db, picked) : null };
+    const picked = due.active && pick ? due.rows.find((r) => !r.blocked && idOf(r) === pick) : undefined;
+    return { ...due, picked, phone: picked ? await duePhone(db, picked) : null, rule: await clearingRule(db), facts: await readyFacts(db) };
   });
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind !== "ok") return <><PageTitle title={EXPIRED.label} back={CONTACTS} /><PermissionState object="data yang lewat masa simpan" roles={["owner", "admin_pusat"]} role={d.kind === "forbidden" ? d.role : undefined} /></>;
-  const { active, months, rows, picked, phone } = d.v;
+  const { active, months, rows, picked, phone, rule, facts } = d.v;
+  const now = new Date().getTime();
+  const today = new Date(now + 7 * 3_600_000).toISOString().slice(0, 10);
+  const next = rule.rules.find((r) => r.starts_on > today);
   const name = (r: DueContact) => (r.conversation_id ? "Chat WhatsApp" : "Lead");
   const href = (r: DueContact) => (active && !r.blocked ? `${EXPIRED.href}?pilih=${idOf(r)}` : undefined);
   const what = (r: DueContact) => `${countOf(r)}${r.files > 0 ? `, ${r.files} foto atau file` : ""}`;
-  const badge = (r: DueContact) => (r.blocked ? <StatusBadge tone="warning">{WAITS[r.blocked]}</StatusBadge> : <StatusBadge tone="neutral">{active ? "Bisa dihapus" : "Belum dihapus"}</StatusBadge>);
+  const badge = (r: DueContact) => (
+    r.blocked ? <StatusBadge tone="warning">{WAITS[r.blocked]}</StatusBadge>
+    : !active ? <StatusBadge tone="neutral">Belum dihapus</StatusBadge>
+    : !r.outcome ? <StatusBadge tone="warning">Perlu dikabari</StatusBadge>
+    : isOpen(r, now) ? <StatusBadge tone="success">Bisa dihapus</StatusBadge>
+    : <StatusBadge tone="neutral">{`Bisa dihapus ${time(r.opens_at!)}`}</StatusBadge>);
   const columns: [DataColumn<DueContact>, ...DataColumn<DueContact>[]] = [
     { id: "dari", label: "Asal", cell: (r) => <ItemCell name={name(r)} href={href(r)} code={r.branch_name ?? undefined} /> },
     { id: "terakhir", label: "Kontak terakhir", cell: (r) => day(r.last_contact_at) },
@@ -41,13 +54,37 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   ];
   return (
     <ListPage as="section" title={EXPIRED.label} back={CONTACTS}
-      subtitle={`Orang yang belum pernah menjadi pasien dan tidak menghubungi klinik selama ${months} bulan.`}
+      subtitle={`Calon pasien yang tidak menghubungi klinik selama ${months} bulan.`}
       toolbar={(
         <div className="grid min-w-0 gap-4 empty:hidden">
-          {q.ok === "1" && <SuccessNotice message="Data orang itu sudah dihapus. Laporannya ada di Permintaan Calon Pasien, bagian Selesai." />}
-          {!active && <BlockedState reason="Penghapusan berkala belum aktif, jadi tidak ada data yang dihapus dari halaman ini" unblock="Lama simpan dan cara mengabari orangnya masih menunggu penasihat hukum. Orang yang meminta datanya dihapus tetap dijawab di Permintaan Calon Pasien" />}
-          {active && typeof q.pilih === "string" && !picked && <BlockedState reason="Data yang dipilih tidak bisa dihapus sekarang" unblock="Mungkin orangnya baru menghubungi klinik lagi, atau datanya sudah dihapus. Pilih lagi dari daftar" />}
-          {picked && <ExpireForm key={idOf(picked)} ctx={d.ctx} lead={picked.conversation_id ? undefined : picked.lead_id!} conversation={picked.conversation_id ?? undefined} what={countOf(picked)} last={day(picked.last_contact_at)} files={picked.files} phone={phone} owner={d.role === "owner"} />}
+          {q.ok === "simpan" && <SuccessNotice message="Datanya tetap disimpan. Masa simpannya dihitung lagi dari hari ini." />}
+          {!active && <BlockedState reason="Penghapusan berkala belum aktif, jadi tidak ada data yang dihapus dari halaman ini" unblock={next ? `Mulai berlaku ${day(next.starts_on)}` : "Petugas pelindungan data klinik menetapkan lama simpannya di bagian Lama simpan"} />}
+          {active && pick && (
+            <ClearFlow key={pick} ctx={d.ctx} facts={facts} months={months} now={now} picked={picked ? {
+              lead: picked.conversation_id ? undefined : picked.lead_id!, conversation: picked.conversation_id ?? undefined, what: countOf(picked), last: day(picked.last_contact_at),
+              files: picked.files, phone, owner: d.role === "owner", open: isOpen(picked, now), opens: picked.opens_at && time(picked.opens_at),
+              told: picked.outcome && `${NOTICE[picked.outcome]}${picked.channel ? ` lewat ${NOTICE_CHANNEL[picked.channel] ?? picked.channel}` : ""}, ${time(picked.told_at!)}`,
+            } : null} />
+          )}
+          <Disclosure id="lama-simpan" open={!active && !next} tone="heading" summary={rule.months ? `Lama simpan: ${rule.months} bulan` : "Lama simpan: belum aktif"} className={`${SURFACE_PANEL} px-4 py-1 min-[700px]:px-6`}>
+            <div className="grid min-w-0 gap-4 pb-4 pt-1">
+              <p className="m-0 max-w-[80ch] text-sm text-muted-foreground">
+                {`Usulan ${PROPOSED_MONTHS} bulan adalah hasil riset penyusun aplikasi. Peraturan tidak menyebut angkanya: klinik wajib menetapkan sendiri dan tidak menyimpan lebih lama dari perlunya (UU 27/2022 Pasal 43, PP 33/2026 Pasal 85 sampai 87). Petugas pelindungan data klinik yang memutuskan dan bisa mengubahnya kapan saja. Data yang sudah dihapus tidak kembali.`}
+              </p>
+              <RuleForm ctx={d.ctx} months={rule.months} today={today} proposal={PROPOSED_MONTHS} />
+              <p className="m-0 max-w-[80ch] text-sm text-muted-foreground">
+                Setelah diubah, terbitkan lagi situs klinik supaya Kebijakan Privasi menyebut angka yang sama. {d.role === "owner" && <Link href="/situs" className="font-medium text-primary underline-offset-2 hover:underline">Buka Situs</Link>}
+              </p>
+              {rule.rules.length > 0 && (
+                <div className="grid min-w-0 gap-1">
+                  <p className="m-0 text-sm font-medium">Riwayat</p>
+                  <ul className="m-0 grid min-w-0 list-none gap-1 p-0 text-sm text-muted-foreground">
+                    {rule.rules.map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${r.months ? `${r.months} bulan` : "Tidak aktif"} mulai ${day(r.starts_on)}. Diputuskan ${r.responsible_name}, ${day(r.responsible_on)}. Dicatat ${r.set_by}, ${time(r.set_at)}.`}</li>)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </Disclosure>
         </div>
       )}
       state={rows.length === 0 ? { kind: "empty", message: "Belum ada data yang lewat masa simpan." } : { kind: "rows" }}>

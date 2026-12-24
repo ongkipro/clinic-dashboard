@@ -13,7 +13,7 @@ import { FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
-import { CLINICAL_ROLES, loadStaffPage } from "../../../../modules/org/staff/page-data";
+import { CLINICAL_ROLES, loadStaffPage, permitBranches } from "../../../../modules/org/staff/page-data";
 import { CancelInvite, DecideRoleRequest, InviteSheet } from "../forms";
 import { bracketRole, roleChoices } from "../roles";
 import { matches, STATUS_FILTERS } from "../status-filter";
@@ -50,7 +50,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <ListPage
         as="section"
         title="Undangan"
-        subtitle="Orang yang diundang bekerja di klinik ini dan apakah undangannya sudah diterima."
+        subtitle="Orang yang diundang bekerja di klinik ini."
         actionSlot={<InviteSheet roles={inviteRoles} branches={page.branches} ctx={page.ctx} />}
         state={page.invitations.length === 0 ? { kind: "empty", message: "Belum ada undangan." } : { kind: "rows" }}
       >
@@ -69,7 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     const filter = STATUS_FILTERS.find((x) => x.key === q.status) ?? STATUS_FILTERS[0];
     const rows = page.clinical.map((s) => {
       const own = page.credentials.filter((c) => c.staffId === s.staffId);
-      return { s, st: credentialStatus(own, page.today), complete: completeSet(own, page.today) };
+      return { s, st: credentialStatus(own, page.today), complete: completeSet(own, page.today, permitBranches(s, page.branches.map((b) => b.id))) };
     });
     const shown = rows.filter((r) => matches(filter.key, r));
     const rolesOf = (s: (typeof page.clinical)[number]) => s.roles.map((r) => ROLE_LABEL[r.role]).join(", ");
@@ -78,7 +78,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         pane
         as="section"
         title="Kredensial"
-        subtitle="Surat izin (STR dan SIP) staf klinis. Dicatat Owner atau Admin Pusat, diverifikasi Penanggung Jawab Klinik."
+        subtitle="Surat izin (STR dan SIP) staf klinis dan masa berlakunya."
         filters={segments}
         toolbar={
           <form method="get" action="/staf" aria-label="Filter kredensial" className={FILTER_FORM}>

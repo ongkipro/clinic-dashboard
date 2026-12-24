@@ -14,7 +14,7 @@ import { loadNewLetter } from "../../data";
 import { NewLetterForm } from "../../forms";
 import { LETTER_READERS, LETTER_TYPE_LABEL } from "../../labels";
 
-export const metadata: Metadata = { title: "Buat Surat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Surat" };
 
 const LIST = { label: "Surat", href: "/templat/surat" };
 

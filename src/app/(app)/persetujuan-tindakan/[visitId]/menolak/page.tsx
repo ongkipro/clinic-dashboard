@@ -13,7 +13,7 @@ import { PatientHeader } from "../../patient-header";
 import { RefuseForm } from "./form";
 
 const TITLE = "Pasien Menolak Tindakan";
-export const metadata: Metadata = { title: `${TITLE} — Clinic Dashboard` };
+export const metadata: Metadata = { title: TITLE };
 type Props = { params: Promise<{ visitId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {

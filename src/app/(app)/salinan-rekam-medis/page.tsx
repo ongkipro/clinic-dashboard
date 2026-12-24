@@ -18,7 +18,7 @@ import { copyTasks } from "../../../modules/privacy/copy-tasks";
 import { ApproveCopy, OpenCopy } from "./form";
 import { dateOnly, day, READERS, WAIT_HOURS } from "./labels";
 
-export const metadata: Metadata = { title: "Salinan Rekam Medis — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Salinan Rekam Medis" };
 const TITLE = "Salinan Rekam Medis";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -43,7 +43,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ ok?: string }> }
   if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
   const now = new Date().getTime();
   return (
-    <ListPage as="section" title={TITLE} subtitle="Pasien yang meminta salinan rekam medisnya. Dokter memeriksa salinannya sebelum diserahkan."
+    <ListPage as="section" title={TITLE} subtitle="Permintaan salinan dari pasien. Dokter memeriksanya lebih dulu."
       state={d.rows.length === 0 ? { kind: "empty", message: "Tidak ada permintaan salinan di cabang ini." } : { kind: "rows" }}>
       {(await searchParams).ok && <SuccessNotice message="Salinan sudah diperiksa. Petugas data yang menyerahkannya ke pasien." />}
       <RowList label="Permintaan salinan rekam medis">

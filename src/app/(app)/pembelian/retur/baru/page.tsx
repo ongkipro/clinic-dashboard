@@ -1,5 +1,6 @@
 // Retur ke Pemasok over the batches each supplier delivered (T-066 writer).
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
@@ -8,7 +9,7 @@ import { Fresh, ReturnForm } from "../../forms";
 import { branchQ, Main, NotOkState, wideRole } from "../../frame";
 import { NO_RETURN } from "../../labels";
 
-export const metadata: Metadata = { title: "Retur ke Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Retur ke Pemasok — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang } = await searchParams;
@@ -19,7 +20,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <>
       <PageTitle title="Retur ke Pemasok" subtitle={`Kembalikan barang dari ${d.branch.name}`} back={{ label: "Retur", href: list }} />
-      {d.returnable.length === 0 ? <BlockedState reason={NO_RETURN} unblock="Barang bisa diretur setelah penerimaannya dicatat" /> : (
+      {d.returnable.length === 0 ? (
+        <>
+          <BlockedState reason={NO_RETURN} unblock="Barang bisa diretur setelah penerimaannya dicatat" />
+          <Link href={`/pembelian/penerimaan${branchQ(d.p.role, d.branch.id)}`} className="justify-self-start text-sm font-medium text-primary underline-offset-2 hover:underline">Buka Penerimaan</Link>
+        </>
+      ) : (
         <Fresh key={d.branch.id}><ReturnForm ctx={d.ctx} branch={wideRole(d.p.role) ? d.branch.id : null} done={list} suppliers={d.p.suppliers.filter((s) => d.returnable.some((b) => b.supplier_id === s.id))}
           batches={d.returnable} /></Fresh>
       )}

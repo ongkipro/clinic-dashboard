@@ -27,7 +27,7 @@ import { setTaxProfile } from "../../src/modules/tax/tax";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { signGate } from "../support/gate";
 
-const MISSING = ["Jawaban konsultan pajak: penjualan digunggung dan masa pajaknya", "Saran pajak (PPN per jenis layanan)"];
+const MISSING = ["PPN penjualan digunggung dan masa pajaknya", "PPN per jenis layanan dan produk"];
 
 process.env.DEPLOY_ENV = "local";
 
@@ -193,6 +193,9 @@ async function sell(fo: P, t: T, lines: { itemId: string; quantity: number; disc
   return { invoiceId, pid, lines: ls, number };
 }
 const exp = (p: P, period: string, kind: "retail" | "faktur" | "retur" | "pembatalan") => as(p, (db) => exportCoretax(db, { period, kind }));
+/** This month was filed by the month of the bill before 0346, so it keeps that rule. */
+const filed = (t: T, p: P) => h.admin.query(`insert into coretax_exports (tenant_id, period, doc_kind, sha256, row_count, tax_base_total, vat_total, exported_by, exported_as, exported_at)
+  values ($1, $2, 'retail', repeat('0', 64), 1, 1, 0, $3, 'finance', '2026-01-01')`, [t.tenantId, month(), p.staffId]);
 const audits = async (t: T, code: string) => Number((await h.admin.query(`select count(*) c from audit_events where tenant_id = $1 and object_kind = 'coretax' and reason_code = $2`, [t.tenantId, code])).rows[0].c);
 
 let A: T; let B: T; let C: T;
@@ -223,6 +226,8 @@ beforeAll(async () => {
   const bItem = await product(BOWN, "CT-BRH", "Produk Rahasia B", 987_654, "taxable_goods");
   const bs = await sell(BFO, B, [{ itemId: bItem, quantity: 1 }]);
   bSale = { number: bs.number, base: bs.lines[0].base };
+  // these clinics filed this month by the month of the bill before 0346, so it keeps that rule (tests/accounting/coretax-month.test.ts has the new one)
+  await filed(A, FIN); await filed(B, BFIN);
   // FO discount limit 0 % so a manual discount waits for approval (SET-12)
   await as(OWN, (db) => changeSetting(db, { key: "SET-12", branchId: null, value: { fo_persen: 0, manajer_persen: 10, manajer_rupiah: 500_000 }, reason: "Batas diskon uji" }));
 }, 300_000);
@@ -509,7 +514,7 @@ describe("supported ceiling (r2 P2): refused by name before any total is returne
   it("a non-object line of Rp1,000,000,000,000 × 2,000 (DPP Rp2 × 10^15, within the catalog and line limits): status marks the digunggung document bounds_exceeded with no totals; the export refuses bounds_exceeded, audited, nothing logged", async () => {
     const T2 = await tenant("PT Batas Coretax");
     const own = await person(T2, "owner"); const fin = await person(T2, "finance"); const fo = await person(T2, "fo_cashier");
-    await evidence(fin, own, "T2");
+    await evidence(fin, own, "T2"); await filed(T2, fin);
     await makePkp(T2, own);
     const big = await product(own, "CT-BIG", "Hak Guna Uji", 1_000_000_000_000, "non_object");
     const s = await sell(fo, T2, [{ itemId: big, quantity: 2_000 }], false);
@@ -518,13 +523,13 @@ describe("supported ceiling (r2 P2): refused by name before any total is returne
     expect(st.docs.retail).toEqual({ n: 0, base: 0, vat: 0, pending: 0, mismatch: 0, bounds_exceeded: true });
     expect(await exp(fin, month(), "retail")).toEqual({ ok: false, refused: "bounds_exceeded" });
     expect(await audits(T2, "coretax_bounds_exceeded")).toBe(1);
-    expect(Number((await h.admin.query(`select count(*) c from coretax_exports where tenant_id = $1`, [T2.tenantId])).rows[0].c)).toBe(0);
+    expect(Number((await h.admin.query(`select count(*) c from coretax_exports where tenant_id = $1 and exported_at > '2026-01-01'`, [T2.tenantId])).rows[0].c)).toBe(0);
   });
 
   it("at the ceiling exactly (DPP Rp10^15) the document is exported and logged; the totals are exact JavaScript numbers", async () => {
     const T3 = await tenant("PT Tepat Batas");
     const own = await person(T3, "owner"); const fin = await person(T3, "finance"); const fo = await person(T3, "fo_cashier");
-    await evidence(fin, own, "T3");
+    await evidence(fin, own, "T3"); await filed(T3, fin);
     await makePkp(T3, own);
     const big = await product(own, "CT-EDG", "Hak Guna Batas", 1_000_000_000_000, "non_object");
     await sell(fo, T3, [{ itemId: big, quantity: 1_000 }], false);
@@ -571,7 +576,7 @@ describe("0261 (rulebook 97): two answers of the adviser, two months, and a bill
     await signGate(as, "tax_advice", fin, own);
     await makePkp(D, own);
     expect(await exp(fin, month(), "retail")).toEqual({ ok: false, refused: "gate_closed", missing: [MISSING[0]] });
-    await signGate(as, "coretax_retail_advice", fin, own);
+    await signGate(as, "coretax_retail_advice", fin, own); await filed(D, fin);
     const it1 = await product(own, "CT-FKT", "Serum Faktur", 111_000, "taxable_goods");
     const first = await sell(fo, D, [{ itemId: it1, quantity: 1 }], false); // billed, not paid
     const second = await sell(fo, D, [{ itemId: it1, quantity: 2 }]); // billed and paid

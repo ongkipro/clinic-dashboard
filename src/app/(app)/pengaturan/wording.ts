@@ -133,7 +133,7 @@ const NOTE: Record<string, string> = {
   "SET-8": "Templat paket boleh berbeda.",
   "SET-9": "Templat paket boleh berbeda.",
   // 0093 deposit_on_patient_change: the limit decides what happens to the DP; it never blocks a change.
-  "SET-10": "Bila pasien mengubah atau membatalkan janji setelah batas ini, DP-nya hangus. Sebelum batas, DP masuk saldo pasien. DP yang sudah diterima tetap memakai aturan saat itu.",
+  "SET-10": "Pasien diminta memberi kabar paling lambat sekian jam sebelum janji. DP yang tidak terpakai masuk saldo pasien, kecuali klinik mengaktifkan DP hangus di Syarat DP. DP yang sudah diterima tetap memakai aturan saat itu.",
   "SET-12": "Persen dan rupiah dihitung, yang lebih kecil berlaku. Owner tanpa batas.",
   "SET-13": "Setiap selisih kas selalu perlu persetujuan manajer.",
   // 0090 kasir tenders: with the mock provider, QRIS / VA / payment links are simulated and never offered in production.
@@ -161,12 +161,12 @@ const NOTE: Record<string, string> = {
   "SET-3": "Mengikuti kota cabang: WIB, WITA atau WIT.",
   "SET-46": "Nomor izin, NIB dan penanggung jawab. Wajib lengkap sebelum layanan klinis berjalan.",
   "SET-5": "Harga harus lebih dari Rp0. Layanan gratis hanya lewat diskon atau pembebasan.",
-  "SET-39": "Untuk menjadi PKP, unggah saran tertulis konsultan pajak di Register Kepatuhan. Tarif PPN mengikuti aturan pemerintah.",
+  "SET-39": "Untuk menjadi PKP, tanda tangani usulan aturan PPN di Kepatuhan. Tarif PPN mengikuti aturan pemerintah.",
   "SET-24": "Nilai komisi diatur untuk setiap aturan.",
   "SET-26": "Jumlah minimum dan target setiap barang di setiap cabang.",
   "SET-28": "Disediakan aplikasi. Klinik belum dapat mengubahnya.",
   "SET-30": "Siapa yang boleh mengerjakan tindakan. Perlu penanggung jawab klinik dan owner, dua orang berbeda.",
-  "SET-32": "Struk dan surat dokter. Kertas struk 58 mm, 80 mm atau A4.",
+  "SET-32": "Struk dan surat dokter. Lebar struk mengikuti kertas yang dipilih di printer, 58 atau 80 mm.",
   "SET-33": "Ditetapkan untuk setiap jenis dokumen dan tidak dapat diubah.",
   "SET-34": "Peran tingkat tinggi perlu persetujuan Owner. Tidak ada yang bisa mengubah perannya sendiri.",
   "SET-45": "Tujuan persetujuan dan masa simpan data sudah ditetapkan.",

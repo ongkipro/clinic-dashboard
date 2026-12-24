@@ -2234,6 +2234,237 @@
       "when": 1798100320000,
       "tag": "0320_outside_review_clinical_3",
       "breakpoints": true
+    },
+    {
+      "idx": 321,
+      "version": "7",
+      "when": 1798100321000,
+      "tag": "0321_staff_leaving_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1798100322000,
+      "tag": "0322_commission_review_3",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1798100323000,
+      "tag": "0323_doctor_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1798100324000,
+      "tag": "0324_one_clinic_per_create",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1798100325000,
+      "tag": "0325_clinic_cause_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1798100326000,
+      "tag": "0326_clinic_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1798100327000,
+      "tag": "0327_promo_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1798100328000,
+      "tag": "0328_pharmacy_who_hands_over",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1798100329000,
+      "tag": "0329_pharmacy_making_and_opening",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1798100330000,
+      "tag": "0330_pharmacy_recall_and_papers",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "7",
+      "when": 1798100331000,
+      "tag": "0331_vendor_billing_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "7",
+      "when": 1798100332000,
+      "tag": "0332_dp_terms_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1798100333000,
+      "tag": "0333_site_campaign_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "7",
+      "when": 1798100334000,
+      "tag": "0334_clearing_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1798100335000,
+      "tag": "0335_consent_switch_doctor",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1798100336000,
+      "tag": "0336_tender_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1798100337000,
+      "tag": "0337_small_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1798100338000,
+      "tag": "0338_sign_shown_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1798100339000,
+      "tag": "0339_balance_vat_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1798100340000,
+      "tag": "0340_branch_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1798100341000,
+      "tag": "0341_leave_return_overlap",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1798100342000,
+      "tag": "0342_patient_vouchers",
+      "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1798100343000,
+      "tag": "0343_copy_ready_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1798100344000,
+      "tag": "0344_clinical_starting_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1798100345000,
+      "tag": "0345_booking_promo_wish",
+      "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1798100346000,
+      "tag": "0346_coretax_month_of_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1798100347000,
+      "tag": "0347_assistant_commission",
+      "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1798100348000,
+      "tag": "0348_session_cover_and_second_merge",
+      "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1798100349000,
+      "tag": "0349_income_tax_proposal",
+      "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1798100350000,
+      "tag": "0350_schedule_review_repairs_3",
+      "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "7",
+      "when": 1798100351000,
+      "tag": "0351_counter_sale_number",
+      "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "7",
+      "when": 1798100352000,
+      "tag": "0352_tax_words_and_lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1798100353000,
+      "tag": "0353_outside_review_cash_3",
+      "breakpoints": true
     }
   ]
 }

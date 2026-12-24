@@ -5,7 +5,7 @@ import { LoadingList } from "../../../../../../components/ui/states";
 import { Main } from "../../../frame";
 import { ReversalView } from "../view";
 
-export const metadata: Metadata = { title: "Koreksi Sesi Paket — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Koreksi Sesi Paket" };
 type Props = { params: Promise<{ sessionId: string }> };
 const Body = async ({ params }: Props) => <ReversalView side="kasir" back={{ label: "Paket & Saldo", href: "/kasir/paket-saldo" }} session={(await params).sessionId} />;
 export default function KoreksiSesiPage({ params }: Props) {

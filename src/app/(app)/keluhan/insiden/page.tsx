@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { ChooseRecord } from "../../../../components/templates/choose-record";
 
-export const metadata: Metadata = { title: "Insiden Keselamatan Pasien — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Insiden Keselamatan Pasien" };
 
 export default function InsidenPage() {
   return <ChooseRecord title="Pilih insiden" text="Laporan, investigasi, dan keputusan pelaporannya muncul di sini." />;

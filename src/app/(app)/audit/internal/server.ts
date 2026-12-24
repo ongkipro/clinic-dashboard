@@ -11,7 +11,7 @@ export type AuditInternalPageResult =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string }
   | { kind: "not-found"; badPeriod?: boolean } // badPeriod: only the dates are unusable, so the page can say so
-  | { kind: "ok"; data: AuditInternalData };
+  | { kind: "ok"; data: AuditInternalData; header: string }; // header: the branch the header names, "" = Semua Cabang
 
 export async function loadAuditInternalPage(
   sp: Record<string, string | string[] | undefined>,
@@ -26,9 +26,9 @@ export async function loadAuditInternalPage(
 
   try {
     const data = await withTenantContext(await appPool(), ctx, (db) =>
-      loadAuditInternalIn(db, parsed.filters),
+      loadAuditInternalIn(db, { ...parsed.filters, branchId: parsed.filters.branchId ?? ctx.activeBranchId ?? null }),
     );
-    return { kind: "ok", data };
+    return { kind: "ok", data, header: ctx.activeBranchId ?? "" };
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: ctx.actingRole };
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };

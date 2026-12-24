@@ -407,3 +407,18 @@
 @keyframes layer-receipt {
   from, 45% { background-color: var(--success-soft); }
 }
+
+/* The lock over an open page (components/shell/activity.tsx): nothing else of the document is drawn, also not on paper. */
+[data-screen-lock] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  pointer-events: auto;
+}
+html[data-screen-locked] body > :not([data-screen-lock]),
+html[data-screen-locked] body > :not([data-screen-lock]) * {
+  visibility: hidden !important;
+}

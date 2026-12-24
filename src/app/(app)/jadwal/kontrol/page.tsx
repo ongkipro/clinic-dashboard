@@ -17,9 +17,9 @@ import { loadKontrol } from "./data";
 import { CloseForm } from "./forms";
 import { AGAIN } from "./labels";
 
-export const metadata: Metadata = { title: "Permintaan Kontrol — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Permintaan Kontrol" };
 type Q = { cabang?: string };
-const HEAD = { title: "Permintaan Kontrol", subtitle: "Pasien yang diminta kembali oleh ruang tindakan. Hubungi pasien, lalu tekan Buat Janji. Permintaannya selesai saat janji disimpan." };
+const HEAD = { title: "Permintaan Kontrol", subtitle: "Pasien yang diminta kembali oleh ruang tindakan." };
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const p = await loadKontrol(await searchParams);
@@ -42,8 +42,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   ];
   return (
     <ListPage as="section" {...HEAD} branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/kontrol" />}
+      toolbar={p.requests.length > 0 && <p className="m-0 text-sm text-muted-foreground">Hubungi pasien, lalu tekan Buat Janji. Permintaannya selesai saat janji disimpan.</p>}
       state={p.requests.length === 0 ? { kind: "empty", message: `Tidak ada permintaan kontrol yang menunggu di ${p.branch.name}.` } : { kind: "rows" }}>
-      <TableOrRows label="Pasien yang diminta kembali" from="48em" columns={columns} rows={p.requests} rowKey={(r) => r.id} row={(r) => (
+      <TableOrRows label="Pasien yang diminta kembali" from="64em" columns={columns} rows={p.requests} rowKey={(r) => r.id} row={(r) => (
         <WorkRow key={r.id} person name={r.patient_name} href={`/pasien/${r.patient_id}`} lead={dateText(r.wanted_on)} badge={state(r)}
           detail={`${r.patient_mrn} · ${r.treatment} ${dateText(r.treated_on)} · diminta ${r.asked_by}`} next={next(r)} more={close(r)} />
       )} />

@@ -33,7 +33,7 @@ export const openColumns = (pays: boolean): [DataColumn<Row>, ...DataColumn<Row>
   NUMBER,
   { id: "jumlah", label: "Sisa", numeric: true, cell: (r) => money(r.outstanding) },
   STATUS,
-  ...(pays ? [{ id: "aksi", label: "Aksi", cell: (r: Row) => (r.void_pending ? "Menunggu keputusan" : (
+  ...(pays ? [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Row) => (r.void_pending ? "Menunggu keputusan" : (
     <Link href={`/kasir/${r.id}`} aria-label={`Terima Pembayaran ${r.number ?? ""} ${r.patient?.name ?? "Penjualan langsung"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}><span>Terima<span className="@min-[28rem]:@max-[42rem]:hidden"> Pembayaran</span></span></Link>
   )), off: (r: Row) => r.void_pending }] : []),
 ];

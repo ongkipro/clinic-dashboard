@@ -8,7 +8,7 @@ import { loadThread } from "../data";
 import { DONE } from "../labels";
 import { Thread } from "./thread";
 
-export const metadata: Metadata = { title: "Percakapan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Percakapan" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {

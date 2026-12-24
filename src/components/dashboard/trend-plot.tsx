@@ -78,6 +78,8 @@ const Plot = memo(function Plot({ kind = "line", series, data, format }: TrendCh
   // a day with one or two counts: one tick per count, so the bars fill the plot instead of standing at the foot of an empty scale
   const top = Math.max(1, ...data.flatMap((d) => series.map((s) => Number(d[s.key] ?? 0))));
   const few = format === "jumlah" && top < 4;
+  // a clinic without any money yet: only the Rp0 line, no made-up steps of Rp1
+  const none = format !== "jumlah" && format !== "persen" && data.every((d) => series.every((s) => !Number(d[s.key] ?? 0)));
   const main = kind === "line" ? series.find((s) => !s.dashed) : undefined;
   return (
     <>
@@ -90,7 +92,7 @@ const Plot = memo(function Plot({ kind = "line", series, data, format }: TrendCh
         {/* a range ("2 Nov–8 Nov") is named by its first day on the axis and in full in the reading and the table */}
         <XAxis dataKey="label" height="auto" tickLine={false} axisLine={false} tickMargin={8} fontSize="0.75rem" interval="equidistantPreserveEnd" minTickGap={8} tickFormatter={axisLabel} />
         <YAxis tickLine={false} axisLine={false} tickMargin={6} width="auto" fontSize="0.75rem" niceTicks="snap125" allowDecimals={format !== "jumlah"}
-          domain={format === "persen" ? [0, 100] : few ? [0, top] : undefined} ticks={few ? Array.from({ length: top + 1 }, (_, i) => i) : undefined} tickFormatter={(v) => f.tick(Number(v))} />
+          domain={format === "persen" ? [0, 100] : few || none ? [0, top] : undefined} ticks={none ? [0] : few ? Array.from({ length: top + 1 }, (_, i) => i) : undefined} tickFormatter={(v) => f.tick(Number(v))} />
         {negative && <ReferenceLine y={0} stroke="var(--separator)" strokeWidth={1.25} />}
         {main && <Area type="monotone" dataKey={main.key} className={`chart-series chart-c${main.color}`} stroke="none" fill={`url(#${wash})`} fillOpacity={1} connectNulls={false} dot={false} activeDot={false} isAnimationActive={false} />}
         {series.map((s) => (kind === "bar"

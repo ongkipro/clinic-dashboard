@@ -1,4 +1,4 @@
-// P08 (0277): the lawyer's answer about the DP terms (deposit_legal_get, deposit_legal_record), a late patient (appointment_late_options and its three
+// P08 (0277): the DP terms the owner switched on (deposit_legal_get, deposit_legal_record), a late patient (appointment_late_options and its three
 // commands), an unpaid online booking (booking_hold_*) and what the appointment's page reads about them. Each run seeds in B its own bookings. As B's staff
 // (positive control) everything succeeds; as the same role of A nothing of B is read and every write is refused. Synthetic data (MIG-2).
 // The file name comes before public-booking.cases.ts, which leaves a branch rule of SET-10 in B that switches DP off.
@@ -41,15 +41,15 @@ export default defineCases(
   { kind: "route", id: "/pengaturan/syarat-dp", expect: "filtered", marker: lawyer, async run(env) {
     const { s } = await seed(env);
     env.victimSecret(lawyer(env));
-    await s.of("owner", (db) => recordDepositLegal(db, k(), { kind: "approved", approvedOn: today(), lawyer: lawyer(env), termsVersion: 1, forfeits: true, maxAmount: 900_000 }));
+    await s.of("owner", (db) => recordDepositLegal(db, k(), { kind: "approved", approvedOn: today(), responsible: "Pemilik Sintetis", lawyer: lawyer(env), warned: true, termsVersion: 2, forfeits: true, maxAmount: 900_000 }));
     return mine(env, "owner", depositLegal).then(ok);
   } },
   { kind: "action", id: "app/(app)/pengaturan/syarat-dp/actions", marker: lawyer, async run(env) {
     const { s } = await seed(env);
     env.victimSecret(lawyer(env));
-    await s.of("owner", (db) => recordDepositLegal(db, k(), { kind: "approved", approvedOn: today(), lawyer: lawyer(env), termsVersion: 1, forfeits: true, maxAmount: 900_000 }));
+    await s.of("owner", (db) => recordDepositLegal(db, k(), { kind: "approved", approvedOn: today(), responsible: "Pemilik Sintetis", lawyer: lawyer(env), warned: true, termsVersion: 2, forfeits: true, maxAmount: 900_000 }));
     // withdrawing finds only the caller's own answer: A has none, so B's stays
-    const attempts = { withdraw: await outcome(mine(env, "owner", (db) => recordDepositLegal(db, k(), { kind: "withdrawn", approvedOn: today(), lawyer: "Advokat Lain" }))) };
+    const attempts = { withdraw: await outcome(mine(env, "owner", (db) => recordDepositLegal(db, k(), { kind: "withdrawn", approvedOn: today(), responsible: "Pemilik Lain" }))) };
     const left = (await mine(env, "owner", depositLegal)).history.map((x) => x.lawyer);
     return { attempts, body: { ...attempts, left } };
   } },

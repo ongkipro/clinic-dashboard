@@ -1,6 +1,7 @@
 "use client";
 // The five CSV files of Impor Pasien (owner question 20). A file is read in the browser into a hidden field, so it stays chosen after a
 // refusal; each has its own template. Every file but Pasien is optional.
+import { cn } from "cn";
 import { Download, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../../../components/ui/button";
@@ -16,7 +17,8 @@ function OpeningFile({ sheet, branch, onText }: { sheet: OpeningSheet; branch?: 
   const lines = text ? text.split(/\r?\n/).filter((x) => x.replace(/[,;\t\s]/g, "")).length - 1 : 0;
   const set = (v: string) => { setText(v); onText(); };
   return (
-    <div className="grid min-w-0 content-start gap-2 rounded-lg border border-border p-3">
+    // the patients come first and alone in their row: the other four are optional and stand two by two
+    <div className={cn("grid min-w-0 content-start gap-2 rounded-lg border border-border p-4", sheet.entity === "patients" && "@min-[44rem]:col-span-2")}>
       <input type="hidden" name={sheet.field} value={text} />
       <Field label={`Berkas ${sheet.label}${sheet.entity === "patients" ? "" : " (opsional)"}`} help={sheet.note}>
         {(c) => (
@@ -27,7 +29,7 @@ function OpeningFile({ sheet, branch, onText }: { sheet: OpeningSheet; branch?: 
         )}
       </Field>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
+        <Button asChild variant="ghost" size="sm" className="-ml-2.5">
           <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(templateOf(sheet, branch))}`} download={sheet.file} className="no-underline"><Download aria-hidden="true" />Unduh Templat<span className="sr-only">{` ${sheet.label}`}</span></a>
         </Button>
         {text && (
@@ -45,7 +47,8 @@ function OpeningFile({ sheet, branch, onText }: { sheet: OpeningSheet; branch?: 
 export function OpeningFiles({ branches, onText }: { branches: readonly { code: string; name: string }[]; onText: () => void }) {
   return (
     <div className="@container grid min-w-0 gap-2">
-      {branches.length > 0 && <p className={`${FIELD_HINT} m-0 [overflow-wrap:anywhere]`}>{`Isi kolom kode_cabang dengan ${branches.map((b) => `${b.code} (${b.name})`).join(" atau ")}.`}</p>}
+      <p className="m-0 pt-2 text-sm font-medium text-foreground">Berkas CSV</p>
+      {branches.length > 0 && <p className={`${FIELD_HINT} m-0 pb-1 [overflow-wrap:anywhere]`}>{`Isi kolom kode_cabang dengan ${branches.map((b) => `${b.code} (${b.name})`).join(" atau ")}.`}</p>}
       <div className="grid min-w-0 gap-3 @min-[44rem]:grid-cols-2">
         {OPENING_SHEETS.map((s) => <OpeningFile key={s.field} sheet={s} branch={branches[0]?.code} onText={onText} />)}
       </div>

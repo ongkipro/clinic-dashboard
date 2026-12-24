@@ -12,7 +12,7 @@ import { goLiveRows } from "./go-live";
 import { periodTabs } from "./period";
 import { OwnerSummary } from "./view";
 
-export const metadata: Metadata = { title: "Ringkasan Owner — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ringkasan Owner" };
 const TITLE = "Ringkasan Owner"; // the menu label and 19:32 page name (F1-24)
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
@@ -30,24 +30,26 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   const open = facts && (await loadGoLive());
   const goLive = open && goLiveRows(open.codes, open.branches, facts, open.papers);
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
-  // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. Ekspor
+  // F1-14 (actions part, 19:46): Buka Persetujuan, only while something waits there (UX-5; the number stands in the menu and in "Perlu ditangani"); Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. Ekspor
   // (HYG-AUDIT-49) is the sales report's CSV (Laporan › Unduh, owner and finance, audited) for the same window and branch: a plain download
   // link, never prefetched (the route writes an export audit row).
   const sales = `/laporan/unduh/penjualan?${new URLSearchParams({ dari: r.periods.cur.from, sampai: r.periods.cur.to, ...(r.scope.filtered && q.cabang ? { cabang: q.cabang } : {}) })}`;
+  const waiting = r.data.attention.some((a) => a.key === "persetujuan" && ("state" in a || a.count > 0));
   return (
     <OwnerSummary
       as="section"
       title={TITLE}
-      primary={{ label: "Setujui", href: "/persetujuan" }}
+      primary={waiting ? { label: "Buka Persetujuan", href: "/persetujuan" } : undefined}
       actions={[{ label: "Ekspor", href: sales, icon: Download, download: true }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal", icon: Send }]}
       scope={r.scope}
-      period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison }}
+      period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison, whole: r.periods.whole }}
       leagueHref={leagueHref(r.periods.kind)}
       league={r.league}
       filters={periodTabs(r.periods.kind, (k) => `/ringkasan/owner?periode=${k}${keep}`)}
       state={{ kind: "ready", data: r.data }}
       setup={goLive ? goLive.rest : facts}
       goLive={goLive?.rows}
+      target={r.target}
     />
   );
 }

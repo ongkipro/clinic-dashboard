@@ -15,7 +15,7 @@ import { loadReceivable } from "../data";
 import { CollectForm, WriteOffForm } from "../forms";
 import { date, link, METHOD, muted, NotOkState, pair, Pane, RECEIVABLE_STATE, rp, when } from "../frame";
 
-export const metadata: Metadata = { title: "Piutang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Piutang" };
 
 const rows = "m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm";
 

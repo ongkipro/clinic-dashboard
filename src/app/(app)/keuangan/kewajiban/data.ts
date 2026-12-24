@@ -3,6 +3,7 @@ import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate, rollforward, type Rollforward } from "../../../../modules/accounting/subledgers/subledgers";
+import { type BalanceAge, balanceAge } from "../../../../modules/balance/age";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
@@ -22,13 +23,13 @@ export function filters(sp: Record<string, string | string[] | undefined>): Filt
   return { from, to, branch: UUID.test(s("cabang")) ? s("cabang") : null };
 }
 
-export async function loadKewajiban(f: Filters): Promise<NotOk | { kind: "ok"; ctx: RenderedContext; d: Rollforward }> {
+export async function loadKewajiban(f: Filters): Promise<NotOk | { kind: "ok"; ctx: RenderedContext; d: Rollforward; age: BalanceAge }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), d: await rollforward(db, { from: f.from, to: f.to, branchId: f.branch }) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), d: await rollforward(db, { from: f.from, to: f.to, branchId: f.branch ?? c.activeBranchId ?? null }), age: await balanceAge(db) }));
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };

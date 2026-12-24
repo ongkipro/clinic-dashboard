@@ -141,7 +141,7 @@ try {
   // Owner records an SIPP for Ners Citra on Senopati (Tambah Kredensial, its own page since N07).
   await o.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
   await o.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
-  flow.push(["detail: blocked notice for a clinical staff member without credentials", (await main(o)).includes("Kredensial belum diverifikasi")]);
+  flow.push(["detail: blocked notice for a clinical staff member without credentials", (await main(o)).includes("Izin belum lengkap untuk")]);
   await o.getByRole("link", { name: "Tambah Kredensial" }).click();
   await o.waitForURL(/\/kredensial\/baru$/);
   const sheet = o.locator("main");
@@ -212,7 +212,7 @@ try {
   await f.getByRole("heading", { name: "dr. Budi", level: 1 }).waitFor();
   const budi = await main(f);
   flow.push(["facility head: dr. Budi's STR verified", budi.includes("Terverifikasi")]);
-  flow.push(["detail: an STR alone is not a complete set (blocked notice stays)", budi.includes("Kredensial belum diverifikasi")]);
+  flow.push(["detail: an STR alone is not a complete set (blocked notice stays)", budi.includes("Izin belum lengkap untuk")]);
   // Suspends dr. Ayu's SIP: the badge and the blocked notice follow at once.
   await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}`);
   await f.getByRole("heading", { name: "dr. Ayu", level: 1 }).waitFor();
@@ -225,7 +225,7 @@ try {
   await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}`);
   await f.getByRole("heading", { name: "dr. Ayu", level: 1 }).waitFor();
   const ayu = await main(f);
-  flow.push(["facility head: suspended at once, blocked notice shown", ayu.includes("Ditangguhkan") && ayu.includes("Kredensial belum diverifikasi")]);
+  flow.push(["facility head: suspended at once, blocked notice shown", ayu.includes("Ditangguhkan") && ayu.includes("Izin belum lengkap untuk")]);
   await f.screenshot({ path: `${OUT}/ditangguhkan-1440.png`, fullPage: true });
   await fCtx.close();
 

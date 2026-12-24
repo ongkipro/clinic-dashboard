@@ -1,5 +1,6 @@
 // Shift Kasir, formerly Tutup Kasir (UX-15, 19 row, PR-19; T-085): the actor's current shift (open, waiting or in recount) with Buka Kasir when none, and the
 // shifts the role reads — an FO/cashier its own, a manager its branch, owner/finance/auditor any branch — by state.
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -10,7 +11,7 @@ import { PersonCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { card, ListCard, Main, Moment, muted, NoMatch, TIGHT } from "../frame";
@@ -21,7 +22,7 @@ import { UndividedShifts } from "./cash-cards";
 import { OpenForm } from "./forms";
 import { nameParts, rp, SEGMENTS, SHIFT_STATE, when } from "./labels";
 
-export const metadata: Metadata = { title: "Shift Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Shift Kasir" };
 const TITLE = "Shift Kasir"; // DEC-138 (8): the page is "Shift Kasir"; the closing button keeps "Tutup Kasir"
 const noWrap = (v: string) => <span className="whitespace-nowrap">{v}</span>;
 
@@ -38,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const shown = pageOf(l.rows, sp.hal);
   const filters = SEGMENTS.map(([k, label]) => ({ label, href: q(k), active: (d.state ?? "") === k }));
   const mine = d.mine && (
-    <section aria-label="Shift saya" className={card}>
+    <section aria-label="Shift saya" className={cn(card, "low:py-[10px]")}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div className="grid min-w-0 gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -54,15 +55,16 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     </section>
   );
   const history = (
-    <ListCard title="Riwayat shift" note={l.rows.length > 0 ? `${l.rows.length} shift` : undefined}>
+    <ListCard title="Riwayat shift" note={l.rows.length > 0 ? `${l.rows.length} shift` : undefined} tools={
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {wide && <BranchSelect ctx={d.ctx} branches={l.branches} active={d.branch ?? ""} path="/kasir/tutup" keep={{ status: d.state ?? undefined }} all />}
-        <LinkTabs label="Status shift" items={filters} ariaCurrent="true" />
+        <SecondTrack label="Status shift" short="Status" items={filters} />
       </div>
+    }>
       {l.rows.length === 0 ? (
         d.state ? <NoMatch message="Tidak ada shift untuk filter ini." clear={q("")} /> : <NoneYet message="Belum ada shift kasir." />
       ) : (
-        <div className={TIGHT}><DataTable caption="Shift kasir" from="40em" rows={shown.rows} rowKey={(r) => r.id} columns={[
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3"><div className={TIGHT}><DataTable caption="Shift kasir" from="40em" rows={shown.rows} rowKey={(r) => r.id} columns={[
           { id: "kasir", label: "Kasir", cell: (r) => {
             const [name, role] = nameParts(r.cashier.name);
             return <span className="grid min-w-24 @min-[40rem]:min-w-32 @min-[28rem]:@max-[40rem]:[&_[data-slot=avatar]]:hidden"><PersonCell name={name} detail={wide ? r.branch.name : role} href={`/kasir/tutup/${r.id}`} /></span>;
@@ -77,7 +79,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               {r.state === "pending_approval" && r.escalated && <StatusBadge tone="warning">Ke Owner</StatusBadge>}
             </span>
           ) },
-        ]} />
+        ]} /></div>
         {shown.text && <Pager text={shown.text} pages={{ current: shown.current, count: shown.count, href: (n) => `${q(d.state ?? "")}&hal=${n}` }} />}</div>
       )}
     </ListCard>

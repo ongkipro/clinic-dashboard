@@ -31,18 +31,3 @@ export async function conflictsOf(db: pg.ClientBase, s: Scope): Promise<Conflict
       patient: a.patientName, service: a.serviceName, staff: a.performerName,
       href: a.state === "booked" || a.state === "confirmed" ? `/jadwal/${a.id}?aksi=ubah` : `/jadwal/${a.id}` }));
 }
-
-// Upcoming live appointments still in the name of a staff member who no longer works there: membership ended, or no clinical role at the
-// appointment's branch. Null when none.
-export async function leftBehind(db: pg.ClientBase, staffId: string): Promise<{ count: number; first: string } | null> {
-  const r = (await db.query(
-    `select count(*) over ()::int as n, ap.starts_at, b.name, b.timezone
-       from appointments ap join branches b on b.id = ap.branch_id
-      where ap.performer_staff_id = $1 and ap.ends_at > now()
-        and (ap.state in ('booked', 'confirmed', 'arrived') or ap.state = 'held' and ap.hold_until > now())
-        and not exists (select 1 from staff s join memberships m on m.id = s.membership_id join staff_branches sb on sb.staff_id = s.id
-                         where s.id = ap.performer_staff_id and sb.branch_id = ap.branch_id and sb.role in ('doctor', 'nurse', 'therapist')
-                           and (m.effective_to is null or m.effective_to > now()))
-      order by ap.starts_at limit 1`, [staffId])).rows[0] as { n: number; starts_at: Date; name: string; timezone: string } | undefined;
-  return r ? { count: r.n, first: `${dayLabel(r.timezone).format(r.starts_at)} di ${r.name}` } : null;
-}

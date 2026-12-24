@@ -497,7 +497,7 @@ describe("readers and scope (plan r1 P2-1)", () => {
 
 describe("list status (UX-3 Kredensial segment)", () => {
   it("worst first: none, ended, expired, pending, expiring within 60 days, verified; lifetime STR never expires", () => {
-    const base = { staffId: "s", number: "n", issuer: "i", profession: "dokter" as const, scope: null, branchId: null, validFrom: "2024-01-01",
+    const base = { staffId: "s", number: "n", issuer: "i", profession: "dokter" as const, scope: null, branchId: null as string | null, validFrom: "2024-01-01",
       evidenceNote: null, replaces: null, recordedBy: "r", recordedAt: new Date(), decidedBy: null, decidedAt: null, decisionReason: null,
       endedBy: null, endedAt: null, endReason: null, superseded: false, replaced: false, selfChecked: false };
     const c = (o: Partial<typeof base> & { id: string; kind: "str" | "sip"; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; expiresOn: string | null }) => ({ ...base, ...o });
@@ -516,13 +516,16 @@ describe("list status (UX-3 Kredensial segment)", () => {
     expect(credentialStatus([c({ id: "2", kind: "sip", state: "verified", expiresOn: "2026-11-08", superseded: true })], t)).toEqual({ kind: "none" });
     // The blocked notice needs a complete set (review r1 P1-3): an STR and a permit of one profession, verified, in force.
     const strV = c({ id: "s", kind: "str", state: "verified", expiresOn: null });
-    const sipV = c({ id: "p", kind: "sip", state: "verified", expiresOn: "2027-12-09" });
-    expect(completeSet([strV], t)).toBe(false);
-    expect(completeSet([sipV], t)).toBe(false);
-    expect(completeSet([strV, sipV], t)).toBe(true);
-    expect(completeSet([strV, { ...sipV, profession: "perawat" as never }], t)).toBe(false);
-    expect(completeSet([strV, { ...sipV, expiresOn: "2026-11-08" }], t)).toBe(false);
-    expect(completeSet([strV, { ...sipV, state: "pending" }], t)).toBe(false);
+    const sipV = c({ id: "p", kind: "sip", state: "verified", expiresOn: "2027-12-09", branchId: "b1" });
+    expect(completeSet([strV], t, ["b1"])).toBe(false);
+    expect(completeSet([sipV], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, sipV], t, ["b1"])).toBe(true);
+    expect(completeSet([strV, { ...sipV, profession: "perawat" as never }], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, { ...sipV, expiresOn: "2026-11-08" }], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, { ...sipV, state: "pending" }], t, ["b1"])).toBe(false);
+    // one permit, one branch: working at two asks for two, as credential_valid does
+    expect(completeSet([strV, sipV], t, ["b1", "b2"])).toBe(false);
+    expect(completeSet([strV, sipV, { ...sipV, id: "p2", branchId: "b2" }], t, ["b1", "b2"])).toBe(true);
   });
 
   it("credentialValid treats anything but true as invalid (a missing or null row is never valid)", async () => {

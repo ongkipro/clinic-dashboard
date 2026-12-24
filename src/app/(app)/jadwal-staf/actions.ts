@@ -2,7 +2,7 @@
 // Jadwal Staf actions (UX-33, PR-48, T-043): save the week, add or cancel leave. Each refuses a form
 // rendered in another context first (HYG-009 B2-1); the database decides authority and validation. The
 // grid posts the staff it shows (staff=<id>, repeated) and one cell per staff and day:
-// s_<staffId>_<date>_starts / _ends and optional _bstart / _bend.
+// s_<staffId>_<date>_starts / _ends, optional _bstart / _bend, and _was, the cell as it was drawn.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
@@ -10,7 +10,9 @@ import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Conflict, conflictsOf, type Scope } from "../../../modules/scheduling/appointments/conflicts";
-import { addLeave, cancelLeave, type LeaveKind, type ShiftRow, setWeek } from "../../../modules/scheduling/rosters/rosters";
+import { addLeave, cancelLeave, type LeaveKind, otherBranches, returnFromLeave, type ShiftRow, setWeek, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+import { dayLabel } from "./labels";
+import { boxText, mergeWeek } from "./week-copy";
 
 // `conflicts`: on appointment_conflict, the live appointments of the staff and days in the form (UX-33 "list the affected appointments").
 export type { Conflict };
@@ -36,6 +38,8 @@ const COPY: Record<string, string> = {
   week: "Minggu tidak valid. Muat ulang halaman.",
   leave_past: "Cuti tidak boleh dimulai sebelum hari ini (zona waktu cabang).",
   leave_cancelled: "Cuti ini sudah dibatalkan.",
+  leave_overlap: "Staf ini sudah tercatat tidak masuk pada hari itu. Lihat daftar Cuti & izin di minggu itu.",
+  leave_not_running: "Cuti ini sudah selesai atau sudah dibatalkan. Muat ulang halaman.",
   dates: "Tanggal selesai harus sama atau setelah tanggal mulai.",
   kind: "Pilih jenis ketidakhadiran.",
   reason: "Tulis alasan (minimal 3 huruf).",
@@ -45,13 +49,14 @@ const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]
 const done = (prev: JadwalState, s: JadwalState): JadwalState => ({ ...s, n: (prev.n ?? 0) + 1 });
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function run(prev: JadwalState, f: FormData, work: (db: Db) => Promise<unknown>, ok: string, scope?: Scope): Promise<JadwalState> {
+async function run<T>(prev: JadwalState, f: FormData, work: (db: Db) => Promise<T>, ok: string | ((r: T) => string), scope?: Scope): Promise<JadwalState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values: keep(f) });
+  let r: T;
   try {
-    await withTenantContext(await appPool(), rc.active.context, work);
+    r = await withTenantContext(await appPool(), rc.active.context, work);
   } catch (e) {
     if (e instanceof CommandError) {
       const r = (e as { reason?: string }).reason ?? "";
@@ -62,44 +67,59 @@ async function run(prev: JadwalState, f: FormData, work: (db: Db) => Promise<unk
       }
       return done(prev, { error: COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f), ...(conflicts ? { conflicts } : {}) });
     }
+    if (e instanceof Clash) throw e;
     console.error("jadwal-staf: save failed", { error: e instanceof Error ? e.name : "unknown" });
     return done(prev, { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) });
   }
   revalidatePath("/jadwal-staf");
   // Success: the page reloads from the database; no values are carried (the fields remount from data).
-  return done(prev, { ok });
+  return done(prev, { ok: typeof ok === "string" ? ok : ok(r) });
 }
 
-const CELL = /^s_([0-9a-f-]{36})_(\d{4}-\d{2}-\d{2})_(starts|ends|bstart|bend)$/i;
-// The grid's cells as roster rows: a work shift when both times are set, a break when both break times are.
-function weekRows(f: FormData): ShiftRow[] {
-  const cells = new Map<string, Record<string, string>>();
+const CELL = /^s_([0-9a-f-]{36})_(\d{4}-\d{2}-\d{2})_(starts|ends|bstart|bend|was)$/i;
+// The grid's boxes: the four times as posted, and `was`, what the box held when the page was drawn.
+function weekBoxes(f: FormData) {
+  const boxes = new Map<string, Record<string, string>>();
   for (const [k, v] of f.entries()) {
     const m = CELL.exec(k);
-    if (!m || typeof v !== "string" || !v.trim()) continue;
+    if (!m || typeof v !== "string") continue;
     const key = `${m[1]}|${m[2]}`;
-    cells.set(key, { ...(cells.get(key) ?? {}), [m[3]]: v.trim() });
+    boxes.set(key, { ...(boxes.get(key) ?? {}), [m[3]]: v.trim() });
   }
-  const rows: ShiftRow[] = [];
-  for (const [key, c] of cells) {
-    const [staffId, date] = key.split("|");
-    if (c.starts || c.ends) rows.push({ staffId, date, starts: c.starts ?? "", ends: c.ends ?? "", kind: "work" });
-    if (c.bstart || c.bend) rows.push({ staffId, date, starts: c.bstart ?? "", ends: c.bend ?? "", kind: "break" });
-  }
-  return rows;
+  return [...boxes].map(([key, c]) => ({ staffId: key.split("|")[0], date: key.split("|")[1], was: c.was ?? "|||", v: { starts: c.starts ?? "", ends: c.ends ?? "", bstart: c.bstart ?? "", bend: c.bend ?? "" } }));
 }
 
+const hours = (rows: readonly ShiftRow[]) => { const w = rows.find((r) => r.kind === "work"); return w ? `${w.starts}–${w.ends}`.replaceAll(":", ".") : "tidak bekerja"; };
+class Clash extends Error {}
 export async function saveWeekAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
   const branch = str(f, "branch");
   const week = str(f, "week");
   if (!UUID.test(branch) || !/^\d{4}-\d{2}-\d{2}$/.test(week)) return done(prev, { error: COPY.week, values: keep(f) });
   // The staff the form showed (a role-filtered grid replaces only those; impl review r1 P1).
-  const staff = f.getAll("staff").filter((x): x is string => typeof x === "string" && UUID.test(x));
-  const rows = weekRows(f);
+  const shown = f.getAll("staff").filter((x): x is string => typeof x === "string" && UUID.test(x));
+  const boxes = weekBoxes(f).filter((b) => shown.includes(b.staffId));
+  const typed = [...new Set(boxes.filter((b) => boxText(b.v) !== b.was).map((b) => b.staffId))];
   const end = new Date(`${week}T12:00:00Z`);
   end.setUTCDate(end.getUTCDate() + 6);
-  return run(prev, f, (db) => setWeek(db, branch, week, staff, rows), "Jadwal minggu ini tersimpan.",
-    { branch, staff, from: week, to: end.toISOString().slice(0, 10) });
+  try {
+    return await run(prev, f, async (db) => {
+      // Two managers saving one week follow each other, so the second reads what the first stored; taken before every other lock.
+      await db.query(`select pg_advisory_xact_lock(hashtextextended('jadwal-staf:' || $1, 0))`, [branch]);
+      const today = (await db.query<{ d: string }>(`select to_char(now() at time zone timezone, 'YYYY-MM-DD') as d from branches where id = $1`, [branch])).rows[0]?.d ?? week;
+      const m = mergeWeek(boxes, await weekShifts(db, branch, week), today);
+      if (m.clash.length > 0) {
+        const c = m.clash[0];
+        const name = (await db.query<{ n: string }>(`select display_name as n from staff where id = $1`, [c.staffId])).rows[0]?.n ?? "Staf";
+        throw new Clash(`Jam kerja ${name}, ${dayLabel(c.date)}${m.clash.length > 1 ? ` dan ${m.clash.length - 1} kotak lain` : ""} baru saja diubah orang lain menjadi ${hours(c.now)}. Belum ada yang disimpan. Isian Anda masih ada: periksa, lalu tekan Simpan Jadwal lagi untuk memakainya.`);
+      }
+      if (m.staff.length > 0) await setWeek(db, branch, week, m.staff, m.rows);
+      return m.staff.length;
+    }, (n) => (n > 0 ? "Jadwal minggu ini tersimpan." : "Tidak ada jam yang berubah."), { branch, staff: typed, from: week, to: end.toISOString().slice(0, 10) });
+  } catch (e) {
+    if (!(e instanceof Clash)) throw e;
+    revalidatePath("/jadwal-staf"); // the grid shows the colleague's hours under this person's own
+    return done(prev, { error: e.message, values: keep(f) });
+  }
 }
 
 export async function addLeaveAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
@@ -115,7 +135,10 @@ export async function addLeaveAction(prev: JadwalState, f: FormData): Promise<Ja
   const cap = new Date(`${from}T12:00:00Z`);
   cap.setUTCDate(cap.getUTCDate() + 62);
   const until = to < cap.toISOString().slice(0, 10) ? to : cap.toISOString().slice(0, 10);
-  return run(prev, f, (db) => addLeave(db, { branchId: branch, staffId: staff, kind: str(f, "kind") as LeaveKind, from, to, reason: str(f, "reason") }), "Ketidakhadiran dicatat.",
+  return run(prev, f, async (db) => {
+    await addLeave(db, { branchId: branch, staffId: staff, kind: str(f, "kind") as LeaveKind, from, to, reason: str(f, "reason") });
+    return otherBranches(db, staff, branch);
+  }, (others) => others.length === 0 ? "Ketidakhadiran dicatat." : `Ketidakhadiran dicatat untuk cabang ini saja. Staf ini juga bekerja di ${others.join(", ")}: catat juga di sana bila ia tidak masuk.`,
     { branch, staff: [staff], from, to: until });
 }
 
@@ -123,4 +146,11 @@ export async function cancelLeaveAction(prev: JadwalState, f: FormData): Promise
   const id = str(f, "id");
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   return run(prev, f, (db) => cancelLeave(db, id, str(f, "reason")), "Ketidakhadiran dibatalkan.");
+}
+
+// Kembali Bekerja: the leave has begun, so it is not cancelled; it ends yesterday (0341).
+export async function returnLeaveAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
+  const id = str(f, "id");
+  if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  return run(prev, f, (db) => returnFromLeave(db, id), "Staf ini bisa dijadwalkan lagi mulai hari ini.");
 }

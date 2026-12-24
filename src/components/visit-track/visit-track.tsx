@@ -9,7 +9,7 @@
 // `summary` (list rows inside a link): segments are hidden from assistive technology and
 // one sentence names the current step, so a row's link name stays short.
 import { cn } from "cn";
-import { Check, Minus, TriangleAlert } from "lucide-react";
+import { Check, Clock, Minus, TriangleAlert } from "lucide-react";
 
 export const VISIT_STEPS = [
   "Daftar",
@@ -50,7 +50,7 @@ type States = Partial<Record<VisitStep, StepState>>; // missing = belum
 export type VisitTrackProps = (
   | { states: States; blocker?: undefined }
   | { states: States; blocker: string }
-) & { className?: string; summary?: boolean };
+) & { className?: string; summary?: boolean; /** the text names ordinary work that is still to come, not a fault: amber, never red */ waits?: boolean };
 
 export function stepLabel(step: VisitStep, state: StepState): string {
   return `Langkah ${VISIT_STEPS.indexOf(step) + 1} dari ${VISIT_STEPS.length}: ${step}, ${STATE_WORD[state]}`;
@@ -66,7 +66,7 @@ export function currentStep(states: States): { step: VisitStep; state: StepState
   return null;
 }
 
-export function VisitTrack({ states, blocker, className, summary }: VisitTrackProps) {
+export function VisitTrack({ states, blocker, className, summary, waits = false }: VisitTrackProps) {
   const current = currentStep(states);
   if (process.env.NODE_ENV !== "production" && VISIT_STEPS.some((s) => states[s] === "terblokir") && !blocker) {
     throw new Error("VisitTrack: a blocked step needs its blocker text");
@@ -132,8 +132,8 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
         {current ? `${current.step}: ${STATE_WORD[current.state]}` : "Kunjungan selesai"}
       </p>
       {blocker && (
-        <p className="m-0 flex items-start gap-1.5 text-sm leading-5 text-[var(--danger)]" data-slot="visit-track-blocker">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={2} />
+        <p className={cn("m-0 flex items-start gap-1.5 text-sm leading-5", waits ? "text-warning" : "text-[var(--danger)]")} data-tone={waits ? "warning" : "danger"} data-slot="visit-track-blocker">
+          {waits ? <Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={2} /> : <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={2} />}
           <span className="min-w-0">{blocker}</span>
         </p>
       )}

@@ -10,7 +10,7 @@ import {
 } from "../../../modules/inventory/stock";
 import { onOrder } from "../../../modules/inventory/alerts/alerts";
 import { cardPeriod } from "../../../modules/inventory/card";
-import { cardDocuments } from "../../../modules/inventory/groups";
+import { cardDocuments, cosmeticInjected } from "../../../modules/inventory/groups";
 import { record } from "../../../modules/audit/audit";
 import { itemProfile } from "./golongan/data";
 import { CARD_EXPORTERS } from "./kartu/period";
@@ -116,7 +116,8 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       const releases = await releasePapers(db, id, f.branch.id);
       const profile = await itemProfile(db, item); // P17
       const ordered = (await onOrder(db, f.branch.id)).filter((o) => o.item_id === id);
-      return { ordered, profile, refill, releases, item, card, cls, suppliers, special, depots, pendingVials, own, decides, witnesses, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+      const injected = (await cosmeticInjected(db)).includes(id); // C11 (0344)
+      return { injected, ordered, profile, refill, releases, item, card, cls, suppliers, special, depots, pendingVials, own, decides, witnesses, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
     });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };
@@ -179,6 +180,8 @@ export async function loadCount(id: string) {
     const mine = f.stock.can_count && f.stock.active_branch_id === count.branch_id && count.can_count;
     return {
       count, own: await ownAsked(db, count.state === "pending_approval" ? [count.approval_id] : []),
+      // stock_count_start leaves a recalled batch out: the counter finds it on the shelf and no line for it, so the page names it.
+      recalled: mine ? (await batchWatch(db, count.branch_id)).batches.filter((b) => b.state === "recalled" && count.lines.some((l) => l.item_id === b.item_id)).map((b) => `${b.name} batch ${b.batch_no}`) : [],
       // For Barang Temuan: the items and depots of the branch, while the count is open to this counter.
       items: mine ? ((await listItems(db, count.branch_id)) as ItemRow[]).filter((i) => i.active).map((i) => ({ id: i.id, name: i.name })) : [],
       depots: mine ? ((await listDepots(db, count.branch_id)) as DepotRow[]).filter((d) => d.active).map((d) => ({ id: d.id, name: d.name })) : [],
@@ -222,6 +225,22 @@ export const loadOpening = () => frame(undefined, async (db, f) => ({ totals: f.
 
 // Penarikan Batch (N08): the facility head and the pharmacist find a batch and trace it; nothing on this page changes a batch.
 export const RECALL_ROLES = ["facility_head", "pharmacist"];
+/** P14: one recalled batch for the paper that goes back with it. `batchNo` finds it, the id decides. */
+export async function loadRecallReturn(id: string, batchNo: string) {
+  if (!UUID.test(id)) return { kind: "not-found" as const };
+  const rc = await requestContext();
+  if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
+  const c = rc.kind === "ok" ? rc.active.context : null;
+  if (!c || !RECALL_ROLES.includes(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
+  if (!c.activeBranchId) return { kind: "no-branch" as const };
+  return withTenantContext(await appPool(), c, async (db) => {
+    const list = await recallList(db, batchNo.trim().slice(0, 80));
+    const row = list.rows.find((r) => r.id === id && r.state === "recalled");
+    if (!row) return { kind: "not-found" as const };
+    const clinic = (await db.query<{ legal_name: string }>(`select legal_name from tenants where id = app_tenant_id()`)).rows[0]?.legal_name ?? "";
+    return { kind: "ok" as const, row, branch_name: list.branch_name, clinic, by: await me(db) };
+  });
+}
 export async function loadRecalls(query = "", lacak?: string) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
@@ -231,6 +250,6 @@ export async function loadRecalls(query = "", lacak?: string) {
   const text = query.trim().slice(0, 80);
   return withTenantContext(await appPool(), c, async (db) => {
     const list = await recallList(db, text);
-    return { kind: "ok" as const, role: c.actingRole, query: text, ...list, recalls: await recalls(db, c.actingRole, list.rows.map((r) => r.id), lacak) };
+    return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, query: text, ...list, recalls: await recalls(db, c.actingRole, list.rows.map((r) => r.id), lacak) };
   });
 }

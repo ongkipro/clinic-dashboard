@@ -1,5 +1,5 @@
 // The database's own limits of a catalog version (0054, 0055: catalog_versions checks), read before the save so a refusal names the field
-// and what it accepts. The database still decides; one thing here is stricter: a consent text that is still a starting text (N12).
+// and what it accepts. The database still decides; one thing here is stricter: a consent or aftercare text that is still a starting text (N12, C8).
 import type { CatalogFields } from "../../../modules/catalog/catalog";
 import { draftRefusal } from "../../../modules/catalog/service/consent-starters";
 import { formatQtyId } from "../../../modules/import/sheet";
@@ -39,5 +39,7 @@ export function outsideLimits(x: CatalogFields): FieldRefusal | null {
   for (const [k, l, max] of TEXTS) if (long(x[k]) > max) return no(k, `${l} terlalu panjang, paling banyak ${n(max)} huruf.`, `Paling banyak ${n(max)} huruf.`);
   const draft = draftRefusal(x.consent_template);
   if (draft) return no("consent_template", draft, draft);
+  const care = draftRefusal(x.aftercare_text);
+  if (care) return no("aftercare_text", care, care);
   return null;
 }

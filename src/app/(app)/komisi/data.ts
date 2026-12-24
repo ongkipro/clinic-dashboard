@@ -4,7 +4,8 @@ import "server-only";
 import { besideTabs } from "../../../components/shell/nav";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { type BatchDetail, type BatchList, getBatch, getSlip, getStaffDebt, listBatches, listRules, performerTasks, ruleCautions, type RuleList } from "../../../modules/commission/commission";
+import { type BatchDetail, type BatchList, getBatch, getSlip, getStaffDebt, listBatches, listRules, performerTasks, ruleCautions, type RuleList, taxSheet } from "../../../modules/commission/commission";
+import { withoutAgreement } from "../../../modules/commission/employment";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 
@@ -32,7 +33,15 @@ async function frame<T>(readers: Set<string> | null, fn: (db: Db) => Promise<T>)
 export const loadBatches = () => frame(BATCH_READERS, async (db) => ({ d: (await listBatches(db)) as BatchList }));
 export async function loadBatch(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(BATCH_READERS, async (db) => ({ d: (await getBatch(db, id)) as BatchDetail }));
+  return frame(BATCH_READERS, async (db) => {
+    const d = (await getBatch(db, id)) as BatchDetail;
+    const lines = d.preview.length > 0 ? d.preview : d.lines;
+    const taken = lines.filter((l) => Number(l.recovered) > 0);
+    return { d, debt: taken.length > 0 ? await withoutAgreement(db, taken.map((l) => l.staff_id), new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })) : null }; // question 49
+  });
+}
+export async function loadTaxSheet(id: string) { // 0349: the proposed tax per person of an approved batch
+  return frame(BATCH_READERS, async (db) => ({ t: await taxSheet(db, id) }));
 }
 export async function loadSlip(id: string, staff: string) { // 0278: the slip of one person of a paid batch
   if (!UUID.test(id) || !UUID.test(staff)) return { kind: "not-found" as const };

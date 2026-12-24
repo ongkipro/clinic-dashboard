@@ -17,7 +17,7 @@ import { loadDepots } from "./data";
 import { EditDepot, MoveForm, NewDepot } from "./forms";
 import { fitHoldings, KIND_LABEL, summary } from "./model";
 
-export const metadata: Metadata = { title: "Gudang & Depot — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Gudang & Depot — Stok" };
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -31,7 +31,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage pair as="section" title="Gudang & Depot" subtitle="Tempat menyimpan stok di cabang ini, dan isinya." {...otherPages(d.role, "depot", d.branch.id)}
       actionSlot={d.write && (
         <div className="flex min-w-0 flex-wrap items-start gap-2">
-          <NewDepot ctx={d.ctx} branch={d.branch.id} prominent={!move} />
+          <NewDepot ctx={d.ctx} branch={d.branch.id} prominent={!move} rooms={d.rooms} />
           {move && <MoveForm ctx={d.ctx} depots={active.map((x) => ({ id: x.id, name: x.name }))} batches={batches} />}
         </div>
       )}

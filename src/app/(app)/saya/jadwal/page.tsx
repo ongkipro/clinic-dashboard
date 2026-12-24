@@ -11,7 +11,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadJadwalSaya } from "./data";
 import { LEAVE } from "./model";
 
-export const metadata: Metadata = { title: "Jadwal Saya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jadwal Saya" };
 const TITLE = "Jadwal Saya";
 const SUB = "Jam praktik, cuti dan janji Anda 14 hari ke depan (WIB).";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -36,7 +36,7 @@ async function Body() {
     <ListPage as="section" title={TITLE} subtitle={SUB} state={{ kind: "rows" }}
       // Appointments are read at the active branch only; a shift elsewhere may still be booked.
       toolbar={elsewhere && (
-        <p className={muted}>{`Janji yang tampil hanya di ${r.activeBranch ?? "cabang aktif"}. Untuk janji di cabang lain, `}<Link href="/saya/cabang" className="inline-flex min-h-[var(--target)] items-center font-medium text-primary no-underline hover:underline">ganti cabang</Link></p>
+        <p className={muted}>{`Janji yang tampil hanya di ${r.activeBranch ?? "cabang aktif"}. Untuk janji di cabang lain, `}<Link href="/saya/cabang" className="font-medium text-primary underline-offset-2 hover:underline">ganti cabang</Link>.</p>
       )}>
       <ol aria-label="Jadwal per hari" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4 p-0">
         {busy.map((d) => (

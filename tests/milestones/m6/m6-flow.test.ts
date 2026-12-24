@@ -385,9 +385,9 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
          'Fixture sintetis', 'islam', 'Karyawan', 's1', 'kawin', $2, (select id from staff where tenant_id = $1 limit 1), 'fo_cashier') returning id`, [tenantId, b1])).rows[0].id as string;
     await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', $3)`, [tenantId, pid, `+${phone}`]);
     await as(FO, (db) => grantConsent(db, key(), { patientId: pid, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
-    await as(OWN, (db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: Buffer.from("%PDF-1.7\nm6\n%%EOF\n"),
+    await as(OWN, (db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: Buffer.from("%PDF-1.7\nm6\n%%EOF\n"),
       expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [tenantId])).rows[0].id as string;
+    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [tenantId])).rows[0].id as string;
     const file = (await h.admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
     const until = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 300 * 86_400_000));
     await as(OWN, (db) => decideEvidence(db, item, file, "approved", undefined, until));

@@ -19,13 +19,13 @@ import { DateSteps } from "../jadwal/daftar/view";
 import { FilterSelect } from "../jadwal/filter-select";
 import { mondayOf, loadJadwal, ROSTER_ROLES } from "./data";
 import { isDate } from "../jadwal/janji-text";
-import { AddLeaveForm, CancelLeave, WeekForm } from "./forms";
+import { AddLeaveForm, CancelLeave, ReturnFromLeave, WeekForm } from "./forms";
 import { DAY_SHORT, dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 
-export const metadata: Metadata = { title: "Jadwal Staf — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jadwal Praktik" };
 type Q = { cabang?: string; minggu?: string; peran?: string; staf?: string; dari?: string; sampai?: string }; // staf, dari, sampai: from Janji Terdampak, to fill Catat cuti
 const muted = "m-0 text-xs text-muted-foreground";
-const HEAD = { title: "Jadwal Staf", subtitle: "Jam kerja, cuti, dan izin staf cabang per minggu." };
+const HEAD = { title: "Jadwal Praktik", subtitle: "Jam kerja, cuti, dan izin staf cabang per minggu." };
 const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
@@ -112,7 +112,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                   const s = p.staff.find((x) => x.id === l.staffId);
                   return (
                     <WorkRow key={l.id} person name={name(l.staffId)} badge={<StatusBadge tone="warning">{LEAVE_LABEL[l.kind]}</StatusBadge>} detail={`${s ? `${s.roles.map((r) => ROLE_LABEL[r]).join(", ")} · ` : ""}${days} · ${l.reason}`}
-                      more={l.from >= p.today && <CancelLeave ctx={p.ctx} id={l.id} label={`${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${days}`} />} />
+                      more={l.from >= p.today ? <CancelLeave ctx={p.ctx} id={l.id} label={`${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${days}`} />
+                        : l.to >= p.today && <ReturnFromLeave ctx={p.ctx} id={l.id} label={`${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${days}`} />} />
                   );
                 })}
               </RowList>
@@ -120,7 +121,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             {p.staff.length > 0 && (
               <details id="catat-cuti" open={away !== undefined || undefined} className="min-w-0 scroll-mt-20">
                 <summary className={cn(small, "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden")}><Plus aria-hidden="true" />Catat cuti atau izin</summary>
-                <div className="mt-4 max-w-3xl"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} start={away} /></div>
+                <div className="mt-4"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} start={away} /></div>
               </details>
             )}
           </FormSection>

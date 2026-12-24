@@ -12,7 +12,7 @@ import { PayoutForm } from "../../../../piutang/refund-forms";
 import { link, Main, muted, NotOkState, pair } from "../../../frame";
 import { day, rp } from "../../../labels";
 
-export const metadata: Metadata = { title: "Cairkan Saldo — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cairkan Saldo" };
 
 async function Body({ params }: { params: Promise<{ patientId: string }> }) {
   const { patientId } = await params;

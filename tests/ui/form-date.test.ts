@@ -39,6 +39,8 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
     expect(parseUserDateInput("2026-11-01")).toBe("2026-11-01");
     expect(parseUserDateInput("15/08/1992")).toBe("1992-08-15");
     expect(parseUserDateInput("01-11-2026")).toBe("2026-11-01");
+    for (const typed of ["24122026", "24.12.2026", "24 12 2026"]) expect(parseUserDateInput(typed), typed).toBe("2026-12-24"); // no slash on a number pad (d-start)
+    for (const wrong of ["31022026", "20261224", "2412202", "241220266"]) expect(parseUserDateInput(wrong), wrong).toBeNull();
     expect(parseUserDateInput("01 Nov 2026")).toBe("2026-11-01");
     expect(parseUserDateInput("17 Agustus 1995")).toBe("1995-08-17");
     expect(parseUserDateInput("   ")).toBe("");
@@ -92,6 +94,7 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
     expect(parseIsoTime("24:00", { allowMidnightEnd: true })).toEqual({ hh: 24, mm: 0, ss: 0, hasSec: false });
     expect(parseUserTimeInput("9:05")).toBe("09:05");
     expect(parseUserTimeInput("23.59")).toBe("23:59");
+    for (const [typed, time] of [["0900", "09:00"], ["930", "09:30"], ["9", "09:00"], ["20", "20:00"], ["2400", null], ["25", null], ["0975", null]]) expect(parseUserTimeInput(typed!), typed!).toBe(time); // d-start
     expect(parseUserTimeInput("24:00")).toBeNull();
     expect(parseUserTimeInput("24:00", { allowMidnightEnd: true })).toBe("24:00");
     expect(sanitizeTimeDraft("09:30abc")).toBe("09:30");

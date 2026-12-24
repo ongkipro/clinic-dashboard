@@ -64,7 +64,7 @@ const LINKS: Record<string, { href: string; label: string; roles: readonly strin
   "SET-19": { href: "/otomasi", label: "Lihat juga di Otomasi", roles: ["owner", "admin_pusat", "marketing", "facility_head", "manager", "central_cs"] },
   "SET-17": { href: "/pengaturan/uang", label: "DP booking diaktifkan di Pengaturan Uang & Kasir", roles: ["owner", "admin_pusat"] },
   "SET-10": { href: "/layanan", label: "Nilai DP per layanan diatur di Master Layanan", roles: ["owner", "admin_pusat"] },
-  "SET-10.syarat": { href: "/pengaturan/syarat-dp", label: "Syarat DP dan persetujuan advokat", roles: ["owner"] },
+  "SET-10.syarat": { href: "/pengaturan/syarat-dp", label: "Syarat DP yang dibaca pasien", roles: ["owner"] },
   "SET-4": { href: "/layanan", label: "Durasi per layanan diatur di Master Layanan", roles: ["owner", "admin_pusat"] },
 };
 
@@ -249,7 +249,7 @@ export async function SettingsGroup({ slug, cabang }: { slug: string; cabang?: s
             {tax.def.kind === "ref" && tax.def.href && <Link href={tax.def.href} className={LINK}>Buka {tax.def.owner}</Link>}
           </Name>
           {p.tax?.can_change
-            ? <TaxProfileForm isPkp={p.tax.is_pkp} from={p.tax.pkp_effective_from} npwp={p.tax.npwp} ctx={p.ctx} review={<TaxReview items={p.exempt} />}>{value}{p.tax.is_pkp && <TaxReview items={p.exempt} />}</TaxProfileForm>
+            ? <TaxProfileForm isPkp={p.tax.is_pkp} from={p.tax.pkp_effective_from} npwp={p.tax.npwp} address={p.tax.tax_address} ctx={p.ctx} review={<TaxReview items={p.exempt} />}>{value}{p.tax.is_pkp && <TaxReview items={p.exempt} />}</TaxProfileForm>
             : <div className="min-w-0 text-sm">{value}</div>}
         </section>
       ),

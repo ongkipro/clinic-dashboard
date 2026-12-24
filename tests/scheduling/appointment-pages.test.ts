@@ -3,6 +3,7 @@
 // 18: requesting leave with 3 bookings lists those 3; nothing moves or is sent without a click.
 // 19: an expired permit shows a warning at booking (the booking stays possible); the treatment block is unchanged.
 // Plus roles, tenants, idempotency, and that the migration only adds the declared functions. Synthetic data (MIG-2).
+import { forfeitTerms } from "../cashier/dp-forfeit";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
@@ -19,7 +20,7 @@ import { setDeviceActive, setHours, setRoomActive, setServices, upsertDevice, up
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { recordEntry } from "../../src/modules/safety/safety";
 import {
-  affectedAppointments, appointmentDetail, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, markNoShow, permitsExpired, rescheduleShown, resourcesDown,
+  affectedAppointments, appointmentDetail, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, markNoShow, permitsExpired, permitsNotValid, rescheduleShown, resourcesDown,
 } from "../../src/modules/scheduling/appointments/appointments";
 import { book, slots } from "../../src/modules/scheduling/booking/booking";
 import { addLeave, setWeek } from "../../src/modules/scheduling/rosters/rosters";
@@ -157,6 +158,7 @@ beforeAll(async () => {
   await setupBranch(A, OWN, [DOC2.staffId], [svc.itemId, nodp.itemId], A.b2);
   await as(OWN, (db) => upsertRoom(db, A.b1, { name: "Konsul Dua", kind: "consultation" }));
   await dpOn(OWN);
+  await as(OWN, forfeitTerms);
 }, 300_000);
 afterAll(async () => {
   await app?.end();
@@ -455,6 +457,23 @@ describe("rank 19: the permit on the booking date", () => {
     expect(await flagged(renew, localDay(4))).toBe(true);
     await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [next, FH.staffId]);
     expect([await flagged(renew), await flagged(renew, localDay(4))]).toEqual([true, false]);
+  });
+  it("a permit that does not hold for another reason than its end (question 33): the same test as the start of a treatment, and no reason is said", async () => {
+    const D = localDay(2);
+    const said = async (p: P, d = D) => (await as(FO, (db) => permitsNotValid(db, A.b1, d))).includes(p.staffId);
+    const gate = async (p: P) => as(FO, async (db) => (await db.query(`select credential_valid($1, $2, $3) as v`, [p.staffId, A.b1, at(D, "12:00")])).rows[0].v as boolean);
+    const [none, waits, later, away, good, ended] = [await person(A, "doctor", A.b1), await person(A, "doctor", A.b1), await person(A, "doctor", A.b1), await person(A, "doctor", A.b1), await person(A, "doctor", A.b1), await person(A, "doctor", A.b1)];
+    for (const p of [waits, later, away, good, ended]) await credential(p, A.b1, null, "str");
+    await h.admin.query(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by) values ($1, $2, 'sip', $3, 'Dinas', 'dokter', $4, '2024-01-01', '2099-12-31', $5)`, [A.tenantId, waits.staffId, `NO-${++n}`, A.b1, OWN.staffId]);
+    await credential(later, A.b1, "2099-12-31", "sip", localDay(3));
+    await credential(away, A.b2, "2099-12-31");
+    await credential(good, A.b1, "2099-12-31");
+    await credential(ended, A.b1, localDay(1));
+    for (const [p, bad] of [[none, true], [waits, true], [later, true], [away, true], [good, false], [ended, false]] as const) expect(await said(p)).toBe(bad); // ended has its own warning
+    expect(await said(later, localDay(3))).toBe(false);
+    for (const p of [none, waits, later, away]) expect(await gate(p)).toBe(false);
+    expect(await gate(good)).toBe(true);
+    for (const [p, c] of [[FO2, "ERR_NOT_FOUND"], [BFO, "ERR_NOT_FOUND"], [BC, "ERR_FORBIDDEN"], [FIN, "ERR_FORBIDDEN"]] as const) expect(await why(as(p, (db) => permitsNotValid(db, A.b1, D)))).toMatch(new RegExp(`^${c}`));
   });
   it("a no-show of an appointment read on its page ends as Tidak Datang", async () => {
     const id = await appointment(A, await patient(A), new Date(quarter(-2 * H).getTime()), DOC3);

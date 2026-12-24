@@ -50,7 +50,7 @@ export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "
   );
 }
 
-export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string; label: string }; b: { id: string; label: string } }) {
+export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string; label: string; detail: string }; b: { id: string; label: string; detail: string } }) {
   const [s, act, pending] = useActionState<MergeState, FormData>(mergeAction, {});
   const box = useFocusBack(s.n ?? 0);
   return (
@@ -62,10 +62,11 @@ export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string
         foot={<FormFoot><Button type="submit" aria-disabled={pending}>Gabungkan</Button></FormFoot>}>
         <FormRow label="Data yang dipertahankan">
           <fieldset aria-label="Data yang dipertahankan" className="m-0 grid min-w-0 gap-2 border-0 p-0">
-            {[a, b].map((x, i) => (
+            {/* No choice is made for the person: which record stays is theirs to say (N7). */}
+            {[a, b].map((x) => (
               <label key={x.id} className="flex min-h-[var(--target)] min-w-0 cursor-pointer items-center gap-2 text-sm">
-                <input type="radio" name="survivor" value={x.id} defaultChecked={s.survivor === b.id ? i === 1 : i === 0} className="size-4 shrink-0 accent-primary" required />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{x.label}</span>
+                <input type="radio" name="survivor" value={x.id} defaultChecked={s.survivor === x.id} className="size-4 shrink-0 accent-primary" required />
+                <span className="grid min-w-0 [overflow-wrap:anywhere]"><span>{x.label}</span><span className="text-xs text-muted-foreground">{x.detail}</span></span>
               </label>
             ))}
           </fieldset>

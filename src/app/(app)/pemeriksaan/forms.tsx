@@ -134,7 +134,7 @@ export function ClearedAllergies({ ids, items }: { ids: Ids; items: { fact_id: s
 }
 
 // ── SOAP with a template picker, vitals and ICD-10 ────────────────────────────────────────────────
-type Exam = { updated_at: string; subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
+type Exam = { updated_at: string; version?: number | null; subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
   template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[] };
 // `correct`: the same fields over the signed record's current version, with a reason (D-03, PR-13).
 // The draft form's id (soapFormId) lets Tanda Tangani wait for its unsaved edits and offer its Simpan (HYG-AUDIT-86).
@@ -161,7 +161,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
   const formId = correct ? `${soapFormId(ids.exam)}-koreksi` : soapFormId(ids.exam);
   const ref = useRef<HTMLFormElement>(null);
   useTrackUnsaved(formId, ref, s);
-  const shown = useShownVersion(s, exam.updated_at);
+  const shown = useShownVersion(s, correct ? String(exam.version ?? "") : exam.updated_at);
   // After a refusal the fields default to what was typed (actions.ts keepSoap), so React's reset keeps them; otherwise the stored exam.
   const typed = s.values;
   // A field the refused post did not carry (another template's fields) keeps its stored value.
@@ -169,7 +169,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
   return (
     <form ref={ref} id={formId} action={act} aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="@container grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
-      {!correct && <ShownVersion editor={formId} version={shown} />}
+      {correct ? <input type="hidden" name="seen" value={shown} /> : <ShownVersion editor={formId} version={shown} />}
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-t`} className={FIELD_LABEL}>Templat pemeriksaan</label>
         <FormSelect id={`${id}-t`} name="template_key" value={tpl} onChange={(e) => setTpl(e.target.value)}>
@@ -328,15 +328,16 @@ export function StepUpSign({ action, label, hint, children, editor, also, ask }:
     </form>
   );
 }
-// The version signed is the one the SOAP form shows (ShownVersion).
+// The version signed is the one the SOAP form shows (ShownVersion). `parts`: the hash of the marks, verified facts and safety answers of this very page
+// (0338), never kept in a state: what this page shows after a refresh is what is signed.
 // `late`: the day of the visit is over (rule 112): said before the signature, which then opens no correction window. `closed`: no plan can follow.
-export function SignExam({ ids, items, late = false, closed = false }: { ids: Ids; items: number; late?: boolean; closed?: boolean }) {
+export function SignExam({ ids, parts, items, late = false, closed = false }: { ids: Ids; parts: string; items: number; late?: boolean; closed?: boolean }) {
   return (
     <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan" }}
       also={{ form: safetyFormId(ids.exam), save: "Simpan Jawaban", text: "Jawaban pertanyaan keselamatan belum disimpan. Simpan dulu supaya ikut ditandatangani." }}
       ask={late ? "Hari kunjungan sudah lewat. Setelah ditandatangani, isi pemeriksaan tidak bisa dikoreksi lagi, hanya ditambah adendum. Tetap tanda tangani?" : items === 0 && !closed ? "Belum ada item rencana perawatan. Setelah ditandatangani, rencana tidak dapat ditambah lagi di lembar ini. Tetap tanda tangani?" : undefined}
       hint={"Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: " + (late ? "tidak ada masa koreksi, hanya adendum." : "koreksi dalam 2×24 jam, setelah itu hanya adendum.")}>
-      <Hidden {...ids} />
+      <Hidden {...ids} /><input type="hidden" name="parts" value={parts} />
     </StepUpSign>
   );
 }
@@ -562,6 +563,7 @@ export function PlanCard({ ids, plan, catalog, editable, consent }: {
                 <span className="min-w-0 grow basis-[12rem] [overflow-wrap:anywhere]">{i.name} × {i.qty}{i.dose_micro != null ? ` · ${formatDose(i.dose_micro)} ${UNIT_LABEL[i.dose_unit!]}` : ""}{i.note ? ` · ${i.note}` : ""}</span>
                 {i.refused && <StatusBadge tone="neutral">Ditolak pasien</StatusBadge>}
                 {i.held && <StatusBadge tone="danger">Ditahan dokter</StatusBadge>}
+                {i.rx && <StatusBadge tone="warning">Perlu resep dokter</StatusBadge>}
                 <span className="whitespace-nowrap tabular-nums">{rupiah(i.line_total)}</span>
                 {editable && <RemoveItem ids={ids} item={i.id} name={i.name} />}
               </li>
@@ -657,14 +659,14 @@ export function SendToKasir({ ctx, visit, plans }: { ctx: RenderedContext; visit
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
       <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
         {rows.map((r) => {
-          const selectable = !r.refused && !r.held && (r.kind === "service" || r.kind === "product");
+          const selectable = !r.refused && !r.held && !r.rx && (r.kind === "service" || r.kind === "product");
           return (
             <li key={r.id} className="grid min-w-0 gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center">
               <label className="flex min-h-[44px] min-w-0 items-center gap-2">
                 <input type="checkbox" name="item" value={r.id} defaultChecked={v ? v[`item_${r.id}`] === "1" : selectable} disabled={!selectable} className="size-5 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-semibold">{r.name}</span>
-                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.unit_price != null ? ` · ${rupiah(r.unit_price)} / satuan` : ""}${r.refused ? " · ditolak pasien" : r.held ? " · ditahan dokter" : selectable ? "" : " · paket dibeli di Kasir"}`}</span>
+                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.unit_price != null ? ` · ${rupiah(r.unit_price)} / satuan` : ""}${r.refused ? " · ditolak pasien" : r.held ? " · ditahan dokter" : r.rx ? " · obat ini lewat resep, tulis di bagian Resep" : selectable ? "" : " · paket dibeli di Kasir"}`}</span>
                 </span>
               </label>
               {selectable && (

@@ -13,7 +13,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { registrationState } from "../../../../modules/patients/patients";
 import { Registration } from "./forms";
 
-export const metadata: Metadata = { title: "Pendaftaran Pasien — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pendaftaran Pasien" };
 const REGISTRARS = ["fo_cashier", "central_cs"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Props = { searchParams: Promise<{ lead?: string | string[] }> };

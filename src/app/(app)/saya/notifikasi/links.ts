@@ -62,6 +62,7 @@ const BY_TYPE: Partial<Record<string, Rule>> = {
   // 0241: the list of what is left. The branch in the address is read for Owner and Admin Pusat; a manager reads their active branch.
   staff_left: { href: (id, branch) => `/staf/${id}/pekerjaan${branch ? `?cabang=${branch}` : ""}`, roles: LEFT_WORK_READERS, here: true },
   medicine_stopped: { href: (id) => `/kasir/${id}`, roles: KASIR, here: true }, // the bill the money goes back from
+  clinical_values_changed: { href: () => "/layanan/angka-awal", roles: ["facility_head"], here: true }, // 0344: another branch's doctor confirmed numbers
   package_ending: { href: () => "/kasir/paket-saldo/akan-berakhir", roles: EXTENDERS, here: true },
 };
 const BY_KIND: Partial<Record<string, Rule>> = {

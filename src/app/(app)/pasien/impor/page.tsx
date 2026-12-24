@@ -7,12 +7,12 @@ import { LoadingList } from "../../../../components/ui/states";
 import { loadImportWorkspace } from "./data";
 import { ImportWorkspaceView } from "./view";
 
-export const metadata: Metadata = { title: "Impor Pasien — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Impor Pasien" };
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <PageTitle title="Impor Pasien" subtitle="Masukkan data awal dari sistem lama: uji coba, setujui, lalu terapkan." />
+      <PageTitle title="Impor Pasien" subtitle="Data awal dari sistem lama: uji coba, setujui, lalu terapkan." />
       {children}
     </main>
   );

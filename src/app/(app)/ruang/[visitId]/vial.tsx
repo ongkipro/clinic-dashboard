@@ -40,7 +40,7 @@ function ReasonForm({ ctx, vial }: { ctx: RenderedContext; vial: VialNotice }) {
   const [key, setKey] = useState(() => ({ n, id: crypto.randomUUID() }));
   if (key.n !== n) setKey({ n, id: crypto.randomUUID() });
   return (
-    <form action={act} onReset={stay} aria-label={`Alasan memakai ${vial.name}`} className="grid min-w-0 max-w-2xl justify-items-start gap-3">
+    <form action={act} onReset={stay} aria-label={`Alasan memakai ${vial.name}`} className="grid min-w-0 max-w-[32em] justify-items-start gap-3">
       <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key.id} /><input type="hidden" name="request" value={vial.request_id} /><input type="hidden" name="vial" value={vial.vial_id} />
       <Field label="Alasan medis" className="w-full">{(c) => <textarea {...c} name="reason" required minLength={3} maxLength={500} rows={2} placeholder="Tulis kenapa vial ini perlu dipakai lagi" className={FIELD_TEXTAREA} />}</Field>
       <SubmitButton variant="outline" className={CLINICAL_CONTROL}>Simpan Alasan</SubmitButton>

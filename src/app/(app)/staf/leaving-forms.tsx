@@ -6,6 +6,7 @@ import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { useAnnounce } from "../../../components/ui/announcer";
 import { Button } from "../../../components/ui/button";
+import { CopyText } from "../../../components/ui/copy-text";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormNotice } from "../../../components/ui/form-notice";
@@ -104,17 +105,21 @@ export function WithdrawEnd({ staffId, day, ctx }: { staffId: string; day: strin
   );
 }
 
-export function ReplaceStaff({ appointmentId, patient, options, ctx }: { appointmentId: string; patient: string; options: { id: string; name: string }[]; ctx: RenderedContext }) {
+// `message`: the text for the patient, with {petugas} for the chosen colleague; it can be copied as soon as one is chosen.
+export function ReplaceStaff({ appointmentId, patient, options, ctx, message }: { appointmentId: string; patient: string; options: { id: string; name: string }[]; ctx: RenderedContext; message?: string }) {
   const [state, action] = useSaid(replaceStaffAction);
+  const [to, setTo] = useState("");
+  const chosen = options.find((o) => o.id === to);
   return (
     <form action={action} aria-label={`Ganti petugas ${patient}`} className="grid min-w-0 gap-2">
       <input type="hidden" name="appointment" value={appointmentId} />
       <ContextFields ctx={ctx} />
       <Key key={state.n ?? 0} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <div className="min-w-48"><FormSelect name="to" aria-label={`Petugas pengganti untuk ${patient}`} required requiredMessage="Pilih petugas pengganti." placeholder="Pilih pengganti" defaultValue=""
+        <div className="min-w-48"><FormSelect name="to" aria-label={`Petugas pengganti untuk ${patient}`} required requiredMessage="Pilih petugas pengganti." placeholder="Pilih pengganti" value={to} onValueChange={setTo}
           options={[{ value: "", label: "Pilih pengganti", disabled: true }, ...options.map((o) => ({ value: o.id, label: o.name }))]} /></div>
         <SubmitButton variant="outline">Ganti<span className="sr-only"> petugas {patient}</span></SubmitButton>
+        {message && chosen && <CopyText label="Salin Pesan" text={message.replace("{petugas}", chosen.name)} name={`pesan untuk ${patient}`} />}
       </div>
       {state.error && <FormNotice answer={state} />}
     </form>

@@ -79,7 +79,7 @@ async function liveState(db: pg.ClientBase, keys: Set<string>): Promise<Record<s
   if (keys.has("SET-39")) {
     const s = await part(db, async () => {
       const t = await getTaxProfile(db);
-      return t.is_pkp ? `PKP${t.pkp_effective_from ? ` sejak ${day(t.pkp_effective_from)}` : ""}${t.npwp ? ` · NPWP ${t.npwp}` : ""}` : `Bukan PKP${t.npwp ? ` · NPWP ${t.npwp}` : " · NPWP belum diisi"}`;
+      return t.is_pkp ? `PKP${t.pkp_effective_from ? ` sejak ${day(t.pkp_effective_from)}` : ""}${t.npwp ? ` · NPWP ${t.npwp}` : ""}${t.tax_address ? ` · ${t.tax_address}` : " · alamat terdaftar belum diisi"}` : `Bukan PKP${t.npwp ? ` · NPWP ${t.npwp}` : " · NPWP belum diisi"}`;
     });
     if (s) out["SET-39"] = s;
   }

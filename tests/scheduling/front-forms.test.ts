@@ -269,3 +269,13 @@ describe("Jadwal: a missing field is named once, at the field (walk of the front
     expect(io.tenant).not.toHaveBeenCalled();
   });
 });
+
+describe("Pasien Baru after a search that found nobody", () => {
+  it.each([
+    ["0812-3456 789", { name: "", phone: "0812-3456 789" }], ["+62 812 3456", { name: "", phone: "+62 812 3456" }], ["  Sari Dewi ", { name: "Sari Dewi", phone: "" }],
+    ["RM-000100", { name: "", phone: "" }], ["", { name: "", phone: "" }],
+  ])("%j is carried to the field it belongs in", async (q, want) => {
+    const { typedPatient } = await import("../../src/app/(app)/jadwal/baru/caller-form");
+    expect(typedPatient(q)).toEqual(want);
+  });
+});

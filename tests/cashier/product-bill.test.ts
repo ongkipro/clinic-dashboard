@@ -27,6 +27,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import {
   addPrescriptionItem, addSpecialItem, cancelDispensing, confirmSelection, createPrescription, getDispensing, handOver, prepareDispensing, prepList, signPrescription, type SelectionItem,
 } from "../../src/modules/pharmacy/pharmacy";
+import { unusual } from "../../src/modules/reporting/review/review";
 import { declineProduct, releaseMedicine, releaseOptions, settleDecline, withdrawDecline } from "../../src/modules/pharmacy/product-bill";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { receiveFromSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
@@ -210,13 +211,13 @@ describe("Siapkan", () => {
     const stream = await renderToReadableStream(Page(), { onError: (e) => { throw e; } });
     await stream.allReady;
     const text = (await new Response(stream).text()).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    const [cards, bare] = text.split("Tidak perlu bahan:");
+    const [cards, bare] = text.split("Tidak perlu bahan");
     expect(cards.match(/Pasien Kartu Siapkan/g)?.length).toBeGreaterThan(0);
     const card = cards.slice(cards.indexOf("Pasien Kartu Siapkan"));
     expect(card.indexOf("Sunscreen Sachet")).toBeGreaterThan(0);
     expect(card.indexOf("Sunscreen Sachet")).toBeLessThan(card.indexOf("Serum Produk")); // paid first, then the one the cashier has not billed
     expect(cards).not.toContain("Facial Produk");
-    expect(bare).toContain("Facial Produk (Pasien Kartu Siapkan)");
+    expect(bare).toMatch(/Facial Produk\s+Pasien Kartu Siapkan/);
   });
 });
 
@@ -397,6 +398,16 @@ describe("a prescription at the cashier (rulebook 27)", () => {
     await as(MGR, (db) => requestRefund(db, key(), line, { amount: 95_000, reason: "Obat tidak diserahkan" }));
     expect((await lines(v)).stopped).toEqual([]);
     expect(await back()).toEqual([]);
+    // from here the bill names the refund and how far it is, until it is refused
+    const asked = async (a = FO) => { await signIn(a); const r = await loadInvoice(b.invoice_id); return r.kind === "ok" ? r.refunds.map((x) => [x.state, x.amount]) : "not read"; };
+    const rf = (await h.admin.query(`select id, state, approval_id from refunds where invoice_id = $1`, [b.invoice_id])).rows[0];
+    expect(await asked()).toEqual([[rf.state, 95_000]]);
+    expect(await asked(FOB2)).toBe("not read");
+    expect(await asked(BFO)).toBe("not read");
+    if (rf.state === "requested") {
+      await as(OWN, (db) => db.query(`select approval_decide($1, false, 'Belum cocok')`, [rf.approval_id]));
+      expect(await asked()).toEqual([]);
+    }
   });
 
   it("not paid and then stopped by the pharmacist: nobody is told to give money back", async () => {
@@ -490,6 +501,10 @@ describe("a medicine before it is paid (rulebook 26, 23)", () => {
     await as(DOC, (db) => releaseMedicine(db, k, c, { kind: "safety", reason: "Reaksi alergi" }));
     expect((await as(DOC, (db) => releaseMedicine(db, k, c, { kind: "safety", reason: "Reaksi alergi" }))).replayed).toBe(true);
     expect(await why(as(PH, (db) => releaseMedicine(db, key(), c, { kind: "safety", reason: "Reaksi alergi" })))).toBe("ERR_VERSION_CONFLICT:already_released");
+    // N4: the owner and the auditor see it in Aktivitas Mencurigakan with its price of today, never the reason; another clinic sees nothing.
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+    const listed = async (p: P) => (await as(p, (db) => unusual(db, { from: today, to: today, branchId: null }))).rows.filter((r) => r.kind === "medicine_unpaid");
+    for (const p of [OWN, AU]) expect(await listed(p), p.role).toMatchObject([{ marks: ["safety"], reason: null, amount: expect.any(Number), by: { role: "doctor" } }]);
     expect(await blocker(c)).toBeNull();
     await ready(c); await give(c);
     await as(FO, (db) => declineProduct(db, key(), s)); await as(PH, (db) => settleDecline(db, key(), s, false));

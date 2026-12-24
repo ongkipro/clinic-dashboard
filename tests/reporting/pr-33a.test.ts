@@ -50,6 +50,7 @@ function summary(over: Partial<OwnerSummaryData> = {}): OwnerSummaryData {
     k4: { amount: v(2_000_000), href: "/keuangan/kewajiban#piutang", aging: { d0_30: v(1_000_000), d31_60: v(500_000), d61_90: v(0), d90: v(500_000) } },
     k5: { amount: v(92_000_000), href: "/keuangan/kewajiban", packageExpiry30: v(6_000_000) },
     k6: { amount: v(0), href: "/keuangan?kpi=k6" },
+    k10: { state: "value", newPatients: 9, returning: 14 }, k20: { state: "value", average: 725_000, invoices: 21 },
     k17: { amount: v(4_200_000), href: "/komisi" },
     k18: { belowMin: 2, expiring30: 1, countVariance: 0, href: "/stok?filter=risiko" },
     trend: [{ label: "M1", k1: v(10), k2: v(8) }, { label: "M2", k1: v(5), k2: v(9) }, { label: "M3", k1: v(12), k2: v(7) }],
@@ -220,11 +221,28 @@ describe("UX-20 sections and drill-down", () => {
 
   it("the trend finding counts only weeks where both series are known", () => {
     expect(trendFinding([{ label: "a", k1: na(), k2: v(1) }])).toBe("Uang masuk dan layanan selesai belum tersedia");
-    expect(trendFinding([{ label: "a", k1: v(2), k2: v(1) }, { label: "b", k1: na(), k2: v(1) }])).toBe("Uang masuk melebihi layanan selesai di semua 1 minggu");
+    expect(trendFinding([{ label: "a", k1: v(2), k2: v(1) }, { label: "b", k1: na(), k2: v(1) }])).toBe("Uang masuk melebihi layanan selesai di minggu pertama");
+    // the empty weeks before a clinic opened are no weeks in which the figures met (d-start)
+    const zero = (label: string) => ({ label, k1: v(0), k2: v(0) });
+    expect(trendFinding([zero("a"), zero("b"), { label: "c", k1: v(470), k2: v(720) }])).toBe("Layanan selesai melebihi uang masuk di minggu pertama");
+    expect(trendFinding([zero("a"), { label: "b", k1: v(3), k2: v(1) }, zero("c")])).toBe("Uang masuk melebihi layanan selesai di 1 dari 2 minggu");
+  });
+
+  it("UX-5: the day's patients and average bill stand on the first line; against a whole day only its amount is said, never a rise or a fall", () => {
+    const page = (p: Period, over: Partial<OwnerSummaryData> = {}) => html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period: p, leagueHref: "/c", state: { kind: "ready", data: summary(over) } }));
+    const card = (o: string, id: string) => text(o.slice(o.indexOf(`id="kpi-${id}"`), o.indexOf("</section>", o.indexOf(`id="kpi-${id}"`))));
+    const day = page({ label: "Hari ini", basis: "x", previousLabel: "Kamis lalu", whole: "Kamis lalu sehari penuh" });
+    expect(card(day, "k10")).toMatch(/Pasien hari ini.*23.*9 baru, 14 kembali/);
+    expect(card(day, "k20")).toMatch(/Rata-rata per tagihan.*Hari ini, dari penjualan.*Rp725\.000.*21 tagihan/);
+    expect(card(day, "k1")).toContain("Kamis lalu sehari penuh Rp16.000.000");
+    expect(card(day, "k1")).not.toMatch(/Naik|Turun|%/);
+    expect(card(page(period), "k1")).toContain("Naik 15%");
+    expect(card(page(period, { k20: { state: "value", average: null, invoices: 0 } }), "k20")).toContain("Belum ada tagihan"); // never Rp0
+    expect(card(page(period, { k10: { state: "unavailable", reason: "Pembacaan belum tersedia" } }), "k10")).toContain("Belum tersedia");
   });
 
   it("the main figures come before every list, in the UX-20 order; columns follow the container, never the viewport", () => {
-    const at = ['id="perlu"', 'id="kpi-k1"', 'id="kpi-k2"', 'id="kpi-k4"', 'id="kpi-k5"', '<section id="tren"', '<section id="liga"', '<section id="mix"', '<section id="funnel"', 'id="kpi-k17"', 'id="kpi-k18"'].map((x) => out.indexOf(x));
+    const at = ['id="perlu"', 'id="kpi-k1"', 'id="kpi-k2"', 'id="kpi-k10"', 'id="kpi-k20"', 'id="kpi-k4"', 'id="kpi-k5"', 'id="kpi-k3"', 'id="kpi-k17"', '<section id="tren"', '<section id="liga"', '<section id="mix"', '<section id="funnel"', 'id="kpi-k18"'].map((x) => out.indexOf(x));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).toMatch(/ @min-\[20em\]:grid-cols-2 [^"]*@min-\[52em\]:grid-cols-4/);
@@ -451,10 +469,11 @@ describe("periods: own previous period over the same elapsed days (D-11), calend
     expect(m.prev).toEqual({ from: "2026-02-01", to: "2026-02-28" }); // 31 March against a 28-day February is capped, not rolled into March
     expect(periods("bulan", "2026-01-15").prev).toEqual({ from: "2025-12-01", to: "2025-12-15" });
   });
-  it("today is one day beside the same weekday a week earlier; an unknown period is the week", () => {
+  it("today is one day beside the same weekday a week earlier, which was a whole day; the page opens on today (DECIDED-q-ux UX-5)", () => {
     const d = periods("hari", "2026-11-19"); // a Thursday
     expect([d.kind, d.cur, d.prev, d.label, d.previousLabel]).toEqual(["hari", { from: "2026-11-19", to: "2026-11-19" }, { from: "2026-11-12", to: "2026-11-12" }, "Hari ini", "Kamis lalu"]);
-    expect(["hari", "minggu", "bulan", "x", undefined].map(parseKind)).toEqual(["hari", "minggu", "bulan", "minggu", "minggu"]);
+    expect(["hari", "minggu", "bulan", "x", undefined].map(parseKind)).toEqual(["hari", "minggu", "bulan", "hari", "hari"]);
+    expect([d.whole, periods("minggu", "2026-11-19").whole]).toEqual(["Kamis lalu sehari penuh", undefined]);
     expect(periodTabs("hari", (k) => `/x?periode=${k}`).map((t) => [t.label, t.href, t.active])).toEqual([["Hari ini", "/x?periode=hari", true], ["Minggu ini", "/x?periode=minggu", false], ["Bulan ini", "/x?periode=bulan", false]]);
   });
   it("the trend is the 8 calendar weeks ending today, oldest first, the last one cut at today", () => {
@@ -624,6 +643,7 @@ function fakeDb(answers: { kpi?: (k: string, from: string, to: string) => KpiPay
         if (a instanceof Error) throw a;
         return { rows: [{ r: a }] };
       }
+      if (sql.includes("branch_target_progress")) return { rows: [{ r: { month: "2026-11", can_set: true, over: false, rows: [] } }] };
       if (sql.includes("select set_config")) return { rows: [] };
       throw new Error(`unexpected sql: ${sql.slice(0, 80)}`);
     },
@@ -636,7 +656,7 @@ const NOW = new Date("2026-11-19T05:00:00Z"); // 12:00 WIB, Thursday
 describe("loader core: reader calls, savepoints, scope", () => {
   it("summary reads exactly READS.summary KPIs; each under its own savepoint; the periods are the report's (cur / prev / 8 weeks)", async () => {
     const db = fakeDb({});
-    const r = await summaryIn(db as never, "owner", BR, {}, NOW);
+    const r = await summaryIn(db as never, "owner", BR, { periode: "minggu" }, NOW);
     expect(r.kind).toBe("ok");
     const kpis = db.calls.filter((c) => c.sql.includes("dashboard_kpi"));
     expect(kpis).toHaveLength(READS.summary);

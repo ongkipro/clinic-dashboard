@@ -272,6 +272,17 @@ describe("rule 126: the doctor's safety questions", () => {
     expect((await sheet(v)).examination!.safety_answers).toMatchObject({ cold_sore: { a: "yes", note: "2 bulan lalu" } });
     expect(await code(as(DOC, (db) => saveAnswers(db, key(), examId, { infection: { a: "no" } })))).toBe("ERR_VERSION_CONFLICT examination_signed");
   });
+
+  it("0338: four more questions, and the day of the last isotretinoin only with a yes to it and never in the future", async () => {
+    const { v, examId } = await draft(await patient(A, "Pasien Isotretinoin"));
+    const good = { other_clinic: { a: "yes", note: "Peeling" }, sunburn: { a: "no" }, nerve_muscle: { a: "unknown" }, implant: { a: "no" }, isotretinoin: { a: "yes", last: "2026-11-01" } } as const;
+    await as(DOC, (db) => saveAnswers(db, key(), examId, good));
+    expect((await sheet(v)).examination!.safety_answers).toEqual(good);
+    for (const bad of [{ isotretinoin: { a: "no", last: "2026-11-01" } }, { sunburn: { a: "yes", last: "2026-11-01" } }, { isotretinoin: { a: "yes", last: "kemarin" } }]) {
+      expect(await code(as(DOC, (db) => saveAnswers(db, key(), examId, bad as never)))).toBe("ERR_INVALID_INPUT answers");
+    }
+    for (const last of ["2199-01-01", "2026-13-40", "1899-01-01"]) expect(await code(as(DOC, (db) => saveAnswers(db, key(), examId, { isotretinoin: { a: "yes", last } })))).toBe("ERR_INVALID_INPUT last");
+  });
 });
 
 describe("rule 110: an unsigned examination moves to another doctor", () => {
@@ -616,6 +627,11 @@ describe("the bell counts only what still waits for this doctor (0288)", () => {
 
 // Outside review of 24 Dec 2026 (r-clinical).
 describe("found by the outside review", () => {
+  it("'tidak ada alergi' in small letters warns nobody", async () => {
+    const p = await patient(A, "Pasien Huruf Kecil");
+    await draft(p, [{ kind: "allergy", value: "tidak ada alergi" }]);
+    expect(await cautions(PH, p)).toEqual([]);
+  });
   it("a standing allergy does not become 'Tidak tahu' beside its line: that would clear it without a reason", async () => {
     const p = await patient(A, "Pasien Jadi Tidak Tahu");
     const { v, examId } = await draft(p, [{ kind: "allergy", value: "Penisilin" }]);

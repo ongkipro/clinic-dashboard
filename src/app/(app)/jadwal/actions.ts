@@ -16,7 +16,7 @@ import { refundDepositForClinic } from "../../../modules/cashier/deposits/deposi
 import { chooseDeposit } from "../../../modules/cashier/deposits/outcomes";
 import { findMatches, type Match } from "../../../modules/patients/patients";
 import {
-  calendar, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, DEPOSIT_RESULTS, markNoShow, permitsExpired, rescheduleByClinic, rescheduleShown,
+  calendar, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, DEPOSIT_RESULTS, markNoShow, permitsExpired, permitsNotValid, rescheduleByClinic, rescheduleShown,
 } from "../../../modules/scheduling/appointments/appointments";
 import { book, type BookingChannel, slots } from "../../../modules/scheduling/booking/booking";
 import { addToWaitlist, recordOfferOutcome, removeFromWaitlist } from "../../../modules/scheduling/waitlist/waitlist";
@@ -27,8 +27,8 @@ import { parseAffectedFrom } from "./janji-text";
 // `fields`: the message of each input that must be filled first (input name -> message).
 export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; fields?: Record<string, string>; n?: number };
 export type FindState = { error?: string; matches?: Match[]; q?: string; n?: number };
-// `expired`: the performer's permit is past its end on that date (a warning; the slot stays bookable).
-export type Slot = { value: string; start: string; label: string; staffId: string; staff: string; expired: boolean };
+// `permit`: the performer's permit is past its end on that date, or does not hold for another reason (a warning; the slot stays bookable).
+export type Slot = { value: string; start: string; label: string; staffId: string; staff: string; permit: "expired" | "not_valid" | null };
 export type SlotState = { error?: string; slots?: Slot[]; date?: string; asked?: string; next?: { date: string; label: string }[]; n?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,7 +47,8 @@ const COPY: Record<string, string> = {
   not_scheduled: "Janji ini sudah tidak terjadwal.",
   not_booked: "Janji ini sudah dikonfirmasi atau tidak terjadwal.",
   reason: "Tulis alasan pembatalan (minimal 3 huruf).",
-  start: "Pilih slot yang valid.",
+  start: "Jam ini tidak bisa dipilih. Pilih jam lain.",
+  same_slot: "Jadwalnya sama dengan yang sekarang.",
   channel: "Pilih lewat apa janji dibuat.",
   // 0280: the ticked requests for a control visit are settled with the booking, or nothing is booked
   control_closed: "Permintaan kontrol itu baru saja diselesaikan orang lain, jadi janji ini belum dibuat. Periksa dulu janji pasien, lalu simpan lagi bila masih perlu.",
@@ -104,7 +105,7 @@ async function write(prev: JadwalState, f: FormData, work: (db: Parameters<Param
     await withTenantContext(await appPool(), c.ctx, (db) => work(db, key));
   } catch (e) {
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir pattern).
-    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return { ...prev, error: message(e), ok: undefined, values: keep(f), n: prev.n ?? 0 };
+    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return { error: message(e), values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
@@ -181,6 +182,9 @@ export async function slotsAction(prev: SlotState, f: FormData): Promise<SlotSta
         }
       }
       const expired = new Set(s.length > 0 ? await permitsExpired(db, branch, date) : []);
+      const invalid = new Set(s.length > 0 ? await permitsNotValid(db, branch, date) : []);
+      const permit = (id: string) => expired.has(id) ? "expired" as const : invalid.has(id) ? "not_valid" as const : null;
+      const mark = { expired: " (izin sudah lewat)", not_valid: " (izin belum berlaku)" };
       const next: { date: string; label: string }[] = [];
       for (let i = 1; s.length === 0 && i <= 7 && next.length < 3; i++) {
         const d = addDays(date, i);
@@ -188,7 +192,7 @@ export async function slotsAction(prev: SlotState, f: FormData): Promise<SlotSta
       }
       return done(prev, {
         date, next, asked,
-        slots: s.map((x) => ({ value: `${x.startsAt.toISOString()}|${x.staffId}`, start: x.startsAt.toISOString(), label: clock.format(x.startsAt), staffId: x.staffId, staff: `${names.get(x.staffId) ?? ""}${expired.has(x.staffId) ? " (izin sudah lewat)" : ""}`.trim(), expired: expired.has(x.staffId) })),
+        slots: s.map((x) => ({ value: `${x.startsAt.toISOString()}|${x.staffId}`, start: x.startsAt.toISOString(), label: clock.format(x.startsAt), staffId: x.staffId, staff: `${names.get(x.staffId) ?? ""}${permit(x.staffId) ? mark[permit(x.staffId)!] : ""}`.trim(), permit: permit(x.staffId) })),
       });
     });
   } catch (e) {
@@ -251,9 +255,13 @@ export async function cancelAction(prev: JadwalState, f: FormData): Promise<Jadw
   const by = cause === "dokter" ? "doctor" as const : "clinic" as const;
   const deposit = str(f, "deposit");
   const dp = str(f, "dp");
+  const toBalance = dp === "saldo" && shown === "waiting";
+  if (toBalance && !UUID.test(deposit)) return done(prev, { error: COPY.ERR_VERSION_CONFLICT, values: keep(f) });
   if (dp !== "refund") return finish(f, await write(prev, f, async (db, key) => {
+    // The DP must be this appointment's, as below.
+    if (toBalance && !(await db.query(`select 1 from booking_deposits where id = $1 and appointment_id = $2`, [deposit, id])).rowCount) throw new CommandError("ERR_NOT_FOUND");
     await cancelByClinicShown(db, key, id, reason, shown, by);
-    if (dp === "saldo" && shown === "waiting" && UUID.test(deposit)) await chooseDeposit(db, `${key}:b`, deposit, "balance");
+    if (toBalance) await chooseDeposit(db, `${key}:b`, deposit, "balance");
   }, "Janji dibatalkan oleh klinik. DP pasien tidak hangus."), id, "dibatalkan");
   const method = str(f, "method");
   if (!UUID.test(deposit) || !["cash", "edc", "transfer"].includes(method)) return done(prev, { error: COPY.refund, values: keep(f) });

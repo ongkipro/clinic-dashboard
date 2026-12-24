@@ -19,7 +19,7 @@ import { thisMonth } from "../../komisi/data";
 import { BATCH, CAUSE, day, month, rp, TYPE, value } from "../../komisi/labels";
 import { perInvoice } from "./model";
 
-export const metadata: Metadata = { title: "Komisi Saya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Komisi Saya" };
 const TITLE = "Komisi Saya";
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -111,6 +111,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                     )}
                     {l.state !== "paid" && l.pay_on && <span className={small}>{`Rencana dibayar ${day(l.pay_on)}`}</span>}
                     {l.withheld !== null && l.withheld !== undefined && <span className={small}>{`Pajak dipotong ${rp(Number(l.withheld))} · Diterima ${rp(Number(l.net_payable) - Number(l.withheld))}`}</span>}
+                    {!!Number(l.tax_corrected) && <span className={small}>{`Pajak dikoreksi menjadi ${rp(Number(l.withheld ?? 0) + Number(l.tax_corrected))}. Rinciannya di slip.`}</span>}
                     {Number(l.carry_forward_out) > 0 && <span className={small}>{l.recovered === null ? `Potongan ${rp(Number(l.carry_forward_out))} dibawa ke bulan berikutnya.` : `Sisa yang harus dikembalikan ${rp(Number(l.carry_forward_out))}.`}</span>}
                     {l.state === "paid" && <Link href={`/saya/komisi/slip/${l.batch_id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 justify-self-start no-underline")}>Lihat Slip<span className="sr-only">{` ${month(l.period)}`}</span></Link>}
                   </li>

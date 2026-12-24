@@ -14,7 +14,7 @@ import { loadSupplier } from "../../data";
 import { factLink, link, Main, muted, NotOkState, Saved } from "../../frame";
 import { canSee, date, LICENCE_KIND, qty, RETURN_REASON, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pemasok — Pembelian" };
 const SHOWN = 30;
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 

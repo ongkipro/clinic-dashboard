@@ -23,7 +23,7 @@ export const ACTION_LABEL: Record<string, string> = {
   money_correction: "Koreksi uang",
   // Writers outside Pengaturan (reservasi, keluhan, stok …) log their changes under this action too.
   settings_change: "Perubahan data atau pengaturan",
-  operator_session: "Sesi dukungan vendor",
+  operator_session: "Sesi dukungan KlinikMu",
   context_selected: "Memilih peran dan cabang",
 };
 
@@ -31,11 +31,12 @@ export const ACTION_LABEL: Record<string, string> = {
 export const OBJECT_LABEL: Record<string, string> = {
   staff: "Keanggotaan staf", staff_credential: "Izin staf (STR/SIP)", staff_leave: "Cuti dan izin staf", branch_roster: "Jadwal kerja staf",
   branch: "Cabang", room: "Ruang", branch_device: "Alat cabang", queue_ticket: "Nomor antrean", control_visit_request: "Permintaan kontrol",
-  treatment_note: "Catatan tindakan", stock_sample: "Sampel stok", invoice_line: "Baris tagihan", deposit_legal_approval: "Persetujuan aturan DP",
+  treatment_note: "Catatan tindakan", stock_sample: "Sampel stok", invoice_line: "Baris tagihan", deposit_legal_approval: "Syarat DP",
   pharmacy_rule_start: "Mulai aturan apotek",
   record_access_check: "Pemeriksaan akses rekam medis", account: "Akun", account_recovery: "Pemulihan akses", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
   billing_read: "Tagihan server", branch_paper: "Dokumen cabang", credential_proof: "Berkas pemeriksaan izin", booking_deposit: "DP reservasi", branch_closure: "Hari tutup cabang", branch_price: "Harga cabang", breach: "Kebocoran data", breach_notice: "Pemberitahuan kebocoran",
   bank_account: "Rekening bank klinik", cash_move: "Perpindahan kas", petty_cash_count: "Hitungan kas kecil",
+  clinical_values_adopted: "Angka awal klinis", filler_rescue_answer: "Penawar filler",
   care_plan: "Rencana perawatan", campaign: "Kampanye", campaign_segment: "Segmen kampanye", cash_shift: "Kas shift", catalog_item: "Item katalog",
   catalog_version: "Versi katalog", clinical_incident: "Insiden klinis", clinical_media: "Foto klinis", clinical_request: "Permintaan klinis",
   commission_attribution: "Atribusi komisi", commission_rule: "Aturan komisi", complaint_task: "Tugas keluhan", consent: "Persetujuan pasien",
@@ -50,7 +51,7 @@ export const OBJECT_LABEL: Record<string, string> = {
   meta_webhook: "Pesan masuk WhatsApp", payment_webhook: "Kabar pembayaran", report: "Laporan", stock_disposal: "Pemusnahan stok",
   material_request: "Permintaan bahan", material_return: "Retur bahan", material_waste: "Bahan terbuang", medical_letter: "Surat medis",
   membership_revocation: "Pencabutan akses staf", onboarding_draft: "Draf onboarding", onboarding_grant: "Akses onboarding",
-  opened_vial: "Vial terbuka", outbound_message: "Pesan keluar", package: "Paket", package_session: "Sesi paket",
+  opened_vial: "Vial terbuka", cosmetic_handover_choice: "Penyerahan kosmetik", outbound_message: "Pesan keluar", package: "Paket", package_session: "Sesi paket",
   package_substitution: "Penggantian isi paket", patient: "Pasien", patient_segment: "Segmen pasien", payment_charge: "Tagihan pembayaran",
   payment_port: "Gerbang pembayaran", payout_batch: "Batch komisi", staff_employment: "Status kerja staf", pharmacy_recipe_item: "Resep bahan apotek",
   pharmacy_special_item: "Item khusus apotek", prescription: "Resep", procedure_consent: "Persetujuan tindakan", procedure_explanation: "Penjelasan dokter", consent_rule: "Aturan persetujuan", processor: "Pemroses data",
@@ -59,12 +60,12 @@ export const OBJECT_LABEL: Record<string, string> = {
   satusehat_code_map: "Pemetaan kode SATUSEHAT", satusehat_credential: "Kredensial SATUSEHAT", satusehat_error: "Galat SATUSEHAT",
   satusehat_practitioner_link: "Nomor IHS tenaga kesehatan", satusehat_practitioner_lookup: "Pencarian IHS tenaga kesehatan",
   selection: "Pilihan perawatan", setting_version: "Pengaturan", staff_branch: "Cabang staf", staff_commission_receivable: "Piutang komisi staf",
-  staff_duty: "Tugas staf", staff_invitation: "Undangan staf", staff_role: "Peran staf", staff_target: "Target staf", stock_batch: "Batch stok",
+  staff_duty: "Tugas staf", staff_invitation: "Undangan staf", staff_role: "Peran staf", staff_target: "Target staf", branch_target: "Target cabang", patient_voucher: "Voucher pasien", patient_referral: "Diajak oleh", stock_batch: "Batch stok",
   stock_count: "Hitung stok", stock_item: "Item stok", subledger: "Buku pembantu", supplier: "Pemasok", supplier_credit_note: "Nota kredit pemasok", handover_settlement: "Penyelesaian produk tanpa tagihan",
   supplier_invoice: "Tagihan pemasok", supplier_payment: "Pembayaran pemasok", supplier_receipt: "Penerimaan dari pemasok",
-  supplier_return: "Retur pemasok", support_session: "Sesi dukungan vendor", survey: "Survei", tax_profile: "Profil pajak",
+  supplier_return: "Retur pemasok", support_session: "Sesi dukungan KlinikMu", survey: "Survei", tax_profile: "Profil pajak",
   tenant_export: "Ekspor data klinik", treatment_execution: "Pelaksanaan tindakan", vat_input_credit: "Kredit pajak masukan",
-  vat_payment: "Setoran PPN", vendor_payment_attempt: "Pembayaran ke vendor", vendor_request: "Permintaan vendor", visit: "Kunjungan",
+  vat_payment: "Setoran PPN", vendor_payment_attempt: "Pembayaran ke KlinikMu", vendor_request: "Permintaan KlinikMu", visit: "Kunjungan",
   wa_number: "Nomor WhatsApp", wa_template: "Templat WhatsApp", waba_account: "Akun WhatsApp Business", waitlist_entry: "Daftar tunggu",
 };
 export const objectLabel = (kind: string) => OBJECT_LABEL[kind] ?? "Data lain";
@@ -94,11 +95,12 @@ const VENDOR_ACTION: Record<string, string> = {
   checklist_set: "Ceklis onboarding diperbarui", onboarding_invite: "Undangan staf klinik disiapkan", onboarding_read: "Data onboarding dibaca", onboarding_write: "Data onboarding diubah",
   support_open: "Sesi dukungan diajukan", support_extend: "Sesi dukungan diperpanjang", support_end: "Sesi dukungan diakhiri", support_bind: "Data dibaca dalam sesi dukungan",
   support_scope_decide: "Cakupan sesi dukungan diputuskan", billing_read: "Tagihan server dibaca", billing_request: "Pengajuan tagihan dibuat", billing_decide: "Pengajuan tagihan diputuskan",
-  billing_cancel: "Pengajuan tagihan dibatalkan", billing_issue: "Tagihan server diterbitkan", vendor_invoice_issue: "Tagihan server diterbitkan", billing_attempt_note: "Catatan pembayaran tagihan server ditambahkan",
+  billing_cancel: "Pengajuan tagihan dibatalkan", billing_issue: "Tagihan server diterbitkan", billing_transfer_record: "Transfer tagihan server dicatat", billing_transfer_decide: "Transfer tagihan server diputuskan",
+  billing_tax_invoice: "Nomor faktur pajak tagihan server dicatat", billing_slip_file: "Bukti potong PPh 23 dibuka", billing_slip_decide: "Bukti potong PPh 23 diputuskan", vendor_invoice_issue: "Tagihan server diterbitkan", billing_attempt_note: "Catatan pembayaran tagihan server ditambahkan",
   vendor_invoice_settled: "Tagihan server lunas", vendor_bayar_finish: "Pembayaran tagihan server selesai", vendor_advice_amount_mismatch: "Nominal pembayaran tagihan server berbeda",
-  vendor_actions_export: "Catatan tindakan vendor diekspor", actions_read: "Catatan tindakan vendor dibaca", integrations_read: "Status integrasi dibaca",
+  vendor_actions_export: "Catatan tindakan KlinikMu diekspor", actions_read: "Catatan tindakan KlinikMu dibaca", integrations_read: "Status integrasi dibaca",
   lifecycle_request: "Perubahan status klinik diajukan", lifecycle_decide: "Perubahan status klinik diputuskan", lifecycle_cancel: "Perubahan status klinik dibatalkan",
-  request_decide: "Pengajuan vendor diputuskan", request_cancel: "Pengajuan vendor dibatalkan", request_consume: "Pengajuan vendor diterapkan",
+  request_decide: "Pengajuan KlinikMu diputuskan", request_cancel: "Pengajuan KlinikMu dibatalkan", request_consume: "Pengajuan KlinikMu diterapkan",
 };
 const isVendor = (role: string | null) => role?.startsWith("vendor:") ?? false;
 type Said = { action: string; actingRole?: string | null; objectKind: string };
@@ -109,9 +111,9 @@ export function actorRole(role: string | null): string | null {
   if (!role) return null;
   if (!isVendor(role)) return ROLE_LABEL[role as Role] ?? "Peran lain";
   const r = VENDOR_ROLE[role.slice(7)];
-  return r ? `Tim vendor (${r})` : "Tim vendor";
+  return r ? `Tim KlinikMu (${r})` : "Tim KlinikMu";
 }
-export const rowObject = (r: Said) => (vendorRow(r) ? "Layanan vendor" : objectLabel(r.objectKind));
+export const rowObject = (r: Said) => (vendorRow(r) ? "Layanan KlinikMu" : objectLabel(r.objectKind));
 
 // reason_code → the row title (the action alone says "Perubahan data atau pengaturan" for a booking).
 const REASON_LABEL: Record<string, string> = {
@@ -121,7 +123,7 @@ const REASON_LABEL: Record<string, string> = {
   invoice_tax_document_recorded: "Faktur pajak tagihan dicatat", invoice_tax_document_removed: "Catatan faktur pajak dibatalkan",
   handover_settled: "Produk tanpa tagihan diselesaikan", handover_settlement_requested: "Minta persetujuan produk gratis atau hilang",
   // Clinical reads
-  exam_viewed: "Membuka lembar pemeriksaan", record_viewed: "Membuka rekam medis tertanda", intake_viewed: "Membuka intake",
+  exam_viewed: "Membuka lembar pemeriksaan", followup_phone_shown: "Membuka nomor HP pasien dari Tindak Lanjut", record_viewed: "Membuka rekam medis tertanda", intake_viewed: "Membuka intake",
   consent_viewed: "Membuka persetujuan tindakan", consent_text_viewed: "Membuka teks persetujuan", clinical_request_viewed: "Membuka permintaan klinis",
   dispensing_viewed: "Membuka penyerahan obat", letter_viewed: "Membuka surat medis", prescription_viewed: "Membuka resep", prescription_copied: "Membuat salinan resep",
   incident_read: "Membuka insiden klinis", incident_prefill: "Mengambil data untuk laporan insiden", incident_print: "Mencetak insiden", incident_print_outside: "Mencetak insiden untuk pihak luar", media_listed: "Membuka daftar foto klinis", media_token_issued: "Membuka foto klinis",
@@ -134,6 +136,9 @@ const REASON_LABEL: Record<string, string> = {
   letter_correction_requested: "Mengajukan koreksi surat medis", letter_corrected: "Koreksi surat medis diterapkan",
   letter_correction_rejected: "Koreksi surat medis ditolak", letter_correction_cancelled: "Koreksi surat medis dibatalkan",
   prescription_drafted: "Membuat draf resep", prescription_signed: "Menandatangani resep", consent_recorded: "Mencatat persetujuan tindakan",
+  // Apotek (0328, 0330)
+  cosmetic_handover_on: "Mengaktifkan penyerahan kosmetik oleh front office", cosmetic_handover_off: "Mematikan penyerahan kosmetik oleh front office",
+  stock_recall_letter: "Mencatat surat penarikan batch", stock_disposal_notice: "Mencatat laporan pemusnahan",
   consent_withdrawn: "Persetujuan ditarik", dispensing_handed: "Menyerahkan obat", treatment_started: "Memulai tindakan",
   treatment_completed: "Menyelesaikan tindakan", treatment_medical_stop: "Menghentikan tindakan (alasan medis)",
   treatment_clinic_stop: "Menghentikan tindakan (kendala klinik)", treatment_patient_stop: "Menghentikan tindakan (pilihan pasien)",
@@ -154,17 +159,17 @@ const REASON_LABEL: Record<string, string> = {
   branch_paper_recorded: "Mencatat dokumen cabang", branch_paper_downloaded: "Mengunduh dokumen cabang",
   credential_recorded: "Izin staf dicatat", credential_verified: "Izin staf diverifikasi", credential_rejected: "Izin staf ditolak",
   credential_suspended: "Izin staf ditangguhkan", credential_revoked: "Izin staf dicabut",
-  leave_added: "Cuti atau izin staf dicatat", leave_cancelled: "Cuti atau izin staf dibatalkan", roster_week_set: "Jadwal kerja staf disimpan",
+  leave_added: "Cuti atau izin staf dicatat", leave_cancelled: "Cuti atau izin staf dibatalkan", leave_returned: "Staf kembali bekerja sebelum cutinya selesai", roster_week_set: "Jadwal kerja staf disimpan",
   credential_verified_alone: "Memeriksa sendiri izin Penanggung Jawab Klinik", credential_proof_downloaded: "Mengunduh berkas pemeriksaan izin",
   owner_grant_withdrawn: "Membatalkan permintaan menjadi Owner",
   evidence_approved: "Menyetujui bukti kepatuhan", evidence_rejected: "Menolak bukti kepatuhan", evidence_revoked: "Mencabut persetujuan bukti kepatuhan",
   role_grant_requested: "Mengajukan pemberian peran", role_grant_approved: "Menyetujui pemberian peran", role_grant_rejected: "Menolak pemberian peran",
   substitution_requested: "Mengajukan penggantian isi paket", substitution_approved: "Menyetujui penggantian isi paket",
-  substitution_declined: "Menolak penggantian isi paket", support_scope_approved: "Menyetujui cakupan sesi vendor",
-  support_scope_rejected: "Menolak cakupan sesi vendor", addition_released: "Mengizinkan tindakan tambahan sebelum bayar",
-  ended_by_owner: "Sesi vendor diakhiri Owner",
+  substitution_declined: "Menolak penggantian isi paket", support_scope_approved: "Menyetujui cakupan sesi KlinikMu",
+  support_scope_rejected: "Menolak cakupan sesi KlinikMu", addition_released: "Mengizinkan tindakan tambahan sebelum bayar",
+  ended_by_owner: "Sesi KlinikMu diakhiri Owner",
   // Money
-  payment_received: "Menerima pembayaran", refund_cash_requested: "Mengajukan refund uang", refund_cash_paid: "Membayar refund",
+  payment_received: "Menerima pembayaran", promo_taken_off: "Melepas kode promo dari tagihan", refund_cash_requested: "Mengajukan refund uang", refund_cash_paid: "Membayar refund",
   refund_requested: "Mengajukan refund ke saldo", refund_withdrawn: "Menarik refund", balance_payout_requested: "Mengajukan pencairan saldo", balance_paid_out: "Mencairkan saldo", invoice_line_taken_off: "Membatalkan item tagihan",
   refund_to_balance: "Refund ke saldo", refund_absorbed_by_fee: "Refund habis untuk biaya", receivable_created: "Mencatat piutang",
   receivable_collected: "Menerima pelunasan piutang", receivable_written_off: "Menghapus buku piutang", cash_shift_opened: "Membuka kas shift",
@@ -188,9 +193,10 @@ const REASON_LABEL: Record<string, string> = {
   interrupted_to_balance: "Tindakan terhenti, nilainya ke saldo",
   clinic_cause: "Membatalkan janji karena kendala klinik",
   // Exports
-  journal_exported: "Mengekspor jurnal", stock_card_exported: "Mengekspor Kartu Stok", evidence_downloaded: "Mengunduh bukti kepatuhan", breach_notice_downloaded: "Mengunduh bukti pemberitahuan kebocoran",
+  journal_exported: "Mengekspor jurnal", stock_card_exported: "Mengekspor Kartu Stok", recall_recipients_exported: "Mengekspor penerima batch yang ditarik", evidence_downloaded: "Mengunduh bukti kepatuhan", breach_notice_downloaded: "Mengunduh bukti pemberitahuan kebocoran",
   export_requested: "Meminta ekspor data klinik", export_released: "Ekspor data klinik dirilis", expense_receipt_read: "Membuka bukti biaya",
-  commission_export: "Mengekspor komisi", bill_print_opened: "Membuka cetak tagihan",
+  commission_export: "Mengekspor komisi", bill_print_opened: "Membuka cetak tagihan", bad_debt_list_exported: "Mengunduh daftar piutang tak tertagih", commission_tax_corrected: "Mengoreksi pajak komisi",
+  staff_deduction_agreement_set: "Mencatat kesepakatan potongan utang staf",
   // Refusals
   role_forbidden: "Akses ditolak: peran tidak berwenang", patient_not_found: "Akses ditolak: pasien tidak ditemukan",
   // Data and settings changes
@@ -235,13 +241,14 @@ const REASON_LABEL: Record<string, string> = {
   product_declined: "Produk atau obat ditandai tidak diambil", product_decline_withdrawn: "Tanda tidak diambil dicabut", product_decline_settled: "Produk atau obat dibatalkan karena tidak diambil",
   dispensing_released: "Obat diizinkan diserahkan sebelum dibayar", release_options_viewed: "Keluhan dan insiden untuk obat gratis dilihat", stock_sampled: "Sampel dicatat",
   dispensing_prepared: "Obat disiapkan", dispensing_cancelled: "Penyerahan obat dibatalkan", period_locked: "Periode buku dikunci",
-  tax_profile_changed: "Profil pajak diubah", catalog_version_published: "Versi katalog diterbitkan", evidence_uploaded: "Bukti kepatuhan diunggah",
+  tax_profile_changed: "Profil pajak diubah", catalog_version_published: "Versi katalog diterbitkan", evidence_uploaded: "Bukti kepatuhan diunggah", evidence_proposal_signed: "Usulan aplikasi dibaca dan ditandatangani",
   breach_recorded: "Kebocoran data dicatat", dsr_logged: "Permintaan data pasien dicatat", dsr_closed: "Permintaan data pasien ditutup",
   selection_confirmed: "Pilihan perawatan dikonfirmasi", session_reserved: "Sesi paket dipesan", session_released: "Sesi paket dilepas",
   template_saved: "Templat dokumen disimpan", processor_added: "Pemroses data ditambahkan", survey_recorded: "Survei dicatat",
   waitlist_added: "Masuk daftar tunggu", import_batch_applied: "Impor data diterapkan", public_site_published: "Situs klinik diterbitkan",
   media_uploaded: "Foto klinis diunggah", media_removed: "Foto klinis dihapus", media_area_face: "Foto ditandai wajah", media_area_body: "Foto ditandai badan", media_area_intimate: "Foto ditandai area pribadi",
   consent_explained: "Dokter mengonfirmasi penjelasan tindakan", consent_withdrawal_recorded: "Penarikan persetujuan secara tertulis disimpan", consent_rule_set: "Aturan persetujuan diubah", control_scheduled: "Kontrol dijadwalkan", control_moved: "Tanggal kontrol diganti", service_interval_confirmed: "Jarak perawatan dikonfirmasi",
+  clinical_values_adopted: "Angka awal klinis dikonfirmasi", filler_rescue_answered: "Jawaban penawar filler disimpan",
   treatment_earlier_than_advised: "Tindakan dimulai lebih awal dengan alasan", followup_call_reached: "Telepon pasien dicatat", followup_call_missed: "Telepon tidak terhubung",
   followup_call_message_sent: "Pesan netral dikirim", followup_call_call_again: "Dokter meminta telepon ulang", followup_call_stopped: "Dokter menghentikan telepon",
   satusehat_room_set: "Ruang periksa SATUSEHAT diisi", satusehat_practitioner_set: "Nomor IHS tenaga kesehatan diisi",
@@ -254,7 +261,7 @@ const REASON_LABEL: Record<string, string> = {
   medicine_compounded: "Obat racikan dibuat",
   wa_template_saved: "Templat WhatsApp disimpan", campaign_saved: "Kampanye disimpan", campaign_scheduled: "Kampanye dijadwalkan",
   promo_code_created: "Kode promo dibuat", branch_price_set: "Harga cabang ditetapkan", po_created: "PO dibuat", po_approval_requested: "Persetujuan PO diminta", po_approval_superseded: "Persetujuan PO gugur karena PO diubah", goods_received: "Barang diterima",
-  supplier_created: "Pemasok ditambahkan", staff_target_set: "Target staf ditetapkan", commission_rule_prepared: "Aturan komisi disiapkan",
+  supplier_created: "Pemasok ditambahkan", staff_target_set: "Target staf ditetapkan", branch_target_set: "Target cabang ditetapkan", voucher_given: "Voucher diberikan ke pasien", voucher_withdrawn: "Voucher ditarik", referral_recorded: "Pengajak pasien dicatat", referral_removed: "Pengajak pasien dihapus", commission_rule_prepared: "Aturan komisi disiapkan",
   segment_saved: "Segmen pasien disimpan", record_access_checked: "Akses rekam medis bulanan diperiksa",
 };
 
@@ -263,7 +270,7 @@ export function rowTitle(r: { action: string; reasonCode: string | null; objectK
   if (r.action === "break_glass") return ACTION_LABEL.break_glass;
   const byReason = r.reasonCode ? REASON_LABEL[r.reasonCode] : undefined;
   if (byReason) return byReason;
-  if (vendorRow(r)) return VENDOR_ACTION[r.objectKind] ?? "Tindakan tim vendor";
+  if (vendorRow(r)) return VENDOR_ACTION[r.objectKind] ?? "Tindakan tim KlinikMu";
   if (r.action === "settings_change") return `${objectLabel(r.objectKind)} diubah`;
   return ACTION_LABEL[r.action] ?? "Kejadian lain";
 }

@@ -12,7 +12,7 @@ import { when } from "../labels";
 import { loadOverview } from "../peringatan/data";
 import { OpeningTotals } from "./opening";
 
-export const metadata: Metadata = { title: "Nilai Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Nilai Stok" };
 const TITLE = "Nilai Stok";
 const num = new Intl.NumberFormat("id-ID");
 const rp = (n: number) => `Rp${num.format(n)}`;

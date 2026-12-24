@@ -11,6 +11,7 @@ import { type Branch, listBranches } from "../../../modules/org/branches/branche
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { listOf, queueBoard, type Ticket } from "../../../modules/visits/queue/queue";
+import { waitingForChoice } from "../../../modules/pharmacy/choices";
 import { type ArrivalFacts, arrivalFactsOrNull, closingOpen, type Today, today } from "../../../modules/visits/visits";
 import { READERS as KASIR_READERS } from "../kasir/labels";
 import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
@@ -22,7 +23,7 @@ export type HariIniData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, { number: string; list: string }>; facts: ArrivalFacts | null; late: Record<string, Date>; sales: Record<string, string>; undone: string[]; openPack: boolean };
+  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, { number: string; list: string }>; facts: ArrivalFacts | null; late: Record<string, Date>; sales: Record<string, string>; undone: string[]; choosing: string[]; openPack: boolean };
 
 export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> {
   const rc = await requestContext();
@@ -75,7 +76,20 @@ export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> 
       await db.query("rollback to savepoint hari_ini_undone");
       if (!(e instanceof CommandError)) console.error("hari-ini: undone reader failed", { error: e instanceof Error ? e.name : "unknown" });
     }
+    // The doctor is done and the BC still has the plan to talk over (Pasienku ▸ Siap Diskusi Pilihan): closing is not the next step. Read as the front
+    // desk; the others' board stays as it was.
+    let choosing: string[] = [];
+    if (c.actingRole === "fo_cashier") {
+      await db.query("savepoint hari_ini_choosing");
+      try {
+        choosing = (await waitingForChoice(db, branch.id, board.visits.map((v) => ({ id: v.id, closed: v.closedAt !== null, doctor: v.doctor })), async () => true)).map((v) => v.id);
+        await db.query("release savepoint hari_ini_choosing");
+      } catch (e) {
+        await db.query("rollback to savepoint hari_ini_choosing");
+        if (!(e instanceof CommandError)) console.error("hari-ini: choice reader failed", { error: e instanceof Error ? e.name : "unknown" });
+      }
+    }
     const late = await lateArrivals(db, board.arrivals.map((a) => a.id));
-    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers, facts, late, sales, undone, openPack: PACKAGE_READERS.has(c.actingRole) };
+    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers, facts, late, sales, undone, choosing, openPack: PACKAGE_READERS.has(c.actingRole) };
   });
 }

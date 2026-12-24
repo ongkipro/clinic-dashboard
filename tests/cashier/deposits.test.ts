@@ -5,6 +5,7 @@
 // expired hold refused, SET-10 off or the item's DP off refused, one DP per appointment, idempotent replay and conflict, methods,
 // the apply room rule and VAT move, a void refused after apply, roles, branches and tenants, auditor masking, the guard.
 // Synthetic data (MIG-2).
+import { forfeitTerms } from "./dp-forfeit";
 import type { DiscountWhy } from "../../src/modules/cashier/discounts/reasons";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -161,6 +162,7 @@ beforeAll(async () => {
   await setupBranch(A, OWN, [DOC.staffId], [svc.itemId, nodp.itemId]);
   await setupBranch(A, OWN, [DOC2.staffId], [svc.itemId, nodp.itemId], A.b2); // a doctor's shifts may not overlap across branches
   await dpOn(OWN);
+  await as(OWN, forfeitTerms);
 }, 300_000);
 afterAll(async () => {
   await app?.end();
@@ -188,11 +190,12 @@ describe("Terima DP", () => {
     // The struk reads DP booking and the patient's MRN; the auditor gets it masked.
     const rc = await as(FO, (db) => getReceipt(db, r.receipt_id));
     expect(rc.invoice_id).toBeNull();
-    // DEC-138 (10): patient and RM, cashier, the service's DP line, subtotal and a PPN line (exempt service: Tanpa PPN)
+    // DEC-138 (10): patient and RM, cashier, the service's DP line, subtotal; a clinic without PKP prints no word PPN (T6)
     expect(rc.body).toMatch(/Pasien Pasien DP · RM-\d+/);
     expect(rc.body).toMatch(/\nKasir \S/);
     expect(rc.body).toMatch(/DP booking .* Rp200\.000/);
-    expect(rc.body).toMatch(/Subtotal Rp200\.000\nTanpa PPN/);
+    expect(rc.body).toMatch(/Subtotal Rp200\.000\n/);
+    expect(rc.body).not.toContain("PPN");
     expect(rc.body).toMatch(/Total dibayar Rp200\.000/);
     const ra = await as(AU, (db) => getReceipt(db, r.receipt_id));
     expect(ra.body).not.toMatch(/RM-\d/);
@@ -543,6 +546,7 @@ describe("the PKP gross variants (6 and 17): VAT reversed on a move or refund, c
     tx = await service({ own: COWN, fh: CFH }, "DP-PKP", { tax_category: "taxable_service", tax_basis: "Jasa", normal_price: 1_665_000, booking_dp_enabled: true, booking_dp_amount: 222_000 });
     await setupBranch(C, COWN, [CDOC.staffId], [tx.itemId]);
     await dpOn(COWN);
+    await as(COWN, forfeitTerms);
     // T-080 (PR-72): the variants discount a line to the balance amount; SET-12 lets FO apply it here.
     await as(COWN, (db) => changeSetting(db, { key: "SET-12", branchId: null, value: { fo_persen: 100, manajer_persen: 10, manajer_rupiah: 500_000 }, reason: "Uji diskon FO" }));
     const pdf = Buffer.from(`%PDF-1.7\nsaran pajak dp\n%%EOF\n`);

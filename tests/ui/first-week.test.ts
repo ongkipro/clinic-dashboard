@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), usePathname: () => io.path }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => { throw new Error("no database for a refused role"); } }));
 
-const { NotOpenArea } = await import("../../src/components/shell/not-open");
+const { NotOpenArea, WhenOpen } = await import("../../src/components/shell/not-open");
 const { beforeLive } = await import("../../src/components/shell/context");
 const { ErrorState } = await import("../../src/components/ui/states");
 const { ListPage } = await import("../../src/components/templates/templates");
@@ -23,6 +23,8 @@ const { roleChoices } = await import("../../src/app/(app)/staf/roles");
 const { trendFinding } = await import("../../src/app/(app)/ringkasan/owner/model");
 const { OPENING_SHEETS, templateOf } = await import("../../src/modules/import/opening-sheet");
 
+const { roomsToCallTo } = await import("../../src/modules/visits/queue/queue");
+
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const FAIL = "Keluhan belum dapat ditampilkan.";
 const page = (notOpen: boolean, role: "owner" | "fo_cashier" | "facility_head" = "fo_cashier") =>
@@ -32,10 +34,17 @@ describe("a clinic that is not open yet", () => {
   beforeEach(() => { io.path = "/keluhan"; });
   it("one line above every page, and patient work says what it waits for; a live clinic keeps the page's own words", () => {
     expect(page(false)).toBe(`${FAIL} Coba Lagi`);
-    expect(page(true)).toBe("Klinik belum dibuka. Pasien belum bisa dilayani. Owner dan KlinikMu masih menyiapkannya. Halaman ini baru terisi setelah klinik dibuka. Coba Lagi");
+    expect(page(true)).toBe("Klinik belum dibuka. Pasien belum bisa dilayani. Owner dan KlinikMu masih menyiapkannya. Halaman ini baru terisi setelah klinik dibuka."); // nothing failed, so no "Coba Lagi"
     const list = h(ListPage, { title: "Ekspor", state: { kind: "error", message: FAIL, retryHref: "/ekspor" } });
     io.path = "/ekspor";
     expect(text(renderToStaticMarkup(h(NotOpenArea, { notOpen: true, role: "owner", children: list })))).toContain("Halaman ini baru terisi setelah klinik dibuka.");
+  });
+  it("the room home of a nurse shows that one line and none of its cards; a page outside patient work keeps them", () => {
+    const home = h(WhenOpen, { before: "Halaman ini baru terisi setelah klinik dibuka.", children: "Jadwal ruang belum dapat ditampilkan." });
+    const at = (path: string, notOpen: boolean) => { io.path = path; return text(renderToStaticMarkup(h(NotOpenArea, { notOpen, role: "nurse", children: home }))); };
+    expect(at("/ringkasan/peran", true)).not.toContain("belum dapat ditampilkan");
+    expect(at("/ringkasan/peran", false)).toBe("Jadwal ruang belum dapat ditampilkan.");
+    expect(at("/stok", true)).toContain("belum dapat ditampilkan");
   });
   it("from the first sign-in of the owner until it is live, not when it is suspended or closed", () => {
     expect(["provisioning", "onboarding", "live", "suspended", "exit", "closed", undefined].filter(beforeLive)).toEqual(["provisioning", "onboarding"]);
@@ -91,11 +100,42 @@ describe("something to start from", () => {
     const row = { scope: "tenant" as const, status: "missing" as const, mayAct: true, mayDecide: false };
     expect(nextStep({ ...row, area: "clinical" })).toMatch(/^Unggah dokumen yang sudah ditandatangani/);
     expect(nextStep({ ...row, area: "tax" })).toMatch(/^Unggah bukti dari ahlinya/);
+    expect(nextStep({ ...row, area: "privacy", obligationKey: "processor_agreement_signed" })).toMatch(/^Minta naskahnya ke KlinikMu, tanda tangani, lalu unggah\. Setelah itu Owner menyetujuinya/);
   });
   it("every role that can be invited says what it does; the import template carries the clinic's own branch code; an empty chart claims nothing", () => {
-    for (const r of roleChoices(true)) expect(r.hint, r.value).toBeTruthy();
+    const roles = roleChoices(true);
+    for (const r of roles) expect(r.hint, r.value).toBeTruthy();
+    const hint = (role: string) => roles.find((r) => r.value === role)!.hint;
+    for (const role of ["owner", "manager", "facility_head", "records_officer", "doctor", "finance"]) expect(hint(role), role).toContain("Masuk memakai aplikasi autentikator");
+    for (const role of ["nurse", "therapist"]) expect(hint(role), role).toContain("untuk menandatangani catatan tindakan");
+    for (const role of ["fo_cashier", "bc", "pharmacist", "purchasing"]) expect(hint(role), role).not.toContain("autentikator");
     for (const s of OPENING_SHEETS) { expect(templateOf(s, "BDG")).toContain("BDG"); expect(templateOf(s, "BDG")).not.toContain("CAB01"); }
     const nil = { state: "value" as const, rp: 0 };
     expect(trendFinding([{ label: "a", k1: nil, k2: nil }] as never)).toBe("Belum ada uang masuk atau layanan selesai");
+  });
+});
+
+describe("the vendor console sends one request per press", () => {
+  it("two presses of the same button share one request and its answer; the next press asks again", async () => {
+    const { post } = await import("../../src/app/vendor/_lib/post");
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => { const nth = sent.push(`${url} ${init.body}`); await new Promise((r) => setTimeout(r, 5)); return Response.json({ ok: true, link: `l${nth}` }); });
+    try {
+      const [a, b, c] = await Promise.all([post("owner-invite-approve", { invitationId: "i" }), post("owner-invite-approve", { invitationId: "i" }), post("owner-invite-approve", { invitationId: "j" })]);
+      expect(a).toEqual({ ok: true, data: { ok: true, link: "l1" } });
+      expect(b).toBe(a);
+      expect(c).not.toBe(a);
+      expect(sent).toHaveLength(2);
+      await post("owner-invite-approve", { invitationId: "i" });
+      expect(sent).toHaveLength(3);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("the first patient called", () => {
+  it("the room list opens on a doctor's room, not on Farmasi because F comes first", () => {
+    const rooms = ["Farmasi", "Ruang Baru", "Ruang Dokter", "Ruang Tindakan"].map((name) => ({ id: name, name }));
+    const kinds = [{ id: "Farmasi", kind: "pharmacy" }, { id: "Ruang Tindakan", kind: "treatment" }, { id: "Ruang Dokter", kind: "consultation" }];
+    expect(roomsToCallTo(rooms, kinds).map((r) => r.name)).toEqual(["Ruang Dokter", "Ruang Tindakan", "Ruang Baru", "Farmasi"]);
   });
 });

@@ -4,6 +4,7 @@
 // map version stamped on automatic entries and written where the accountant's approval binds (G4); RLS: owner / finance / auditor read,
 // other roles and other tenants read nothing, the app writes nothing directly. Then the posting rules (money scenarios 1–20, G1 b).
 // Synthetic data (MIG-2).
+import { forfeitTerms } from "../cashier/dp-forfeit";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -678,6 +679,7 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
       if (days.length) await as(OWN, (db) => setWeek(db, A.b1, week, [DOC.staffId], days.map((d) => ({ staffId: DOC.staffId, date: d, starts: "00:00", ends: "23:45", kind: "work" as const }))));
     }
     await as(OWN, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP" }));
+    await as(OWN, forfeitTerms);
   });
 
   it("scenario 6: DP received in cash (S6-J1); moved ≥ 24 h (S6a-J2); forfeited by a no-show (S6b-J2, PENDING A-10, draft); applied on arrival (S6e-J2)", async () => {
@@ -789,6 +791,7 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
       if (days.length) await as(cown, (db) => setWeek(db, C.b1, week, [cdoc.staffId], days.map((d) => ({ staffId: cdoc.staffId, date: d, starts: "00:00", ends: "23:45", kind: "work" as const }))));
     }
     await as(cown, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP" }));
+    await as(cown, forfeitTerms);
     const pdf = Buffer.from("%PDF-1.7\nsaran pajak dp buku besar\n%%EOF\n");
     const { fileId } = await as(cfin, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: "2026-10-01" }));
     const ev = (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id;

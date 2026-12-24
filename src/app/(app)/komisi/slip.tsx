@@ -33,7 +33,7 @@ export function SlipDocument({ s, back }: { s: Slip; back: { label: string; href
           </tbody>
         </table>
         {debt > 0 && <p>{`${s.recovered === null ? "Dibawa ke bulan berikutnya" : "Sisa yang masih harus dikembalikan"}: ${rp(debt)}. Dipotong dari komisi berikutnya.`}</p>}
-        <p>{s.withheld === null ? "Jumlah ini sebelum pajak penghasilan. Pajaknya dihitung oleh penasihat pajak klinik." : "Pajak dihitung oleh penasihat pajak klinik."}</p>
+        <p>{s.withheld === null ? "Jumlah ini sebelum pajak penghasilan. Pajaknya dihitung bagian keuangan klinik." : "Pajak dihitung dan diperiksa bagian keuangan klinik."}</p>
       </PrintDocument>
     </>
   );

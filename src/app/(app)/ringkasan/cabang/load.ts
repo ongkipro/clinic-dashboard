@@ -9,10 +9,11 @@ import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
+import { branchTargets } from "../../../../modules/commission/targets/targets";
 import { type Filter, parseFilter, resolveView, type ViewState } from "./model";
 import { readBranchSummary } from "./reader";
 import { part } from "../part";
-import { readBranchToday, transferDifferencesAt } from "./today";
+import { leftWorkAt, readBranchToday, transferDifferencesAt } from "./today";
 
 export const PATH = "/ringkasan/cabang";
 // Panel 2 decision 2 routing intents (targets not on main yet; applied at mount, never here)
@@ -45,10 +46,12 @@ export async function cabangIn(db: pg.ClientBase, role: Role, activeBranchId: st
     if (!branches.some((b) => b.id === activeBranchId)) throw new CommandError("ERR_NOT_FOUND"); // another tenant's branch (TEN-1)
     // first the counts that take no staff_access lock, then the summary, whose last four reads take it (DEC-220)
     const now = await readBranchToday(db, activeBranchId);
+    const target = await part(db, () => branchTargets(db, { branchId: activeBranchId })); // takes no staff_access lock
     const raw = await readBranchSummary(db, activeBranchId, role);
     const transferDifferences = await part(db, () => transferDifferencesAt(db, activeBranchId));
+    const leftWork = await part(db, () => leftWorkAt(db, activeBranchId));
     await db.query("release savepoint ringkasan_cabang_page");
-    return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: true, raw, now: { ...now, transferDifferences } } }) };
+    return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: true, raw, now: { ...now, target, transferDifferences, leftWork } } }) };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_cabang_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };

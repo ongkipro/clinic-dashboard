@@ -26,7 +26,7 @@ import { AddBeneficiaryForm, CancelForm, InterruptedForm, ReleaseForm, RemoveBen
 import { ToBalance } from "../../dp/forms";
 import { OpeningDepositForm } from "../opening-deposit";
 
-export const metadata: Metadata = { title: "Paket & Saldo — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Paket & Saldo — Kasir" };
 
 const PKG: Record<string, { label: string; tone: StatusTone }> = {
   active: { label: "Aktif", tone: "success" }, expired: { label: "Kedaluwarsa", tone: "locked" }, cancelled: { label: "Dibatalkan", tone: "neutral" },
@@ -168,8 +168,8 @@ async function Body({ params, searchParams }: Props) {
                     {`Bayar Cicilan · sisa ${rp(x.outstanding)}`}
                   </Link>
                 )}
-                <Link href={`/kasir/paket-saldo/${owner}/perpanjang/${x.id}`} className={`${buttonVariants({ variant: "ghost" })} no-underline`}>{EXTENDERS.has(d.role) ? "Perpanjang" : "Riwayat Masa Berlaku"}</Link>
-                {p.can_cancel && <CancelForm ctx={d.ctx} pkg={x.id} />}
+                <Link href={`/kasir/paket-saldo/${owner}/perpanjang/${x.id}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>{EXTENDERS.has(d.role) ? "Perpanjang" : "Riwayat Masa Berlaku"}</Link>
+                {p.can_cancel && <CancelForm ctx={d.ctx} pkg={x.id} vatDrops={d.taxed.includes(x.id)} />}
               </div>
             )}
           </article>
@@ -213,6 +213,7 @@ async function Body({ params, searchParams }: Props) {
     <div className="grid min-w-0 gap-3">
       <p className="m-0 text-2xl font-bold leading-8 tabular-nums">{rp(b.balance)}</p>
       <p className={muted}>Saldo tidak kedaluwarsa dan bisa dipakai bayar apa pun di Kasir.</p>
+      {d.vatPaid > 0 && <p className={muted}>{`PPN sudah dibayar untuk ${rp(d.vatPaid)}. Bagian ini dipakai lebih dulu untuk layanan dan produk yang kena PPN.`}</p>}
       {b.balance > 0 && PAYERS.has(d.role) && <Link href={`/kasir/paket-saldo/${owner}/cairkan`} className={`${buttonVariants({ variant: "outline" })} justify-self-start no-underline`}>Cairkan Saldo</Link>}
       {b.entries.length === 0 ? <p className={muted}>Belum ada mutasi saldo.</p> : (
         <ul aria-label="Mutasi saldo" className="m-0 grid min-w-0 list-none divide-y divide-border border-t border-border p-0 text-sm">
@@ -246,7 +247,7 @@ async function Body({ params, searchParams }: Props) {
   );
   const sale = !d.ctx.b ? <p className={muted}>Pilih cabang aktif dulu untuk menjual paket. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p>
     : d.packages.length === 0 ? <p className={muted}>Belum ada paket aktif di katalog.</p>
-    : <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} bcs={d.bcs} preset={{ ...(typeof paket === "string" ? { item: paket } : {}), ...(typeof bc === "string" ? { bc } : {}) }} />;
+    : <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} offers={d.offers} bcs={d.bcs} preset={{ ...(typeof paket === "string" ? { item: paket } : {}), ...(typeof bc === "string" ? { bc } : {}) }} />;
   const deposits = (
     <Announcer>
     <div className="grid min-w-0 gap-4">

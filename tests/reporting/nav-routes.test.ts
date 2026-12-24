@@ -329,7 +329,7 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     expect(data.totals.manualDiscountTotal).toBe(205_000);
     expect(data.totals.paidRefundTotal).toBe(0);
     expect(data.totals.cashVarianceTotal).toBe(-50_000); // summed once
-    expect(data.cashVariances.filter((c) => c.shiftId === shiftId).map((c) => c.seq).sort()).toEqual([1, 2]); // both listed
+    expect(data.cashVariances.filter((c) => c.shiftId === shiftId).map((c) => [c.seq, c.replaced]).sort()).toEqual([[1, true], [2, false]]); // both listed, the first one marked as counted again
     expect(data.voids.length).toBeGreaterThanOrEqual(1);
     expect(data.totals.voidTotal).toBeGreaterThan(0);
     expect(data.cashVariances.some((c) => c.difference === -50_000)).toBe(true);

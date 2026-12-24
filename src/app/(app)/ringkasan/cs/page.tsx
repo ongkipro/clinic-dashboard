@@ -7,7 +7,7 @@ import { Main } from "../../kasir/frame";
 import { csBody, type SearchParams } from "./body";
 import { CS_LOADING } from "./cells";
 
-export const metadata: Metadata = { title: "Ringkasan CS — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ringkasan CS" };
 
 async function Body({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return csBody(searchParams);

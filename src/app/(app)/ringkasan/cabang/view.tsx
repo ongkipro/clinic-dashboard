@@ -3,6 +3,7 @@
 // ini (K19, completions), and one quiet line for what no reader gives yet; what stands beside what per page width: cells.ts. Server component:
 // data in, markup out; every value leads to the records behind it (PR-33). Layout follows the container in em, never the viewport. Names are React text only. An unavailable value is said,
 // never 0 or Rp0. No patient name, phone or clinical text exists in the model.
+import { BranchTargetCard } from "../../../../components/dashboard/branch-target";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { AttentionStrip } from "../../../../components/dashboard/attention-strip";
@@ -15,6 +16,7 @@ import { DashboardSkeleton } from "../../../../components/dashboard/skeleton";
 import { DataTable } from "../../../../components/dashboard/table-card";
 import { TrendChart } from "../../../../components/dashboard/trend-chart";
 import { PersonName } from "../../../../components/templates/person";
+import { StateView } from "../../../../components/templates/templates";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { BlockedState, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -145,7 +147,7 @@ function Tomorrow({ s }: { s: BranchSummary }) {
           </>
         ))}
       </ListUnavailable>
-      <Link className={`${linkCls} mt-auto`} href={d.leave}>Buka Jadwal Staf</Link>
+      <Link className={`${linkCls} mt-auto`} href={d.leave}>Buka Jadwal Praktik</Link>
     </SectionCard>
   );
 }
@@ -240,7 +242,7 @@ function StaffRows({ label, rows, away }: { label: string; rows: readonly StaffT
 }
 function StaffOnDuty({ staff: { present, absent, href } }: { staff: BranchToday["staff"] }) {
   return (
-    <SectionCard id="staf-hari-ini" title="Staf hari ini" link={{ label: "Buka Jadwal Staf", href }}>
+    <SectionCard id="staf-hari-ini" title="Staf hari ini" link={{ label: "Buka Jadwal Praktik", href }}>
       {present.length + absent.length === 0 ? <CardNote>Belum ada staf terjadwal hari ini.</CardNote> : (
         <div className="grid min-w-0 gap-1">
           {present.length > 0 && <StaffRows label="Bertugas hari ini" rows={present.slice(0, LIST)} />}
@@ -306,6 +308,7 @@ function Summary({ s, filter, now }: { s: BranchSummary; filter: Filter; now?: B
       {filter === "semua" && (
         <>
           <KpiGrid label="Hari ini" cols={6}>{s.todayTiles.map((t) => <Kpi key={t.key} t={t} />)}</KpiGrid>
+          <BranchTargetCard data={now?.target} one />
           <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
           <UnavailableLine items={NOT_WATCHED.map((label) => ({ label }))} />
         </>
@@ -343,30 +346,21 @@ export function BranchSummaryView({ state }: { state: ViewState }) {
       return (
         <DashboardPage>
           <Header />
-          <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4">
-            <p className="m-0 text-[var(--danger)]">Ringkasan cabang belum bisa dimuat.</p>
-            <Link href={filterHref("semua")} className={linkCls}>Coba Lagi</Link>
-          </div>
+          <StateView state={{ kind: "error", message: "Ringkasan cabang belum bisa dimuat.", retryHref: filterHref("semua") }} />
         </DashboardPage>
       );
     case "empty":
       return (
         <DashboardPage>
           <Header s={state.summary} />
-          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4">
-            <p className="m-0 text-[var(--label-2)]">Belum ada aktivitas di cabang ini.</p>
-            <Link href={drill(state.summary.today).today} className={linkCls}>Buka Hari Ini</Link>
-          </div>
+          <StateView state={{ kind: "empty", message: "Belum ada aktivitas di cabang ini." }} />
         </DashboardPage>
       );
     case "filtered-empty":
       return (
         <DashboardPage>
           <Header s={state.summary} filter="perlu" />
-          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4">
-            <p className="m-0 text-[var(--label-2)]">Tidak ada yang perlu ditangani untuk filter ini.</p>
-            <Link href={filterHref("semua")} className={linkCls}>Hapus Filter</Link>
-          </div>
+          <StateView state={{ kind: "filtered-empty", message: "Tidak ada yang perlu ditangani untuk filter ini.", clearHref: filterHref("semua") }} />
         </DashboardPage>
       );
     case "ok":

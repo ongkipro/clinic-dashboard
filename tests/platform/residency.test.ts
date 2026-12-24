@@ -234,7 +234,7 @@ describe("T-120 PostgreSQL real_patient_gate, residency_attest, dual env marker 
       }
     }
     // 0277: without a "practice data" stamp a DP needs the lawyer's answer first
-    await asOwner((db) => recordDepositLegal(db, `k-dp-legal-${++n}`, { kind: "approved", approvedOn: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), lawyer: "Advokat Sintetis", termsVersion: 1, forfeits: true, maxAmount: 1_000_000 } as LegalAnswer));
+    await asOwner((db) => recordDepositLegal(db, `k-dp-legal-${++n}`, { kind: "approved", approvedOn: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), responsible: "Pemilik Sintetis", termsVersion: 2, forfeits: false, maxAmount: 1_000_000 } as LegalAnswer));
     await asOwner((db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Aktifkan DP uji T-120" }));
 
     return { tenantId, branchId, ownerStaff: ow.staffId, foStaff: fo.staffId, foAcc: fo.acc, ownerAcc: ow.acc, doctorStaff: doc.staffId, serviceVersionId: pub.versionId };

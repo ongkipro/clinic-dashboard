@@ -10,6 +10,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { CommandError } from "../../../lib/command";
 import { type GuidingPlan, guidingBcPlans } from "../../../modules/commission/commission";
 import { type VisitChoices, visitChoices } from "../../../modules/pharmacy/choices";
+import { packageServices } from "../../../modules/packages/contents";
 
 export type QueueData =
   | { kind: "redirect"; to: string }
@@ -37,7 +38,7 @@ export type VisitData =
   | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[] | null; guiding: GuidingPlan[] | null;
       choices: VisitChoices | null; offered: OfferedPackage[] };
 // A package item of the active plans (N01): offered while the visit is open and the doctor is done, also after the items were sent to the cashier.
-export type OfferedPackage = { id: string; name: string; plan: string; price: number | null };
+export type OfferedPackage = { id: string; name: string; plan: string; price: number | null; services: string[] };
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
@@ -49,10 +50,11 @@ async function choosable(db: Db, v: VisitIntake["visit"]): Promise<{ plans: Plan
   await db.query("savepoint bc_plans");
   try {
     const r = await planOptions(db, v.id);
+    const holds = await packageServices(db, r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package").map((i) => i.item_id)));
     await db.query("release savepoint bc_plans");
     return {
       plans: chosen(v) ? [] : r.plans,
-      offered: r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package" && !i.refused).map((i) => ({ id: i.id, name: i.name, plan: p.title, price: i.unit_price }))),
+      offered: r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package" && !i.refused).map((i) => ({ id: i.id, name: i.name, plan: p.title, price: i.unit_price, services: holds[i.item_id] ?? [] }))),
     };
   } catch (e) {
     await db.query("rollback to savepoint bc_plans");

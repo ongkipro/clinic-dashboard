@@ -3,12 +3,13 @@
 // search engines, and renders per request so Next.js stamps the per-response APP_HOST CSP
 // nonce onto every script.
 import type { Metadata } from "next";
+import { PRODUCT } from "../../lib/product";
 import { connection } from "next/server";
 
 export const instant = false;
 
 export const metadata: Metadata = {
-  title: { template: "%s — Clinic Dashboard", default: "Masuk — Clinic Dashboard" },
+  title: { template: `%s — ${PRODUCT}`, default: `Masuk — ${PRODUCT}` },
   robots: { index: false, follow: false },
 };
 

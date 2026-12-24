@@ -39,7 +39,7 @@ export default async function OnboardingPage() {
           title="Tidak ada klinik dalam onboarding."
           action={
             <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-              Buka Tenant
+              Buka Klinik
             </Link>
           }
         >

@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESULT = new Map<string, string>([
   ["akses-disetujui", "Akses disetujui. Sesi aktif mulai sekarang."],
   ["akses-ditolak", "Akses ditolak. Sesi diakhiri."],
-  ["sesi-diakhiri", "Sesi diakhiri. Vendor tidak bisa membaca data lagi lewat sesi ini."],
+  ["sesi-diakhiri", "Sesi diakhiri. KlinikMu tidak bisa membaca data lagi lewat sesi ini."],
   ["identitas-disetujui", "Identitas ganda disetujui."],
   ["identitas-ditolak", "Identitas ganda ditolak."],
   ["identitas-dicabut", "Identitas ganda dicabut. Akun itu tidak lagi menjadi staf klinik ini."],

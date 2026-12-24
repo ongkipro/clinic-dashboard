@@ -11,7 +11,7 @@ import { READERS, EDITORS, EXTENDERS, loadSearch } from "./data";
 import { ReversalsWaiting } from "./koreksi-sesi/list";
 import { BalanceSearch } from "./search";
 
-export const metadata: Metadata = { title: "Paket & Saldo — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Paket & Saldo — Kasir" };
 
 async function Body() {
   const d = await loadSearch();

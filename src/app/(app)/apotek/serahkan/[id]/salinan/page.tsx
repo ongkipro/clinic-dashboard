@@ -5,18 +5,17 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../../../components/print/print-button";
-import { PrintDocument } from "../../../../../../components/print/print-document";
+import { PrintPreview, SAVE_PDF } from "../../../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../../components/ui/states";
 import { NoBranch } from "../../../../ruang/no-branch";
-import { amount, when } from "../../../../ruang/sisa/labels";
+import { when } from "../../../../ruang/sisa/labels";
 import { loadCopy } from "../../../data";
-import { date, rxNumber } from "../../../labels";
 import { CopyForm } from "../../../rx-forms";
-import { handedText } from "../../../rx-model";
+import { missingOn, RxPrint } from "../../../rx-print";
 
 const TITLE = "Salinan Resep";
-export const metadata: Metadata = { title: "Salinan Resep — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Salinan Resep" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,35 +25,18 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (r.kind === "no-branch") return <NoBranch title={TITLE} />;
   if (r.kind === "not-found") notFound();
   const c = r.copy;
-  const missing = [!c.licence_number && "nomor izin klinik", !c.address && "alamat cabang", !c.pharmacist_sipa && "nomor SIPA apoteker", !c.prescriber_sip && "nomor SIP dokter"].filter(Boolean).join(", ");
+  const missing = missingOn(c).join(", ");
   return (
     <>
-      <PageTitle title={TITLE} subtitle={`${c.patient.name}. Diberikan ke pasien setelah ditandatangani apoteker.`} back={{ label: "Rincian Penyerahan", href: `/apotek/serahkan/${id}` }} actionSlot={<PrintButton />} />
-      {missing && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Belum tercatat: ${missing}. Tulis tangan di salinan, dan lengkapi di Profil Klinik atau Staf.`}</p>}
+      <PageTitle title={TITLE} subtitle={c.patient.name} back={{ label: "Rincian Penyerahan", href: `/apotek/serahkan/${id}` }} actionSlot={<PrintButton />} />
+      {missing && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Belum tercatat: ${missing}. Tulis tangan di salinan, dan lengkapi di Profil Klinik, Staf, atau data pasien.`}</p>}
+      <PrintPreview title="Salinan ini" items={["Diberikan ke pasien setelah ditandatangani Apoteker.", "Diagnosis tidak ikut tercetak.", SAVE_PDF]} side={
       <section aria-label="Tujuan salinan" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6 print:hidden">
         <CopyForm ctx={r.ctx} dispensing={id} />
         {c.copies?.length > 0 && <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Tercatat: ${c.copies.map((x) => `${x.purpose === "arsip" ? "arsip" : "beli di tempat lain"}, ${when(x.at)}${x.by ? `, ${x.by}` : ""}`).join("; ")}.`}</p>}
-      </section>
-      <PrintDocument clinic={c.clinic} branch={c.branch} address={[c.address, `Izin klinik: ${c.licence_number ?? "...................."}`].filter(Boolean).join(" · ")} title={TITLE}
-        signatures={[{ role: `Apoteker, SIPA ${c.pharmacist_sipa ?? "...................."}`, name: c.pharmacist }]} printedBy={c.pharmacist} printedAt={when(c.printed_at)}>
-        <table>
-          <tbody>
-            <tr><th scope="row">Nomor resep</th><td>{rxNumber(c.id)}</td></tr>
-            <tr><th scope="row">Tanggal resep</th><td>{date(c.signed_at)}</td></tr>
-            <tr><th scope="row">Dokter</th><td>{`${c.prescriber ?? "...................."}, SIP ${c.prescriber_sip ?? "...................."}`}</td></tr>
-            <tr><th scope="row">Pasien</th><td>{`${c.patient.name}${c.patient.mrn ? ` (${c.patient.mrn})` : ""}${c.birth_date ? `, lahir ${date(c.birth_date)}` : ""}`}</td></tr>
-          </tbody>
-        </table>
-        <table>
-          <thead><tr><th scope="col">R/</th><th scope="col">Jumlah</th><th scope="col">Aturan pakai</th><th scope="col">Penyerahan</th></tr></thead>
-          <tbody>
-            {c.items.map((i) => (
-              <tr key={i.id}><td>{i.item.name}</td><td>{`${amount(Number(i.quantity), i.item.unit)}${i.repeats > 0 ? `, iter ${i.repeats}x` : ""}`}</td><td>{`${i.signa}${i.external_use ? " (obat luar)" : ""}`}</td>
-                <td>{handedText(i, (n) => amount(n, i.item.unit))}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </PrintDocument>
+      </section>}>
+        <RxPrint c={c} title={TITLE} />
+      </PrintPreview>
     </>
   );
 }

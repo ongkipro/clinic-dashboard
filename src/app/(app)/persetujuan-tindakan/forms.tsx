@@ -7,6 +7,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../../../components/ui/dialog";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { type GuardianPaper, guardianText } from "../../../modules/clinical/consent/guardian-text";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { captureAction, type ConsentFormState, endRefusalAction, reviewAction, withdrawAction } from "./actions";
 import { RELATION_LABEL } from "./labels";
@@ -80,18 +81,21 @@ export function SignaturePad({ onChange, disabled = false }: { onChange: (dataUr
   );
 }
 
-export function CaptureForm({ ctx, visit, plan, hash, guardianRequired, consented }: {
-  ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean; consented: boolean;
+/** `minor`: a patient under 18 under the new text; the parent or guardian also signs the paragraph shown above the pad (0335). */
+type Minor = { patient: string; papers: GuardianPaper[] } | null;
+export function CaptureForm({ ctx, visit, plan, hash, guardianRequired, consented, minor = null }: {
+  ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean; consented: boolean; minor?: Minor;
 }) {
   const [s, act, pending] = useActionState<ConsentFormState, FormData>(captureAction, {});
   // The "consent matches the plan" line is shown under the plan's badge on the page.
   if (consented) return s.ok ? <FormNotice answer={s} /> : null;
-  return <CaptureFields s={s} act={act} pending={pending} ctx={ctx} visit={visit} plan={plan} hash={hash} guardianRequired={guardianRequired} />;
+  return <CaptureFields s={s} act={act} pending={pending} ctx={ctx} visit={visit} plan={plan} hash={hash} guardianRequired={guardianRequired} minor={minor} />;
 }
 
-function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequired }: {
-  s: ConsentFormState; act: (f: FormData) => void; pending: boolean; ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean;
+function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequired, minor }: {
+  s: ConsentFormState; act: (f: FormData) => void; pending: boolean; ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean; minor: Minor;
 }) {
+  const [who, setWho] = useState({ name: "", relation: "" });
   const [signer, setSigner] = useState(guardianRequired ? "guardian" : "patient");
   const id = useId();
   return (
@@ -113,13 +117,16 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       {signer === "guardian" && (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`} className={FIELD_LABEL}>Nama wali</label>
-            <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" /></div>
+            <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" onChange={(e) => setWho((w) => ({ ...w, name: e.target.value }))} /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`} className={FIELD_LABEL}>Hubungan</label>
-            <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
+            <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="" onValueChange={(v) => setWho((w) => ({ ...w, relation: v }))}>
               <option value="" disabled>Pilih hubungan</option>
               {Object.entries(RELATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect></div>
         </div>
+      )}
+      {signer === "guardian" && minor && (
+        <p aria-live="polite" className="m-0 max-w-[72ch] rounded-md border border-border bg-background p-[16px] text-sm [overflow-wrap:anywhere]">{who.name.trim().length > 1 && who.relation ? guardianText(who.name, who.relation, minor.patient, minor.papers) : "Pernyataan orang tua atau wali tampil di sini setelah nama dan hubungannya diisi. Bacakan sebelum tanda tangan."}</p>
       )}
       <SignAndSubmit key={signer} s={s} pending={pending} />
     </form>
@@ -147,6 +154,7 @@ function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }
 // idempotency key live here, outside the dialog: a refusal or a close keeps both, and only a new answer (n) draws a fresh key.
 type Ending = { ctx: RenderedContext; visit: string; consent: string | null };
 type EndWords = { button: string; title: string; about: string; form: string; field: string; placeholder: string; pending: string; danger: boolean };
+const NO_REASON = "Pasien tidak menyebutkan alasan";
 const WITHDRAW: EndWords = {
   button: "Tarik Persetujuan", title: "Tarik persetujuan pasien?", form: "Tarik persetujuan", field: "Alasan penarikan", placeholder: "Tulis alasan penarikan persetujuan", pending: "Menarik…", danger: true,
   about: "Tindakan dalam rencana ini baru dapat dilakukan setelah ada persetujuan baru. Versi yang ditarik tetap tersimpan di riwayat.",
@@ -187,6 +195,8 @@ function EndForm({ ctx, visit, consent, action, w }: Ending & { action: typeof w
           <div className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-r`} className={FIELD_LABEL}>{w.field}</label>
             <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={w.placeholder} className={input} />
+            {/* a patient need not give a reason (Permenkes 290/2008 Pasal 5) */}
+            {w.danger && <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setReason(NO_REASON)}>{NO_REASON}</Button>}
           </div>
           {s.error && <FormNotice answer={s} />}
           <div className="flex min-w-0 flex-wrap justify-end gap-2">

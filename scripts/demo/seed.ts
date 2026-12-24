@@ -1102,8 +1102,10 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       prefix: string,
       branches: string[],
       endsIn = 365,
+      by = OWN,
+      decider = FH,
     ) => {
-      const str = await as(OWN, (db) =>
+      const str = await as(by, (db) =>
         recordCredential(db, key(), staffId, {
           kind: "str",
           number: `STR-${prefix}-2026`,
@@ -1113,9 +1115,9 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
           expiresOn: null,
         }),
       );
-      await as(FH, (db) => decideCredential(db, key(), str.credentialId, true, null));
+      await as(decider, (db) => decideCredential(db, key(), str.credentialId, true, null));
       for (let i = 0; i < branches.length; i++) {
-        const permit = await as(OWN, (db) =>
+        const permit = await as(by, (db) =>
           recordCredential(db, key(), staffId, {
             kind: permitKind,
             number: `${permitKind.toUpperCase()}-${prefix}-${i + 1}-2026`,
@@ -1126,11 +1128,12 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
             expiresOn: addDays(dbToday, endsIn),
           }),
         );
-        await as(FH, (db) => decideCredential(db, key(), permit.credentialId, true, null), {
+        await as(decider, (db) => decideCredential(db, key(), permit.credentialId, true, null), {
           branchId: branches[i],
         });
       }
     };
+    await verifyCred(FH.staffId, "dokter", "sip", "FH", [b1, b2], 365, AP, OWN); // the responsible doctor: recorded by Admin Pusat, verified by the owner (0344)
     await verifyCred(DOC.staffId, "dokter", "sip", "DOC", [b1, b2]);
     await verifyCred(NUR.staffId, "perawat", "sipp", "NUR", [b1, b2]);
     await verifyCred(THR.staffId, "tenaga_kesehatan_lain", "sip", "THR", [b1, b2]);
@@ -1519,8 +1522,8 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     );
 
     // The clinic's public page, for the bookings that come from it. The page needs a legal opinion on file: a document marked synthetic,
-    // like the other compliance papers above. The same paper also unlocks campaign sending, so it is revoked again after the last
-    // online booking (end of step 10) and both gates are closed when the seed ends.
+    // like the other compliance papers above. It is revoked again after the last online booking (end of step 10), so the page is closed when the seed
+    // ends. Campaign sending has its own switch (campaign_rules, 0333), which the seed never turns on.
     await uploadAndApproveCompliance(OWN, "public_site_counsel");
     await as(OWN, async (db) => {
       await saveSiteSettings(db, { slug: SITE, brandName: "Klinik Estetika Demo", accentHex: "#007AFF", oneLine: "Perawatan berdasarkan pemeriksaan dokter.", showTreatments: true, showBranches: true, showDoctors: false, tariffListAllowed: false });

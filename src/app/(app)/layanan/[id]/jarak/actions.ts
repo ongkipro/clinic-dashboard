@@ -24,6 +24,6 @@ export async function intervalAction(p: PaperState, f: FormData): Promise<PaperS
   if (!DATE.test(from)) return stay(p, "Pilih tanggal mulai berlaku.");
   if (str(f, "agree") !== "on") return stay(p, "Centang pernyataan di bawah formulir.");
   return runPaper(p, f, some ? "Angka dikonfirmasi." : "Angka dikosongkan.", {
-    path: `/layanan/${item}`, reasons: { interval_changed: "Angka layanan ini sudah diubah orang lain. Muat ulang halaman.", effective_from: "Tanggal mulai paling cepat hari ini, paling lama satu tahun lagi." },
+    path: `/layanan/${item}`, reasons: { doctor_licence: "Angka klinis dikonfirmasi oleh dokter dengan STR dan SIP yang berlaku.", interval_changed: "Angka layanan ini sudah diubah orang lain. Muat ulang halaman.", effective_from: "Tanggal mulai paling cepat hari ini, paling lama satu tahun lagi." },
   }, (db, key) => setIntervalRule(db, key, item, { minDays: days ? Number(days) : null, moments, source: some ? source : null, from, seen: seen || null }));
 }

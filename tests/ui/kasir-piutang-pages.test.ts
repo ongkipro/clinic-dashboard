@@ -20,7 +20,7 @@ import * as piutang from "../../src/app/(app)/piutang/frame";
 import { WriteOffForm } from "../../src/app/(app)/piutang/forms";
 import { AccountFields } from "../../src/app/(app)/piutang/refund-fields";
 import { PayoutForm, PayRefundForm, RefundForm, TakeOffForm } from "../../src/app/(app)/piutang/refund-forms";
-import { bankPaid, paidWith, payWays, reversible } from "../../src/app/(app)/piutang/refund-model";
+import { bankPaid, paidWith, payWays, refundQuestion, reversible } from "../../src/app/(app)/piutang/refund-model";
 import { refundTo } from "../../src/app/(app)/audit/internal/labels";
 import { cashRefundHold, neverGiven } from "../../src/app/(app)/piutang/refund-limit";
 
@@ -198,4 +198,11 @@ describe("refund, take off and payout forms", () => {
   it("the account fields say what happens to the number", () => {
     expect(html(h(AccountFields, { kept: () => ({ value: "", onChange() {} }) }))).toContain("Nama dan nomor dihapus dari catatan setelah refund dibayar.");
   });
+});
+
+it("Refund ke Saldo asks only about a refund that can go through", () => {
+  const q = { cause: "patient", reason: "berubah pikiran", asked: 100_000, price: 275_000, name: "Serum", whole: false };
+  expect(refundQuestion(q)).toMatch(/^Refund Rp100\.000 untuk Serum dihitung sebagai potongan/);
+  expect(refundQuestion({ ...q, whole: true })).toMatch(/tidak dapat dibatalkan/);
+  for (const bad of [{ cause: "" }, { reason: " a " }, { asked: 0 }, { asked: 275_001 }]) expect(refundQuestion({ ...q, ...bad })).toBeNull();
 });

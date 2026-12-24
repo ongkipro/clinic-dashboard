@@ -1,4 +1,4 @@
-// Konsol Vendor › Feature Flag Platform (UX-40 ▸ Flag, 19 §3, ADR-7; T-129 + HYG-024).
+// Konsol Vendor › Fitur Khusus Klinik (UX-40 ▸ Flag, 19 §3, ADR-7; T-129 + HYG-024).
 // Platform owner only; reads platform_feature_flags + tenant_feature_flags (Release 1 ships empty catalogue, writes closed).
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -9,10 +9,10 @@ import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Feature Flag Platform" };
+export const metadata: Metadata = { title: "Fitur Khusus Klinik" };
 
 const HREF = "/vendor/flag";
-const TITLE = "Feature Flag Platform";
+const TITLE = "Fitur Khusus Klinik";
 const LEAD = "Fitur khusus tender per klinik.";
 
 export default async function FlagPage({ searchParams }: { searchParams: Promise<{ tenant?: string | string[] }> }) {

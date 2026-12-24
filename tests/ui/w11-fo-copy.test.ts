@@ -29,12 +29,12 @@ describe("Ubah Syarat keeps what the lists cannot show", () => {
     const ITEM = "00000000-0000-7000-8000-0000000000c1", GONE = "00000000-0000-7000-8000-0000000000c9";
     const B1 = "00000000-0000-7000-8000-0000000000b1", BX = "00000000-0000-7000-8000-0000000000bf";
     const out = renderToStaticMarkup(createElement(CreatePromoForm, {
-      ctx, services: [{ id: ITEM, name: "Facial" }], branches: [{ id: B1, name: "Kemang" }],
+      ctx, items: [{ id: ITEM, name: "Facial", kind: "service" }], branches: [{ id: B1, name: "Kemang" }],
       edit: { promoId: "00000000-0000-7000-8000-0000000000dd", code: "MEMBER10", validFrom: "2026-12-01", validTo: "2026-12-31", discountKind: "percent",
-        discountValue: 10, itemIds: [ITEM, GONE], branchIds: [BX], perPatientLimit: null, maxDiscount: null },
+        discountValue: 10, itemIds: [ITEM, GONE], branchIds: [BX], perPatientLimit: null, maxDiscount: null, minSpend: null, payMethod: null, payBank: null, birthdayMonth: false },
     }));
     expect(out).toMatch(new RegExp(`type="hidden" name="branchIds" value="${BX}"`));
-    expect(out).toContain("1 layanan di syarat lama sudah tidak aktif");
+    expect(out).toContain("1 item di syarat lama sudah tidak aktif");
     expect(out).not.toContain(GONE);
   });
 });

@@ -210,6 +210,10 @@ export default defineCases(
     async run(env) { await paper(env); return mineAs(env, "facility_head", (db) => delegationOverview(db as never).then(ok)); },
   },
   {
+    kind: "route", id: "/pelimpahan/penetapan", expect: "filtered", marker: paperMarker,
+    async run(env) { await paper(env); return mineAs(env, "facility_head", (db) => delegationOverview(db as never).then(ok)); },
+  },
+  {
     kind: "route", id: "/staf/kompetensi", expect: "filtered", marker: paperMarker,
     async run(env) { await paper(env); return mineAs(env, "owner", (db) => competenceOverview(db as never).then(ok)); },
   },

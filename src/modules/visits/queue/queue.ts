@@ -50,6 +50,14 @@ export type Board = {
   rooms: { id: string; name: string }[]; displays: { id: string; label: string; createdAt: Date }[];
 };
 
+// The room list of Panggil opens on its first room: a patient from the waiting room goes to the doctor or a treatment room, and to the
+// pharmacy last. By name inside a kind; a room whose kind is not known keeps its place before the pharmacy.
+const ROOM_ORDER = ["consultation", "treatment", undefined, "pharmacy"];
+export function roomsToCallTo<R extends { id: string }>(rooms: readonly R[], kinds: readonly { id: string; kind: string }[]): R[] {
+  const place = (r: R) => { const at = ROOM_ORDER.indexOf(kinds.find((k) => k.id === r.id)?.kind); return at < 0 ? 2 : at; };
+  return [...rooms].sort((a, b) => place(a) - place(b));
+}
+
 // Antrean of the branch acted on: the active branch, or the named one for Owner and Admin Pusat.
 export async function queueBoard(db: pg.ClientBase, branchId: string | null): Promise<Board> {
   const r = (await call(() => db.query(`select queue_board($1) as r`, [branchId]))).rows[0].r as Record<string, unknown>;

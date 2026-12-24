@@ -1,17 +1,18 @@
 // Server data for Staf & Undangan and Pengguna & Akses (UX-3, PR-91). Server only.
 import "server-only";
+import type { PoolClient } from "pg";
 import { cache } from "react";
 import { CommandError } from "../../../lib/command";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
 import { type AccessChange, accessLog, type Duty, duties, type StaffSession } from "../access/access";
+import { unsignedExams } from "../../clinical/exam/unsigned";
 import { type RenderedContext, renderedContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
 import { type CredentialProof, credentialProofs } from "../licences/alone";
 import { type Credential, type Decidable, decidable, listCredentials } from "../licences/licences";
 import { type PendingRoleRequest, pendingRoleRequests, waitingOwnerGrants } from "../roles/roles";
-import { leftBehind } from "../../scheduling/appointments/conflicts";
-import { type LeavingCount, leavingCounts, type LeftWork, leftWork, staffOptions } from "./leaving";
+import { type LeavingCount, leavingCounts, leftNow, type LeftWork, leftWork, staffOptions } from "./leaving";
 import { consentableDoctor, type InvitationRow, listInvitations, listStaff, manageableSessions, type StaffRow } from "./staff";
 
 // T-050 (plan r1 P2-1): clinical roles, and the staff a branch-scoped viewer (manager, facility head) may
@@ -38,6 +39,10 @@ async function localToday(db: Parameters<typeof listStaff>[0], branchId: string 
   );
   return rows[0].d;
 }
+
+/** Where this person needs a permit: the branches of their clinical roles, as far as the viewer looks after them. */
+export const permitBranches = (s: StaffRow, viewer: readonly string[]) =>
+  [...new Set(s.roles.filter((r) => CLINICAL_ROLES.includes(r.role)).flatMap((r) => r.branchIds))].filter((b) => viewer.includes(b));
 
 // The clinical staff a viewer may see with their credentials: the Kredensial segment, and the count on Ringkasan Klinis (N11).
 export async function clinicalStaff(db: Parameters<typeof listStaff>[0], role: Role, branchIds: readonly string[], activeBranchId: string | undefined, listed?: readonly StaffRow[]) {
@@ -94,11 +99,12 @@ export const loadStaffPage = cache(async (): Promise<StaffPage> => {
 });
 
 export const LEFT_WORK_READERS: readonly Role[] = ["owner", "admin_pusat", "manager"]; // staff_left_branch (0241)
-export type LeftWorkPage = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "not-found" }
-  | { kind: "ok"; work: LeftWork; options: Record<string, { id: string; name: string }[]>; role: Role; canOpenStaff: boolean; ctx: RenderedContext };
+export type LeftWorkPage<C> = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "not-found" }
+  | { kind: "ok"; work: LeftWork; options: Record<string, { id: string; name: string }[]>; contact: Record<string, C>; role: Role; canOpenStaff: boolean; ctx: RenderedContext };
 const LEFT_SHOWN = 25; // lazy: one reader call per appointment for its free colleagues; the next ones come as these are handed over
 // Pekerjaan yang Ditinggalkan. A manager reads it also for someone who holds no role at the branch any more, whom /staf/[id] refuses them.
-export async function loadLeftWork(staffId: string, branch: string | undefined): Promise<LeftWorkPage> {
+// `reach`: how this role may contact those patients (jadwal/janji.ts contacts), in the same request.
+export async function loadLeftWork<C = never>(staffId: string, branch: string | undefined, reach?: (db: PoolClient, role: string, patientIds: string[]) => Promise<Record<string, C>>): Promise<LeftWorkPage<C>> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
@@ -112,9 +118,10 @@ export async function loadLeftWork(staffId: string, branch: string | undefined):
       const work = await leftWork(db, staffId, chosen);
       const shown = work.appointments.slice(0, LEFT_SHOWN);
       const options: Record<string, { id: string; name: string }[]> = {};
-      for (const a of shown) options[a.id] = await staffOptions(db, a.id);
+      for (const a of shown) options[a.id] = await staffOptions(db, a.id); // also while it waits for its DP (0325)
       const staff = (await listStaff(db)).find((s) => s.staffId === staffId);
-      return { kind: "ok" as const, work: { ...work, appointments: shown }, options, role, canOpenStaff: !!staff && visibleTo(staff, role, rc.active.branches.map((b) => b.id)), ctx: renderedContext(rc.active.context) };
+      const contact = reach ? await reach(db, role, [...new Set(shown.map((a) => a.patient_id))]) : {};
+      return { kind: "ok" as const, work: { ...work, appointments: shown }, options, contact, role, canOpenStaff: !!staff && visibleTo(staff, role, rc.active.branches.map((b) => b.id)), ctx: renderedContext(rc.active.context) };
     });
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
@@ -141,7 +148,8 @@ export type StaffDetail =
       leaving: LeavingCount[]; // Owner, Admin Pusat: what would be left in this person's name (0241)
       roleLeaving: RoleLeaving[]; // the same when one role goes, everywhere (branchId null) or at one of its branches
       handsOver: boolean; // the manager of the branch, who shares out what is left
-      behind: boolean; // appointments already left, also when they only lost a role or a branch
+      unsigned: number | null; // the facility head: this person's examinations at the branch that nobody signed yet; null for the others
+      behind: LeavingCount[]; // what is left already: after an end, an announced last day, or a role or branch taken away
       clinicalBranchIds: string[]; // where the staff member holds a clinical role (a permit's branch choices)
     };
 
@@ -183,7 +191,8 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
       leaving: sessions !== null && staffId !== rc.active.context.staffId ? await leavingCounts(db, staffId) : [],
       roleLeaving: sessions !== null && staff.active && staffId !== rc.active.context.staffId ? await roleLeaving(db, staff) : [],
       handsOver: role === "manager",
-      behind: sessions !== null && (await leftBehind(db, staffId)) !== null,
+      unsigned: role === "facility_head" && staff.to !== null && rc.active.context.activeBranchId ? (await unsignedExams(db, rc.active.context.activeBranchId)).exams.filter((x) => x.author_id === staffId).length : null,
+      behind: sessions !== null ? (await leftNow(db, staffId)).counts : [],
       canRecord: admin && staff.active,
       canEnd: role === "facility_head" || role === "owner",
       clinicalBranchIds: staff.roles.filter((r) => CLINICAL_ROLES.includes(r.role)).flatMap((r) => r.branchIds),

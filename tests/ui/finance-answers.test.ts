@@ -2,9 +2,11 @@
 // the same sales as another is refused before anybody waits for it, and long lists are read in pages. The request layer is replaced; no database.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ role: "finance", answer: (_q: string): unknown => null, asked: [] as string[] }));
+const io = vi.hoisted(() => ({ role: "finance", answer: (q: string): unknown => (q ? null : null), asked: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
@@ -15,6 +17,7 @@ vi.mock("../../src/modules/cashier/receivables/receivables", async (orig) => ({ 
 vi.mock("../../src/modules/commission/commission", async (orig) => ({ ...(await orig<object>()), createRule: async () => ({ ruleId: "new", versionId: "v", replayed: false }), listRules: async () => io.answer("rules") }));
 vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 
+import { HandOverCard } from "../../src/app/(app)/kasir/tutup/cash-cards";
 import { pageOf } from "../../src/components/templates/data-table";
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -77,5 +80,15 @@ describe("a long list in pages", () => {
 describe("the reason of a setting", () => {
   it("is suggested only when the setting was never changed (the form opens in the browser only, so the rule is read where it is given)", () => {
     expect(readFileSync(join(__dirname, "../../src/app/(app)/pengaturan/group-view.tsx"), "utf8")).toContain("first={row.isDefault && row.history.length === 0}");
+  });
+});
+
+describe("cash counted by somebody who may not divide it (finance)", () => {
+  const card = (counted: number | null, closedAt: string | null) => renderToStaticMarkup(h(HandOverCard, { ctx: {} as never, shift: "s", closedAt, c: { handover: null, can_hand_over: false, counted } as never }));
+  it("the shift says who divides it; an empty drawer, an open one and a shift from before the rule say nothing", () => {
+    expect(card(600_000, "2026-12-24T09:28:00+07:00")).toMatch(/Rp600\.000 di laci belum dibagi.*manajer cabang, atau Owner/);
+    expect(card(0, "2026-12-24T09:28:00+07:00")).toBe("");
+    expect(card(null, null)).toBe("");
+    expect(card(500_000, "2026-12-23T20:50:00+07:00")).toBe("");
   });
 });

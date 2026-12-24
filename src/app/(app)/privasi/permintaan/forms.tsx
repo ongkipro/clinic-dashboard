@@ -12,7 +12,7 @@ import { FormColumns, FormFoot, FormSection } from "../../../../components/templ
 import { Button, buttonVariants } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
 import { FileInput } from "../../../../components/ui/file-input";
-import { FormDateTimePicker } from "../../../../components/ui/form-date";
+import { FormDatePicker, FormDateTimePicker } from "../../../../components/ui/form-date";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, SURFACE_CARD } from "../../../../components/ui/form-styles";
@@ -44,6 +44,7 @@ import {
   bindSubjectAction,
   closeDsrAction,
   confirmCopyHandoffAction,
+  copyReadyAction,
   type DsrActionState,
   linkEvidenceAction,
   moveCopyTaskAction,
@@ -264,6 +265,26 @@ export function ConfirmCopyHandoffForm({ ctx, id, main, verifiedAt, copies }: St
         e.preventDefault();
         if (!pdf.note) setPdf({ sha256: "", error: pdf.error ?? "Pilih berkas PDF yang diserahkan dulu." });
       }}>Konfirmasi Serah Terima Salinan</Send>
+    </form>
+  );
+}
+
+export function CopyReadyForm({ ctx, id, branches, today, last, ready }: Omit<Step, "main"> & { branches: { id: string; name: string }[]; today: string; last: string; ready: string | null }) {
+  const { act, v, refusal, n } = useStep(copyReadyAction);
+  return (
+    <form action={act} aria-label="Salinan siap tanggal" className={form}>
+      <Hidden ctx={ctx} id={id} /><Key key={n} />
+      <div className={two}>
+        <Field label="Salinan siap tanggal">{(c) => <FormDatePicker {...c} name="ready_on" required min={today} max={last} defaultValue={v.ready_on || ready || undefined} />}</Field>
+        <Field label="Diambil di">{(c) => (
+          <FormSelect {...c} name="branch" defaultValue={v.branch ?? (branches.length === 1 ? branches[0].id : "")} required requiredMessage="Pilih cabangnya.">
+            <option value="" disabled>Pilih cabang</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </FormSelect>
+        )}</Field>
+      </div>
+      <FormNotice answer={refusal} />
+      <Send main={false}>{ready ? "Ganti Tanggal" : "Simpan Tanggal"}</Send>
     </form>
   );
 }

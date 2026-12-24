@@ -242,6 +242,7 @@ export const prescriptions = pgTable(
     signedAt: timestamp("signed_at", { withTimezone: true }),
     validUntil: timestamp("valid_until", { withTimezone: true }),
     set48Snapshot: jsonb("set48_snapshot"),
+    weightKg: numeric("weight_kg"), // P17 (0330)
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -255,6 +256,7 @@ export const prescriptions = pgTable(
     check("prescriptions_check", sql`${t.state} in (${inList(PRESCRIPTION_STATES)}) and ${KEY(t.commandKey)}
       and ((${t.state} = 'signed') = (${t.signedAt} is not null)) and num_nonnulls(${t.signedAt}, ${t.validUntil}, ${t.set48Snapshot}) in (0, 3)
       and (${t.validUntil} is null or ${t.validUntil} > ${t.signedAt})`),
+    check("prescriptions_weight_check", sql`${t.weightKg} is null or ${t.weightKg} between 0.5 and 400 and scale(${t.weightKg}) <= 1`),
   ],
 );
 
@@ -324,6 +326,9 @@ export const dispensings = pgTable(
     cancelReason: text("cancel_reason"),
     part: smallint("part").notNull().default(1),
     supplyDays: smallint("supply_days"),
+    // P19 (0328): who took it when it was not the patient
+    receivedByName: text("received_by_name"),
+    receivedByRelation: text("received_by_relation"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -363,6 +368,9 @@ export const dispensings = pgTable(
       and (${t.checks} is null or jsonb_typeof(${t.checks}) = 'object')
       and (${t.exceptionNote} is null or ${text3(t.exceptionNote, 500)}) and (${t.exceptionNote} is null or ${t.handedAt} is not null)
       and (${t.cancelReason} is null or ${text3(t.cancelReason, 300)})`),
+    check("dispensings_receiver_check", sql`(${t.receivedByName} is null) = (${t.receivedByRelation} is null)
+      and (${t.receivedByName} is null or ${t.state} = 'handed' and length(btrim(${t.receivedByName})) between 2 and 120
+           and ${t.receivedByRelation} in ('pasangan','orang_tua','anak','keluarga','pendamping'))`),
   ],
 );
 
@@ -569,7 +577,7 @@ export const prescriptionCopies = pgTable(
     unique("prescription_copies_tenant_id_id_key").on(t.tenantId, t.id),
     unique("prescription_copies_command_key").on(t.tenantId, t.commandKey),
     index("prescription_copies_rx_idx").on(t.tenantId, t.prescriptionId),
-    check("prescription_copies_check", sql`${t.purpose} in ('arsip','beli_lain') and ${t.as} = 'pharmacist' and ${KEY(t.commandKey)}`),
+    check("prescription_copies_check", sql`${t.purpose} in ('arsip','beli_lain') and (${t.as} = 'pharmacist' or ${t.as} = 'doctor' and ${t.purpose} = 'beli_lain') and ${KEY(t.commandKey)}`),
   ],
 );
 
@@ -619,6 +627,8 @@ export const medicineCompoundings = pgTable(
     by: uuid("by").notNull(),
     as: text("as").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    form: text("form"), // P8 (0329): null = made before the form was asked
+    useByReason: text("use_by_reason"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -633,5 +643,30 @@ export const medicineCompoundings = pgTable(
     index("medicine_compoundings_dispensing_idx").on(t.tenantId, t.dispensingId),
     check("medicine_compoundings_check", sql`${t.quantity} > 0 and ${t.storage} in ('ruang','sejuk','dingin') and ${t.as} = 'pharmacist'
       and jsonb_typeof(${t.ingredients}) = 'array' and jsonb_array_length(${t.ingredients}) between 1 and 20 and ${KEY(t.commandKey)}`),
+    check("medicine_compoundings_form_check", sql`(${t.form} is null or ${t.form} in ('setengah_padat','salep_tanpa_air','kering','cair','cair_pengawet'))
+      and (${t.useByReason} is null or length(btrim(${t.useByReason})) between 3 and 200)`),
+  ],
+);
+// P3B (0328): whether the front office and the doctor may hand over cosmetics at a branch; append-only, the newest row counts, none = no.
+export const cosmeticHandoverChoices = pgTable(
+  "cosmetic_handover_choices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    active: boolean("active").notNull(),
+    commandKey: text("command_key").notNull(),
+    by: uuid("by").notNull(),
+    as: text("as").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "cosmetic_handover_choices_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "cosmetic_handover_choices_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("cosmetic_handover_choices_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("cosmetic_handover_choices_command_key").on(t.tenantId, t.commandKey),
+    index("cosmetic_handover_choices_branch_idx").on(t.tenantId, t.branchId, t.at),
+    check("cosmetic_handover_choices_check", sql`${t.as} in ('pharmacist','facility_head') and ${KEY(t.commandKey)}`),
   ],
 );

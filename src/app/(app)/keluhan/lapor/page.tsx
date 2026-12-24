@@ -16,7 +16,7 @@ import { when } from "../labels";
 import { loadLapor } from "./data";
 import { LaporForm } from "./form";
 
-export const metadata: Metadata = { title: "Laporkan Keluhan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Laporkan Keluhan" };
 const TITLE = "Laporkan Keluhan";
 const OUT = cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline");
 type SP = Record<string, string | string[] | undefined>;

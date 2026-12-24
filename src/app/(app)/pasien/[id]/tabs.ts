@@ -31,6 +31,9 @@ export const VISIT_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "
 export const RECORD_READERS = ["doctor", "facility_head", "records_officer"];
 export const RX_READERS = ["pharmacist", "doctor", "facility_head", "records_officer"];
 export const MONEY_READERS = ["owner", "manager", "fo_cashier", "finance"];
+// Voucher pasien (q-market-5): patient_vouchers; Diajak oleh (q-market-7): referral_of. The database decides again.
+export const VOUCHER_READERS: readonly string[] = ["owner", "manager", "fo_cashier", "finance", "auditor"];
+export const REFERRAL_READERS: readonly string[] = ["owner", "manager", "fo_cashier", "central_cs"];
 export const INVOICE_HISTORY = ["owner", "finance"];
 export const INBOX = ["owner", "central_cs", "manager", "fo_cashier", "bc"];
 // Ganti BC Pembimbing (HYG-AUDIT-44): the manager only (guiding_bc_manage_plans / guiding_bc_replace decide again).
@@ -45,16 +48,16 @@ const OPENED = 3;
 const QUEUE_CAP = 200;
 
 export const SECTION: Record<string, string> = {
-  ringkasan: "Ringkasan", wali: "Wali", "bc-pendamping": "BC Pembimbing", kunjungan: "Kunjungan", "rekam-medis": "Rekam Medis", tindakan: "Tindakan yang dilakukan", resep: "Resep",
+  ringkasan: "Ringkasan", wali: "Wali", "diajak-oleh": "Diajak oleh", voucher: "Voucher", "bc-pendamping": "BC Pembimbing", kunjungan: "Kunjungan", "rekam-medis": "Rekam Medis", tindakan: "Tindakan yang dilakukan", resep: "Resep",
   salinan: "Salinan Rekam Medis", foto: "Foto & Dokumen", "paket-saldo": "Paket & Saldo", "belum-dikerjakan": "Sudah dibayar, belum dikerjakan", tagihan: "Tagihan", persetujuan: "Persetujuan", komunikasi: "Komunikasi",
 };
 // The tabs in order, each with the sections that are read together. A tab with one section for the role is named after that section.
 const GROUPS: { label: string; sections: string[] }[] = [
-  { label: "Ringkasan", sections: ["ringkasan", "wali", "bc-pendamping"] },
+  { label: "Ringkasan", sections: ["ringkasan", "wali", "bc-pendamping", "diajak-oleh"] },
   { label: "Kunjungan", sections: ["kunjungan"] },
   { label: "Rekam Medis", sections: ["rekam-medis", "tindakan", "resep", "salinan"] },
   { label: "Foto & Dokumen", sections: ["foto"] },
-  { label: "Paket & Tagihan", sections: ["paket-saldo", "belum-dikerjakan", "tagihan"] },
+  { label: "Paket & Tagihan", sections: ["paket-saldo", "belum-dikerjakan", "tagihan", "voucher"] },
   { label: "Persetujuan", sections: ["persetujuan"] },
   { label: "Komunikasi", sections: ["komunikasi"] },
 ];
@@ -64,6 +67,7 @@ export function profileTabs(role: Role): ProfileTab[] {
     ...profileSections(role),
     // Tagihan and "Sudah dibayar, belum dikerjakan" (07 "Cashier & receipts") and Komunikasi (07 "WhatsApp inbox") only for their readers.
     ...(MONEY_READERS.includes(role) ? ["belum-dikerjakan", "tagihan"] : []), ...(INBOX.includes(role) ? ["komunikasi"] : []),
+    ...(VOUCHER_READERS.includes(role) ? ["voucher"] : []), ...(REFERRAL_READERS.includes(role) ? ["diajak-oleh"] : []),
     ...(GUIDING_MANAGERS.includes(role) ? ["bc-pendamping"] : []), ...(RECORD_COPIERS.includes(role) ? ["salinan"] : []),
     ...(RECORD_READERS.includes(role) ? ["tindakan"] : []),
   ];

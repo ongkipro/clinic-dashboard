@@ -308,7 +308,9 @@ describe("counter sale (Jual Cepat) through the pharmacist", () => {
     expect(d).toHaveLength(1);
     expect([d[0].visit_id, d[0].patient_id]).toEqual([null, null]);
     const row = (await as(PH, prepList)).products.find((x) => x.id === d[0].id)!;
-    expect([row.source, row.patient.name, row.patient.mrn, row.blocker]).toEqual(["counter", "Penjualan langsung", null, "payment_unpaid"]);
+    // the bill number tells two sales without a patient apart (d-start)
+    expect(row.patient.name).toMatch(/^Penjualan langsung INV-/);
+    expect([row.source, row.patient.mrn, row.blocker]).toEqual(["counter", null, "payment_unpaid"]);
     await as(PH, (db) => prepareDispensing(db, key(), d[0].id)).catch(() => undefined); // blocked: payment
     expect((await h.admin.query(`select state from dispensings where id = $1`, [d[0].id])).rows[0].state).toBe("queued");
     await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 666_000, cashTendered: 700_000 }]));
@@ -486,8 +488,8 @@ describe("roles, branches, tenants, the auditor, guards", () => {
       body: "{{klinik.nama}} {{cabang.alamat}} {{klinik.npwp}} {{struk.nomor}} {{tanggal}} {{struk.baris}} {{struk.total}}\n"
         + "Kasir {{kasir.nama}}\nSubtotal {{struk.subtotal}}\nDiskon {{struk.diskon}}\nTotal tagihan {{struk.total_tagihan}}\n{{struk.ppn}}" }));
     try {
-      const own = (await pay()).split("\n").slice(-5);
-      expect(own).toEqual([`Kasir ${cashier}`, "Subtotal Rp444.000", "Diskon Rp44.000", "Total tagihan Rp400.000", expect.stringMatching(/^(Tanpa PPN|Termasuk PPN Rp[\d.]+)$/)]);
+      const own = (await pay()).split("\n").slice(-4); // the PPN line falls away: this clinic is not a PKP (T6)
+      expect(own).toEqual([`Kasir ${cashier}`, "Subtotal Rp444.000", "Diskon Rp44.000", "Total tagihan Rp400.000"]);
       for (const line of own) expect(standard.split("\n")).toContain(line);
     } finally {
       await as(OWN, (db) => retireTemplate(db, key(), templateId));

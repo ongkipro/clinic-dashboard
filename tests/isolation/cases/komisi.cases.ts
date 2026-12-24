@@ -11,8 +11,9 @@ import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../sr
 import { publish } from "../../../src/modules/catalog/catalog";
 import {
   attributeSale, createRule, decideRuleVersion, decideStaffDebt, exportBatch, getBatch, getSlip, getStaffDebt, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, sendBatch, simulateRule, submitBatch,
+  correctTax,
 } from "../../../src/modules/commission/commission";
-import { employmentOf, setEmployment } from "../../../src/modules/commission/employment";
+import { deductionOf, employmentOf, setDeduction, setEmployment } from "../../../src/modules/commission/employment";
 import { listTargets, myTarget, setStaffTarget } from "../../../src/modules/commission/targets/targets";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setPackageContents } from "../../../src/modules/packages/packages";
@@ -154,6 +155,8 @@ export default defineCases(
     .then((rows) => ({ status: 200, body: { batch: v.approved, rows } }), notFound))),
   // 0278: the payment page reads the batch; the slips exist for a paid batch only, so B's own finance pays B's approved batch first
   route("/komisi/batch/[id]/bayar", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved).then(ok, notFound))),
+  // 0349: the correction page reads the batch the same way
+  route("/komisi/batch/[id]/koreksi-pajak", "not-found", bcMarker, (env, v) => asMine(env, "finance", (db) => getBatch(db as never, v.approved).then(ok, notFound))),
   route("/komisi/batch/[id]/slip/[staf]", "not-found", bcMarker, async (env, v) => {
     const bc = await paidForBc(env, v);
     return asMine(env, "finance", (db) => getSlip(db as never, v.approved, bc).then(ok, notFound));
@@ -188,7 +191,8 @@ export default defineCases(
       await victim(env);
       const bc = await member(env, env.victim.tenantId, env.victim.branchId, "bc");
       const set = await outcome(asMine(env, "owner", (db) => setEmployment(db as never, crypto.randomUUID(), bc.staffId, "independent", "2026-01-01")));
-      return { attempts: { set }, body: ok({ set, rows: await asMine(env, "owner", (db) => employmentOf(db as never, bc.staffId)) }).body };
+      const agree = await outcome(asMine(env, "owner", (db) => setDeduction(db as never, crypto.randomUUID(), bc.staffId, "agreed", "2026-01-01"))); // 0352
+      return { attempts: { set, agree }, body: ok({ set, rows: await asMine(env, "owner", (db) => employmentOf(db as never, bc.staffId)), agreed: await asMine(env, "owner", (db) => deductionOf(db as never, bc.staffId)) }).body };
     },
   },
   {
@@ -211,6 +215,8 @@ export default defineCases(
         attribute: await outcome(asMine(env, "fo_cashier", (db) => attributeSale(db as never, k(), v.invoice, { closingBcId: bc.staffId, reason: "Coba lintas" }))),
         newVersion: await outcome(asMine(env, "finance", (db) => newRuleVersion(db as never, k(), v.rule, { kind: "percent", basisPoints: 900 }))),
         decide: await outcome(asMine(env, "owner", (db) => decideRuleVersion(db as never, k(), v.draft, "activate"))),
+        // 0349; B itself could only after the payment with tax, which tests/commission/tax-proposal.test.ts does
+        taxCorrect: env.actor.tenantId === env.victim.tenantId ? "done" : await outcome(asMine(env, "finance", (db) => correctTax(db as never, k(), v.approved, { staffId: victimBc.staffId, withheld: 0, seen: 1, method: "clinic", reason: "Coba lintas" }))), // 0349
         debt: await outcome(asMine(env, "owner", (db) => decideStaffDebt(db as never, k(), debt, { collected: 0, waived: 1000, reason: "Coba lintas" }))), // before the submit: a debt waits while a batch with it is on its way
         submit: await as(env, env.victim.tenantId, env.victim.branchId, "finance", (db) => getBatch(db as never, v.batch))
           .then((d) => outcome(asMine(env, "finance", (db) => sendBatch(db as never, k(), v.batch, { payOn: d.window?.suggested ?? null, seen: d.seen ?? "" })))),

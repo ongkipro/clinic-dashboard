@@ -170,6 +170,7 @@ export function projectSummary(raw: unknown, branch: Branch, now?: BranchToday):
         { key: "no_shows", label: "tidak datang, perlu dijadwalkan ulang", metric: count(c.no_shows_to_rebook), href: d.noShows },
         { key: "waiting_long", label: wait === null ? "pasien menunggu terlalu lama" : `pasien menunggu lebih dari ${wait} menit`, metric: count(c.waiting_long), href: d.waiting },
         { key: "approvals", label: "menunggu persetujuan", metric: count(c.approvals), href: d.approvals },
+        ...(now?.leftWork ?? []).map((x) => ({ key: `left_work:${x.href}`, label: `pekerjaan staf yang berhenti (${x.name}) belum dibagi`, metric: count(x.n), href: x.href })),
         ...listed("transfer_differences", "selisih kiriman stok belum diputuskan", now?.transferDifferences),
         ...listed("complaints_overdue", "keluhan lewat target", now?.overdueComplaints),
         { key: "complaints", label: "keluhan terbuka", metric: count(c.complaints), href: d.complaints },

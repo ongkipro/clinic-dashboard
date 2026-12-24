@@ -34,7 +34,7 @@ import { expirePractitionerLookups } from "../modules/integrations/satusehat/sat
 import { runOutboundDispatch } from "../modules/messaging/outbound/outbound";
 import { runInstalmentReminderScan } from "../modules/packages/schedules/scan";
 import { runDueScan } from "../modules/safety/safety";
-import { applyApprovedRequests } from "../modules/vendor/billing/billing";
+import { applyApprovedRequests, runBillingDaily } from "../modules/vendor/billing/billing";
 import { clearDueDemoApplications } from "../modules/vendor/demo/demo";
 import { runLifecycleExecutor } from "../modules/vendor/lifecycle/lifecycle";
 import { expireSessions } from "../modules/vendor/support/support";
@@ -227,6 +227,7 @@ export async function runWorkerCycle(
     await safeJob(cfg.workerId, "daily", "packages.instalments", errors, () => runInstalmentReminderScan(pool));
     await safeJob(cfg.workerId, "daily", "crm.followups", errors, () => runFollowupScan(pool));
     await safeJob(cfg.workerId, "daily", "commission.exit", errors, () => runExitScan(pool));
+    if (executor) await safeJob(cfg.workerId, "daily", "vendor.billing_daily", errors, () => runBillingDaily(executor)); // later server-fee bills, reminders, recovery (0331)
     await safeJob(cfg.workerId, "daily", "vendor.demo_clearing", errors, () => clearDueDemoApplications(pool)); // off until a rule is in force (0264)
   }
 

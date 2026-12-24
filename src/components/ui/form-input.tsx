@@ -35,20 +35,24 @@ export type InputLockMode =
   | "sha256"
   | "none";
 
+// A pasted amount may carry cents ("1.000.000,00" from a bank statement or a sheet). Dropping only the comma would make it a hundred times
+// more, so the cents go with it; "1,000,000" has three digits after its last comma and keeps them.
+const withoutCents = (raw: string) => raw.replace(/,\d{1,2}(?=\D*$)/, "");
+
 const LETTER_CHAR_RE = /[\p{L} .,'-]/u;
 
 export function sanitizeLockedInput(raw: string, lock: InputLockMode): string {
   if (!raw || lock === "none") return raw;
   switch (lock) {
     case "digits":
-      return raw.replace(/\D+/g, "");
+      return withoutCents(raw).replace(/\D+/g, "");
     case "signedDigits": {
       const neg = raw.trimStart().startsWith("-");
-      const body = raw.replace(/\D+/g, "");
+      const body = withoutCents(raw).replace(/\D+/g, "");
       return neg ? `-${body}` : body;
     }
     case "rupiah":
-      return raw.replace(/[^\d.]+/g, "");
+      return withoutCents(raw).replace(/[^\d.]+/g, "");
     case "decimal": {
       let seenSep = false;
       let out = "";

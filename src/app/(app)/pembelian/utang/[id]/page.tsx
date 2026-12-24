@@ -11,10 +11,10 @@ import { loadInvoice } from "../../data";
 import { ApplyCreditForm, PayForm, ReverseForm } from "../../forms";
 import { InvoicePaperForm } from "../invoice-form";
 import { VatCreditForm } from "../tax-forms";
-import { branchQ, factLink, muted, NotOkState, Saved, wideRole } from "../../frame";
+import { branchQ, factLink, FOOT_CARD, muted, NotOkState, Saved, wideRole } from "../../frame";
 import { canSee, date, INVOICE_STATE, invoiceNo, METHOD, PAY_BLOCK, PAY_UNBLOCK, qty, rp } from "../../labels";
 
-export const metadata: Metadata = { title: "Faktur — Utang Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Faktur — Utang Pemasok — Pembelian" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Body({ params, searchParams }: Props) {
@@ -91,7 +91,7 @@ async function Body({ params, searchParams }: Props) {
       {open && d.p.can_invoice && (
         i.kind === "expense" ? <p className={muted}>Faktur ini berasal dari catatan biaya. Batalkan dari Keuangan › Biaya.</p>
         : settled ? <p className={muted}>{d.p.can_pay ? "Untuk membatalkan faktur ini, batalkan dulu pembayaran atau nota kredit yang sudah diterapkan di Utang Pemasok." : "Faktur ini baru dapat dibatalkan setelah bagian Keuangan membatalkan pembayaran atau nota kreditnya."}</p>
-        : <ReverseForm ctx={d.ctx} kind="invoice" id={i.id} label={`faktur ${i.number}`} amount={Number(i.total)} effect="Penerimaannya kembali menjadi belum difakturkan." />
+        : <div className={FOOT_CARD}><ReverseForm ctx={d.ctx} kind="invoice" id={i.id} label={`faktur ${i.number}`} amount={Number(i.total)} effect="Penerimaannya kembali menjadi belum difakturkan." /></div>
       )}
     </>
   );

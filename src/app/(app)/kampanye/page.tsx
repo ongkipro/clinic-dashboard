@@ -1,6 +1,6 @@
 // Kampanye & Segmen (UX-19, 17:58, 19:168, PR-94; T-100): segments (non-clinical rules, consented members counted, never listed) and
-// campaigns (segment, promotional template, date). Sending stays locked until the Q-15 counsel evidence is approved (PR-97): the blocked
-// notice names who can unblock — owner / Admin Pusat see the missing evidence and the Kepatuhan link, marketing is told to ask the Owner
+// campaigns (segment, promotional template, date). Sending stays locked until the owner puts campaign_rules in force (PR-97, 0333): the blocked
+// notice names who can unblock: owner / Admin Pusat get the link to that proposal, marketing is told to ask the Owner
 // (marketing cannot open Kepatuhan). States: loading, empty, error, success (the forms), blocked (the gate), permission.
 import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
@@ -19,8 +19,9 @@ import { CampaignForm } from "../lead/forms";
 import { PAGE_ROLES, loadKampanye } from "./data";
 import { CampaignRow, SegmentForm } from "./forms";
 import { day, rulesText, sentNotice, SKIP, STATE } from "./labels";
+import { PromoRules } from "../../../components/templates/promo-rules";
 
-export const metadata: Metadata = { title: "Kampanye & Segmen — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kampanye & Segmen" };
 const TITLE = "Kampanye & Segmen";
 const ABOUT = "Kelompokkan pasien, lalu jadwalkan pesan promosi untuk mereka.";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -41,13 +42,13 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const segmentName = (id: string | null) => d.segments.find((s) => s.id === id)?.name ?? "sudah tidak ada";
   return (
     <ListPage pair as="section" title={TITLE} subtitle={ABOUT} state={{ kind: "rows" }} actionSlot={d.can_manage && <CampaignForm ctx={d.ctx} />}
-      secondary={locked && canEvidence ? [{ label: "Buka Kepatuhan", href: "/kepatuhan", icon: <ShieldCheck aria-hidden="true" /> }] : undefined}>
+      secondary={locked && canEvidence ? [{ label: "Baca Aturan Kampanye", href: "/kepatuhan/campaign_rules", icon: <ShieldCheck aria-hidden="true" /> }] : undefined}>
       {done && <SuccessNotice message={done} />}
       {!whatsappSending() && <NotActive>WhatsApp belum mengirim pesan. Pesan kampanye hanya disimpan di antrean dan belum sampai ke pasien.</NotActive>}
       {locked && (
         <div id="terkunci" className="min-w-0">
-          <BlockedState reason={SEND_LOCKED} unblock={canEvidence ? `Bukti yang ditunggu: ${d.gate.missing.join(", ") || "pendapat hukum situs klinik"}`
-            : `Minta Owner menyetujui pendapat ahli hukum di menu Kepatuhan & Pendapat Ahli.${d.can_manage ? " Segmen dan jadwal tetap bisa disiapkan" : ""}`} />
+          <BlockedState reason={SEND_LOCKED} unblock={canEvidence ? `Baca aturannya, lalu Owner mengaktifkan dengan nama dan tanggal: ${d.gate.missing.join(", ") || "isi dan aturan pesan kampanye"}`
+            : `Minta Owner mengaktifkan “Isi dan aturan pesan kampanye” di menu Kepatuhan & Pendapat Ahli.${d.can_manage ? " Segmen dan jadwal tetap bisa disiapkan" : ""}`} />
         </div>
       )}
 
@@ -64,6 +65,14 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       </FormSection>
 
       <FormSection stacked title="Kampanye" description="Satu kampanye dikirim ke satu segmen pasien, dengan templat promosi yang sudah disetujui.">
+        <PromoRules message className="-my-1" />
+        {d.promoNotes.length > 0 && (
+          <div role="note" aria-label="Periksa isi templat promosi" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 p-4 text-sm">
+            <p className="m-0 font-medium text-foreground">Periksa isi templat sebelum dikirim</p>
+            <ul className="m-0 grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">{d.promoNotes.map((n) => <li key={n.name}>{`${n.name}: ${n.notes.join("; ")}.`}</li>)}</ul>
+            <p className="m-0 text-muted-foreground">Peringatan ini tidak menahan kampanye. Klinik yang memutuskan dan bertanggung jawab atas isinya.</p>
+          </div>
+        )}
         {d.campaigns.length === 0 ? <EmptyState message={`Belum ada kampanye.${d.can_manage ? " Mulai dengan Tambah Kampanye." : ""}`} /> : (
           <RowList label="Daftar kampanye">
             {d.campaigns.map((c) => {

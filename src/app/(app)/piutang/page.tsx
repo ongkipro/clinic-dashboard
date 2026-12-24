@@ -8,7 +8,7 @@ import { PaneList } from "../../../components/templates/rows";
 import { loadPiutang } from "./data";
 import { BUCKETS, bucketHref, left, PiutangFigures } from "./figures";
 
-export const metadata: Metadata = { title: "Piutang & Refund — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Piutang & Refund" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 async function Ages({ searchParams }: Props) {

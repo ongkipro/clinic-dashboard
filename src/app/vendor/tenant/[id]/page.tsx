@@ -17,7 +17,7 @@ import { LifecycleSection } from "./lifecycle-actions";
 import { TenantActions } from "./tenant-actions";
 import s from "../../_lib/console.module.css";
 
-export const metadata: Metadata = { title: "Detail Tenant" };
+export const metadata: Metadata = { title: "Detail Klinik" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -44,6 +44,23 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   const state = STATE[t.state as State];
   const open = t.invitations.find((i) => i.state === "pending" || i.state === "issued");
   const name = t.name ?? "Belum ada nama badan usaha";
+  const history = t.history.length > 0 && (
+    <section className={s.section} aria-labelledby="riwayat">
+      <h2 id="riwayat" className={s.sectionTitle}>
+        Riwayat Status
+      </h2>
+      <dl className={s.facts}>
+        {t.history.map((h, i) => (
+          <div key={i}>
+            <dt>{whenWib(h.at)}</dt>
+            <dd>
+              {STATE[h.from as State]?.label ?? h.from} → {STATE[h.to as State]?.label ?? h.to} · {h.reason}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
   return (
     <ConsoleShell user={gate.user} current="/vendor/tenant" leaf={name}>
       <div className={s.page}>
@@ -51,7 +68,9 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
           <h1 className={s.title}>{name}</h1>
           {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
         </div>
-        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, "/vendor/tenant")} as="nav" />
+        <LinkTabs label="Data klinik" items={tenantViews(gate.user.roles, t.id, "/vendor/tenant")} as="nav" />
+        <div className={s.columns}>
+        <div className={s.stack}>
         <TenantActions
           tenantId={t.id}
           state={t.state}
@@ -62,6 +81,9 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
           invitation={open ? { id: open.id, name: open.name, email: open.email, state: open.state, requestedById: open.requested_by_id, requestedBy: open.requested_by, expires: open.expires_at ? whenWib(open.expires_at) : null } : null}
         />
         {lc.ok && <LifecycleSection tenantId={t.id} state={t.state} roles={t.my_roles} rows={lifecycle} />}
+        {history}
+        </div>
+        <div className={s.side}>
         <section className={s.section} aria-labelledby="ringkasan">
           <h2 id="ringkasan" className={s.sectionTitle}>
             Ringkasan
@@ -98,23 +120,8 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
             </dl>
           </section>
         )}
-        {t.history.length > 0 && (
-          <section className={s.section} aria-labelledby="riwayat">
-            <h2 id="riwayat" className={s.sectionTitle}>
-              Riwayat Status
-            </h2>
-            <dl className={`${s.facts} ${s.factsStacked}`}>
-              {t.history.map((h, i) => (
-                <div key={i}>
-                  <dt>{whenWib(h.at)}</dt>
-                  <dd>
-                    {STATE[h.from as State]?.label ?? h.from} → {STATE[h.to as State]?.label ?? h.to} · {h.reason}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        )}
+        </div>
+        </div>
       </div>
     </ConsoleShell>
   );

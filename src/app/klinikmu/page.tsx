@@ -9,6 +9,8 @@ import { connection } from "next/server";
 import { safeJsonLd } from "../(public)/[slug]/_shared";
 import { Check } from "lucide-react";
 import { Disclosure } from "../../components/ui/disclosure";
+import kasir from "./contoh-kasir.webp";
+import ringkasan from "./contoh-ringkasan.webp";
 import { SiteShell, siteIdentity } from "./_shell";
 import { CARD, LINKS, PAPER, PRIMARY, ROW, ROWS, SECONDARY, siteMeta, siteOrigin } from "./_site";
 
@@ -99,6 +101,20 @@ const FAQ = [
     q: "Apakah bisa untuk beberapa cabang?",
     a: "Bisa. KlinikMu dirancang untuk 1–5 cabang dalam satu badan usaha: stok, jadwal dan harga per cabang, dengan ringkasan per cabang dan gabungan.",
   },
+];
+
+// Real screens of the demo clinic (made-up people and amounts), taken again when a screen changes much.
+const SCREENS = [
+  { pic: ringkasan, name: "Ringkasan Owner", alt: "Halaman Ringkasan Owner dengan uang masuk, layanan selesai, piutang dan komisi hari ini" },
+  { pic: kasir, name: "Kasir", alt: "Halaman Kasir dengan kunjungan yang siap ditagih dan daftar tagihan lunas" },
+];
+
+// What the offer depends on, never an amount (DEC-219 (4)): the factors must match how the offer is really made.
+const FEE_FACTORS = [
+  "jumlah cabang",
+  "banyaknya data lama yang perlu dipindahkan",
+  "kebutuhan pelatihan dan persiapan",
+  "permintaan khusus di luar fitur yang ada",
 ];
 
 const H2 = "m-0 text-[1.5rem] font-bold leading-tight tracking-tight min-[700px]:text-[1.75rem]";
@@ -193,6 +209,21 @@ export default async function KlinikMuHome() {
         </ul>
       </section>
 
+      <section aria-labelledby="h-tampilan" className={SECTION}>
+        <h2 id="h-tampilan" className={H2}>
+          Seperti apa tampilannya
+        </h2>
+        <div className="mt-5 grid grid-cols-1 gap-5 min-[1000px]:grid-cols-2">
+          {SCREENS.map((s) => (
+            <figure key={s.name} className="m-0 min-w-0">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a first-party static file; the site host serves no /_next/image */}
+              <img src={s.pic.src} width={s.pic.width} height={s.pic.height} alt={s.alt} loading="lazy" className="block h-auto w-full rounded-[var(--radius-group)] border border-[var(--border)]" />
+              <figcaption className={`${BODY} mt-2 text-[0.9375rem]`}>{s.name}. Contoh tampilan dengan data contoh.</figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="h-peran" className={SECTION}>
         <h2 id="h-peran" className={H2}>
           Untuk setiap peran di klinik
@@ -245,7 +276,21 @@ export default async function KlinikMuHome() {
         <h2 id="h-biaya" className={H2}>
           Biaya
         </h2>
-        <p className={`${BODY} mt-3 text-[1.125rem]`}>Biaya sesuai penawaran untuk klinik Anda.</p>
+        <div className={`${CARD} mt-5 grid grid-cols-1 gap-5 min-[1000px]:grid-cols-2 min-[1000px]:gap-12`}>
+          <div className="grid min-w-0 content-start gap-3">
+            <p className={`${BODY} text-[1.125rem]`}>Biaya dihitung per bulan untuk setiap klinik dan ditulis lengkap di penawaran sebelum Anda setuju.</p>
+            <p className={BODY}>Tagihan dimulai saat klinik mulai beroperasi dengan KlinikMu. Bulan pertama dihitung per hari. Tidak ada penarikan otomatis.</p>
+            <p className={BODY}>PPN, jika berlaku, ditulis terpisah.</p>
+          </div>
+          <div className="min-w-0">
+            <h3 className={H3}>Yang memengaruhi biaya</h3>
+            <ul className={`${BODY} mt-2 grid list-disc gap-1 pl-5`}>
+              {FEE_FACTORS.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </section>
 
       <section id="tanya-jawab" aria-labelledby="h-tanya" className={SECTION}>

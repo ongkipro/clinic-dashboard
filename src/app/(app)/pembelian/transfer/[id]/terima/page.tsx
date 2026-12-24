@@ -9,7 +9,7 @@ import { Main, NotOkState } from "../../../frame";
 import { date, TRANSFER_STATE } from "../../../labels";
 import { ReceiveTransferForm } from "../../case-forms";
 
-export const metadata: Metadata = { title: "Terima Transfer — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Terima Transfer — Pembelian" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

@@ -249,7 +249,8 @@ describe("rule 99: tax withheld, switched off until the accountant answered", ()
     expect((await see(w, s.batchId)).tax_on).toBe(true);
     const pay = (taxes: Record<string, unknown> | undefined, k = key(), p = w.fin) => why(as(p, (db) => markBatchPaid(db, k, s.batchId, "transfer", taxes as Record<string, number>)));
     expect(await pay(undefined)).toBe("ERR_INVALID_INPUT:tax_missing");
-    for (const v of [-1, 1.5, 12_000_001, "", null]) expect(await pay({ [w.bc.staffId]: v }), String(v)).toBe("ERR_INVALID_INPUT:tax_amount");
+    for (const v of [-1, 1.5, "", null]) expect(await pay({ [w.bc.staffId]: v }), String(v)).toBe("ERR_INVALID_INPUT:tax_amount");
+    expect(await pay({ [w.bc.staffId]: 12_000_001 })).toBe("ERR_INVALID_INPUT:tax_above_pay"); // 0349: named apart
     expect(await pay({ [w.bc.staffId]: 0, [w.mgr.staffId]: 0 })).toBe("ERR_INVALID_INPUT:tax_amount");
     for (const p of [w.own, w.aud, w.mgr, w.bc]) expect(await pay({ [w.bc.staffId]: 300_000 }, key(), p)).toMatch(/^ERR_FORBIDDEN/);
     const k = key();

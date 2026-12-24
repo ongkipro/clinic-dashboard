@@ -4,6 +4,7 @@
 // Pharmacist only; blocked rows stay listed with their blocker. Open material requests (Ruang "Bahan Tambahan" included)
 // are listed first with Keluarkan (HYG-AUDIT-22).
 import { cn } from "cn";
+import { PackageCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -23,9 +24,9 @@ import { loadPrep } from "../data";
 import { emptyShelf } from "../empty";
 import { IssuedToday } from "../issued";
 import { IssueRequestForm, MapForm, PrepareForm, PrepareMaterialsForm } from "../forms";
-import { batchText, BLOCKER_LABEL } from "../labels";
+import { batchText, BLOCKER_LABEL, blockerTone } from "../labels";
 
-export const metadata: Metadata = { title: "Siapkan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Siapkan" };
 
 // One thing to prepare: what it is at the left, where it comes from and its button at the right (under it on a phone).
 const PREP = `${PART} gap-x-8 gap-y-2 @min-[52em]:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]`;
@@ -68,12 +69,12 @@ async function Body() {
   return (
     // a prepared or issued row leaves the list, so its answer is said under the title
     <Announcer>
-    <ListPage as="section" title="Siapkan" subtitle={`Bahan tindakan dan obat yang perlu disiapkan hari ini di ${l.branch_name}.`} toolbar={<Announcement />} secondary={[{ label: "Buka Serahkan", href: "/apotek/serahkan" }]}
+    <ListPage as="section" title="Siapkan" subtitle="Bahan tindakan dan obat yang perlu disiapkan hari ini." toolbar={<Announcement />} secondary={[{ label: "Buka Serahkan", href: "/apotek/serahkan", icon: <PackageCheck aria-hidden="true" /> }]}
       state={rows.length === 0 && bare.length === 0 && requests.length === 0 && d.issued.length === 0 ? emptyShelf(`Belum ada yang perlu disiapkan di ${l.branch_name}.`) : { kind: "rows" }}>
       {rows.length === 0 && requests.length === 0 && <p role="status" className="m-0 text-sm text-muted-foreground">Semua sudah disiapkan.</p>}
       {requests.length > 0 && (
         <Section id="permintaan-bahan" title="Permintaan bahan" className="@container" description="Bahan diminta ruang tindakan dan belum dikeluarkan. Simpan Hasil di ruang menunggu sampai bahan dikeluarkan atau permintaan dibatalkan.">
-          <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0 @t5/page:max-w-[80em]">
+          <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0">
             {requests.map((r) => {
               const label = r.lines.map((x) => `${x.name} ${amount(Number(x.requested), x.unit)}`).join(", ");
               const who = byVisit.get(r.visit_id)?.name;
@@ -93,11 +94,11 @@ async function Body() {
           </ul>
         </Section>
       )}
-      {rows.length > 0 && <Section id="pasien-hari-ini" title="Pasien hari ini" description={`${rows.length} pasien`}>
-      {/* From t5 two patients beside each other, each in its own box; a button never stands a screen away from its item. */}
-      <ul aria-label="Pasien" className={cn("m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0", rows.length > 1 ? "@t5/page:grid-cols-2 @t5/page:items-start @t5/page:gap-4 @t5/page:divide-y-0 @t5/page:border-0" : "@t5/page:max-w-[80em]")}>
+      {(rows.length > 0 || bare.length > 0) && <Section id="pasien-hari-ini" title="Pasien hari ini" description={`${rows.length} pasien perlu disiapkan`}>
+      {/* From t5 two patients beside each other, each in its own box and the two of a row equally high, an odd last one over the row; a button never stands a screen away from its item. */}
+      {rows.length > 0 && <ul aria-label="Pasien" className={cn("m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0", rows.length > 1 && "@t5/page:grid-cols-2 @t5/page:[&>:last-child:nth-child(odd)]:col-span-full @t5/page:gap-4 @t5/page:divide-y-0 @t5/page:border-0")}>
         {rows.map((p) => (
-          <li key={p.patient_id ?? p.visit_id} className={cn("@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-[16px]", rows.length > 1 && "@t5/page:rounded-[var(--radius-group)] @t5/page:border @t5/page:border-border")}>
+          <li key={p.patient_id ?? p.visit_id} className={cn("@container grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 p-[16px]", rows.length > 1 && "@t5/page:rounded-[var(--radius-group)] @t5/page:border @t5/page:border-border")}>
             <h3 className="m-0">
               <PersonCell name={p.name} detail={p.came ? [p.mrn, `datang ${time(p.checked_in_at)}`].filter(Boolean).join(" · ") : [p.mrn, "Penjualan langsung atau ulangan resep"].filter(Boolean).join(" · ")} />
             </h3>
@@ -108,10 +109,11 @@ async function Body() {
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h4 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h4>
                   {t.request ? <StatusBadge tone={t.request.state === "open" ? "warning" : "neutral"}>{REQUEST_STATE[t.request.state] ?? "Menunggu dikeluarkan"}</StatusBadge>
-                    : t.blocker ? <StatusBadge tone="blocked">Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
+                    : t.blocker ? <StatusBadge tone={blockerTone(t.blocker)}>Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
                 </div>
                 {/* Audit V-R1 P2: the reason sits under the badge. */}
                 {t.blocker && <p className={muted}>{BLOCKER_LABEL[t.blocker]}</p>}
+                {t.blocker === "room_depot_missing" && <p className={muted}>Bahan dikeluarkan dari gudang ke depot ruang. Tambah dulu depot dengan jenis Ruang Tindakan.</p>}
                 {t.lines.length > 0 && (
                   <ul className="m-0 grid min-w-0 list-disc gap-1 pl-5 text-sm">
                     {t.lines.map((x) => (
@@ -126,8 +128,9 @@ async function Body() {
                 </div>
                 <div className="grid min-w-0 content-start gap-2 empty:hidden">
                 {!t.request && t.blocker === "recipe_unmapped" && t.lines.filter((x) => !x.item).map((x) => (
-                  <MapForm key={x.row_index} ctx={d.ctx} version={t.catalog_version_id} row={x.row_index} material={x.material} items={l.stock_items} />
+                  <MapForm key={x.row_index} ctx={d.ctx} version={t.catalog_version_id} row={x.row_index} material={x.material} recipe={{ qty: Number(x.recipe_qty), unit: x.recipe_unit }} items={l.stock_items} />
                 ))}
+                {t.blocker === "room_depot_missing" && <Button asChild variant="outline" className="justify-self-start"><Link href="/stok/depot">Buka Gudang &amp; Depot</Link></Button>}
                 {!t.request && !t.blocker && <PrepareMaterialsForm ctx={d.ctx} item={t.selection_item_id} name={t.name} depots={l.depots} />}
                 </div>
               </section>
@@ -139,7 +142,7 @@ async function Body() {
                   <h4 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${x.item.name} · ${amount(Number(x.quantity), x.item.unit)}`}</h4>
                   {x.source === "prescription" && <StatusBadge tone="neutral">Resep</StatusBadge>}
                   {x.external_use && <StatusBadge tone="warning">Obat luar</StatusBadge>}
-                  {x.blocker && <StatusBadge tone="blocked">{BLOCKER_LABEL[x.blocker]}</StatusBadge>}
+                  {x.blocker && <StatusBadge tone={blockerTone(x.blocker)}>{BLOCKER_LABEL[x.blocker]}</StatusBadge>}
                 </div>
                 {x.suggestion && <p className={muted}>{`Batch disarankan (kedaluwarsa terdekat): ${batchText(x.suggestion, x.item.unit)}`}</p>}
                 <Button asChild variant="ghost" size="sm" className="-ml-2.5 justify-self-start"><Link href={`/apotek/serahkan/${x.id}`} prefetch={false} aria-label={`Lihat rincian ${x.item.name}, ${p.name}`} className="no-underline">Lihat rincian</Link></Button>
@@ -150,9 +153,15 @@ async function Body() {
             ))}
           </li>
         ))}
-      </ul>
+      </ul>}
+      {bare.length > 0 && (
+        <Section id="tanpa-bahan" title="Tidak perlu bahan" className="@container" description="Bila sebenarnya perlu, minta Admin Pusat menambah resep bahannya di Master Layanan.">
+          <ul className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-2 p-0 text-sm @min-[40em]:grid-cols-2 @min-[80em]:grid-cols-4">
+            {bare.map((t) => <li key={t.selection_item_id} className="grid min-w-0 gap-0.5"><span className="[overflow-wrap:anywhere]">{t.name}</span><span className={muted}>{t.patient.name}</span></li>)}
+          </ul>
+        </Section>
+      )}
       </Section>}
-      {bare.length > 0 && <p className={muted}>{`Tidak perlu bahan: ${bare.map((t) => `${t.name} (${t.patient.name})`).join(", ")}. Bila sebenarnya perlu, minta Admin Pusat menambah resep bahannya di Master Layanan.`}</p>}
     </ListPage>
     <IssuedToday rows={d.issued} />
     </Announcer>

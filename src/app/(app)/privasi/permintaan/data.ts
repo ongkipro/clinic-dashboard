@@ -14,6 +14,7 @@ import {
   listDsrs,
 } from "../../../../modules/privacy/requests";
 import { type CopyTaskFor, copyTaskFor } from "../../../../modules/privacy/copy-tasks";
+import { type ReadyFacts, readyFacts } from "../../../../modules/privacy/contacts/contacts";
 
 export type DsrListData =
   | { kind: "redirect"; to: string }
@@ -24,7 +25,7 @@ export type DsrDetailData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string }
   | { kind: "not_found" }
-  | { kind: "ok"; ctx: RenderedContext; detail: DsrDetail; linkOptions: DsrLinkOptions; copy: CopyTaskFor };
+  | { kind: "ok"; ctx: RenderedContext; detail: DsrDetail; linkOptions: DsrLinkOptions; copy: CopyTaskFor; facts: ReadyFacts };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,12 +56,12 @@ export async function loadDsrDetail(id: string): Promise<DsrDetailData> {
   if (!UUID.test(id)) return { kind: "not_found" };
   const c = rc.active.context;
   try {
-    const { detail, linkOptions, copy } = await withTenantContext(await appPool(), c, async (db) => {
+    const v = await withTenantContext(await appPool(), c, async (db) => {
       const detail = await getDsr(db, id);
       const linkOptions = await getDsrLinkOptions(db, id);
-      return { detail, linkOptions, copy: await copyTaskFor(db, id) };
+      return { detail, linkOptions, copy: await copyTaskFor(db, id), facts: await readyFacts(db) };
     });
-    return { kind: "ok", ctx: renderedContext(c), detail, linkOptions, copy };
+    return { kind: "ok", ctx: renderedContext(c), ...v };
   } catch (e) {
     if (e instanceof CommandError) {
       if (e.code === "ERR_FORBIDDEN" || e.code === "ERR_TENANT_SUSPENDED") return { kind: "forbidden", role };

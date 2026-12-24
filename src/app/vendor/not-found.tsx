@@ -21,11 +21,12 @@ async function signedInUser() {
 }
 
 export default async function VendorNotFound() {
-  const body = (
+  const body = (scene?: React.ReactNode) => (
     <div className={s.box}>
+      {scene}
       <p className={s.boxText}>Alamat ini tidak ada atau sudah dipindahkan.</p>
       <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-        Buka Tenant
+        Buka Klinik
       </Link>
     </div>
   );
@@ -34,9 +35,8 @@ export default async function VendorNotFound() {
     return (
       <ConsoleShell user={user} current="/vendor/tidak-ada" leaf={TITLE}>
         <div className={`${s.page} @container`}>
-          <TersesatScene />
           <h1 className={s.title}>{TITLE}</h1>
-          {body}
+          {body(<TersesatScene />)}
         </div>
       </ConsoleShell>
     );
@@ -47,7 +47,7 @@ export default async function VendorNotFound() {
         <TersesatScene />
         <ScreenBrand />
         <h1 className={s.title}>{TITLE}</h1>
-        {body}
+        {body()}
       </div>
     </main>
   );

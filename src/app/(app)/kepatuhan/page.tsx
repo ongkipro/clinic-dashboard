@@ -14,12 +14,12 @@ import { AREA_LABEL, STATUS_LABEL as STATUS } from "../../../modules/compliance/
 import { loadRegister } from "./data";
 import { badge, gateNames, validity } from "./wording";
 
-export const metadata: Metadata = { title: "Kepatuhan & Pendapat Ahli — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kepatuhan & Pendapat Ahli" };
 
 // Work first: missing and waiting items before the approved ones (the reader sorts by area key).
 const ORDER = ["missing", "rejected", "revoked", "expired", "submitted", "approved"];
 const TITLE = "Kepatuhan & Pendapat Ahli";
-const SUBTITLE = "Dokumen dan pendapat ahli yang harus dimiliki klinik, dan fitur yang menunggunya.";
+const SUBTITLE = "Bukti yang harus dimiliki klinik, dan fitur yang menunggunya.";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

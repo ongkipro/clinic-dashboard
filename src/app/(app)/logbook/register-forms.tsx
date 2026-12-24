@@ -2,6 +2,7 @@
 // The forms of the emergency kit, the temperatures and the stored waste (0227; CLINICAL-30, STOCK-24), on the sheet of the other logbook forms.
 import { useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { Button } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
@@ -10,6 +11,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { KIT_PROPOSAL } from "../../../modules/treatment/starting-values";
 import type { Entry, PatientOption, TemperaturePlace } from "../../../modules/safety/safety";
 import { useTyped } from "../keluhan/typed";
 import { kitListAction, type LogFormState, placeAction } from "./actions";
@@ -64,18 +66,39 @@ export function KitCheckForm({ today, fix, contents, ...p }: Mine & { contents?:
     <EntrySheet {...p} label="Periksa Kit" name="Periksa kit darurat" fix={fix} fixName="pemeriksaan kit darurat" example="Tanggal kedaluwarsa salah ketik">{(typed) => <KitCheckFields typed={typed} fix={fix} today={today} contents={contents} />}</EntrySheet>
   );
 }
+/** One tick per line of the kit's own list: ticked is "there and not past its date". What is not ticked is written down as missing; without a list, or for a correction, the two choices. */
 function KitCheckFields({ typed, fix, today, contents }: { typed: Typed; fix?: Entry; today: string; contents?: string }) {
+  const all = (contents ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+  const lines = fix || all.length < 2 ? [] : all; // a list typed as one sentence cannot be ticked line by line
+  const [there, setThere] = useState<string[]>([]);
+  const missing = lines.filter((x) => !there.includes(x));
+  const [own, setOwn] = useState<string | null>(null);
   return (
     <>
       <input type="hidden" name="kind" value="emergency_kit" /><input type="hidden" name="event" value="check" />
-      {contents && <p className="m-0 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Isi yang harus ada: ${contents}`}</p>}
+      {lines.length > 0 && <>
+        <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
+          <legend className={`${FIELD_LABEL} mb-1`}>Centang yang ada dan tidak kedaluwarsa</legend>
+          {lines.map((x, n) => (
+            <label key={`${n}${x}`} className="flex min-h-[var(--target)] min-w-0 cursor-pointer items-start gap-2.5 text-sm">
+              <input type="checkbox" checked={there.includes(x)} onChange={(e) => setThere(e.target.checked ? [...there, x] : there.filter((y) => y !== x))} className="mt-0.5 size-5 shrink-0 accent-primary" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{x}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p role="status" className="m-0 text-sm text-muted-foreground">{missing.length === 0 ? "Isi kit lengkap." : `${missing.length} dari ${lines.length} belum dicentang, dicatat sebagai kurang.`}</p>
+        <input type="hidden" name="complete" value={missing.length === 0 ? "yes" : "no"} />
+      </>}
+      {lines.length === 0 && contents && <p className="m-0 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Isi yang harus ada: ${contents}`}</p>}
       <div className={grid2}>
         <When label="Tanggal diperiksa" typed={typed} fix={fix} today={today} />
         <Field label="Kedaluwarsa terdekat (opsional)">{(c) => <FormDatePicker {...c} name="nearest_expiry" defaultValue={typed("nearest_expiry", fix?.nearest_expiry?.slice(0, 10))} />}</Field>
-        <Choice label="Isi lengkap?" name="complete" value={typed("complete", yes(fix?.kit_complete))} options={[{ value: "yes", label: "Lengkap" }, { value: "no", label: "Ada yang kurang" }]} />
+        {lines.length === 0 && <Choice label="Isi lengkap?" name="complete" value={typed("complete", yes(fix?.kit_complete))} options={[{ value: "yes", label: "Lengkap" }, { value: "no", label: "Ada yang kurang" }]} />}
         <Choice label="Segel utuh?" name="sealed" value={typed("sealed", yes(fix?.kit_sealed))} options={[{ value: "yes", label: "Utuh" }, { value: "no", label: "Tidak utuh" }]} />
       </div>
-      <Field label="Yang kurang atau diganti" help="Wajib diisi bila ada yang kurang.">{(c) => <input {...c} name="items" maxLength={500} defaultValue={typed("items", fix?.items)} placeholder="Contoh: Adrenalin 1 ampul" className={FIELD_INPUT} />}</Field>
+      {lines.length > 0
+        ? <Field label="Yang kurang atau diganti" help="Terisi dari yang belum dicentang. Bisa Anda ubah.">{(c) => <input {...c} name="items" maxLength={500} value={own ?? missing.map((x) => x.split(":")[0]).join(", ").slice(0, 500)} onChange={(e) => setOwn(e.target.value)} placeholder="Contoh: Adrenalin 1 ampul" className={FIELD_INPUT} />}</Field>
+        : <Field label="Yang kurang atau diganti" help="Wajib diisi bila ada yang kurang.">{(c) => <input {...c} name="items" maxLength={500} defaultValue={typed("items", fix?.items)} placeholder="Contoh: Adrenalin 1 ampul" className={FIELD_INPUT} />}</Field>}
     </>
   );
 }
@@ -145,7 +168,7 @@ const Degree = ({ label, name, value, example, required = true, help }: { label:
 );
 
 // A place whose temperature is read. The limits start at what the reference allows; the pharmacist fills in what the label of the medicine asks.
-const FIRST: Record<string, [string, string]> = { fridge: ["2", "8"], room: ["", "30"], freezer: ["", "-15"] };
+const FIRST: Record<string, [string, string]> = { fridge: ["2", "8"], room: ["", "25"], freezer: ["", "-15"] };
 export function PlaceForm({ ctx, branch, place }: Pick<Common, "ctx" | "branch"> & { place?: TemperaturePlace }) {
   const { s, act, typed, sent } = useTyped<LogFormState>(placeAction);
   return (
@@ -180,19 +203,23 @@ function PlaceFields({ place, typed }: { place?: TemperaturePlace; typed: Typed 
         )}</Field>
       )}
       <Degree key={`l${kind}`} label="Batas bawah (°C, opsional)" name="low" value={typed("low", low)} example="2" required={false} />
-      <Degree key={`h${kind}`} label="Batas atas (°C, opsional)" name="high" value={typed("high", high)} example="8" required={false} help="Isi paling sedikit satu batas." />
+      <Degree key={`h${kind}`} label="Batas atas (°C, opsional)" name="high" value={typed("high", high)} example="8" required={false}
+        help={kind === "room" ? "Ruang obat di klinik paling panas 25°C. Pakai 30°C hanya untuk tempat yang isinya berlabel 30°C." : "Isi paling sedikit satu batas."} />
     </div>
   );
 }
 
 export function KitListForm({ ctx, branch, list }: Pick<Common, "ctx" | "branch"> & { list: { place: string; contents: string } | null }) {
   const { s, act, typed } = useTyped<LogFormState>(kitListAction);
+  const [contents, setContents] = useState(list?.contents ?? "");
   return (
     <FormSheet label={list ? "Ubah Daftar Isi" : "Isi Daftar Kit"} note="Isi ditentukan dokter penanggung jawab bersama apoteker. Daftar lama tetap tersimpan." answer={s}>{(key, fresh) => (
       <form action={act} aria-label="Daftar isi kit darurat" className="grid min-w-0 gap-4">
         <ContextFields ctx={ctx} /><input type="hidden" name="branch" value={branch} />{key}
         <Field label="Tempat kit">{(c) => <input {...c} name="place" required minLength={2} maxLength={120} defaultValue={typed("place", list?.place)} placeholder="Contoh: Lemari ruang tindakan 1" className={FIELD_INPUT} />}</Field>
-        <Field label="Isi kit">{(c) => <textarea {...c} name="contents" required minLength={3} maxLength={2000} rows={6} defaultValue={typed("contents", list?.contents)} placeholder="Tulis satu isi per baris beserta jumlahnya" className={FIELD_TEXTAREA} />}</Field>
+        <Field label="Isi kit">{(c) => <textarea {...c} name="contents" required minLength={3} maxLength={2000} rows={10} value={contents} onChange={(e) => setContents(e.target.value)} placeholder="Tulis satu isi per baris beserta jumlahnya" className={FIELD_TEXTAREA} />}</Field>
+        {!contents.trim() && <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setContents(KIT_PROPOSAL.contents)}>Pakai Contoh Isi</Button>}
+        {contents === KIT_PROPOSAL.contents && <p className="m-0 text-sm text-muted-foreground">Contoh ini untuk satu orang dewasa sampai ambulans datang. Sesuaikan jumlahnya bersama dokter dan apoteker.</p>}
         {fresh && <FormNotice answer={s} />}
         <SheetButtons save="Simpan" />
       </form>

@@ -23,7 +23,7 @@ import {
   sourceLabel,
 } from "./labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { BranchSelect } from "../../../../components/shell/branch-select";
 import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6";
@@ -54,14 +54,15 @@ const Sums = ({ title, rows, note }: { title: string; rows: [string, number][]; 
 
 // settlement: the recorded payouts and the form to record one (N10 point 2)
 export function MutasiView({ data, today, hal, settlement }: { data: MutasiData; today: string; hal?: string | string[]; settlement?: { ctx: RenderedContext; desk: SettlementDesk } }) {
+  const header = settlement?.ctx.b ?? "";
+  const picked = data.branchId && data.branchId !== header ? data.branchId : undefined; // chosen here, not in the header
   const hasRows = data.rows.length > 0;
   const shown = pageOf(data.rows, hal); // the sums beside it are of every row
   // This month to today is what the page opens with, so it is no applied filter.
   const monthStart = `${today.slice(0, 8)}01`;
   const month = data.from === monthStart && data.to === today;
   const applied: AppliedFilter[] = [];
-  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: data.branchId ? `/keuangan/mutasi?cabang=${data.branchId}` : "/keuangan/mutasi" });
-  if (data.branchId) applied.push({ label: `Cabang: ${data.branches.find((b) => b.id === data.branchId)?.name ?? "Cabang"}`, clearHref: month ? "/keuangan/mutasi" : `/keuangan/mutasi?dari=${data.from}&sampai=${data.to}` });
+  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: picked ? `/keuangan/mutasi?cabang=${picked}` : "/keuangan/mutasi" });
   const toolbar = (
     <form
       method="get"
@@ -69,27 +70,18 @@ export function MutasiView({ data, today, hal, settlement }: { data: MutasiData;
       aria-label="Filter periode mutasi"
       className={FILTER_FORM}
     >
+      {picked && <input type="hidden" name="cabang" value={picked} />}
       <FilterFields applied={applied} resetHref="/keuangan/mutasi">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
           Periode
           <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
         </label>
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
-          Cabang
-          <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
-            <option value="">Semua Cabang</option>
-            {data.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </FormSelect>
-        </label>
       </FilterFields>
     </form>
   );
   return (
-    <ListPage as="section" title={MUTASI_TITLE} subtitle={MUTASI_SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}
+    <ListPage as="section" title={MUTASI_TITLE} subtitle={MUTASI_SUBTITLE} toolbar={toolbar}
+      branch={<BranchSelect all={header === ""} ctx={{ b: header }} branches={data.branches} active={data.branchId ?? ""} path="/keuangan/mutasi" keep={month ? {} : { dari: data.from, sampai: data.to }} />} state={{ kind: "rows" }}
       actionSlot={settlement && <SettlementForm ctx={settlement.ctx} branches={data.branches} today={today} open={settlement.desk.open} at={data.branchId} />}>
       <Figures
         items={[
@@ -127,7 +119,7 @@ export function MutasiView({ data, today, hal, settlement }: { data: MutasiData;
               ? <Row key={key} href={r.href} title={title} subtitle={subtitle} trailing={<span className="text-sm font-medium tabular-nums">{rp(r.amount)}</span>} />
               : <PlainRow key={key} title={title} subtitle={subtitle} trailing={rp(r.amount)} />;
           }} />
-          {shown.text && <Pager text={shown.text} pages={{ current: shown.current, count: shown.count, href: (n) => `/keuangan/mutasi?${new URLSearchParams({ dari: data.from, sampai: data.to, ...(data.branchId ? { cabang: data.branchId } : {}), hal: String(n) })}` }} />}
+          {shown.text && <Pager text={shown.text} pages={{ current: shown.current, count: shown.count, href: (n) => `/keuangan/mutasi?${new URLSearchParams({ dari: data.from, sampai: data.to, ...(picked ? { cabang: picked } : {}), hal: String(n) })}` }} />}
           </div>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:@max-t4/page:grid-cols-2">
             <Sums title="Per metode" rows={data.byMethod.map((m) => [methodLabel(m.dim), m.amount])} note="Refund uang dan refund DP tampil sebagai baris tersendiri." />

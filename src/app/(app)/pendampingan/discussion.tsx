@@ -20,7 +20,7 @@ export function DiscussionEnd({ ctx, visit, choices, offered, tz, planned = null
   if (visit.closed && !record) return null;
   const marked = new Map(choices.packages.map((x) => [x.plan_item_id, x]));
   // A chosen package stays listed when the doctor has since taken it out of the plan, so it can be taken back.
-  const rows = [...offered.map((o) => ({ ...o, state: marked.get(o.id) })), ...choices.packages.filter((x) => !offered.some((o) => o.id === x.plan_item_id)).map((x) => ({ id: x.plan_item_id, name: x.name, plan: "Rencana sebelumnya", price: null, state: x }))]
+  const rows = [...offered.map((o) => ({ ...o, state: marked.get(o.id) })), ...choices.packages.filter((x) => !offered.some((o) => o.id === x.plan_item_id)).map((x) => ({ id: x.plan_item_id, name: x.name, plan: "Rencana sebelumnya", price: null, services: [], state: x }))]
     .map((r) => ({ ...r, state: r.state ? (r.state.sold ? "sold" as const : "chosen" as const) : "open" as const }));
   const at = `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(record?.recorded_at ?? 0))} ${ZONE[tz] ?? ""}`.trim();
   return (

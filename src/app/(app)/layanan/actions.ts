@@ -12,6 +12,7 @@ import { cancelApproval } from "../../../modules/approvals/approvals";
 import { CatalogError, type CatalogFields, publish } from "../../../modules/catalog/catalog";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { clinicIsPkp, joinBasis } from "../../../modules/tax/start";
 import { QTY_HINT, parseWholeId, qtyField } from "../../../modules/import/sheet";
 import { DP_TOO_HIGH, type FieldRefusal as Refused, outsideLimits } from "../katalog/limits";
 
@@ -82,7 +83,7 @@ function fieldsOf(f: FormData): CatalogFields | Refused {
   const fields: CatalogFields = {
     name: str(f, "name"),
     tax_category: tax as CatalogFields["tax_category"],
-    tax_basis: str(f, "tax_basis"),
+    tax_basis: joinBasis(str(f, "tax_basis"), tax === "exempt_medical" ? str(f, "tax_by") : ""),
     normal_price: n.normal_price,
     control_count: n.control_count ?? 0,
     control_validity_days: n.control_validity_days,
@@ -133,7 +134,10 @@ export async function publishServiceAction(_p: LayananState, f: FormData): Promi
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values: keep(f) };
   let result;
   try {
-    result = await withTenantContext(await appPool(), rc.active.context, (db) => publish(db, itemId ? { itemId } : { kind: "service", code }, fields, reason));
+    result = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (fields.tax_category === "exempt_medical" && str(f, "tax_by").length < 3 && await clinicIsPkp(db)) return null;
+      return publish(db, itemId ? { itemId } : { kind: "service", code }, fields, reason);
+    });
   } catch (e) {
     if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_INVALID_INPUT, fields: e.reason === "category_required" ? { category: "Wajib dipilih." } : e.reason === "dp_not_below_price" ? { booking_dp_amount: "Terlalu besar." } : undefined, values: keep(f) };
     // A new item's only conflict is its code (catalog_publish).
@@ -142,6 +146,7 @@ export async function publishServiceAction(_p: LayananState, f: FormData): Promi
     console.error("layanan: publish failed", { error: e instanceof Error ? e.message : String(e) });
     return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) };
   }
+  if (!result) return { ...refused("tax_by", "Tulis siapa di klinik yang bertanggung jawab atas pilihan bebas PPN ini.", "Wajib untuk klinik PKP."), values: keep(f) };
   revalidatePath("/layanan");
   revalidatePath("/katalog");
   // No result code in the URL (T-028 lesson): the detail page shows the real state.

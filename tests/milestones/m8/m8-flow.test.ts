@@ -698,7 +698,7 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     try { await h.admin.query(`update tenants set npwp = $2, is_pkp = true, pkp_effective_from = $3::date - 30 where id = $1`, [tenantId, NPWP, today()]); }
     finally { await h.admin.query("alter table tenants enable always trigger tenants_tax_guard"); }
     const period = today().slice(0, 7);
-    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["Jawaban konsultan pajak: penjualan digunggung dan masa pajaknya", "Saran pajak (PPN per jenis layanan)"] });
+    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["PPN penjualan digunggung dan masa pajaknya", "PPN per jenis layanan dan produk"] });
     // the owner approves the tax advice (PR-97), the profile history says PKP since 70 days (as tests/accounting/coretax.test.ts makePkp)
     const pdf = Buffer.from("%PDF-1.7\nsaran M8\n%%EOF\n");
     const { fileId } = await as(FIN, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: monthStart() }));
@@ -726,6 +726,9 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: prod, quantity: 1 }]));
     const frozen = (await h.admin.query(`select vat_base::text b, vat_amount::text v from invoice_lines where invoice_id = $1`, [invoiceId])).rows;
     expect(frozen).toEqual([{ b: "300000", v: "33000" }]);
+    // this month was already filed by the month of the bill, so it keeps that rule (0346; the month of the money: tests/accounting/coretax-month.test.ts)
+    await h.admin.query(`insert into coretax_exports (tenant_id, period, doc_kind, sha256, row_count, tax_base_total, vat_total, exported_by, exported_as, exported_at)
+      values ($1, $2, 'retail', repeat('0', 64), 1, 1, 0, $3, 'finance', '2026-01-01')`, [tenantId, period, FIN.staffId]);
     const x = await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }));
     if (!x.ok) throw new Error(`coretax refused ${x.refused}`);
     expect([x.rows, x.base, x.vat]).toEqual([1, 300_000, 33_000]); // the earlier exempt sales were issued before PKP: not in the document

@@ -61,6 +61,8 @@ type Page = {
   screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
   keyboard: { press(key: string): Promise<unknown> };
   click(selector: string): Promise<unknown>;
+  locator(selector: string): { count(): Promise<number> };
+  getByText(text: string): { count(): Promise<number> };
   on(e: string, cb: (m: { type(): string; text(): string } & Error) => void): void;
 };
 
@@ -235,7 +237,9 @@ async function run() {
       flow.push([`${p.key}_masuk_on_app_host`, m.links.some((l) => l.name === "Masuk" && l.href === `${APP}/masuk`)]);
       flow.push([`${p.key}_ajukan_demo_link`, m.links.filter((l) => l.name === "Ajukan Demo").map((l) => l.href).join(" ")]);
       if (p.key === "beranda") {
-        flow.push(["beranda_price_line", m.text.includes("Biaya sesuai penawaran untuk klinik Anda.")]);
+        // V8: what the fee depends on, never an amount.
+        flow.push(["beranda_price_line", ["Biaya dihitung per bulan untuk setiap klinik dan ditulis lengkap di penawaran sebelum Anda setuju.", "jumlah cabang", "Tidak ada penarikan otomatis.", "PPN, jika berlaku, ditulis terpisah."].every((x) => m.text.includes(x)) && !/Rp\s?\d/.test(m.text)]);
+        flow.push(["beranda_pictures_captioned", (await page.locator("figure img").count()) === 2 && (await page.getByText("Contoh tampilan dengan data contoh.").count()) === 2]);
         const ld = JSON.parse(m.ld[0] ?? "{}") as { "@graph"?: Record<string, unknown>[] };
         const org = ld["@graph"]?.find((n) => n["@type"] === "Organization");
         const site = ld["@graph"]?.find((n) => n["@type"] === "WebSite");

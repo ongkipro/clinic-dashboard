@@ -37,12 +37,18 @@ export const plans = (r: Pick<TargetRow, "plans_actual" | "target">) =>
   r.target?.plans_target == null ? `${r.plans_actual} rencana terpilih penuh` : `${r.plans_actual} rencana terpilih penuh, target ${r.target.plans_target}`;
 export const minutes = (m: number) => `${new Intl.NumberFormat("id-ID").format(Math.round(m / 60))} jam`;
 
+// What is left of the own target (q-market-6); reached is said in words, never a negative remainder.
+export const toGo = (r: Pick<TargetRow, "target" | "closing_value_actual">) => {
+  const left = Number(r.target?.closing_value_target ?? 0) - Number(r.closing_value_actual);
+  return left <= 0 ? "Target tercapai" : rp(left);
+};
 // The figures shown for one row, in display order (shared by both pages so they never disagree).
 export function figures(r: TargetRow | MyTarget): [string, string][] {
   const s = r.scorecard;
   return [
     ["Nilai closing", rp(Number(r.closing_value_actual))],
     ["Target", r.target ? rp(Number(r.target.closing_value_target)) : "Belum ditetapkan"],
+    ...(r.target && Number(r.target.closing_value_target) > 0 ? [["Sisa menuju target", toGo(r)] as [string, string]] : []),
     ["Rencana", plans(r)],
     // completed_services counts treatments this person performed (target_scorecard, 0103), not services sold.
     ["Tindakan sebagai pelaksana", String(s.completed_services)],

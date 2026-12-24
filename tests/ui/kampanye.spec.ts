@@ -1,5 +1,5 @@
 // T-100 browser evidence (Kampanye & Segmen, UX-19, PR-94) at 390/820/1180/1440 and 200 % text. The Q-15 counsel evidence is not approved:
-// Scenario PR-94 — marketing sees "Pengiriman kampanye terkunci sampai bukti hukum disetujui" with "Minta Owner …" and no Kepatuhan link
+// Scenario PR-94 — marketing sees "Kampanye belum bisa dikirim sampai diaktifkan Owner" with "Minta Owner …" and no Kepatuhan link
 // (blocked), Kirim disabled; keyboard: Tab to Jadwalkan, Enter submits, the disabled Kirim is skipped; the segment stays editable (success: saved, the consented count shown — 2 of the 3 Kemang women; no names);
 // marketing schedules the draft campaign (success, ?ok notice); a segment without criteria is refused (error); the owner sees the missing
 // evidence and the Kepatuhan link and the send notice's three outcomes; Admin Pusat cancels a campaign; the auditor reads without forms; the FO has no access.
@@ -125,7 +125,7 @@ try {
   };
   const segs = (p: Page) => p.getByRole("list", { name: "Daftar segmen" });
   const camps = (p: Page) => p.getByRole("list", { name: "Daftar kampanye" });
-  const LOCK = "Pengiriman kampanye terkunci sampai bukti hukum disetujui";
+  const LOCK = "Kampanye belum bisa dikirim sampai diaktifkan Owner";
 
   // Marketing: Scenario PR-94 (blocked, no Kepatuhan link, Kirim disabled), the segment count (consented only, no names), editing a segment.
   const mk = await open("mk", "203.0.113.241");

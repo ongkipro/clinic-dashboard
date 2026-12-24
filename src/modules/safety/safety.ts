@@ -110,7 +110,7 @@ export type Entry = {
   storage?: "normal" | "frozen"; store_until?: string; handed_over?: boolean;
   closes?: StoredWaste[]; // the stored waste a handover took
 };
-export type KitProblem = "late" | "incomplete" | "seal_broken" | "expired" | "opened";
+export type KitProblem = "never" | "late" | "incomplete" | "seal_broken" | "expired" | "opened";
 export type KitState = { checked: boolean; check_id?: string; checked_on?: string; due_on?: string; nearest_expiry?: string; problems: KitProblem[]; decision?: { continue: boolean; note: string; name: string } };
 export type TemperaturePlace = { id: string; name: string; kind: "fridge" | "room" | "freezer"; low: number | null; high: number | null; active: boolean };
 export type StoredWaste = { id: string; category: WasteCategory; grams: number; stored_on: string; store_until: string; storage: "normal" | "frozen" };

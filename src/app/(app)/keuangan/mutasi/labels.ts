@@ -4,7 +4,7 @@ export const MUTASI_SUBTITLE = "Uang yang masuk dan keluar dari kasir, per trans
 
 // A payout from the payment provider (Setoran QRIS/EDC, 0174) is recorded and listed here since 0273 (N10); Kewajiban keeps its form too.
 export const SETTLEMENT_NOTE =
-  "Dana QRIS, EDC, VA dan link pembayaran yang sudah masuk rekening. Catat setiap pencairan dengan Catat Setoran QRIS/EDC.";
+  "Dana QRIS, EDC, VA, link pembayaran dan paylater yang sudah masuk rekening. Catat setiap pencairan dengan Catat Setoran QRIS/EDC.";
 
 export const EMPTY_MUTASI = "Belum ada mutasi pada periode ini.";
 
@@ -32,6 +32,8 @@ export const METHOD_LABELS: Record<string, string> = {
   card: "Kartu",
   va: "Virtual Account",
   ewallet: "Dompet Digital",
+  payment_link: "Link Bayar",
+  paylater: "Paylater",
   cash_refund: "Refund Uang",
   dp_refund: "Refund DP Booking",
 };

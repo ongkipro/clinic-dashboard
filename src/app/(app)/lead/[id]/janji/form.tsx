@@ -108,7 +108,7 @@ export function LeadBookForm(p: Props) {
         <input type="hidden" name="start" value={start} />
         <div className="@container min-w-0">
           <div className="grid min-w-0 items-start gap-4 @[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <Field label="Saluran">{(c) => (
+            <Field label="Janji dibuat lewat">{(c) => (
               <FormSelect {...c} name="channel" defaultValue={s.values?.channel || p.channel}>
                 {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>

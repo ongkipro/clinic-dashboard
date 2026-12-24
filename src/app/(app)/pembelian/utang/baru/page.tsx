@@ -9,7 +9,7 @@ import { InvoiceForm } from "../invoice-form";
 import { AskBranch, branchQ, Main, NotOkState, wideRole } from "../../frame";
 import { date, NO_INVOICE, qty } from "../../labels";
 
-export const metadata: Metadata = { title: "Catat Faktur — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Catat Faktur — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang, pemasok, po } = await searchParams;

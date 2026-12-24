@@ -13,7 +13,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { BACK } from "../notes";
 import { loadTerjadwalIn } from "./data";
 
-export const metadata: Metadata = { title: "Kirim Laporan Terjadwal — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kirim Laporan Terjadwal" };
 const TITLE = "Kirim Laporan Terjadwal";
 
 const RECIPIENT_LABELS: Record<string, string> = {

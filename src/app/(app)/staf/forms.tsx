@@ -50,7 +50,7 @@ export const typedText = (f: FormData | undefined, name: string) => { const v = 
 
 export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; label: string; branch: boolean; hint?: string }[]; branches: { id: string; name: string }[]; ctx: RenderedContext }) {
   const [{ answer: state, typed }, action] = useKept<ActionState>(inviteAction);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string>(); // the link that was copied: the next invitation has another
   return (
     <Drawer>
       <DrawerTrigger asChild>
@@ -104,10 +104,10 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
                 variant="outline"
                 onClick={async () => {
                   await navigator.clipboard.writeText(state.link!);
-                  setCopied(true);
+                  setCopied(state.link);
                 }}
               >
-                {copied ? "Tautan disalin" : "Salin Tautan"}
+                {copied === state.link ? "Tautan disalin" : "Salin Tautan"}
               </Button>
             </div>
           )}

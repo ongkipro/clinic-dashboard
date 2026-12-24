@@ -4,7 +4,7 @@
 // "Pasien Datang tanpa janji", which opens a walk-in visit with the next number (Pendaftaran Pasien for a new
 // patient), and Selesai, closed. Manager, Owner and Admin Pusat pair and revoke the branch's TV displays (numbers only).
 import { cn } from "cn";
-import { CalendarDays, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -15,7 +15,6 @@ import { FormSection } from "../../../components/templates/form-page";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { Announcement, Announcer } from "../../../components/ui/announcer";
-import { buttonVariants } from "../../../components/ui/button";
 import { listOf, type Ticket } from "../../../modules/visits/queue/queue";
 import { Empty } from "../jadwal/daftar/view";
 import { ArrivalBadges } from "./badges";
@@ -24,9 +23,9 @@ import { DISPLAY, loadAntrean, REGISTRARS } from "./data";
 import { PairDisplay, RevokeDisplay, TicketActions, WalkIn } from "./forms";
 import { dayLabel, PURPOSE, time, ZONE } from "./labels";
 
-export const metadata: Metadata = { title: "Antrean — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Antrean" };
 type Q = { cabang?: string; aksi?: string };
-const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
+const way = "inline-flex min-h-[var(--target)] items-center font-medium text-primary underline-offset-2 hover:underline focus-visible:underline";
 const muted = "m-0 text-xs text-muted-foreground";
 const HEAD = { title: "Antrean", subtitle: "Nomor antrean hari ini: panggil pasien ke ruangnya." };
 
@@ -47,10 +46,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const row = (t: Ticket) => (
     // the state is the heading above the list
     <WorkRow key={t.id} work={t.id} person name={t.patientName} lead={<span className="text-xl font-bold leading-7">{t.number}</span>}
-      detail={[t.patientMrn, t.kind === "walk_in" ? "tanpa janji" : "dengan janji", ...(why(t) ? [why(t)] : []), ...(t.roomName ? [t.roomName, ...(t.calledAt ? [`${time(t.calledAt, tz)} ${zone}`] : [])] : [])].join(" · ")}
-      more={<TicketActions ctx={p.ctx} ticket={t.id} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state} />}>
-      {fact(t) && <ArrivalBadges patientId={t.patientId} name={t.patientName} missing={p.facts?.missing[t.patientId]} pack={fact(t)!.package} openPack={p.openPack} />}
-    </WorkRow>
+      detail={[t.patientMrn, t.kind === "walk_in" ? "tanpa janji" : "dengan janji", ...(why(t) ? [why(t)] : []), ...(t.roomName ? [t.roomName, ...(t.calledAt ? [`${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [])].join(" · ")}
+      more={<TicketActions ctx={p.ctx} ticket={t.id} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state} />}
+      badge={fact(t) && <ArrivalBadges patientId={t.patientId} name={t.patientName} missing={p.facts?.missing[t.patientId]} pack={fact(t)!.package} openPack={p.openPack} />} />
   );
   const groups = {
     menunggu: by("menunggu").map((t) => t.id), dipanggil: by("dipanggil").map((t) => t.id), dilayani: by("dilayani").map((t) => t.id),
@@ -63,9 +61,10 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           : "Pasien baru didaftarkan oleh FO atau CS Pusat. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor."}>
         {/* the key: the header's link mounts the search again, with the cursor in it */}
         <WalkIn key={opened ? "datang" : ""} ctx={p.ctx} branch={named} focus={opened} register={REGISTRARS.includes(p.role) ? p.branch.id : null} />
-        <div className="flex min-w-0 flex-wrap gap-2">
-          {REGISTRARS.includes(p.role) && <Link className={small} href="/pasien/baru"><UserPlus aria-hidden="true" />Pendaftaran Pasien</Link>}
-          <Link className={small} href={named ? `/hari-ini?cabang=${named}` : "/hari-ini"}><CalendarDays aria-hidden="true" />Hari Ini</Link>
+        {/* the two other ways in, quieter than the search above them */}
+        <div className="flex min-w-0 flex-wrap gap-x-5 text-sm">
+          {REGISTRARS.includes(p.role) && <Link className={way} href="/pasien/baru">Pendaftaran Pasien</Link>}
+          <Link className={way} href={named ? `/hari-ini?cabang=${named}` : "/hari-ini"}>Hari Ini</Link>
         </div>
       </FormSection>
   );

@@ -12,7 +12,7 @@ import { emptyShelf } from "../empty";
 import { loadReturns } from "./data";
 import { DecideForm, DecideNotice, DecideProvider } from "./forms";
 
-export const metadata: Metadata = { title: "Pengembalian Bahan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pengembalian Bahan" };
 const TITLE = "Pengembalian Bahan";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -24,7 +24,7 @@ async function Body() {
   const { returns, depots } = d.list;
   return (
     <DecideProvider>
-      <ListPage as="section" title={TITLE} subtitle="Sisa bahan dari ruang tindakan. Periksa barangnya, lalu terima ke stok atau buang." toolbar={<DecideNotice />}
+      <ListPage as="section" title={TITLE} subtitle="Sisa bahan dari ruang tindakan: terima ke stok, atau buang." toolbar={<DecideNotice />}
         state={returns.length === 0 ? emptyShelf("Tidak ada bahan yang menunggu. Sisa bahan dari ruang tindakan muncul di sini.") : { kind: "rows" }}>
         <RowList label={TITLE}>
           {returns.map((r) => {

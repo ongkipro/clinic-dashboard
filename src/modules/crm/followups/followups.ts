@@ -69,5 +69,8 @@ export type FollowupScope = "all" | "mine" | "unassigned";
 export type FollowupList = { role: string; can_write: boolean; now: string; followups: FollowupRow[] };
 export const followupList = (db: pg.ClientBase, filter: FollowupFilter = "open", scope: FollowupScope = "all", rule?: FollowupRule) =>
   call(async () => (await db.query(`select followup_list($1, $2, $3) r`, [filter, scope, rule ?? null])).rows[0].r as FollowupList);
+/** N1: Central CS and BC see the number of the patient of one own, open task; every showing is in the audit log. Null: no number on record. */
+export const followupPhone = (db: pg.ClientBase, followupId: string) =>
+  call(async () => (await db.query(`select followup_phone_show($1) r`, [followupId])).rows[0].r as string | null);
 export const followupGet = (db: pg.ClientBase, followupId: string) =>
   call(async () => (await db.query(`select followup_get($1) r`, [followupId])).rows[0].r as { role: string; can_write: boolean; followup: FollowupRow });

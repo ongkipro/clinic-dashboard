@@ -19,7 +19,7 @@ export function textState(s: AdminServiceWebRow): TextState {
 }
 
 // Published once, but patients get "not found": the public reader (public_site_by_slug, 0139) also asks for a branch in its publish window and
-// for the very legal opinion the site was published under. "renewed": there is a newer opinion, so publishing again brings the site back.
+// for the very activation the site was published under. "renewed": there is a newer one, so publishing again brings the site back.
 export function offline(view: Pick<SiteAdminView, "site" | "counselGateOpen" | "currentCounselApprovalId" | "branches">): "blocked" | "renewed" | null {
   if (view.site?.state !== "published") return null;
   if (!view.counselGateOpen || !view.branches.some((b) => b.inPublishWindow)) return "blocked";
@@ -33,7 +33,7 @@ export function blockers(view: Pick<SiteAdminView, "site" | "counselGateOpen" | 
   const manages = role === "owner" || role === "admin_pusat";
   return [
     ...(!view.site ? [{ text: "Identitas situs belum disimpan.", ...(role === "facility_head" ? { who: "Diisi oleh Marketing, Admin Pusat, atau Owner." } : { href: "/situs", link: "Isi Identitas" }) }] : []),
-    ...(!view.counselGateOpen ? [{ text: "Pendapat hukum situs klinik belum disetujui atau sudah habis masa berlakunya.", ...(manages || role === "facility_head" ? { href: "/kepatuhan", link: "Buka Kepatuhan" } : { who: "Diurus oleh Owner atau Admin Pusat di Kepatuhan." }) }] : []),
+    ...(!view.counselGateOpen ? [{ text: "Isi situs belum diaktifkan, atau masa berlakunya sudah habis. Owner membaca dan mengaktifkannya dengan nama dan tanggal.", ...(manages ? { href: "/kepatuhan/public_site_counsel", link: "Baca dan Aktifkan" } : { who: "Diaktifkan oleh Owner di Kepatuhan." }) }] : []),
     ...(!view.branches.some((b) => b.inPublishWindow) ? [{ text: "Tidak ada cabang yang sedang dalam masa tayang di situs.", ...(manages ? { href: "/pengaturan/cabang", link: "Atur di Data Cabang" } : { who: "Diatur oleh Owner atau Admin Pusat di Data Cabang." }) }] : []),
   ];
 }

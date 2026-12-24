@@ -8,7 +8,7 @@ import { cabangBody, type SearchParams } from "./body";
 import { ROUTE_FOR } from "./load";
 import { BranchSummaryView } from "./view";
 
-export const metadata: Metadata = { title: "Ringkasan Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ringkasan Cabang" };
 
 // The role routing (owner, admin_pusat) runs first, before the tenant transaction. It is a streamed (client) redirect: the (app) layout's
 // Suspense has already committed the response (Next 16 streaming contract). cabangBody still applies every gate itself.

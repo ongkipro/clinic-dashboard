@@ -1,4 +1,4 @@
-// Laporan › Kamus KPI (UX-59, PR-95, 19 §2.13): K1–K27 with definition, branch attribution, source records, version, draft / estimate
+// Laporan › Kamus KPI (UX-59, PR-95, 19 §2.13): K1–K27 with definition, branch attribution, source records, version, estimate
 // markers, the setting that versions a definition, and the reports that use each KPI. Read only; every dashboard role (nav row
 // "kamus-kpi"). Each entry has the anchor `#k<n>` the report definition links open (Scenario PR-95). Server component; no page.tsx
 // yet (T-116 wiring adds it with its isolation-surface entry). Filter by report via `?laporan=<id>`; `#k21` jumps to churn.
@@ -9,14 +9,11 @@ import { Disclosure } from "../../../../components/ui/disclosure";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { mayOpen } from "../../../../lib/may-open";
 import { BACK } from "../notes";
-import { anchor, DICTIONARY, DICTIONARY_ROUTE, type KpiEntry, REPORTS, type ReportId, reportsOf } from "../../../../modules/reporting/reports/dictionary";
+import { anchor, DEFINED_ON, DICTIONARY, DICTIONARY_ROUTE, type KpiEntry, REPORTS, type ReportId, reportsOf } from "../../../../modules/reporting/reports/dictionary";
 
 export type KamusState = { kind: "loading" } | { kind: "permission" } | { kind: "ok"; role: string; report?: ReportId; q?: string };
 export const parseReport = (v: unknown): ReportId | undefined => (typeof v === "string" && Object.hasOwn(REPORTS, v) ? (v as ReportId) : undefined);
-export const MARKER_LABEL = { draf: "Definisi sementara", estimasi: "Estimasi" } as const;
-// The draft notes in the dictionary carry the open question for the decision makers ("(perlu keputusan)", "(menunggu persetujuan owner)");
-// staff read one neutral line instead (V3 P2). The full note stays in the dictionary (src/modules/reporting/reports/dictionary.ts).
-const DRAFT_NOTE = "Dapat berubah setelah disetujui.";
+export const MARKER_LABEL = { estimasi: "Estimasi" } as const;
 
 const matches = (k: KpiEntry, q: string) => [k.id, k.label, k.definition].some((x) => x.toLowerCase().includes(q.toLowerCase()));
 
@@ -47,8 +44,8 @@ function Entry({ k, open, role }: { k: KpiEntry; open: boolean; role: string }) 
             <ul aria-label={`Catatan ${k.label}`} className="m-0 grid list-none gap-2 p-0">
               {k.markers.map((m) => (
                 <li key={m.kind + m.note} className="grid justify-items-start gap-1">
-                  <StatusBadge tone={m.kind === "draf" ? "warning" : "neutral"}>{MARKER_LABEL[m.kind]}</StatusBadge>
-                  <span className="text-muted-foreground">{m.kind === "draf" ? DRAFT_NOTE : m.note}</span>
+                  <StatusBadge tone="neutral">{MARKER_LABEL[m.kind]}</StatusBadge>
+                  <span className="text-muted-foreground">{m.note}</span>
                 </li>
               ))}
             </ul>
@@ -93,7 +90,7 @@ export function KamusKpiView({ state }: { state: KamusState }) {
         {/* a single match is what was looked for: show it open */}
         {shown.map((k) => <Entry key={k.id} k={k} role={role} open={shown.length === 1} />)}
       </div>
-      <p className="m-0 max-w-[80ch] text-xs leading-relaxed text-muted-foreground">Uang dalam rupiah bulat; periode mengikuti hari setempat tiap cabang; rupiah dan jumlah untuk semua cabang adalah penjumlahan tiap cabang.</p>
+      <p className="m-0 max-w-[80ch] text-xs leading-relaxed text-muted-foreground">Uang dalam rupiah bulat; periode mengikuti hari setempat tiap cabang; rupiah dan jumlah untuk semua cabang adalah penjumlahan tiap cabang. {`Ditetapkan ${since(DEFINED_ON)}. Perubahan dibuat sebagai versi baru dengan tanggal.`}</p>
     </ListPage>
   );
 }

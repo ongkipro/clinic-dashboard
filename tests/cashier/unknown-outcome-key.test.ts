@@ -135,7 +135,7 @@ const ACTIONS: [string, Act, Record<string, string>, Record<string, string>][] =
   ["stok Buang Sisa Vial", stok.disposeVialAction as Act, { vial: U(54), witness: U(55), reason: "Lewat batas pakai" }, { witness: "" }],
   ["stok Atur Min/Target", stok.levelAction as Act, { item: U(51), min: "2", target: "5" }, { target: "1" }],
   ["stok Mulai Hitung", stok.startCountAction as Act, { items: U(51) }, { depot: "x" }],
-  ["stok Catat Hitungan", stok.recordCountAction as Act, { count: U(56), line: U(57), counted: "3" }, { counted: "x" }],
+  ["stok Simpan Hitungan", stok.submitCountAction as Act, { count: U(56), do: "save", [`c:${U(57)}`]: "3" }, { [`c:${U(57)}`]: "x" }],
   ["stok Ajukan Hitungan", stok.submitCountAction as Act, { count: U(56), reason: "Hitung bulanan" }, { reason: "x" }],
   ["stok Batalkan Hitungan", stok.cancelCountAction as Act, { count: U(56) }, { count: "x" }],
   ["stok Kelas Bahan", stok.setClassAction as Act, { item: U(51), class: "precise" }, { class: "x" }],

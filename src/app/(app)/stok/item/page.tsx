@@ -14,7 +14,7 @@ import { loadItems } from "../data";
 import { branchQ, NotOkState, otherPages, wideRole } from "../frame";
 import { KIND_LABEL, ORDERERS, qty } from "../labels";
 
-export const metadata: Metadata = { title: "Master Item — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Master Item — Stok" };
 
 type Item = Awaited<ReturnType<typeof loadItems>> extends infer D ? (D extends { items: (infer I)[] } ? I : never) : never;
 // Audit V5 P1: an active item with nothing fit to use is "Habis" and needs attention even without a minimum.
@@ -23,6 +23,8 @@ const FILTERS = [
   { key: "", label: "Semua", has: () => true },
   { key: "rendah", label: "Di bawah minimum", has: (i: Item) => i.low },
   { key: "perhatian", label: "Perlu perhatian", has: (i: Item) => i.near_expiry > 0 || i.unfit > 0 || out(i) },
+  // the way in from a fridge that was too warm (Logbook, Suhu)
+  { key: "dingin", label: "Disimpan dingin atau sejuk", has: (i: Item) => i.storage !== "ruang" && i.quantity > 0 },
 ];
 const Flags = ({ i }: { i: Item }) => (
   <span className="flex min-w-0 flex-wrap gap-1">

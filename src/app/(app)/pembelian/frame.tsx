@@ -47,6 +47,8 @@ export const Main = ({ children }: { children: React.ReactNode }) => (
   <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>
 );
 export const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[1180px]:p-6";
+/** Under a record: what takes it back or closes it, behind a closed row. A card, so the page ends on its frame. */
+export const FOOT_CARD = "@container min-w-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-2 empty:hidden min-[1180px]:px-6";
 export const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground [overflow-wrap:anywhere]";
 export const link = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-medium text-primary no-underline hover:underline [overflow-wrap:anywhere]";
 

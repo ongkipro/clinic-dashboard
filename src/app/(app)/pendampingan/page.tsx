@@ -18,7 +18,7 @@ import { RowLink } from "../pemeriksaan/row-link";
 import { NoBranch } from "../ruang/no-branch";
 import { AFTER_SENT, INTAKE_STATE } from "./labels";
 
-export const metadata: Metadata = { title: "Pendampingan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pendampingan" };
 
 // One label per state: the chip and the row badge use the same words (labels.ts INTAKE_STATE).
 const FILTERS = [
@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage
       as="section"
       title="Pendampingan"
-      subtitle={`Pasien yang sudah datang hari ini di ${d.queue.branchName}. Catat keluhannya, lalu kirim ke dokter.`}
+      subtitle="Pasien hari ini. Catat keluhannya, lalu kirim ke dokter."
       state={
         open.length === 0 ? { kind: "empty", message: `Belum ada pasien yang check-in hari ini di ${d.queue.branchName}. Pasien masuk ke daftar ini setelah check-in di resepsionis.`, art: <HariTenangScene /> }
         : shown.length === 0 ? { kind: "filtered-empty", message: "Tidak ada pasien dengan status ini.", clearHref: "/pendampingan" }

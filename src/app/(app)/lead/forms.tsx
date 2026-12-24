@@ -17,7 +17,8 @@ import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Contact } from "../jadwal/janji";
 import { ComplaintLink, type LowSurvey } from "./complaint-link";
-import { campaignAction, createLeadAction, followupAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, stageAction, surveyAction } from "./actions";
+import { InviterField } from "../../../components/patients/inviter-field";
+import { campaignAction, createLeadAction, followupAction, followupPhoneAction, leadReferralAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, type PhoneState, stageAction, surveyAction } from "./actions";
 import { CHANNEL, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -25,6 +26,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { formatPhone } from "../../../lib/phone";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -71,6 +73,33 @@ function HeaderSheet({ label, about, submit, formLabel, action, children }: {
   );
 }
 
+// Rujukan also asks which patient it was (q-market-7).
+function LeadSourceFields({ v }: { v: Record<string, string> }) {
+  const [source, setSource] = useState(v.source ?? "");
+  return (
+    <>
+      <Field label="Sumber">{(c) => (
+        <FormSelect {...c} name="source" required value={source} onChange={(e) => setSource(e.target.value)}>
+          <option value="" disabled>Pilih sumber…</option>
+          {Object.entries(SOURCE).filter(([k]) => k !== "whatsapp").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </FormSelect>
+      )}</Field>
+      {source === "referral" && <InviterField value={v.inviter} name={v.inviter_name} mayKnow={v.inviter_may_know === "on"} />}
+    </>
+  );
+}
+export function LeadReferral({ ctx, lead, current }: { ctx: RenderedContext; lead: string; current: { inviter_id: string; name: string; mrn: string; may_know: boolean } | null }) {
+  const [s, act] = useActionState<LeadState, FormData>(leadReferralAction, {});
+  const v = s.error ? s.values : undefined;
+  return (
+    <form action={act} key={`a${s.n ?? 0}${current?.inviter_id ?? ""}`} aria-label="Diajak oleh" className="grid min-w-0 gap-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} />
+      <InviterField label="Pasien yang mengajak" value={v ? v.inviter : current?.inviter_id} name={v ? v.inviter_name : current ? `${current.name} (${current.mrn})` : undefined} mayKnow={v ? v.inviter_may_know === "on" : current?.may_know} />
+      <FormNotice answer={s} />
+      <SubmitButton variant="outline" className="justify-self-start">Simpan Pengajak</SubmitButton>
+    </form>
+  );
+}
 export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campaigns: Opt[] }) {
   const [s, act] = useActionState<LeadState, FormData>(createLeadAction, {});
   const key = useKey(s.n);
@@ -89,12 +118,7 @@ export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campa
             <span>Orangnya sendiri yang menghubungi klinik lagi</span>
           </label>
         )}
-        <Field label="Sumber">{(c) => (
-          <FormSelect {...c} name="source" required defaultValue={v.source ?? ""}>
-            <option value="" disabled>Pilih sumber…</option>
-            {Object.entries(SOURCE).filter(([k]) => k !== "whatsapp").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </FormSelect>
-        )}</Field>
+        <LeadSourceFields v={v} />
         {campaigns.length > 0 && (
           <Field label="Kampanye (opsional)">{(fc) => (
             <FormCombobox {...fc} name="campaign" defaultValue={v.campaign ?? ""} searchPlaceholder="Cari kampanye…">
@@ -194,9 +218,9 @@ export function MatchSearch({ ctx, lead }: { ctx: RenderedContext; lead: string 
 // One task of Tindak Lanjut (T-093): Selesai with an outcome is the button of the row; Tunda to a later date, Lewati with a reason and
 // Ambil / Lepas are in its "..." menu. One form open at a time, under the row; each carries its own idempotency key (remounted after every
 // answer: n). The database decides the queue, the bounds and the dates.
-export function FollowupItem({ ctx, id, name, href, badge, detail, cells, complaint, contact, me, assignee, snoozeMin, snoozeMax, view, scope, reason }: {
+export function FollowupItem({ ctx, id, name, href, badge, detail, cells, complaint, contact, me, assignee, snoozeMin, snoozeMax, view, scope, reason, canPhone = false }: {
   ctx: RenderedContext; id: string; name: string; href?: string; badge?: React.ReactNode; detail: React.ReactNode; cells: React.ReactNode[]; complaint?: LowSurvey; contact?: Contact;
-  me: string; assignee: string | null; snoozeMin: string; snoozeMax: string; view: string; scope: string; reason?: string;
+  me: string; assignee: string | null; snoozeMin: string; snoozeMax: string; view: string; scope: string; reason?: string; canPhone?: boolean;
 }) {
   const [s, act, pending] = useActionState<LeadState, FormData>(followupAction, {});
   const [open, setOpen] = useState<"" | "done" | "snooze" | "dismiss">("");
@@ -205,6 +229,9 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
   const mine = !assignee || assignee === me;
   const reach = contact?.conversation ? { href: `/pesan/${contact.conversation}`, by: "WhatsApp", icon: <MessageCircle aria-hidden="true" /> }
     : contact?.phone ? { href: `tel:${contact.phone}`, by: "telepon", icon: <Phone aria-hidden="true" /> } : null;
+  // The number is masked for this role and there is no chat: it can show the number of a task it holds, or may take (N1).
+  const [tel, ask, asking] = useActionState<PhoneState, FormData>(followupPhoneAction, {});
+  const hiddenNumber = !reach && !!contact?.masked && canPhone;
   // a plain function (not a nested component), so each form's Key keeps its state across renders
   const hidden = (action: string) => (
     <><ContextFields ctx={ctx} /><Key /><input type="hidden" name="followup" value={id} /><input type="hidden" name="action" value={action} />
@@ -220,6 +247,9 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
       next={<>
         {complaint && <ComplaintLink {...complaint} name={name} />}
         {reach && <Button asChild variant="outline" size="icon-sm"><a href={reach.href} title={`Hubungi lewat ${reach.by}`} aria-label={`Hubungi ${name} lewat ${reach.by}`}>{reach.icon}</a></Button>}
+        {hiddenNumber && (tel.phone
+          ? <a href={`tel:${tel.phone}`} className="inline-flex min-h-[var(--target)] items-center gap-1.5 text-sm font-medium tabular-nums text-foreground"><Phone aria-hidden="true" className="size-4" /><span className="sr-only">{`Telepon ${name} `}</span>{formatPhone(tel.phone)}</a>
+          : <form action={ask} aria-label={`Tampilkan nomor ${name}`}><ContextFields ctx={ctx} /><input type="hidden" name="followup" value={id} /><Button type="submit" variant="ghost" size="sm" aria-disabled={asking}>Tampilkan Nomor<span className="sr-only">{` ${name}`}</span></Button></form>)}
         <Button type="button" variant="outline" size="sm" aria-expanded={open === "done"} onClick={() => setOpen(open === "done" ? "" : "done")}><Check aria-hidden="true" />Selesai<span className="sr-only">{` ${name}`}</span></Button>
       </>}
       more={
@@ -271,6 +301,7 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
         </form>
       )}
       {!open && <FormNotice answer={s} />}
+      {hiddenNumber && !tel.phone && <FormNotice answer={tel} />}
     </WorkRow>
   );
 }

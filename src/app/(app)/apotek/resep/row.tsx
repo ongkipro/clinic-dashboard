@@ -12,6 +12,7 @@ export const what = (x: PickupRow) => `${roundText(x)}: ${amount(Number(x.left),
 export const status = (x: PickupRow) => x.pickup?.state === "doctor" ? <StatusBadge tone="blocked">Kembali ke dokter</StatusBadge>
   : x.pickup ? <StatusBadge tone="warning">Menunggu kasir</StatusBadge>
   : x.blocker === "refund_first" ? <StatusBadge tone="warning">Uang dikembalikan dulu</StatusBadge>
-  : x.early ? <StatusBadge tone="neutral">{`Biasanya mulai ${date(x.normal_from!)}`}</StatusBadge> : <StatusBadge tone="success">Boleh diambil</StatusBadge>;
+  : x.early ? <StatusBadge tone="neutral">{`Biasanya mulai ${date(x.normal_from!)}`}</StatusBadge> 
+  : x.held ? <StatusBadge tone="warning">Pernah dihentikan apoteker</StatusBadge> : <StatusBadge tone="success">Boleh diambil</StatusBadge>;
 export const next = (x: PickupRow) => <RowLink href={href(x)} name={`${x.item.name}, ${x.patient.name}`} step="Buka" />;
 export const PickupLine = ({ x }: { x: PickupRow }) => <WorkRow person name={x.patient.name} href={href(x)} badge={status(x)} detail={`${x.item.name} · ${what(x)}`} next={next(x)} />;

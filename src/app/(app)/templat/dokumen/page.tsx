@@ -16,7 +16,7 @@ import type { TemplateKind, TemplateRow } from "../../../../modules/documents/do
 import { loadTemplates } from "../data";
 import { KIND_LABEL, KIND_PURPOSE, kindsFor, LETTER_TYPE_LABEL, OFFERED, when } from "../labels";
 
-export const metadata: Metadata = { title: "Templat Dokumen — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Templat Dokumen" };
 
 type Listed = TemplateRow & { draft: boolean };
 const status = (t: Listed) => (t.draft ? <StatusBadge tone="draft">Draf</StatusBadge>
@@ -38,9 +38,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const kinds = [...kindsFor(d.role), ...Object.keys(KIND_LABEL).filter((k) => !OFFERED.has(k) && d.templates.some((t) => t.kind === k))];
   const kind = typeof q.jenis === "string" && kinds.includes(q.jenis) ? q.jenis : kinds[0];
   const rows: Listed[] = d.templates.filter((t) => t.kind === (kind as TemplateKind)).map((t) => ({ ...t, draft: d.drafts.has(t.id) }));
+  const [line, ...more] = KIND_PURPOSE[kind].split(/(?<=\.) /); // the head keeps one line; the rest stands over the list
   return (
     <>
-    <ListPage as="section" title="Templat Dokumen" back={{ label: "Pengaturan Dokumen", href: "/pengaturan/dokumen" }} subtitle={KIND_PURPOSE[kind]}
+    <ListPage as="section" title="Templat Dokumen" back={{ label: "Pengaturan Dokumen", href: "/pengaturan/dokumen" }} subtitle={line} toolbar={more.length > 0 && kind !== "letter" && <p className="m-0 max-w-[70ch] text-sm text-muted-foreground">{more.join(" ")}</p>}
       primaryAction={OFFERED.has(kind) ? { label: "Buat Templat", href: `/templat/dokumen/baru?jenis=${kind}`, icon: <Plus /> } : undefined}
       filters={kinds.length < 2 ? undefined : kinds.map((k) => ({ label: KIND_LABEL[k], href: `/templat/dokumen?jenis=${k}`, active: k === kind }))}
       // "Buat Templat" stays the one tinted action in the header; the empty state does not repeat it.

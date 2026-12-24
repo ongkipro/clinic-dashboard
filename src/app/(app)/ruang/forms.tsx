@@ -141,6 +141,7 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
           <input type="hidden" name="early" value="1" />
           <label htmlFor={`${id}-y`} className={FIELD_LABEL}>Alasan lebih awal dari jarak yang disarankan</label>
           <textarea id={`${id}-y`} name="early_reason" required minLength={3} maxLength={500} rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Contoh: Area berbeda, sudah diperiksa dokter" className={FIELD_TEXTAREA} />
+          <div className="flex min-w-0 flex-wrap gap-2">{["Touch-up saat kontrol", "Area berbeda"].map((x) => <Button key={x} type="button" variant="outline" className={CLINICAL_CONTROL} onClick={() => setWhy(x)}>{x}</Button>)}</div>
         </div>
       )}
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
@@ -190,10 +191,13 @@ export function FinishForm({ ctx, execution, lines, signer, factor = true }: { f
   const [note, setNote] = useState("");
   const id = useId();
   if (s.ok) return <FormNotice answer={s} />;
-  if (!open && (!s.error || s === closed) && !pending) return <Button type="button" size="lg" onClick={() => setOpen(true)} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48 md:justify-self-start`}>Selesai Tindakan</Button>;
+  if (!open && (!s.error || s === closed) && !pending) return <div className="grid min-w-0 border-t border-border pt-4 md:justify-end"><Button type="button" size="lg" onClick={() => setOpen(true)} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Selesai Tindakan</Button></div>;
   return (
-    <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid w-full max-w-2xl min-w-0 gap-3 border-t border-border pt-4">
+    <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="@container grid min-w-0 gap-4 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
+      {/* What came of it at the left, what was used and written at the right, where the card has room for both. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-4 @min-[52rem]:grid-cols-2">
+      <div className="grid min-w-0 gap-3">
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1 text-sm font-semibold text-foreground">Hasil tindakan</legend>
         {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
@@ -210,6 +214,8 @@ export function FinishForm({ ctx, execution, lines, signer, factor = true }: { f
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan penghentian tindakan" className={input} />
         </div>
       )}
+      </div>
+      <div className="grid min-w-0 gap-4">
       {lines.length > 0 && (
         <div className="grid min-w-0 gap-2">
           <p className="m-0 text-sm font-medium">Bahan</p>
@@ -231,10 +237,12 @@ export function FinishForm({ ctx, execution, lines, signer, factor = true }: { f
       </div>
       {signer && !factor && <NoAuthenticator later />}
       {signer && factor && <TotpField id={id} hint="Isi kode untuk langsung menandatangani catatan. Bila kosong, catatan disimpan dan ditandatangani nanti." />}
+      </div>
+      </div>
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
-      <div className="flex min-w-0 flex-wrap gap-2">
-        <SubmitButton size="lg" className={`${CLINICAL_CONTROL} md:w-auto`}>Simpan Hasil</SubmitButton>
+      <div className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-border pt-4">
         <Button type="button" variant="ghost" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Batal</Button>
+        <SubmitButton size="lg" className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Simpan Hasil</SubmitButton>
       </div>
     </form>
   );
@@ -276,7 +284,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
   if (s.ok && (s.saved ?? 0) !== sent) { setSent(s.saved ?? 0); setOpen(false); }
   if (!open && (!s.error || s === closed) && !pending) return (<>{s.ok && <FormNotice answer={s} />}<Button type="button" variant="outline" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
   return (
-    <form action={act} aria-label="Bahan tambahan" className="grid min-w-0 gap-2">
+    <form action={act} aria-label="Bahan tambahan" className="grid min-w-0 basis-full gap-2">
       <ContextFields ctx={ctx} /><Key key={`x${s.n ?? 0}`} /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item} />
       <ExtraMaterialFields key={`f${s.saved ?? 0}`} depots={depots} stock={stock} />
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>

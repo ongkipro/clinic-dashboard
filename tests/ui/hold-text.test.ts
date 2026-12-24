@@ -11,8 +11,7 @@ import { dpNote, payBy } from "../../src/app/(public)/[slug]/booking/model";
 import * as hold from "../../src/app/(app)/jadwal/hold-actions";
 import { NEXT_STEP, noteText, stepText } from "../../src/app/(app)/jadwal/hold-text";
 import { legalAction } from "../../src/app/(app)/pengaturan/syarat-dp/actions";
-import { stateText } from "../../src/app/(app)/pengaturan/syarat-dp/model";
-import { TREATMENT_TERMS_DRAFT } from "../../src/modules/public-site/legal-drafts";
+import { asRead, FORFEIT_WARNING, stateText } from "../../src/app/(app)/pengaturan/syarat-dp/model";
 import type { HoldNote } from "../../src/modules/cashier/deposits/holds";
 
 const ID = "0197f0a0-0000-7000-8000-000000000001";
@@ -33,10 +32,11 @@ describe("words", () => {
     for (const t of [...Object.values(NEXT_STEP), stepText({ step: "refund", outcome: "refund" })]) expect(t).not.toMatch(/[—_]/);
   });
   it("the lock: closed for patients, practice on a copy, open with its limit", () => {
-    const base = { approved: false, practice: false, switched_on: false, forfeits: null, max_amount: null };
+    const base = { approved: false, practice: false, switched_on: false, forfeits: null, max_amount: null, responsible: null, approved_on: null };
     expect(stateText(base).text).toContain("DP tertutup untuk pasien");
     expect(stateText({ ...base, practice: true }).text).toContain("data latihan");
-    expect(stateText({ ...base, approved: true, forfeits: false, max_amount: 200_000 }).text).toContain("sampai Rp200.000, tanpa aturan DP hangus");
+    const on = stateText({ ...base, approved: true, forfeits: false, max_amount: 200_000, responsible: "Sari Dewi", approved_on: "2026-12-24" }).text;
+    for (const x of ["tanpa DP hangus", "Sari Dewi", "sampai Rp200.000"]) expect(on).toContain(x);
   });
   it("the booking page says who pays and shows the stored terms; without the rule nothing", () => {
     const rule = { dpBooking: true, dpTerms: "Uang muka (DP) Rp{jumlah} adalah bagian dari harga layanan." };
@@ -47,22 +47,23 @@ describe("words", () => {
     expect(payBy("2027-01-05T07:00:00Z", "Asia/Jakarta")).toBe("Selasa, 5 Jan 2027, 14.00 WIB");
     expect(payBy("x", "Asia/Jakarta")).toBeNull();
   });
-  it("the treatment terms draft frees the clinic from nothing and refuses no refund (DEPOSIT-17)", () => {
-    const all = TREATMENT_TERMS_DRAFT.flatMap((p) => p.lines).join(" ");
-    expect(TREATMENT_TERMS_DRAFT).toHaveLength(3);
-    for (const x of ["boleh menolak tindakan", "tidak menggantikan persetujuan tindakan", "{kontak}", "Klinik tetap bertanggung jawab"]) expect(all).toContain(x);
-    expect(all).not.toMatch(/tidak dapat dikembalikan|tidak bertanggung jawab/);
+  it("the text as the patient reads it: the clinic's hours, no hours at a limit of 0; the warning names the risk", () => {
+    const t = "DP Rp{jumlah}. Beri tahu kami paling lambat {jam} jam sebelumnya. Hubungi {kontak}.";
+    expect(asRead(t, 24)).toContain("paling lambat 24 jam sebelumnya");
+    expect(asRead(t, 0)).toContain("Beri tahu kami sebelum jam janji.");
+    expect(asRead(t, 24)).not.toMatch(/[{}]/);
+    expect(FORFEIT_WARNING).toContain("diancam pidana");
   });
 });
 
 describe("an unusable form never reaches the database", () => {
-  it("holds, late money and the lawyer's answer", async () => {
+  it("holds, late money and the DP terms", async () => {
     const late = { amount: "200.000", reference: "TRF-900100", outcome: "refund", sent_on: "2027-01-04", sent_time: "10:00", tz: "Asia/Jakarta" };
-    const legal = { kind: "approved", approved_on: "2027-01-04", lawyer: "Advokat Sintetis", forfeits: "0", max_amount: "200.000", version: "1" };
+    const legal = { kind: "approved", approved_on: "2027-01-04", responsible: "Pemilik Sintetis", forfeits: "0", max_amount: "200.000", version: "2" };
     for (const [act, f, says] of [
       [hold.proofAction, { reference: "12" }, "nomor referensi"], [hold.endHoldAction, { reason: "x" }, "alasannya"], [hold.waiveAction, {}, "alasannya"], [hold.releaseAction, { id: "x" }, "tidak ditemukan"],
       [hold.arriveLateAction, { at: "" }, "jam datang"], [hold.lateMoneyAction, { ...late, amount: "0" }, "jumlah"], [hold.lateMoneyAction, { ...late, outcome: "x" }, "pilihan"],
-      [hold.lateMoneyAction, { ...late, sent_time: "" }, "jam kirim"], [legalAction, { ...legal, lawyer: "" }, "nama advokat"], [legalAction, { ...legal, forfeits: "" }, "teks"], [legalAction, { ...legal, max_amount: "" }, "DP tertinggi"],
+      [hold.lateMoneyAction, { ...late, sent_time: "" }, "jam kirim"], [legalAction, { ...legal, responsible: "" }, "penanggung jawab"], [legalAction, { ...legal, forfeits: "1" }, "penasihat hukum"], [legalAction, { ...legal, forfeits: "1", lawyer: "Penasihat Sintetis" }, "peringatannya"], [legalAction, { ...legal, forfeits: "" }, "teks"], [legalAction, { ...legal, max_amount: "" }, "DP tertinggi"],
     ] as const) expect((await act({}, form(f))).error, says).toContain(says);
     expect(state.asked).toBe(0);
     await hold.lateMoneyAction({}, form(late));

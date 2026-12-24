@@ -3,7 +3,7 @@
 // that book in Jadwal. A flagger outside the handlers sees the status and the history without notes. Time since
 // report and time left come from the database clock.
 import type { Metadata } from "next";
-import { CalendarPlus, UserRound } from "lucide-react";
+import { CalendarPlus, TicketPercent, UserRound } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -19,7 +19,7 @@ import { Emergency } from "../triage";
 import { NoteForm, ReopenForm, ResolveForm, TakeForm, TriageForm } from "../forms";
 import { CATEGORY_LABEL, DOCTORS, EVENT_LABEL, FLAGGERS, KIND_LABEL, left, OUTCOME_LABEL, overdueBy, roleLabel, since, SOURCE_LABEL, STATE, TRIAGE, when } from "../labels";
 
-export const metadata: Metadata = { title: "Keluhan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Keluhan" };
 
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -107,6 +107,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       secondary={[
         // Jadwalkan Kontrol (UX-28) for the roles that book in Jadwal; the patient is preselected there.
         ...(t.handler && open && BOOKERS.includes(d.role) ? [{ label: "Jadwalkan Kontrol", href: `/jadwal/baru?pasien=${t.patient_id}`, icon: <CalendarPlus /> }] : []),
+        ...(["owner", "manager"].includes(d.role) ? [{ label: "Beri Voucher", href: `/pasien/${t.patient_id}?bagian=voucher#beri-voucher`, icon: <TicketPercent /> }] : []),
         { label: "Data Pasien", href: `/pasien/${t.patient_id}`, icon: <UserRound /> },
       ]}
       sections={[

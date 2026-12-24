@@ -177,7 +177,8 @@ async function correctDraft(p: DocFormState, f: FormData): Promise<DocFormState>
   if ("error" in proof) return proof.error;
   const s = await run(p, f, "Koreksi tersimpan sebagai versi baru.", async (db, key) => {
     if (!(await verifyStepUp(db, proof.ok))) throw new DocumentError("ERR_FORBIDDEN", "step_up_required");
-    return correctLetter(db, key, letter, body, reason);
+    if (!/^\d{1,6}$/.test(str(f, "seen"))) throw new DocumentError("ERR_VERSION_CONFLICT", "stale_version");
+    return correctLetter(db, key, letter, body, reason, Number(str(f, "seen")));
   }, (r) => r.kind);
   // After 48 hours letter_correct refuses (correction_window_closed, 0169): the copy above says so.
   return s;

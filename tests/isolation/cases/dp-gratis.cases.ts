@@ -2,6 +2,7 @@
 // doctor's card (deposit_stop, deposit_stop_get, deposit_stop_withdraw), Tanpa Tagihan in the treatment room (free_care_mark, _withdraw, _get), Tindakan & Produk Gratis
 // (free_work_list) and the touch-up list (touch_up_options). Each run seeds in B its own patients, DPs and visits, then runs as the same role of the
 // caller's own branch: nothing of B is listed or found, every write is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
+import { forfeitTerms } from "../../cashier/dp-forfeit";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { attachOpeningDeposit, receiveDeposit } from "../../../src/modules/cashier/deposits/deposits";
@@ -101,6 +102,7 @@ async function dps(env: IsolationEnv) {
   const s = await base(env);
   const dp = (on: boolean) => s.of("owner", (db) => changeSetting(db, on ? { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji isolasi DP" } : { key: "SET-10", branchId: null, restore: true, reason: "Kembali ke bawaan" }));
   await dp(true);
+  await s.of("owner", forfeitTerms);
   try {
     const one = async (at = soon()) => {
       const pid = await s.patient();

@@ -112,7 +112,7 @@ export type K13Payload = KpiPayload & { branch_id?: string | null; by_grp1?: Rec
 export type SummaryInputs = {
   periods: Periods;
   k1: KpiPayload | null; k1Prev: KpiPayload | null; k2: KpiPayload | null; k2Prev: KpiPayload | null; k3: KpiPayload | null; k3Prev: KpiPayload | null;
-  k4: KpiPayload | null; k5: KpiPayload | null; k6: KpiPayload | null; k17: KpiPayload | null; k18: KpiPayload | null; k13: K13Payload | null; // for a branch view: the K13 the reader answered FOR THAT BRANCH (its own `p_branch`)
+  k4: KpiPayload | null; k5: KpiPayload | null; k6: KpiPayload | null; k17: KpiPayload | null; k18: KpiPayload | null; k10?: KpiPayload | null; k20?: { average: number | null; invoices: number } | null; k13: K13Payload | null; // for a branch view: the K13 the reader answered FOR THAT BRANCH (its own `p_branch`)
   weeks: { k1: KpiPayload | null; k2: KpiPayload | null }[]; // the 8 trend weeks, oldest first; a failed week is null (a gap in the line, never 0)
   hrefs: Hrefs;
   attention: OwnerSummaryData["attention"];
@@ -143,6 +143,13 @@ function k18(p: KpiPayload | null, branchId: string | null): OwnerSummaryData["k
 // A link exists only when a built page explains the value: no key at all otherwise (never an empty string standing in for "no link").
 const withHref = <T extends object>(o: T, href: string | undefined): T & { href?: string } => (href ? { ...o, href } : o);
 
+// K10 of the page's scope: one branch, or the whole clinic from the reader's own totals.
+function k10Of(p: KpiPayload | null, branchId: string | null): LeagueRow["k10"] {
+  if (branchId || !p) return k10(p, branchId ?? "");
+  const n = p.by_dim.new ?? 0, r = p.by_dim.returning ?? 0;
+  return isInt(n) && isInt(r) ? { state: "value", newPatients: n, returning: r } : { state: "unavailable", reason: "Nilai tidak valid" };
+}
+
 export function ownerSummary(i: SummaryInputs): OwnerSummaryData {
   const b = i.branchId;
   const h = i.hrefs;
@@ -155,6 +162,8 @@ export function ownerSummary(i: SummaryInputs): OwnerSummaryData {
     k1: withHref({ amount: scoped(i.k1, b), previous: scoped(i.k1Prev, b) }, h.k1),
     k2: withHref({ amount: scoped(i.k2, b), previous: scoped(i.k2Prev, b) }, h.k2),
     k3: withHref({ amount: scoped(i.k3, b), previous: scoped(i.k3Prev, b) }, h.k3),
+    k10: k10Of(i.k10 ?? null, b),
+    k20: i.k20 ? { state: "value", ...i.k20 } : { state: "unavailable", reason: "Pembacaan belum tersedia" },
     k4: withHref(c4, h.k4),
     k5: withHref({ amount: c5.amount, packageExpiry30: c5.expiry }, h.k5),
     k6: withHref({ amount: scoped(i.k6, b) }, h.k6),

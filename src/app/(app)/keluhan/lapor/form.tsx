@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { FormFoot, FormRow, FormSection } from "../../../../components/templates/form-page";
+import { FormColumns, FormFoot, FormGuide, FormRow, FormSection } from "../../../../components/templates/form-page";
 import { Button } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
 import { FormSelect } from "../../../../components/ui/form-select";
@@ -14,12 +14,20 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { ComplaintVisit } from "../../../../modules/clinical/complaints/complaints";
 import { CHOICE, CHOICES, DOT } from "../choice";
 import { Key } from "../forms";
-import { CATEGORY_LABEL, type TriageTargets } from "../labels";
+import { CATEGORY_LABEL, roleLabel, type TriageTargets } from "../labels";
 import { TriageChoices } from "../triage";
 import { laporAction, type LaporState } from "./actions";
 
 const DAY = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
 const dayOf = (d: string) => DAY.format(new Date(`${d}T00:00:00Z`));
+
+// Who takes it from here (DEC-066), for the side of the form; before a kind is chosen both.
+const after = (kind: string) => [
+  kind !== "layanan" && `Keluhan klinis ditangani dokter, perawat, apoteker, atau ${roleLabel("facility_head")}.`,
+  kind !== "klinis" && `Keluhan layanan ditangani ${roleLabel("manager")} atau ${roleLabel("facility_head")}.`,
+  "Keluhan yang melewati batas waktu diteruskan lagi, jadi tidak tertinggal.",
+  "Statusnya bisa dibuka setelah laporan terkirim.",
+].filter((x) => x !== false);
 
 export function LaporForm({ ctx, from, source, patient, branches, visits, here, kinds, targets, back }: {
   ctx: RenderedContext; from: string; source: string; patient: string; branches: { id: string; name: string }[]; visits: ComplaintVisit[]; here: string | null; kinds: ("klinis" | "layanan")[];
@@ -44,12 +52,13 @@ export function LaporForm({ ctx, from, source, patient, branches, visits, here, 
     );
   }
   return (
-    <form action={act} key={s.n ?? 0} aria-label="Laporkan keluhan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
+    <form action={act} key={s.n ?? 0} aria-label="Laporkan keluhan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="from" value={from} />
       <input type="hidden" name="source" value={source} />
       <input type="hidden" name="patient" value={patient} />
       {kinds.length === 1 && <input type="hidden" name="kind" value={kinds[0]} />}
+      <FormColumns side={<FormGuide title="Setelah laporan dikirim" items={after(kind)} />}>
       <FormSection title="Keluhan pasien">
         {from === "pasien" && (
           // Date, branch and doctor only: who takes the report may not know the treatment (rulebook 115).
@@ -97,6 +106,7 @@ export function LaporForm({ ctx, from, source, patient, branches, visits, here, 
           <textarea {...c} name="summary" required minLength={3} maxLength={1000} defaultValue={s.values?.summary ?? ""} placeholder="Tulis keluhan pasien" className={FIELD_TEXTAREA} />
         )}</Field>
       </FormSection>
+      </FormColumns>
       <RefusalAlert state={s} />
       <FormFoot>
         <Button asChild variant="ghost"><Link href={back.href}>Batal</Link></Button>

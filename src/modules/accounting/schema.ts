@@ -17,10 +17,10 @@ import { supplierInvoices } from "../purchasing/schema";
 const KEY = (c: unknown) => sql`${c} ~ '^[A-Za-z0-9_.:-]{8,128}$'`;
 const PERIOD = (c: unknown) => sql`${c} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`;
 const MONEY = "1000000000000";
-export const VAT_OBJECT_KINDS = ["line", "package", "session", "deposit"] as const;
+export const VAT_OBJECT_KINDS = ["line", "package", "session", "deposit", "balance"] as const;
 export const VAT_EVENT_CAUSES = [
   "session_delivery", "receivable_convert", "interrupted", "package_close_line", "package_close_package", "package_sync_reversal", "deposit_apply",
-  "session_attribution", "line_delivery", "line_void", "deposit_correction",
+  "session_attribution", "line_delivery", "line_void", "deposit_correction", "balance_vat",
 ] as const;
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
 
@@ -295,12 +295,14 @@ export const coretaxExports = pgTable(
     vatTotal: bigint("vat_total", { mode: "number" }).notNull(),
     exportedBy: uuid("exported_by").notNull(),
     exportedAs: text("exported_as").notNull(),
+    basis: text("basis", { enum: ["billed", "recorded"] }), // 0346: the rule of the month (null: from before it, the month of the bill)
     exportedAt: timestamp("exported_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "coretax_exports_exported_by_fk", columns: [t.tenantId, t.exportedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("coretax_exports_tenant_id_id_key").on(t.tenantId, t.id),
+    check("coretax_exports_basis_check", sql`${t.basis} is null or ${t.basis} in ('billed','recorded')`),
     index("coretax_exports_period_idx").on(t.tenantId, t.period, t.exportedAt),
     // supported ceiling (T-106 r2, Panel 2 P2): 10^6 rows and Rp10^15 totals — all within Number.MAX_SAFE_INTEGER; the export refuses above it
     // (bounds_exceeded) before this row is written. A zero-row row only for the structural named-buyer faktur (empty ListOfTaxInvoice, r2 P1).

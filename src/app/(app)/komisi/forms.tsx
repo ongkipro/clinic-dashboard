@@ -10,7 +10,7 @@ import { FormColumns, FormFoot, FormSection } from "../../../components/template
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import type { ContributionType, RuleCautions } from "../../../modules/commission/commission";
-import { FIRST_KIND, type Kind, kindHelp } from "../../../modules/commission/kinds";
+import { FIRST_KIND, FIXED_ONLY, type Kind, kindHelp } from "../../../modules/commission/kinds";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   createRuleAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
@@ -105,11 +105,11 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
 // rows: as the rows of a FormSection (the form page); without it, stacked for the sheet. children: warnings about what is chosen.
 function ValueFields({ v, type, first, rows = false, children }: { v: Record<string, string>; type: string; first?: Kind; rows?: boolean; children?: (kind: Kind) => React.ReactNode }) {
   const [picked, setPicked] = useState<Kind | null>(v.kind === "percent" || v.kind === "fixed" ? v.kind : first ?? null);
-  const kind = picked ?? FIRST_KIND[type as ContributionType] ?? "percent";
+  const kind = FIXED_ONLY(type) ? "fixed" : picked ?? FIRST_KIND[type as ContributionType] ?? "percent";
   const fields = (
     <>
       <Field label="Bentuk nilai" help={kindHelp(type, kind)}>{(c) => (
-        <FormSegmented {...c} name="kind" value={kind} onValueChange={(x) => setPicked(x as Kind)} options={[{ value: "percent", label: "Persen" }, { value: "fixed", label: "Nominal" }]} />
+        <FormSegmented {...c} name="kind" value={kind} onValueChange={(x) => setPicked(x as Kind)} options={FIXED_ONLY(type) ? [{ value: "fixed", label: "Nominal" }] : [{ value: "percent", label: "Persen" }, { value: "fixed", label: "Nominal" }]} />
       )}</Field>
       {kind === "percent"
         ? <Field key="percent" label="Persen">{(c) => <FormInput {...c} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required />}</Field>
@@ -238,7 +238,7 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
     <form action={act} key={`m${s.n ?? 0}`} aria-label="Simulasi komisi" className={PAGE_FORM}>
       <ContextFields ctx={ctx} />
       <FormColumns side={
-        <FormSection stacked title="Hasil" description="Harga tanpa PPN, dibayar lunas. Pelaksana dihitung untuk satu tindakan.">
+        <FormSection stacked title="Hasil" description="Harga tanpa PPN, dibayar lunas. Pelaksana dan asisten dihitung untuk satu tindakan.">
           {s.sim ? (
             <div role="status" className="grid min-w-0 content-start gap-3 text-sm">
               <p className="m-0 tabular-nums text-muted-foreground">{`Dasar tanpa PPN ${rp(s.sim.basis)}`}</p>
@@ -256,7 +256,7 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
           ) : <p className={`${hint} text-sm`}>Isi penjualan dan siapa yang terlibat, lalu tekan Hitung.</p>}
         </FormSection>
       }>
-        <FormSection title="Penjualan">
+        <FormSection title="Penjualan" stacked>
           <Field label="Item">{(c) => (
             <FormCombobox {...c} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required searchPlaceholder="Cari item…">
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -266,11 +266,12 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
           <Field label="Jumlah unit">{(c) => <FormInput {...c} lock="digits" name="quantity" maxLength={5} defaultValue={v.quantity ?? "1"} placeholder="1" className="tabular-nums" />}</Field>
           <Field label="Tanggal penjualan (opsional)">{(c) => <FormDatePicker {...c} name="at" defaultValue={v.at ?? ""}  />}</Field>
         </FormSection>
-        <FormSection title="Siapa yang terlibat">
+        <FormSection title="Siapa yang terlibat" stacked>
           {pick("closing", "BC Closing")}
           {pick("guiding", "BC Pembimbing")}
           {pick("registrar", "Pendaftar pasien baru")}
           {pick("performer", "Pelaksana")}
+          {pick("assistant", "Asisten")}
         </FormSection>
         <FormNotice answer={s} />
         <FormFoot>

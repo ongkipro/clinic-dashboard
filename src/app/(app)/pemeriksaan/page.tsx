@@ -20,10 +20,11 @@ import type { Role } from "../../../auth/policy";
 import { loadQueue, READERS } from "./data";
 import { QUEUE_STATE } from "./labels";
 import { RowLink } from "./row-link";
+import { AsDoctor } from "./section";
 import { hasUnsigned, UnsignedSection } from "./unsigned";
 import { queueOrder, stateOf, waitMinutes, waitText } from "./worklist";
 
-export const metadata: Metadata = { title: "Antrean Dokter — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Antrean Dokter" };
 
 const FILTERS = [
   { key: "semua", label: "Semua" },
@@ -70,7 +71,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       as="section"
       title={TITLE}
       side={drafts ? { content: drafts, below: true } : undefined}
-      subtitle={`Pasien yang sudah datang hari ini di ${d.queue.branch_name}. Yang siap diperiksa ada di atas.`}
+      subtitle="Pasien yang sudah datang hari ini. Yang siap diperiksa ada di atas."
       sortLabel="Status"
       sort={open.length === 0 ? undefined : FILTERS.map((f) => ({ label: f.label, href: `/pemeriksaan?status=${f.key}`, active: f.key === filter, count: matching(f.key).length }))}
       state={
@@ -79,11 +80,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         : { kind: "rows" }
       }
     >
-      <TableOrRows label="Pasien hari ini" rows={shown} rowKey={(v) => v.id}
+      <TableOrRows label="Pasien hari ini" from="40em" rows={shown} rowKey={(v) => v.id}
         columns={[
-          { id: "pasien", label: "Pasien", cell: (v) => <PersonCell {...person(v)} detail={<>{v.patient_mrn}<UntilTier at="t3">{[`datang ${time(v.checked_in_at)}`, waits(v)].filter(Boolean).join(" · ")}</UntilTier>{withPackages && <UntilTier at="t5">{packages(v)}</UntilTier>}</>} /> },
+          { id: "pasien", label: "Pasien", cell: (v) => <PersonCell {...person(v)} detail={<>{v.patient_mrn}<UntilTier at="t3">{[`datang ${time(v.checked_in_at)}`, waits(v)].filter(Boolean).join(" · ")}</UntilTier><UntilTier at="t3">{allergy(v)}</UntilTier>{withPackages && <UntilTier at="t5">{packages(v)}</UntilTier>}</>} /> },
           { id: "datang", label: "Datang", at: "t3", cell: (v) => <><span className="tabular">{time(v.checked_in_at)}</span>{waits(v) && <span className="block text-xs text-muted-foreground">{waits(v)}</span>}</> },
-          { id: "alergi", label: "Alergi", cell: allergy },
+          { id: "alergi", label: "Alergi", at: "t3", cell: allergy },
           ...(withPackages ? [{ id: "paket", label: "Paket", at: "t5" as const, off: (v: Visit) => !d.packages?.get(v.patient_id)?.length, cell: (v: Visit) => (d.packages?.get(v.patient_id)?.length ? packages(v) : "Tidak ada paket") }] : []),
           { id: "status", label: "Status", cell: (v) => <>{status(v)}{v.author_name && <span className="mt-1 block text-xs text-muted-foreground"><PersonName name={v.author_name} role="Dokter" /></span>}</> },
           { id: "aksi", label: "Aksi", numeric: true, cell: next },
@@ -95,7 +96,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             next={next(v)} />
         )} />
       {d.isDoctor && d.packages === null && <p role="status" className="m-0 text-xs text-muted-foreground">Sisa sesi paket belum bisa dibaca.</p>}
-      <p className="m-0 text-xs text-muted-foreground">Pasien siap diperiksa setelah Beauty Consultant mengirim catatannya.</p>
+      {d.alsoDoctor && <AsDoctor />}
+      <p className="m-0 text-xs text-muted-foreground">Pasien siap diperiksa setelah Beauty Consultant mengirim catatannya. Tanpa catatan itu pun dokter bisa mulai memeriksa.</p>
     </ListPage>
     {/* without a patient today the page has no list to stand beside */}
     {open.length === 0 && drafts}

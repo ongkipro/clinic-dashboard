@@ -26,17 +26,20 @@ export const handlers = (area: string) => [ROLE_LABEL.owner, areaRole(area)].fil
 export const readers = (area: string) => AND.format([ROLE_LABEL.owner, areaRole(area), ROLE_LABEL.admin_pusat, ROLE_LABEL.auditor].filter((x): x is string => !!x));
 
 // Who does what next, for this reader; without a full stop at the end (BlockedState adds it). Null: nothing is left to do.
-export function nextStep(r: Pick<RegisterRow, "scope" | "status" | "area" | "mayAct" | "mayDecide">): string | null {
+export function nextStep(r: Pick<RegisterRow, "scope" | "status" | "area" | "mayAct" | "mayDecide"> & { obligationKey?: string }, proposal = false): string | null {
   if (r.status === "approved") return null;
   if (r.scope === "vendor") return "Penyedia aplikasi yang melengkapinya; klinik tidak perlu melakukan apa pun";
   const who = handlers(r.area);
   switch (r.status) {
     case "missing":
+      // 0326: the app's own proposal is enough; an adviser's paper stays welcome
+      if (proposal && r.mayAct) return `Baca usulan aplikasi di bawah, isi nama dan jabatan, lalu tanda tangani. Setelah itu ${who} mengaktifkannya; yang menandatangani tidak mengaktifkan sendiri selama ada orang lain yang berwenang. Surat dari ${r.area === "legal" || r.area === "privacy" ? "advokat" : "konsultan"} boleh diunggah, tetapi tidak wajib`;
+      if (proposal) return `${who} yang membaca usulan aplikasi, menandatangani, dan mengaktifkannya`;
       // D3 (0036): the uploader approves only when nobody else in the clinic could.
-      return r.mayAct ? `${r.area === "clinical" || r.area === "operations" ? "Unggah dokumen yang sudah ditandatangani" : "Unggah bukti dari ahlinya"}. Setelah itu ${who} menyetujuinya; pengunggah tidak menyetujui berkasnya sendiri selama ada orang lain yang berwenang` : `${who} yang mengunggah dan menyetujuinya`;
+      return r.mayAct ? `${r.obligationKey === "processor_agreement_signed" ? "Minta naskahnya ke KlinikMu, tanda tangani, lalu unggah" : r.area === "clinical" || r.area === "operations" ? "Unggah dokumen yang sudah ditandatangani" : "Unggah bukti dari ahlinya"}. Setelah itu ${who} menyetujuinya; pengunggah tidak menyetujui berkasnya sendiri selama ada orang lain yang berwenang` : `${who} yang mengunggah dan menyetujuinya`;
     case "submitted":
-      return r.mayDecide ? "Periksa berkasnya, lalu setujui atau tolak"
-        : r.mayAct ? `Anda pengunggah berkas terbaru, jadi orang lain dengan peran ${who} yang menyetujuinya`
+      return r.mayDecide ? (proposal ? "Baca usulan atau berkas yang diajukan, lalu aktifkan atau tolak" : "Periksa berkasnya, lalu setujui atau tolak")
+        : r.mayAct ? `Anda ${proposal ? "yang mengajukannya" : "pengunggah berkas terbaru"}, jadi orang lain dengan peran ${who} yang menyetujuinya`
         : `${who} yang memeriksa dan menyetujuinya`;
     case "expired":
       return r.mayDecide ? "Masa berlakunya habis. Unggah bukti baru, atau setujui lagi bila isinya masih berlaku"
@@ -44,7 +47,7 @@ export function nextStep(r: Pick<RegisterRow, "scope" | "status" | "area" | "may
         : `Masa berlakunya habis. ${who} yang memperbaruinya`;
     default: {
       const what = r.status === "rejected" ? "Bukti terakhir ditolak" : "Persetujuannya dicabut";
-      return r.mayAct ? `${what}; alasannya ada di Keputusan. Unggah bukti yang sudah diperbaiki` : `${what}. ${who} yang mengunggah bukti baru`;
+      return r.mayAct ? `${what}; alasannya ada di Keputusan. ${proposal ? "Tanda tangani lagi usulan aplikasi, atau unggah bukti" : "Unggah bukti"} yang sudah diperbaiki` : `${what}. ${who} yang mengunggah bukti baru`;
     }
   }
 }

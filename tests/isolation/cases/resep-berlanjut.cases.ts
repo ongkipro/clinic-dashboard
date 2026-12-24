@@ -114,7 +114,7 @@ export default defineCases(
       const attempts = {
         days: await outcome(mine(env, (db) => setSupplyDays(db, k(), s.waiting, 5))),
         split: await outcome(mine(env, (db) => splitDispensing(db, k(), s.waiting, 1))),
-        compound: await outcome(mine(env, (db) => compound(db, k(), s.mixed, { useBy: new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10), storage: "ruang", ingredients: [{ batchId: s.cream.batch, depotId: s.depot, quantity: "1" }] }))),
+        compound: await outcome(mine(env, (db) => compound(db, k(), s.mixed, { useBy: new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10), storage: "ruang", form: "kering", ingredients: [{ batchId: s.cream.batch, depotId: s.depot, quantity: "1" }] }))),
         copy: await outcome(mine(env, (db) => makeCopy(db, k(), s.handed, "arsip"))),
         pickup: await outcome(mine(env, (db) => requestPickup(db, k(), s.item, REPEAT))),
         cancel: await outcome((async () => {

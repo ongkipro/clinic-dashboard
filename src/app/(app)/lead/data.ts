@@ -1,6 +1,7 @@
 // Lead data (UX-18; T-092). The database decides who reads and what is masked (DEC-104): leads for central CS, BC (own), manager, owner,
 // marketing (consent-masked) and the auditor (masked); campaigns for those and Admin Pusat.
 import "server-only";
+import { referralOf } from "../../../modules/crm/referrals/referrals";
 import { cache } from "react";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
@@ -11,6 +12,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { contacts } from "../jadwal/janji";
 import { surveyComplaints } from "../keluhan/lapor/survey";
 import { SCOPE_FILTERS, STAGE_FILTERS } from "./labels";
+import { readyFacts } from "../../../modules/privacy/contacts/contacts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const LEAD_READERS = new Set(["owner", "central_cs", "marketing", "auditor", "manager", "bc"]);
@@ -58,8 +60,10 @@ export async function loadLead(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(LEAD_READERS, async (db) => {
     const v = (await leadGet(db, id)) as LeadView;
+    // who brought this person (q-market-7), for those who work the lead
+    const referral = v.can_write && v.lead.source === "referral" && v.lead.lost_reason !== "minta_dihapus" ? await referralOf(db, { leadId: id }) : undefined;
     const appointment = v.lead.stage === "booked" && v.lead.appointment_id ? await leadAppointment(db, v.lead.appointment_id) : null;
-    return { v, appointment, campaigns: (await campaignList(db).catch(() => null)) as CampaignList | null,
+    return { v, facts: await readyFacts(db, v.lead.branch_id), appointment, referral, campaigns: (await campaignList(db).catch(() => null)) as CampaignList | null,
       branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[] };
   });
 }

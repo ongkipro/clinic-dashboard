@@ -118,3 +118,47 @@ export const patientMergeShortages = pgTable(
       and (${t.state} = 'open') = (${t.decidedAt} is null) and (${t.state} = 'restored') = (${t.balanceEntryId} is not null)`),
   ],
 );
+
+// T8 (0339): at a PKP the VAT of value that moved to the balance stays paid. Append-only lots: value and VAT per incoming entry (`lot_id`), what took from
+// them (`entry_id`), and finance's decision about a part used for something exempt (`settles_id`). Written by balance_vat_track and balance_vat_decide only.
+export const BALANCE_VAT_KINDS = ["held", "moved_in", "used", "refunded", "undone", "exempt", "moved_out", "lowered", "cost"] as const;
+export const balanceVatMoves = pgTable(
+  "balance_vat_moves",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    accountId: uuid("account_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    lotId: uuid("lot_id").notNull(),
+    entryId: uuid("entry_id"),
+    settlesId: uuid("settles_id"),
+    kind: text("kind", { enum: BALANCE_VAT_KINDS }).notNull(),
+    value: bigint("value", { mode: "number" }).notNull(),
+    vat: bigint("vat", { mode: "number" }).notNull(),
+    reason: text("reason"),
+    decidedBy: uuid("decided_by"),
+    decidedAs: text("decided_as"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_account_fk", columns: [t.tenantId, t.accountId], foreignColumns: [balanceAccounts.tenantId, balanceAccounts.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_lot_fk", columns: [t.tenantId, t.lotId], foreignColumns: [balanceEntries.tenantId, balanceEntries.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_entry_fk", columns: [t.tenantId, t.entryId], foreignColumns: [balanceEntries.tenantId, balanceEntries.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_settles_fk", columns: [t.tenantId, t.settlesId], foreignColumns: [t.tenantId, t.id] }).onDelete("restrict"),
+    foreignKey({ name: "balance_vat_moves_by_fk", columns: [t.tenantId, t.decidedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("balance_vat_moves_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("balance_vat_moves_settles_key").on(t.tenantId, t.settlesId),
+    index("balance_vat_moves_account_idx").on(t.tenantId, t.accountId, t.seq),
+    index("balance_vat_moves_entry_idx").on(t.tenantId, t.entryId),
+    index("balance_vat_moves_pending_idx").on(t.tenantId, t.seq).where(sql`${t.kind} = 'exempt'`),
+    check("balance_vat_moves_check", sql`case when ${t.kind} in ('held','moved_in') then ${t.value} > 0 and ${t.vat} between 1 and ${t.value}
+      when ${t.kind} in ('used','refunded','undone','exempt','moved_out') then ${t.value} < 0 and ${t.vat} between ${t.value} and 0
+      when ${t.kind} in ('lowered','cost') then ${t.value} = 0 and ${t.vat} < 0 else false end
+      and case when ${t.kind} in ('lowered','cost') then num_nonnulls(${t.settlesId}, ${t.decidedBy}, ${t.reason}) = 3 and ${t.entryId} is null
+      and ${t.decidedAs} in ('owner','finance') and length(${t.reason}) between 3 and 300
+      else num_nonnulls(${t.settlesId}, ${t.decidedBy}, ${t.decidedAs}, ${t.reason}) = 0 and ${t.entryId} is not null end`),
+  ],
+);

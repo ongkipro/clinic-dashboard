@@ -368,7 +368,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
               </fieldset>
             )}
             {chosenTreatment?.dpRequired && dpNote(chosenTreatment.dpAmount, chosenBranch, chosenTreatment.dpNewOnly) && (
-              <p className={muted} data-dp="">
+              <p className={`${muted} whitespace-pre-line`} data-dp="">
                 {dpNote(chosenTreatment.dpAmount, chosenBranch, chosenTreatment.dpNewOnly)}
               </p>
             )}
@@ -432,6 +432,10 @@ function StepBody({ p }: { p: BookingViewProps }) {
                 <option value="female">Perempuan</option>
                 <option value="male">Laki-laki</option>
               </NativeSelect>
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-[0.9375rem] leading-snug">
+              <input type="checkbox" name="promo" value="ya" className="mt-0.5 size-5 shrink-0 accent-[var(--tint)]" />
+              <span>Saya juga mau menerima pesan promo lewat WhatsApp. Boleh berhenti kapan saja.</span>
             </label>
             <p className={muted}>{otpSender(p.brand, p.whatsapp)}</p>
             <p className={muted} data-privacy-notice="">

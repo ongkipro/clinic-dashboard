@@ -12,15 +12,16 @@ import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { Facts } from "../../../katalog/page-parts";
 import { loadItem } from "../../data";
 import { ApprovalLink, branchQ, link, muted, NotOkState, RecallRecipients, wideRole } from "../../frame";
+import { COSMETIC_INJECTED } from "../../../../../modules/inventory/cosmetic-number";
 import { hasPack } from "../../../../../modules/inventory/pack";
 import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, RetireSpecialForm, SpecialForm, VialDisposeForm } from "../../forms";
 import { MarkHistory } from "../marks";
 import { RefillDaysForm } from "../refill";
 import { ProfileForm } from "../../golongan/forms";
 import { MISSING, profileFacts } from "../../golongan/labels";
-import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, ORDERERS, orderedText, PATIENT_USE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
+import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, moveName, ORDERERS, orderedText, PATIENT_USE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
-export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Item — Stok" };
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -43,11 +44,14 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
     ["Satuan pakai", i.unit],
     ["Kelas bahan", CLASS_LABEL[d.cls] ?? "Lainnya"],
     ["Suhu simpan", STORAGE_LABEL[i.storage]],
-    ...(i.vial_size !== null ? [["Vial", `${qty(i.vial_size, i.unit)}, dipakai paling lama ${i.opened_use_hours} jam setelah dibuka`] as [string, string]] : []),
+    ...(i.vial_size !== null ? [["Vial", `${qty(i.vial_size, i.unit)}, dipakai paling lama ${i.opened_use_hours} jam setelah dibuka${i.opened_use_source ? ` (${i.opened_use_source})` : ""}`] as [string, string]] : []),
+    ...(i.toxin && i.opened_use_hours !== null && i.opened_use_hours > 4 && !i.opened_use_source
+      ? [["Perlu dicek", "Batas pakai toksin lebih dari 4 jam belum punya sumber. Apoteker mencocokkannya dengan brosur di kemasan, lalu mengisi sumbernya di Data Item."] as [string, string]] : []),
     // What the marks mean for whoever counts or uses the item, also for a role that cannot change them (STOCK-07, STOCK-12).
     ...(i.toxin || i.high_value ? [["Tanda", [i.toxin && "Toksin", i.high_value && "Nilai tinggi"].filter(Boolean).join(", ")] as [string, string]] : []),
     ...(i.patient_use ? [["Setelah dibuka", PATIENT_USE_LABEL[i.patient_use]] as [string, string]] : []),
     ...(i.registration_no ? [["Nomor izin edar", i.registration_no] as [string, string]] : []),
+    ...(d.injected ? [["Perlu dicek", <span key="c" className="text-destructive">{COSMETIC_INJECTED}</span>] as [string, React.ReactNode]] : []),
   ];
   return (
     <DetailPage as="section" back={{ label: "Master Item", href: `/stok/item${at}` }} title={i.name}
@@ -111,7 +115,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ) },
         ...(d.stock.can_edit_items ? [{ id: "data", label: "Data Item", content: (
           <div className="grid min-w-0 gap-6">
-            <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls,
+            <ItemForm ctx={d.ctx} value={{ id: i.id, name: i.name, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, opened_use_source: i.opened_use_source, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls,
               toxin: i.toxin, patient_use: i.patient_use, purchase_unit: i.purchase_unit, pack_size: i.pack_size }}
               unitLocked={i.batches.length > 0 || i.level !== null} />
             <div className="border-t border-border pt-6"><ClassForm ctx={d.ctx} item={i.id} value={d.cls} /></div>
@@ -158,7 +162,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </div>
         ) }] : []),
       ]}
-      timeline={d.card.length > 0 ? d.card.map((m) => ({ at: m.created_at, label: `${MOVE_LABEL[m.kind] ?? "Lainnya"} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no}, sisa batch ${qty(m.balance_after, i.unit)}` })) : undefined}>
+      timeline={d.card.length > 0 ? d.card.map((m) => ({ at: m.created_at, label: `${moveName(m)} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no}, sisa batch ${qty(m.balance_after, i.unit)}` })) : undefined}>
       {q.baru === "1" && <SuccessNotice message="Item ditambahkan ke Master Item." />}
     </DetailPage>
   );

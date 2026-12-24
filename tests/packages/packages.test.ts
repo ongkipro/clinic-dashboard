@@ -505,10 +505,10 @@ describe("money scenario 13 and the top-up (balance funds a package)", () => {
     const pid = await patient(A, A.b1, "Pasien Isi Saldo");
     const t = await as(FO, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 1_000_000, cashTendered: 1_000_000 }));
     expect(t.number).toMatch(/^KW-/);
-    // DEC-138 (10), HYG-AUDIT-2: the KW receipt names patient + RM and the cashier, with the subtotal and a PPN line (a prepayment: none)
+    // DEC-138 (10), HYG-AUDIT-2: the KW receipt names patient + RM and the cashier, with the subtotal; no word about PPN (T6)
     const body = (await h.admin.query(`select body from receipts where id = $1`, [t.receipt_id])).rows[0].body as string;
     expect(body).toMatch(/Pasien Pasien Isi Saldo · RM-\d+\nKasir \S/);
-    expect(body).toMatch(/Isi Saldo {2}Rp1\.000\.000\n\nSubtotal Rp1\.000\.000\nTanpa PPN\n\nTotal dibayar Rp1\.000\.000/);
+    expect(body).toMatch(/Isi Saldo {2}Rp1\.000\.000\n\nSubtotal Rp1\.000\.000\n\nTotal dibayar Rp1\.000\.000/);
     expect(await balance(pid)).toBe(1_000_000);
     const pay0 = (await h.admin.query(`select invoice_id, method, patient_id from payments where receipt_id = $1`, [t.receipt_id])).rows[0];
     expect(pay0).toEqual({ invoice_id: null, method: "cash", patient_id: pid });

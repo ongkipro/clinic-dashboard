@@ -8,7 +8,8 @@ import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { type Branch, listBranches, offeredServices } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { type Calendar, calendar, withUnstaffed } from "../../../modules/scheduling/appointments/appointments";
+import { type Calendar, calendar, type DepositResult, noShowResults, withUnstaffed } from "../../../modules/scheduling/appointments/appointments";
+import { isDate } from "./janji-text";
 import { settingValue } from "../../../modules/settings/settings";
 
 export const READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
@@ -21,7 +22,6 @@ export const SEARCHERS = ["fo_cashier", "central_cs"]; // patient_matches (T-037
 // SET-10 (CD-06): the DP rule shown before Batalkan; the cancel definer applies it (deposit_on_patient_change).
 export type DpRule = { dp_booking: boolean; batas_ubah: number };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type View = "hari" | "minggu";
 export type Picked = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
@@ -32,7 +32,7 @@ export type JadwalData =
   | {
       kind: "ok"; ctx: RenderedContext; role: string; write: boolean; search: boolean; branches: Branch[]; branch: Branch; view: View; day: string; days: string[];
       today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
-      dp: DpRule | null; held: Record<string, { id: string; amount: number; opening: boolean }>; clinic: boolean;
+      dp: DpRule | null; held: Record<string, { id: string; amount: number; opening: boolean }>; noShow: Record<string, DepositResult>; clinic: boolean;
     };
 
 const addDays = (d: string, n: number) => {
@@ -58,7 +58,7 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
     const clock = (await db.query(`select to_char(clock_timestamp() at time zone $1, 'YYYY-MM-DD') as d, extract(epoch from clock_timestamp()) * 1000 as ms`, [branch.timezone])).rows[0];
     const today = clock.d as string;
     const view: View = q.tampilan === "minggu" ? "minggu" : "hari";
-    const day = q.tanggal && DATE.test(q.tanggal) ? q.tanggal : today;
+    const day = isDate(q.tanggal) ? q.tanggal : today;
     const days = view === "minggu" ? [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mondayOf(day), i)) : [day];
     const write = WRITERS.includes(c.actingRole);
     const offered = new Set(await offeredServices(db, branch.id));
@@ -99,9 +99,10 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
       for (const r of (await db.query(`select d.appointment_id, d.id, d.amount::bigint as amount, d.is_opening from booking_deposits d where d.state = 'held' and d.appointment_id = any($1::uuid[])`,
         [cal.appointments.map((x) => x.id)])).rows) held[r.appointment_id as string] = { id: r.id as string, amount: Number(r.amount), opening: r.is_opening as boolean };
     }
+    const noShow = write && cal.appointments.length ? await noShowResults(db, branch.id, days[0], days[days.length - 1]) : {};
     return {
       kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, search: SEARCHERS.includes(c.actingRole), branches, branch, view, day, days, today,
-      cal, services, patient, openNew: write && (q.aksi === "baru" || patient !== null), held, clinic: CLINIC_CAUSE.includes(c.actingRole),
+      cal, services, patient, openNew: write && (q.aksi === "baru" || patient !== null), held, noShow, clinic: CLINIC_CAUSE.includes(c.actingRole),
       nowMs: Number(clock.ms), // the database clock (render-time decisions use it, never Date.now in render)
       dp,
     };

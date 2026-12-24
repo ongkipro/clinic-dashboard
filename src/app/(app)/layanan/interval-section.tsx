@@ -5,7 +5,7 @@ import Link from "next/link";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { type IntervalRule, intervalRule } from "../../../modules/treatment/intervals";
+import { type IntervalRule, intervalRule, plannedRules } from "../../../modules/treatment/intervals";
 import { Button } from "../../../components/ui/button";
 import { day } from "../ruang/record-text";
 
@@ -27,8 +27,8 @@ export async function IntervalSection({ item, role }: { item: string; role: stri
   const d = await loadRule(item);
   if (!d) return <p className="m-0">Jarak perawatan belum dapat ditampilkan. Muat ulang halaman.</p>;
   const now = d.now && (d.now.min_days || d.now.moments.length) ? d.now : null;
-  const next = d.rows.filter((r) => r.effective_from > d.today);
-  const before = d.rows.filter((r) => r.id !== d.now?.id && r.effective_from <= d.today);
+  const next = plannedRules(d.rows, d.today);
+  const before = d.rows.filter((r) => r.id !== d.now?.id && !next.includes(r));
   return (
     <div className="grid min-w-0 justify-items-start gap-3 text-sm [overflow-wrap:anywhere]">
       {now ? (
@@ -45,7 +45,7 @@ export async function IntervalSection({ item, role }: { item: string; role: stri
         </details>
       )}
       {role === "facility_head"
-        ? <Button asChild variant="outline"><Link href={`/layanan/${item}/jarak`} className="no-underline">{now ? "Ubah Angka" : "Isi Angka"}</Link></Button>
+        ? <div className="flex min-w-0 flex-wrap gap-2"><Button asChild variant="outline"><Link href={`/layanan/${item}/jarak`} className="no-underline">{now ? "Ubah Angka" : "Isi Angka"}</Link></Button><Button asChild variant="outline"><Link href="/layanan/angka-awal" className="no-underline">Angka Awal Klinis</Link></Button></div>
         : <p className="m-0 text-muted-foreground">Angka ini diisi oleh dokter penanggung jawab klinik.</p>}
     </div>
   );

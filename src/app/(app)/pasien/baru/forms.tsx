@@ -9,8 +9,9 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ContextFields } from "../../../../components/context-fields";
+import { InviterField } from "../../../../components/patients/inviter-field";
 import { GUARDIAN_DOC } from "../[id]/labels";
-import { FormColumns, FormFoot, FormSection } from "../../../../components/templates/form-page";
+import { FormColumns, FormFoot, FormGuide, FormSection } from "../../../../components/templates/form-page";
 import { PersonCell } from "../../../../components/templates/person";
 import { WorkRow } from "../../../../components/templates/rows";
 import { RowList } from "../../../../components/templates/templates";
@@ -85,13 +86,21 @@ export function Registration(p: { ctx: RenderedContext; branches: Branch[]; need
   };
   return (
     <div key={run} className="grid min-w-0">
-      <section hidden={step !== 1} aria-labelledby="cari-dulu" className={`grid min-w-0 gap-4 ${SURFACE_CARD}`}>
-        <div className="grid min-w-0 gap-1">
-          <h2 id="cari-dulu" tabIndex={-1} className={STEP_H2}>Langkah 1 dari 2: Cari dulu</h2>
-          <p className={hintCls}>Supaya satu pasien tidak tercatat dua kali.</p>
-        </div>
-        <SearchFirst ctx={p.ctx} lead={p.lead} onNew={(by, q) => { show(2); carry(by, q); }} />
-      </section>
+      <div hidden={step !== 1}>
+        <FormColumns side={<FormGuide title="Setelah mencari" items={[
+          "Pasien sudah ada: buka profilnya atau langsung buat janji.",
+          "Belum ada: isi data pasien baru. Nama atau nomor HP yang dicari ikut terisi.",
+          "Pasien di bawah umur perlu data wali.",
+        ]} />}>
+          <section aria-labelledby="cari-dulu" className={`grid min-w-0 gap-4 ${SURFACE_CARD}`}>
+            <div className="grid min-w-0 gap-1">
+              <h2 id="cari-dulu" tabIndex={-1} className={STEP_H2}>Langkah 1 dari 2: Cari dulu</h2>
+              <p className={hintCls}>Supaya satu pasien tidak tercatat dua kali.</p>
+            </div>
+            <SearchFirst ctx={p.ctx} lead={p.lead} onNew={(by, q) => { show(2); carry(by, q); }} />
+          </section>
+        </FormColumns>
+      </div>
       <div hidden={step !== 2}><RegisterForm {...p} onBack={() => show(1)} restart={() => show(1, true)} /></div>
     </div>
   );
@@ -246,6 +255,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, onBac
             )}
           </Field>
         </div>
+        <InviterField value={v.inviter} name={v.inviter_name} mayKnow={v.inviter_may_know === "on"} />
       </FormSection>
       }>
       <FormSection title="Identitas" stacked>

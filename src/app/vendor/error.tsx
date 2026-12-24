@@ -20,7 +20,7 @@ export default function VendorError({ retry }: { error: unknown; retry: () => vo
               Coba Lagi
             </button>
             <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-              Buka Tenant
+              Buka Klinik
             </Link>
           </div>
         </div>

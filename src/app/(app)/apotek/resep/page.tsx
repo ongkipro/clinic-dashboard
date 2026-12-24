@@ -17,7 +17,7 @@ import { href, next, PickupLine, status, what } from "./row";
 import { PickupSearch } from "./search";
 
 const TITLE = "Resep Berlanjut";
-export const metadata: Metadata = { title: "Resep Berlanjut — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Resep Berlanjut" };
 
 const COLUMNS: [DataColumn<PickupRow>, ...DataColumn<PickupRow>[]] = [
   { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient.name} detail={x.patient.mrn ?? undefined} href={href(x)} /> },

@@ -11,7 +11,7 @@ import { loadPage } from "../../data";
 import { WithdrawalForm } from "./form";
 
 const TITLE = "Penarikan Tertulis";
-export const metadata: Metadata = { title: `${TITLE} — Clinic Dashboard` };
+export const metadata: Metadata = { title: TITLE };
 type Props = { params: Promise<{ visitId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -8,6 +8,7 @@ import { outboundBacklog } from "../../../modules/messaging/outbound/outbound";
 import { type WabaStatus, wabaStatus } from "../../../modules/messaging/waba/waba";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { readyFacts } from "../../../modules/privacy/contacts/contacts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const INBOX_READERS = new Set(["owner", "central_cs", "manager", "fo_cashier", "bc"]);
@@ -54,7 +55,7 @@ export async function loadThread(id: string) {
       await db.query("rollback to savepoint pesan_staff");
     }
     return {
-      t, d: (await inboxList(db, "all")) as InboxList,
+      t, facts: await readyFacts(db, t.conversation.branch_id), d: (await inboxList(db, "all")) as InboxList,
       // routing targets: the caller's allowed branches (every branch for central_cs, which routes tenant-wide)
       branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[],
       // the open lead of the conversation, else of its patient: lead_create takes one open lead per conversation and per patient (leads_read RLS: only a

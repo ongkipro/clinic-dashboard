@@ -199,7 +199,7 @@ async function run() {
     await o.p.getByLabel("Nama cabang").fill("Cabang Pusat");
     await o.p.getByLabel("Nama lengkap").fill("Ibu Owner Uji");
     await o.p.getByLabel("Email", { exact: true }).fill(`owner.${seed.stamp}@klinik-sintetis.test`);
-    await o.p.getByRole("button", { name: "Buat Tenant" }).click();
+    await o.p.getByRole("button", { name: "Tambah Klinik" }).click();
     await o.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
     const tenantPath = new URL(o.p.url()).pathname;
     await b.p.goto(`${VENDOR}${tenantPath}`);

@@ -440,6 +440,7 @@ describe("functions (TEN-16)", () => {
     "visit_unsigned_doctor(uuid)", // P20 (0219): approval_actor, the closing roles of the visit's branch, a doctor's name only
     "exam_answers_save(uuid,jsonb)", // P20 (0219): the author's draft only
     "plan_options(uuid)",
+    "record_sign(uuid,timestamp with time zone,text)", // 0338: with what the page showed around the record
     "record_sign(uuid,timestamp with time zone)", // HYG-AUDIT-90 (0191): the version the page showed
     "letter_sign(uuid,timestamp with time zone)",
     "record_sign(uuid)", // T-053: signing, corrections, patient copy, retention (PR-13, PR-49)
@@ -776,6 +777,10 @@ describe("functions (TEN-16)", () => {
     "vendor_billing_apply_fee_change(uuid,uuid,text)",
     "vendor_billing_apply_waiver(uuid,uuid,text)",
     "vendor_billing_reminders(timestamp with time zone,text)",
+    // 0331 (V3): the clinic's PPh 23 choice, taking it back and the slip (the actor lock first; owner and finance of the bound tenant's own bill).
+    "vendor_withholding_choose(text,uuid)",
+    "vendor_withholding_cancel(uuid)",
+    "vendor_withholding_slip(text,uuid,text,date,integer,text,bytea,text)",
     // T-099 (PR-81): the bound waitlist writers and reader (the actor lock first).
     "waitlist_add(text,jsonb)",
     "waitlist_remove(uuid)",
@@ -871,6 +876,14 @@ describe("functions (TEN-16)", () => {
     "waba_route_resolve(text)",
     // T-088 (PR-47): the target writer and the two readers (each takes the actor lock first).
     "staff_target_set(text,uuid,text,jsonb)",
+    "voucher_give(text,uuid,jsonb)", // 0342: vouchers of one patient and who brought a new one
+    "voucher_withdraw(uuid)",
+    "patient_vouchers(uuid)",
+    "referral_record(text,jsonb)",
+    "referral_of(uuid,uuid)",
+    "referral_counts(date,date,uuid)",
+    "branch_target_progress(text,uuid)",
+    "branch_target_set(text,uuid,text,bigint)",
     "target_mine(text)",
     "target_list(text,uuid)",
     // T-087 (PR-23): the commission rule, attribution and batch writers and the readers (each takes the actor lock first).
@@ -902,6 +915,7 @@ describe("functions (TEN-16)", () => {
     "commission_performer_correct(text,uuid,uuid,text)",
     "commission_performer_tasks()",
     "treatment_performer_correct(text,uuid,uuid,text)",
+    "treatment_assistant_correct(text,uuid,uuid,text)", // 0347: signed by the performer or supervising doctor of the branch (tests/commission/assistant.test.ts)
     "treatment_performer_choices(uuid)",
     // T-084 (PR-79): the expense writers and readers (each takes the actor lock first).
     "expense_category_save(uuid,jsonb)",
@@ -1139,6 +1153,11 @@ describe("functions (TEN-16)", () => {
     "visit_arrival_facts(uuid)",
     "visit_closing_open(uuid)",
     "duty_today(uuid)",
+    "doctor_schedule()", // q-market-1 (0323): Jadwal Dokter
+    "promo_items()", // q-market-2 (0327): what a promo code may name
+    "promo_offers(uuid,uuid)", // the codes that run at a branch today
+    "promo_bill_terms(uuid)", // the codes of a bill that wait for their own payment
+    "promo_take_off(uuid)", // Lepas Kode on an issued, unpaid bill
     "visit_check_in(uuid)", // T-047: visits and Hari Ini (PR-7, DEC-057)
     "visit_close(uuid)",
     "visits_today(uuid)",
@@ -1290,6 +1309,12 @@ describe("functions (TEN-16)", () => {
     "interval_rule_get(uuid)",
     "interval_days_now()",
     "interval_rule_set(uuid,jsonb)",
+    // 0344: Angka Awal Klinis (the responsible doctor of the branch; the open list also for owner, admin pusat and manager) and the cosmetics that are injected.
+    "clinical_values()",
+    "clinical_values_open()",
+    "clinical_values_adopt(uuid,jsonb)",
+    "filler_rescue_set(uuid,jsonb)",
+    "stock_cosmetic_injected()",
     "interval_booking_check(uuid,uuid,date)",
     "interval_visit(uuid)",
     "treatment_interval_reason(uuid,text)",
@@ -1351,6 +1376,9 @@ describe("functions (TEN-16)", () => {
     "contact_clearing_list(uuid)",
     "contact_clearing_due()", // 0264: clearing by time, privacy officers only; refused to clear while data_clearing_rules has no rule in force
     "contact_clearing_expire(uuid,uuid,jsonb)",
+    // q-privacy (0332..0345): the clinic's own clearing rule and the notice before it, the facts in the ready messages, the DP text, the day a copy is ready, the promo wish.
+    "contact_clearing_rule()", "contact_clearing_rule_set(jsonb)", "contact_clearing_notice(uuid,uuid,jsonb)", "clinic_message_facts(uuid)", "record_copy_ready_set(uuid,uuid,date)",
+    "public_booking_promo_wish(text,text)", "patient_promo_wish(uuid)",
     "contact_clearing_due_phone(uuid,uuid)", // the number of one person who is due, for the officer who tells them first
     "demo_application_clear_due()", // 0264: the daily job, unbound only, platform rows only
     "contact_clearing_decide(uuid,jsonb)",
@@ -1424,6 +1452,38 @@ describe("functions (TEN-16)", () => {
     "booking_hold_late_money(uuid,jsonb)",
     "appointment_desk_facts(uuid)",
     "booking_hold_desk(uuid)",
+    // 0325 (question 52 and 33): what 'Tidak Datang' does to each held DP of the calendar, and performers without a permit in force. The booking writers.
+    "deposit_no_show_results(uuid,date,date)",
+    "booking_permits_not_valid(uuid,date)",
+    // 0337: manager (left work of the branch); Central CS and BC (one number of an own open task, audited); doctor and facility head (which visit); the owner; the records officer.
+    "branch_left_work(uuid)",
+    "followup_phone_show(uuid)",
+    "intake_notice_visits(uuid[])",
+    "approval_owner_alone(uuid)",
+    "patient_merge_visits(uuid[])",
+    // 0328, 0330 (q-pharma): cosmetics handed over by the front office or the doctor (list, hand-over, the switch of the branch), what still waits before the group rules start,
+    // the letter behind a recall and the report of a destruction (pharmacist of the branch), the weight on an own draft prescription (doctor).
+    "cosmetic_hand_over(text,uuid,jsonb)",
+    "cosmetic_handover_set(text,boolean)",
+    "cosmetic_handover_list()",
+    "pharmacy_rules_open()",
+    "stock_recall_letter_save(text,uuid,jsonb)",
+    "stock_disposal_notice_save(text,uuid,text,date,text)",
+    "prescription_weight_set(text,uuid,numeric)",
+    // q-tax. 0326: a clinic person signs the app's researched proposal. 0339: VAT kept on patient balances (finance decides, three roles read).
+    "evidence_adopt(text,integer,text,text,boolean)",
+    "balance_vat_decide(uuid,text,text)",
+    "balance_vat_summary()",
+    // 0349: PPh 21 of commission: the proposal, the payment with its bases, a correction, the two due days (finance; owner and auditor read).
+    "commission_tax_sheet(uuid)",
+    "commission_batch_pay(uuid,text,jsonb,jsonb)",
+    "commission_tax_correct(text,uuid,jsonb)",
+    "commission_tax_due()",
+    // 0352: lists for finance (free of charge, bad debt, age of balances: owner, finance, auditor); the agreement for a deduction (owner, admin pusat).
+    "tax_free_list(text)",
+    "bad_debt_list(integer)",
+    "balance_age()",
+    "staff_deduction_agreement_set(text,uuid,text,date)",
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

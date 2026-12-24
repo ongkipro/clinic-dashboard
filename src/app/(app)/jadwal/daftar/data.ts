@@ -10,13 +10,13 @@ import { type Branch, listBranches, offeredServices } from "../../../../modules/
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type Calendar, calendar, withUnstaffed } from "../../../../modules/scheduling/appointments/appointments";
+import { isDate } from "../janji-text";
 import { type WaitlistRow, waitlistList } from "../../../../modules/scheduling/waitlist/waitlist";
 
 // appointments_window readers (0061); waitlist_list readers (0114) are the five writers.
 export const CALENDAR_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
 export const WAITLIST_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs"];
 const WIDE = ["owner", "admin_pusat", "central_cs"];
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Frame = { ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; today: string; others: boolean }; // others: the person has more branches than this page offers
@@ -54,7 +54,7 @@ export async function loadAppointments(q: { cabang?: string; dari?: string; hari
   const days = q.hari === "30" ? 30 : 7;
   try {
     return await frame(CALENDAR_READERS, q.cabang, async (db, f) => {
-      const from = q.dari && DATE.test(q.dari) ? q.dari : f.today;
+      const from = isDate(q.dari) ? q.dari : f.today;
       const to = addDays(from, days - 1);
       const cal = await calendar(db, f.branch.id, from, to);
       return { from, to, days, cal: { ...cal, appointments: await withUnstaffed(db, f.branch.id, from, to, cal.appointments) } as Calendar, lapsed: q.lapsed && WAITLIST_READERS.includes(f.role) ? await lapsedHolds(db, f.branch.id) : [], now: new Date() };

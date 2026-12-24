@@ -19,6 +19,8 @@ export const EVENT: Record<string, string> = {
   SupplierCreditWrittenOff: "Tagihan ke pemasok dihapus", SupplierCreditNoteRecorded: "Selisih nota kredit pemasok", SupplierCreditRefunded: "Uang kembali dari pemasok",
   SupplierCreditRefundReversed: "Uang kembali dari pemasok dibatalkan", HandoverSettled: "Produk tanpa tagihan diselesaikan", VatInputCredited: "PPN masukan dikreditkan",
   BalanceUsedElsewhere: "Saldo dipakai di cabang lain", LedgerOpened: "Saldo awal buku resmi", LedgerOpeningCorrected: "Koreksi saldo awal",
+  BalanceVatMoved: "PPN atas saldo pasien",
+  CommissionTaxCorrected: "Pajak komisi dikoreksi",
   StaffDebtDecided: "Keputusan utang staf", CashMoved: "Uang kas dipindahkan", CashDifferenceApproved: "Selisih kas disetujui",
   OpeningImportApplied: "Saldo awal diimpor", OpeningImportReversed: "Impor saldo awal dibatalkan",
 };
@@ -27,7 +29,7 @@ export const EXPORT_REFUSAL: Record<string, string> = {
   isian: "Ekspor tidak dibuat: periodenya tidak benar. Pilih periode paling lama 366 hari, lalu coba lagi.",
   akses: "Ekspor tidak dibuat: hanya Finance yang dapat mengekspor jurnal.",
   data: "Ekspor tidak dibuat: data tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
-  pemetaan: "Ekspor tidak dibuat: pemetaan akun belum disetujui akuntan.",
+  pemetaan: "Ekspor tidak dibuat: pemetaan akun belum disetujui penanggung jawab keuangan klinik.",
   aktivasi: "Ekspor tidak dibuat: buku resmi belum dimulai, atau periodenya sebelum buku resmi dimulai.",
   tunggu: "Ekspor tidak dibuat: masih ada jurnal otomatis yang menunggu. Coba lagi sebentar.",
   batas: LIMIT_REACHED,
@@ -39,9 +41,9 @@ export const eventLabel = (e: string) => EVENT[e] ?? e;
 export function statusText(s: LedgerStatus): { title: string; detail: string; version: string } {
   if (s.activated) {
     const since = s.starts_on ? `Berjalan sejak ${day(s.starts_on)}.` : "Jurnal otomatis memakai pemetaan akun yang sudah disetujui.";
-    return { title: "Buku resmi", detail: s.map_signed ? since : `${since} Pemetaan akun yang baru belum disetujui akuntan, jadi ekspor jurnal terkunci.`, version: s.map_version };
+    return { title: "Buku resmi", detail: s.map_signed ? since : `${since} Pemetaan akun yang baru belum disetujui, jadi ekspor jurnal terkunci.`, version: s.map_version };
   }
-  const why = s.map_signed ? "Pemetaan akun sudah disetujui akuntan, dan Owner belum memulai buku resmi." : "Pemetaan akun belum disetujui akuntan.";
+  const why = s.map_signed ? "Pemetaan akun sudah disetujui, dan Owner belum memulai buku resmi." : "Pemetaan akun belum disetujui penanggung jawab keuangan klinik.";
   return { title: "Pratinjau, bukan buku resmi", detail: `${why} Angkanya sementara.`, version: s.map_version };
 }
 // "2026-12" → "Des 2026" (a period code next to a formatted date reads as a code)

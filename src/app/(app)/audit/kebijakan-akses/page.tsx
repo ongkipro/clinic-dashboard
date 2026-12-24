@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
+import { FormColumns, FormGuide } from "../../../../components/templates/form-page";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { ZONE } from "../../hari-ini/labels";
 import { loadPolicyHead } from "../pemeriksaan-akses/data";
 
-export const metadata: Metadata = { title: "Kebijakan Akses Rekam Medis — Clinic Dashboard", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Kebijakan Akses Rekam Medis", robots: { index: false, follow: false } };
 const TITLE = "Kebijakan Akses Rekam Medis";
 const BACK = { label: "Pemeriksaan Akses", href: "/audit/pemeriksaan-akses" };
 
@@ -35,12 +36,13 @@ async function Body() {
   const at = `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: head.tz }).format(new Date())} ${ZONE[head.tz] ?? ""}`.trim();
   return (
     <>
-      <PageTitle title={TITLE} back={BACK} status={{ tone: "warning", label: "Draf" }} subtitle="Satu halaman untuk dicetak dan ditandatangani Penanggung Jawab Klinik. Isinya belum diperiksa penasihat hukum." actionSlot={<PrintButton />} />
+      <PageTitle title={TITLE} back={BACK} subtitle="Satu halaman untuk dicetak dan ditandatangani." actionSlot={<PrintButton />} />
+      <FormColumns side={<FormGuide title="Sebelum dipakai" items={["Teks ini hasil riset penyusun aplikasi, belum diperiksa advokat.", "Berlaku setelah Penanggung Jawab Klinik membaca, mengisi tanggal, dan menandatangani."]} />}>
       <PrintDocument clinic={head.clinic} branch={head.branch} address={head.address} title={TITLE} printedBy={head.by} printedAt={at} signatures={[{ role: "Penanggung Jawab Klinik" }]}>
-        <p><strong>Draf. Belum diperiksa penasihat hukum.</strong></p>
         {POLICY.map((t, i) => <p key={t} className="mt-2">{`${i + 1}. ${t}`}</p>)}
         <p className="mt-4">Berlaku mulai tanggal: ........................</p>
       </PrintDocument>
+      </FormColumns>
     </>
   );
 }

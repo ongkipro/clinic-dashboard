@@ -4,11 +4,12 @@
 // ledger and method labels, branch names and links. A figure the reader could not produce is `unavailable` with a reason,
 // never 0 (Rp0 is real). Roll-forwards are re-checked here: opening + Σ movements must equal closing (Scenario PR-33f).
 import type { ListState } from "../../../../components/templates/templates";
+import type { TaxDue } from "../../../../modules/commission/commission";
 import { DIM, LEDGER, termLabel } from "../kewajiban/labels";
 
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
 
-export type Method = "cash" | "petty_cash" | "bank" | "qris" | "qris_manual" | "edc" | "va" | "payment_link" | "transfer";
+export type Method = "cash" | "petty_cash" | "bank" | "qris" | "qris_manual" | "edc" | "va" | "payment_link" | "transfer" | "paylater";
 // slice 2: an href is omitted (undefined) while its destination page is not built (Panel 2: Mutasi, Rekon, Laporan, Refund list)
 export type MethodRow = { method: Method; amount: Amount; href?: string };
 
@@ -31,7 +32,7 @@ export type FinanceSummaryData = {
   // K17. batchesUnavailable: the batch list cannot be shown for this scope (batches are tenant-wide), with the reason — never "no batch"
   commission: { owed: Amount; staffDebt?: number; batches: { state: BatchState; count: number; amount: Amount }[]; batchesUnavailable?: string; href: string };
   payables: { due7: Amount; overdue: Amount; href: string }; // supplier payables (UX-52 Utang)
-  cues: { openShifts: number | null; shiftVariance: number | null; reconDiffs: number | null; shiftHref: string; reconHref?: string }; // null = not readable: hidden
+  cues: { openShifts: number | null; shiftVariance: number | null; reconDiffs: number | null; shiftHref: string; reconHref?: string; reviews?: { key: string; label: string; why: "version" | "year" }[]; tax?: TaxDue | null }; // null = not readable: hidden; reviews: signed proposals that ask for a second look (0326)
 };
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };

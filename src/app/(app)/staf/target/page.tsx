@@ -15,18 +15,26 @@ import { FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { LoadingList } from "../../../../components/ui/states";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
-import { listTargets, type TargetList, type TargetRow } from "../../../../modules/commission/targets/targets";
-import { renderedContext } from "../../../../modules/org/context/context";
+import { SALES_BASIS, targetWords } from "../../../../modules/commission/targets/branch-words";
+import { type BranchTarget, type BranchTargets, branchTargets, listTargets, type TargetList, type TargetRow } from "../../../../modules/commission/targets/targets";
+import { renderedContext, type RenderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { attainment, PERIOD, periodLabel, plans, rp, shiftPeriod, utilization } from "../../saya/target/model";
 import { thisMonth } from "../../komisi/data";
 import { nameAndRole } from "../roles";
-import { SetTargetForm } from "./forms";
+import { SetBranchTargetForm, SetTargetForm } from "./forms";
 
-export const metadata: Metadata = { title: "Target & Scorecard Staf — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Target & Scorecard Staf" };
 const TITLE = "Target & Scorecard Staf";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const h2 = "m-0 text-base font-semibold text-foreground";
+const ofBranch = (c: BranchTargets, ctx: RenderedContext): [DataColumn<BranchTarget>, ...DataColumn<BranchTarget>[]] => [
+  { id: "cabang", label: "Cabang", cell: (r) => <span className="font-medium">{r.name}</span> },
+  { id: "penjualan", label: "Penjualan", numeric: true, cell: (r) => rp(r.actual) },
+  { id: "target", label: "Target", numeric: true, off: (r) => r.target === null, cell: (r) => (r.target === null ? "Belum ada target" : rp(r.target)) },
+  { id: "sisa", label: "Menuju target", off: (r) => r.target === null, cell: (r) => (r.target === null ? "Belum ada" : targetWords(r, c.over)) },
+  ...(c.can_set ? [{ id: "atur", label: "Atur", cell: (r: BranchTarget) => <SetBranchTargetForm key={c.month} ctx={ctx} branchId={r.branch_id} name={r.name} month={c.month} monthLabel={periodLabel(c.month)} current={r.target} /> }] : []),
+];
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const asked = typeof sp.periode === "string" && PERIOD.test(sp.periode) ? sp.periode : null;
@@ -35,8 +43,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "target staf", page: "/staf/target" }} />;
   let d: TargetList;
+  let cabang: BranchTargets | null;
   try {
-    d = await withTenantContext(await appPool(), rc.active.context, (db) => listTargets(db, { period: asked, branchId: branch }));
+    [cabang, d] = await withTenantContext(await appPool(), rc.active.context, async (db) => [
+      await branchTargets(db, { month: asked && !asked.includes("Q") ? asked : null, branchId: branch }), await listTargets(db, { period: asked, branchId: branch })] as const);
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "target staf", page: "/staf/target", role: rc.active.context.actingRole }} />;
     if (e instanceof CommandError) return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Filter ini tidak dapat ditampilkan.", clearHref: "/staf/target" }} />;
@@ -85,6 +95,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       }>
       {/* two short tables of numbers: beside each other they keep a number near its name */}
       <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", bcs.length > 0 && "@t5/page:grid-cols-[minmax(0,11fr)_minmax(0,10fr)]")}>
+      {cabang && cabang.rows.length > 0 && (
+        <Card role="region" aria-labelledby="target-cabang" className="col-span-full gap-4">
+          <CardHeader>
+            <h2 id="target-cabang" className={h2}>Target cabang</h2>
+            <CardDescription className="text-xs">{`${SALES_BASIS}, ${periodLabel(cabang.month)}. Refund dan pembatalan menguranginya. Hanya untuk melihat arah bulan ini, bukan dasar komisi.`}</CardDescription>
+          </CardHeader>
+          <CardContent><DataTable caption="Target cabang" from="48em" rows={cabang.rows} rowKey={(r) => r.branch_id} columns={ofBranch(cabang, ctx)} /></CardContent>
+        </Card>
+      )}
       {bcs.length > 0 && (
         <Card role="region" aria-labelledby="target-bc" className="gap-4">
           <CardHeader>

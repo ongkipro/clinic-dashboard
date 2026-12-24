@@ -63,7 +63,7 @@ function ValueField({ s, name, label, value, prev, spoken }: { s: Spec; name: st
               return (
                 <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 [&>p]:col-start-2">
                   <span aria-hidden="true" className={UNIT}>Rp</span>
-                  <FormInput {...c} lock="digits" preview="rupiah" name={name} defaultValue={stored} placeholder="Contoh: 100000" />
+                  <FormInput {...c} lock="rupiah" preview="rupiah" name={name} defaultValue={stored} placeholder="Contoh: 100.000" />
                 </div>
               );
             }
@@ -311,7 +311,7 @@ export function WithdrawDraft({ approvalId, group, ctx }: { approvalId: string; 
 // idempotency key per attempt; a new key after a successful save.
 // `review`: the exempt services, shown once PKP is chosen (LEDGER-21).
 const FIRST_REASON = "Pengisian awal"; // suggested for the first change of a setting, never for one put back to its default; the person may write another
-export function TaxProfileForm({ isPkp, from, npwp, ctx, review, children }: { isPkp: boolean; from: string | null; npwp: string | null; ctx: RenderedContext; review?: React.ReactNode; children: React.ReactNode }) {
+export function TaxProfileForm({ isPkp, from, npwp, address = null, ctx, review, children }: { isPkp: boolean; from: string | null; npwp: string | null; address?: string | null; ctx: RenderedContext; review?: React.ReactNode; children: React.ReactNode }) {
   const [state, action] = useActionState<SaveState, FormData>(taxProfileAction, {});
   const [open, setOpen] = useState(false);
   const [k, setK] = useState(() => crypto.randomUUID());
@@ -362,6 +362,9 @@ export function TaxProfileForm({ isPkp, from, npwp, ctx, review, children }: { i
       {pkp === "1" && review}
       <Field label="NPWP" help={pkp === "1" ? "Wajib untuk PKP." : "Boleh dikosongkan."}>
         {(c) => <FormInput {...c} lock="digits" name="npwp" inputMode="numeric" maxLength={16} defaultValue={pick(prev, "npwp", npwp ?? "")} placeholder="15 atau 16 angka" />}
+      </Field>
+      <Field label="Alamat terdaftar PT" help="Alamat PT seperti di Coretax, biasanya kantor pusat. Klinik PKP mencetaknya di struk dan tagihan bersama NPWP.">
+        {(c) => <input {...c} className={input} name="tax_address" maxLength={300} defaultValue={pick(prev, "tax_address", address ?? "")} placeholder="Jalan, nomor, kota" />}
       </Field>
       <Field label="Alasan">
         {(c) => <input {...c} className={input} name="reason" required minLength={3} maxLength={500} defaultValue={pick(prev, "reason", !isPkp && !npwp ? FIRST_REASON : "")} placeholder="Tulis alasan perubahan profil pajak" />}

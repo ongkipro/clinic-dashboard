@@ -26,7 +26,7 @@ export type QueueData =
   // not be read is not in it, so the badge stays red.
   // `packages`: sessions left per patient, the doctor only (null: not read). `signs`: the role has a "Belum Ditandatangani" list
   // (every reader since 0248), `unsigned` null when it could not be read. `now`: the database clock the waiting minutes count to.
-  | { kind: "ok"; ctx: RenderedContext; queue: Queue; staffId: string; isDoctor: boolean; now: string; noAllergy: Set<string>; packages: SessionsLeft | null; signs: boolean; unsigned: Unsigned | null };
+  | { kind: "ok"; ctx: RenderedContext; queue: Queue; staffId: string; isDoctor: boolean; alsoDoctor: boolean; now: string; noAllergy: Set<string>; packages: SessionsLeft | null; signs: boolean; unsigned: Unsigned | null };
 
 export async function loadQueue(): Promise<QueueData> {
   const rc = await requestContext();
@@ -42,7 +42,7 @@ export async function loadQueue(): Promise<QueueData> {
     const noAllergy = await noAllergyOf(db, queue.visits.filter((v) => !v.closed && v.cautions > 0).map((v) => v.patient_id));
     const packages = isDoctor ? await sessionsLeftOrNull(db, queue.visits.filter((v) => !v.closed).map((v) => v.patient_id)) : null;
     const unsigned = signs ? await unsignedOrNull(db, c.activeBranchId!) : null;
-    return { kind: "ok" as const, ctx: renderedContext(c), queue, staffId: c.staffId, isDoctor, now, noAllergy, packages, signs, unsigned };
+    return { kind: "ok" as const, ctx: renderedContext(c), queue, staffId: c.staffId, isDoctor, alsoDoctor: !isDoctor && rc.kind === "ok" && rc.active.roles.includes("doctor"), now, noAllergy, packages, signs, unsigned };
   });
 }
 // The caution reader admits the doctor and the facility head; the records officer's refusal leaves every badge red.
@@ -81,7 +81,8 @@ export type SheetData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string } // `role`: the acting role, for the way out on the refusal
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
+  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; devices: string[]; // `devices`: the device types the planned treatments use
+      staffId: string; isDoctor: boolean; alsoDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
       prescriptions: SheetRx[] | null; selection: string | null; late: boolean; packages: PackageLeft[] | null; role: string; handOver: HandOverOptions | null; unlicensed: boolean };
 // The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
 // `released`: its medicines that may already go out before they are paid (P03), so the button is not offered twice.
@@ -160,6 +161,9 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
       const catalog = isDoctor
         ? (await commercialCatalog(db)).map((r) => ({ versionId: r.versionId, name: r.name, kind: r.kind, category: r.category }))
         : [];
+      const planned = sheet.plans.flatMap((p) => p.items.map((i) => i.version_id));
+      const devices = isDoctor && planned.length > 0
+        ? (await db.query<{ code: string }>(`select distinct code from service_resources where kind = 'device' and version_id = any ($1::uuid[])`, [planned])).rows.map((r) => r.code) : [];
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
       const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
       // Rule 112 (0219): an examination signed after the day of its visit has no correction window at all.
@@ -181,7 +185,7 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
       const unlicensed = isDoctor && !sheet.visit.closed && sheet.examination?.state !== "signed" && !!c.activeBranchId && !(await credentialValid(db, c.staffId, c.activeBranchId));
       // The sessions left of the patient's packages (rank 8), the doctor only; null when they could not be read.
       const packages = isDoctor ? await sessionsLeftOrNull(db, [sheet.patient.id]) : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), packages: packages && (packages.get(sheet.patient.id) ?? []), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions, selection, late, role: c.actingRole, handOver, unlicensed };
+      return { kind: "ok" as const, ctx: renderedContext(c), packages: packages && (packages.get(sheet.patient.id) ?? []), sheet, devices, staffId: c.staffId, isDoctor, alsoDoctor: !isDoctor && rc.kind === "ok" && rc.active.roles.includes("doctor"), catalog, consents, record, prescriptions, selection, late, role: c.actingRole, handOver, unlicensed };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

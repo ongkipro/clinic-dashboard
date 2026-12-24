@@ -26,7 +26,7 @@ import { date, DEVICE_TYPE, grams, KIND_LABEL, KIT_OPENERS, METHOD, RESULT, role
 import { KitCheckForm, KitDecisionForm, KitOpenedForm, StoredWasteForm, TemperatureForm } from "./register-forms";
 import { KitSection, PlaceSection, registerLine, RegisterMarks, registerQuiet, StoredSection } from "./register-views";
 
-export const metadata: Metadata = { title: "Logbook Alat, Sterilisasi & Limbah — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Logbook Alat, Sterilisasi & Limbah" };
 const TITLE = "Logbook Alat, Sterilisasi & Limbah";
 const muted = "m-0 text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]";
 const OUT = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
@@ -46,7 +46,7 @@ const Marks = ({ e }: { e: Entry }) => (
     {e.corrects && <StatusBadge tone="neutral">Koreksi</StatusBadge>}
   </span>
 );
-const Line = ({ e }: { e: Entry }) => <span className="grid min-w-0"><ItemCell name={line(e)} code={quiet(e) || undefined} />{e.note && <span className={muted}>{e.note}</span>}</span>;
+const Line = ({ e }: { e: Entry }) => <span className="grid min-w-0"><ItemCell name={line(e)} code={quiet(e) || undefined} />{e.note && <span className={muted}>{e.note}</span>}{e.kind === "sterilization" && !e.passed && !e.corrected && <span className="text-xs font-medium text-destructive">Belum steril. Sterilkan ulang dan catat hasilnya sebelum dipakai.</span>}</span>;
 
 const day: DataColumn<Entry> = { id: "tanggal", label: "Tanggal", cell: (e) => <span className="whitespace-nowrap">{date(e.performed_on)}</span> };
 const result: DataColumn<Entry> = { id: "hasil", label: "Hasil", cell: (e) => <Marks e={e} /> };

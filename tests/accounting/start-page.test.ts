@@ -39,7 +39,7 @@ describe("Mulai Buku Resmi", () => {
     const st = { state: "preview" as const, map_version: "v", map_signed: true, activated: false, locked_periods: [] };
     expect(statusText(st)).toMatchObject({ title: "Pratinjau, bukan buku resmi", detail: expect.stringContaining("Owner belum memulai buku resmi") });
     expect(statusText({ ...st, state: "active", activated: true, starts_on: START })).toMatchObject({ title: "Buku resmi", detail: "Berjalan sejak 1 Des 2026." });
-    expect(statusText({ ...st, map_signed: false, activated: true, starts_on: START }).detail).toContain("belum disetujui akuntan");
+    expect(statusText({ ...st, map_signed: false, activated: true, starts_on: START }).detail).toContain("yang baru belum disetujui");
   });
 });
 

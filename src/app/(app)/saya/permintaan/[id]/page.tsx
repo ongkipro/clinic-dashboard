@@ -12,7 +12,7 @@ import { LoadingList, PermissionState } from "../../../../../components/ui/state
 import { loadOne } from "../data";
 import { aboutOf, amountOf, openTarget, outcomeOf, reasonNote, roleName, STATE, titleOf, when } from "../labels";
 
-export const metadata: Metadata = { title: "Permintaan Saya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Permintaan Saya" };
 
 function Fact({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;

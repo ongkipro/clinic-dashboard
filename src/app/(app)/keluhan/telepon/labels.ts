@@ -11,6 +11,10 @@ export const STATE: Record<CallState, { tone: "neutral" | "warning" | "success" 
   unreached: { tone: "neutral", label: "Tidak terhubung" },
   stopped: { tone: "neutral", label: "Dihentikan dokter" },
 };
+export const AHEAD = "Besok klinik tutup, telepon hari ini atau atur siapa yang menelepon.";
+/** What the caller says first: no treatment before the patient is on the line. */
+export const opening = (staff: string, clinic: string, patient: string, yesterday: boolean) =>
+  `Selamat siang, saya ${staff} dari ${clinic}. Boleh saya bicara dengan ${patient}? Saya ingin menanyakan kabar setelah kunjungan ${yesterday ? "kemarin" : "terakhir"}.`;
 /** The +62 number as people read it: +62 812-3456-7890. */
 export const phoneText = (p: string) => p.replace(/^(\+62)(\d{3})(\d{4})(\d+)$/, "$1 $2-$3-$4");
 // PROVISIONAL text (rulebook 139): no treatment, no reason. Staff send it by hand.

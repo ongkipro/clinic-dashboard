@@ -1,5 +1,5 @@
 // The emergency kit of the branch, on the checklist before an injection or laser starts (CLINICAL-30, 0227): shown only when something is wrong with it, with
-// the decision of the facility head for today. It warns and never blocks; a branch that has not started the kit log sees nothing.
+// the decision of the facility head for today. It warns and never blocks; a branch without a first check is told so once it offers injections, threads or laser (0344).
 import "server-only";
 import Link from "next/link";
 import { withTenantContext } from "../../../db/rls/context";

@@ -162,7 +162,7 @@ export const invoiceLines = pgTable(
 
 // T-072. A Terima: one receipt, its 1–6 tenders (payments, seq), their allocations to invoice lines.
 // HYG-AUDIT-35 (migration 0161): qris_manual — a static QRIS sticker confirmed in the merchant app, recorded with its reference.
-export const PATIENT_PAYMENT_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance"] as const;
+export const PATIENT_PAYMENT_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance", "paylater"] as const;
 export const PAYMENT_ENVIRONMENTS = ["production", "staging", "demo", "local"] as const;
 
 export const receipts = pgTable(
@@ -250,6 +250,13 @@ export const payments = pgTable(
       or coalesce(${t.details} ->> 'reference', '') ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{5,59}$' and coalesce(${t.details} - 'reference' = '{}'::jsonb, false)
          and ${t.chargeId} is null and not ${t.isSimulated}`),
     uniqueIndex("payments_qris_manual_reference_key").on(t.tenantId, sql`upper(${t.details} ->> 'reference')`).where(sql`${t.method} = 'qris_manual'`),
+    // q-market-3, 4 (tender_details): a card instalment only on a credit card in the EDC; a paylater names its provider and a reference that pays once.
+    check("payments_paylater_check", sql`${t.method} <> 'paylater' or length(coalesce(${t.details} ->> 'provider', '')) between 2 and 40
+      and coalesce(${t.details} ->> 'reference', '') ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{3,59}$' and coalesce(${t.details} - 'provider' - 'reference' = '{}'::jsonb, false)
+      and ${t.chargeId} is null and not ${t.isSimulated}`),
+    check("payments_instalment_check", sql`not coalesce(${t.details} ? 'instalment_months', false)
+      or ${t.method} = 'edc' and coalesce(${t.details} ->> 'instalment_months', '') ~ '^[1-9][0-9]?$' and coalesce(${t.details} ->> 'card_type', '') = 'Kredit'`),
+    uniqueIndex("payments_paylater_reference_key").on(t.tenantId, sql`upper(${t.details} ->> 'provider')`, sql`upper(${t.details} ->> 'reference')`).where(sql`${t.method} = 'paylater'`),
   ],
 );
 
@@ -654,12 +661,13 @@ export const depositClaims = pgTable(
     index("deposit_claims_open_idx").on(t.tenantId, t.branchId).where(sql`${t.state} <> 'closed'`),
     uniqueIndex("deposit_claims_refund_key").on(t.tenantId, t.refundId).where(sql`${t.refundId} is not null`),
     check("deposit_claims_check", sql`${t.cause} in (${inList(CLAIM_CAUSES)}) and ${t.state} in (${inList(CLAIM_STATES)})
-      and (${t.reason} is null or length(btrim(${t.reason})) between 3 and 500) and ${t.openedAs} in ('owner','manager','fo_cashier','doctor')
-      and num_nonnulls(${t.confirmedBy}, ${t.confirmedAs}, ${t.confirmedAt}) in (0, 3) and (${t.confirmedAs} is null or ${t.confirmedAs} in ('owner','manager','doctor'))
+      and (${t.reason} is null or length(btrim(${t.reason})) between 3 and 500) and ${t.openedAs} in ('owner','admin_pusat','manager','fo_cashier','central_cs','doctor')
+      and num_nonnulls(${t.confirmedBy}, ${t.confirmedAs}, ${t.confirmedAt}) in (0, 3) and (${t.confirmedAs} is null or ${t.confirmedAs} in ('owner','admin_pusat','manager','fo_cashier','central_cs','doctor'))
       and (${t.state} not in ('waiting','balance') or ${t.confirmedAt} is not null) and (${t.state} <> 'unconfirmed' or ${t.confirmedAt} is null)`),
   ],
 );
-// P08 (0277): what the lawyer answered about the DP terms. The newest row counts, and only for the present text; without it DP is off for real patients.
+// P08 (0277, 0332): the DP terms switched on by the owner with a name and a date. The newest row counts, and only for the present text; without it DP is off
+// for real patients. `lawyer`: the clinic's own legal adviser, only asked for the variant with a forfeit (from version 2).
 export const depositLegalApprovals = pgTable(
   "deposit_legal_approvals",
   {
@@ -667,7 +675,8 @@ export const depositLegalApprovals = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     kind: text("kind", { enum: ["approved", "withdrawn"] }).notNull(),
     approvedOn: date("approved_on").notNull(),
-    lawyer: text("lawyer").notNull(),
+    lawyer: text("lawyer"),
+    responsibleName: text("responsible_name"),
     reference: text("reference"),
     termsVersion: smallint("terms_version").notNull(),
     termsText: text("terms_text").notNull(),
@@ -683,7 +692,10 @@ export const depositLegalApprovals = pgTable(
     foreignKey({ name: "deposit_legal_approvals_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("deposit_legal_approvals_tenant_id_id_key").on(t.tenantId, t.id),
     unique("deposit_legal_approvals_command_key").on(t.tenantId, t.commandKey),
-    check("deposit_legal_approvals_check", sql`${t.kind} in ('approved','withdrawn') and length(btrim(${t.lawyer})) between 3 and 120
+    check("deposit_legal_approvals_check", sql`${t.kind} in ('approved','withdrawn') and (${t.lawyer} is null or length(btrim(${t.lawyer})) between 3 and 120)
+      and (${t.responsibleName} is null or length(btrim(${t.responsibleName})) between 3 and 120)
+      and case when ${t.termsVersion} < 2 then ${t.lawyer} is not null
+               else ${t.responsibleName} is not null and (${t.kind} = 'withdrawn' or not ${t.forfeits} or ${t.lawyer} is not null) end
       and (${t.reference} is null or length(btrim(${t.reference})) between 3 and 120) and ${t.termsVersion} >= 1
       and length(${t.termsText}) between 20 and 4000 and ${t.maxAmount} between 1 and ${sql.raw(MONEY)}
       and ${KEY(t.commandKey)} and ${t.recordedAs} = 'owner'`),

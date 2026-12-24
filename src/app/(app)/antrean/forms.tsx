@@ -3,7 +3,7 @@
 // and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key). The search
 // is a POST (the query never goes into a URL); the pairing link is shown once in this answer only.
 import { cn } from "cn";
-import { MonitorPlay, Search, SkipForward, UserRound } from "lucide-react";
+import { DoorOpen, MonitorPlay, Search, SkipForward, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -52,7 +52,7 @@ export function WalkIn({ ctx, branch, focus = false, register = null }: { ctx: R
   const id = useId();
   return (
     <div className="grid min-w-0 gap-3">
-      <form action={find} aria-label="Cari pasien" className="grid w-full max-w-3xl min-w-0 gap-2">
+      <form action={find} aria-label="Cari pasien" className="grid w-full min-w-0 gap-2">
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className={FIELD_LABEL}>Cari pasien (nama, No. RM atau nomor HP)</label>
         <div className="flex min-w-0 flex-wrap gap-2">
@@ -117,7 +117,8 @@ function BookedToday({ b, branch }: { b: Booking; branch: string | null }) {
 }
 
 // `room`: where the ticket was last called; Panggil Ulang starts there, not on the first room (HYG-AUDIT-88, UIA-03). The step of the row is
-// Panggil; Lewati stands behind "...". The row keeps its place with the answer (templates/worked-row.tsx), so a success is only read aloud.
+// Panggil; Lewati stands behind "...". Who is being served needs no call: the room and Panggil Ulang come from "..." when she moves to another
+// room. The row keeps its place with the answer (templates/worked-row.tsx), so a success is only read aloud.
 export function TicketActions({ ctx, ticket, patient, label, rooms, room, state }: {
   ctx: RenderedContext; ticket: string; patient: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string;
 }) {
@@ -140,14 +141,16 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state 
     return r;
   }, {});
   const skipping = useRef<HTMLFormElement>(null);
+  const [moving, setMoving] = useState(false);
+  const step = state !== "serving" || moving;
   const id = useId();
   if (state === "done") return null;
-  const again = state === "called";
+  const again = state === "called" || state === "serving";
   return (
-    <div className="grid w-[27rem] max-w-full min-w-0 gap-2 @min-[58em]:w-auto">
+    <div className={cn("grid max-w-full min-w-0 gap-2", step && "w-[27rem] @min-[58em]:w-auto")}>
       {/* one row: the room, the button, "..."; with large text the room takes a line of its own */}
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-        {rooms.length > 0 ? (
+        {!step ? null : rooms.length > 0 ? (
           <form action={call} key={`c${c.n ?? 0}`} aria-label={`Panggil ${label}`} className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center justify-end gap-2">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
             <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2 @min-[58em]:w-[16em]">
@@ -160,6 +163,7 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state 
         ) : <p className={hintCls}>Tambahkan ruang di Pengaturan › Cabang untuk memanggil.</p>}
         <RowMenu label={`Tindakan lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }]}>
           {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
+          {!step && rooms.length > 0 && <DropdownMenuItem onSelect={() => setMoving(true)}><DoorOpen aria-hidden="true" />Panggil ke Ruang Lain</DropdownMenuItem>}
         </RowMenu>
         <form ref={skipping} action={skip} key={`s${k.n ?? 0}`} aria-label={`Lewati ${label}`} hidden>
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
@@ -181,7 +185,7 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
   const id = useId();
   return (
     <div className="grid min-w-0 gap-2">
-      <form action={act} aria-label="Pasangkan layar TV" className="flex w-full max-w-3xl min-w-0 flex-wrap items-end gap-2">
+      <form action={act} aria-label="Pasangkan layar TV" className="flex w-full min-w-0 flex-wrap items-end gap-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><Branch branch={branch} />
         <div className="grid min-w-0 flex-1 basis-56 gap-1">
           <label htmlFor={id} className={FIELD_LABEL}>Nama layar</label>

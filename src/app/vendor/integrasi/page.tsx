@@ -105,7 +105,7 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
             Semua klinik
           </Link>
           <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
-            ‹ Detail tenant
+            Buka Detail Klinik
           </Link>
         </div>
       ) : null}

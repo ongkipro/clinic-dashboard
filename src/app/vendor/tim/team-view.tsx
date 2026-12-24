@@ -25,7 +25,7 @@ const roleList = (roles: VendorRole[]) => roles.map((r) => VENDOR_ROLE_LABEL[r])
 // What each role may do (IAM-10, 19 §3), one line under its checkbox.
 const ROLE_HELP: Record<VendorRole, string> = {
   platform_owner: "Kendali penuh: Tim Vendor, Profil Vendor, templat, menyetujui undangan Owner dan pengajuan tagihan.",
-  onboarding: "Membuat tenant, mengisi ceklis onboarding dan sesi dukungan.",
+  onboarding: "Menambahkan klinik, mengisi ceklis onboarding dan sesi dukungan.",
   support: "Integrasi, Kesehatan Platform dan sesi dukungan dengan persetujuan Owner klinik.",
   vendor_finance: "Mengajukan perubahan biaya dan pembebasan tagihan server.",
   vendor_auditor: "Membaca tagihan server dan audit vendor; tidak dapat mengubah apa pun.",

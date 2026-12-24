@@ -8,7 +8,7 @@ import { LoadingList } from "../../../../../../../components/ui/states";
 import { BATCH_READERS, loadSlip } from "../../../../data";
 import { SlipDocument } from "../../../../slip";
 
-export const metadata: Metadata = { title: "Slip Komisi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Slip Komisi" };
 type Props = { params: Promise<{ id: string; staf: string }> };
 
 async function Body({ params }: Props) {

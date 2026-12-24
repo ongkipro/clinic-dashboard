@@ -114,7 +114,7 @@ try {
   const po = await open(seed.vendor.po);
   // W12: the shell (636c23a2) renders the nav list twice (sidebar + compact <details> menu); count in the sidebar nav after it renders
   const sideNav = po.p.getByRole("navigation", { name: "Konsol Vendor" });
-  await sideNav.getByRole("link", { name: "Tenant" }).first().waitFor();
+  await sideNav.getByRole("link", { name: "Klinik" }).first().waitFor();
   flow.push(["the sidebar lists Kesehatan Platform for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
   await po.p.getByRole("link", { name: "Kesehatan Platform" }).click();
   await po.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
@@ -146,7 +146,7 @@ try {
   // support
   const sup = await open(seed.vendor.sup);
   const supNav = sup.p.getByRole("navigation", { name: "Konsol Vendor" }); // W12: count in the sidebar nav (see the platform owner above)
-  await supNav.getByRole("link", { name: "Tenant" }).first().waitFor();
+  await supNav.getByRole("link", { name: "Klinik" }).first().waitFor();
   flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
   await sup.p.goto(`${VENDOR}/vendor/kesehatan`);
   await sup.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();

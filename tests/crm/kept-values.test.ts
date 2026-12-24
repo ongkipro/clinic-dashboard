@@ -19,6 +19,7 @@ vi.mock("../../src/modules/settings/settings", async (real) => ({ ...(await real
 
 const { CommandError } = await import("../../src/lib/command");
 const { SettingBoundsError } = await import("../../src/modules/settings/settings");
+const { CampaignError } = await import("../../src/modules/crm/campaigns/campaigns");
 const { saveSegmentAction, scheduleAction } = await import("../../src/app/(app)/kampanye/actions");
 const { proposeScenarioAction, saveReminderAction, saveScenarioAction } = await import("../../src/app/(app)/otomasi/actions");
 
@@ -39,6 +40,9 @@ describe("a refused form gives back what was typed", () => {
   });
   it("schedule: an incomplete form", async () => {
     expect(await scheduleAction({}, form({ campaign: ID, segment: ID, template: "", date: "2026-12-30" }))).toMatchObject({ n: 1, values: { segment: ID, date: "2026-12-30" } });
+    // a day that is over is named, not "Periksa kembali isian."
+    m.schedule.mockRejectedValueOnce(new CampaignError("ERR_INVALID_INPUT", "scheduled_for"));
+    expect(await scheduleAction({}, form({ campaign: ID, segment: ID, template: ID, date: "2020-01-01" }))).toMatchObject({ error: "Tanggal kirim mulai hari ini sampai satu tahun ke depan.", values: { date: "2020-01-01" } });
   });
   it("scenario and reminder: a value outside the bounds; an unchecked box stays absent", async () => {
     m.setting.mockRejectedValue(new SettingBoundsError("SET-19", { path: "pengingat", message: "Paling lama 30 hari." }));

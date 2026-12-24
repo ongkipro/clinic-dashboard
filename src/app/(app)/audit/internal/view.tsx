@@ -9,9 +9,10 @@ import { FormSection } from "../../../../components/templates/form-page";
 import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { KpiRow, ListPage, Row } from "../../../../components/templates/templates";
+import { BranchSelect } from "../../../../components/shell/branch-select";
 import { splitName } from "../../../../components/shell/sidebar";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { StatusBadge } from "../../../../components/ui/status-badge";
 import { PlainRow } from "../../keuangan/plain-row";
 import { type AuditInternalData, READ_LIMIT } from "./data";
 import {
@@ -89,7 +90,7 @@ const WRITE_OFFS: Columns<WriteOff> = [
   { id: "nilai", label: "Nilai", numeric: true, cell: (w) => rp(w.amount) },
 ];
 const STOCK: Columns<Stock> = [
-  { id: "item", label: "Item", cell: (s) => <ItemCell name={s.itemName} href={countHref(s.countId)} /> },
+  { id: "item", label: "Item", cell: (s) => <ItemCell name={s.itemName} href={countHref(s.countId)} badge={s.cancelled ? <StatusBadge tone="locked">Dibatalkan</StatusBadge> : undefined} /> },
   { id: "batch", label: "Batch", cell: (s) => s.batchNo },
   { id: "waktu", label: "Waktu hitung", cell: (s) => <At iso={s.countedAt} /> },
   { id: "cabang", label: "Cabang", cell: (s) => s.branchName },
@@ -101,7 +102,7 @@ const CASH: Columns<Cash> = [
   { id: "shift", label: "Shift", cell: (c) => <ItemCell name={cashCount(c)} href={shiftHref(c.shiftId)} code={<span className="sr-only">{`${c.branchName}, ${formatDateTime(c.countedAt)}`}</span>} /> },
   { id: "waktu", label: "Waktu hitung", cell: (c) => <At iso={c.countedAt} /> },
   { id: "cabang", label: "Cabang", cell: (c) => c.branchName },
-  { id: "peran", label: "Dihitung oleh", cell: (c) => <span className="grid"><span>{roleLabel(c.countedAs)}</span>{c.escalated && <span className={muted}>Diteruskan ke Owner</span>}</span> },
+  { id: "peran", label: "Dihitung oleh", cell: (c) => <span className="grid"><span>{roleLabel(c.countedAs)}</span>{c.replaced ? <span className={muted}>Sudah dihitung ulang</span> : c.escalated && <span className={muted}>Diteruskan ke Owner</span>}</span> },
   { id: "seharusnya", label: "Seharusnya", numeric: true, cell: (c) => rp(c.expectedCash) },
   { id: "hitung", label: "Hasil hitung", numeric: true, cell: (c) => rp(c.countedCash) },
   { id: "selisih", label: "Selisih", numeric: true, cell: cashDifference },
@@ -126,12 +127,12 @@ function Kind({ id, title, note, limited, children }: { id: string; title: strin
   );
 }
 
-export function AuditInternalView({ data, today }: { data: AuditInternalData; today: string }) {
+export function AuditInternalView({ data, today, header = "" }: { data: AuditInternalData; today: string; header?: string }) {
+  const picked = data.branchId && data.branchId !== header ? data.branchId : undefined; // chosen here, not in the header
   // This month to today is what the page opens with, so it is no applied filter.
   const month = data.from === `${today.slice(0, 8)}01` && data.to === today;
   const applied: AppliedFilter[] = [];
-  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: data.branchId ? `/audit/internal?cabang=${data.branchId}` : "/audit/internal" });
-  if (data.branchId) applied.push({ label: `Cabang: ${data.branches.find((b) => b.id === data.branchId)?.name ?? "Cabang"}`, clearHref: month ? "/audit/internal" : `/audit/internal?dari=${data.from}&sampai=${data.to}` });
+  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: picked ? `/audit/internal?cabang=${picked}` : "/audit/internal" });
 
   // stock_count_list looks back 60 days: for an older period "none" is said of those days only.
   const stockCut = Date.parse(today) - Date.parse(data.from) >= STOCK_COUNT_DAYS * 86_400_000;
@@ -149,25 +150,16 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
       as="section"
       title={AUDIT_INTERNAL_TITLE}
       secondary={[{ label: "Aktivitas Mencurigakan", href: "/audit/internal/aktivitas", icon: <ScanSearch aria-hidden="true" /> }]}
-      subtitle="Transaksi yang perlu dicek: diskon manual, tagihan batal, refund, hapus buku, selisih stok dan kas."
+      subtitle="Diskon, tagihan batal, refund, hapus buku, dan selisih stok dan kas."
       state={{ kind: "rows" }}
+      branch={<BranchSelect all={header === ""} ctx={{ b: header }} branches={data.branches} active={data.branchId ?? ""} path="/audit/internal" keep={month ? {} : { dari: data.from, sampai: data.to }} />}
       toolbar={
         <form method="get" action="/audit/internal" aria-label="Filter periode audit internal" className={FILTER_FORM}>
+          {picked && <input type="hidden" name="cabang" value={picked} />}
           <FilterFields applied={applied} resetHref="/audit/internal">
             <label className={field}>
               Periode
               <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
-            </label>
-            <label className={field}>
-              Cabang
-              <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
-                <option value="">Semua Cabang</option>
-                {data.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </FormSelect>
             </label>
           </FilterFields>
           {month && <p className="m-0 text-sm text-muted-foreground">{`${formatDay(data.from)} – ${formatDay(data.to)}`}</p>}
@@ -180,7 +172,7 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
           { label: "Diskon manual", value: String(data.manualDiscounts.length), basis: `Nilai ${rp(data.totals.manualDiscountTotal)}` },
           { label: "Tagihan batal", value: count(data.voids), basis: `Nilai ${rp(data.totals.voidTotal)}` },
           { label: "Refund & hapus buku", value: count(data.refunds, data.writeOffs), basis: `Refund dibayar ${rp(data.totals.paidRefundTotal)}${data.totals.payoutTotal ? ` · saldo dicairkan ${rp(data.totals.payoutTotal)}` : ""} · hapus buku ${rp(data.totals.writeOffTotal)}` },
-          { label: "Selisih stok & kas", value: count(data.stockVariances, data.cashVariances), basis: `Selisih kas ${rp(data.totals.cashVarianceTotal)} · ${STOCK_COUNT_WINDOW_NOTE.toLowerCase()}` },
+          { label: "Selisih stok & kas", value: count(data.stockVariances.filter((s) => !s.cancelled), data.cashVariances.filter((c) => !c.replaced)), basis: `Selisih kas ${rp(data.totals.cashVarianceTotal)} · ${STOCK_COUNT_WINDOW_NOTE.toLowerCase()}` },
         ]}
       />
 
@@ -216,18 +208,18 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
         </Kind>
       )}
       {data.stockVariances.length > 0 && (
-        <Kind id="selisih-stok" title="Selisih hitung stok" note={STOCK_COUNT_WINDOW_NOTE}>
+        <Kind id="selisih-stok" title="Selisih hitung stok" note={data.stockVariances.some((s) => s.cancelled) ? `${STOCK_COUNT_WINDOW_NOTE}. Hitungan yang dibatalkan ikut tampil, tetapi tidak dihitung di bagian atas.` : STOCK_COUNT_WINDOW_NOTE}>
           <TableOrRows wide label="Selisih hitung stok" columns={STOCK} rows={data.stockVariances} rowKey={(s) => `${s.countId}-${s.batchNo}-${s.itemName}`} row={(s) => (
             <Row key={`${s.countId}-${s.batchNo}-${s.itemName}`} href={countHref(s.countId)} title={`${s.itemName}, batch ${s.batchNo}`} trailing={amount(stockDifference(s))}
-              subtitle={facts(formatDateTime(s.countedAt), s.branchName, `Angka sistem ${s.systemQty}, hasil hitung ${s.countedQty} ${s.unit}`)} />
+              subtitle={facts(s.cancelled && "Dibatalkan", formatDateTime(s.countedAt), s.branchName, `Angka sistem ${s.systemQty}, hasil hitung ${s.countedQty} ${s.unit}`)} />
           )} />
         </Kind>
       )}
       {data.cashVariances.length > 0 && (
-        <Kind id="selisih-kas" title="Selisih kas shift" note={data.cashVariances.some((c) => c.seq > 1) ? "Kas satu shift bisa dihitung lebih dari sekali. Semua hitungan yang selisih tampil di sini." : undefined} limited={cut(data.cashVariances)}>
+        <Kind id="selisih-kas" title="Selisih kas shift" note={data.cashVariances.some((c) => c.seq > 1 || c.replaced) ? "Kas satu shift bisa dihitung lebih dari sekali. Semua hitungan yang selisih tampil di sini. Hitungan yang sudah dihitung ulang tidak ikut dijumlahkan." : undefined} limited={cut(data.cashVariances)}>
           <TableOrRows wide label="Selisih kas shift" columns={CASH} rows={data.cashVariances} rowKey={(c) => c.id} row={(c) => (
             <Row key={c.id} href={shiftHref(c.shiftId)} title={`${c.branchName}, ${cashCount(c).toLowerCase()}`} trailing={amount(cashDifference(c))}
-              subtitle={facts(formatDateTime(c.countedAt), `Seharusnya ${rp(c.expectedCash)}, hasil hitung ${rp(c.countedCash)}`, roleLabel(c.countedAs), c.escalated && "Diteruskan ke Owner")} />
+              subtitle={facts(formatDateTime(c.countedAt), `Seharusnya ${rp(c.expectedCash)}, hasil hitung ${rp(c.countedCash)}`, roleLabel(c.countedAs), c.replaced ? "Sudah dihitung ulang" : c.escalated && "Diteruskan ke Owner")} />
           )} />
         </Kind>
       )}

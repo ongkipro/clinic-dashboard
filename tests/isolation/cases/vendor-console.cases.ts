@@ -118,7 +118,7 @@ async function seedVictimAction(env: IsolationEnv): Promise<void> {
   );
 }
 
-// HYG-AUDIT-2 G-04 (Detail Tenant › Siklus Hidup): a support account asks tenant B's exit once per victim; the request id and
+// HYG-AUDIT-2 G-04 (Detail Klinik › Siklus Hidup): a support account asks tenant B's exit once per victim; the request id and
 // its reason are B secrets. `/vendor/tenant/[id]` itself is an exempt platform page (surfaces.ts), so the lifecycle reader is
 // checked inside the `/vendor/audit` case, whose actor filter is the same tenant id: as A the list is empty and names neither
 // B nor the request; as B (positive control) it returns the request. The decide / cancel entry points never touch a billing

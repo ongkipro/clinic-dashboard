@@ -24,6 +24,7 @@ const MESSAGES: Record<string, string> = {
 // The reason behind a refusal, where the code alone would say something else.
 const REASONS: Record<string, string> = {
   "a counter does not decide the count": "Anda ikut menghitung stok ini, jadi tidak dapat memutuskan. Owner atau Manajer lain di cabang ini yang memutuskan.",
+  alone_reason: "Anda memutuskan pengajuan Anda sendiri, jadi tulis alasannya, paling sedikit 10 huruf.",
   // 0247, 0251: a transfer that came short
   transfer_involved: "Anda yang mengirim atau menerima transfer ini, jadi orang lain yang memutuskan kerugiannya.",
   "the owner approves this loss": "Kerugian transfer ini hanya dapat disetujui Owner.",
@@ -46,6 +47,7 @@ export async function decideAction(_p: DecideState, f: FormData): Promise<Decide
   const reason = typeof f.get("reason") === "string" ? (f.get("reason") as string).trim() : "";
   if (typeof id !== "string" || !UUID.test(id) || (decision !== "approve" && decision !== "reject")) return { error: MESSAGES.ERR_NOT_FOUND };
   if (decision === "reject" && reason.length < 3) return { error: "Tulis alasan penolakan.", reason };
+  if (decision === "approve" && f.get("alone") === "1" && reason.length < 10) return { error: REASONS.alone_reason, reason };
   if (reason.length > 500) return { error: "Alasan paling banyak 500 karakter.", reason };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);

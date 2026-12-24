@@ -8,15 +8,16 @@ import { call, command, ConsentError, SIGNATURE_MAX_BYTES, SIGNATURE_MIN, type S
 
 export const CONSENT_RULES = ["text", "bc_body_photos"] as const;
 export type ConsentRule = (typeof CONSENT_RULES)[number];
-export type RuleState = { on: boolean; from: string | null; read_by: string | null; read_on: string | null; reason: string | null; set_at: string | null; set_by: string | null };
-/** `text` and `withdrawal`: both DRAFT texts with an example; `without_text`: risky services that still print the standard sentence. */
-export type ConsentRules = { today: string; branch_id: string; rules: Record<ConsentRule, RuleState>; text: string; withdrawal: string; without_text: { item_id: string; name: string }[] };
+export type RuleState = { on: boolean; from: string | null; read_by: string | null; read_on: string | null; responsible: string | null; responsible_on: string | null; reason: string | null; set_at: string | null; set_by: string | null };
+/** `text` and `withdrawal`: both texts with an example; `without_text`: risky services that still print the standard sentence; `incomplete`: an own text without a line
+ *  the law names. `responsible`: who switched the text on for the clinic (0335); `read_by`: a lawyer, when there was one. */
+export type ConsentRules = { today: string; branch_id: string; rules: Record<ConsentRule, RuleState>; text: string; withdrawal: string; without_text: { item_id: string; name: string }[]; incomplete: { item_id: string; name: string; missing: string[] }[] };
 export async function consentRules(db: pg.ClientBase): Promise<ConsentRules> {
   return (await call(() => db.query(`select consent_rules() as r`))).rows[0].r as ConsentRules;
 }
-/** `from` null switches the rule off. The text needs who read it as a lawyer, and when. */
-export async function setConsentRule(db: pg.ClientBase, key: string, branchId: string, i: { rule: ConsentRule; from: string | null; reason: string; readBy?: string; readOn?: string }) {
-  const p: Record<string, Json> = { rule: i.rule, reason: i.reason, ...(i.from ? { from: i.from } : {}), ...(i.from && i.rule === "text" ? { read_by: i.readBy ?? "", read_on: i.readOn ?? "" } : {}) };
+/** `from` null switches the rule off. The text needs the responsible doctor's own name and the day it was read; a lawyer's name is optional. */
+export async function setConsentRule(db: pg.ClientBase, key: string, branchId: string, i: { rule: ConsentRule; from: string | null; reason: string; responsible?: string; responsibleOn?: string; lawyer?: string }) {
+  const p: Record<string, Json> = { rule: i.rule, reason: i.reason, ...(i.from ? { from: i.from } : {}), ...(i.from && i.rule === "text" ? { responsible: i.responsible ?? "", responsible_on: i.responsibleOn ?? "", ...(i.lawyer ? { lawyer: i.lawyer } : {}) } : {}) };
   const out = await command<string>(db, "consent_rule_set", key, { branch_id: branchId, rule: p }, async (c) =>
     (await c.query(`select consent_rule_set($1, $2::jsonb) as r`, [branchId, JSON.stringify(p)])).rows[0].r);
   return { ruleId: out.result, replayed: out.replayed };

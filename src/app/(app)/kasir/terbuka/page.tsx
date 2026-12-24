@@ -10,7 +10,7 @@ import { Main, NotOkState, TIGHT, wide } from "../frame";
 import { openColumns } from "../invoice-table";
 import { PAYERS, SEGMENTS } from "../labels";
 
-export const metadata: Metadata = { title: "Tagihan Terbuka — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tagihan Terbuka — Kasir" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;

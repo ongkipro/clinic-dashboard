@@ -13,7 +13,7 @@ import { CancelPickupForm, PickupForm } from "../../rx-forms";
 import { PICKUP_BLOCKER, roundText } from "../../rx-model";
 
 const TITLE = "Resep Berlanjut";
-export const metadata: Metadata = { title: "Resep Berlanjut — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Resep Berlanjut" };
 const BACK = { label: TITLE, href: "/apotek/resep" };
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
@@ -28,12 +28,13 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const stop = x.blocker && !waiting ? PICKUP_BLOCKER[x.blocker] : null;
   return (
     <DetailPage as="section" avatar title={x.patient.name} subtitle={`${x.item.name}${x.patient.mrn ? ` · ${x.patient.mrn}` : ""}`} back={BACK}
-      status={stop ? { tone: "locked", label: stop.label } : waiting ? { tone: "warning", label: "Menunggu kasir" } : { tone: "success", label: "Boleh diambil" }}
+      status={stop ? { tone: "locked", label: stop.label } : waiting ? { tone: "warning", label: "Menunggu kasir" } : x.held ? { tone: "warning", label: "Pernah dihentikan apoteker" } : { tone: "success", label: "Boleh diambil" }}
       facts={[["Aturan pakai", x.signa], ["Dokter", x.prescriber ?? "Tidak tercatat"], ["Ditandatangani", date(x.signed_at)], ["Berlaku sampai", date(x.valid_until)],
         ["Sekali ambil", `${qty(x.quantity)}${x.supply_days ? `, cukup ${x.supply_days} hari` : ""}`], ["Boleh ditebus ulang", x.repeats > 0 ? `${x.repeats} kali` : "Tidak"]]}
       sections={[
         { id: "ambil", label: roundText(x), content: (
           <div className="grid min-w-0 gap-4">
+            {x.held && <BlockedState reason={`Dihentikan apoteker ${when(x.held.at)}: ${x.held.reason}`} unblock="Pastikan sebabnya sudah selesai sebelum memberikan obat ini" />}
             {stop ? <BlockedState reason={stop.label} unblock={stop.next} />
               : waiting ? <>
                 <p className="m-0 text-sm [overflow-wrap:anywhere]">{`${qty(waiting.quantity)} diminta ${when(waiting.requested_at)}. Kasir membuat tagihannya di Jual Cepat. Setelah dibayar, siapkan seperti obat lain.`}</p>

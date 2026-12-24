@@ -19,8 +19,8 @@ const REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{2,79}$/;
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 export const WHY = {
-  backup: "Catatan backup dari vendor belum tersedia",
-  drill: "Catatan uji pemulihan dari vendor belum tersedia",
+  backup: "Catatan backup dari KlinikMu belum tersedia",
+  drill: "Catatan uji pemulihan dari KlinikMu belum tersedia",
 } as const;
 
 export function signal(v: unknown, now: Date, staleMs: number, why: string): Signal {

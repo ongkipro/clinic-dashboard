@@ -24,7 +24,7 @@ export function treatmentTable(rows: TreatmentRow[]): ReportTableData[] {
     uncosted: add(rows, (r) => r.uncosted), estimated: add(rows, (r) => r.estimated) };
   return [{
     caption: "Per tindakan", columns: [{ id: "tindakan", label: "Tindakan" }, { id: "jumlah", label: "Dilakukan", numeric: true }, { id: "nilai", label: "Nilai", numeric: true },
-      { id: "bahan", label: "Biaya bahan", numeric: true }, { id: "komisi", label: "Komisi pelaksana", numeric: true }, { id: "sisa", label: "Sisa", numeric: true }],
+      { id: "bahan", label: "Biaya bahan", numeric: true }, { id: "komisi", label: "Komisi pelaksana dan asisten", numeric: true }, { id: "sisa", label: "Sisa", numeric: true }],
     rows: rows.map((r) => ({ tindakan: `${r.item_id === null ? "Biaya tanpa tindakan" : r.name ?? "Tindakan"}${r.estimated > 0 ? " (bahan sebagian estimasi)" : ""}`, ...cells(r) })),
     total: cells(all),
     note: "Penjualan produk dan biaya konsultasi tidak ada di tabel ini, jadi jumlahnya bisa berbeda dari angka Kontribusi di atas.",

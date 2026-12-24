@@ -16,7 +16,7 @@ import { SheetImportView } from "../../_impor/sheet-view";
 import { NotOkState } from "../frame";
 import { applyStockAction, dryRunStockAction } from "./actions";
 
-export const metadata: Metadata = { title: "Impor Stok Awal — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Impor Stok Awal — Stok" };
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
@@ -37,7 +37,7 @@ async function Body() {
   return (
     <Shell>
       <PageTitle title="Impor Stok Awal" back={{ label: "Master Item", href: "/stok/item" }}
-        subtitle={`Terima stok awal ${here && c.actingRole === "pharmacist" ? `cabang ${here.name} ` : ""}dari spreadsheet, satu baris per batch. Hanya bisa selama cabang belum punya stok masuk atau keluar yang lain.`} />
+        subtitle={`Terima stok awal ${here && c.actingRole === "pharmacist" ? `untuk ${here.name} ` : ""}dari spreadsheet, satu baris per batch.`} />
       <SheetImportView
         kind="stock"
         ctx={renderedContext(c)}

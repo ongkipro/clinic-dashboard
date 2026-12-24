@@ -8,7 +8,6 @@ import { Suspense } from "react";
 import { ChooseRecord } from "../../../../components/templates/choose-record";
 import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
 import { ItemCell } from "../../../../components/templates/person";
-import { CARD_PAIRS, ROW } from "../../../../components/templates/tiers";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadPayables } from "../data";
 import { AllocateForm, ApplyCreditForm, CreditNoteForm, ReverseForm } from "../forms";
@@ -19,8 +18,11 @@ import { CreditRefundForm, WriteOffForm } from "./credit-forms";
 import { PayableFigures } from "./figures";
 import { nothing } from "./totals";
 
-export const metadata: Metadata = { title: "Utang Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Utang Pemasok — Pembelian" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+// The cards two beside each other already in the column beside the invoices (t4); a table of six columns and an odd last card take the row.
+const PAIRS = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t4/page:grid-cols-2 @t4/page:[&>p]:col-span-full";
+const ROW = "@t4/page:col-span-full";
 const list = "m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0";
 
 // One credit note, expected credit or payment: what it is and its amount, its facts, then what can be done with it.
@@ -58,8 +60,11 @@ async function Around({ searchParams }: Props) {
   const open = o.invoices.filter((i) => i.state === "open");
   // money goes to an invoice the owner does not hold up; a credit note goes to any: refused goods that went back are settled by it
   const openOf = (x: { supplier_id: string; branch_id: string }, credit = false) => open.filter((i) => i.supplier_id === x.supplier_id && i.branch_id === x.branch_id && (credit || !i.blocked)).map((i) => ({ id: i.id, label: `${invoiceNo(i.number)} · sisa ${rp(i.outstanding)}` }));
+  const shown = [o.expected_credits.length > 0 && "ditunggu", o.credit_notes.length > 0 && "kredit", o.credit_refunds.length > 0 && "kembali", o.written_off.length > 0 && "dihapus",
+    o.payments.length > 0 && "bayar", o.balances.length > 1 && "saldo"].filter(Boolean);
+  const wide = (id: string) => (shown.length % 2 === 1 && shown.at(-1) === id ? ROW : undefined);
   return (
-    <div data-slot="card-pairs" className={CARD_PAIRS}>
+    <div data-slot="card-pairs" className={PAIRS}>
       {o.uninvoiced.length > 0 && (
         <Section id="utang-belum" className={ROW} title={`Belum difakturkan (${o.uninvoiced.length})`} description="Barang sudah datang, tetapi faktur pemasoknya belum dicatat.">
           <DataTable caption="Penerimaan belum difakturkan" rows={o.uninvoiced} rowKey={(u) => u.receipt_id} columns={[
@@ -73,7 +78,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.expected_credits.length > 0 && (
-        <Section id="utang-ditunggu" title={`Nota kredit ditunggu (${o.expected_credits.length})`} description="Pemasok belum mengirim nota kredit untuk retur ini.">
+        <Section id="utang-ditunggu" className={wide("ditunggu")} title={`Nota kredit ditunggu (${o.expected_credits.length})`} description="Pemasok belum mengirim nota kredit untuk retur ini.">
           <ul className={list}>
             {o.expected_credits.map((e) => {
               const label = `${e.supplier_name} retur ${date(e.created_at)}`;
@@ -90,7 +95,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.credit_notes.length > 0 && (
-        <Section id="utang-kredit" title={`Nota kredit (${o.credit_notes.length})`} description="Potongan dari pemasok yang bisa dipakai untuk membayar faktur.">
+        <Section id="utang-kredit" className={wide("kredit")} title={`Nota kredit (${o.credit_notes.length})`} description="Potongan dari pemasok yang bisa dipakai untuk membayar faktur.">
           <ul className={list}>
             {o.credit_notes.map((c) => (
               <Entry key={c.id} title={`${c.supplier_name} · ${c.number}`} amount={c.amount} cancelled={c.state === "reversed"} facts={c.state === "reversed" ? at(c) : [...at(c), `Tersedia ${rp(c.available)}`]}>
@@ -108,7 +113,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.credit_refunds.length > 0 && (
-        <Section id="utang-kembali" title={`Uang kembali dari pemasok (${o.credit_refunds.length})`} description="Nota kredit yang dibayar pemasok lewat transfer.">
+        <Section id="utang-kembali" className={wide("kembali")} title={`Uang kembali dari pemasok (${o.credit_refunds.length})`} description="Nota kredit yang dibayar pemasok lewat transfer.">
           <ul className={list}>
             {o.credit_refunds.map((r) => (
               <Entry key={r.id} title={`${r.supplier_name} · ${r.number}`} amount={r.amount} cancelled={r.state === "reversed"} facts={[...at(r), date(r.received_on), `referensi ${r.reference}`]}>
@@ -119,7 +124,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.written_off.length > 0 && (
-        <Section id="utang-dihapus" title={`Tagihan ke pemasok yang dihapus (${o.written_off.length})`} description="Bila nota kreditnya tetap datang, catat di sini. Kerugiannya dibatalkan sebesar nota itu.">
+        <Section id="utang-dihapus" className={wide("dihapus")} title={`Tagihan ke pemasok yang dihapus (${o.written_off.length})`} description="Bila nota kreditnya tetap datang, catat di sini. Kerugiannya dibatalkan sebesar nota itu.">
           <ul className={list}>
             {o.written_off.map((e) => (
               <Entry key={e.return_id} title={e.supplier_name} amount={e.amount} facts={[...at(e), `Retur ${date(e.created_at)}`, `Dihapus ${date(e.closed_at)}`, e.reason]}>
@@ -130,7 +135,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.payments.length > 0 && (
-        <Section id="utang-bayar" title={`Pembayaran (${o.payments.length})`} description="Pembayaran yang sudah dicatat.">
+        <Section id="utang-bayar" className={wide("bayar")} title={`Pembayaran (${o.payments.length})`} description="Pembayaran yang sudah dicatat.">
           <ul className={list}>
             {o.payments.map((p) => (
               <Entry key={p.id} title={p.supplier_name} amount={p.amount} cancelled={p.state === "reversed"}
@@ -147,7 +152,7 @@ async function Around({ searchParams }: Props) {
         </Section>
       )}
       {o.balances.length > 1 && (
-        <Section id="utang-saldo" title={`Saldo per pemasok (${o.balances.length})`} description="Yang masih harus dibayar dan yang bisa dipotong.">
+        <Section id="utang-saldo" className={wide("saldo")} title={`Saldo per pemasok (${o.balances.length})`} description="Yang masih harus dibayar dan yang bisa dipotong.">
           <DataTable caption="Saldo per pemasok" from="32em" rows={o.balances} rowKey={(b) => b.supplier_id} columns={[
             { id: "pemasok", label: "Pemasok", cell: (b) => <ItemCell name={b.supplier_name} /> },
             { id: "utang", label: "Utang", numeric: true, cell: (b) => rp(b.open_payable) },

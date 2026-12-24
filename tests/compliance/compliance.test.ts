@@ -70,7 +70,7 @@ afterAll(async () => {
 describe("scenarios PR-97", () => {
   it("gated feature: without approved tax advice, switching on VAT is refused naming the missing evidence", async () => {
     const own = await person(A, "owner");
-    expect(await code(as(own, (db) => assertFeatureGate(db, "vat_on_invoices")))).toBe("gate:Fitur PPN pada invoice terkunci sampai bukti Saran pajak (PPN per jenis layanan) disetujui.");
+    expect(await code(as(own, (db) => assertFeatureGate(db, "vat_on_invoices")))).toBe("gate:Fitur PPN pada invoice terkunci sampai bukti PPN per jenis layanan dan produk disetujui.");
     expect(await as(own, (db) => gateOpen(db, "test_gate"))).toBe(false);
   });
 
@@ -237,6 +237,12 @@ describe("who handles what (07)", () => {
     const reviewed = (await itemOf(own, "appointment_pharmacist"));
     await up(fh, "appointment_pharmacist"); // v2 lands while the owner looks at v1
     expect(await code(as(own, (db) => decideEvidence(db, reviewed.itemId!, reviewed.latestFileId!, "approved")))).toBe("ERR_VERSION_CONFLICT");
+    // The owner rejects v2; a page opened before that cannot approve it unseen, one that shows the rejection can.
+    const v2 = (await itemOf(own, "appointment_pharmacist"));
+    const seen = await as(own, async (db) => (await itemDetail(db, v2.itemId!)).decisions.length);
+    await as(own, (db) => decideEvidence(db, v2.itemId!, v2.latestFileId!, "rejected", "Belum ditandatangani", undefined, seen));
+    expect(await code(as(own, (db) => decideEvidence(db, v2.itemId!, v2.latestFileId!, "approved", undefined, undefined, seen)))).toBe("ERR_VERSION_CONFLICT");
+    expect((await itemOf(own, "appointment_pharmacist")).status).toBe("rejected");
     // A double submit of the same bytes adds no version.
     const before = (await itemOf(own, "appointment_pharmacist")).latestVersion;
     const same = pdf("sama persis");

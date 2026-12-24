@@ -108,7 +108,7 @@ afterAll(async () => {
 describe("who opens these pages", () => {
   it("owner, finance and auditor read; the manager and the front office are told they cannot; a clinic without data says so", async () => {
     for (const p of [OWN, FIN, AUD]) {
-      expect(await page(p, PAGES.mulai), p.role).toContain("Pemetaan akun disetujui akuntan");
+      expect(await page(p, PAGES.mulai), p.role).toContain("Pemetaan akun disetujui");
       expect(await page(p, PAGES.penyerahan), p.role).not.toContain("tidak punya akses");
     }
     for (const p of [MGR, FO]) for (const k of ["mulai", "penyerahan"]) expect(await page(p, PAGES[k]), `${p.role} ${k}`).not.toMatch(/Pemetaan akun disetujui|Simpan Saldo Awal/);
@@ -135,9 +135,9 @@ describe("the official start through its forms", () => {
   });
   it("the owner cannot start before the approvals, and reads why; then once; Bertambah raises a debt", async () => {
     const draft = (await as(OWN, (db) => ledgerStart(db))).draft!.id;
-    expect((await act(OWN, mulai.activateAction, { draft })).error).toBe("Pemetaan akun belum disetujui akuntan.");
+    expect((await act(OWN, mulai.activateAction, { draft })).error).toBe("Pemetaan akun belum disetujui penanggung jawab keuangan klinik.");
     await signGate(as, "posting_map_signoff", OWN, ACC);
-    expect((await act(OWN, mulai.activateAction, { draft })).error).toBe("Saldo awal belum disetujui akuntan.");
+    expect((await act(OWN, mulai.activateAction, { draft })).error).toBe("Saldo awal belum disetujui penanggung jawab keuangan klinik.");
     await signGate(as, "ledger_opening_signoff", FIN, ACC);
     expect((await act(FIN, mulai.activateAction, { draft })).error).toBe("Peran ini tidak dapat melakukan langkah ini.");
     expect((await act(OWN, mulai.activateAction, { draft })).ok).toBe("Buku resmi dimulai.");

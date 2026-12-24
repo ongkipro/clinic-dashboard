@@ -4,6 +4,9 @@
 import type pg from "pg";
 import type { Json } from "../../lib/command";
 import type { Category } from "../catalog/service/floor";
+import type { Said } from "../treatment/advice";
+import type { Rescue } from "../treatment/starting-values";
+import type { Outcome } from "../treatment/treatment";
 import { command, read } from "./safety";
 
 export type DelegationState = "valid" | "ending" | "future" | "expired" | "doctor_left" | "revoked";
@@ -40,9 +43,10 @@ export async function confirmTreatment(db: pg.ClientBase, key: string, execution
 
 // ── The device line of a treatment ───────────────────────────────────────────────────────────────────────────────
 export type DeviceLine = { id: string; device_id: string; device: string; area: string; settings: string; by: string; at: string };
-export type RoomNotes = { hold: boolean; away: string[]; devices: { id: string; label: string; overdue: boolean; type?: string; due?: { kind: "calibration" | "maintenance"; on: string }[] | null }[]; // 0238: `due`, the checks past their date
+/** 0344: `rescue` is what happens when filler blocks a vessel; `advice` is what the patient said, null until the branch confirmed Angka Awal Klinis. */
+export type RoomNotes = { rescue: Rescue | null; advice: Said | null; hold: boolean; away: string[]; devices: { id: string; label: string; overdue: boolean; type?: string; due?: { kind: "calibration" | "maintenance"; on: string }[] | null }[]; // 0238: `due`, the checks past their date
   items: { plan_item_id: string; category: Category | null; uses_device: boolean; device_types?: string[]; delegations: { staff_id: string; name: string; state: "valid" | "expired" | "missing" }[];
-    confirmed: { by: string; at: string; note: string | null } | null; lines: DeviceLine[]; previous: { device_id: string; area: string; settings: string; at: string }[] }[] };
+    confirmed: { by: string; at: string; note: string | null } | null; lines: DeviceLine[]; previous: { device_id: string; area: string; settings: string; at: string; outcome: Outcome | null; stop_reason: string | null }[] }[] };
 export const roomNotes = (db: pg.ClientBase, visitId: string) => read<RoomNotes>(db, `select treatment_room_notes($1) as r`, [visitId]);
 export async function recordDeviceLine(db: pg.ClientBase, key: string, executionId: string, l: { deviceId: string; area: string; settings: string; corrects?: string }) {
   const p: Record<string, Json> = { device_id: l.deviceId, area: l.area, settings: l.settings, ...(l.corrects ? { corrects: l.corrects } : {}) };

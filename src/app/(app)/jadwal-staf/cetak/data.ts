@@ -14,6 +14,6 @@ export async function loadJadwalDokter(q: { cabang?: string; minggu?: string }):
   const rc = await requestContext();
   if (rc.kind !== "ok") return { kind: "forbidden" };
   const doctors = p.staff.filter((s) => s.roles.includes("doctor")).sort((a, b) => a.name.localeCompare(b.name, "id"))
-    .map((s) => ({ id: s.id, name: s.name, hours: p.days.map((date) => practiceHours({ staffId: s.id, date, shifts: p.shifts, leave: p.leave, closures: p.closures })) }));
+    .map((s) => ({ id: s.id, name: s.name, hours: p.days.map((date) => practiceHours({ staffId: s.id, date, until: s.until, shifts: p.shifts, leave: p.leave, closures: p.closures })) }));
   return { kind: "ok", clinic: rc.active.clinic.name, printedBy: rc.active.staffName, now: new Date(), branch: p.branch, week: p.week, days: p.days, doctors };
 }

@@ -9,9 +9,9 @@ export default function TenantError({ retry }: { error: unknown; retry: () => vo
     <main className={s.screen}>
       <div className={s.panel}>
         <ScreenBrand />
-        <h1 className={s.title}>Tenant</h1>
+        <h1 className={s.title}>Klinik</h1>
         <div className={s.box} role="alert">
-          <p className={s.boxText}>Daftar tenant belum dapat ditampilkan.</p>
+          <p className={s.boxText}>Daftar klinik belum dapat ditampilkan.</p>
           <button type="button" className={s.retry} onClick={retry}>
             Coba Lagi
           </button>

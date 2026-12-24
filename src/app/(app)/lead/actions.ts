@@ -7,9 +7,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { type DoneOutcome, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
+import { type DoneOutcome, followupPhone, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
 import { recordSurvey, type SurveyScore } from "../../../modules/crm/surveys/surveys";
 import { type CampaignChannel, createLead, type LeadSource, type LostReason, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
+import { recordReferral, REFERRAL_REFUSAL } from "../../../modules/crm/referrals/referrals";
 import { askedToBeRemoved } from "../../../modules/privacy/contacts/contacts";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -33,6 +34,7 @@ const COPY: Record<string, string> = {
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
+  ...REFERRAL_REFUSAL,
   payment_required: "Belum ada pembayaran untuk konversi.",
   appointment_required: "Belum ada janji temu untuk pasien ini. Buat janji di Jadwal lebih dulu.",
   visit_required: "Pasien belum datang untuk janji ini.",
@@ -103,13 +105,23 @@ export async function createLeadAction(p: LeadState, f: FormData): Promise<LeadS
   if (!SOURCES.includes(source)) return next(p, { error: "Pilih sumber lead.", values: keep(f) });
   if (name.length < 2 || name.length > 120) return next(p, { error: REASON.contact_name, values: keep(f) });
   if (typed && !phone) return next(p, { error: "Nomor telepon tidak dikenali. Contoh: 081234567890.", values: keep(f) });
-  if (campaign && !UUID.test(campaign)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  const inviter = source === "referral" ? str(f, "inviter") : ""; // Diajak oleh (q-market-7)
+  if ((campaign && !UUID.test(campaign)) || (inviter && !UUID.test(inviter))) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   const s = await run(p, f, async (db, key) => {
     // Who asked to be removed is not approached again: only a person who came back by themselves is written down (ACCESS-13; the lawyer confirms the mark)
     if (phone && f.get("came_back") !== "on" && (await askedToBeRemoved(db, phone))) throw Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "asked_removed" });
-    return createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined });
+    const lead = await createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined });
+    if (inviter) await recordReferral(db, `${key}:ajak`, { leadId: lead.leadId }, { inviterId: inviter, mayKnow: f.get("inviter_may_know") === "on" });
+    return lead;
   }, "", true, "/lead", (r) => `/lead/${r.leadId}?ok=created`);
   return s.error === REASON.asked_removed ? { ...s, values: { ...s.values, removed: "1" } } : s;
+}
+// Diajak oleh on a lead that is open already (q-market-7): choose, change or take the name off.
+export async function leadReferralAction(p: LeadState, f: FormData): Promise<LeadState> {
+  const lead = str(f, "lead");
+  const inviter = str(f, "inviter");
+  if (!UUID.test(lead) || (inviter && !UUID.test(inviter))) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  return run(p, f, (db, key) => recordReferral(db, key, { leadId: lead }, { inviterId: inviter || null, mayKnow: f.get("inviter_may_know") === "on" }), inviter ? "Pengajak disimpan." : "Pengajak dihapus.", true, `/lead/${lead}`);
 }
 export async function stageAction(p: LeadState, f: FormData): Promise<LeadState> {
   const lead = str(f, "lead");
@@ -191,6 +203,30 @@ export async function followupAction(p: LeadState, f: FormData): Promise<LeadSta
   const reason: Record<string, string> = Object.hasOwn(RULE, str(f, "alasan")) ? { alasan: str(f, "alasan") } : {};
   const back = `/lead?${new URLSearchParams({ segmen: "tindak-lanjut", tampilan: view, lingkup: scope, ...reason, ok: `tl-${u.action}` })}`;
   return run(p, f, (db, key) => updateFollowup(db, key, id, u), "", true, "/lead", () => back);
+}
+
+// Tampilkan Nomor (N1): one press shows one number, on this page only. Not a command: nothing changes but the audit log, so it carries no key.
+export type PhoneState = { error?: string; phone?: string; n?: number };
+const PHONE: Record<string, string> = {
+  followup_closed: "Tindak lanjut ini sudah ditutup. Muat ulang halaman.", followup_not_own: "Tindak lanjut ini dipegang rekan lain.",
+  promo_blocked: "Pasien ini tidak menyetujui pesan promo, jadi nomornya tidak ditampilkan.",
+};
+export async function followupPhoneAction(p: PhoneState, f: FormData): Promise<PhoneState> {
+  const n = (p.n ?? 0) + 1;
+  const id = str(f, "followup");
+  if (!UUID.test(id)) return { error: COPY.ERR_INVALID_INPUT, n };
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  try {
+    const phone = await withTenantContext(await appPool(), rc.active.context, (db) => followupPhone(db, id));
+    return phone ? { phone, n } : { error: "Pasien ini belum punya nomor HP. Lengkapi datanya bersama front office cabang.", n };
+  } catch (e) {
+    if (e instanceof CommandError) return { error: PHONE[(e as { reason?: string }).reason ?? ""] ?? (e.code === "ERR_NOT_FOUND" ? "Tindak lanjut tidak ditemukan. Muat ulang halaman." : COPY[e.code] ?? COPY.ERR_FORBIDDEN), n };
+    console.error("tindak lanjut: number could not be read", { error: e instanceof Error ? e.name : "unknown" });
+    return { error: "Nomor belum bisa dibuka. Coba lagi.", n };
+  }
 }
 
 export async function campaignAction(p: LeadState, f: FormData): Promise<LeadState> {

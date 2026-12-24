@@ -34,11 +34,13 @@ export async function setPriceAction(_p: HargaState, f: FormData): Promise<Harga
   let price: number | null = null;
   if (mode !== "normal") {
     // The one number rule (DEC-192): "450.000" is 450000, "1.5" is refused, never read as 15.
+    if (Number(str(f, "price").replace(/\D/g, "")) > 1_000_000_000_000) return { error: "Harga paling besar Rp1.000.000.000.000.", fields: { price: "Terlalu besar." }, values: keep(f) };
     price = parseWholeId(str(f, "price"), 9_999_999_999_999);
     if (price === null || price < 1) {
       return { error: "Isi harga dalam rupiah, minimal Rp1. Untuk gratis, gunakan diskon atau pembebasan.", fields: { price: "Angka bulat, minimal 1." }, values: keep(f) };
     }
   }
+  if (reason.length > 500) return { error: "Alasan paling panjang 500 huruf.", fields: { reason: "Paling panjang 500 huruf." }, values: keep(f) };
   if (reason.length < 3) return { error: "Tulis alasan perubahan harga.", fields: { reason: "Wajib diisi, minimal 3 huruf." }, values: keep(f) };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);

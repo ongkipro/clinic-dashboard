@@ -213,6 +213,7 @@ describe("one number rule for catalog and branch prices (DEC-192)", () => {
     const price = (v: string) => { const p = posted(itemForm(itemId, "product", before)); for (const [k, x] of Object.entries({ branch, mode: "price", price: v, reason: "Harga cabang", from: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()) })) p.set(k, x); return p; };
     expect((await setPriceAction({}, price("4.5"))).fields).toHaveProperty("price");
     expect((await setPriceAction({}, price("0"))).error).toMatch(/minimal Rp1/);
+    expect((await setPriceAction({}, price("99999999999999999"))).error).toBe("Harga paling besar Rp1.000.000.000.000."); // names the limit, not "minimal Rp1"
     expect(await setPriceAction({}, price("450.000"))).toMatchObject({ ok: "Harga cabang tersimpan." });
     const rows = (await as(OWN, (db) => db.query(`select price::int as price from branch_prices where item_id = $1`, [itemId]))).rows;
     expect(rows).toEqual([{ price: 450_000 }]);

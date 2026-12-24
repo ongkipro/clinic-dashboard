@@ -3,6 +3,7 @@
 // without, and appointments: `early` with a DP and 3 days ahead (before the limit), `late` with a DP and about 5 hours ahead (past it),
 // `plain` without a DP, three of dr. Bima on days 5 to 7 (his leave), `laser` on a device the logbook says is out of service,
 // `priced` of a service whose price changed after it was booked, `gone` of a doctor who has left since, and `other` at the second branch. Writes $UI_OUT/seed.json.
+import { forfeitTerms } from "../../cashier/dp-forfeit";
 import { writeFileSync } from "node:fs";
 import { it } from "vitest";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
@@ -52,6 +53,7 @@ it("seeds the appointment pages' browser check", { timeout: 300_000 }, async () 
   const pricedSvc = await service("KONSUL-KULIT", "Konsultasi Kulit", {});
   for (const b of [b1, b2]) await s.as(owner, (db) => setServices(db, b, [plainSvc.itemId, dpSvc.itemId, pricedSvc.itemId]));
   await s.as(owner, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP" }));
+  await s.as(owner, forfeitTerms);
   const mon = add(day(0), -((new Date(`${day(0)}T12:00:00Z`).getUTCDay() + 6) % 7));
   for (const wk of [mon, add(mon, 7)]) {
     const days = [0, 1, 2, 3, 4, 5, 6].map((i) => add(wk, i)).filter((d) => d >= day(0));

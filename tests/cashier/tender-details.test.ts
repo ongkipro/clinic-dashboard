@@ -1,0 +1,226 @@
+// q-market-3 and q-market-4 (migration tender_details): a card instalment is a detail of an EDC payment by credit card; "Paylater" is a tender the owner
+// switches on (SET-14), with a provider and a reference that pays once, waiting in Kliring gateway, and going back through the provider only.
+// Refusals of role, branch and clinic, double submit, journal and sub-ledger. Synthetic data (MIG-2); no provider is called.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
+import { settlementDesk } from "../../src/modules/accounting/cash/bank";
+import { recordGatewaySettlement, rollforward } from "../../src/modules/accounting/subledgers/subledgers";
+import { decideApproval } from "../../src/modules/approvals/approvals";
+import { approvalSubject } from "../../src/modules/approvals/inbox";
+import { patientBalance } from "../../src/modules/balance/balance";
+import { getReceipt, issueKasirInvoice, kasirInvoice, openKasirInvoice, receivePayment, type Tender } from "../../src/modules/cashier/kasir/kasir";
+import { cardDetails, instalmentOf, INSTALMENT_MONTHS, PAYLATER_PROVIDERS } from "../../src/modules/cashier/kasir/tender";
+import { payRefund, refundOptions, requestRefund } from "../../src/modules/cashier/receivables/receivables";
+import { refundDetail, requestPayout, takeOffLine } from "../../src/modules/cashier/refunds/refunds";
+import { publish } from "../../src/modules/catalog/catalog";
+import { saveItem } from "../../src/modules/inventory/stock";
+import { topUpBalance } from "../../src/modules/packages/packages";
+import { changeSetting } from "../../src/modules/settings/settings";
+import { runOutboxBatch } from "../../src/workers/outbox";
+import { dayAt, key, type P, packageWorld, why } from "../packages/package-world";
+
+let w: Awaited<ReturnType<typeof packageWorld>>;
+let serum: string, toner: string, BFIN: P, BFO: P;
+let n = 0;
+const ref = () => `KRD-${Date.now()}-${++n}`;
+async function product(c: string, price: number) {
+  const v = await w.as(w.OWN, (db) => publish(db, { kind: "product", code: c }, { name: c, tax_category: "non_object", tax_basis: "Barang", normal_price: price } as never, "Produk"));
+  await w.as(w.PH, (db) => saveItem(db, key(), null, { catalogItemId: v.itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+  return v.itemId;
+}
+const methods = (metode: string[]) => w.as(w.OWN, (db) => changeSetting(db, { key: "SET-14", branchId: null, value: { metode, provider: "mock", link_jam: 24 }, reason: "Uji metode bayar" }));
+const ALL = ["tunai", "qris", "edc", "transfer", "saldo", "paylater"];
+async function bill(items: string[] = [serum], pid?: string) {
+  const patientId = pid ?? (await w.patient(w.A, w.A.b1));
+  const { invoiceId } = await w.as(w.FO, (db) => openKasirInvoice(db, key(), { patientId }));
+  await w.as(w.FO, (db) => issueKasirInvoice(db, key(), invoiceId, items.map((itemId) => ({ itemId, quantity: 1 }))));
+  return { inv: invoiceId, pid: patientId };
+}
+const pay = (inv: string, tenders: Tender[], by = w.FO, k = key()) => w.as(by, (db) => receivePayment(db, k, inv, tenders));
+const later = (amount: number, provider = "Kredivo", reference = ref()): Tender => ({ method: "paylater", amount, details: { provider, reference } });
+const card = (amount: number, d: Record<string, string>): Tender => ({ method: "edc", amount, details: d });
+const cash = (amount: number): Tender => ({ method: "cash", amount, cashTendered: amount });
+const line = async (inv: string, i = 0) => (await w.as(w.FO, (db) => refundOptions(db, inv))).lines[i];
+const q = async (sql: string, args: unknown[]) => (await w.h.admin.query(sql, args)).rows;
+async function approved(lineId: string, amount: number) {
+  const r = await w.as(w.FO, (db) => requestRefund(db, key(), lineId, { amount, destination: "cash", cause: "patient", reason: "Pasien batal" }));
+  await w.as(w.OWN, (db) => decideApproval(db, r.approval_id!, true));
+  return r;
+}
+async function drain() {
+  for (let i = 0; i < 20; i++) {
+    const [x] = await runOutboxBatch(w.worker, [ledgerPostingConsumer], { worker: "tnd", limit: 200, leaseSeconds: 5 });
+    if (x.done + x.skipped + x.failed === 0) break;
+  }
+}
+const ledger = async (account: string) => Number((await q(`select coalesce(sum(l.debit - l.credit), 0)::bigint b from journal_lines l join ledger_accounts a on a.id = l.account_id
+  where l.tenant_id = $1 and a.key = $2`, [w.A.tenantId, account]))[0].b);
+const clearing = async () => (await w.as(w.FIN, (db) => rollforward(db, { from: dayAt(-1), to: dayAt() }))).ledgers.gateway_clearing.by_dim;
+
+beforeAll(async () => {
+  w = await packageWorld();
+  BFIN = await w.person(w.B, "finance"); BFO = await w.person(w.B, "fo_cashier", w.B.b1);
+  serum = await product("TND-SRM", 1_000_000);
+  toner = await product("TND-TNR", 500_000);
+}, 300_000);
+afterAll(() => w?.close());
+
+describe("the lists are the same in the database and in the forms", () => {
+  it("months and providers", async () => {
+    const [r] = await q(`select card_instalment_months() m, paylater_providers() p`, []);
+    expect(r).toEqual({ m: [...INSTALMENT_MONTHS], p: [...PAYLATER_PROVIDERS] });
+    expect(instalmentOf("edc", "Debit", "6")).toBeUndefined();
+    expect(instalmentOf("edc", "Kredit", "24")).toBeUndefined();
+    expect(cardDetails("edc", "Kredit", "penuh")).toEqual({ card_type: "Kredit" });
+    expect(cardDetails("edc", "Kredit", "6")).toEqual({ card_type: "Kredit", instalment_months: "6" });
+    expect(cardDetails("transfer", "Kredit", "6")).toEqual({});
+  });
+});
+
+describe("cicilan kartu", () => {
+  it("the bill is paid in full today; the term is on the receipt and in the period's split", async () => {
+    const { inv } = await bill();
+    const r = await pay(inv, [card(1_000_000, { card_type: "Kredit", bank: "BCA", instalment_months: "6" })]);
+    expect(r.outstanding).toBe(0);
+    const d = await w.as(w.FO, (db) => kasirInvoice(db, inv));
+    expect(d.receipts[0].payments[0]).toMatchObject({ method: "edc", instalment_months: "6", provider: null });
+    expect((await w.as(w.FO, (db) => getReceipt(db, r.receipt_id))).body).toContain("EDC cicilan kartu 6 bulan");
+    const desk = await w.as(w.FIN, (db) => settlementDesk(db, { from: dayAt(), to: dayAt(), branchId: null }));
+    expect(desk.split).toContainEqual({ branch_id: w.A.b1, method: "edc", label: "6", count: 1, amount: 1_000_000 });
+  });
+  it("only a credit card in the EDC, only 3, 6 or 12 months", async () => {
+    const { inv } = await bill();
+    const no = "ERR_INVALID_INPUT:card_instalment";
+    expect(await why(pay(inv, [card(1_000_000, { card_type: "Debit", instalment_months: "6" })]))).toBe(no);
+    expect(await why(pay(inv, [card(1_000_000, { instalment_months: "6" })]))).toBe(no);
+    expect(await why(pay(inv, [card(1_000_000, { card_type: "Kredit", instalment_months: "24" })]))).toBe(no);
+    expect(await why(pay(inv, [{ method: "transfer", amount: 1_000_000, details: { card_type: "Kredit", instalment_months: "6" } }]))).toBe(no);
+    expect(await why(pay(inv, [card(1_000_000, { card_type: "Kredit" })]))).toBe("ok");
+  });
+  it("Isi Saldo takes the same detail and the same refusal", async () => {
+    const pid = await w.patient(w.A, w.A.b1);
+    const up = (details: Record<string, string>) => w.as(w.FO, (db) => topUpBalance(db, key(), pid, w.A.b1, { method: "edc", amount: 600_000, details }));
+    expect(await why(up({ card_type: "Debit", instalment_months: "3" }))).toBe("ERR_INVALID_INPUT:card_instalment");
+    const r = await up({ card_type: "Kredit", instalment_months: "3" });
+    expect((await w.as(w.FO, (db) => getReceipt(db, r.receipt_id))).body).toContain("EDC cicilan kartu 3 bulan");
+  });
+});
+
+describe("paylater", () => {
+  it("is not offered and is refused until the owner switches it on", async () => {
+    const { inv } = await bill();
+    const offered = async () => (await w.as(w.FO, (db) => kasirInvoice(db, inv))).tenders.map((t) => t.method);
+    expect(await offered()).not.toContain("paylater");
+    expect(await why(pay(inv, [later(1_000_000)]))).toBe("ERR_NOT_AVAILABLE:method_disabled");
+    await methods(ALL);
+    expect(await offered()).toContain("paylater");
+    const other = await w.as(w.BOWN, (db) => db.query(`select kasir_method_enabled('paylater', now()) e`)).catch(() => null);
+    expect(other?.rows[0].e ?? false).toBe(false);
+  });
+  it("provider, reference, and one payment per reference and provider; the same key answers once", async () => {
+    const { inv } = await bill();
+    expect(await why(pay(inv, [{ method: "paylater", amount: 1_000_000 }]))).toBe("ERR_INVALID_INPUT:paylater_provider");
+    expect(await why(pay(inv, [later(1_000_000, "Pinjol Lain")]))).toBe("ERR_INVALID_INPUT:paylater_provider");
+    expect(await why(pay(inv, [later(1_000_000, "Kredivo", "ab")]))).toBe("ERR_INVALID_INPUT:paylater_reference");
+    expect(await why(pay(inv, [{ method: "paylater", amount: 1_000_000, details: { provider: "Kredivo", reference: ref(), bank: "BCA" } }]))).toBe("ERR_INVALID_INPUT:paylater_reference");
+    expect(await why(pay(inv, [{ method: "transfer", amount: 1_000_000, details: { provider: "Kredivo" } }]))).toBe("ERR_INVALID_INPUT:paylater_provider");
+    const code = ref(), k = key();
+    const first = await pay(inv, [later(400_000, "Kredivo", code)], w.FO, k);
+    expect((await pay(inv, [later(400_000, "Kredivo", code)], w.FO, k)).receipt_id).toBe(first.receipt_id);
+    expect(await why(pay(inv, [later(600_000, "Kredivo", code.toLowerCase())]))).toBe("ERR_INVALID_INPUT:paylater_reference_used");
+    const twice = ref();
+    expect(await why(pay(inv, [later(300_000, "Atome", twice), later(300_000, "Atome", twice)]))).toBe("ERR_INVALID_INPUT:paylater_reference_used");
+    expect(await why(pay(inv, [later(600_000, "Atome", code)]))).toBe("ok"); // another provider's numbers are its own
+    expect(Number((await q(`select count(*) c from payments where invoice_id = $1`, [inv]))[0].c)).toBe(2);
+    expect((await w.as(w.FO, (db) => getReceipt(db, first.receipt_id))).body).toContain(`Paylater Kredivo (Ref ${code})`);
+  });
+  it("another branch, another clinic and a role without the cashier are refused", async () => {
+    const { inv } = await bill();
+    expect(await why(pay(inv, [later(1_000_000)], w.FO2))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await why(pay(inv, [later(1_000_000)], BFO))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await why(pay(inv, [later(1_000_000)], w.BC))).toMatch(/^ERR_FORBIDDEN/);
+  });
+  it("not for Isi Saldo", async () => {
+    const pid = await w.patient(w.A, w.A.b1);
+    expect(await why(w.as(w.FO, (db) => topUpBalance(db, key(), pid, w.A.b1, { method: "paylater" as never, amount: 100_000 })))).toMatch(/^ERR_INVALID_INPUT/);
+  });
+});
+
+describe("paylater money: waits at the provider, is settled, goes back through the provider", () => {
+  it("clearing, payout and refund agree in the journal and in the sub-ledger; never cash, transfer or Saldo", async () => {
+    await drain();
+    const before = (await clearing()).paylater ?? 0;
+    expect(await ledger("gateway_clearing")).toBe(Object.values(await clearing()).reduce((s, x) => s + x, 0));
+    const { inv, pid } = await bill([serum, toner]);
+    await pay(inv, [later(1_000_000), cash(500_000)]);
+    await drain();
+    expect((await clearing()).paylater).toBe(before + 1_000_000);
+
+    const l = await line(inv);
+    expect(l).toMatchObject({ paylater: l.paylater });
+    const [a, b] = (await w.as(w.FO, (db) => refundOptions(db, inv))).lines;
+    const mixed = [a, b].sort((x, y) => (y.paylater ?? 0) - (x.paylater ?? 0))[0];
+    const part = mixed.paylater!;
+    expect(part).toBeGreaterThan(0);
+    expect(await why(w.as(w.FO, (db) => requestRefund(db, key(), mixed.id, { amount: part, destination: "balance", cause: "patient", reason: "Pasien batal" })))).toBe("ERR_VERSION_CONFLICT:paylater_not_to_balance");
+    if (mixed.room > part) {
+      expect(await why(w.as(w.FO, (db) => requestRefund(db, key(), mixed.id, { amount: mixed.room, destination: "cash", cause: "patient", reason: "Pasien batal" })))).toBe("ERR_VERSION_CONFLICT:paylater_first");
+    }
+    const r = await approved(mixed.id, part);
+    expect(await w.as(w.FO, (db) => refundDetail(db, r.refund_id))).toMatchObject({ by_paylater: true, money: part, cash: 0 });
+    for (const m of ["cash", "transfer"] as const) {
+      expect(await why(w.as(w.FO, (db) => payRefund(db, key(), r.refund_id, m, m === "cash" ? undefined : { bank: "BCA", reference: "TRF1" })))).toBe("ERR_VERSION_CONFLICT:paylater_back");
+    }
+    expect(await why(w.as(w.FO, (db) => payRefund(db, key(), r.refund_id, "paylater")))).toBe("ERR_INVALID_INPUT:paylater_reference");
+    // the method may be off by then: what was taken through the provider still goes back through it
+    await methods(ALL.slice(0, 5));
+    const k = key();
+    await w.as(w.FO, (db) => payRefund(db, k, r.refund_id, "paylater", { reference: "KRD-BACK-1" }));
+    expect((await w.as(w.FO, (db) => payRefund(db, k, r.refund_id, "paylater", { reference: "KRD-BACK-1" }))).state).toBe("paid");
+    await methods(ALL);
+    await drain();
+    expect((await clearing()).paylater).toBe(before + 1_000_000 - part);
+    expect(await ledger("gateway_clearing")).toBe(Object.values(await clearing()).reduce((s, x) => s + x, 0));
+    expect((await w.as(w.FO, (db) => patientBalance(db, pid)))?.balance ?? 0).toBe(0);
+    expect((await q(`select cash from balance_origin($1, $2)`, [w.A.tenantId, pid]))[0].cash).toBe("0");
+
+    // what is left of a part paid in cash is cash again
+    const rest = (await w.as(w.FO, (db) => refundOptions(db, inv))).lines.find((x) => x.id === mixed.id)!;
+    expect(rest.paylater).toBe(0);
+    if (rest.room > 0) {
+      const c = await approved(rest.id, rest.room);
+      expect(await w.as(w.FO, (db) => refundDetail(db, c.refund_id))).toMatchObject({ by_paylater: false, money: rest.room, cash: rest.room });
+      expect(await why(w.as(w.FO, (db) => payRefund(db, key(), c.refund_id, "paylater", { reference: "KRD-BACK-2" })))).toBe("ERR_VERSION_CONFLICT:not_paid_by_paylater");
+      expect(await why(w.as(w.FO, (db) => payRefund(db, key(), c.refund_id, "cash")))).toBe("ok");
+    }
+
+    // the payout: at most what is open after the refund, once per reference, finance of this clinic only
+    const open = (await w.as(w.FIN, (db) => settlementDesk(db, { from: dayAt(), to: dayAt(), branchId: w.A.b1 }))).open.find((x) => x.method === "paylater")!.amount;
+    expect(open).toBe(before + 1_000_000 - part);
+    const settle = (p: P, gross: number, reference = `PLY-${++n}00000`) => w.as(p, (db) => recordGatewaySettlement(db, key(), { branchId: w.A.b1, method: "paylater", settledOn: dayAt(), gross, received: gross - 1_000, reference }));
+    expect(await why(settle(w.FIN, open + 1))).not.toBe("ok");
+    expect(await why(settle(BFIN, open))).not.toBe("ok");
+    expect(await why(settle(w.FIN, open))).toBe("ok");
+    await drain();
+    expect((await clearing()).paylater ?? 0).toBe(0);
+    expect(await ledger("gateway_clearing")).toBe(Object.values(await clearing()).reduce((s, x) => s + x, 0));
+  });
+  it("the approver sees money that goes back whole and no cash", async () => {
+    const { inv } = await bill();
+    await pay(inv, [later(1_000_000)]);
+    const l = await line(inv);
+    const r = await w.as(w.FO, (db) => requestRefund(db, key(), l.id, { amount: 1_000_000, destination: "cash", cause: "clinic", reason: "Alat rusak" }));
+    expect(await w.as(w.OWN, (db) => approvalSubject(db, r.approval_id!))).toMatchObject({ money: 1_000_000, cash: 0 });
+    expect((await line(inv)).paylater).toBe(0); // asked for once
+  });
+  it("Batalkan Item: paylater money may pay the rest of the same bill, but not become balance", async () => {
+    const one = await bill([serum, toner]);
+    await pay(one.inv, [later(1_300_000)]);
+    const lines = (await w.as(w.FO, (db) => refundOptions(db, one.inv))).lines;
+    const off = (id: string, dest: "balance" | "cash") => w.as(w.FO, (db) => takeOffLine(db, key(), id, { quantity: 1, cause: "patient", reason: "Batal satu", destination: dest }));
+    const open = lines.find((x) => x.take_off === null)!;
+    for (const d of ["balance", "cash"] as const) expect(await why(off(open.id, d))).toBe("ERR_VERSION_CONFLICT:paylater_take_off");
+    expect((await w.as(w.FO, (db) => patientBalance(db, one.pid)))?.balance ?? 0).toBe(0);
+    expect(await why(w.as(w.FO, (db) => requestPayout(db, key(), one.pid, w.A.b1, { amount: 1, cause: "patient", reason: "Coba cairkan" } as never)))).not.toBe("ok");
+  });
+});

@@ -16,11 +16,11 @@ import { READERS } from "./labels";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
 
-async function context() {
+async function context(roles: ReadonlySet<string> = READERS) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
+  if (!c || !roles.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   if (!c.activeBranchId) return { kind: "no-branch" as const };
   return { kind: "ok" as const, c };
 }
@@ -72,8 +72,9 @@ export async function loadDispensing(id: string): Promise<DetailData> {
 
 // Salinan Resep (N08): every read is written to the audit log by the database, so only the page itself loads it, never a prefetch.
 export type CopyData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; copy: PrescriptionCopy };
-export async function loadCopy(id: string): Promise<CopyData> {
-  const x = await context();
+/** `doctor`: the print of the doctor who wrote it (P18). */
+export async function loadCopy(id: string, by: "pharmacist" | "doctor" = "pharmacist"): Promise<CopyData> {
+  const x = await context(new Set([by]));
   if (x.kind !== "ok") return x;
   if (!UUID.test(id)) return { kind: "not-found" };
   try {

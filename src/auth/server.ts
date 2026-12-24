@@ -13,10 +13,11 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { TWO_FACTOR_ERROR_CODES, twoFactor } from "better-auth/plugins/two-factor";
-import { and, count, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import { boundSession, type SessionBinding } from "../db/rls/context";
+import { PRODUCT } from "../lib/product";
 import type { IdleSource } from "./idle";
 import * as schema from "./schema";
 import {
@@ -25,6 +26,7 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   hasIdleLock,
+  lockLimitMs,
   PASSIVE_COOKIE,
   passwordProblem,
   requiresTotp,
@@ -373,7 +375,7 @@ export function createAuth(config: AuthConfig) {
     APIError.from("UNAUTHORIZED", { code: "SESSION_WRONG_SURFACE", message: "Sesi tidak berlaku di sini. Masuk kembali." });
 
   const auth = betterAuth({
-    appName: "Clinic Dashboard",
+    appName: PRODUCT,
     baseURL: config.baseURL,
     secret: config.secret,
     telemetry: { enabled: false },
@@ -463,7 +465,7 @@ export function createAuth(config: AuthConfig) {
     },
     plugins: [
       twoFactor({
-        issuer: "Clinic Dashboard",
+        issuer: PRODUCT,
         // No email/SMS OTP: the second factor is an authenticator app (IAM-1).
         accountLockout: { enabled: true, maxFailedAttempts: TWO_FACTOR_MAX_FAILURES, durationSeconds: TWO_FACTOR_LOCK_MS / 1000 },
         // Backup codes are stored encrypted (the library default, pinned; tests assert no
@@ -657,7 +659,7 @@ export function createAuth(config: AuthConfig) {
   // lock server-side, so a locked front-desk session cannot be used from another tab.
   async function checkSession(headers: Headers, opts: { activity?: boolean } = {}): Promise<
     | { gate: "anonymous" }
-    | { gate: SessionGate; userId: string; sessionId: string; token: string; binding: SessionBinding }
+    | { gate: SessionGate; userId: string; sessionId: string; token: string; binding: SessionBinding; locksAfterMs: number }
   > {
     // A session of the other surface is refused by the before hook (SEC-21): anonymous here.
     const s = await auth.api.getSession({ headers, query: { disableCookieCache: true } }).catch((e: unknown) => {
@@ -687,7 +689,15 @@ export function createAuth(config: AuthConfig) {
     if (gate === "ok" && opts.activity !== false && (opts.activity === true || !passive)) {
       await db.update(schema.authSession).set({ lastActiveAt: t }).where(eq(schema.authSession.id, row.id));
     }
-    return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id) };
+    return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id), locksAfterMs: lockLimitMs(who.roles, who.idleMs) };
+  }
+
+  // The page covered itself (components/shell/activity.tsx): the session is locked too, so a reload or another address
+  // does not show the page again. Only ever stricter; unlock() below is the one way back.
+  async function lock(headers: Headers): Promise<void> {
+    const s = await checkSession(headers, { activity: false });
+    if (s.gate !== "ok") return;
+    await db.update(schema.authSession).set({ lockedAt: now() }).where(and(eq(schema.authSession.id, s.sessionId), isNull(schema.authSession.lockedAt)));
   }
 
   // IAM-7: unlock by password re-check. Counts toward RATE-2 like a sign-in, with the
@@ -989,7 +999,7 @@ export function createAuth(config: AuthConfig) {
     return "ok";
   }
 
-  return { auth, createStaffAccount, discardNewAccount, checkSession, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp, recoverAccount };
+  return { auth, createStaffAccount, discardNewAccount, checkSession, lock, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp, recoverAccount };
 }
 
 export class AccountExistsError extends Error {

@@ -21,7 +21,7 @@ import { loadClose, READERS } from "./data";
 import { LockForm } from "./forms";
 import { type CheckItem, checkItems, type CheckState, lockState, monthDays, monthName } from "./labels";
 
-export const metadata: Metadata = { title: "Tutup Bulan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tutup Bulan" };
 const TITLE = "Tutup Bulan";
 const SUBTITLE = "Periksa yang belum selesai, kunci bulannya, lalu unduh jurnalnya.";
 const PATH = "/keuangan/tutup-bulan";

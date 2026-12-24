@@ -62,7 +62,7 @@ const href = (path: string, p: Record<string, string | null | undefined>) => {
 // by_branch / by_dim of the answers it already has.
 const rpOf = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) ? money(n) : typeof n === "string" && /^-?\d+$/.test(n) ? money(Number(n)) : money(0));
 const cnt = (n: unknown) => count(Number(n ?? 0) || 0); // a metric, not text: sortable() orders it by the number
-const METHOD: Record<string, string> = { cash: "Tunai", transfer: "Transfer Bank", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", va: "Virtual Account", payment_link: "Tautan bayar",
+const METHOD: Record<string, string> = { cash: "Tunai", transfer: "Transfer Bank", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", paylater: "Paylater", va: "Virtual Account", payment_link: "Tautan bayar",
   petty_cash: "Kas kecil", bank: "Bank", cash_refund: "Refund uang", dp_refund: "Refund DP booking" };
 async function breakdowns(db: pg.ClientBase, report: ReportId, kpis: { id: string; metric: Metric }[], w: { from: string; to: string; branchId: string | null },
   names: ReadonlyMap<string, string>): Promise<ReportTableData[]> {

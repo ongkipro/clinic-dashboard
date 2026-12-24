@@ -39,7 +39,8 @@ export function WorklistRefresh({ every = 30_000 }: { every?: number }) {
       touched.current = true;
     };
     const round = async () => {
-      if (document.visibilityState !== "visible" || asking) return;
+      // under the lock cover (shell/activity.tsx) an answer of the server would be the lock page, and what was typed would be gone
+      if (document.visibilityState !== "visible" || asking || "screenLocked" in document.documentElement.dataset) return;
       asking = true;
       const up = await reachable();
       asking = false;

@@ -4,6 +4,7 @@
 // Pasien berikutnya = a checked-in patient, who can start now first, then the longest waiting (next.ts), name, MRN, arrival and service → the visit in Ruang. Janji berikutnya
 // = the next booking, who has not arrived → that day in Jadwal. The page refreshes itself (rank 7).
 // Komisi saya bulan ini = target_mine's commission_net for this month (gross + adjustments; K17 earned, Panel 2 slice 4).
+import { FILLED_LATER, WhenOpen } from "../../../../../components/shell/not-open";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { EmptyState } from "../../../../../components/ui/states";
 import { WorklistRefresh } from "../../../../../components/ui/worklist-refresh";
@@ -68,7 +69,7 @@ export async function RuangSayaHome({ context }: { context: ActingContext }) {
   const d = await loadRuangSaya(context);
   if (d.kind === "no-branch") return <><PageTitle title="Ruang Saya" /><EmptyState message="Pilih cabang aktif di Saya › Ganti Cabang." /></>;
   return (
-    <>
+    <WhenOpen before={<><PageTitle title="Ruang Saya" /><EmptyState message={FILLED_LATER} /></>}>
     <RuangSayaView
       branchName={d.branchName}
       today={d.today}
@@ -92,6 +93,6 @@ export async function RuangSayaHome({ context }: { context: ActingContext }) {
       }))}
     />
     <WorklistRefresh />
-    </>
+    </WhenOpen>
   );
 }

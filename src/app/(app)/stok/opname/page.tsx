@@ -16,7 +16,7 @@ import { StartCountForm } from "../forms";
 import { CostlyUnmarked, DueCounts } from "./due";
 import { COUNT_APPROVERS, COUNT_STATE, ROLE_LABEL, when } from "../labels";
 
-export const metadata: Metadata = { title: "Hitung Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Hitung Stok" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

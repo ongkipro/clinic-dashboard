@@ -18,6 +18,8 @@ vi.mock("../../src/modules/org/context/store", () => ({
 
 const paket = await import("../../src/app/(app)/kasir/paket-saldo/actions");
 const tutup = await import("../../src/app/(app)/kasir/tutup/actions");
+const kasir = await import("../../src/app/(app)/kasir/actions");
+const piutang = await import("../../src/app/(app)/piutang/actions");
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -51,5 +53,37 @@ describe("kasir money inputs refuse a decimal before the database (K1)", () => {
   it.each(["1.250.000", "Rp 1.250.000", "12500"])("whole rupiah %s passes the amount check", async (amount) => {
     const r = await paket.topUpAction({} as never, form({ patient: PATIENT, method: "transfer", amount, key: "k" })).catch(() => null);
     expect((r as { error?: string } | null)?.error).not.toBe("Isi jumlah dalam rupiah.");
+  });
+});
+
+describe("Piutang & Refund (outside review, r-cash)", () => {
+  const refused = async (act: (p: never, f: FormData) => Promise<unknown>, o: Record<string, string>) => {
+    const before = io.poolCalls;
+    const r = (await act({} as never, form({ key: PATIENT, ...o }))) as { error?: string };
+    expect(io.poolCalls).toBe(before);
+    return r.error;
+  };
+  const refund = { line: PATIENT, cause: "patient", destination: "balance", reason: "Batal datang" };
+  it.each(["12.50", "100.00", "1,5", "1e5", "0x64"])("the amount %s is refused", async (amount) => {
+    expect(await refused(piutang.refundAction, { ...refund, amount })).toBe("Isi jumlah refund.");
+    expect(await refused(piutang.payoutAction, { patient: PATIENT, cause: "patient", reason: "Minta saldo", amount })).toBe("Isi jumlah yang dicairkan.");
+    expect(await refused(piutang.collectAction, { receivable: PATIENT, method: "transfer", amount })).toBe("Isi jumlah pembayaran.");
+    expect(await refused(piutang.collectAction, { receivable: PATIENT, method: "cash", amount: "1", tendered: amount })).toBe("Uang diterima kurang dari jumlah.");
+  });
+  it("an unknown way to pay a refund is never cash; a missing destination is never the balance", async () => {
+    expect(await refused(piutang.payRefundAction, { refund: PATIENT, method: "edc", bank: "BCA", reference: "TRF12345" })).toBe("Pilih cara bayar.");
+    expect(await refused(piutang.refundAction, { ...refund, destination: "transfer", amount: "50.000" })).toBe("Pilih dikembalikan ke saldo pasien atau uang.");
+  });
+});
+
+describe("a long bill (outside review, r-cash)", () => {
+  const rows = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [[`item:${i}`, PATIENT], [`qty:${i}`, "1"]]).flat());
+  it("row 41 is read, row 101 is refused; none is dropped in silence", async () => {
+    const before = io.poolCalls;
+    const wrong = (await kasir.issueAction({} as never, form({ key: PATIENT, ...rows(41), "qty:40": "0" }))) as { error?: string };
+    expect(wrong.error).toBe("Pilih item dan jumlah (bilangan bulat ≥ 1).");
+    const long = (await kasir.issueAction({} as never, form({ key: PATIENT, ...rows(101) }))) as { error?: string };
+    expect(long.error).toBe("Paling banyak 100 item dalam satu tagihan.");
+    expect(io.poolCalls).toBe(before);
   });
 });

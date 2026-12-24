@@ -289,7 +289,7 @@ describe("T-114 route mount: page, error boundary and page body (no database)", 
   it("the route exports only a default page and metadata (a Next page file may export nothing else); the title names the page", async () => {
     const m = await import("../../src/app/(app)/keuangan/ringkasan/page");
     expect(Object.keys(m).sort()).toEqual(["default", "metadata"]);
-    expect((m.metadata as { title: string }).title).toBe("Ringkasan Keuangan — Clinic Dashboard");
+    expect((m.metadata as { title: string }).title).toBe("Ringkasan Keuangan");
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a figure", async () => {
     const m = await import("../../src/app/(app)/keuangan/ringkasan/page");

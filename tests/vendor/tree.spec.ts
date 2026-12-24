@@ -111,11 +111,11 @@ const sidebar = (html: string) => [.../<nav[^>]*aria-label="Konsol Vendor"[^>]*>
 // AND the reconciled 19 §3 Roles column (Onboarding: onboarding + platform_owner per D1; Tagihan Server:
 // vendor_finance + platform_owner + vendor_auditor per T-103). Both sources are parsed and asserted below.
 const MENU: Record<Role, string[]> = {
-  platform_owner: ["Tenant", "Pengajuan Demo", "Onboarding", "Tagihan Server", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"],
-  onboarding: ["Tenant", "Pengajuan Demo", "Onboarding", "Sesi Dukungan"],
-  support: ["Tenant", "Integrasi", "Sesi Dukungan", "Kesehatan Platform"],
-  vendor_finance: ["Tenant", "Tagihan Server"],
-  vendor_auditor: ["Tenant", "Tagihan Server", "Audit Vendor"],
+  platform_owner: ["Klinik", "Pengajuan Demo", "Onboarding", "Tagihan Server", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Fitur Khusus Klinik", "Templat Global"],
+  onboarding: ["Klinik", "Pengajuan Demo", "Onboarding", "Sesi Dukungan"],
+  support: ["Klinik", "Integrasi", "Sesi Dukungan", "Kesehatan Platform"],
+  vendor_finance: ["Klinik", "Tagihan Server"],
+  vendor_auditor: ["Klinik", "Tagihan Server", "Audit Vendor"],
 };
 // The six pages of this subset and the roles that may open them.
 const PAGES: { href: string; title: string; page: Page; roles: Role[]; tenantParam: boolean }[] = [
@@ -124,7 +124,7 @@ const PAGES: { href: string; title: string; page: Page; roles: Role[]; tenantPar
   { href: "/vendor/audit", title: "Audit Vendor", page: AuditPage, roles: ["platform_owner", "vendor_auditor"], tenantParam: true },
   { href: "/vendor/templat", title: "Templat Global", page: TemplatPage, roles: ["platform_owner"], tenantParam: true },
   { href: "/vendor/profil", title: "Profil Vendor", page: ProfilPage, roles: ["platform_owner"], tenantParam: true },
-  { href: "/vendor/flag", title: "Feature Flag Platform", page: FlagPage, roles: ["platform_owner"], tenantParam: true },
+  { href: "/vendor/flag", title: "Fitur Khusus Klinik", page: FlagPage, roles: ["platform_owner"], tenantParam: true },
 ];
 // G-09 / G-10 (HYG-AUDIT-1): Onboarding and Tagihan Server judge the gate and the role the same way. They carry real controls and
 // client code, so they join only the gate and role-refusal checks, not the read-only page checks below. HYG-AUDIT-94: Pengajuan
@@ -190,14 +190,14 @@ describe("scenario PR-87 vendor console tree", () => {
   it("every page of the console tree is listed for at least one role, and every listed page is a tree page", () => {
     const { lists } = scenario();
     const tree = VENDOR_NAV.filter((p) => p.menu !== false).map((p) => p.label);
-    expect(tree).toEqual(["Tenant", "Pengajuan Demo", "Onboarding", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"]);
+    expect(tree).toEqual(["Klinik", "Pengajuan Demo", "Onboarding", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Fitur Khusus Klinik", "Templat Global"]);
     const listed = new Set(Object.values(lists).flat());
     expect(tree.filter((l) => !listed.has(l))).toEqual([]);
     expect([...listed].filter((l) => !tree.includes(l))).toEqual([]);
     // Who each page is for, read back from the scenario (the role matrix in one place).
     const who = Object.fromEntries(tree.map((l) => [l, VENDOR_ROLES.filter((r) => lists[r].includes(l))]));
     expect(who).toEqual({
-      Tenant: ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"],
+      Klinik: ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"],
       "Pengajuan Demo": ["platform_owner", "onboarding"],
       Onboarding: ["platform_owner", "onboarding"],
       Integrasi: ["support"],
@@ -207,7 +207,7 @@ describe("scenario PR-87 vendor console tree", () => {
       "Tim Vendor": ["platform_owner"],
       "Audit Vendor": ["platform_owner", "vendor_auditor"],
       "Profil Vendor": ["platform_owner"],
-      "Feature Flag Platform": ["platform_owner"],
+      "Fitur Khusus Klinik": ["platform_owner"],
       "Templat Global": ["platform_owner"],
     });
   });
@@ -222,8 +222,8 @@ describe("scenario PR-87 vendor console tree", () => {
     expect(VENDOR_NAV.map((p) => p.label)).toEqual(parsed.map((r) => r.page));
     expect(new Set(VENDOR_NAV.map((p) => p.href)).size).toBe(VENDOR_NAV.length);
     expect(VENDOR_NAV.filter((p) => !existsSync(pageFile(p.href))).map((p) => p.href)).toEqual([]);
-    // Detail Tenant is reached from a tenant row, never from the sidebar.
-    expect(VENDOR_NAV.filter((p) => p.menu === false).map((p) => p.label)).toEqual(["Detail Tenant"]);
+    // Detail Klinik is reached from a tenant row, never from the sidebar.
+    expect(VENDOR_NAV.filter((p) => p.menu === false).map((p) => p.label)).toEqual(["Detail Klinik"]);
     // Reconciled 19 §3 Roles column MUST match VENDOR_NAV roles for every row!
     const parseSpecRoles = (cell: string): Role[] => {
       if (/all vendor roles|vendor roles per iam-10/i.test(cell)) return [...VENDOR_ROLES];
@@ -261,7 +261,7 @@ describe("role-filtered sidebar (NAV-1: absent, never disabled)", () => {
   });
 
   it("several roles see the union once; no role, nothing", () => {
-    expect(navFor(["vendor_finance", "support"]).map((p) => p.label)).toEqual(["Tenant", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform"]);
+    expect(navFor(["vendor_finance", "support"]).map((p) => p.label)).toEqual(["Klinik", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform"]);
     // A platform owner who also holds support sees the whole tree.
     expect(navFor(["platform_owner", "support"]).map((p) => p.label)).toHaveLength(12);
     expect(navFor([])).toEqual([]);
@@ -308,9 +308,9 @@ describe("the six pages (plus Onboarding and Tagihan Server for the gate and rol
         expect(html, role).toContain(`Anda tidak memiliki akses ke ${p.title}.`);
         // The state names the roles the page is for and offers the way back to Tenant (visual /vendor/integrasi, /vendor/sesi).
         const text = html.replace(/<[^>]+>/g, "").trim();
-        expect(text, role).toMatch(new RegExp(`^${p.title}Anda tidak memiliki akses ke ${p.title}\\.Halaman ini untuk peran .+\\.Buka Tenant$`));
+        expect(text, role).toMatch(new RegExp(`^${p.title}Anda tidak memiliki akses ke ${p.title}\\.Halaman ini untuk peran .+\\.Buka Klinik$`));
         const named = p.roles.map((r) => VENDOR_ROLE_LABEL[r]);
-        if (named.length > 1) expect(text, role).toMatch(new RegExp(` atau (${named.join("|")})\\.Buka Tenant$`));
+        if (named.length > 1) expect(text, role).toMatch(new RegExp(` atau (${named.join("|")})\\.Buka Klinik$`));
         // DESIGN.md Illustration: never a drawing on a money or audit page.
         if (["/vendor/tagihan", "/vendor/audit"].includes(p.href)) expect(html, role).not.toContain("data-art");
         for (const r of p.roles) expect(text, `${role}: names ${r}`).toContain(VENDOR_ROLE_LABEL[r]);
@@ -490,12 +490,12 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     expect(html).not.toContain("<form"); // facts first; a form opens with ?ubah=
     const hrefs = (x: string) => [...x.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
     const tabs = ["/vendor/profil", "/vendor/profil?bagian=kepatuhan", "/vendor/profil?bagian=lokasi", "/vendor/profil?bagian=jaringan"];
-    expect(hrefs(html)).toEqual(["/vendor/onboarding", ...tabs, "/vendor/profil?ubah=profil"]);
+    expect(hrefs(html)).toEqual([...tabs, "/vendor/profil?ubah=profil", "/vendor/tagihan/pengaturan", "/vendor/onboarding"]);
     expect(mayOpen(["platform_owner"], "/vendor/onboarding")).toBe(true);
     const place = main(await open(ProfilPage, { bagian: "lokasi" }));
     expect(place).toContain("Lokasi Penyimpanan Data");
     expect(place).toContain("vultr · sgp (SG)");
-    expect(hrefs(place)).toEqual(["/vendor/onboarding", ...tabs, "/vendor/profil?bagian=lokasi&ubah=pendapat", "/vendor/profil?bagian=lokasi&ubah=lokasi"]);
+    expect(hrefs(place)).toEqual([...tabs, "/vendor/profil?bagian=lokasi&ubah=pendapat", "/vendor/profil?bagian=lokasi&ubah=lokasi", "/vendor/onboarding"]);
     // Each form opens alone, with one submit button.
     for (const [q, button] of [
       [{ ubah: "profil" }, "Simpan Profil"], [{ bagian: "lokasi", ubah: "lokasi" }, "Simpan Lokasi"], [{ bagian: "lokasi", ubah: "pendapat" }, "Catat Pendapat Hukum"],
@@ -574,7 +574,7 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     expect(actionLabel("never_seen_action")).toBe("Aksi lain, kodenya ada di CSV");
   });
 
-  it("Feature Flag Platform shows the empty Release 1 catalogue and nothing to switch", async () => {
+  it("Fitur Khusus Klinik shows the empty Release 1 catalogue and nothing to switch", async () => {
     h.gate = signedIn("platform_owner");
     const html = main(await open(FlagPage));
     expect(html).toContain("Belum ada fitur khusus yang bisa diaktifkan.");

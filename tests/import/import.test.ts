@@ -1668,7 +1668,7 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
       const sLater = await withExecTx(execPool, (db) => stageValidatedImportBatch(db, { ...who, tenantHmacKey: hmacKey, dekVersion: 1, branchIdByCode: branchMap, input: later.input }));
       await withTenantContext(appPool, ownerCtx, (db) => approveImportBatch(db, sLater.batchId, sLater.validationRevision, sLater.validatedManifestSha256, localEnv));
       await expect(withExecTx(execPool, (db) => applyApprovedImportBatch(db, { ...who, batchId: sLater.batchId, validationRevision: null as never, manifestSha256: sLater.validatedManifestSha256 })))
-        .rejects.toThrow(/approval revision or manifest mismatch/);
+        .rejects.toThrow(/ERR_VERSION_CONFLICT/);
       await withExecTx(execPool, (db) => applyApprovedImportBatch(db, { ...who, batchId: sLater.batchId, validationRevision: sLater.validationRevision, manifestSha256: sLater.validatedManifestSha256 }));
       expect((await h.admin.query(`select patient_id from public.booking_deposits where tenant_id = $1 and opening_batch_id = $2`, [tenantA, sLater.batchId])).rows).toEqual([{ patient_id: survivorId }]);
     } finally {

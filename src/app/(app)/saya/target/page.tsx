@@ -12,7 +12,7 @@ import { type MyTarget, myTarget } from "../../../../modules/commission/targets/
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { attainment, figures, PERIOD, periodLabel, shiftPeriod } from "./model";
 
-export const metadata: Metadata = { title: "Target Saya — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Target Saya" };
 const TITLE = "Target Saya";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 

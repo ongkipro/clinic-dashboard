@@ -32,16 +32,16 @@ export const clinicCancellations = (db: pg.ClientBase, w: Window) => read<Clinic
 export const leadAssignees = (db: pg.ClientBase, w: Window) => read<Record<string, string>>(db, "report_lead_assignees", w);
 
 // Aktivitas mencurigakan (rulebook 46).
-export const UNUSUAL_KINDS = ["manual_discount", "listed_price", "free_treatment", "void", "refund", "balance_payout", "write_off", "stock_variance", "released_unpaid",
+export const UNUSUAL_KINDS = ["manual_discount", "listed_price", "free_treatment", "void", "refund", "balance_payout", "write_off", "stock_variance", "released_unpaid", "medicine_unpaid", "own_decision",
   "deposit_exception", "cash_difference", "promo", "sample", "unbilled_visit"] as const;
 export type UnusualKind = (typeof UNUSUAL_KINDS)[number];
-export type UnusualMark = "free" | "half" | "delivered" | "other_method" | "short" | "surplus" | "clinic" | "doctor" | "recounted" | "rejected" | "care" | "corrected";
+export type UnusualMark = "free" | "half" | "delivered" | "other_method" | "short" | "surplus" | "clinic" | "doctor" | "recounted" | "rejected" | "care" | "corrected" | "safety" | "complaint" | "transfer" | "merge";
 export type UnusualPerson = { name: string | null; role: string | null };
 export type UnusualRow = {
   kind: UnusualKind; id: string; at: string; branch_id: string;
   amount: number | null; // whole rupiah, positive; null = the value is not known
   by: UnusualPerson | null; ok: UnusualPerson | null; reason: string | null; marks: UnusualMark[];
-  subject: "invoice" | "refund" | "receivable" | "stock_count" | "shift" | "visit" | null; subject_id: string | null;
+  subject: "invoice" | "refund" | "receivable" | "stock_count" | "shift" | "visit" | "transfer" | null; subject_id: string | null;
 };
 // side: by = asked for or did it, ok = approved it; over the 30 days up to `to`, the small cash differences included.
 export type UnusualTotal = { side: "by" | "ok"; staff_id: string; name: string | null; n: number; amount: number; unknown: number; kinds: UnusualKind[] };

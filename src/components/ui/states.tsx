@@ -6,7 +6,8 @@ import { AlertCircle, CheckCircle2, Lock, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import type { Role } from "../../auth/policy";
 import { landingFor, NAV, ROLE_LABEL, SAYA } from "../shell/nav";
-import { ErrorLine } from "../shell/not-open";
+import { FILLED_LATER, WhenOpen } from "../shell/not-open";
+import { TitleMark, TitleTabs } from "../templates/title-tabs";
 import { Button, buttonVariants } from "./button";
 import { Skeleton } from "./skeleton";
 import { StateTile } from "./state-tile";
@@ -14,9 +15,15 @@ import { Tile } from "./tile";
 
 export { Skeleton };
 
+// Alone in a page's <main> it also keeps the place of the title (the plate, the name, the muted line), so the page does not jump when it comes.
+const HEAD = "hidden min-w-0 items-center gap-3 pb-1.5 min-[700px]:min-h-[3.375rem] [main:not(:has([data-slot=page-header]))>div[aria-busy]:only-of-type>&]:flex";
 export function LoadingList({ rows = 3, label = "Memuat" }: { rows?: number; label?: string }) {
   return (
     <div role="status" aria-busy="true" aria-label={label} className="grid gap-2.5">
+      <div data-slot="loading-head" className={HEAD}>
+        <Skeleton className="size-[44px] shrink-0 rounded-[10px] max-[699px]:hidden" />
+        <div className="grid min-w-0 flex-1 gap-2"><Skeleton className="h-6 w-56 max-w-full" /><Skeleton className="h-4 w-80 max-w-full" /></div>
+      </div>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-12 w-full" />
       ))}
@@ -65,12 +72,14 @@ export function FilteredEmptyState({ message, onClear }: { message: string; onCl
 // TD-51 message + "Coba Lagi"
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Panel role="alert" icon={<AlertCircle aria-hidden="true" strokeWidth={1.75} className="size-8 shrink-0 text-destructive" />}>
-      <p className={LINE}><ErrorLine message={message} /></p>
-      <Button variant="outline" size="sm" className="mt-1" onClick={onRetry}>
-        Coba Lagi
-      </Button>
-    </Panel>
+    <WhenOpen before={<EmptyState message={FILLED_LATER} />}>
+      <Panel role="alert" icon={<AlertCircle aria-hidden="true" strokeWidth={1.75} className="size-8 shrink-0 text-destructive" />}>
+        <p className={LINE}>{message}</p>
+        <Button variant="outline" size="sm" className="mt-1" onClick={onRetry}>
+          Coba Lagi
+        </Button>
+      </Panel>
+    </WhenOpen>
   );
 }
 
@@ -105,7 +114,14 @@ export function PermissionState({ object, title, page, role, roles: named, art }
   if (!title) return panel;
   return (
     <div className="grid min-w-0 gap-4">
-      <h1 className="m-0 text-xl font-bold leading-7 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] min-[700px]:text-2xl min-[700px]:leading-8">{title}</h1>
+      {/* The head of every page (PageTitle, which this file cannot import back): the same plate, height and tabs. */}
+      <header data-slot="page-header" className="group/head grid min-w-0 grid-cols-[minmax(0,1fr)]">
+        <div className="flex min-w-0 items-center gap-4 min-[700px]:min-h-[3.375rem]">
+          <TitleMark />
+          <h1 className="m-0 min-w-0 flex-1 text-xl font-bold leading-7 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] min-[700px]:text-2xl min-[700px]:leading-8">{title}</h1>
+        </div>
+        <TitleTabs />
+      </header>
       {panel}
     </div>
   );
@@ -113,13 +129,14 @@ export function PermissionState({ object, title, page, role, roles: named, art }
 
 // "{alasan}. {siapa} dapat {membuka}." A caller's own trailing full stop is dropped, so the sentence never ends in "..".
 const sentence = (s: string) => `${s.replace(/\.+$/, "")}.`;
-export function BlockedState({ reason, unblock }: { reason: string; unblock: string }) {
+export function BlockedState({ reason, unblock, link }: { reason: string; unblock: string; link?: { label: string; href: string } }) {
   return (
     <div role="status" className="flex min-w-0 items-start gap-3 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 px-4 py-3">
       <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       <p className="m-0 min-w-0 flex-1 text-sm">
         <span className="font-medium text-foreground">{sentence(reason)}</span>{" "}
         <span className="text-[var(--label-2)]">{sentence(unblock)}</span>
+        {link && <span className="mt-2 block"><Button asChild variant="outline" size="sm"><Link href={link.href} className="no-underline">{link.label}</Link></Button></span>}
       </p>
     </div>
   );

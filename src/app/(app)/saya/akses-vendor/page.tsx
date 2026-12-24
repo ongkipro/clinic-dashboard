@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { CARD_PAIRS } from "../../../../components/templates/tiers";
+import { TwoStacks } from "../../../../components/templates/settings-frame";
 import { PageTitle } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { LoadingList, PermissionState, SuccessNotice } from "../../../../components/ui/states";
@@ -20,8 +20,8 @@ import { type AksesVendorPage, LOG_PAGE, loadAksesVendor } from "./data";
 import { RESULT_COOKIE } from "./result-cookie";
 import { DualIdentityDecision, EndSession, RevokeDualIdentity, ScopeDecision } from "./forms";
 
-export const metadata: Metadata = { title: "Akses Vendor — Clinic Dashboard" };
-const TITLE = "Akses Vendor";
+export const metadata: Metadata = { title: "Akses KlinikMu" };
+const TITLE = "Akses KlinikMu";
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const at = (s: string | null | undefined) => (s ? `${fmt.format(new Date(s))} WIB` : "waktu tidak tercatat");
@@ -34,8 +34,8 @@ const STATE: Record<OwnerSession["state"], { label: string; tone: "warning" | "s
   tenant_closed: { label: "Klinik ditutup", tone: "neutral" },
   ended: { label: "Berakhir", tone: "neutral" },
 };
-const CLASS: Record<string, string> = { config: "konfigurasi", personal: "data pribadi", clinical: "isi medis layanan", money_total: "total uang", never: "tidak lagi dibuka untuk vendor" };
-const END: Record<string, string> = { owner: "diakhiri Owner", operator: "diakhiri petugas vendor", expired: "waktu habis", tenant_closed: "klinik ditutup" };
+const CLASS: Record<string, string> = { config: "konfigurasi", personal: "data pribadi", clinical: "isi medis layanan", money_total: "total uang", never: "tidak lagi dibuka untuk KlinikMu" };
+const END: Record<string, string> = { owner: "diakhiri Owner", operator: "diakhiri petugas KlinikMu", expired: "waktu habis", tenant_closed: "klinik ditutup" };
 // support_session_bind refusal codes (0049), plus the vendor guard's (session, role, network).
 const REFUSED: Record<string, string> = {
   not_active: "sesi tidak aktif", awaiting_owner: "belum disetujui Owner", not_opener: "bukan petugas yang membuka sesi",
@@ -130,18 +130,19 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const p = await loadAksesVendor({ sesi: one(q.sesi), dari: one(q.dari), result: (await cookies()).get(RESULT_COOKIE)?.value });
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState title={TITLE} object="halaman Akses Vendor" page="/saya/akses-vendor" />;
+  if (p.kind === "forbidden") return <PermissionState title={TITLE} object="halaman Akses KlinikMu" page="/saya/akses-vendor" />;
   const pending = p.sessions.filter((s) => s.needs_approval);
   // A session waiting for the Owner is shown once, under Persetujuan akses.
   const others = p.sessions.filter((s) => !s.needs_approval);
   const result = p.result;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <PageTitle title={TITLE} subtitle={p.isOwner ? "Kapan tim KlinikMu membuka data klinik ini, dan izin yang Anda berikan." : "Hanya baca. Owner yang memutuskan akses vendor."} />
+      <PageTitle title={TITLE} subtitle={p.isOwner ? "Kapan tim KlinikMu membuka data klinik ini, dan izin yang Anda berikan." : "Hanya baca. Owner yang memutuskan akses KlinikMu."} />
       {result && <SuccessNotice message={result} />}
 
-      <div data-slot="card-pairs" className={CARD_PAIRS}>
-      <Section id="persetujuan" title="Persetujuan akses" lead={pending.length > 0 ? "Sesi yang menyentuh data pribadi baru aktif setelah Owner menyetujuinya. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka vendor." : undefined}>
+      {/* what the Owner decides and has given at the left, what happened at the right */}
+      <TwoStacks left={<>
+      <Section id="persetujuan" title="Persetujuan akses" lead={pending.length > 0 ? "Sesi yang menyentuh data pribadi baru aktif setelah Owner menyetujuinya. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka KlinikMu." : undefined}>
         {pending.length === 0 ? (
           <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada permintaan yang menunggu.</p>
         ) : (
@@ -162,7 +163,37 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         )}
       </Section>
 
-      <Section id="sesi" title="Sesi dukungan" lead={others.length > 0 ? "Setiap sesi vendor ke klinik ini, terbaru dulu (yang menunggu persetujuan ada di atas). Buka catatan untuk melihat setiap data yang dibaca." : undefined}>
+      {p.isOwner && (
+        <Section id="onboarding" title="Akses onboarding" lead={p.grant?.grant ? "Tim onboarding KlinikMu hanya dapat menyiapkan konfigurasi selama akses ini berlaku." : undefined}>
+          {!p.grant?.grant ? (
+            <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada akses onboarding.</p>
+          ) : (
+            <div className={card}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">Akses onboarding KlinikMu</span>
+                <StatusBadge tone={p.grant.grant.active ? "success" : "neutral"}>{p.grant.grant.active ? "Berlaku" : "Berakhir"}</StatusBadge>
+              </div>
+              {/* An ended grant leads with its end; the original expiry would read as still valid. */}
+              <p className={muted}>
+                {p.grant.grant.ended_at
+                  ? `Berakhir ${at(p.grant.grant.ended_at)}${p.grant.grant.end_reason === "go_live" ? " · klinik mulai beroperasi" : ""} · diberikan ${at(p.grant.grant.granted_at)}`
+                  : `Diberikan ${at(p.grant.grant.granted_at)} · berlaku sampai ${at(p.grant.grant.expires_at)}`}
+                {p.grant.grant.renewed ? " · sudah diperpanjang" : ""}
+              </p>
+              {/* 0241: nobody can confirm or decline an old draft; only the clinic invites its staff. */}
+              {p.grant.drafts.length > 0 && (
+                <p className="m-0">
+                  {p.grant.drafts.length} undangan staf yang dulu disiapkan KlinikMu tidak dipakai lagi. Undang staf Anda sendiri di{" "}
+                  <Link className="font-medium text-primary underline underline-offset-2" href="/staf?segmen=undangan">Staf &amp; Undangan</Link>.
+                </p>
+              )}
+            </div>
+          )}
+        </Section>
+      )}
+
+      </>} right={<>
+      <Section id="sesi" title="Sesi dukungan" lead={others.length > 0 ? "Setiap sesi KlinikMu ke klinik ini, terbaru dulu (yang menunggu persetujuan ada di atas). Buka catatan untuk melihat setiap data yang dibaca." : undefined}>
         {others.length === 0 ? (
           <p role="status" className={`${card} m-0 text-muted-foreground`}>{p.sessions.length === 0 ? "Belum pernah ada sesi dukungan." : "Belum ada sesi lain."}</p>
         ) : (
@@ -192,44 +223,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         )}
       </Section>
 
-      {p.isOwner && (
-        <Section id="onboarding" title="Akses onboarding" lead={p.grant?.grant ? "Tim onboarding vendor hanya dapat menyiapkan konfigurasi selama akses ini berlaku." : undefined}>
-          {!p.grant?.grant ? (
-            <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada akses onboarding.</p>
-          ) : (
-            <div className={card}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">Akses onboarding vendor</span>
-                <StatusBadge tone={p.grant.grant.active ? "success" : "neutral"}>{p.grant.grant.active ? "Berlaku" : "Berakhir"}</StatusBadge>
-              </div>
-              {/* An ended grant leads with its end; the original expiry would read as still valid. */}
-              <p className={muted}>
-                {p.grant.grant.ended_at
-                  ? `Berakhir ${at(p.grant.grant.ended_at)}${p.grant.grant.end_reason === "go_live" ? " · klinik mulai beroperasi" : ""} · diberikan ${at(p.grant.grant.granted_at)}`
-                  : `Diberikan ${at(p.grant.grant.granted_at)} · berlaku sampai ${at(p.grant.grant.expires_at)}`}
-                {p.grant.grant.renewed ? " · sudah diperpanjang" : ""}
-              </p>
-              {/* 0241: nobody can confirm or decline an old draft; only the clinic invites its staff. */}
-              {p.grant.drafts.length > 0 && (
-                <p className="m-0">
-                  {p.grant.drafts.length} undangan staf yang dulu disiapkan vendor tidak dipakai lagi. Undang staf Anda sendiri di{" "}
-                  <Link className="font-medium text-primary underline underline-offset-2" href="/staf?segmen=undangan">Staf &amp; Undangan</Link>.
-                </p>
-              )}
-            </div>
-          )}
-        </Section>
-      )}
-
-      <Section id="identitas" title="Akun vendor yang juga staf klinik" lead={p.dual.length > 0 ? "Akun tim KlinikMu yang juga menjadi staf klinik ini. Owner dapat mencabutnya kapan saja." : undefined}>
+      <Section id="identitas" title="Akun KlinikMu yang juga staf klinik" lead={p.dual.length > 0 ? "Akun tim KlinikMu yang juga menjadi staf klinik ini. Owner dapat mencabutnya kapan saja." : undefined}>
         {p.dual.length === 0 ? (
-          <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada akun vendor yang juga staf klinik.</p>
+          <p role="status" className={`${card} m-0 text-muted-foreground`}>Tidak ada akun KlinikMu yang juga staf klinik.</p>
         ) : (
           <ul className="m-0 grid list-none divide-y divide-border p-0" aria-label="Identitas ganda">
             {p.dual.map((d) => (
               <li key={d.requestId} className={card}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium [overflow-wrap:anywhere]">{d.vendorName ?? "Akun vendor"}</span>
+                  <span className="font-medium [overflow-wrap:anywhere]">{d.vendorName ?? "Akun KlinikMu"}</span>
                   <StatusBadge tone={d.effective ? "success" : d.revokedAt || d.state === "rejected" || d.state === "cancelled" ? "neutral" : "warning"}>
                     {d.effective ? "Berlaku" : d.revokedAt ? "Dicabut" : d.state === "rejected" ? "Ditolak" : d.state === "cancelled" ? "Dibatalkan" : d.clinicApprovedAt ? "Menunggu Pemilik Platform" : "Menunggu Owner"}
                   </StatusBadge>
@@ -239,9 +241,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   {d.revokedAt ? ` · dicabut Owner ${atD(d.revokedAt)}` : ""}
                 </p>
                 {p.isOwner && !d.clinicApprovedAt && (d.state === "pending" || d.state === "approved") && (
-                  <DualIdentityDecision requestId={d.requestId} ctx={p.ctx} label={d.vendorName ?? "akun vendor"} />
+                  <DualIdentityDecision requestId={d.requestId} ctx={p.ctx} label={d.vendorName ?? "akun KlinikMu"} />
                 )}
-                {p.isOwner && d.effective && <RevokeDualIdentity requestId={d.requestId} ctx={p.ctx} label={d.vendorName ?? "akun vendor"} />}
+                {p.isOwner && d.effective && <RevokeDualIdentity requestId={d.requestId} ctx={p.ctx} label={d.vendorName ?? "akun KlinikMu"} />}
               </li>
             ))}
           </ul>
@@ -253,7 +255,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           Belum ada akses teknisi yang tercatat. Pencatatan akses ke server, basis data, dan cadangan belum aktif.
         </p>
       </Section>
-      </div>
+      </>} />
     </div>
   );
 }

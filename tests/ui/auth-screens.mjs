@@ -153,7 +153,7 @@ try {
   report.flow.push(["unlock wrong", await page.locator("main").getByRole("alert").textContent()]);
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Buka Kunci" }).click();
-  await page.waitForURL(BASE + "/"); // unlockAction redirects home (the T-006 "Hello world!" placeholder is gone since T-013)
+  await page.waitForURL((u) => !u.pathname.startsWith("/terkunci")); // to the page this person was on, else home (lib/return-to.ts)
   report.flow.push(["unlock ok", page.url()]);
   await ctx.close();
 } catch (e) {

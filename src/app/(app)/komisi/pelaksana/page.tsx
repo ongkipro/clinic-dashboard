@@ -12,7 +12,7 @@ import { loadPerformerTasks, PERFORMER_READERS } from "../data";
 import { moment } from "../../ruang/record-text";
 import { PerformerRequestForm } from "./form";
 
-export const metadata: Metadata = { title: "Koreksi Pelaksana — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Koreksi Pelaksana" };
 const TITLE = "Koreksi Pelaksana";
 const HREF = "/komisi/pelaksana";
 
@@ -22,7 +22,7 @@ async function Body() {
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "koreksi pelaksana", page: HREF, roles: [...PERFORMER_READERS] as Role[], role: d.role }} />;
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "error", message: "Koreksi pelaksana belum bisa dimuat.", retryHref: HREF }} />;
   return (
-    <ListPage as="section" title={TITLE} subtitle="Tindakan yang nama pelaksananya sudah dikoreksi di rekam medis, tetapi komisinya belum pindah."
+    <ListPage as="section" title={TITLE} subtitle="Pelaksananya sudah dikoreksi di rekam medis, komisinya belum pindah."
       state={d.tasks.length > 0 ? { kind: "rows" } : { kind: "empty", message: "Tidak ada komisi yang perlu dipindahkan. Pelaksana yang salah dikoreksi dulu di Ruang Tindakan oleh yang tercatat." }}>
       <RowList label={TITLE}>
         {d.tasks.map((t) => (

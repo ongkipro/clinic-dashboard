@@ -23,7 +23,7 @@ export const LETTER_STARTER: Record<string, string> = {
 };
 // The lines of the standard receipt (kasir_receipt_body, 0215), for a clinic that wants to add its own; "Sudah dibayar sebelumnya" and "Sisa
 // tagihan" are added by the cashier function when a bill is paid in parts. No draft line: a receipt prints at once, and it holds no medical text.
-export const RECEIPT_STARTER = "{{klinik.nama}}\n{{cabang.nama}} · {{cabang.alamat}}\nNPWP {{klinik.npwp}}\n\nStruk {{struk.nomor}}\n{{tanggal}}\nPasien {{pasien.nama}} · {{pasien.no_rm}}\nKasir {{kasir.nama}}\n\n"
+export const RECEIPT_STARTER = "{{klinik.nama}}\n{{cabang.nama}} · {{cabang.alamat}}\nNPWP {{klinik.npwp}}\n{{klinik.alamat_pajak}}\n\nStruk {{struk.nomor}}\n{{tanggal}}\nPasien {{pasien.nama}} · {{pasien.no_rm}}\nKasir {{kasir.nama}}\n\n"
   + "{{struk.baris}}\n\nSubtotal {{struk.subtotal}}\nDiskon {{struk.diskon}}\nTotal tagihan {{struk.total_tagihan}}\n{{struk.ppn}}\n\nTotal dibayar {{struk.total}}\n{{struk.metode_bayar}}";
 
 export const starterOf = (kind: string, letterType: string): string | null => (kind === "receipt" ? RECEIPT_STARTER : kind === "letter" ? LETTER_STARTER[letterType] ?? null : null);

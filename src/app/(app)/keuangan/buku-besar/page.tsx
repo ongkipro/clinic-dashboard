@@ -3,7 +3,7 @@
 // Every view says the books are a PREVIEW until the owner started them (0261: Mulai Buku Resmi); from then on the official months stand alone. Statements
 // are generic by account class and not SAK-labelled (G2). Journal export is refused unless the map is signed AND the books are activated.
 // Readers: owner, finance, auditor; finance writes. The preview is said once at the top; the trial balance is a table and a journal is one
-// line that opens to its debit and credit lines.
+// line that opens to its debit and credit lines. Four parts, one at a time (`bagian`): Jurnal, Neraca saldo, Laporan, Ekspor jurnal.
 import type { Metadata } from "next";
 import { cn } from "cn";
 import { ChevronRight, Download, Lock } from "lucide-react";
@@ -14,13 +14,13 @@ import { Suspense } from "react";
 import type { DataColumn } from "../../../../components/templates/data-table";
 import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../components/templates/list-toolbar";
 import { TableOrRows } from "../../../../components/templates/rows";
-import { JumpLinks, ListPage } from "../../../../components/templates/templates";
+import { ListPage } from "../../../../components/templates/templates";
 import { ShowMore } from "../../../../components/dashboard/section-card";
 import { buttonVariants } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormNotice } from "../../../../components/ui/form-notice";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { BranchSelect } from "../../../../components/shell/branch-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { ACCOUNT_CLASSES, type Journal, type Report } from "../../../../modules/accounting/ledger/ledger";
 import { Figures } from "../figures";
@@ -29,7 +29,7 @@ import { filters, type Filters, loadBukuBesar, today } from "./data";
 import { ManualJournalForm } from "./forms";
 import { account, CLASS, day, eventLabel, EXPORT_REFUSAL, KIND, month, rp, statusText } from "./labels";
 
-export const metadata: Metadata = { title: "Jurnal & Buku Besar — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jurnal & Buku Besar" };
 const TITLE = "Jurnal & Buku Besar";
 const SUBTITLE = "Laba rugi, posisi keuangan, saldo tiap akun, dan jurnalnya.";
 const SHOWN = 10; // journals shown at once; the others open in place
@@ -112,66 +112,75 @@ function Entries({ entries, label, activated }: { entries: Journal["entries"]; l
   );
 }
 
-// the parts of this long page, linked under the filter (ADAPTIVE.md 4.13)
-const PARTS = [{ id: "laporan", label: "Laporan" }, { id: "neraca", label: "Neraca saldo" }, { id: "jurnal", label: "Jurnal" }, { id: "ekspor", label: "Ekspor jurnal" }];
+// The parts of the page, each at the top of its own view (DECIDED-q-ux UX-2: one long page hid every row below 1700 px). The first one opens.
+const PARTS = { jurnal: "Jurnal", neraca: "Neraca saldo", laporan: "Laporan", ekspor: "Ekspor jurnal" } as const;
+type Part = keyof typeof PARTS;
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
   const sp = await searchParams;
   const f = filters(sp);
   const refusal = typeof sp.ekspor === "string" && Object.hasOwn(EXPORT_REFUSAL, sp.ekspor) ? EXPORT_REFUSAL[sp.ekspor] : undefined;
+  const part: Part = typeof sp.bagian === "string" && Object.hasOwn(PARTS, sp.bagian) ? (sp.bagian as Part) : "jurnal";
+  const partHref = (p: Part, period = true) => {
+    const q = new URLSearchParams({ ...(p === "jurnal" ? {} : { bagian: p }), ...(period ? { dari: f.from, sampai: f.to } : {}), ...(f.branch ? { cabang: f.branch } : {}) }).toString();
+    return `/keuangan/buku-besar${q ? `?${q}` : ""}`;
+  };
   const x = await loadBukuBesar(f);
   if (x.kind === "redirect") redirect(x.to);
   if (x.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "jurnal dan buku besar", page: "/keuangan/buku-besar", role: x.role }} />;
   if (x.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Filter tidak dapat dipakai.", clearHref: "/keuangan/buku-besar" }} />;
   const { r, j } = x;
+  const at = f.branch ?? (x.ctx.b || null); // the branch shown: the one picked here, else the header's
   const st = statusText(r.status);
   const from = r.official && r.status.activated ? r.from : f.from; // the official months stand alone (0261)
   const t = today();
   // This month to today is what the page opens with, so it is no applied filter.
   const thisMonth = f.from === `${t.slice(0, 8)}01` && f.to === t;
   const applied: AppliedFilter[] = [];
-  if (!thisMonth) applied.push({ label: `Periode: ${day(f.from)} – ${day(f.to)}`, clearHref: f.branch ? `/keuangan/buku-besar?cabang=${f.branch}` : "/keuangan/buku-besar" });
-  if (f.branch) applied.push({ label: `Cabang: ${x.branches.find((b) => b.id === f.branch)?.name ?? "Cabang"}`, clearHref: `/keuangan/buku-besar?${qs({ ...f, branch: null })}` });
+  if (!thisMonth) applied.push({ label: `Periode: ${day(f.from)} – ${day(f.to)}`, clearHref: partHref(part, false) });
   const finance = x.role === "finance";
   const cash = Object.entries(r.cash_flow) as [keyof typeof CLASS, number][];
   const toolbar = (
     <form method="get" action="/keuangan/buku-besar" aria-label="Filter periode" className={FILTER_FORM}>
-      <FilterFields applied={applied} resetHref="/keuangan/buku-besar">
+      {f.branch && <input type="hidden" name="cabang" value={f.branch} />}
+      {part !== "jurnal" && <input type="hidden" name="bagian" value={part} />}
+      <FilterFields applied={applied} resetHref={partHref(part, false)}>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Periode
           <FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={t} />
-        </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Cabang
-          <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
-            <option value="">Semua Cabang</option>
-            {x.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </FormSelect>
         </label>
       </FilterFields>
     </form>
   );
   return (
-    <ListPage as="section" title={TITLE} subtitle={SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}>
+    <ListPage as="section" title={TITLE} subtitle={SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}
+      tabsLabel="Bagian" tabs={(Object.keys(PARTS) as Part[]).map((p) => ({ label: PARTS[p], href: partHref(p), active: p === part }))}
+      branch={<BranchSelect all={x.ctx.b === ""} ctx={x.ctx} branches={x.branches} active={at ?? ""} path="/keuangan/buku-besar" keep={{ dari: f.from, sampai: f.to, bagian: part === "jurnal" ? undefined : part }} />}>
       {refusal && <FormNotice answer={{ error: refusal }} />}
-      <JumpLinks items={PARTS} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t4/page:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
-      <section aria-label="Status buku" className={panel} role="status">
-        <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone={r.status.activated ? "success" : "warning"}>{st.title}</StatusBadge></div>
-        <p className="m-0 max-w-[65ch] text-sm [overflow-wrap:anywhere]">{`${st.detail} Laporan di halaman ini ringkasan internal, belum laporan keuangan standar akuntansi.`}</p>
-        {r.status.activated && r.official === false && <p className="m-0 max-w-[65ch] text-sm">Periode ini sebelum buku resmi dimulai, jadi angkanya pratinjau.</p>}
-        {from !== f.from && <p className="m-0 max-w-[65ch] text-sm">{`Laporan dimulai ${day(from)}, hari pertama buku resmi.`}</p>}
-        <Link href="/keuangan/buku-besar/mulai" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>{r.status.activated ? "Lihat Saldo Awal" : "Mulai Buku Resmi"}</Link>
-        {r.status.locked_periods.length > 0 && <p className={muted}>{`Periode terkunci: ${r.status.locked_periods.map(month).join(", ")}`}</p>}
-        <Disclosure summary="Detail teknis"><p className={muted}>{`Pemetaan akun: ${st.version}`}</p></Disclosure>
+      {/* one low line: what the books are; the reasons open in place, the way to the official books stands at its right */}
+      <section aria-label="Status buku" className="flex min-w-0 flex-wrap items-start justify-between gap-x-6 gap-y-2" role="status">
+        <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-start gap-x-3 gap-y-1">
+          <span className="inline-flex min-h-[var(--target)] items-center"><StatusBadge tone={r.status.activated ? "success" : "warning"}>{st.title}</StatusBadge></span>
+          {r.status.activated && r.official === false && <p className="m-0 self-center text-sm">Periode ini sebelum buku resmi dimulai, jadi angkanya pratinjau.</p>}
+          {from !== f.from && <p className="m-0 self-center text-sm">{`Laporan dimulai ${day(from)}, hari pertama buku resmi.`}</p>}
+          <Disclosure summary="Apa artinya" className="[&[open]]:basis-full">
+            <div className="grid max-w-[65ch] gap-2 pt-1 text-sm">
+              <p className="m-0 [overflow-wrap:anywhere]">{`${st.detail} Laporan di halaman ini ringkasan internal, belum laporan keuangan standar akuntansi.`}</p>
+              {r.status.locked_periods.length > 0 && <p className={muted}>{`Periode terkunci: ${r.status.locked_periods.map(month).join(", ")}`}</p>}
+              <p className={muted}>{`Pemetaan akun: ${st.version}`}</p>
+            </div>
+          </Disclosure>
+        </div>
+        <Link href="/keuangan/buku-besar/mulai" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>{r.status.activated ? "Lihat Saldo Awal" : "Mulai Buku Resmi"}</Link>
       </section>
-      <Figures items={[
+      {part !== "ekspor" && <Figures items={[
         { id: "laba", label: "Laba (rugi) periode", value: rp(r.net_income), note: `${from === f.to ? day(f.to) : `${day(from)} – ${day(f.to)}`}${r.official && r.status.activated ? "" : " · pratinjau"}` },
         { id: "jurnal", label: "Jurnal pada periode", value: j.entries.length >= 200 ? "200+" : String(j.entries.length), note: j.entries.length >= 200 ? "200 terbaru ditampilkan" : "Otomatis, manual dan pembalik" },
-        { id: "saldo", label: "Neraca saldo", value: r.balanced ? "Seimbang" : "Tidak seimbang", note: f.branch ? "Debit = kredit untuk baris cabang ini saja" : "Debit = kredit" },
-      ]} />
-      </div>
+        { id: "neraca", label: "Neraca saldo", value: r.balanced ? "Seimbang" : "Tidak seimbang", note: at ? "Debit = kredit untuk baris cabang ini saja" : "Debit = kredit" },
+      ]} />}
 
-      <h2 id="laporan" className="m-0 scroll-mt-20 text-base font-semibold text-foreground">Laporan</h2>
+      {part === "laporan" && <>
+      <h2 className="sr-only">Laporan</h2>
       <Statements r={r} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:grid-cols-2">
         <section aria-label="Arus kas" className={panel}>
@@ -205,36 +214,28 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               <p className={muted}>{`Produk yang sudah diserahkan (${day(f.from)} – ${day(f.to)}, menurut tanggal serah) tetapi belum ada di tagihan. Harga modalnya baru masuk jurnal setelah diselesaikan.`}</p>
             </>
           )}
-          <Link href={`/keuangan/buku-besar/penyerahan?${qs(f)}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>{finance && x.hx.fractional + x.hx.unlinked > 0 ? "Selesaikan" : "Lihat Daftar"}</Link>
+          <Link href={`/keuangan/buku-besar/penyerahan?${qs({ ...f, branch: at })}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>{finance && x.hx.fractional + x.hx.unlinked > 0 ? "Selesaikan" : "Lihat Daftar"}</Link>
         </section>
       </div>
 
-      {/* from t5 the journals stand beside the balances */}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t5/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="grid min-w-0 gap-1">
-        <h2 id="neraca" className="m-0 scroll-mt-20 text-base font-semibold text-foreground">Neraca saldo</h2>
-        {/* the reader's closing is debit − credit for every account; a liability or revenue balance therefore reads negative (R2 049 P2) */}
-        <p className={muted}>Saldo ditampilkan sebagai debit − kredit, jadi saldo normal akun kewajiban, ekuitas dan pendapatan tampil minus.</p>
-      </div>
+      </>}
+      {part === "neraca" && <section aria-label="Neraca saldo" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <TableOrRows label="Neraca saldo per akun" columns={BALANCE} rowKey={(a) => a.key}
         rows={[...r.trial_balance].sort((a, b) => ACCOUNT_CLASSES.indexOf(a.class) - ACCOUNT_CLASSES.indexOf(b.class) || a.label.localeCompare(b.label))}
         row={(a) => (
           <PlainRow key={a.key} title={account(a.label)} trailing={rp(a.closing)}
             subtitle={`${CLASS[a.class]} · awal ${rp(a.opening)} · debit ${rp(a.debit)} · kredit ${rp(a.credit)}`} />
         )} />
-      </div>
+        {/* the reader's closing is debit − credit for every account; a liability or revenue balance therefore reads negative (R2 049 P2) */}
+        <p className={muted}>Saldo ditampilkan sebagai debit − kredit, jadi saldo normal akun kewajiban, ekuitas dan pendapatan tampil minus.</p>
+      </section>}
 
-      {/* 52em, as a worklist: the amount stays near its event; an open Jurnal Manual takes all the room */}
-      <div className="grid min-w-0 max-w-[52em] has-[form]:max-w-none grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 id="jurnal" className="m-0 scroll-mt-20 text-base font-semibold text-foreground">Jurnal</h2>
-        {/* the open Jurnal Manual takes the full width under the title */}
-        {finance && <div className="flex min-w-0 flex-wrap items-start gap-2 has-[form]:basis-full">
+      {part === "jurnal" && <section aria-label="Jurnal" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+        {/* the open Jurnal Manual takes the full width */}
+        {finance && <div className="flex min-w-0 flex-wrap items-start justify-end gap-2 has-[form]:basis-full">
           <ManualJournalForm ctx={x.ctx} accounts={j.accounts.map((a) => ({ ...a, label: account(a.label) }))} branches={x.branches} today={t} />
           <Link href="/keuangan/tutup-bulan" className={cn(buttonVariants({ variant: "outline" }), "no-underline")}><Lock aria-hidden="true" />Tutup Bulan</Link>
         </div>}
-      </div>
       {j.entries.length === 0 ? (
         <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Belum ada jurnal pada periode ini.</p>
       ) : (
@@ -243,20 +244,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {j.entries.length > SHOWN && <ShowMore n={j.entries.length - SHOWN}><Entries label="Jurnal lainnya" activated={r.status.activated} entries={j.entries.slice(SHOWN)} /></ShowMore>}
         </div>
       )}
-      </div>
-      </div>
+      </section>}
 
-      <h2 id="ekspor" className="m-0 scroll-mt-20 text-base font-semibold text-foreground">Ekspor jurnal</h2>
-      {finance ? (
+      {part === "ekspor" && (finance ? (
         <section aria-label="Ekspor jurnal" className={panel}>
           {r.status.state === "active"
             // no `download`: a refusal brings the reader back here with the reason
-            ? <a href={`/keuangan/buku-besar/ekspor?${qs(f)}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}><Download aria-hidden="true" className="size-4" />Ekspor Jurnal (CSV)</a>
+            ? <a href={`/keuangan/buku-besar/ekspor?${qs({ ...f, branch: at })}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}><Download aria-hidden="true" className="size-4" />Ekspor Jurnal (CSV)</a>
             : r.status.map_signed
               ? <p className="m-0 text-sm" role="status">Ekspor jurnal terkunci sampai Owner memulai buku resmi.</p>
               : (
                 <p className="m-0 text-sm" role="status">
-                  Ekspor jurnal terkunci sampai pemetaan akun disetujui akuntan.{" "}
+                  Ekspor jurnal terkunci sampai pemetaan akun disetujui penanggung jawab keuangan klinik.{" "}
                   <Link href="/kepatuhan/posting_map_signoff" className="font-medium text-primary underline underline-offset-2">Lihat di Kepatuhan</Link>
                 </p>
               )}
@@ -264,7 +263,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </section>
       ) : (
         <p className={muted}>Mode baca: pemilik dan auditor melihat buku besar tanpa mengubah atau mengekspor.</p>
-      )}
+      ))}
     </ListPage>
   );
 }

@@ -39,7 +39,7 @@ describe("forms fill again from the answer's values (review L3)", () => {
 
   it("Simpan Kode Promo: code, quota, value, per-patient limit and the chosen items come back", () => {
     answer.current = { n: 1, saved: 0, error: "Belum pasti tersimpan.", values: { code: ["MEMBER10"], quota: ["75"], discountKind: ["percent"], discountValue: ["15"], itemIds: [ITEM], branchIds: [], perPatientLimit: ["2"], validFrom: ["2026-12-01"], validTo: ["2026-12-31"] } };
-    const out = renderToStaticMarkup(createElement(CreatePromoForm, { ctx, services: [{ id: ITEM, name: "Facial" }, { id: OTHER, name: "Peeling" }], branches: [] }));
+    const out = renderToStaticMarkup(createElement(CreatePromoForm, { ctx, items: [{ id: ITEM, name: "Facial", kind: "service" }, { id: OTHER, name: "Peeling", kind: "service" }], branches: [] }));
     for (const [name, value] of [["code", "MEMBER10"], ["quota", "75"], ["discountValue", "15"], ["perPatientLimit", "2"]]) {
       expect(out, name).toMatch(new RegExp(`name="${name}"[^>]*value="${value}"|value="${value}"[^>]*name="${name}"`));
     }

@@ -45,7 +45,7 @@ export async function ReversalView({ side, session, back: home }: { side: "kasir
       subtitle={[x.patient?.name, x.patient?.mrn].filter(Boolean).join(" · ")} status={r ? REVERSAL_STATE[r.state] : undefined}
       facts={[["Sesi", `${x.seq}. ${x.service ?? "Layanan"}`], ["Paket", x.package.name], ["Tercatat", x.redeemed_at ? when(x.redeemed_at) : "Belum terpakai"], ["Dikerjakan", x.performer ?? "Tidak tercatat"], ["Cabang", x.branch ?? "Belum ada"], ...(x.value === null ? [] : [["Nilai", rp(x.value)] as [string, string]])]}
       sections={[
-        { id: "tindakan", label: "Koreksi", bare: true, content: (
+        { id: "tindakan", label: "Koreksi", bare: x.can_request || x.can_answer || x.can_decide, content: (
           <div className="grid min-w-0 gap-4">
             <ReversalForms ctx={d.ctx} x={x} />
             {waits && <p role="status" className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{waits}</p>}
@@ -57,7 +57,7 @@ export async function ReversalView({ side, session, back: home }: { side: "kasir
             )}
           </div>
         ) },
-        ...(steps.length ? [{ id: "riwayat", label: "Riwayat", content: (
+        steps.length ? { id: "riwayat", label: "Riwayat", side: true, content: (
           <ol aria-label="Riwayat koreksi" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {steps.map((s) => (
               <li key={s.id} className="grid min-w-0 gap-0.5 py-3 text-sm first:pt-0 last:pb-0">
@@ -67,7 +67,13 @@ export async function ReversalView({ side, session, back: home }: { side: "kasir
               </li>
             ))}
           </ol>
-        ) }] : []),
+        ) } : { id: "alur", label: "Alur koreksi", side: true, content: (
+          <ol className="m-0 grid min-w-0 list-decimal gap-2 pl-5 text-sm [overflow-wrap:anywhere]">
+            <li>Kasir atau manajer cabang meminta koreksi.</li>
+            <li>Yang mengerjakan menjawab apakah pasiennya benar.</li>
+            <li>Owner memutuskan. Paket baru berubah setelah disetujui.</li>
+          </ol>
+        ) },
       ]}>
       {side === "ruang" && x.visit_id && r?.state === "approved" && d.role === "doctor" && <Link href={`/pemeriksaan/${x.visit_id}`} className={`${link} text-sm`}>Buka rekam medis kunjungan</Link>}
     </DetailPage>

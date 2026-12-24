@@ -1,6 +1,6 @@
 "use server";
-// Pajak actions (0261, rulebook 95 and 97), finance only: a bill that got its own tax invoice from the accountant, taking that mark back, and the
-// turnover of this book year from before the clinic used this software. The database decides who, which bill, and once.
+// Pajak actions (0261, rulebook 95 and 97; 0339). Finance only: a bill that got its own tax invoice from the accountant, taking that mark back, and the
+// turnover of this book year from before the clinic used this software. Owner or finance: the VAT of a balance used for something exempt. The database decides who, which bill, and once.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -9,6 +9,7 @@ import { recordTaxDocument, removeTaxDocument } from "../../../../modules/accoun
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { decideBalanceVat } from "../../../../modules/tax/balance-vat";
 import { recordTurnoverOpening } from "../../../../modules/tax/tax";
 import { nAfter } from "../../kasir/retry";
 
@@ -21,6 +22,7 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   invoice: "Nomor tagihan itu tidak ada, atau tagihannya belum terbit.", no_vat_bill: "Tagihan itu tidak memuat PPN, jadi tidak ikut file digunggung.",
   document_exists: "Tagihan itu sudah punya faktur pajak di daftar.", tax_document: "Nomor faktur pajak berisi 16 atau 17 angka, dan tanggalnya tidak sebelum tagihan terbit.",
+  already_decided: "Baris itu sudah diputuskan. Muat ulang halaman.",
   turnover: "Isi jumlah dalam rupiah bulat dan sumbernya, 10 sampai 500 huruf.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -68,4 +70,15 @@ export async function turnoverAction(p: FormState, f: FormData): Promise<FormSta
   if (raw === "" || !Number.isSafeInteger(amount) || amount < 0) return stay(p, "Isi omzet dalam rupiah bulat.");
   if (source.length < 10 || source.length > 500) return stay(p, "Tulis sumber angkanya, 10 sampai 500 huruf.");
   return run(p, f, async (db, key) => { await recordTurnoverOpening(db, key, { amount, source }); return "Omzet sebelum aplikasi disimpan."; });
+}
+// T8 (0339): the VAT of a balance that paid for something exempt
+export async function balanceVatAction(p: FormState, f: FormData): Promise<FormState> {
+  const [id, decision, reason] = [str(f, "id"), str(f, "decision"), str(f, "reason")];
+  if (!UUID.test(id)) return stay(p, COPY.ERR_NOT_FOUND);
+  if (decision !== "lowered" && decision !== "cost") return stay(p, "Pilih salah satu keputusan.");
+  if (reason.length < 3 || reason.length > 300) return stay(p, "Tulis alasan, 3 sampai 300 huruf.");
+  return run(p, f, async (db, key) => {
+    await decideBalanceVat(db, key, id, decision, reason);
+    return decision === "lowered" ? "Dicatat. PPN keluaran turun bulan ini; masukkan ke SPT." : "Dicatat sebagai biaya. PPN keluaran tetap.";
+  });
 }

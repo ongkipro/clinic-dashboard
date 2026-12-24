@@ -63,6 +63,5 @@ export function TitleTabs() {
   const hold = ctx?.hold;
   useLayoutEffect(() => hold?.(id), [hold, id]);
   if (!ctx || (ctx.holder !== undefined && ctx.holder !== id)) return null;
-  // From a tablet on the tabs may be wider than a page that ends early (a form): 100cqi is the room inside the panel.
-  return <div className="mt-4 min-w-0 empty:hidden min-[700px]:w-max min-[700px]:max-w-[max(100%,100cqi)]">{ctx.bar}</div>;
+  return <div className="mt-4 min-w-0 empty:hidden min-[700px]:w-max min-[700px]:max-w-full">{ctx.bar}</div>;
 }

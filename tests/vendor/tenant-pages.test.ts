@@ -24,7 +24,7 @@ describe("Tenant list", () => {
   it("says each count once: in its tab", () => {
     const html = renderToStaticMarkup(TenantList({ rows }));
     expect(html.split('href="/vendor/tenant?status=ditangguhkan"').length - 1).toBe(1);
-    expect(html).toContain("2 tenant, 4 cabang");
+    expect(html).toContain("2 klinik, 4 cabang");
   });
 });
 

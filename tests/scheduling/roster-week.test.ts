@@ -19,7 +19,7 @@ import CetakPage from "../../src/app/(app)/jadwal-staf/cetak/page";
 import { loadJadwalDokter } from "../../src/app/(app)/jadwal-staf/cetak/data";
 import { loadJadwal } from "../../src/app/(app)/jadwal-staf/data";
 import { copyMessage, copyWeek, practiceHours } from "../../src/app/(app)/jadwal-staf/week-copy";
-import { loadWaitlist } from "../../src/app/(app)/jadwal/daftar/data";
+import { loadAppointments, loadWaitlist } from "../../src/app/(app)/jadwal/daftar/data";
 import TungguPage from "../../src/app/(app)/jadwal/tunggu/page";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -113,6 +113,9 @@ describe("copyWeek and practiceHours", () => {
     expect(copyWeek(input({ leave: [{ staffId: "s", from: DAYS[0], to: DAYS[0], cancelledAt: new Date() }] }))).toMatchObject({ copied: 2, leave: 0 });
     expect(copyWeek(input({ closures: [{ date: DAYS[0], from: null, until: null }] }))).toMatchObject({ copied: 1, closed: 1 });
     expect(copyWeek(input({ closures: [{ date: DAYS[0], from: "09:00", until: "10:00" }] })).copied).toBe(2); // closed for an hour is still a working day
+    const gone = copyWeek(input({ until: { s: DAYS[0] } })); // the last working day is Monday
+    expect(gone).toMatchObject({ copied: 1, gone: 1 });
+    expect(copyMessage(gone)).toContain("1 hari setelah hari kerja terakhir dibiarkan kosong.");
     expect(copyMessage(copyWeek(input()))).toBe("2 jam kerja disalin dari minggu sebelumnya. Periksa dulu, lalu tekan Simpan Jadwal.");
     expect(copyMessage(copyWeek(input({ previous: [] })))).toBe("Tidak ada jam kerja yang bisa disalin dari minggu sebelumnya.");
   });
@@ -123,6 +126,7 @@ describe("copyWeek and practiceHours", () => {
     expect(on({ closures: [{ date: WEEK, from: "15:00", until: "20:00" }] })).toBe("09.00–12.00, 13.00–15.00");
     expect(on({ closures: [{ date: WEEK, from: null, until: null }] })).toBe("Klinik libur");
     expect(on({ leave: [{ staffId: "s", from: WEEK, to: WEEK }] })).toBe(on({ shifts: [] }));
+    expect([on({ until: WEEK }), on({ until: plus(WEEK, -1) })]).toEqual([on({}), "Tidak praktik"]);
   });
 });
 
@@ -150,13 +154,51 @@ describe("Salin Minggu Lalu on the roster", () => {
   });
 });
 
+describe("two people plan the same week", () => {
+  const W2 = plus(WEEK, 7);
+  const day = (i: number) => plus(W2, i);
+  type Box = { s: string; d: string; was: string; v: string }; // "starts|ends|bstart|bend"
+  const save = async (p: P, boxes: Box[]) => {
+    const c = await signIn(p);
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ ctx_t: c.t, ctx_r: c.r, ctx_b: c.b ?? "", branch: A.b1, week: W2 })) f.set(k, v);
+    for (const s of new Set(boxes.map((b) => b.s))) f.append("staff", s);
+    for (const b of boxes) { b.v.split("|").forEach((x, i) => f.set(`s_${b.s}_${b.d}_${["starts", "ends", "bstart", "bend"][i]}`, x)); f.set(`s_${b.s}_${b.d}_was`, b.was); }
+    return saveWeekAction({}, f);
+  };
+  const stored = async () => (await h.admin.query(`select staff_id || ' ' || to_char(shift_date, 'YYYY-MM-DD') || ' ' || to_char(starts, 'HH24:MI') || '-' || to_char(ends, 'HH24:MI') as x from staff_shifts where branch_id = $1 and shift_date between $2::date and $2::date + 6 and kind = 'work' order by 1`, [A.b1, W2])).rows.map((r) => r.x as string);
+  const EMPTY = "|||", H9 = "09:00|17:00||", H10 = "10:00|18:00||", H11 = "11:00|19:00||";
+
+  it("the second save keeps what the first one stored, for another person and for another day of the same person", async () => {
+    const grid = (over: Record<string, string>) => [DOC, DOC2].flatMap((p) => [0, 1].map((i) => ({ s: p.staffId, d: day(i), was: EMPTY, v: over[`${p.staffId}|${i}`] ?? EMPTY })));
+    expect((await save(MGR, grid({ [`${DOC.staffId}|0`]: H9 }))).ok).toContain("tersimpan");
+    expect((await save(OWN, grid({ [`${DOC2.staffId}|0`]: H10, [`${DOC.staffId}|1`]: H10 }))).ok).toContain("tersimpan"); // drawn before the first save
+    expect(await stored()).toEqual([`${DOC.staffId} ${day(0)} 09:00-17:00`, `${DOC.staffId} ${day(1)} 10:00-18:00`, `${DOC2.staffId} ${day(0)} 10:00-18:00`].sort());
+    expect((await save(MGR, grid({}))).ok).toBe("Tidak ada jam yang berubah.");
+  });
+  it("one box that both changed is refused once with the colleague's hours, then replaced; clearing a box still works", async () => {
+    const one = (was: string, v: string) => [{ s: DOC.staffId, d: day(0), was, v }];
+    const before = await stored();
+    const r = await save(OWN, one(EMPTY, H11));
+    expect(r.error).toContain("dr. Anggun");
+    expect(r.error).toContain("diubah orang lain menjadi 09.00–17.00");
+    expect(r.values?.[`s_${DOC.staffId}_${day(0)}_starts`]).toBe("11:00");
+    expect(await stored()).toEqual(before);
+    expect((await save(OWN, one(H9, H11))).ok).toContain("tersimpan"); // drawn again over the colleague's hours
+    expect(await stored()).toContain(`${DOC.staffId} ${day(0)} 11:00-19:00`);
+    expect((await save(MGR, one(H11, EMPTY))).ok).toContain("tersimpan");
+    expect(await stored()).toEqual(before.filter((x) => !x.startsWith(`${DOC.staffId} ${day(0)}`)));
+  });
+});
+
 describe("Cetak Jadwal Dokter", () => {
   it("prints names and hours of the doctors only, and never that somebody is on leave or why", async () => {
     await as(OWN, (db) => addClosure(db, A.b1, { date: DAYS[6], reason: "Fogging ruang" }));
     await signIn(MGR);
     const html = await body(CetakPage({ searchParams: Promise.resolve({ minggu: WEEK }) }));
+    const paper = html.replace(/<ul class="[^"]*list-none[\s\S]*?<\/ul>/, ""); // the advice beside the sheet (FormGuide) stays on the screen
     for (const x of ["dr. Anggun", "dr. Bima", "09.00–12.00, 13.00–17.00", "Tidak praktik", "Klinik libur", "JW1"]) expect(html).toContain(x);
-    for (const x of ["Ners Citra", "Demam", "Fogging", "sakit", "Sakit", "cuti", "Cuti", "izin"]) expect(html).not.toContain(x);
+    for (const x of ["Ners Citra", "Demam", "Fogging", "sakit", "Sakit", "cuti", "Cuti", "izin"]) expect(paper).not.toContain(x);
   });
   it("refuses every role that does not write the roster; a manager keeps their own branch, another clinic reads its own", async () => {
     for (const p of [FO, DOC, NUR]) { await signIn(p); expect(await loadJadwalDokter({ minggu: WEEK }), p.role).toMatchObject({ kind: "forbidden" }); }
@@ -166,6 +208,33 @@ describe("Cetak Jadwal Dokter", () => {
     const other = await loadJadwalDokter({ cabang: A.b1, minggu: WEEK });
     expect(other).toMatchObject({ kind: "ok", doctors: [] });
     expect(JSON.stringify(other)).not.toContain(A.b1);
+  });
+});
+
+describe("an announced last working day, and an address typed by hand", () => {
+  it("neither the copy nor the paper gives hours after the last day; the roster keeps what was stored", async () => {
+    const x = await person(A, "doctor", "dr. Pamit", A.b1);
+    await as(MGR, (db) => setWeek(db, A.b1, plus(WEEK, -7), [x.staffId], [0, 1, 2].map((i) => work(x.staffId, plus(WEEK, i - 7)))));
+    await as(MGR, (db) => setWeek(db, A.b1, WEEK, [x.staffId], [0, 1, 2].map((i) => work(x.staffId, DAYS[i]))));
+    await as(OWN, (db) => db.query(`select staff_end_membership_on($1, $2)`, [x.staffId, DAYS[1]]));
+    await signIn(MGR);
+    const p = await loadJadwal({ minggu: WEEK });
+    if (p.kind !== "ok") throw new Error(p.kind);
+    expect(p.staff.find((s) => s.id === x.staffId)?.until).toBe(DAYS[1]);
+    expect(p.staff.find((s) => s.id === DOC.staffId)?.until).toBeNull();
+    expect(p.shifts.filter((s) => s.staffId === x.staffId)).toHaveLength(3);
+    const paper = await loadJadwalDokter({ minggu: WEEK });
+    if (paper.kind !== "ok") throw new Error(paper.kind);
+    expect(paper.doctors.find((d) => d.id === x.staffId)?.hours.slice(0, 3)).toEqual(["09.00–17.00", "09.00–17.00", "Tidak praktik"]);
+    await as(OWN, (db) => db.query(`select staff_end_membership_withdraw($1)`, [x.staffId]));
+  });
+  it("a date that does not exist opens this week instead of an error", async () => {
+    await signIn(MGR);
+    for (const minggu of ["2026-13-45", "2026-02-30", "x"]) {
+      const p = await loadJadwal({ minggu });
+      expect(p.kind === "ok" && p.days.includes(p.today), minggu).toBe(true);
+    }
+    expect(await loadAppointments({ dari: "2026-13-45" })).toMatchObject({ kind: "ok", from: today });
   });
 });
 

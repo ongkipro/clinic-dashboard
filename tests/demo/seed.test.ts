@@ -850,7 +850,8 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     for (const [table, least] of [["material_consumptions", 100], ["gateway_settlements", 10], ["cash_shift_handovers", 100], ["petty_cash_counts", 4], ["stock_disposals", 1], ["stock_samples", 3],
       ["supplier_returns", 1], ["supplier_credit_notes", 1], ["treatment_delegations", 6], ["medical_letters", 2], ["record_copy_requests", 1], ["data_subject_requests", 1], ["processors", 1]] as const)
       expect(await n(`${table} where tenant_id = $1`), table).toBeGreaterThanOrEqual(least);
-    expect(await n(`booking_deposits where tenant_id = $1 and state = 'forfeited'`)).toBe(1);
+    expect(await n(`booking_deposits where tenant_id = $1 and state = 'forfeited'`)).toBe(0); // the DP terms have no forfeit (0332): the no-show keeps it as balance
+    expect(await n(`booking_deposits where tenant_id = $1 and state = 'moved_to_balance' and decision_code = 'no_show_kept'`)).toBe(1);
     expect(await n(`booking_deposits where tenant_id = $1 and state = 'held'`)).toBe(2);
     expect(await n(`clinical_requests where tenant_id = $1 and state = 'pending'`)).toBe(1);
     expect(await n(`cash_shifts where tenant_id = $1 and state = 'open' and opening_float = 500000`)).toBe(2);
@@ -863,7 +864,8 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(await states("leads", "stage")).toEqual(["contacted", "converted", "lost", "new"]);
     expect(await n(`conversations where tenant_id = $1`)).toBe(5);
 
-    // The paper that let the public page take bookings is withdrawn: neither the page nor campaign sending is unlocked by the demo.
+    // The paper that let the public page take bookings is withdrawn, and campaign sending (its own switch, 0333) was never turned on.
+    expect(await n(`evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules' and state = 'approved'`)).toBe(0);
     expect((await h.admin.query(`select state from public.evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [t])).rows).toEqual([{ state: "revoked" }]);
     expect(await n(`campaigns where tenant_id = $1 and send_state <> 'draft'`)).toBe(0);
   });

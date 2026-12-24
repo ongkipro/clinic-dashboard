@@ -6,8 +6,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PatientPick } from "../../../../../components/patients/patient-pick";
-import { FormSection } from "../../../../../components/templates/form-page";
+import { FormColumns, FormGuide, FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
+import { CARD_PAIRS } from "../../../../../components/templates/tiers";
 import { Button } from "../../../../../components/ui/button";
 import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
@@ -22,7 +23,7 @@ import { WRITERS } from "../../data";
 import { MoveForm, PlanForm } from "./forms";
 import { CONTROL_ROLES } from "../labels";
 
-export const metadata: Metadata = { title: "Kontrol Gratis — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kontrol Gratis" };
 const TITLE = "Kontrol Gratis";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATE = { scheduled: ["warning", "Tanggal ditetapkan"], used: ["success", "Terpakai"], cancelled: ["neutral", "Dibatalkan"] } as const;
@@ -34,7 +35,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !CONTROL_ROLES.includes(c.actingRole)) return <PermissionState title={TITLE} object="kontrol gratis" roles={CONTROL_ROLES as Role[]} role={c?.actingRole} />;
   const head = <PageTitle title={TITLE} subtitle="Kontrol gratis dari layanan yang sudah dibeli pasien." back={{ label: "Jadwal", href: "/jadwal" }} />;
-  if (typeof pasien !== "string") return <>{head}<FormSection stacked title="Pasien"><PatientPick href="/jadwal/kontrol/gratis" /></FormSection></>;
+  if (typeof pasien !== "string") return (
+    <>
+      {head}
+      <FormColumns side={<FormGuide title="Aturan kontrol gratis" items={[
+        "Ada bila layanannya memberi kontrol, atau dokter penanggung jawab sudah mengisi hari kontrol di layanan itu.",
+        "Untuk paket, kontrolnya muncul setelah sesinya dikerjakan.",
+        "Tanggal kontrol dipilih di sini, jamnya lewat Buat Janji. Satu kontrol dipakai satu kali.",
+      ]} />}>
+        <FormSection stacked title="Pasien"><PatientPick href="/jadwal/kontrol/gratis" /></FormSection>
+      </FormColumns>
+    </>
+  );
   if (!UUID.test(pasien)) notFound();
   const d = await withTenantContext(await appPool(), c, (db) => controlLines(db, pasien)).catch((e) => {
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return null;
@@ -46,7 +58,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <>
       <PageTitle avatar title={d.patient.name} subtitle={`${d.patient.mrn} · Kontrol gratis`} back={{ label: TITLE, href: "/jadwal/kontrol/gratis" }} secondary={[{ label: "Ganti Pasien", href: "/jadwal/kontrol/gratis", icon: <UserSearch /> }]} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
+      <div data-slot="card-pairs" className={CARD_PAIRS}>
         {d.lines.length === 0 && <BlockedState reason="Belum ada layanan dengan kontrol gratis" unblock="Kontrol gratis ada bila layanannya memberi kontrol, atau dokter penanggung jawab sudah mengisi hari kontrol di layanan itu. Untuk paket, kontrolnya muncul setelah sesinya dikerjakan" />}
         {d.lines.map((l) => {
           const over = l.until < d.today;

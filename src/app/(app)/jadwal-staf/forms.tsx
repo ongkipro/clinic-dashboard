@@ -15,7 +15,7 @@ import { Button, buttonVariants } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
-import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } from "./actions";
+import { addLeaveAction, cancelLeaveAction, type JadwalState, returnLeaveAction, saveWeekAction } from "./actions";
 import { Conflicts } from "./conflicts";
 import { CopyWeek } from "./copy-button";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
@@ -27,12 +27,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/
 import { ABOVE_SAVE_BAR, SaveBar } from "../../../components/ui/save-bar";
 import { useUnsavedWhile } from "../../../components/ui/unsaved";
 import { affectedHref } from "../jadwal/janji-text";
-import { type CellValues, copyMessage, copyWeek } from "./week-copy";
+import { ConfirmSubmit } from "../kasir/confirm";
+import { boxText, type CellValues, copyMessage, copyWeek } from "./week-copy";
 
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
 
-type Staff = { id: string; name: string; roles: string[] };
+type Staff = { id: string; name: string; roles: string[]; until?: string | null };
 type Shut = { date: string; from: string | null; until: string | null };
 
 function cellFrom(shifts: ShiftRow[], staffId: string, date: string): CellValues {
@@ -49,8 +50,8 @@ const rest = (v: CellValues) => (v.bstart || v.bend ? `${dot(v.bstart)}–${dot(
 
 // One staff × day cell: the hours as text; pressing it opens the four times beside it. The times post from hidden inputs that are always in
 // the form, so a closed cell and a day that is not shown on the phone are saved too. Past days are text only (not posted).
-function Cell({ staff, date, v, changed, past, onLeave, onChange }: {
-  staff: Staff; date: string; v: CellValues; changed: boolean; past: boolean; onLeave: boolean; onChange: (v: CellValues) => void;
+function Cell({ staff, date, v, was, changed, past, onLeave, onChange }: {
+  staff: Staff; date: string; v: CellValues; was: CellValues; changed: boolean; past: boolean; onLeave: boolean; onChange: (v: CellValues) => void;
 }) {
   const [open, setOpen] = useState(false);
   const who = `${staff.name}, ${dayLabel(date)}`;
@@ -67,6 +68,7 @@ function Cell({ staff, date, v, changed, past, onLeave, onChange }: {
   return (
     <div className="grid min-w-0 content-start gap-1">
       {(Object.keys(NONE) as (keyof CellValues)[]).map((k) => <input key={k} type="hidden" name={`s_${staff.id}_${date}_${k}`} value={v[k]} />)}
+      <input type="hidden" name={`s_${staff.id}_${date}_was`} value={boxText(was)} />
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button type="button" aria-label={`Jam kerja ${who}: ${work(v) || "belum dijadwalkan"}${rest(v) ? `, istirahat ${rest(v)}` : ""}${onLeave ? ", tidak hadir" : ""}${changed ? ", belum disimpan" : ""}`}
@@ -130,11 +132,12 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
     const start: Record<string, CellValues> = {};
     if (posted) for (const s of staff) for (const d of days) {
       const k = (x: string) => posted[`s_${s.id}_${d}_${x}`] ?? "";
-      if (d >= today) start[`${s.id}|${d}`] = { starts: k("starts"), ends: k("ends"), bstart: k("bstart"), bend: k("bend") };
+      const v = { starts: k("starts"), ends: k("ends"), bstart: k("bstart"), bend: k("bend") };
+      if (d >= today && boxText(v) !== k("was")) start[`${s.id}|${d}`] = v; // only what was typed: another box may have changed meanwhile
     }
     return start;
   });
-  const off = (s: Staff, d: string) => leave.some((l) => !l.cancelledAt && l.staffId === s.id && l.from <= d && d <= l.to);
+  const off = (s: Staff, d: string) => Boolean(s.until && d > s.until) || leave.some((l) => !l.cancelledAt && l.staffId === s.id && l.from <= d && d <= l.to);
   const changed = (s: Staff, d: string) => { const e = edits[`${s.id}|${d}`]; return e !== undefined && !same(e, cellFrom(shifts, s.id, d)); };
   const dirty = staff.reduce((n, s) => n + days.filter((d) => changed(s, d)).length, 0);
   // Another week, branch or role puts another grid here, and a reload drops this one: both ask while hours are not saved.
@@ -142,7 +145,7 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
   const editable = days[6] >= today;
   // Into the form only: the same edits a press on each box would make, saved by Simpan Jadwal.
   const copy = () => {
-    const r = copyWeek({ staff: staff.map((s) => s.id), days, today, previous, leave, closures, filled: (s, d) => !same(edits[`${s}|${d}`] ?? cellFrom(shifts, s, d), NONE) });
+    const r = copyWeek({ staff: staff.map((s) => s.id), until: Object.fromEntries(staff.map((s) => [s.id, s.until ?? null])), days, today, previous, leave, closures, filled: (s, d) => !same(edits[`${s}|${d}`] ?? cellFrom(shifts, s, d), NONE) });
     setEdits((e) => ({ ...e, ...r.cells }));
     return copyMessage(r);
   };
@@ -177,7 +180,7 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
             {staff.map((s, j) => (
               <div key={s.id} className={`grid min-w-0 items-center gap-x-3 gap-y-1.5 border-t border-border py-2 @[18rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[52rem]:grid-cols-[minmax(0,1fr)] @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:[&>*]:w-full ${d < today ? "@[52rem]:text-center" : ""} ${place}`} style={at(j + 2, i + 2)}>
                 <span className="min-w-0 @[52rem]:hidden"><PersonCell name={s.name} role={bracket(s)} detail={roleOf(s)} /></span>
-                <Cell staff={s} date={d} v={edits[`${s.id}|${d}`] ?? cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
+                <Cell staff={s} date={d} v={edits[`${s.id}|${d}`] ?? cellFrom(shifts, s.id, d)} was={cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
                   onChange={(v) => setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v }))} />
               </div>
             ))}
@@ -257,5 +260,18 @@ export function CancelLeave({ ctx, id, label }: { ctx: RenderedContext; id: stri
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+// A leave that has begun is not cancelled any more: who is back early can be planned again from today (0341).
+export function ReturnFromLeave({ ctx, id, label }: { ctx: RenderedContext; id: string; label: string }) {
+  const [state, act, pending] = useActionState<JadwalState, FormData>(returnLeaveAction, {});
+  return (
+    <form action={act} aria-label={`Kembali bekerja, ${label}`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="id" value={id} />
+      <ConfirmSubmit key={state.n ?? 0} label="Kembali Bekerja" variant="outline" pending={pending} ariaLabel={`Kembali bekerja, ${label}`} ask="Staf ini masuk lagi mulai hari ini? Hari yang sudah lewat tetap tercatat tidak masuk." />
+      <FormNotice answer={state} />
+    </form>
   );
 }

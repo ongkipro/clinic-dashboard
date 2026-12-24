@@ -90,7 +90,7 @@ export const KIND_LABEL: Record<StorageKind, string> = {
 };
 const FIELD_LABEL: Record<string, string> = { provider: "penyedia", region: "region", country: "negara" };
 export const OBLIGATION_LABEL: Record<Obligation, string> = {
-  vendor_processor_agreement_template: "Templat perjanjian pengolahan data (vendor)",
+  vendor_processor_agreement_template: "Templat perjanjian pengolahan data (KlinikMu)",
   processor_agreement_signed: "Perjanjian pengolahan data yang ditandatangani klinik",
   dpia: "Penilaian dampak pelindungan data (DPIA)",
   appointment_dpo: "Penunjukan pejabat pelindungan data",
@@ -104,10 +104,10 @@ export function blockerText(b: Blocker): string {
     case "config_invalid": return `Konfigurasi lokasi ${KIND_LABEL[b.kind]} tidak valid (${FIELD_LABEL[b.field] ?? b.field})`;
     case "location_mismatch":
       return b.problem === "undeclared"
-        ? `Lokasi ${KIND_LABEL[b.kind]} belum dinyatakan di Profil Vendor`
+        ? `Lokasi ${KIND_LABEL[b.kind]} belum dinyatakan di profil KlinikMu`
         : b.problem === "ambiguous"
-          ? `Profil Vendor menyatakan lebih dari satu lokasi ${KIND_LABEL[b.kind]}`
-          : `Lokasi ${KIND_LABEL[b.kind]} yang berjalan berbeda dengan yang dinyatakan di Profil Vendor`;
+          ? `Profil KlinikMu menyatakan lebih dari satu lokasi ${KIND_LABEL[b.kind]}`
+          : `Lokasi ${KIND_LABEL[b.kind]} yang berjalan berbeda dengan yang dinyatakan di profil KlinikMu`;
     case "unattested": return "Lokasi penyimpanan terpasang belum terverifikasi untuk rilis yang berjalan";
     case "opinion_required": return `Pendapat hukum lokasi data belum ada, padahal ${kindsText(b.outside)} berada di luar Indonesia`;
     case "opinion_negative": return `Pendapat hukum lokasi data negatif untuk ${kindsText(b.outside)} di luar Indonesia`;

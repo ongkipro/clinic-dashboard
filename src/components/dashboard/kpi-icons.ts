@@ -4,8 +4,8 @@ import { LayananSelesaiIcon, PiutangIcon, PrabayarIcon, UangMasukIcon } from "..
 import type { Subject } from "../../styles/tokens";
 import type { TileIcon } from "../ui/tile";
 import {
-  Activity, Archive, BadgePercent, BadgeX, Ban, Boxes, Building2, CalendarCheck, CalendarClock, CalendarX, CircleCheck, CircleX, ClipboardCheck, ClipboardList,
-  Clock, FileClock, FilePenLine, FileX, FlaskConical, HandCoins, HeartHandshake, Hourglass, IdCard, Inbox, MailX, MessageCircle, MessageSquareWarning,
+  Activity, Archive, BadgePercent, BookOpen, BadgeX, Ban, Boxes, Building2, CalendarCheck, CalendarClock, CalendarX, CircleCheck, CircleX, ClipboardCheck, ClipboardList,
+  Clock, FileClock, FilePenLine, FileX, FlaskConical, Gift, HandCoins, HeartHandshake, Hourglass, IdCard, Inbox, Landmark, MailX, MessageCircle, MessageSquareWarning,
   PackageCheck, PackageMinus, PackageOpen, PackageX, PhoneCall, Pill, ReceiptText, RotateCcw, Scale, Send, Settings2, ShieldAlert, Smile,
   Stethoscope, Thermometer, Timer, TriangleAlert, Truck, Undo2, UserPlus, UserRoundCheck, UserRoundX, Users, Wrench,
 } from "lucide-react";
@@ -16,7 +16,7 @@ export const FIGURE_SUBJECT: Record<string, Subject> = { k1: "main", uang: "main
 
 export const KPI_ICON: Record<string, TileIcon> = {
   // KPI dictionary (owner, finance)
-  k1: UangMasukIcon, k2: LayananSelesaiIcon, k3: ReceiptText, k4: PiutangIcon, k5: PrabayarIcon, k6: Archive, k9: ClipboardList, k17: HandCoins, k18: Boxes, refund: Undo2,
+  k1: UangMasukIcon, k2: LayananSelesaiIcon, k3: ReceiptText, k4: PiutangIcon, k5: PrabayarIcon, k6: Archive, k9: ClipboardList, k10: Users, k20: ReceiptText, k17: HandCoins, k18: Boxes, refund: Undo2,
   // branch, today
   visits: Users, appointments: CalendarClock, arrived: UserRoundCheck, in_treatment: Stethoscope, waiting_payment: Hourglass, no_shows: UserRoundX,
   // shift
@@ -35,4 +35,8 @@ export const KPI_ICON: Record<string, TileIcon> = {
   // central admin, own room, beauty consultant
   cabang: Building2, hal: ClipboardCheck, tertunda: Settings2, owner: Send, jadwal: Activity, berikutnya: UserRoundCheck, janji: CalendarClock, komisi: HandCoins,
   pendampingan: Users, hubungi: PhoneCall, menunggu: Hourglass, "belum-memilih": ClipboardList, paket: HeartHandshake,
+  // ledger pages, tax, petty cash, attribution, free treatments (keuangan/figures.tsx)
+  laba: Scale, jurnal: ClipboardList, neraca: CircleCheck, bank: Landmark, buku: BookOpen, selisih: Scale, saldo: HandCoins, setor: Send, hitung: ClipboardCheck,
+  pkp: IdCard, omzet: ReceiptText, ppn: BadgePercent, lead: Inbox, kunjungan: UserRoundCheck, konversi: CircleCheck, diajak: Users, "diajak-bayar": CircleCheck,
+  jumlah: Gift, nilai: BadgePercent, dokter: Stethoscope,
 };

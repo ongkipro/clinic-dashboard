@@ -74,7 +74,21 @@ afterAll(async () => {
   await h?.close();
 });
 
-describe("Buat Tenant (PR-1, Done-when)", () => {
+describe("Tambah Klinik (PR-1, Done-when)", () => {
+  it("the same clinic asked for twice (two presses, or again after a lost answer) is one clinic; another name, or a cancelled invitation, is a new one", async () => {
+    const t = tenantInput({ legalName: "PT Anggrek Sintetis", branchCode: "DPS" });
+    const id = (r: Awaited<ReturnType<typeof createTenant>>) => { if (!r.ok) throw new Error(r.code); return r.data.tenant_id; };
+    const [a, b] = await Promise.all([createTenant(consoleDb, as(onbTok), t), createTenant(consoleDb, as(poTok), { ...t, legalName: " pt  Anggrek Sintetis", ownerEmail: t.ownerEmail.toUpperCase() })]);
+    expect(id(b)).toBe(id(a));
+    expect(id(await createTenant(consoleDb, as(onbTok), t))).toBe(id(a));
+    expect(await lastAction()).toMatchObject({ action: "tenant_create", outcome: "denied", reason_code: "already_created" });
+    expect((await h.admin.query(`select count(*)::int n from tenant_owner_invitations where email = $1`, [t.ownerEmail])).rows[0].n).toBe(1);
+    const other = await createTenant(consoleDb, as(onbTok), { ...t, legalName: "PT Anggrek Kedua Sintetis" });
+    expect(id(other)).not.toBe(id(a));
+    if (!a.ok) throw new Error();
+    expect((await cancelOwnerInvite(consoleDb, as(onbTok), a.data.invitation_id)).ok).toBe(true);
+    expect(id(await createTenant(consoleDb, as(onbTok), t))).not.toBe(id(a));
+  });
   it("writes exactly the registry (provisioning), the tenant and the first branch, plus a pending first-owner invitation", async () => {
     const r = await createTenant(consoleDb, as(onbTok), tenantInput({ legalName: "PT Klinik Aurelia Sintetis", branchCode: "KMG", branchName: "Cabang Kemang" }));
     expect(r.ok).toBe(true);

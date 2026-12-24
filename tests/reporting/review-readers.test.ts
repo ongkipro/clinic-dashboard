@@ -256,14 +256,14 @@ describe("K12: the clinic's own cancellations beside the figure (rulebook 20)", 
     expect(await why(as(BOWN, (db) => cancelByClinicShown(db, key(), stay, "Uji klinik", "none", "doctor")))).toBe("ERR_NOT_FOUND");
     expect((await as(MGR, (db) => why(cancelByClinicShown(db, key(), stay, "Uji sebab", "none", "lain" as never))))).toBe("ERR_INVALID_INPUT");
   });
-  it("Laporan Operasional says the first day of the definition, the same day as the database, and keeps the draft mark", async () => {
+  it("Laporan Operasional says the first day of the definition, the same day as the database, and is fixed", async () => {
     const page = await as(OWN, (db) => reportIn(db, "operasional", "owner", { dari: localDay(-1), sampai: localDay() }));
     const own = page.kind === "ok" ? page.props.kpis.filter((x) => x.id === "K12") : [];
     expect(own.map((x) => x.label)).toEqual([undefined, "Dibatalkan klinik"]);
     expect(own[1].basis).toMatch(/kendala klinik, .* keputusan dokter\. Tidak masuk angka tidak datang sejak 24 Des 2026$/);
     for (const id of ["K4", "K12"] as const) {
       expect((await h.admin.query(`select kpi_definition_since($1)::text d`, [id.toLowerCase()])).rows[0].d).toBe(BY_ID.get(id)!.since);
-      expect([BY_ID.get(id)!.version, BY_ID.get(id)!.markers.map((m) => m.kind)]).toEqual([2, ["draf"]]);
+      expect([BY_ID.get(id)!.version, BY_ID.get(id)!.markers.map((m) => m.kind)]).toEqual([2, []]);
     }
   });
 });

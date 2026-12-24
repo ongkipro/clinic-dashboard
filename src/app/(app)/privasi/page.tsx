@@ -23,7 +23,7 @@ import { AddNotice, BreachStep, ProcessorActive, ProcessorForm, PublishText, Rec
 import { at, BREACH_STATE, CHANNEL, PURPOSE, RECIPIENT, ROLE, type Section, timeLeft } from "./labels";
 import { Segments } from "./permintaan/view";
 
-export const metadata: Metadata = { title: "Privasi & Persetujuan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Privasi & Persetujuan" };
 const RECENT = 50; // privacy_overview gives no more
 type Q = { bagian?: string };
 const TITLE = "Privasi & Persetujuan";
@@ -70,7 +70,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const latest = Object.fromEntries(purposes.map((x) => [x, Math.max(...o.texts.filter((t) => t.purpose === x).map((t) => t.version))]));
   return (
     <>
-      <PageTitle title={TITLE} subtitle="Teks persetujuan pasien, pihak yang mengolah data, dan catatan kebocoran." actionSlot={section === "persetujuan" ? <PublishText ctx={ctx} latest={latest} /> : section === "pemroses" ? <ProcessorForm ctx={ctx} /> : <RecordBreach ctx={ctx} />} />
+      <PageTitle title={TITLE} subtitle="Teks persetujuan pasien, pihak yang mengolah data, dan catatan kebocoran." actionSlot={section === "persetujuan" ? <PublishText ctx={ctx} latest={latest} facts={p.facts} /> : section === "pemroses" ? <ProcessorForm ctx={ctx} /> : <RecordBreach ctx={ctx} />} />
       <Segments active={section} role={ctx.r} body="fill">
       {section === "persetujuan" && (
         // the log has four columns with dates: it takes the larger share
@@ -87,11 +87,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                         <h3 className="m-0 text-sm font-medium">{PURPOSE[purpose] ?? "Lainnya"}</h3>
                         <p className={muted}>Versi {versions[0].version}, berlaku sejak {at(versions[0].effectiveFrom)} WIB · {c ? `${c.active} pasien setuju, ${c.withdrawn} kali ditarik` : "belum ada persetujuan"}</p>
                       </div>
-                      <p className="m-0 max-w-3xl whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{versions[0].body}</p>
+                      <p className="m-0 max-w-[70ch] whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{versions[0].body}</p>
                       {versions.length > 1 && (
                         <Disclosure summary="Versi sebelumnya" count={versions.length - 1}>
                           <ul className="m-0 grid list-none gap-3 p-0 pt-1">
-                            {versions.slice(1).map((v) => <li key={v.id} className="grid max-w-3xl gap-1"><span className={muted}>Versi {v.version}, sejak {at(v.effectiveFrom)} WIB</span><span className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{v.body}</span></li>)}
+                            {versions.slice(1).map((v) => <li key={v.id} className="grid max-w-[70ch] gap-1"><span className={muted}>Versi {v.version}, sejak {at(v.effectiveFrom)} WIB</span><span className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{v.body}</span></li>)}
                           </ul>
                         </Disclosure>
                       )}
@@ -134,7 +134,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                         <p className={`m-0 text-sm font-medium ${pending && left < 0 ? "text-destructive" : ""}`}>
                           Batas 3×24 jam: {pending ? timeLeft(left) : "selesai"} <span className="font-normal text-muted-foreground">(tenggat {at(b.deadlineAt)} WIB)</span>
                         </p>
-                        <p className="m-0 max-w-3xl whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{b.description}</p>
+                        <p className="m-0 max-w-[70ch] whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{b.description}</p>
                         <p className={muted}>Data yang bocor: {b.dataCategories}{b.affectedCount !== null ? ` · perkiraan ${b.affectedCount} pasien terdampak` : ""}</p>
                         {b.notNotifiableReason && <p className={muted}>Tidak wajib diberitahukan: {b.notNotifiableReason}</p>}
                       </div>

@@ -18,15 +18,21 @@ export const ADVICE: Record<string, string> = {
 };
 export const REVIEW: Record<string, string> = {
   advice_unconfirmed: "Pembayaran tampak lunas, tetapi aturan lunas AutoLaris belum dikonfirmasi", amount_mismatch: "Nominal pembayaran di AutoLaris berbeda dari tagihan",
-  attempt_unknown: "Hasil pembuatan pembayaran belum pasti", tax_status_unknown: "Tagihan tertahan: keputusan pajak belum lengkap",
+  attempt_unknown: "Hasil pembuatan pembayaran belum pasti", tax_status_unknown: "Tagihan tertahan: keputusan pajak belum lengkap", total_mismatch: "AutoLaris menagih klinik lebih atau kurang dari tagihan; pembayaran itu ditutup",
 };
-export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode keluar" };
+export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode keluar", withholding: "PPh 23 dipotong klinik" };
+export const TRANSFER: Record<string, { label: string; badgeTone: StatusTone }> = {
+  recorded: { label: "Menunggu konfirmasi", badgeTone: "warning" }, confirmed: { label: "Dikonfirmasi", badgeTone: "success" }, rejected: { label: "Ditolak", badgeTone: "neutral" },
+};
+export const SLIP: Record<string, { label: string; badgeTone: StatusTone }> = {
+  submitted: { label: "Perlu diperiksa", badgeTone: "warning" }, accepted: { label: "Diterima", badgeTone: "success" }, rejected: { label: "Ditolak", badgeTone: "danger" },
+};
 export const REQUEST: Record<string, string> = { server_fee_change: "Perubahan biaya server", invoice_waiver: "Pembebasan / kredit tagihan" };
 export const REQUEST_STATE: Record<string, { label: string; badgeTone: StatusTone }> = {
   pending: { label: "Menunggu persetujuan", badgeTone: "warning" }, approved: { label: "Disetujui", badgeTone: "success" },
   rejected: { label: "Ditolak", badgeTone: "danger" }, cancelled: { label: "Dibatalkan", badgeTone: "neutral" },
 };
-export const REMINDER: Record<string, string> = { due: "jatuh tempo", plus7: "+7 hari", plus14: "+14 hari" };
+export const REMINDER: Record<string, string> = { due: "jatuh tempo", plus7: "+7 hari", plus14: "+14 hari", slip_ended: "bukti potong belum datang" };
 // House money format "Rp13.245.000" (integer rupiah, no space after Rp).
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 export const rupiah = (n: number) => idr.format(n).replace(/\s/g, "");

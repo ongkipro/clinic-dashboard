@@ -17,7 +17,7 @@ import { RULE_READERS, loadRules, siblings } from "../data";
 import { DecideVersionForm, EndRuleForm, NewVersionForm } from "../forms";
 import { day, ROLE, TYPE, value, VERSION } from "../labels";
 
-export const metadata: Metadata = { title: "Aturan Komisi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Aturan Komisi" };
 const TITLE = "Aturan Komisi";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -51,14 +51,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             </div>
             <StatusBadge tone={badge(v)[1]}>{badge(v)[0]}</StatusBadge>
             {v.state === "draft" && l.can_activate && <DecideVersionForm ctx={d.ctx} version={v.id} label={`${r.name} ${value(v)}`} />}
-            {v.state === "active" && l.can_activate && <EndRuleForm ctx={d.ctx} version={v.id} name={r.name} scheduled={v.in_force ? null : day(v.effective_from)} />}
+            {(v.state === "active" || v.in_force) && l.can_activate && <EndRuleForm ctx={d.ctx} version={v.id} name={r.name} scheduled={v.in_force ? null : day(v.effective_from)} />}
           </div>
         </li>
       ))}
     </ol>
   );
   return (
-    <ListPage as="section" title={TITLE} subtitle="Berapa komisi yang didapat staf dari sebuah penjualan. Yang dipakai adalah nilai yang berlaku saat tagihan terbit." tabs={siblings(l.role, "aturan-komisi")}
+    <ListPage as="section" title={TITLE} subtitle="Komisi staf dari sebuah penjualan, menurut nilai saat tagihan terbit." tabs={siblings(l.role, "aturan-komisi")}
       sort={l.rules.length > 0 ? chips : undefined} sortLabel="Jenis aturan"
       state={rules.length > 0 ? { kind: "rows" }
         : l.rules.length > 0 ? { kind: "filtered-empty", message: "Belum ada aturan untuk jenis ini.", clearHref: "/komisi/aturan" }

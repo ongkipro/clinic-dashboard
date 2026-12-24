@@ -2,7 +2,7 @@
 // Kasir forms (UX-12; T-072). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key
 // (remounted after every answer: n). The tender sheet: method chips (unavailable ones say why), the amount, cash
 // tendered and change, EDC/transfer details, the manual QRIS reference (HYG-AUDIT-35), the remaining amount in Title 1, one prominent "Terima Rp…".
-import { AlertTriangle, Ban, Banknote, CreditCard, Landmark, Link2, Minus, Plus, QrCode, ReceiptText, Search, Send, Tag, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, Ban, Banknote, CalendarClock, CreditCard, Landmark, Link2, Minus, Plus, QrCode, ReceiptText, Search, Send, Tag, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useMemo, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -16,18 +16,25 @@ import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/c
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   attributeAction, billAction, cancelChargeAction, chargeAction, chargeConsultationAction, exemptConsultationAction, findPatientAction, type FindState, issueAction,
-  type KasirFormState, pollAction, receiveAction, receiveDepositAction, refundDepositAction, releaseAdditionAction, voidAction,
+  type KasirFormState, pollAction, receiveAction, receiveDepositAction, refundDepositAction, releaseAdditionAction, takeOffPromoAction, voidAction,
 } from "./actions";
 import { listable, ListedPriceFields } from "./listed-price-fields";
 import { dpBack, rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
-import { FormCombobox } from "../../../components/ui/form-select";
+import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { RefusalAlert } from "../../../components/ui/refusal-alert";
+import { PAYLATER_PROVIDERS } from "../../../modules/cashier/kasir/tender";
+import { CardFields } from "./card-fields";
 import { ConfirmSubmit } from "./confirm";
 import { DiscountWhyFields, NO_WHY } from "./discount-why";
+import { offersFor, PromoOffers } from "./promo-offers";
+import type { PromoDue, PromoOffer } from "../../../modules/promo/offers";
+import { payWith } from "../../../modules/promo/terms";
+import { enterMoves } from "./enter";
 import { useKept, useOpener } from "./kept";
+import { PrintSlip } from "./print-slip";
 import { Split } from "./split";
 import { useAnnounce } from "../../../components/ui/announcer";
 import { FormNotice } from "../../../components/ui/form-notice";
@@ -49,7 +56,7 @@ const chip = (on: boolean) => `press inline-flex min-h-9 max-md:min-h-[44px] poi
 const chips = "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2";
 const TENDER_ICON: Record<TenderMethod, React.ReactNode> = {
   cash: <Banknote aria-hidden="true" />, qris: <QrCode aria-hidden="true" />, qris_manual: <QrCode aria-hidden="true" />, edc: <CreditCard aria-hidden="true" />,
-  transfer: <Landmark aria-hidden="true" />, va: <Landmark aria-hidden="true" />, payment_link: <Link2 aria-hidden="true" />, balance: <Wallet aria-hidden="true" />,
+  transfer: <Landmark aria-hidden="true" />, va: <Landmark aria-hidden="true" />, payment_link: <Link2 aria-hidden="true" />, balance: <Wallet aria-hidden="true" />, paylater: <CalendarClock aria-hidden="true" />,
 };
 const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 
@@ -109,7 +116,7 @@ function ProductTiles({ options, finder, cari, chosen, onAdd }: { options: Count
   const find = q.trim().toLocaleLowerCase("id");
   const shown = find ? options.filter((o) => `${o.name} ${o.code}`.toLocaleLowerCase("id").includes(find)) : options;
   return (
-    <FormSection title="Produk" description="Ketuk produk untuk menambahkannya ke tagihan. Apoteker menyerahkannya setelah dibayar." stacked>
+    <FormSection title="Produk" description="Ketuk produk untuk menambahkannya ke tagihan. Produk diserahkan setelah dibayar." stacked>
       {finder ?? <FormInput type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari produk" placeholder="Nama atau kode produk" className="min-[700px]:max-w-80" />}
       {shown.length === 0 ? (
         <p role="status" className="m-0 py-6 text-center text-sm text-muted-foreground">{`Tidak ada produk yang cocok dengan "${cari ?? q.trim()}".`}</p>
@@ -141,9 +148,9 @@ function ProductTiles({ options, finder, cari, chosen, onAdd }: { options: Count
 type LineOpt = { item_id: string; name: string; price: number | null; price_today?: number | null; selection_item_id?: string | null; plan_item_id?: string | null; dispensing_id?: string | null };
 // Both forms are Volum's two columns: what is sold at the left, the total and the one button at the right. `second`: the page has its main
 // button elsewhere.
-export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, touchUps = [], former = {} }: {
+export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, touchUps = [], former = {}, offers = [] }: {
   ctx: RenderedContext; branch: string | null; visit?: string; patient?: string | null; initial: (LineOpt & { quantity: number })[]; options?: CounterItem[]; label: string;
-  finder?: React.ReactNode; cari?: string; second?: boolean; touchUps?: TouchUpOption[]; /** per item the lower prices it had (P09) */ former?: Record<string, FormerPrice[]>;
+  finder?: React.ReactNode; cari?: string; second?: boolean; touchUps?: TouchUpOption[]; /** per item the lower prices it had (P09) */ former?: Record<string, FormerPrice[]>; /** the promo codes that run here today */ offers?: PromoOffer[];
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(issueAction, {});
   // a selection row keeps its link only at its selected quantity (T-105 G-Q4 S1); an edited quantity bills the row unlinked.
@@ -194,9 +201,11 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               <Button type="button" variant="ghost" size="icon-sm" className="text-destructive" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}><Trash2 aria-hidden="true" /></Button>
             </div>
           </div>
+          {/* q-market-2: the codes of this item are tapped, not typed; one kind of price cut per row, so a manual discount hides them. */}
+          {!r.listed && digits(r.disc) === 0 && <PromoOffers name={r.name} offers={offersFor(offers, r.item_id)} bill={total} chosen={r.promo} onPick={(promo) => patch(r.k, { promo })} />}
           {/* E1-02: a manual discount (SET-12 limit of the role; over it waits in Persetujuan) or a promo code, one of the two per row.
               Rare at the counter, so behind a button; a row with a value keeps its fields open. */}
-          {r.more || r.disc || r.promo || r.listed ? (
+          {r.more || r.disc || r.listed || (r.promo && !offersFor(offers, r.item_id).some((o) => o.code === r.promo)) ? (
             <div className="flex w-full min-w-0 flex-wrap items-end gap-3">
               {!r.listed && <label className={`${field} flex-[1_1_7rem] min-[700px]:max-w-[12rem]`}>
                 <span className="text-xs text-muted-foreground" aria-hidden="true">Diskon (Rp)</span>
@@ -220,7 +229,10 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               )}
             </div>
           ) : (
-            <Button type="button" variant="ghost" size="sm" className="-ml-2.5 justify-self-start text-muted-foreground" aria-label={`${listable(former[r.item_id], r.price).length > 0 ? "Tambah diskon, promo, atau harga lama" : "Tambah diskon atau promo"} untuk ${r.name}`} onClick={() => patch(r.k, { more: true })}><Tag aria-hidden="true" /> {listable(former[r.item_id], r.price).length > 0 ? "Tambah diskon, promo, atau harga lama" : "Tambah diskon atau promo"}</Button>
+            <>
+            {r.promo && <input type="hidden" name={`promo:${i}`} value={r.promo} />}
+            {!r.promo && <Button type="button" variant="ghost" size="sm" className="-ml-2.5 justify-self-start text-muted-foreground" aria-label={`${listable(former[r.item_id], r.price).length > 0 ? "Tambah diskon, promo, atau harga lama" : "Tambah diskon atau promo"} untuk ${r.name}`} onClick={() => patch(r.k, { more: true })}><Tag aria-hidden="true" /> {listable(former[r.item_id], r.price).length > 0 ? "Tambah diskon, promo, atau harga lama" : "Tambah diskon atau promo"}</Button>}
+            </>
           )}
         </li>
       ))}
@@ -293,22 +305,23 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
 // ── Terima: the tender sheet ───────────────────────────────────────────────────────────────────────────────────
 // d: the EDC, transfer and QRIS details of the row, kept here so a refusal does not empty them (React resets the form after every answer).
 type Row = { k: number; method: TenderMethod; amount: string; tendered: string; d: Record<string, string> };
-export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient }: {
-  ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null;
+export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient, due = [], balance = null }: {
+  ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null; /** promo codes that ask for a payment of their own */ due?: PromoDue[]; /** what the patient has left in the clinic; null: not known here */ balance?: number | null;
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(receiveAction, {});
   // QRIS, VA and link are charges through the port (PortPanel), never a Terima row; the sheet shows them as not here.
   const PORT = ["qris", "va", "payment_link"];
   const tenders = given.map((t) => (PORT.includes(t.method) && t.available ? { ...t, available: false, blocked: "port_panel" as never } : t));
   const avail = tenders.filter((t) => t.available).map((t) => t.method);
-  const [rows, setRows] = useState<Row[]>(() => [{ k: 0, method: avail[0] ?? "cash", amount: thousands(outstanding), tendered: "", d: {} }]);
+  const asked = due[0] && (due[0].pay_method === "edc" ? "edc" : "qris_manual"); // q-market-2: the sheet opens with the way the code asks for
+  const [rows, setRows] = useState<Row[]>(() => [{ k: 0, method: asked && avail.includes(asked) ? asked : avail[0] ?? "cash", amount: thousands(outstanding), tendered: "", d: (asked === "edc" && due[0].pay_bank ? { bank: due[0].pay_bank } : {}) as Row["d"] }]);
   // The receipt panel stays until it is put away: after a part payment "Terima Sisa" opens the sheet again for the rest.
   const [seen, setSeen] = useState<string | null>(null);
   const receipt = s.receipt && s.receipt !== seen ? s.receipt : null;
-  const id = useId();
   const err = s.fields ?? {};
   const sum = useMemo(() => rows.reduce((t, r) => t + digits(r.amount), 0), [rows]);
   const remaining = Math.max(0, outstanding - sum);
+  const short = balance !== null && rows.reduce((t, r) => t + (r.method === "balance" ? digits(r.amount) : 0), 0) > balance; // more than the balance holds
   // Stays mounted after the page revalidates (fully paid): the receipt panel of this Terima, else nothing.
   if (!receipt && outstanding === 0) return null;
   if (receipt) {
@@ -316,13 +329,20 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
       <section aria-label="Pembayaran diterima" className="grid w-full min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">
         <FormNotice answer={s} />
         {s.change ? <p className="m-0 text-2xl font-bold tabular-nums">{`Kembalian ${rp(s.change)}`}</p> : null}
+        {s.taken && (
+          <p className="m-0 max-w-prose text-sm text-muted-foreground">
+            {`Shift Anda dibuka otomatis dan melanjutkan laci ${s.taken.from ? s.taken.from : "shift sebelumnya"} dengan modal awal ${rp(s.taken.amount)}. Cocokkan uangnya di laci. `}
+            <Link href={`/kasir/tutup/${s.taken.shift}`} className="font-medium text-primary underline underline-offset-2">Lihat Shift</Link>
+          </p>
+        )}
         <div className="flex min-w-0 flex-wrap gap-2">
           {outstanding > 0 && (
             <Button type="button" onClick={() => { setSeen(receipt); setRows([{ k: Date.now(), method: avail[0] ?? "cash", amount: thousands(outstanding), tendered: "", d: {} }]); }}>
               {`Terima Sisa ${rp(outstanding)}`}
             </Button>
           )}
-          <Link href={`/kasir/struk/${receipt}`} className={`${buttonVariants({ variant: outstanding > 0 ? "outline" : "default" })} no-underline`}>Lihat Struk</Link>
+          <PrintSlip receipt={receipt} main={outstanding === 0} />
+          <Link href={`/kasir/struk/${receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
           <a href={`/kasir/struk/${receipt}/pdf`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Buka PDF Struk</a>
           {/* 19:111 "setelah bayar: struk, saran janji berikutnya": the booking page opens with this patient prefilled. */}
           {patient && <Link href={`/jadwal/baru?${new URLSearchParams({ pasien: patient })}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Buat Janji Berikutnya</Link>}
@@ -336,9 +356,14 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
   const reason = (t: (typeof tenders)[number]) => (t.available || (t.blocked as string) === "port_panel" ? null : TENDER_BLOCKED[t.blocked ?? "payment_port"].reason);
   const blocked = [...new Set(tenders.map(reason))].filter((x) => x !== null);
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" className="min-w-0">
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" onKeyDown={enterMoves} className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
       <FormSection title="Terima Pembayaran" description="Pilih cara bayar, lalu isi jumlah yang diterima." stacked>
+      {due.map((x) => (
+        <p key={x.line_id} role="note" className="m-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+          {`Kode ${x.code} berlaku bila dibayar dengan ${payWith(x)}, sekaligus minimal ${rp(Math.min(x.amount, Math.max(outstanding, 1)))}. Kalau pasien memilih cara lain, lepas dulu kodenya.`}
+        </p>
+      ))}
       {rows.map((r, i) => (
         <fieldset key={r.k} className={`m-0 grid min-w-0 gap-4 border-0 border-border p-0 ${i > 0 ? "border-t pt-4" : ""}`}>
           <legend className="sr-only">{`Metode ${i + 1}`}</legend>
@@ -346,7 +371,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
           <div role="group" aria-label={`Metode bayar ${i + 1}`} className={chips}>
             {tenders.map((t) => (
               <button key={t.method} type="button" disabled={!t.available} aria-pressed={r.method === t.method}
-                onClick={() => t.method !== r.method && set(r.k, { method: t.method, d: {} })}
+                onClick={() => t.method !== r.method && set(r.k, { method: t.method, d: {}, ...(t.method === "balance" && balance !== null && digits(r.amount) > balance ? { amount: thousands(balance) } : {}) })}
                 className={chip(r.method === t.method)}>
                 {TENDER_ICON[t.method]}
                 {TENDER[t.method]}
@@ -365,12 +390,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
             )}
             {r.method === "edc" && (
               <>
-                {/* Two values only (DEC-135: 2–3 inline choices → segmented); none preselected, so nothing is recorded unless chosen. */}
-                <div className="grid min-w-0 content-start gap-1.5">
-                  <span id={`${id}-ct${r.k}`} className={FIELD_LABEL}>Jenis kartu</span>
-                  <FormSegmented name={`d:${i}:card_type`} allowEmpty value={r.d.card_type ?? ""} onValueChange={(v) => set(r.k, { d: { ...r.d, card_type: v } })} aria-labelledby={`${id}-ct${r.k}`}
-                    options={[{ value: "Debit", label: "Debit" }, { value: "Kredit", label: "Kredit" }]} />
-                </div>
+                <CardFields prefix={`d:${i}:`} value={r.d} onChange={(d) => set(r.k, { d })} />
                 <Field label="Bank">{(c) => <FormInput {...c} lock="letters" name={`d:${i}:bank`} {...detail(r, "bank")} placeholder="Contoh: BCA" />}</Field>
                 <Field label="Nomor trace">{(c) => <FormInput {...c} lock="digits" name={`d:${i}:trace`} {...detail(r, "trace")} placeholder="Contoh: 000123" />}</Field>
                 <Field label="Kode approval">{(c) => <FormInput {...c} lock="uppercaseCode" name={`d:${i}:approval_code`} {...detail(r, "approval_code")} placeholder="Contoh: 123456" />}</Field>
@@ -387,6 +407,21 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
               <Field label="Nomor referensi QRIS" help="RRN atau ID transaksi dari aplikasi bank/e-wallet, setelah dana masuk." error={err[`d:${i}:reference`]}>
                 {(c) => <FormInput {...c} lock="uppercaseCode" name={`d:${i}:reference`} {...detail(r, "reference")} required minLength={6} maxLength={60} placeholder="Contoh: 412345678901" />}
               </Field>
+            )}
+            {r.method === "paylater" && (
+              <>
+                <Field label="Penyedia" error={err[`d:${i}:provider`]}>
+                  {(c) => (
+                    <FormSelect {...c} name={`d:${i}:provider`} value={r.d.provider ?? ""} onChange={(e) => set(r.k, { d: { ...r.d, provider: e.target.value } })}>
+                      <option value="">Pilih penyedia</option>
+                      {PAYLATER_PROVIDERS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    </FormSelect>
+                  )}
+                </Field>
+                <Field label="Nomor referensi" help="Dari aplikasi atau mesin penyedia, setelah statusnya berhasil. Cicilannya urusan pasien dengan penyedia." error={err[`d:${i}:reference`]}>
+                  {(c) => <FormInput {...c} lock="uppercaseCode" name={`d:${i}:reference`} {...detail(r, "reference")} required minLength={4} maxLength={60} placeholder="Contoh: KRD-20261224-0012" />}
+                </Field>
+              </>
             )}
           </div>
           {rows.length > 1 && <Button type="button" variant="ghost" size="sm" className="-ml-2.5 justify-self-start text-destructive" onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}><Trash2 aria-hidden="true" /> Hapus metode ini</Button>}
@@ -406,10 +441,25 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
         <span className="text-muted-foreground">Sisa setelah isian ini</span> <span className="font-semibold" aria-live="polite">{rp(remaining)}</span>
       </p>
       {(s.error || !s.receipt) && <FormNotice answer={s} />}
-      <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > outstanding} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
+      <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > outstanding || short} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
       {sum > outstanding && <p role="alert" className="m-0 text-sm text-destructive">Jumlah melebihi sisa tagihan.</p>}
+      {short && <p role="alert" className="m-0 text-sm text-destructive">{`Saldo pasien ${rp(balance!)}. Kurangi jumlahnya, sisanya lewat Bagi Pembayaran.`}</p>}
       {sum < 1 && <p className={hint}>Isi jumlah yang diterima dulu.</p>}
       </FormSection>
+    </form>
+  );
+}
+
+// ── Lepas Kode (q-market-2): the code comes off an issued bill before any payment; the item is back at its full price ──
+export function TakeOffPromoForm({ ctx, line, code, name, full, invoiceTotal }: { ctx: RenderedContext; line: string; code: string; name: string; /** the discount that goes away */ full: number; invoiceTotal: number }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(takeOffPromoAction, {});
+  if (s.ok) return <FormNotice answer={s} />;
+  return (
+    <form action={act} key={`q${s.n ?? 0}`} aria-label={`Lepas kode ${code} dari ${name}`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="line" value={line} />
+      <ConfirmSubmit label="Lepas Kode" ariaLabel={`Lepas kode ${code} dari ${name}`} variant="outline" pending={pending}
+        ask={`Diskon ${rp(full)} untuk ${name} dibatalkan. Total tagihan menjadi ${rp(invoiceTotal + full)}. Kuota kodenya kembali.`} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -594,17 +644,21 @@ export function DepositReceiveForm({ ctx, appointment, amount, balance = 0 }: { 
   }, {});
   const kept = useKept(s);
   const [method, setMethod] = useState<DepositMethod>("cash");
+  const [card, setCard] = useState<Record<string, string>>({});
   const id = useId();
   if (s.receipt) {
     return (
       <div className="grid min-w-0 gap-2">
         <FormNotice answer={s} />
-        <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start text-sm font-medium text-primary no-underline hover:underline">Lihat Struk</Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <PrintSlip receipt={s.receipt} size="sm" />
+          <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "ghost", size: "sm" })} no-underline`}>Lihat Struk</Link>
+        </div>
       </div>
     );
   }
   return (
-    <form action={act} key={`d${s.n ?? 0}`} aria-label="Terima DP booking" className="grid min-w-0 gap-2">
+    <form action={act} key={`d${s.n ?? 0}`} aria-label="Terima DP booking" onKeyDown={enterMoves} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="appointment" value={appointment} /><input type="hidden" name="amount" value={amount} />
       <div className="grid min-w-0 max-w-sm gap-1">
         <span id={`${id}-m`} className={FIELD_LABEL}>Metode</span>
@@ -619,6 +673,7 @@ export function DepositReceiveForm({ ctx, appointment, amount, balance = 0 }: { 
       {method === "balance" && <p className={hint}>{`Dipotong dari saldo pasien. Sisa saldo ${rp(balance - amount)}.`}</p>}
       {(method === "edc" || method === "transfer") && (
         <div className={grid2}>
+          {method === "edc" && <CardFields value={card} onChange={setCard} />}
           <label className={field}><span className={FIELD_LABEL}>Bank</span><FormInput lock="letters" name="bank" {...kept("bank")} placeholder="Contoh: BCA" /></label>
           <label className={field}><span className={FIELD_LABEL}>Referensi</span><FormInput name="reference" {...kept("reference")} maxLength={60} placeholder="Nomor referensi atau trace" /></label>
         </div>
@@ -728,24 +783,25 @@ export function BillForm({ ctx, visit }: { ctx: RenderedContext; visit: string }
 }
 
 // E1-01 Jual Paket: one package (quantity 1) for the patient, no visit; optional closing BC at sale (E1-17). Then Terima the DP.
-export function PackageSaleForm({ ctx, patient, branch, packages, bcs, preset }: {
+export function PackageSaleForm({ ctx, patient, branch, packages, bcs, preset, offers = [] }: {
   ctx: RenderedContext; patient: string; branch: string | null; packages: { item_id: string; name: string; price: number | null }[];
-  bcs: { id: string; name: string }[]; preset?: { item?: string; bc?: string };
+  bcs: { id: string; name: string }[]; preset?: { item?: string; bc?: string }; offers?: PromoOffer[];
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(issueAction, {});
   // preset (N01): the package and BC the row "Paket dipilih" names; only what this branch offers is taken over.
   const [pick, setPick] = useState(packages.some((x) => x.item_id === preset?.item && x.price != null) ? preset!.item! : "");
   const [bc, setBc] = useState(bcs.some((b) => b.id === preset?.bc) ? preset!.bc! : ""); // kept through a refusal
   const id = useId();
+  const [promo, setPromo] = useState("");
   const chosen = packages.find((x) => x.item_id === pick);
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Jual paket" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="sale" value="package" /><input type="hidden" name="patient" value={patient} />
       {branch && <input type="hidden" name="branch" value={branch} />}
-      {pick && <><input type="hidden" name="item:0" value={pick} /><input type="hidden" name="qty:0" value="1" /></>}
+      {pick && <><input type="hidden" name="item:0" value={pick} /><input type="hidden" name="qty:0" value="1" />{promo && <input type="hidden" name="promo:0" value={promo} />}</>}
       <div className={grid2}>
         <label htmlFor={`${id}-p`} className={field}><span className={FIELD_LABEL}>Paket</span>
-          <FormCombobox id={`${id}-p`} value={pick} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari paket…">
+          <FormCombobox id={`${id}-p`} value={pick} onChange={(e) => { setPick(e.target.value); setPromo(""); }} searchPlaceholder="Cari paket…">
             <option value="">Pilih paket…</option>
             {packages.map((x) => <option key={x.item_id} value={x.item_id} disabled={x.price == null}>{`${x.name} · ${x.price == null ? "harga belum ada" : rp(x.price)}`}</option>)}
           </FormCombobox>
@@ -760,6 +816,7 @@ export function PackageSaleForm({ ctx, patient, branch, packages, bcs, preset }:
       {chosen?.price != null && (
         <p className={`${hint} tabular-nums`}>{`Harga ${rp(chosen.price)}. Bayar penuh atau minimal DP paket di halaman pembayaran; sesi terbuka sesuai nilai yang dibayar.`}</p>
       )}
+      {chosen?.price != null && <PromoOffers name={chosen.name} offers={offersFor(offers, pick)} bill={chosen.price} chosen={promo} onPick={setPromo} />}
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <SubmitButton pendingLabel="Memproses…" aria-disabled={!pick} aria-describedby={pick ? undefined : `${id}-why`}>Terbitkan Tagihan Paket</SubmitButton>

@@ -46,7 +46,7 @@ export function ReportForm({ ctx, branch, patients, now, from }: { ctx: Rendered
     );
   }
   return (
-    <form action={act} aria-label="Catat insiden" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
+    <form action={act} aria-label="Catat insiden" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="branch" value={branch} />
       {from && <><input type="hidden" name="source_patient" value={chosen} />{"executionId" in from.source ? <input type="hidden" name="execution" value={from.source.executionId} /> : <input type="hidden" name="complaint" value={from.source.complaintId} />}</>}
       <FormSection title="Kejadian" description="Laporan dibaca Penanggung Jawab Klinik, Owner dan Auditor.">

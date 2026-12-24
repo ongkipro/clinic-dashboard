@@ -11,7 +11,7 @@ import { loadDetail } from "../../data";
 import { periodTabs } from "../../period";
 import { BranchDetail } from "../../view";
 
-export const metadata: Metadata = { title: "Detail Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Detail Cabang" };
 type SP = Record<string, string | string[] | undefined>;
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {
@@ -22,7 +22,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   if (r.kind === "not-found") notFound();
   if (r.kind !== "ok") return <ListPage as="section" title="Cabang" state={{ kind: "permission", object: "cabang", page: "/ringkasan/owner" }} />;
   const filters = periodTabs(r.periods.kind, (k) => `/ringkasan/owner/cabang/${r.branch.id}?periode=${k}`);
-  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} filters={filters} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison }} state={{ kind: "ready", data: r.data }} />;
+  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} filters={filters} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison, whole: r.periods.whole }} target={r.target} state={{ kind: "ready", data: r.data }} />;
 }
 
 export default function CabangDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {

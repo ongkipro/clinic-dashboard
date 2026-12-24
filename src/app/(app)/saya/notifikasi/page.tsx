@@ -23,7 +23,7 @@ import { AckForm, ToBranch } from "./forms";
 import { requestLines } from "./request-lines";
 import { subjectLink } from "./links";
 
-export const metadata: Metadata = { title: "Notifikasi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Notifikasi" };
 const TITLE = "Notifikasi";
 const LIMIT = 100;
 const clock = new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -39,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const { rows, more, about } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
     const read = await list(db, { open: !all, limit: LIMIT + 1 });
     const found = read.slice(0, LIMIT);
-    return { rows: found, more: read.length > LIMIT, about: await requestLines(db, found) }; // what a decided request of this person was about
+    return { rows: found, more: read.length > LIMIT, about: await requestLines(db, found, rc.active.context.actingRole) }; // what a decided request was about; which visit an intake belongs to
   });
   const viewer = { role: rc.active.context.actingRole, branchId: rc.active.context.activeBranchId };
   const count = more ? undefined : rows.length; // of the open tab; the other one is not read
@@ -50,11 +50,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const wide = days.length === 1 && days[0].rows.length > 1 && "@t5/page:-mb-px @t5/page:grid-cols-2 @t5/page:divide-y-0 @t5/page:[&>li]:border-b";
   return (
     <Announcer key={all ? "semua" : "terbuka"}>
-      <ListPage pair as="section" title={TITLE} subtitle="Hal yang perlu Anda ketahui atau kerjakan, terbaru dulu." filters={filters}
+      <ListPage pair as="section" title={TITLE} subtitle={rows.some((n) => !n.acknowledged && !n.settledAt) ? "Terbaru dulu. Tandai Selesai berlaku untuk semua staf yang menerimanya." : "Hal yang perlu Anda ketahui atau kerjakan, terbaru dulu."} filters={filters}
         toolbar={
           <>
             <Announcement />
-            {rows.some((n) => !n.acknowledged && !n.settledAt) && <p className="m-0 text-sm text-muted-foreground">Tandai Selesai berlaku untuk semua staf yang menerima notifikasi yang sama.</p>}
           </>
         }
         state={rows.length === 0 && all ? { kind: "empty", message: "Belum ada notifikasi." } : { kind: "rows" }}>

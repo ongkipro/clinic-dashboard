@@ -12,8 +12,7 @@ import { endMembership, removeRole, revokeSession, setBranch, setDuty } from "..
 import { STALE_CONTEXT, staleContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
 import { assignRole, decideRoleRequest } from "../roles/roles";
-import { leftBehind } from "../../scheduling/appointments/conflicts";
-import { endMembershipOn, type ReleaseKind, releaseLeft, replaceStaff, withdrawEnd } from "./leaving";
+import { endMembershipOn, leftNow, type ReleaseKind, releaseLeft, replaceStaff, withdrawEnd } from "./leaving";
 import { cancelInvite, invite, listStaff } from "./staff";
 
 export type ActionState = { error?: string; ok?: string; link?: string; n?: number };
@@ -30,7 +29,7 @@ const MESSAGES: Record<string, string> = {
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah data staf.",
 };
 
-async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<T>): Promise<T | ActionState> {
+async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<T>, say?: Record<string, string>): Promise<T | ActionState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: MESSAGES.ERR_FORBIDDEN };
@@ -38,7 +37,7 @@ async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof w
   try {
     return await withTenantContext(await appPool(), rc.active.context, fn);
   } catch (e) {
-    if (e instanceof CommandError) return { error: MESSAGES[e.code] ?? MESSAGES.ERR_FORBIDDEN };
+    if (e instanceof CommandError) return { error: say?.[e.code] ?? MESSAGES[e.code] ?? MESSAGES.ERR_FORBIDDEN };
     throw e;
   }
 }
@@ -54,7 +53,13 @@ export async function inviteAction(_p: ActionState, f: FormData): Promise<Action
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) || name.length < 2 || roles.length === 0) {
     return { error: "Isi email, nama dan minimal satu peran." };
   }
-  const r = await inContext(f, (db) => invite(db, { email, name, roles, branchIds }));
+  if (name.length > 120) return { error: "Nama paling panjang 120 huruf." };
+  if (branchIds.length === 0 && roles.some((r) => BRANCH_ROLES.includes(r))) return { error: "Pilih minimal satu cabang untuk peran ini." };
+  // The link is shown once: when its answer got lost, the way on is to cancel the waiting invitation and make another.
+  const r = await inContext(f, (db) => invite(db, { email, name, roles, branchIds }), {
+    ERR_IDEMPOTENCY_CONFLICT: "Undangan untuk email ini masih menunggu. Kalau tautannya hilang, batalkan di tab Undangan lalu buat lagi.",
+    ERR_VERSION_CONFLICT: "Email ini sudah terdaftar sebagai staf klinik ini, termasuk yang sudah berhenti. Ubah perannya di halaman staf itu, atau pakai email lain.",
+  });
   if ("error" in r) return r as ActionState;
   revalidatePath("/staf");
   const origin = process.env.APP_URL ?? "";
@@ -109,11 +114,14 @@ export async function revokeSessionAction(p: ActionState, f: FormData): Promise<
   return { ok: session ? "Sesi dicabut. Perangkat itu keluar pada permintaan berikutnya." : "Semua sesi dicabut.", n: (p.n ?? 0) + 1 };
 }
 
-// HYG-AUDIT-117: ending access is never held up by appointments here (IAM-16), but the answer names the ones left in that person's name.
-// Read after the commit, so a failed read cannot undo the revocation.
+// HYG-AUDIT-117: ending access is never held up by open work (IAM-16), but the answer names what is left in that person's name, by the list
+// of Pekerjaan yang Ditinggalkan. Read after the commit, so a failed read cannot undo the revocation.
 async function leftBehindNote(f: FormData, staffId: string): Promise<string> {
-  const r = await inContext(f, (db) => leftBehind(db, staffId)).catch(() => null);
-  return r && "count" in r ? ` Masih ada ${r.count} janji temu mendatang atas nama staf ini, terdekat ${r.first}. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk mengganti petugasnya.` : "";
+  const r = await inContext(f, (db) => leftNow(db, staffId)).catch(() => null);
+  if (!r || !("counts" in r) || r.counts.length === 0) return "";
+  if (!r.first) return " Masih ada pekerjaan atas nama staf ini. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk membaginya.";
+  const day = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: r.first.timezone }).format(r.first.at);
+  return ` Masih ada ${r.appointments} janji temu mendatang atas nama staf ini, terdekat ${day} di ${r.first.branch}. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk mengganti petugasnya.`;
 }
 
 export async function endMembershipAction(p: ActionState, f: FormData): Promise<ActionState> {

@@ -7,7 +7,7 @@ import { loadFrame } from "../../data";
 import { Fresh, SupplierForm } from "../../forms";
 import { branchQ, Main, NotOkState } from "../../frame";
 
-export const metadata: Metadata = { title: "Tambah Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tambah Pemasok — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { cabang } = await searchParams;

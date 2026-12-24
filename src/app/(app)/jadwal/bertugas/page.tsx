@@ -1,5 +1,6 @@
 // Bertugas Hari Ini (GAPS N02): who works at the branch today, for the front desk and Central CS, who cannot open Jadwal Staf. Names, roles and
 // hours; a person who is away stands last as "Tidak hadir", without the reason. A read only.
+import { Stethoscope } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -14,7 +15,7 @@ import type { OnDuty } from "../../../../modules/scheduling/rosters/duty";
 import { dayLabel, ZONE } from "../../antrean/labels";
 import { loadBertugas } from "./data";
 
-export const metadata: Metadata = { title: "Bertugas Hari Ini — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Bertugas Hari Ini" };
 type Q = { cabang?: string };
 const HEAD = { title: "Bertugas Hari Ini", subtitle: "Staf yang terjadwal bekerja di cabang ini hari ini." };
 
@@ -35,9 +36,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   ];
   const staff = [...p.staff.filter((s) => !s.away), ...p.staff.filter((s) => s.away)]; // who can be asked today stands first
   return (
-    <ListPage as="section" title={HEAD.title} subtitle={`${p.branch.name} · ${dayLabel(p.today)}`}
+    <ListPage as="section" title={HEAD.title} subtitle={`${p.branch.name} · ${dayLabel(p.today)}`} secondary={[{ label: "Jadwal Dokter", href: "/jadwal/dokter", icon: <Stethoscope aria-hidden="true" /> }]}
       branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/bertugas" />}
-      state={staff.length === 0 ? { kind: "empty", message: "Belum ada staf terjadwal hari ini. Jadwal diisi manajer di Jadwal Staf." } : { kind: "rows" }}>
+      state={staff.length === 0 ? { kind: "empty", message: "Belum ada staf terjadwal hari ini. Jadwal diisi manajer di Jadwal Praktik." } : { kind: "rows" }}>
       <TableOrRows label="Staf hari ini" columns={columns} rows={staff} rowKey={(s) => s.id} row={(s) => (
         <WorkRow key={s.id} person name={s.name} detail={roles(s)} next={s.away ? state(s) : <span className="tabular text-sm text-foreground">{hours(s)}</span>} />
       )} />

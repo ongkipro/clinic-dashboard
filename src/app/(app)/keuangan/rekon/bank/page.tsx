@@ -18,10 +18,9 @@ import { instant, rp } from "../../kewajiban/labels";
 import { loadBank, READERS } from "./data";
 import { AccountSheet, BalanceSheet, CloseAccount } from "./forms";
 
-export const metadata: Metadata = { title: "Saldo Bank — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Saldo Bank" };
 const TITLE = "Saldo Bank";
-const SUBTITLE = "Saldo rekening koran di akhir bulan, disandingkan dengan akun Bank di buku besar.";
-const BACK = { label: "Rekonsiliasi", href: "/keuangan/rekon" };
+const SUBTITLE = "Rekening koran disandingkan dengan buku besar.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const link = "font-medium text-primary underline underline-offset-2";
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -55,7 +54,7 @@ async function Body({ searchParams }: Props) {
     ...(d.waiting > 0 ? [["Transaksi yang belum masuk buku besar", `${d.waiting} transaksi`] as [string, string]] : []),
   ];
   return (
-    <ListPage as="section" title={TITLE} subtitle={`${name}. ${SUBTITLE}`} back={BACK} state={{ kind: "rows" }} actionSlot={writes && <AccountSheet ctx={ctx} first={d.accounts.length === 0} />}
+    <ListPage as="section" title={TITLE} subtitle={`${name}. ${SUBTITLE}`} state={{ kind: "rows" }} actionSlot={writes && <AccountSheet ctx={ctx} first={d.accounts.length === 0} />}
       toolbar={(
         <form method="get" action="/keuangan/rekon/bank" aria-label="Pilih bulan" className={FILTER_FORM}>
           <FilterFields applied={d.month === r.last ? [] : [{ label: `Bulan: ${name}`, clearHref: "/keuangan/rekon/bank" }]} resetHref="/keuangan/rekon/bank">
@@ -92,7 +91,7 @@ async function Body({ searchParams }: Props) {
 export default function SaldoBankPage({ searchParams }: Props) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<ListPage as="section" title={TITLE} subtitle={SUBTITLE} back={BACK} state={{ kind: "loading" }} />}><Body searchParams={searchParams} /></Suspense>
+      <Suspense fallback={<ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "loading" }} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );
 }

@@ -26,6 +26,7 @@ export const bankCompare = (db: pg.ClientBase, month: string) => call(async () =
 
 export type SettlementDesk = {
   rows: { id: string; branch_id: string; method: SettlementMethod; day: string; gross: number; received: number; fee: number; reference: string }[];
+  split?: { branch_id: string; method: "edc" | "paylater"; label: string; count: number; amount: number }[]; // the period's card instalments ("6") and paylater providers ("Kredivo")
   open: { branch_id: string; method: SettlementMethod; amount: number }[]; // what a provider still has to pay, as of today
 };
 export const settlementDesk = (db: pg.ClientBase, o: { from: string; to: string; branchId: string | null }) => {

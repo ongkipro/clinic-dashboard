@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
 const site = (body: string) =>
   ({
     brand: "Klinik Senja", slug: "klinik-senja", accent: null, logo: null, sections: { treatments: true, branches: true, doctors: false },
+    builtAt: "2026-12-23T18:00:00Z", // 24 December in Jakarta
     branches: [{ slug: "bsd", name: "Cabang BSD", whatsapp: "+6281234567890" }], treatments: [],
     legalPages: { "kebijakan-pembatalan": { kind: "kebijakan-pembatalan", version: 1, templateSha256: "", body } },
   }) as unknown as PublicSiteDto;
@@ -23,6 +24,7 @@ describe("published policy page", () => {
   it("leaves out only the standard title line of the stored text and links the phone number", () => {
     const html = policy(`Kebijakan Pembatalan dan Perubahan Jadwal Klinik Senja\n\n${RULE}`);
     expect(html).not.toContain("dan Perubahan Jadwal Klinik Senja");
+    expect(html).toContain("Versi 1, berlaku sejak 24 Desember 2026");
     expect(html).toContain('href="tel:+6281234567890"');
     expect(html).toContain("+62 812-3456-7890</a> paling lambat sehari sebelumnya.");
   });

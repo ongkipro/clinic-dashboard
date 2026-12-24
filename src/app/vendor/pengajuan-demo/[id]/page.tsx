@@ -8,12 +8,14 @@ import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../../../../components/art/scenes";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { demoApplication } from "../../../../modules/vendor/demo/demo";
-import { BRANCH_LABEL, CLEARED_WHATSAPP, pastKeep, ROLE_LABEL, SOURCE_LABEL, STATE_LABEL, STATE_TONE } from "../../../../modules/vendor/demo/labels";
+import { BRANCH_LABEL, CLEARED_WHATSAPP, pastKeep, ROLE_LABEL, SOURCE_LABEL, STATE_LABEL, STATE_TONE, TOLD_CHANNEL } from "../../../../modules/vendor/demo/labels";
 import { formatPhone } from "../../../../lib/phone";
+import { demoAfter, demoBefore, KEEP_HOURS } from "../../../../lib/ready-messages";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, whenWib } from "../../_lib/shell";
 import { ClearForm } from "./clear-form";
 import { StateForm } from "./state-form";
+import { TellForm } from "./tell-form";
 import s from "../../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Pengajuan Demo" };
@@ -60,7 +62,10 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
   }
   if (!r.ok) throw new Error("vendor_console_demo_application refused");
   const { application: a, events } = r.data;
-  const cleared = a.whatsapp === CLEARED_WHATSAPP; // vendor_console_demo_application_clear (0228)
+  const cleared = a.cleared_at !== null;
+  const now = new Date();
+  const late = pastKeep(a.state_changed_at, now);
+  const number = a.whatsapp !== CLEARED_WHATSAPP; // after the clearing it stays only until the applicant is told (0334)
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={a.clinic_name}>
       <div className={s.page}>
@@ -86,7 +91,7 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
               <div>
                 <dt>WhatsApp</dt>
                 <dd>
-                  {cleared ? "Data dihapus" : (
+                  {!number ? "Data dihapus" : (
                     <a className={s.rowLink} href={`https://wa.me/${a.whatsapp.replace(/^\+/, "")}`} target="_blank" rel="noopener noreferrer">
                       {formatPhone(a.whatsapp)}
                     </a>
@@ -109,13 +114,21 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
           </section>
           <div className="min-w-0 @min-[54rem]:col-start-2 @min-[54rem]:row-span-4 @min-[54rem]:row-start-1">
             {cleared ? (
-              <section className={s.section}>
-                <p className={s.boxText}>Data pemohon sudah dihapus. Yang tersisa hanya status dan tanggalnya.</p>
-              </section>
+              <div className="grid min-w-0 gap-5">
+                <section className={s.section}>
+                  <p className={s.boxText}>Data pemohon sudah dihapus. Yang tersisa hanya status dan tanggalnya.</p>
+                </section>
+                {a.tell_after && <TellForm id={a.id} state={a.state} phase="after" text={demoAfter(new Date(a.cleared_at!))} phone={a.whatsapp} />}
+              </div>
             ) : (
               <div className="grid min-w-0 gap-5">
                 <StateForm id={a.id} state={a.state} />
-                {a.state !== "jadi_tenant" && <ClearForm id={a.id} state={a.state} late={pastKeep(a.state_changed_at, new Date())} />}
+                {a.state !== "jadi_tenant" && late && (a.told_at ? (
+                  <section className={s.section}>
+                    <p className={s.boxText}>{a.told_channel === "unreachable" ? `Dicatat tidak bisa dihubungi pada ${whenWib(a.told_at)}.` : `Sudah dikabari lewat ${TOLD_CHANNEL[a.told_channel ?? ""] ?? "pesan"} pada ${whenWib(a.told_at)}.`} Datanya dihapus sendiri, paling cepat 3 x 24 jam setelah dikabari. Kalau orangnya ingin tetap disimpan, ubah statusnya: masa simpannya dihitung lagi.</p>
+                  </section>
+                ) : <TellForm id={a.id} state={a.state} phase="before" text={demoBefore(a.clinic_name, new Date(now.getTime() + (KEEP_HOURS + 24) * 3_600_000))} phone={a.whatsapp} />)}
+                {a.state !== "jadi_tenant" && <ClearForm id={a.id} state={a.state} />}
               </div>
             )}
           </div>

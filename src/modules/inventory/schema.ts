@@ -49,6 +49,7 @@ export const stockItems = pgTable(
     unit: text("unit").notNull(),
     vialSize: numeric("vial_size"),
     openedUseHours: integer("opened_use_hours"),
+    openedUseSource: text("opened_use_source"), // P10 (0329): the leaflet the hours come from
     storage: text("storage", { enum: STOCK_STORAGE_KINDS }).notNull().default("ruang"),
     registrationNo: text("registration_no"),
     highValue: boolean("high_value").notNull().default(false),
@@ -83,6 +84,7 @@ export const stockItems = pgTable(
       and (${t.purchaseUnit} is null or ${t.purchaseUnit} ~ '^[a-zA-Z][a-zA-Z0-9.]{0,11}$')
       and (${t.packSize} is null or ${t.packSize} between 0.0001 and 1000000 and scale(${t.packSize}) <= 4)`),
     check("stock_items_patient_use_check", sql`${t.patientUse} is null or ${t.patientUse} in (${inList(PATIENT_USES)})`),
+    check("stock_items_opened_use_source_check", sql`${t.openedUseSource} is null or length(btrim(${t.openedUseSource})) between 5 and 200`),
     check("stock_items_material_class_check", sql`${t.materialClass} in (${inList(MATERIAL_CLASSES)})`),
   ],
 );
@@ -180,7 +182,7 @@ export const openedVials = pgTable(
     uniqueIndex("opened_vials_one_open").on(t.tenantId, t.batchId, t.depotId).where(sql`state = 'open'`),
     check("opened_vials_check", sql`${qty(t.remaining, "0", "100000")} and ${t.useBy} > ${t.openedAt}
       and ${t.state} in (${inList(VIAL_STATES)}) and ((${t.state} = 'open') = (${t.closedAt} is null))
-      and ${t.openedAs} in ('pharmacist')`),
+      and ${t.openedAs} in ('pharmacist','doctor','nurse','therapist')`),
   ],
 );
 
@@ -910,7 +912,8 @@ export const stockItemProfiles = pgTable(
     unique("stock_item_profiles_tenant_id_id_key").on(t.tenantId, t.id),
     unique("stock_item_profiles_command_key").on(t.tenantId, t.commandKey),
     index("stock_item_profiles_item_idx").on(t.tenantId, t.itemId, t.at),
-    check("stock_item_profiles_check", sql`${t.productGroup} in ('prescription','otc','cosmetic','device','compounded') and ${t.as} = 'pharmacist'
+    check("stock_item_profiles_check", sql`${t.productGroup} in ('prescription','otc','cosmetic','device','compounded')
+      and (${t.as} = 'pharmacist' or ${t.as} = 'facility_head' and ${t.productGroup} in ('cosmetic','device'))
       and not (${t.injectable} and ${t.productGroup} = 'cosmetic')
       and (${t.maker} is null or length(btrim(${t.maker})) between 2 and 120)
       and (${t.form} is null or length(btrim(${t.form})) between 2 and 60)
@@ -1038,5 +1041,61 @@ export const stockSamples = pgTable(
     index("stock_samples_branch_idx").on(t.tenantId, t.branchId, t.recordedAt),
     check("stock_samples_check", sql`${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and ${t.recordedAs} = 'pharmacist'
       and ${t.quantity} > 0 and scale(${t.quantity}) <= 4 and (${t.note} is null or length(btrim(${t.note})) between 3 and 300)`),
+  ],
+);
+// P14 (0330): the letter behind a recalled batch and when the goods went back; every save is a new row, the newest counts.
+export const stockRecallLetters = pgTable(
+  "stock_recall_letters",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    recallClass: text("recall_class", { enum: ["I", "II", "III"] }),
+    letterNo: text("letter_no"),
+    letterDate: date("letter_date"),
+    returnBy: date("return_by"),
+    returnedOn: date("returned_on"),
+    note: text("note"),
+    commandKey: text("command_key").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_recall_letters_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_recall_letters_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_recall_letters_batch_fk", columns: [t.tenantId, t.branchId, t.batchId], foreignColumns: [stockBatches.tenantId, stockBatches.branchId, stockBatches.id] }).onDelete("restrict"),
+    unique("stock_recall_letters_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("stock_recall_letters_command_key").on(t.tenantId, t.commandKey),
+    index("stock_recall_letters_batch_idx").on(t.tenantId, t.batchId, t.at),
+    check("stock_recall_letters_check", sql`num_nonnulls(${t.recallClass}, ${t.letterNo}, ${t.letterDate}, ${t.returnBy}, ${t.returnedOn}) > 0
+      and (${t.recallClass} is null or ${t.recallClass} in ('I','II','III')) and (${t.letterNo} is null or length(btrim(${t.letterNo})) between 1 and 80)
+      and (${t.returnBy} is null or ${t.letterDate} is null or ${t.returnBy} >= ${t.letterDate}) and (${t.note} is null or length(btrim(${t.note})) between 3 and 300)
+      and ${t.as} = 'pharmacist' and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
+  ],
+);
+// P15 (0330): to whom a carried out destruction was reported, when and under which number; the newest row counts.
+export const stockDisposalNotices = pgTable(
+  "stock_disposal_notices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    disposalId: uuid("disposal_id").notNull(), // stock_disposals (0147) has no Drizzle table; its foreign key is in the migration
+    reportedTo: text("reported_to").notNull(),
+    reportedOn: date("reported_on").notNull(),
+    reportNo: text("report_no"),
+    commandKey: text("command_key").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_disposal_notices_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_disposal_notices_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_disposal_notices_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("stock_disposal_notices_command_key").on(t.tenantId, t.commandKey),
+    index("stock_disposal_notices_disposal_idx").on(t.tenantId, t.disposalId, t.at),
+    check("stock_disposal_notices_check", sql`length(btrim(${t.reportedTo})) between 3 and 120 and (${t.reportNo} is null or length(btrim(${t.reportNo})) between 1 and 80)
+      and ${t.as} = 'pharmacist' and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
   ],
 );

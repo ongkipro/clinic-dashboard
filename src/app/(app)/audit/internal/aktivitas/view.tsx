@@ -8,6 +8,7 @@ import { ItemCell, PersonCell } from "../../../../../components/templates/person
 import { TableOrRows } from "../../../../../components/templates/rows";
 import { ListPage, Row } from "../../../../../components/templates/templates";
 import { FormDateRangePicker } from "../../../../../components/ui/form-date";
+import { BranchSelect } from "../../../../../components/shell/branch-select";
 import { FormSelect } from "../../../../../components/ui/form-select";
 import { UNUSUAL_KINDS, UNUSUAL_LIMIT, type UnusualPerson, type UnusualRow, type UnusualTotal } from "../../../../../modules/reporting/review/review";
 import { PlainRow } from "../../../keuangan/plain-row";
@@ -24,9 +25,9 @@ const marks = (r: UnusualRow) => r.marks.map((m) => MARK_LABEL[m]).join(", ");
 const who = (p: UnusualPerson | null) => (p ? `${p.name ?? "Staf"}${p.role ? ` (${roleLabel(p.role)})` : ""}` : null);
 const Who = ({ p }: { p: UnusualPerson | null }) => (p ? <PersonCell name={p.name ?? "Staf"} role={p.role ? roleLabel(p.role) : undefined} detail={p.role ? roleLabel(p.role) : undefined} /> : <span className="text-muted-foreground">Tidak ada</span>);
 
-function columns(branch: (id: string) => string, reasons: boolean): [DataColumn<UnusualRow>, ...DataColumn<UnusualRow>[]] {
+function columns(branch: (id: string) => string, reasons: boolean, role: string): [DataColumn<UnusualRow>, ...DataColumn<UnusualRow>[]] {
   return [
-    { id: "jenis", label: "Kejadian", cell: (r) => <ItemCell name={KIND_LABEL[r.kind]} href={subjectHref(r)} code={<>{marks(r) && <span className="block">{marks(r)}</span>}<UntilTier at="t4">{branch(r.branch_id)}</UntilTier></>} /> },
+    { id: "jenis", label: "Kejadian", cell: (r) => <ItemCell name={KIND_LABEL[r.kind]} href={subjectHref(r, role)} code={<>{marks(r) && <span className="block">{marks(r)}</span>}<UntilTier at="t4">{branch(r.branch_id)}</UntilTier></>} /> },
     { id: "waktu", label: "Waktu", cell: (r) => <time dateTime={r.at} className="whitespace-nowrap tabular-nums">{formatDateTime(r.at)}</time> },
     { id: "cabang", label: "Cabang", at: "t4", cell: (r) => branch(r.branch_id) },
     { id: "pemohon", label: "Diminta atau dilakukan", cell: (r) => <Who p={r.by} /> },
@@ -55,16 +56,16 @@ function People({ id, title, description, rows }: { id: string; title: string; d
   );
 }
 
-export function ActivityView({ data: d, today }: { data: ActivityData; today: string }) {
+export function ActivityView({ data: d, today, header = "" }: { data: ActivityData; today: string; header?: string }) {
+  const picked = d.branch_id && d.branch_id !== header ? d.branch_id : null; // chosen here, not in the header
   const branch = (id: string) => d.branches.find((b) => b.id === id)?.name ?? "Cabang";
   const month = d.from === `${today.slice(0, 8)}01` && d.to === today;
   const span = month ? {} : { dari: d.from, sampai: d.to };
   const kind = d.kinds?.[0] ?? null;
   const tampil = d.people_view ? "orang" : null;
-  const link = (o: Parameters<typeof activityHref>[0] = {}) => activityHref({ ...span, cabang: d.branch_id, jenis: kind, tampil, ...o });
+  const link = (o: Parameters<typeof activityHref>[0] = {}) => activityHref({ ...span, cabang: picked, jenis: kind, tampil, ...o });
   const applied: AppliedFilter[] = [
     ...(month ? [] : [{ label: `Periode: ${formatDay(d.from)} – ${formatDay(d.to)}`, clearHref: link({ dari: undefined, sampai: undefined }) }]),
-    ...(d.branch_id ? [{ label: `Cabang: ${branch(d.branch_id)}`, clearHref: link({ cabang: null }) }] : []),
     ...(kind && !d.people_view ? [{ label: `Kejadian: ${KIND_LABEL[kind]}`, clearHref: link({ jenis: null }) }] : []),
   ];
   const total = Object.entries(d.counts).reduce((s, [k, n]) => s + (d.kinds && !(d.kinds as string[]).includes(k) ? 0 : n ?? 0), 0);
@@ -74,24 +75,19 @@ export function ActivityView({ data: d, today }: { data: ActivityData; today: st
       as="section"
       back={BACK}
       title={ACTIVITY_TITLE}
-      subtitle="Tindakan uang dan stok yang perlu dilihat. Masuk daftar ini belum berarti ada yang salah."
+      subtitle="Uang dan stok yang perlu dilihat. Ada di sini belum berarti salah."
       sortLabel="Tampilan"
       sort={[{ label: "Kejadian", href: link({ tampil: null }), active: !d.people_view }, { label: "Per orang, 30 hari", href: link({ tampil: "orang" }), active: d.people_view }]}
       state={d.people_view || d.rows.length > 0 ? { kind: "rows" } : applied.length > 0 ? { kind: "filtered-empty", message: "Tidak ada kejadian untuk filter ini.", clearHref: ACTIVITY_PATH } : { kind: "empty", message: "Tidak ada kejadian yang perlu dilihat bulan ini." }}
+      branch={<BranchSelect all={header === ""} ctx={{ b: header }} branches={d.branches} active={d.branch_id ?? ""} path={ACTIVITY_PATH} keep={{ ...span, jenis: kind ?? undefined, tampil: tampil ?? undefined }} />}
       toolbar={
         <form method="get" action={ACTIVITY_PATH} aria-label="Filter aktivitas mencurigakan" className={FILTER_FORM}>
+          {picked && <input type="hidden" name="cabang" value={picked} />}
           {tampil && <input type="hidden" name="tampil" value={tampil} />}
           <FilterFields applied={applied} resetHref={ACTIVITY_PATH}>
             <label className={field}>
               Periode
               <FormDateRangePicker defaultFrom={d.from} defaultTo={d.to} max={today} />
-            </label>
-            <label className={field}>
-              Cabang
-              <FormSelect name="cabang" defaultValue={d.branch_id ?? ""}>
-                <option value="">Semua Cabang</option>
-                {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </FormSelect>
             </label>
             {reasons && !d.people_view && (
               <label className={field}>
@@ -115,8 +111,8 @@ export function ActivityView({ data: d, today }: { data: ActivityData; today: st
       ) : (
         <>
           <p className={muted}>{d.rows.length < total ? `Menampilkan ${UNUSUAL_LIMIT} dengan nilai terbesar dari ${nf.format(total)} kejadian.` : `${nf.format(total)} kejadian, dari nilai terbesar.`}{reasons ? "" : " Alasan tertulis hanya dilihat Owner karena bisa memuat nama pasien, kecuali alasan diskon."}</p>
-          <TableOrRows wide label={ACTIVITY_TITLE} columns={columns(branch, d.rows.some((r) => r.reason !== null))} rows={d.rows} rowKey={(r) => `${r.kind}-${r.id}`} row={(r) => {
-            const href = subjectHref(r);
+          <TableOrRows wide label={ACTIVITY_TITLE} columns={columns(branch, d.rows.some((r) => r.reason !== null), d.role)} rows={d.rows} rowKey={(r) => `${r.kind}-${r.id}`} row={(r) => {
+            const href = subjectHref(r, d.role);
             const subtitle = facts(marks(r), formatDateTime(r.at), branch(r.branch_id), who(r.by), r.ok && `Disetujui ${who(r.ok)}`, r.reason);
             return href
               ? <Row key={`${r.kind}-${r.id}`} href={href} title={KIND_LABEL[r.kind]} trailing={<span className="text-sm font-medium tabular-nums">{value(r.amount)}</span>} subtitle={subtitle} />

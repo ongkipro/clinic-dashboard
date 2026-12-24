@@ -29,20 +29,24 @@ export const wide = (role: string) => !["manager", "fo_cashier"].includes(role);
 export const Main = ({ children }: { children: React.ReactNode }) => (
   <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>
 );
-export const card = "grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]";
+export const card = "grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px] low:p-[16px]";
 export const muted = "m-0 max-w-[70ch] text-xs text-muted-foreground [overflow-wrap:anywhere]";
 export const link = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-medium text-primary no-underline hover:underline [overflow-wrap:anywhere]";
 // Label left, value right; the value drops below its label when both do not fit (200 % text).
 export const pair = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5";
 
 // The card ListPage puts around its one list, for a page with several lists: title, muted line, then a toolbar and the bordered list.
-export function ListCard({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+// `tools`: that toolbar, on the title's line where the screen is low.
+export function ListCard({ title, note, tools, children }: { title: string; note?: string; tools?: React.ReactNode; children: React.ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} data-slot="list-card" className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[1180px]:p-[24px]">
-      <div className="grid min-w-0 gap-1">
-        <h2 id={id} className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{title}</h2>
-        {note && <p className={muted}>{note}</p>}
+    <section aria-labelledby={id} data-slot="list-card" className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[1180px]:p-[24px] low:gap-3 low:p-[16px] low:[&_[data-slot=table-box]]:rounded-none low:[&_[data-slot=table-box]]:border-x-0 low:[&_[data-slot=table-box]]:border-b-0">
+      <div className="grid min-w-0 gap-4 low:flex low:flex-wrap low:items-center low:justify-between low:gap-x-4 low:gap-y-2">
+        <div className="grid min-w-0 gap-1 low:flex low:flex-wrap low:items-baseline low:gap-x-2">
+          <h2 id={id} className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{title}</h2>
+          {note && <p className={muted}>{note}</p>}
+        </div>
+        {tools}
       </div>
       {children}
     </section>

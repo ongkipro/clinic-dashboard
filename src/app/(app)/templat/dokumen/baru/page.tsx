@@ -8,7 +8,7 @@ import { loadNewTemplate } from "../../data";
 import { TemplateForm } from "../../forms";
 import { kindsFor } from "../../labels";
 
-export const metadata: Metadata = { title: "Buat Templat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Templat" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -19,7 +19,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const first = typeof q.jenis === "string" && kinds.includes(q.jenis) ? q.jenis : kinds[0];
   return (
     <>
-      <PageTitle title="Buat Templat" back={{ label: "Templat Dokumen", href: `/templat/dokumen?jenis=${first}` }} subtitle="Teks yang dipakai berulang. Data pasien dan klinik terisi sendiri saat dokumen dibuat." />
+      <PageTitle title="Buat Templat" back={{ label: "Templat Dokumen", href: `/templat/dokumen?jenis=${first}` }} subtitle="Teks yang dipakai berulang. Data pasien terisi sendiri." />
       <TemplateForm ctx={d.ctx} template={null} kinds={kinds} body="" paper="80mm" kind={first} used={false} />
     </>
   );

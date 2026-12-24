@@ -15,6 +15,7 @@ import { CardNote, SectionCard, UnavailableLine } from "../../../../components/d
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { day, month } from "../../komisi/labels";
 import { PeriodBar } from "../period-bar";
 import { cellsOf } from "./cells";
 import {
@@ -36,6 +37,10 @@ function cues(d: FinanceSummaryData): AttentionItem[] {
   if (c.openShifts) items.push({ key: "shift", count: count(c.openShifts), label: "shift kasir belum ditutup", href: c.shiftHref });
   if (c.shiftVariance) items.push({ key: "selisih", count: count(c.shiftVariance), label: "selisih kas menunggu persetujuan", href: c.shiftHref });
   if (c.reconDiffs && c.reconHref) items.push({ key: "rekon", count: count(c.reconDiffs), label: "selisih rekonsiliasi", href: c.reconHref });
+  // T1b (0349): two reminders, from the first of the month until each due day has passed
+  if (c.tax && !c.tax.deposit_late) items.push({ key: "setor-pph", count: rp(Number(c.tax.amount)), label: `PPh 21 komisi ${month(c.tax.month)} disetor paling lambat ${day(c.tax.deposit_by)}`, href: "/komisi" });
+  if (c.tax) items.push({ key: "lapor-pph", count: "Lapor", label: `SPT PPh 21 ${month(c.tax.month)} paling lambat ${day(c.tax.return_by)}`, detail: "di Coretax", href: "/komisi" });
+  for (const r of c.reviews ?? []) items.push({ key: `tinjau-${r.key}`, count: "Tinjau", label: r.label, detail: r.why === "version" ? "ada usulan baru" : "sudah ganti tahun", href: `/kepatuhan/${r.key}` });
   // a gateway figure is a cue only with a page to open (Panel 2); else it is said under the money per method or in the last line
   if (g.href && g.amount.state === "unavailable") items.push({ key: "gateway", label: "Pencairan tertunda", unavailable: g.amount.reason });
   else if (g.href && g.amount.state === "value" && (g.amount.rp !== 0 || (g.count ?? 0) > 0))
@@ -96,7 +101,7 @@ function RollCard({ r }: { r: Roll }) {
 export function FinanceSummary(p: FinanceSummaryProps) {
   const title = "Ringkasan Keuangan";
   const s = p.scope;
-  const period = <PeriodBar head action={s.action} from={s.from} to={s.to} today={s.today} branches={s.branches} branch={s.branch} />;
+  const period = <PeriodBar action={s.action} from={s.from} to={s.to} today={s.today} branches={s.branches} branch={s.branch} />;
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} toolbar={period} state={p.state} />;
   const d = p.state.data;
   const rolls = [...PREPAID.flatMap((l) => d.rolls.filter((r) => r.ledger === l)), ...d.rolls.filter((r) => !PREPAID.includes(r.ledger))];

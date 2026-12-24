@@ -24,9 +24,9 @@ import { affectedFrom, affectedHref, causeValue, downText } from "../janji-text"
 import { ContactLinks, tint } from "../janji-view";
 import { dateText, dayLabel, localDate } from "../labels";
 
-export const metadata: Metadata = { title: "Janji Terdampak — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Janji Terdampak" };
 type Q = { cabang?: string; sebab?: string; dari?: string; sampai?: string };
-const HEAD = { title: "Janji Terdampak", subtitle: "Cari janji yang terkena bila tenaga berhalangan, atau ruang dan alat tidak bisa dipakai." };
+const HEAD = { title: "Janji Terdampak", subtitle: "Cari janji yang terkena bila tenaga, ruang, atau alat berhalangan." };
 const RESOURCE_WRITERS = ["owner", "admin_pusat", "manager"]; // Ruang, Bed & Alat (room_set_active, device_set_active) and Jadwal Staf (leave_add)
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {

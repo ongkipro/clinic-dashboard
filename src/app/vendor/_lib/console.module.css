@@ -518,19 +518,18 @@
     box-shadow: var(--shadow-control);
   }
 }
+/* The one frame of the clinic app (ADAPTIVE.md 14): header and page begin and end on the same lines; growing stops at --page-max. */
 @media (min-width: 700px) {
+  .mainArea {
+    --frame-end: max(var(--space-6), 100% - var(--page-max) - var(--space-6));
+  }
   .topbar {
     gap: 12px;
-    padding: 0 16px;
+    padding: 0 var(--frame-end) 0 var(--space-6);
     border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   }
   .topbar::before {
     border-radius: inherit;
-  }
-}
-@media (min-width: 1024px) {
-  .topbar {
-    padding: 0 24px;
   }
 }
 .iconBtn {
@@ -710,7 +709,7 @@
 
 .content {
   --pad: 16px; /* inside of a card */
-  container: console / inline-size;
+  container: console page / inline-size; /* `page`: the width steps of the shared parts (@t2/page to @t6/page) hold in the console too */
   min-width: 0;
   flex: 1;
   padding: 16px 14px 32px;
@@ -719,12 +718,7 @@
 @media (min-width: 700px) {
   .content {
     --pad: 24px;
-    padding: 24px 16px;
-  }
-}
-@media (min-width: 1024px) {
-  .content {
-    padding: 24px;
+    padding: var(--space-6) var(--frame-end) var(--space-6) var(--space-6);
   }
 }
 .page {
@@ -732,9 +726,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   width: 100%;
-  max-width: 1280px;
   min-width: 0;
-  margin-inline: auto;
 }
 .title {
   margin: 0;
@@ -1180,7 +1172,6 @@
 }
 .refusal {
   container-type: inline-size; /* a scene inside shows only where it has room */
-  max-width: 560px;
 }
 .boxText {
   margin: 0;
@@ -1332,6 +1323,12 @@
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-group) var(--radius-group);
   background: var(--rail);
+}
+/* Something of the same card follows this form: the foot is a band across the card, not its rounded end. */
+.section > .form:not(:last-child) > .actions:last-child {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
 }
 :is(.page, .section, .stack) > .form > .actions:last-child > .help {
   order: -1;
@@ -1549,6 +1546,81 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
+}
+/* A record on the frame: its work at the left, its facts beside it from 64rem of page; under that one below the other. `.sideFirst`: the
+   side comes first in the document (read first on a phone) and still stands at the right. A column is a stack, so a form in the main part
+   keeps its settings rows; in the side a field stands under its label. */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+@container console (min-width: 64rem) {
+  .columns {
+    grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
+  }
+  .sideFirst > .side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .sideFirst > .stack {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .side .facts > div {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 4px 16px;
+  }
+  .side .factsStacked > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.guide {
+  gap: 16px;
+  padding: var(--pad);
+}
+/* A main part that needs its width (a long text to write) keeps the whole page until there is room for both. */
+@container console (max-width: 77.99rem) {
+  .columnsWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  color: var(--label-2);
+  font-size: 0.875rem;
+}
+.steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  counter-increment: step;
+}
+.steps > li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--tint-soft);
+  color: var(--tint-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 .sectionTitle {
   margin: 0;
@@ -1769,8 +1841,7 @@
   justify-content: space-between;
   gap: 8px 12px;
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto 16px;
+  margin: 0 0 16px;
 }
 .inlineLink {
   color: var(--tint);

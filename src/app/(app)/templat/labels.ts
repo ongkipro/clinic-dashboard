@@ -17,7 +17,7 @@ export const kindsFor = (role: string): string[] =>
 export const KIND_PURPOSE: Record<string, string> = {
   receipt: "Susunan struk pasien di Kasir. Bila ada beberapa templat aktif, yang terakhir disimpan yang dipakai. Tanpa templat, struk memakai susunan standar.",
   consent: "Templat ini tidak dipakai. Lembar persetujuan pasien memakai penjelasan yang ditulis pada tiap layanan di Master Layanan.",
-  letter: "Kerangka surat untuk dokter. Data pasien dan dokter terisi sendiri, dan dokter masih dapat mengubah isinya sebelum menandatangani.",
+  letter: "Kerangka surat untuk dokter. Data pasien dan dokter terisi sendiri. Dokter masih dapat mengubah isinya sebelum menandatangani.",
   legal: "Templat ini tidak dipakai. Halaman legal di situs klinik memakai teks dari penyedia sistem.",
 };
 // The fields of each kind, as template_placeholders (0075, 0210) has them; tests/documents compares the two. The database stays the judge.
@@ -28,7 +28,7 @@ export const FIELDS: Record<string, Fields> = {
     ["cabang.nama", "cabang.alamat", "pasien.tanggal_lahir", "pasien.jenis_kelamin", "kunjungan.tanggal", "pemeriksaan.keluhan", "pemeriksaan.objektif",
       "pemeriksaan.asesmen", "pemeriksaan.rencana", "pemeriksaan.icd10"]),
   receipt: fields(["klinik.nama", "cabang.alamat", "klinik.npwp", "struk.nomor", "tanggal", "struk.baris", "struk.total"],
-    ["cabang.nama", "pasien.nama", "pasien.no_rm", "kasir.nama", "struk.subtotal", "struk.diskon", "struk.total_tagihan", "struk.ppn", "struk.metode_bayar", "struk.dibayar_sebelumnya", "struk.sisa_tagihan", "vendor.nama"]),
+    ["cabang.nama", "pasien.nama", "pasien.no_rm", "kasir.nama", "struk.subtotal", "struk.diskon", "struk.total_tagihan", "struk.ppn", "struk.metode_bayar", "struk.dibayar_sebelumnya", "struk.sisa_tagihan", "klinik.alamat_pajak", "vendor.nama"]),
   consent: fields(["klinik.nama", "pasien.nama", "pasien.no_rm", "tindakan.daftar", "tindakan.risiko", "tanggal", "tanda_tangan"],
     ["cabang.nama", "dokter.nama", "dokter.sip"]),
   legal: fields(["klinik.nama", "vendor.nama", "tanggal"],
@@ -41,14 +41,14 @@ export const fieldText = (before: string, field: string) => `${/[^\s(]$/.test(be
 export const when = (iso: string, tz = "Asia/Jakarta") =>
   `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(iso))} ${ZONE[tz] ?? tz}`;
 export const PLACEHOLDER_HINT: Record<string, string> = {
-  "klinik.nama": "Nama badan usaha klinik", "klinik.npwp": "NPWP klinik", tanggal: "Tanggal dokumen", "cabang.nama": "Nama cabang", "cabang.alamat": "Alamat cabang",
+  "klinik.nama": "Nama badan usaha klinik", "klinik.npwp": "NPWP klinik", "klinik.alamat_pajak": "Alamat terdaftar PT (hanya dicetak klinik PKP)", tanggal: "Tanggal dokumen", "cabang.nama": "Nama cabang", "cabang.alamat": "Alamat cabang",
   "pasien.nama": "Nama pasien", "pasien.no_rm": "Nomor rekam medis", "pasien.tanggal_lahir": "Tanggal lahir", "pasien.jenis_kelamin": "Jenis kelamin",
   "kunjungan.tanggal": "Tanggal kunjungan", "dokter.nama": "Nama dokter", "dokter.sip": "Nomor SIP dokter di cabang",
   "pemeriksaan.keluhan": "Keluhan (subjektif)", "pemeriksaan.objektif": "Temuan (objektif)", "pemeriksaan.asesmen": "Asesmen",
   "pemeriksaan.rencana": "Rencana", "pemeriksaan.icd10": "Kode ICD-10", "struk.nomor": "Nomor struk", "struk.baris": "Baris tagihan",
   "struk.total": "Total dibayar", "struk.metode_bayar": "Metode bayar", "struk.dibayar_sebelumnya": "Sudah dibayar sebelumnya", "struk.sisa_tagihan": "Sisa tagihan", "kasir.nama": "Nama kasir",
-  "struk.subtotal": "Subtotal", "struk.diskon": "Diskon", "struk.total_tagihan": "Total tagihan", "struk.ppn": "Keterangan PPN", "tindakan.daftar": "Daftar tindakan", "tindakan.risiko": "Risiko tindakan",
-  tanda_tangan: "Tempat tanda tangan", "vendor.nama": "Nama vendor", "vendor.nib": "NIB vendor", "vendor.pse": "Nomor PSE vendor",
-  "vendor.npwp": "NPWP vendor", "vendor.situs": "Situs vendor", "vendor.url_privasi": "Tautan privasi vendor",
+  "struk.subtotal": "Subtotal", "struk.diskon": "Diskon", "struk.total_tagihan": "Total tagihan", "struk.ppn": "PPN dalam harga (hanya dicetak bila ada)", "tindakan.daftar": "Daftar tindakan", "tindakan.risiko": "Risiko tindakan",
+  tanda_tangan: "Tempat tanda tangan", "vendor.nama": "Nama KlinikMu", "vendor.nib": "NIB KlinikMu", "vendor.pse": "Nomor PSE KlinikMu",
+  "vendor.npwp": "NPWP KlinikMu", "vendor.situs": "Situs KlinikMu", "vendor.url_privasi": "Tautan privasi KlinikMu",
   "vendor.email_dukungan": "Email dukungan", "vendor.telepon_dukungan": "Telepon dukungan",
 };

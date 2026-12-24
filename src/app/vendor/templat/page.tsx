@@ -76,7 +76,9 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
   return shell(
     <div className={s.page}>
       {head}
-      <TemplateSaveForm current={current} />
+      <div className={`${s.columns} ${s.columnsWide}`}>
+      <div className={s.stack}><TemplateSaveForm current={current} /></div>
+      <div className={s.side}>
       <section className={s.section} aria-labelledby="versi">
         <h2 id="versi" className={s.sectionTitle}>Riwayat Versi</h2>
         {rows.length === 0 ? (
@@ -99,6 +101,8 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
           </ul>
         )}
       </section>
+      </div>
+      </div>
     </div>,
   );
 }

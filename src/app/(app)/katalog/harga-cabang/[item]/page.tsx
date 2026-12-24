@@ -16,7 +16,7 @@ import { KIND_ICON, RefusedPage } from "../../page-parts";
 import { loadItemPrices } from "../data";
 import { CancelScheduled, PriceForm } from "../forms";
 
-export const metadata: Metadata = { title: "Harga Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Harga Cabang" };
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(d);
 const today = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
 

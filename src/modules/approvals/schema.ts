@@ -74,7 +74,8 @@ export const approvals = pgTable(
     check(
       "approvals_maker_checker_check",
       sql`${t.decidedBy} is null or ${t.decidedBy} <> ${t.requestedBy} or ${t.state} = 'cancelled'
-          or (${t.ownerSelf} and ${t.requestedAs} = 'owner' and ${t.decidedAs} = 'owner' and length(btrim(${t.decisionReason})) >= 10)`,
+          or (${t.ownerSelf} and ${t.requestedAs} = 'owner' and ${t.decidedAs} = 'owner' and length(btrim(${t.decisionReason})) >= 10)
+          or (${t.type} = 'merge_shortage' and ${t.decidedAs} = 'owner' and coalesce(length(btrim(${t.decisionReason})), 0) >= 10)`,
     ),
     check("approvals_reason_length_check", sql`coalesce(length(${t.requestReason}), 0) <= 500 and coalesce(length(${t.decisionReason}), 0) <= 500`),
   ],

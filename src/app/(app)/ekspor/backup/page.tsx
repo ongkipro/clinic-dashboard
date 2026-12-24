@@ -8,14 +8,14 @@ import { requestContext } from "../../../../modules/org/context/store";
 import { projectBackup } from "./model";
 import { BackupView } from "./view";
 
-export const metadata: Metadata = { title: "Status Backup — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Status Backup" };
 
 async function Body() {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   const actingRole = rc.kind === "blocked" ? "" : rc.active.context.actingRole;
   const model = projectBackup({ actingRole, source: null, now: new Date() });
-  return <BackupView model={model} />;
+  return <BackupView model={model} role={actingRole || undefined} />;
 }
 
 export default function Page() {

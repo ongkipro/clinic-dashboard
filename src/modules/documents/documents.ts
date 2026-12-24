@@ -124,10 +124,15 @@ export async function signLetter(db: pg.ClientBase, key: string, letterId: strin
 }
 // After 48 h letter_correct refuses with ERR_VERSION_CONFLICT correction_window_closed (0169): a new letter replaces it.
 export type LetterCorrection = { kind: "version"; id: string };
-export async function correctLetter(db: pg.ClientBase, key: string, letterId: string, body: string, reason: string) {
+// `seen`: the version the page showed; a correction written over a newer one is refused (the rule of correctRecord).
+export async function correctLetter(db: pg.ClientBase, key: string, letterId: string, body: string, reason: string, seen?: number) {
   noBlanks(body);
   const out = await command<LetterCorrection>(db, "letter_correct", key, { letter_id: letterId, body, reason },
     `select letter_correct($1, $2, $3) as r`, [letterId, body, reason]);
+  if (seen !== undefined) {
+    const { rows } = await db.query<{ version: number }>(`select version from medical_letter_versions where id = $1`, [out.result.id]);
+    if (rows[0]?.version !== seen + 1) throw new DocumentError("ERR_VERSION_CONFLICT", "stale_version");
+  }
   return { ...out.result, replayed: out.replayed };
 }
 

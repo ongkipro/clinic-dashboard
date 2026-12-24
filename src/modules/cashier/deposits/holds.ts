@@ -55,16 +55,16 @@ export const releaseSlot = one<{ appointment_id: string }>("appointment_slot_rel
 export const arriveLate = (db: pg.ClientBase, key: string, id: string, at: Date) =>
   command<{ appointment_id: string; expected_at: string }>(db, "appointment_arrive_late", key, { appointment_id: id, at: at.toISOString() }, `select appointment_arrive_late($1, $2) as r`, [id, at]);
 /** No time is left today: the booking ends and the DP goes to her balance. Refused while a time is still free. */
-export const noRoomToday = one<{ appointment_id: string; amount: number }>("appointment_no_room", `select appointment_no_room($1) as r`);
+export const noRoomToday = one<{ appointment_id: string; amount: number | null }>("appointment_no_room", `select appointment_no_room($1) as r`);
 // The later time a late patient is waited for, per appointment (the newest note, 0277); row level security keeps it to the readable branches.
 export const lateArrivals = async (db: pg.ClientBase, appointments: string[]): Promise<Record<string, Date>> =>
   appointments.length === 0 ? {} : Object.fromEntries((await db.query(
     `select distinct on (n.appointment_id) n.appointment_id id, n.expected_at at from appointment_late_notes n join appointments a on a.id = n.appointment_id and a.tenant_id = n.tenant_id
       where n.appointment_id = any($1::uuid[]) and n.kind = 'expected' and n.expected_at > a.starts_at order by n.appointment_id, n.recorded_at desc, n.id desc`, [appointments])).rows.map((x) => [x.id as string, x.at as Date]));
-export type LateOptions = { today: boolean; times: Date[]; expectedAt: Date | null; releaseFrom: Date; reserved: boolean; deposit: number | null };
+export type LateOptions = { today: boolean; times: Date[]; expectedAt: Date | null; releaseFrom: Date; reserved: boolean; held: boolean; deposit: number | null }; // deposit: null too when this role does not read the amount
 export const lateOptions = (db: pg.ClientBase, id: string): Promise<LateOptions> =>
   call(async () => {
     const x = (await db.query(`select appointment_late_options($1) as r`, [id])).rows[0].r;
     return { today: x.today === true, times: (x.times as string[]).map((t) => new Date(t)), expectedAt: date(x.expected_at), releaseFrom: new Date(x.release_from), reserved: x.reserved === true,
-      deposit: x.deposit === null ? null : Number(x.deposit) };
+      held: x.deposit_held === true, deposit: x.deposit === null ? null : Number(x.deposit) };
   });

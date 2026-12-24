@@ -1,12 +1,14 @@
 // Pieces the role homes and Pasienku share on top of the dashboard kit: people rows inside a card, a short list of figures, and the
 // wrapper that keeps an odd last KPI card from standing alone. Server-compatible, no data access.
 import { cn } from "cn";
+import Link from "next/link";
+import { KpiCard, KpiGrid } from "../../../../components/dashboard/kpi-card";
 
 export { type CardRow, CardRows, Initials } from "../../../../components/dashboard/rows-card";
 
 // The last card of an odd row takes two columns while the grid is narrower than its full width (KpiGrid cols 3 and 5), or at every width where
 // the last row stays one short (`rest`: 7 cards in 2 and 4 columns, 11 in 2 and 3): no orphan card.
-const FILL = { rest: "@min-[20em]:col-span-2", 3: "@min-[20em]:@max-[40em]:col-span-2", 5: "@min-[20em]:@max-[60em]:col-span-2" } as const;
+const FILL = { rest: "@min-[20em]:col-span-2", 3: "@min-[20em]:@max-[40em]:col-span-2", 5: "@min-[20em]:@max-[60em]:col-span-2", 10: "@min-[40em]:@max-[60em]:col-span-3" } as const;
 export function LastCard({ of, children }: { of: keyof typeof FILL; children: React.ReactNode }) {
   return <div className={cn("grid min-w-0", FILL[of])}>{children}</div>;
 }
@@ -23,5 +25,37 @@ export function Facts({ items }: { items: readonly { label: string; value: strin
         </div>
       ))}
     </dl>
+  );
+}
+
+// The figures a role works from (DECIDED-q-ux UX-7). One that only counts waiting work and is zero leaves the grid for a quiet line under it;
+// it is a card again as soon as something waits. `idle` = its words in that line, given only while the figure is a real zero: a figure
+// nobody could read has none, so it stays a card that says so.
+export type WorkCard = React.ComponentProps<typeof KpiCard> & { idle?: string };
+// The columns for any number of cards, and which way the last one fills its row where the number leaves a hole.
+const SHAPE: Record<number, [React.ComponentProps<typeof KpiGrid>["cols"], (keyof typeof FILL)?]> = {
+  1: [2, "rest"], 2: [2], 3: [3, 3], 4: [4], 5: [5, 5], 6: [3], 7: [4, "rest"], 8: [4], 9: [3, 3], 10: [5, 10], 11: [11, "rest"], 12: [11],
+};
+export function WorkGrid({ label, cards, none = "Tidak ada yang menunggu" }: { label: string; cards: readonly WorkCard[]; none?: string }) {
+  const shown = cards.filter((c) => !c.idle);
+  const idle = cards.filter((c) => c.idle);
+  const [cols, fill] = SHAPE[shown.length] ?? [4];
+  return (
+    <div className="grid min-w-0 gap-3">
+      {shown.length > 0 && (
+        <KpiGrid label={label} cols={cols}>
+          {shown.map(({ idle: _, ...c }, i) => (fill && i === shown.length - 1 ? <LastCard key={c.id} of={fill}><KpiCard {...c} /></LastCard> : <KpiCard key={c.id} {...c} />))}
+        </KpiGrid>
+      )}
+      {idle.length > 0 && (
+        <p data-slot="idle-figures" className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {`${none}: `}
+          {idle.map((c, i) => (
+            <span key={c.id}>{i > 0 && ", "}{c.href ? <Link href={c.href} className="text-muted-foreground underline decoration-[var(--separator)] underline-offset-4 hover:text-foreground">{c.idle}</Link> : c.idle}</span>
+          ))}
+          .
+        </p>
+      )}
+    </div>
   );
 }

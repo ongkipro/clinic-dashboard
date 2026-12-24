@@ -9,15 +9,15 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   cancelCount, disposeBatch, disposeVial, holdBatch, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState,
-  getCount, type PatientUse, type ReceiveReason, type Storage,
+  type PatientUse, type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
 import { takeSample } from "../../../modules/inventory/samples";
 import { addFoundBatch, noteCountLine } from "../../../modules/inventory/counts/counts";
 import { releaseBatch } from "../../../modules/inventory/transfers/transfers";
 import { packLine } from "../../../modules/inventory/pack";
-import { saveDisposalPapers } from "../../../modules/inventory/papers/papers";
+import { type RecallClass, saveRecallLetter } from "../../../modules/inventory/recall";
+import { saveDisposalNotice, saveDisposalPapers } from "../../../modules/inventory/papers/papers";
 import { PATIENT_USES } from "../../../modules/inventory/schema";
-import { qty as shown } from "./labels";
 import { submitReceipt } from "../../../modules/purchasing/rules/rules";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 import { parseWhole } from "../../../modules/settings/spec";
@@ -60,7 +60,7 @@ const REASON: Record<string, string> = {
   "a batch without expiry cannot be received": "Batch tanpa tanggal kedaluwarsa tidak dapat diterima.",
   expired: "Batch sudah kedaluwarsa dan tidak dapat diterima.",
   // 0234: the purchasing rules hold for a receipt recorded here too
-  special_item: "Barang ini ada di daftar khusus (narkotika, psikotropika, dan sejenisnya), jadi tidak boleh diterima.",
+  special_item: "Barang ini ada di daftar khusus (narkotika, psikotropika, prekursor, dan sejenisnya), jadi tidak boleh diterima.",
   cash_medicine: "Obat tidak boleh dibeli lewat Pembelian Tunai. Pilih pemasok obat yang berizin.",
   pharmacist_confirms: "Obat masuk stok hanya setelah dikonfirmasi Apoteker.",
   goods_unchecked: "Obat perlu dicocokkan saat datang. Terima lewat Pembelian, Terima Barang.",
@@ -121,6 +121,17 @@ const REASON: Record<string, string> = {
   "the found batch moved": "Batch ini baru keluar atau masuk setelah hitungan dimulai. Lanjutkan hitungan tanpa batch ini, lalu catat di hitungan berikutnya.",
   "only a pharmacist adds a batch of unknown source": "Barang yang asalnya belum jelas hanya dicatat oleh apoteker.",
   "the disposal is not carried out": "Pemusnahan ini belum dilaksanakan, jadi berkasnya belum bisa diisi.",
+  // P10 (0329)
+  toxin_hours: "Toksin yang sudah dibuka dipakai paling lama 24 jam. Ikuti brosur di kemasannya.",
+  toxin_source: "Lebih dari 4 jam perlu sumbernya. Tulis merek, nama brosur, dan tanggalnya.",
+  toxin_pharmacist: "Batas pakai toksin lebih dari 4 jam hanya diisi apoteker.",
+  opened_use_source: "Sumber batas pakai ditulis 5 sampai 200 huruf.",
+  // P14, P15 (0330)
+  recall_letter: "Isi minimal satu data surat, dan periksa tanggal pengembaliannya tidak sebelum tanggal surat.",
+  recall_dates: "Tanggal surat dan tanggal dikembalikan tidak boleh setelah hari ini, dan barang tidak kembali sebelum suratnya.",
+  not_recalled: "Batch ini belum ditarik. Pakai Tarik Batch dulu.",
+  disposal_notice: "Tulis dilaporkan ke mana (3 sampai 120 huruf).",
+  disposal_notice_date: "Tanggal laporan mulai dari hari pemusnahan sampai hari ini.",
   "disposal papers": "Isi nama pengolah limbah dan nomor serah terima bersama, atau kosongkan keduanya.",
   "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
 };
@@ -168,7 +179,7 @@ const branchOf = (f: FormData) => {
 };
 
 export async function saveItemAction(p: StockFormState, f: FormData): Promise<StockFormState> {
-  return keepTyped(await saveItemForm(p, f), f, ["purchase_unit", "pack_size", "mark_reason"]);
+  return keepTyped(await saveItemForm(p, f), f, ["purchase_unit", "pack_size", "mark_reason", "opened_use_hours", "opened_use_source"]);
 }
 async function saveItemForm(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
@@ -194,6 +205,7 @@ async function saveItemForm(p: StockFormState, f: FormData): Promise<StockFormSt
       catalogItemId: item ? undefined : cat, unit, vialSize: vial || null, openedUseHours: hours ? Number(hours) : null, storage,
       registrationNo: str(f, "registration_no") || null, highValue: f.get("high_value") === "on", active: item ? f.get("active") === "on" : true,
       toxin: f.get("toxin") === "on", patientUse: (use || null) as PatientUse | null, purchaseUnit: packUnit || null, packSize: packSize || null, markReason: str(f, "mark_reason") || null,
+      ...(f.has("opened_use_source") ? { openedUseSource: str(f, "opened_use_source") || null } : {}),
     }), (r) => ({ id: r.itemId }));
 }
 
@@ -255,7 +267,20 @@ export async function holdAction(p: StockFormState, f: FormData): Promise<StockF
     const evidence = { name: file.name, content: Buffer.from(await file.arrayBuffer()) };
     return run(p, f, ok, (db, key) => releaseBatch(db, key, batch, reason, evidence));
   }
-  return run(p, f, ok, (db, key) => holdBatch(db, key, batch, state, reason));
+  return run(p, f, ok, async (db, key) => {
+    const r = await holdBatch(db, key, batch, state, reason);
+    // P14: what the letter says, written with the recall when somebody has it at hand; the same transaction, so both stand or neither
+    const letter = letterOf(f);
+    if (state === "recalled" && Object.values(letter).some(Boolean)) await saveRecallLetter(db, `${key}:letter`, batch, letter);
+    return r;
+  });
+}
+const letterOf = (f: FormData) => ({ class: (str(f, "class") || null) as RecallClass | null, letterNo: str(f, "letter_no"), letterDate: str(f, "letter_date"), returnBy: str(f, "return_by"), returnedOn: str(f, "returned_on"), note: str(f, "note") });
+/** Surat Penarikan (P14): the newest entry counts, so the form sends everything it shows. */
+export async function recallLetterAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const batch = str(f, "batch");
+  if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  return keepTyped(await run(p, f, "Surat penarikan disimpan.", (db, key) => saveRecallLetter(db, key, batch, letterOf(f))), f, ["class", "letter_no", "letter_date", "return_by", "returned_on", "note"]);
 }
 
 // Buka Vial in the depot that holds the batch (HYG-AUDIT-46: stock_vial_open always used the default gudang, so a vial held in a room
@@ -304,23 +329,6 @@ export async function startCountAction(p: StockFormState, f: FormData): Promise<
   const r = await run(p, f, "Hitungan dimulai.", (db, key) => (depot ? startDepotCount(db, key, blind, items, depot) : startCount(db, key, blind, items)), (x) => ({ id: x.countId }));
   if (r.id) redirect(`/stok/opname/${r.id}`);
   return r;
-}
-
-export async function recordCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
-  const count = str(f, "count");
-  const line = str(f, "line");
-  const counted = dec(str(f, "counted"));
-  if (!UUID.test(count) || !UUID.test(line)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(counted)) return stay(p, { error: `Isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
-  const why = str(f, "note");
-  if (why && (why.length < 3 || why.length > 300)) return stay(p, { error: REASON["line reason"] });
-  // A count that shows the system quantity asks for the reason of a line that differs at once (N08); a blind one says nothing about it.
-  return run(p, f, "", async (db, key) => {
-    await recordCount(db, key, count, line, counted);
-    if (why) await noteCountLine(db, `${key}:note`, count, line, why);
-    const c = await getCount(db, count);
-    return { l: c.lines.find((x) => x.id === line), hidden: c.hidden };
-  }, ({ l, hidden }) => ({ ok: hidden || !l?.difference ? "Tercatat." : `Tercatat, selisih ${l.difference > 0 ? "+" : "−"}${shown(Math.abs(l.difference), l.unit)}.${l.note ? "" : " Tulis alasannya, lalu tekan Catat lagi."}` }));
 }
 
 // The reason of a line after the decision (a blind count cannot ask before: it would tell which line differs).
@@ -376,11 +384,43 @@ export async function disposalPapersAction(p: StockFormState, f: FormData): Prom
     saveDisposalPapers(db, key, id, { packagingDestroyed: f.get("packaging") === "on", handlerName: handler || null, handoverNo: no || null })), f, ["handler", "handover_no"]);
 }
 
+// Laporan pemusnahan (P15): to whom, when and under which number. The app sends nothing itself.
+export async function disposalNoticeAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const id = str(f, "disposal");
+  const [to, on, number] = ["reported_to", "reported_on", "report_no"].map((k) => str(f, k));
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  const wrong = to.length < 3 ? REASON.disposal_notice : !DATE.test(on) ? "Pilih tanggal laporannya." : null;
+  if (wrong) return keepTyped(stay(p, { error: wrong }), f, ["reported_to", "reported_on", "report_no"]);
+  return keepTyped(await run(p, f, "Laporan pemusnahan dicatat.", (db, key) => saveDisposalNotice(db, key, id, { to, on, number: number || null })), f, ["reported_to", "reported_on", "report_no"]);
+}
+
+// One form for the whole count: "Simpan Dulu" (do=save) keeps what was typed so far, "Ajukan Hitungan" keeps it and submits, so a number typed
+// but not saved is never left out of the count. Fields per line: c: counted, w: what the page showed, n: reason, m: the reason shown, t: its name.
+// Only a line changed on this page is written, so the number of a colleague on another line stays.
 export async function submitCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const count = str(f, "count");
   const reason = str(f, "reason");
+  const save = str(f, "do") === "save";
   if (!UUID.test(count)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3) return stay(p, { error: "Tulis keterangan hitungan (minimal 3 huruf)." });
+  const lines = [...f.keys()].filter((k) => k.startsWith("c:") && UUID.test(k.slice(2))).map((k) => {
+    const id = k.slice(2);
+    return { id, name: str(f, `t:${id}`), counted: dec(str(f, k)), was: dec(str(f, `w:${id}`)), why: str(f, `n:${id}`), had: str(f, `m:${id}`) };
+  }).filter((l) => l.counted !== l.was || l.why !== l.had);
+  const odd = lines.find((l) => !QTY.test(l.counted));
+  if (odd) return stay(p, { error: `${odd.name}: isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
+  const vague = lines.find((l) => l.why !== l.had && (l.why.length < 3 || l.why.length > 300));
+  if (vague) return stay(p, { error: `${vague.name}: ${REASON["line reason"]}` });
+  if (!save && reason.length < 3) return stay(p, { error: "Tulis keterangan hitungan (minimal 3 huruf)." });
+  if (save && !lines.length) return stay(p, { error: "Belum ada jumlah baru yang diisi." });
+  if (lines.length) {
+    const kept = await run(p, f, `${lines.length} batch tercatat.`, async (db, key) => {
+      for (const l of lines) {
+        if (l.counted !== l.was) await recordCount(db, `${key}:${l.id}`, count, l.id, l.counted);
+        if (l.why !== l.had) await noteCountLine(db, `${key}:${l.id}:note`, count, l.id, l.why);
+      }
+    });
+    if (save || kept.error) return kept;
+  }
   return run(p, f, "", (db, key) => submitCount(db, key, count, reason), (r) => ({
     ok: r.state === "applied" ? "Selisih dalam batas. Stok sudah disesuaikan." : "Hitungan diajukan dan menunggu persetujuan. Stok belum berubah.",
   }));
@@ -423,7 +463,7 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
   if (!UUID.test(witness)) return stay(p, { error: "Pilih saksi." });
   if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis keterangan pemusnahan (3–500 huruf)." });
   return run(p, f, "", (db, key) => disposeBatch(db, key, { batchId: batch, quantity, witnessId: witness, reason }), (r) => ({
-    ok: r.state === "posted" ? "Pemusnahan dicatat; stok batch dikurangi." : r.level === "owner" ? "Menunggu persetujuan Owner di Persetujuan." : "Menunggu persetujuan kedua di Persetujuan.",
+    ok: r.state === "posted" ? "Pemusnahan dicatat; stok batch dikurangi." : `Diajukan. Stok berkurang setelah ${r.level === "owner" ? "Owner" : "atasan"} menyetujui.`,
   }));
 }
 

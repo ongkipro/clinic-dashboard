@@ -250,7 +250,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["stok disposeVialAction", (f) => stok.disposeVialAction({}, f), () => ({ key: U(158), vial: U(160), witness: U(159), reason: "Uji konteks" })], // HYG-AUDIT-45
   ["stok levelAction", (f) => stok.levelAction({}, f), () => ({ key: U(156), item: U(152), min: "1", target: "2" })],
   ["stok startCountAction", (f) => stok.startCountAction({}, f), () => ({ key: U(157) })],
-  ["stok recordCountAction", (f) => stok.recordCountAction({}, f), () => ({ key: U(158), count: U(159), line: U(160), counted: "1" })],
+  ["stok submitCountAction (Simpan Dulu)", (f) => stok.submitCountAction({}, f), () => ({ key: U(158), count: U(159), do: "save", [`c:${U(160)}`]: "1" })],
   ["stok submitCountAction", (f) => stok.submitCountAction({}, f), () => ({ key: U(161), count: U(159), reason: "Uji konteks" })],
   ["stok cancelCountAction", (f) => stok.cancelCountAction({}, f), () => ({ key: U(162), count: U(159) })],
   ["staf recordCredentialAction", (f) => kredensial.recordCredentialAction({}, f), () => ({ key: U(91), staff_id: U(46), kind: "str", profession: "dokter", number: "STR-1", issuer: "Konsil Kesehatan", valid_from: "2024-01-01" })],

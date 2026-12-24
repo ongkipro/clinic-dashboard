@@ -144,9 +144,86 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
   );
 }
 
+// Bank transfer (0331, V2): vendor finance types the line of the bank statement; another person, a platform owner, compares it with the account
+// and confirms. The key makes a repeated press one transfer; it changes only after a success.
+export function TransferForm({ invoiceId, number, payable, today }: { invoiceId: string; number: string; payable: number; today: string }) {
+  const go = useGo();
+  const [err, setErr] = useState<string>();
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const busy = useState(false);
+  return (
+    <form method="post" className={s.form} aria-label={`Catat transfer untuk ${number}`} onSubmit={(e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      void run((u) => { setKey(crypto.randomUUID()); go(u); }, "billing-transfer-record", { invoiceId, key, receivedOn: String(f.get("date")), amountRupiah: Number(String(f.get("amount")).replace(/\D/g, "")),
+        sender: String(f.get("sender")), reference: String(f.get("reference")) }, setErr, busy, "Transfer dicatat. Menunggu konfirmasi Pemilik Platform.");
+    }}>
+      {err && <p className={s.alert} role="alert">{err}</p>}
+      <div className={s.row2}>
+        <label className={s.field}><span className={s.label}>Tanggal masuk rekening</span>
+          <input className={s.input} name="date" type="date" max={today} defaultValue={today} required /></label>
+        <label className={s.field}><span className={s.label}>Nominal masuk (Rp)</span>
+          <FormInput unstyled lock="digits" className={s.input} name="amount" required maxLength={10} defaultValue={payable > 0 ? String(payable) : undefined} /></label>
+        <label className={s.field}><span className={s.label}>Nama pengirim</span>
+          <input className={s.input} name="sender" required minLength={2} maxLength={120} placeholder="Seperti di mutasi bank" /></label>
+        <label className={s.field}><span className={s.label}>Nomor referensi bank</span>
+          <input className={s.input} name="reference" required minLength={4} maxLength={80} placeholder="Seperti di mutasi bank" /></label>
+      </div>
+      <p className={s.help}>Isi nominal yang benar-benar masuk. Tagihan berubah setelah Pemilik Platform mencocokkan transfer ini dengan mutasi bank.</p>
+      <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Catat Transfer</button></div>
+    </form>
+  );
+}
+
+// One yes / no about money: the reason is needed only to refuse. `what` names the amount and the bill.
+export function MoneyDecision({ action, id, yes, no, question, done }: { action: "billing-transfer-decide" | "billing-slip-decide"; id: string; yes: string; no: string; question: string;
+  done: [string, string] }) {
+  const go = useGo();
+  const [err, setErr] = useState<string>();
+  const [reason, setReason] = useState("");
+  const [short, setShort] = useState(false);
+  const busy = useState(false);
+  return (
+    <div className={s.form}>
+      {err && <p className={s.alert} role="alert">{err}</p>}
+      <label className={s.field}><span className={s.label}>Alasan (wajib bila menolak)</span>
+        <input className={s.input} value={reason} aria-invalid={short || undefined} onChange={(e) => { setReason(e.target.value); setShort(false); }} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
+      {short && <p className={s.fieldError} role="alert">Isi alasan penolakan.</p>}
+      <div className={s.actions}>
+        <ConfirmButton label={yes} tone="plain" question={question} busy={busy[0]} onConfirm={() => void run(go, action, { id, approve: true, reason }, setErr, busy, done[0])} />
+        <ConfirmButton label={no} question="Tolak? Catatan ini tetap tersimpan dan tidak mengubah tagihan." busy={busy[0]} check={() => { const ok = reason.trim().length >= 3; setShort(!ok); return ok; }}
+          onConfirm={() => void run(go, action, { id, approve: false, reason }, setErr, busy, done[1])} />
+      </div>
+    </div>
+  );
+}
+
+// The official tax invoice is made in Coretax; only its number and date are kept with the bill (V4).
+export function TaxInvoiceForm({ invoiceId, number, today }: { invoiceId: string; number: string; today: string }) {
+  const go = useGo();
+  const [err, setErr] = useState<string>();
+  const busy = useState(false);
+  return (
+    <form method="post" className={s.form} aria-label={`Catat faktur pajak untuk ${number}`} onSubmit={(e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      void run(go, "billing-tax-invoice", { invoiceId, number: String(f.get("number")), issuedOn: String(f.get("date")) }, setErr, busy, "Faktur pajak dicatat.");
+    }}>
+      {err && <p className={s.alert} role="alert">{err}</p>}
+      <div className={s.row2}>
+        <label className={s.field}><span className={s.label}>Nomor faktur pajak</span>
+          <input className={s.input} name="number" required minLength={16} maxLength={24} placeholder="16 atau 17 angka dari Coretax" /></label>
+        <label className={s.field}><span className={s.label}>Tanggal faktur</span>
+          <input className={s.input} name="date" type="date" max={today} required /></label>
+      </div>
+      <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Simpan Nomor Faktur</button></div>
+    </form>
+  );
+}
+
 // Terbitkan Tagihan: runs the same BILL-31 issuer for this clinic today; the notice says exactly what happened (issued, held by the tax
 // gate, or nothing due) — never "terbit" when nothing was issued.
-export function IssueButton({ tenantId }: { tenantId: string }) {
+export function IssueButton({ tenantId, plan }: { tenantId: string; plan?: string }) {
   const go = useGo();
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -154,8 +231,8 @@ export function IssueButton({ tenantId }: { tenantId: string }) {
   return (
     <div className="grid max-w-xs min-w-0 gap-2">
       {err && <p className={s.alert} role="alert">{err}</p>}
-      <ConfirmButton tone="primary" label="Terbitkan Tagihan" busy={busy}
-        question="Terbitkan tagihan yang sudah jatuh waktu? Tagihan yang terbit tidak dapat diubah atau dibatalkan."
+      <ConfirmButton tone={plan ? "primary" : "plain"} label="Terbitkan Tagihan" busy={busy}
+        question={`Terbitkan ${plan ?? "tagihan yang sudah jatuh waktu"}? Tagihan yang terbit tidak dapat diubah atau dibatalkan.`}
         onConfirm={async () => {
           if (busy) return;
           setBusy(true);

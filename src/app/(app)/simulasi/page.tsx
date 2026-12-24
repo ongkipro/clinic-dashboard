@@ -20,7 +20,7 @@ import { deployEnv } from "../../../modules/vendor/profile/profile";
 import { rp, when } from "../kasir/labels";
 import { EnableForm, SimActions } from "./forms";
 
-export const metadata: Metadata = { title: "Simulasi Pembayaran — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Simulasi Pembayaran" };
 const TITLE = "Simulasi Pembayaran";
 const READERS: readonly Role[] = ["owner", "manager", "fo_cashier", "finance"];
 const CH = { qris: "QRIS", va: "VA", payment_link: "Link Bayar" } as const;
@@ -48,21 +48,21 @@ async function Body() {
   const empty = "m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs";
   return (
     <section className="grid min-w-0 gap-4">
-      <PageTitle title={TITLE} />
+      <PageTitle title={TITLE} subtitle="Untuk mencoba pembayaran QRIS, VA dan Link tanpa uang sungguhan." />
       {/* UX-56 banner SIMULASI: under the title, with an icon and words. */}
       <p role="note" className="m-0 flex items-start gap-2 rounded-[var(--radius-field)] border border-warning/30 bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)]">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span><strong>SIMULASI.</strong> Pembayaran di sini tiruan: tanpa uang sungguhan dan tidak masuk laporan pendapatan.</span>
       </p>
       {!d.port ? (
-        <div role="status" className="grid max-w-3xl gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-sm text-muted-foreground">{d.can_enable ? "Simulasi pembayaran belum diaktifkan." : "Simulasi pembayaran belum diaktifkan. Minta Owner atau Manajer mengaktifkannya di halaman ini."}</p>
           {d.can_enable && <EnableForm ctx={ctx} />}
         </div>
       ) : d.charges.length === 0 ? (
-        <p role="status" className={`${empty} max-w-3xl`}>Belum ada tagihan QRIS, VA, atau Link. Buat dari halaman tagihan di Kasir.</p>
+        <p role="status" className={empty}>Belum ada tagihan QRIS, VA, atau Link. Buat dari halaman tagihan di Kasir.</p>
       ) : (
-        <ul aria-label="Tagihan simulasi" className="m-0 grid min-w-0 list-none gap-2 p-0">
+        <ul aria-label="Tagihan simulasi" className="m-0 grid min-w-0 list-none items-start gap-4 p-0 @t3/page:grid-cols-2 @t5/page:grid-cols-3">
           {d.charges.map((x) => {
             const st = STATE[x.state] ?? STATE.pending;
             return (
@@ -88,7 +88,7 @@ async function Body() {
 
 export default function SimulasiPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} />}><Body /></Suspense>
     </main>
   );

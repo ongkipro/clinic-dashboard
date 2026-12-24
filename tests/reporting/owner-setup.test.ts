@@ -22,7 +22,7 @@ type BranchFacts = import("../../src/app/(app)/ringkasan/admin-pusat/load").Bran
 
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const TODAY = "2026-12-05";
-const cred = (staffId: string, kind: string) => ({ staffId, kind, profession: "dokter", state: "verified" as const, validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false });
+const cred = (staffId: string, kind: string) => ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified" as const, validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false });
 const branchFacts = (over: Partial<BranchFacts> = {}): BranchFacts => ({
   branches: [{ id: "a", code: "A01", name: "Cabang A", timezone: "Asia/Jakarta", licenceComplete: true, published: true }],
   hours: { a: 7 }, rooms: { a: 2 }, services: { a: ["s1"] }, activeServiceIds: ["s1"],
@@ -60,7 +60,17 @@ describe("GAP-17 setup completeness (pure)", () => {
     const items = setupItems(complete({ servicesWithoutStaff: 2, careTextPublished: false, shiftsPlanned: false, branch: branchFacts({ credentials: [] }) }));
     expect(items.map((i) => [i.key, i.href])).toEqual([["pelaksana", "/layanan"], ["teks-persetujuan", "/privasi"], ["jadwal", "/jadwal-staf"], ["a-kredensial", "/staf?segmen=kredensial"]]);
     expect(items[0].text).toBe("2 layanan belum punya staf yang boleh mengerjakannya");
-    expect(items[3].text).toContain("STR dan SIP yang sudah diperiksa: Dokter A.");
+    expect(items[3].text).toContain("STR dan SIP cabang ini yang sudah diperiksa: Dokter A.");
+  });
+  it("a branch whose treatments use material but has no room depot is told so, under the services row of the preparation list (d-start)", () => {
+    const items = setupItems(complete({ branchesWithoutRoomDepot: ["a"] }));
+    expect(items.map((i) => [i.key, i.href])).toEqual([["a-depot", undefined]]);
+    expect(items[0].text).toContain("Depot ruang tindakan belum dibuat");
+  });
+  it("the start date of the product group rules is asked for once the clinic has products, until it is set (P20)", () => {
+    const keys = (r: { started: boolean; products: number; incomplete: number }) => setupItems(complete({ productRules: r })).map((i) => [i.key, i.href]);
+    expect(keys({ started: false, products: 4, incomplete: 1 })).toEqual([["golongan-produk", "/stok/golongan"]]);
+    expect([keys({ started: true, products: 4, incomplete: 1 }), keys({ started: false, products: 0, incomplete: 0 })]).toEqual([[], []]);
   });
   it("a fact that could not be read is left out, never reported as missing", () => {
     expect(setupItems({ branch: null, taxProfileSet: null, paymentMethodsConfirmed: null, stockItems: null, branchesWithStock: null })).toEqual([]);
@@ -146,7 +156,7 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
     };
     // tenant B also has a consent text, a planned shift and an active service nobody may do
     const first = async (w: typeof a) => {
-      await hn.admin.query(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as) values ($1, 'care_notice', 1, 'Teks contoh sintetis', clock_timestamp(), $2, 'owner')`, [w.t, w.staffId]);
+      await hn.admin.query(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as, created_at) values ($1, 'care_notice', 1, 'Teks contoh sintetis', clock_timestamp(), $2, 'owner', now())`, [w.t, w.staffId]);
       await hn.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, current_date + 1, '09:00', '17:00', 'work', $3)`, [w.t, w.branch, w.staffId]);
     };
     await first(b);
@@ -154,8 +164,17 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
     expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
     expect(JSON.stringify(await a.as())).not.toContain(b.branch);
     await confirm(a);
-    expect(await keys()).toEqual(["katalog", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
+    expect(await keys()).toEqual(["katalog", "golongan-produk", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
     await first(a);
-    expect(await keys()).toEqual(["katalog", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
+    expect(await keys()).toEqual(["katalog", "golongan-produk", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
+    // a treatment that uses material asks for a treatment-room depot in the branch; a gudang or another clinic's depot does not answer it
+    const svc = (await hn.admin.query(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'SVC-1', $2) returning id`, [a.t, a.staffId])).rows[0].id;
+    await hn.admin.query(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, material_formula, contraindications, reason, created_by, created_as)
+      values ($1, $2, 1, 'active', 'Facial Sintetis', 'taxable_service', 'Jasa estetika non-medis', 100000, '[{"item":"Krim","qty":2.5,"unit":"gram"}]', '-', 'Seed', $3, 'owner')`, [a.t, svc, a.staffId]);
+    const depot = (w: typeof a, kind: string) => hn.admin.query(`insert into depots (tenant_id, branch_id, name, kind) values ($1, $2, $3, $3)`, [w.t, w.branch, kind]);
+    await depot(b, "ruang");
+    expect(await keys()).toContain("br-depot");
+    await depot(a, "ruang");
+    expect(await keys()).not.toContain("br-depot");
   });
 });

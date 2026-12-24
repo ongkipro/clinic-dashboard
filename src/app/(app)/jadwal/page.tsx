@@ -27,7 +27,7 @@ import { FilterSelect } from "./filter-select";
 import { RowChanges } from "./janji-forms";
 import { dayLabel, dayTitle, localDate, noShowQuestion, STATE, time, ZONE } from "./labels";
 
-export const metadata: Metadata = { title: "Jadwal — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Jadwal" };
 type Q = { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string; dokter?: string; ruang?: string; alat?: string };
 const HEAD = { title: "Jadwal", subtitle: "Janji pasien per hari atau per minggu di satu cabang." };
 const clear = cn(buttonVariants({ variant: "ghost", size: "sm" }), "no-underline");
@@ -46,7 +46,7 @@ function Changes({ p, a }: { p: Ready; a: CalendarRow }) {
   if (!p.write) return open;
   return (
     <RowChanges ctx={p.ctx} id={a.id} state={a.state} label={label} noShowReady={p.nowMs >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${ZONE[tz] ?? ""}`.trim()}
-      ask={noShowQuestion(label, p.held[a.id] ?? null, p.dp?.dp_booking === true)}>{open}</RowChanges>
+      ask={noShowQuestion(label, p.held[a.id] ?? null, p.noShow[a.id] !== undefined, p.noShow[a.id])}>{open}</RowChanges>
   );
 }
 

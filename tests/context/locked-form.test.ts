@@ -7,15 +7,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelPhoto } from "../../src/app/(app)/pemeriksaan/_media/photos";
 
-const io = vi.hoisted(() => ({ to: "/terkunci", poolCalls: 0, answer: {} as Record<string, unknown> }));
+const io = vi.hoisted(() => ({ to: "/terkunci", rc: null as unknown, poolCalls: 0, answer: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, useRouter: () => ({}) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {}, get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("../../src/modules/org/context/store", () => ({
-  requestContext: async () => ({ kind: "redirect", to: io.to }),
+  requestContext: async () => io.rc ?? { kind: "redirect", to: io.to },
   appPool: async () => { io.poolCalls++; throw new Error("reached the database"); },
 }));
+vi.mock("../../src/auth/instance", () => ({ getAuth: async () => ({ stepUp: async () => null, freshStepUp: async () => ({}) }) }));
 vi.mock("react", async (orig) => {
   const r = await orig<typeof import("react")>();
   return { ...r, useActionState: () => [io.answer, () => undefined, false] };
@@ -47,7 +48,7 @@ const SHEET_ACTIONS: [string, Act, Record<string, string>, Record<string, string
   ["Tambah Titik", exam.markAction, { ...SHEET, template: "face_front", layer: "keluhan", x: "10", y: "20", label: "Titik uji" }, { label: "Titik uji", x: "10", y: "20" }],
   ["Buat Rencana", exam.planAction, { ...SHEET, title: "Rencana uji", condition: "Kondisi uji" }, { title: "Rencana uji", condition: "Kondisi uji" }],
   ["Tambah ke Rencana", exam.itemAction, { ...SHEET, plan: U(6), version: U(7), stage: "1", qty: "2", note: "Catatan uji" }, { version: U(7), qty: "2", note: "Catatan uji" }],
-  ["Tanda Tangani", exam.signAction, { ...SHEET, shown: "2026-10-01T00:00:00.000+00:00" }],
+  ["Tanda Tangani", exam.signAction, { ...SHEET, shown: "2026-10-01T00:00:00.000+00:00", parts: "a".repeat(64) }],
   ["Tambah Adendum", exam.addendumAction, { ...SHEET, body: "Isi adendum uji", reason: "Alasan uji" }], // its fields are controlled: the text stays in the browser
   ["Buat Resep", exam.createRxAction, { ...SHEET, acute: "1" }, { acute: "1" }],
   ["Tambah ke Resep", exam.addRxItemAction, { ...SHEET, rx: U(8), version: U(7), qty: "2", dose: "1 pump", freq: "malam" }, { version: U(7), qty: "2", dose: "1 pump", freq: "malam" }],
@@ -57,6 +58,7 @@ const SHEET_ACTIONS: [string, Act, Record<string, string>, Record<string, string
 
 beforeEach(() => {
   io.to = "/terkunci";
+  io.rc = null;
   io.poolCalls = 0;
   io.answer = {};
 });
@@ -89,6 +91,31 @@ describe("a form sent after the idle lock", () => {
     await expect(pasien.registerAction({}, fd({ ...PATIENT, identity_number: NIK }))).rejects.toThrow("redirect /masuk");
     await expect(pasien.searchAction({}, fd({ by: "name", q: "Uji" }))).rejects.toThrow("redirect /masuk");
     for (const [name, act, fields] of SHEET_ACTIONS) await expect(act({}, fd(fields)), name).rejects.toThrow("redirect /masuk");
+  });
+});
+
+// Outside review of 24 Dec 2026 (r-clinical): the key moves only after an answer of the database.
+describe("the sheet's key stays until the database answered", () => {
+  const CTX = { ctx_t: U(1), ctx_r: "doctor", ctx_b: U(2) };
+  const active = { kind: "active", active: { context: { tenantId: U(1), actingRole: "doctor", activeBranchId: U(2) } } };
+  const ACTIONS = [...SHEET_ACTIONS.filter(([name]) => name !== "Hapus Foto"), ["Mulai Pemeriksaan", exam.openAction, SHEET] as (typeof SHEET_ACTIONS)[number]];
+  for (const [name, act, fields] of ACTIONS) {
+    it(`${name}: another branch, no access, and an unknown outcome`, async () => {
+      io.rc = active;
+      expect(await act({ n: 4 }, fd({ ...fields, ...CTX, ctx_b: U(7) }))).toMatchObject({ error: expect.any(String), n: 4 });
+      expect(io.poolCalls).toBe(0);
+      expect(await act({ n: 4 }, fd({ ...fields, ...CTX }))).toMatchObject({ error: expect.stringMatching(/pasti tersimpan/), n: 4 });
+      expect(io.poolCalls).toBe(1);
+      io.rc = { kind: "blocked" };
+      expect(await act({ n: 4 }, fd({ ...fields, ...CTX }))).toMatchObject({ error: expect.any(String), n: 4 });
+    });
+  }
+  it("a wrong field or code keeps it, a malformed key does not", async () => {
+    io.rc = active;
+    expect(await exam.planAction({ n: 4 }, fd({ ...SHEET, ...CTX, title: "x", condition: "" }))).toMatchObject({ n: 4 });
+    expect(await exam.addRxItemAction({ n: 4 }, fd({ ...SHEET, ...CTX, rx: U(8), version: U(7), qty: "2", dose: "1", freq: "1x", days: "0" }))).toMatchObject({ n: 4 });
+    expect(await exam.signAction({ n: 4 }, fd({ ...SHEET, ...CTX, shown: "2026-10-01T00:00:00.000+00:00", parts: "a".repeat(64), totp_code: "000000" }))).toMatchObject({ n: 4 });
+    expect(await exam.planAction({ n: 4 }, fd({ ...SHEET, ...CTX, key: "x", title: "Rencana uji", condition: "Kondisi uji" }))).toMatchObject({ n: 5 });
   });
 });
 

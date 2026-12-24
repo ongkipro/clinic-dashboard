@@ -15,7 +15,7 @@ const BLOCKER_COPY: Record<string, string> = {
   residency_attestation_missing: "Atestasi lokasi server produksi belum tercatat.",
   residency_attestation_mismatch: "Lokasi server terpasang tidak cocok dengan deklarasi residensi.",
   residency_attestation_stale: "Atestasi lokasi server tidak cocok dengan rilis aktif.",
-  vendor_profile_placeholder: "Profil badan hukum vendor masih mengandung placeholder.",
+  vendor_profile_placeholder: "Profil badan hukum KlinikMu masih mengandung placeholder.",
 };
 
 // real_patient_gate (0133) answers prefixed codes: "obligation:<name>", "residency:<code>", "vendor:<code>[:<kind>]". Each becomes the
@@ -23,7 +23,7 @@ const BLOCKER_COPY: Record<string, string> = {
 const GATE_COPY: Record<string, string> = {
   "residency:unattested": "Lokasi penyimpanan data produksi belum terverifikasi untuk rilis yang berjalan (diurus tim KlinikMu).",
   "residency:opinion_unapproved": "Pendapat hukum lokasi data belum disetujui di Kepatuhan & Pendapat Ahli.",
-  "vendor:profile_missing": "Profil badan hukum vendor belum lengkap (diurus tim KlinikMu).",
+  "vendor:profile_missing": "Profil badan hukum KlinikMu belum lengkap (diurus tim KlinikMu).",
   "vendor:residency_opinion_required": "Pendapat hukum lokasi data belum ada, padahal sebagian data disimpan di luar Indonesia (diurus tim KlinikMu).",
   "vendor:residency_opinion_negative": "Pendapat hukum lokasi data negatif untuk penyimpanan di luar Indonesia (diurus tim KlinikMu).",
   "vendor:residency_opinion_inconclusive": "Pendapat hukum lokasi data belum tegas (diurus tim KlinikMu).",
@@ -35,7 +35,7 @@ export function labelForGateBlocker(code: string): string {
   if (scope === "obligation" && name in OBLIGATION_LABEL) return `${OBLIGATION_LABEL[name as Obligation]} belum disetujui di Kepatuhan & Pendapat Ahli.`;
   if (scope === "vendor" && (name === "storage_undeclared" || name === "storage_ambiguous")) {
     const what = KIND_LABEL[kind as StorageKind] ?? "penyimpanan";
-    return `${name === "storage_undeclared" ? "Lokasi" : "Lebih dari satu lokasi"} ${what} ${name === "storage_undeclared" ? "belum dinyatakan" : "dinyatakan"} di Profil Vendor (diurus tim KlinikMu).`;
+    return `${name === "storage_undeclared" ? "Lokasi" : "Lebih dari satu lokasi"} ${what} ${name === "storage_undeclared" ? "belum dinyatakan" : "dinyatakan"} di profil KlinikMu (diurus tim KlinikMu).`;
   }
   if (scope === "obligation") return "Satu bukti kepatuhan klinik belum disetujui di Kepatuhan & Pendapat Ahli.";
   return "Satu prasyarat residensi data belum terpenuhi (diurus tim KlinikMu).";

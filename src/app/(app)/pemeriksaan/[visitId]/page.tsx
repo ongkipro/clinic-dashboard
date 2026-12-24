@@ -19,6 +19,7 @@ import { FileText, Signature } from "lucide-react";
 import { FocusMode } from "../../../../components/shell/shell";
 import { PersonName } from "../../../../components/templates/person";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { visitLinks } from "../../../../components/templates/visit-links";
 import { STICKY_PANE } from "../../../../components/templates/tiers";
 import { Button } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
@@ -32,21 +33,23 @@ import { packageLine } from "../../../../modules/packages/sessions-left";
 import { AddAllergy, AllergyDecisions } from "../_alergi/forms";
 import { BeforeStart, DoneOnVisit } from "../after-sign";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
-import { CurrentMedicines } from "../current-medicines";
+import { CurrentMedicines, MedicinesLoading } from "../current-medicines";
+import { PlanAdvice } from "../plan-advice";
 import { DepositStop } from "../deposit-stop";
 import { DraftCopies } from "../_serah/draft-copies";
 import { type Move, MoveExam, SafetyForm } from "../_serah/forms";
 import type { Role } from "../../../../auth/policy";
 import { loadSheet, READERS } from "../data";
-import { ANSWER_LABEL, DOCTOR_QUESTION, doctorQuestions, isNotKnown } from "../safety";
+import { answerText, DOCTOR_QUESTION, doctorQuestions, isNotKnown } from "../safety";
 import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyFact } from "../forms";
 import { MediaPanel } from "../_media/panel";
 import { ResepPanel } from "../resep";
-import { CLINICAL_ALERT, CLINICAL_CALM, PART, RED_BADGE, Section, UnlicensedNote } from "../section";
+import { ALERT_PAIR, AsDoctor, CLINICAL_ALERT, CLINICAL_CALM, PART, RED_BADGE, Section, UnlicensedNote } from "../section";
 import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
 
-export const metadata: Metadata = { title: "Lembar Pemeriksaan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Lembar Pemeriksaan" };
 
+const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const dateTime = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 const muted = "m-0 text-sm text-muted-foreground";
@@ -92,7 +95,7 @@ function ReadOnlyExam({ exam }: { exam: Content & { marks?: Mark[]; safety_answe
       {Object.keys(exam.vitals).length > 0 && <p className="m-0 tabular-nums"><strong>Tanda vital:</strong> {VITALS.filter((v) => exam.vitals[v.key] != null).map((v) => `${v.label} ${formatVital(v.key, exam.vitals[v.key])} ${v.unit}`).join(" · ")}</p>}
       {exam.icd10_codes.length > 0 && <p className="m-0"><strong>ICD-10:</strong> {exam.icd10_codes.map((c) => `${c} ${ICD10.find((x) => x[0] === c)?.[1] ?? ""}`).join(", ")}</p>}
       {(Object.keys(DOCTOR_QUESTION) as SafetyQuestion[]).filter((q) => exam.safety_answers?.[q]).map((q) => (
-        <p key={q} className="m-0 [overflow-wrap:anywhere]"><strong>{DOCTOR_QUESTION[q]}</strong> {ANSWER_LABEL[exam.safety_answers![q]!.a]}{exam.safety_answers![q]!.note ? ` · ${exam.safety_answers![q]!.note}` : ""}</p>
+        <p key={q} className="m-0 [overflow-wrap:anywhere]"><strong>{DOCTOR_QUESTION[q]}</strong> {answerText(exam.safety_answers![q]!)}</p>
       ))}
       {exam.marks && exam.marks.length > 0 && <p className="m-0"><strong>Peta:</strong> {exam.marks.length} titik{exam.marks.some((m) => m.dose_micro != null) ? ` (${exam.marks.filter((m) => m.dose_micro != null).map((m) => `${formatDose(m.dose_micro!)} ${UNIT_LABEL[m.dose_unit!]}`).join(", ")})` : ""}</p>}
     </div>
@@ -178,9 +181,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const absent = [history ? "" : "Belum ada kunjungan sebelumnya.", planned ? "" : "Belum ada rencana aktif."].filter(Boolean).join(" ");
   // Signed: the plan is settled and short, so what comes next stands under it in the side column and stays in view, not below the whole record.
   const beside = planned && exam?.state === "signed";
-  const panes = history && planned ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[60em]:grid-rows-[auto_1fr] @min-[74em]:grid-cols-[220px_minmax(0,1fr)_300px] @min-[84em]:grid-cols-[240px_minmax(0,1fr)_320px] @min-[104em]:grid-cols-[20em_minmax(0,80em)_26em]"
-    : history ? "@min-[74em]:grid-cols-[240px_minmax(0,1fr)] @min-[74em]:grid-rows-[auto_1fr] @min-[104em]:grid-cols-[20em_minmax(0,80em)]"
-    : planned ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[60em]:grid-rows-[auto_1fr] @min-[74em]:grid-cols-[minmax(0,1fr)_320px] @min-[104em]:grid-cols-[minmax(0,80em)_26em]" : "@min-[104em]:grid-cols-[minmax(0,80em)]";
+  const panes = history && planned ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[60em]:grid-rows-[auto_1fr] @min-[74em]:grid-cols-[220px_minmax(0,1fr)_300px] @min-[84em]:grid-cols-[240px_minmax(0,1fr)_320px] @min-[104em]:grid-cols-[20em_minmax(0,1fr)_26em]"
+    : history ? "@min-[74em]:grid-cols-[240px_minmax(0,1fr)] @min-[74em]:grid-rows-[auto_1fr] @min-[104em]:grid-cols-[20em_minmax(0,1fr)]"
+    : planned ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[60em]:grid-rows-[auto_1fr] @min-[74em]:grid-cols-[minmax(0,1fr)_320px] @min-[104em]:grid-cols-[minmax(0,1fr)_26em]" : "";
   const age = ageAt(patient.birth_date, visit.checked_in_at);
   // Pregnancy / breastfeeding (danger, 10:71) and health conditions (caution) stated in the intake, or in a prior fact
   // the BC reviewed, with the doctor's correction; an answer that only says "no" is not an alert.
@@ -195,7 +198,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const itemCategory = (v: string) => d.catalog.find((c) => c.versionId === v)?.category;
   const asked = exam && editable ? doctorQuestions({
     intake: intake?.state === "sent" ? intake.facts.map((f) => f.kind) : null, booked: visit.service_category,
-    planned: plans.flatMap((p) => p.items.map((i) => itemCategory(i.version_id))),
+    planned: plans.flatMap((p) => p.items.map((i) => itemCategory(i.version_id))), devices: [...(visit.service_devices ?? []), ...d.devices],
     sex: patient.sex, birthDate: patient.birth_date, on: visit.checked_in_at, answered: exam.safety_answers,
   }) : [];
   const unanswered = exam ? asked.filter((q) => !exam.safety_answers[q] || exam.safety_answers[q]!.a === "unknown").length : 0;
@@ -242,11 +245,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
     <>
       <PageTitle avatar title={patient.name} back={{ label: "Antrean Dokter", href: "/pemeriksaan" }} subtitle={[patient.mrn, age != null ? `${age} tahun` : ""].filter(Boolean).join(" · ")}
         facts={[["Datang", dateTime(visit.checked_in_at)], ["Catatan Beauty Consultant", intake?.state === "sent" ? "Sudah dikirim" : "Belum dikirim"], ["Dokter pemeriksa", exam ? <PersonName key="d" name={exam.author_name} role="Dokter" /> : "Belum ada"]]}
+        secondary={visitLinks(d.role, visit.id, patient.id, "pemeriksaan")}
         actionSlot={!exam && !visit.closed && d.isDoctor ? <OpenExam ctx={d.ctx} visit={visit.id} label={patient.name} /> : undefined} />
       {d.unlicensed && <UnlicensedNote />}
       <div className="grid min-w-0 gap-3" role="group" aria-label="Peringatan dan rencana aktif">
         {/* The one red box of the page while an allergy or a pregnancy stands (never folded, never below the fold). */}
-        <div className={`flex min-w-0 flex-wrap items-center gap-2 ${alarm ? CLINICAL_ALERT : CLINICAL_CALM}`}>
+        <div className={ALERT_PAIR}>
+        <div className={`flex min-w-0 flex-wrap content-start items-center gap-2 ${alarm ? CLINICAL_ALERT : CLINICAL_CALM}`}>
         {cautions.length === 0 && <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>}
         {/* A value that only says "no allergy" is shown as stated, in the neutral tone: red is kept for a real allergy. */}
         {cautions.map((c) => (
@@ -268,7 +273,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         {d.isDoctor && <AddAllergy {...here} doctor />}
         {ids && editable && <ClearedAllergies ids={ids} items={d.sheet.cleared_allergies} />}
         </div>
-        {!visit.closed && d.role !== "records_officer" && <Suspense fallback={null}><CurrentMedicines visit={visit.id} /></Suspense>}
+        {!visit.closed && d.role !== "records_officer" && <Suspense fallback={<MedicinesLoading />}><CurrentMedicines visit={visit.id} /></Suspense>}
+        </div>
         {d.isDoctor && <Suspense fallback={null}><DepositStop ctx={d.ctx} visit={visit.id} closed={visit.closed} /></Suspense>}
         {(plans.length > 0 || d.isDoctor || absent) && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         {plans.map((p) => <StatusBadge key={p.id} tone="success" className={alertBadge}>{`Rencana aktif: ${p.title}`}</StatusBadge>)}
@@ -282,7 +288,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       </div>
       {/* By the content column, not the viewport (em is the body's 14 px). From t3 (60em; a 1024 px screen with the menu as a rail has 64) the plan
           stands beside the examination. Three panes from 74em (1036 px): the sheet keeps 500 px between 220 and 300; from 84em the side panes are
-          240 and 320 (H-23, NAV-7), from t5 (104em) 20 and 26em with the examination at most 80em. A side pane stays in view while the sheet scrolls. */}
+          240 and 320 (H-23, NAV-7), from t5 (104em) 20 and 26em, the examination takes the rest. A side pane stays in view while the sheet scrolls. */}
       <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 ${panes}`}>
         {history && <Section as="aside" id="riwayat-h" title="Riwayat" description={`${earlier.length} kunjungan`} className={cn("hidden self-start @min-[74em]:px-[16px] @t4/page:px-[16px] @t5/page:px-[24px] @min-[74em]:row-span-2 @min-[74em]:grid", STICKY_PANE)}>{timeline}</Section>}
         <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4", beside && "@min-[60em]:row-span-2")}>
@@ -317,7 +323,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           <Section id="periksa-h" title="Pemeriksaan" description={editable ? `Simpan dulu, lalu tanda tangani di Langkah berikutnya.${visit.closed ? " Kunjungan sudah ditutup: yang Anda ubah sekarang ditandai sebagai ditulis setelahnya." : ""}` : undefined}>
             {!exam && (visit.closed ? <p className={muted}>Kunjungan sudah selesai tanpa pemeriksaan.</p>
               : d.isDoctor ? <p className={muted}>Belum dimulai. Tekan Mulai Pemeriksaan di bagian atas halaman.</p>
-              : <p className={muted}>Pemeriksaan belum dimulai dokter.</p>)}
+              : <><p className={muted}>Pemeriksaan belum dimulai dokter.</p>{d.alsoDoctor && <AsDoctor />}</>)}
             {exam && addedLater(exam.added_after_close) && <p className={muted}>{addedLater(exam.added_after_close)}</p>}
             {exam && ids && editable && <SoapForm key={exam.author_id} ids={ids} exam={exam} />}
             {exam && !editable && examBadge && <div className="grid min-w-0 gap-3">
@@ -349,7 +355,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </Section>
           {exam && ids && asked.length > 0 && (
             <Section id="keselamatan-h" title="Pertanyaan keselamatan" description="Tanyakan sebelum tindakan. Jawaban tidak menahan tindakan; dokter yang memutuskan.">
-              <SafetyForm key={exam.author_id} ctx={d.ctx} visit={visit.id} exam={exam.id} questions={asked} stored={exam.safety_answers} allergies={cautions.filter((c) => !isNegated(c.value)).map((c) => c.value)} />
+              <SafetyForm key={exam.author_id} ctx={d.ctx} visit={visit.id} exam={exam.id} questions={asked} stored={exam.safety_answers} today={todayIso()} allergies={cautions.filter((c) => !isNegated(c.value)).map((c) => c.value)} />
             </Section>
           )}
           {exam && ids && (
@@ -375,6 +381,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         {planned && <Section as="aside" id="rencana-h" title="Rencana Perawatan" className={cn("self-start @t4/page:px-[16px] @t5/page:px-[24px]", !beside && `@min-[60em]:row-span-2 ${PLAN_STAYS}`)}>
           {!visit.closed && <Suspense fallback={null}><MinorNote visit={visit.id} /></Suspense>}
           {plans.length === 0 && <p className={muted}>Belum ada rencana aktif.</p>}
+          {d.isDoctor && !visit.closed && <Suspense fallback={null}><PlanAdvice visit={visit.id} items={plans.flatMap((x) => x.items.filter((i) => i.kind === "service" && !i.refused).map((i) => ({ id: i.id, name: i.name })))} /></Suspense>}
           {plans.map((p) => {
             // The consent requirement per plan (17:130); only a plan with items needs one.
             const consent = d.consents && p.items.length > 0 && d.consents[p.id] ? CONSENT_STATE[d.consents[p.id]] : undefined;
@@ -411,7 +418,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                   {unanswered > 0 && <li>{`${unanswered} pertanyaan keselamatan belum terjawab.`}</li>}
                   {visit.past_day && <li>Hari kunjungan sudah lewat: setelah ditandatangani tidak ada masa koreksi, hanya adendum.</li>}
                 </ul>
-                <SignExam ids={ids} items={planItems} late={visit.past_day} closed={visit.closed} />
+                <SignExam ids={ids} parts={exam.shown_parts} items={planItems} late={visit.past_day} closed={visit.closed} />
               </>
             ) : (
               <p className={muted}>{`Menunggu tanda tangan dokter pemeriksa.${visit.closed ? "" : " Selama belum ditandatangani, tindakan di Ruang Tindakan belum dapat dimulai."}`}</p>

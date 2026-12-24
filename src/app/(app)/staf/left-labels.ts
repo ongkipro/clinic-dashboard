@@ -5,6 +5,9 @@ export const LEFT_LABEL: Record<LeftKind, string> = {
   appointment: "janji temu mendatang", waiting: "pasien yang sedang di klinik", exam: "pemeriksaan belum ditandatangani", cash: "kas yang belum ditutup",
   plan: "rencana perawatan yang didampingi", chat: "percakapan", lead: "calon pasien", followup: "tindak lanjut",
 };
+/** What the person who hands over copies into a chat. No treatment and no name of the patient: a phone is read by others. `{petugas}` is the chosen one. */
+export const replacedMessage = (x: { clinic: string; branch: string; day: string; at: string }) =>
+  `Halo, kami dari ${x.clinic} ${x.branch}. Janji Anda pada ${x.day} pukul ${x.at} tetap berjalan. Petugas yang melayani Anda berganti menjadi {petugas}. Bila Anda ingin petugas atau waktu lain, balas pesan ini.`;
 const ORDER = Object.keys(LEFT_LABEL) as LeftKind[];
 /** "Klinik Kemang: 6 janji temu mendatang, 1 pemeriksaan belum ditandatangani", one line per branch. */
 export function leavingLines(rows: readonly LeavingCount[]): string[] {

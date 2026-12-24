@@ -52,11 +52,13 @@ export function RefuseForm({ ctx, visit, plan, parts, names, guardianRequired, b
     );
   }
   return (
-    <form action={act} aria-label="Pasien menolak tindakan" className="grid min-w-0 max-w-[64em] gap-4">
+    <form action={act} aria-label="Pasien menolak tindakan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-2">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="key" value={key.id} /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="plan" value={plan} />
       <input type="hidden" name="shown" value={text} /><input type="hidden" name="signature" value={image} /><input type="hidden" name="signer" value={signer} />
       {items.map((i) => <input key={i} type="hidden" name="item" value={i} />)}
+      {/* read first, then signed: the signature stands beside the text on a wide page and after it everywhere else */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <FormSection title="Yang ditolak" stacked description="Tindakan yang tidak dipilih tetap mengikuti persetujuannya sendiri.">
         <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
           <legend className="sr-only">Tindakan yang ditolak</legend>
@@ -75,6 +77,7 @@ export function RefuseForm({ ctx, visit, plan, parts, names, guardianRequired, b
       <FormSection title="Teks penolakan" stacked description="Bacakan dan jelaskan akibatnya kepada pasien atau wali sebelum tanda tangan.">
         <pre tabIndex={0} aria-label="Teks penolakan tindakan" className="m-0 max-h-[24rem] min-w-0 overflow-auto rounded-md border border-border bg-background p-[16px] font-[inherit] text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{items.length > 0 ? text : "Pilih tindakan yang ditolak dulu. Teksnya tampil di sini."}</pre>
       </FormSection>
+      </div>
       <FormSection title="Tanda tangan" stacked description={guardianRequired ? "Pasien di bawah 18 tahun atau bayi: wali yang menandatangani." : undefined}
         foot={
           <FormFoot note={missing || undefined}>

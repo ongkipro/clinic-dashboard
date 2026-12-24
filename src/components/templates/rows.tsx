@@ -16,10 +16,10 @@ import { WorkedItem, WorkedStep } from "./worked-row";
 
 export type LinkCard = { href: string; title: string; note?: string; icon: React.ReactElement };
 
-/** One to four across by the tier of the page. The plate wears the colour of the area the card opens. */
+/** One to four across by the tier of the page, never more than there are cards: a few fill the row (ADAPTIVE.md 14). The plate wears the colour of the area the card opens. */
 export function LinkCards({ label, items }: { label: string; items: readonly LinkCard[] }) {
   return (
-    <ul aria-label={label} className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @t2/page:grid-cols-2 @t2/page:gap-4 @t3/page:grid-cols-3 @t5/page:grid-cols-4">
+    <ul aria-label={label} className={cn("m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @t2/page:gap-4", items.length > 1 && "@t2/page:grid-cols-2", items.length > 2 && "@t3/page:grid-cols-3", items.length > 3 && "@t5/page:grid-cols-4")}>
       {items.map((x) => (
         <li key={x.href} className="min-w-0">
           <Link
@@ -39,10 +39,12 @@ export function LinkCards({ label, items }: { label: string; items: readonly Lin
   );
 }
 
+const STRETCH = "@container/row relative gap-1 py-2.5 has-[[data-stretch]:hover]:bg-accent [&_[data-stretch]]:after:absolute [&_[data-stretch]]:after:inset-0 [&_[data-stretch]]:after:content-[''] [&_:is(a,button:not([data-stretch]))]:relative [&_:is(a,button:not([data-stretch]))]:z-[1]";
+
 /** One row of a worklist, inside a RowList: who or what at the left; at the right the useful next step (`next`, an outline small button) and
  *  closing or cancelling (`more`, a RowMenu or a ghost button). The buttons go under the text where the row is narrow. `work`: the row's id on a
  *  board of WorkedRows (worked-row.tsx), where the result of the step stands in the step's place. */
-export function WorkRow({ work, name, href, person = false, role, lead, badge, detail, cells, next, more, children }: {
+export function WorkRow({ work, name, href, person = false, role, lead, badge, detail, cells, mid, next, more, children }: {
   work?: string;
   name: string;
   href?: string;
@@ -54,16 +56,19 @@ export function WorkRow({ work, name, href, person = false, role, lead, badge, d
   // From t4 these stand in columns between the name and the buttons, at the same place in every row. Until then they are words of `detail`,
   // each in an <UntilTier at="t4"> there. Every row of a list has the same number of them.
   cells?: readonly React.ReactNode[];
+  // The short visit track (visit-track/visit-line.tsx) between the name and the buttons, at one place in every row; on the next line where the row is
+  // narrow, with the buttons at its end. Its button covers the row, so a press anywhere but on a link or a button opens what stands in `children`.
+  mid?: React.ReactNode;
   next?: React.ReactNode;
   more?: React.ReactNode;
   children?: React.ReactNode; // under the line: a VisitTrack, a note
 }) {
   // data-work: RowList ends a list of these rows where name and button still read as one line
-  const box = { "data-work": children ? "track" : "line", className: cn("grid min-w-0 gap-2 px-[16px] py-3", PICKED) };
+  const box = { "data-work": children ? "track" : "line", className: cn("grid min-w-0 px-[16px]", mid ? STRETCH : "gap-2 py-3", PICKED) };
   const body = (
     <>
-      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_14em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
-        <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1">
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", mid && "@[46rem]/row:grid @[46rem]/row:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_12rem]", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_14em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
+        <div className={cn("flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1", mid && "basis-full")}>
           {lead && <span className="tabular shrink-0 text-sm font-medium text-foreground">{lead}</span>}
           {/* 9rem: with large text the time goes above the name, so a word or badge never breaks in two */}
           <div className="min-w-0 flex-[1_1_9rem] rounded-sm" {...(work && { "data-work-name": "", tabIndex: -1 })}>
@@ -71,6 +76,7 @@ export function WorkRow({ work, name, href, person = false, role, lead, badge, d
           </div>
         </div>
         {cells && <div className="hidden min-w-0 auto-cols-fr grid-flow-col items-center gap-x-4 text-sm text-foreground [overflow-wrap:break-word] @t4/page:grid">{cells.map((c, i) => <div key={i} className="min-w-0">{c}</div>)}</div>}
+        {mid && <div className="min-w-0 flex-[1_1_12rem]">{mid}</div>}
         {(next || more) && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 print:hidden">{work ? <WorkedStep>{next}</WorkedStep> : next}{more}</div>}
       </div>
       {children}
@@ -84,9 +90,9 @@ export type PaneItem = { key: string; href: string; title: string; note?: string
 /** A short list of places to go, one of them the current one (the kinds of request with their counts). Never prefetched. */
 export function PaneList({ label, items }: { label: string; items: readonly PaneItem[] }) {
   return (
-    <ul aria-label={label} className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] content-start divide-y divide-border p-0">
+    <ul aria-label={label} className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] content-start divide-y divide-border p-0 @min-[40em]:grid-cols-3 @min-[40em]:gap-3 @min-[40em]:divide-y-0">
       {items.map((x) => (
-        <li key={x.key} className="min-w-0 py-1">
+        <li key={x.key} className="min-w-0 py-1 @min-[40em]:grid @min-[40em]:rounded-lg @min-[40em]:border @min-[40em]:border-border @min-[40em]:p-1">
           <Link href={x.href} prefetch={false} aria-current={x.current ? "page" : undefined}
             className={cn("grid min-h-[var(--target)] min-w-0 content-center gap-1 rounded-md px-2 py-2.5 text-foreground no-underline transition-colors duration-[var(--dur-press)] active:bg-pressed active:duration-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring forced-colors:aria-[current]:outline-2", x.current ? "bg-tint-select" : "hover:bg-accent")}>
             <span className="text-sm font-medium [overflow-wrap:anywhere]">{x.title}</span>

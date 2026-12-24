@@ -81,7 +81,7 @@ export type TransferDifference = {
   id: string; line_id: string; kind: (typeof DIFFERENCE_KINDS)[number]; quantity: number; special: boolean; open: number; value: number | null; uncosted: boolean; waiting: boolean; decisions: TransferDecision[];
 };
 export type TransferCase = TransferRow & {
-  money: boolean; today: string; involved: boolean; closed_by_name: string | null; can_receive: boolean; can_cancel: boolean; can_decide: boolean; can_handle: boolean; can_move: boolean; can_note: boolean;
+  money: boolean; today: string; involved: boolean; closed_by_name: string | null; can_receive: boolean; can_cancel: boolean; can_decide: boolean; alone: boolean; /** who decides when this owner sent or received it; null: nobody else */ decided_by: "owner" | "manager" | null; can_handle: boolean; can_move: boolean; can_note: boolean;
   medicine: string[]; cold: boolean; depots: { id: string; name: string }[]; witnesses: { id: string; name: string }[];
   receipt: { labels_checked: boolean; temperature: number | null; reason: string | null; due_on: string | null; received_at: string } | null;
   request: { id: string; shortage: Shortage; request_no: string; requested_on: string; pharmacist_name: string; recorded_at: string; recorded_by: string | null } | null;

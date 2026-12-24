@@ -17,7 +17,7 @@ import { mockInboxPort, mockMetaAppSecret, signMeta } from "../../src/modules/me
 import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modules/messaging/waba/waba";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { askedToBeRemoved, clearExpired, contactRequest, contactRequests, decideContact, dueContacts, duePhone, requestContactClearing, seenOf } from "../../src/modules/privacy/contacts/contacts";
+import { askedToBeRemoved, clearExpired, clearingRule, contactRequest, contactRequests, decideContact, dueContacts, duePhone, noticeContact, readyFacts, requestContactClearing, seenOf, setClearingRule } from "../../src/modules/privacy/contacts/contacts";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -283,13 +283,15 @@ describe("clearing a person who never became a patient (ACCESS-12, ACCESS-13)", 
   });
 });
 
-// 0264: a draft that is switched off. The rule rows of this file live in its own throwaway database.
+// 0264, 0334: off until the clinic's own officer sets a period; one person is told, and cleared 3x24 hours later.
 describe("clearing by time (ACCESS-12, -13, 0264)", () => {
   const due = (p: P) => as(p, (db) => dueContacts(db));
-  const DONE = { told: "phone", nothingOpen: true };
+  const DONE = { nothingOpen: true };
   const expire = (p: P, c: { leadId?: string; conversationId?: string }, x: Partial<typeof DONE> = {}, k = key()) => as(p, (db) => clearExpired(db, k, { ...c, ...DONE, ...x }));
-  const rule = (kind: string, months: number | null, startsOn: string) =>
-    h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ($1, $2, $3, 'Uji sintetis, bukan jawaban penasihat hukum')`, [kind, months, startsOn]);
+  const HOUR = 3_600_000;
+  const tell = (p: P, c: { leadId?: string; conversationId?: string }, x: { outcome?: "told" | "unreachable" | "keep"; channel?: string; hours?: number } = {}, k = key()) =>
+    as(p, (db) => noticeContact(db, k, { ...c, outcome: x.outcome ?? "told", channel: x.channel ?? "phone", toldAt: new Date(Date.now() - (x.hours ?? 73) * HOUR) }));
+  const own = (p: P, months: number | null, from = wib(0), k = key(), on = wib(0)) => as(p, (db) => setClearingRule(db, k, { months, from, responsible: "Rani Sintetis", responsibleOn: on }));
   const wib = (days: number) => new Date(Date.now() + 7 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
   // Everything about these rows happened `months` earlier.
   async function age(months: number, r: { lead?: string; chat?: string }) {
@@ -307,7 +309,7 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
   let old: string; let oldLead: string; let recent: string;
 
   it("switched off: the officers see who is past 24 months, and nobody can be cleared", async () => {
-    expect((await h.admin.query(`select count(*)::int as n from data_clearing_rules`)).rows[0].n).toBe(0); // how it ships
+    expect((await h.admin.query(`select count(*)::int as n from data_clearing_rules where kind = 'contact'`)).rows[0].n).toBe(0); // how it ships
     old = await inbound("6281300000071", "Berapa harga facial?");
     const onChat = await lead("+6281300000071");
     oldLead = await lead("+6281300000072");
@@ -319,21 +321,59 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect(JSON.stringify(d)).not.toMatch(/62813|Budi/);
     expect((await due(DPO)).rows).toHaveLength(2);
     expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_GATE_CLOSED:clearing_off");
-    await rule("contact", 24, wib(3)); // starts in three days
+    expect(await why(tell(OWN, { conversationId: old }))).toBe("ERR_GATE_CLOSED:clearing_off");
+    await own(OWN, 24, wib(3)); // starts in three days
     expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_GATE_CLOSED:clearing_off");
     expect((await h.admin.query(`select count(*)::int as n from contact_clearings where kind = 'expired'`)).rows[0].n).toBe(0);
   });
 
-  it("with a rule in force one officer clears one person after the check; the report says when the last contact was and leaves no do-not-contact mark", async () => {
-    await rule("contact", 24, wib(-1));
-    expect((await due(OWN)).active).toBe(true);
-    expect(await why(expire(OWN, { conversationId: old }, { nothingOpen: false }))).toBe("ERR_INVALID_INPUT:nothing_open");
-    expect(await why(expire(OWN, { conversationId: old }, { told: "" }))).toBe("ERR_INVALID_INPUT:told");
-    expect(await why(expire(OWN, { conversationId: recent }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+  it("the clinic's data officer sets the period with a name and a date: not in the past, 1 to 120 months, once per press, and only for this clinic", async () => {
+    for (const p of [CS, MGR, FO, BC, FIN, ADM, DOC]) {
+      expect(await why(own(p, 24)), p.role).toMatch(/^ERR_FORBIDDEN/);
+      expect(await why(as(p, (db) => clearingRule(db))), p.role).toMatch(/^ERR_FORBIDDEN/);
+    }
+    expect(await why(own(OWN, 24, wib(-1)))).toBe("ERR_INVALID_INPUT:from");
+    expect(await why(own(OWN, 24, wib(0), key(), wib(1)))).toBe("ERR_INVALID_INPUT:responsible_on");
+    expect(await why(own(OWN, 0))).toBe("ERR_INVALID_INPUT:months");
+    expect(await why(own(OWN, 121))).toBe("ERR_INVALID_INPUT:months");
     const k = key();
-    const id = await expire(DPO, { conversationId: old }, {}, k);
-    expect(await expire(DPO, { conversationId: old }, {}, k)).toBe(id); // double click
+    const id = await own(DPO, 24, wib(0), k);
+    expect(await own(DPO, 24, wib(0), k)).toBe(id); // double click
+    const v = await as(OWN, (db) => clearingRule(db));
+    expect([v.months, v.rules.length]).toEqual([24, 2]);
+    expect(v.rules[1]).toMatchObject({ id, months: 24, responsible_name: "Rani Sintetis" });
+    expect((await as(BOWN, (db) => clearingRule(db)))).toEqual({ months: null, rules: [] });
+    expect((await due(BOWN)).active).toBe(false);
+    expect(await raw(`update contact_clearing_rules set months = 1`)).not.toBe("ok");
+    expect(await why(as(OWN, (db) => db.query(`select * from contact_clearing_rules`)))).toBe("raw:42501");
+  });
+
+  it("nobody is cleared before 3x24 hours after the notice; the report says how the person was told, when the last contact was, and leaves no do-not-contact mark", async () => {
+    expect((await due(OWN)).active).toBe(true);
+    expect((await due(OWN)).rows.map((r) => [r.outcome, r.opens_at])).toEqual([[null, null], [null, null]]);
+    expect(await why(expire(OWN, { conversationId: old }, { nothingOpen: false }))).toBe("ERR_INVALID_INPUT:nothing_open");
+    expect(await why(expire(OWN, { conversationId: recent }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+    expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_not_told");
+    expect(await why(tell(OWN, { conversationId: recent }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+    expect(await why(tell(OWN, { conversationId: old }, { hours: -1 }))).toBe("ERR_INVALID_INPUT:told_at");
+    expect(await why(tell(OWN, { conversationId: old }, { hours: 31 * 24 }))).toBe("ERR_INVALID_INPUT:told_at");
+    const n = key();
+    const [one, two] = await Promise.all([tell(DPO, { conversationId: old }, { hours: 71 }, n), tell(DPO, { conversationId: old }, { hours: 71 }, n).catch(() => null)]);
+    expect([one, null]).toContain(two); // double click: one notice
+    expect((await h.admin.query(`select count(*)::int as n from contact_clearing_notices`)).rows[0].n).toBe(1);
+    expect(await why(tell(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_told_already");
+    expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_told_recently");
+    await h.admin.query(`alter table contact_clearing_notices disable trigger user`);
+    await h.admin.query(`update contact_clearing_notices set told_at = told_at - interval '2 hours'`);
+    await h.admin.query(`alter table contact_clearing_notices enable always trigger contact_clearing_notices_guard`);
+    await h.admin.query(`alter table contact_clearing_notices enable always trigger contact_clearing_notices_no_truncate`);
+    const k = key();
+    const first = await expire(DPO, { conversationId: old }, {}, k);
+    const id = first.id;
+    expect(first.phone).toBe("+6281300000071"); // once, for the message afterwards
+    expect(await expire(DPO, { conversationId: old }, {}, k)).toEqual({ id, phone: null }); // double click
     expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_cleared");
+    expect(await why(tell(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_cleared");
     const rep = await report(id);
     expect(rep).toMatchObject({ kind: "expired", state: "cleared", lead_count: 1, conversation_count: 1, message_count: 1, told_channel: "phone", checked_method: null, phone_mark: null, decided_by: DPO.staffId });
     expect(rep.last_contact_at.getTime()).toBeLessThan(Date.now() - 24 * 30 * 86_400_000);
@@ -351,6 +391,7 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect((await due(OWN)).rows).toMatchObject([{ lead_id: oldLead, blocked: "asked" }]);
     expect(await why(expire(OWN, { leadId: oldLead }))).toBe("ERR_VERSION_CONFLICT:contact_asked");
     await as(OWN, (db) => decideContact(db, key(), asked, { state: "declined", reason: "withdrawn", told: "phone" }));
+    await tell(OWN, { leadId: oldLead }, { outcome: "unreachable", hours: 0 }); // nobody could be reached: recorded, and cleared
     expect(await why(Promise.all([expire(OWN, { leadId: oldLead }), expire(DPO, { leadId: oldLead })]))).toBe("ERR_VERSION_CONFLICT:contact_cleared"); // two officers at once
     expect((await h.admin.query(`select count(*)::int as n from contact_clearings where lead_id = $1 and kind = 'expired'`, [oldLead])).rows[0].n).toBe(1);
 
@@ -397,6 +438,25 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect((await h.admin.query(`select contact_phone from leads where id = $1`, [onChat])).rows[0].contact_phone).toBe("+6281300000084");
   });
 
+  it("somebody who wants the data kept starts the period again, and the clinic's own message about it does not", async () => {
+    const chat = await inbound("6281300000085", "Halo");
+    await age(26, { chat });
+    await tell(OWN, { conversationId: chat }, { hours: 80 });
+    await h.admin.query(`update conversations set last_outbound_at = now() - interval '80 hours' where id = $1`, [chat]);
+    expect((await due(OWN)).rows.find((r) => r.conversation_id === chat)).toMatchObject({ outcome: "told", channel: "phone" });
+    await tell(OWN, { conversationId: chat }, { outcome: "keep", channel: "whatsapp", hours: 0 });
+    expect((await due(OWN)).rows.map((r) => r.conversation_id)).not.toContain(chat);
+    expect(await why(expire(OWN, { conversationId: chat }))).toBe("ERR_VERSION_CONFLICT:contact_recent");
+  });
+
+  it("the ready messages take the clinic's own public facts; what is missing stays a visible blank, and nobody without a clinic gets them", async () => {
+    const f = await as(CS, (db) => readyFacts(db, A.b1, { BOOKING_HOST: "booking.test" }));
+    expect(f.clinic.length).toBeGreaterThan(2);
+    expect(f.contact).toMatch(/^(WhatsApp \+62|\[isi: )/);
+    expect(f.privacyLink).toBeNull(); // no published site
+    await expect(h.admin.query(`select clinic_message_facts(null)`)).rejects.toMatchObject({ code: "42501" });
+  });
+
   it("refuses the wrong role and another clinic; nobody of the app reads or writes the rules, and a rule row is never changed", async () => {
     const chat = await inbound("6281300000077", "Halo");
     await age(26, { chat });
@@ -404,14 +464,18 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
       expect(await why(due(p)), p.role).toMatch(/^ERR_FORBIDDEN/);
       expect(await why(expire(p, { conversationId: chat })), p.role).toMatch(/^ERR_FORBIDDEN/);
     }
+    await own(BOWN, 24);
     expect((await due(BOWN)).rows).toEqual([]);
     expect(await why(expire(BOWN, { conversationId: chat }))).toMatch(/^ERR_NOT_FOUND/);
     expect(await why(expire(OWN, {}))).toBe("ERR_INVALID_INPUT:clearing");
     expect(await why(as(OWN, (db) => db.query(`select * from data_clearing_rules`)))).toBe("raw:42501");
+    for (const p of [CS, MGR, FO, BC, FIN, ADM, DOC]) expect(await why(tell(p, { conversationId: chat })), p.role).toMatch(/^ERR_FORBIDDEN/);
+    expect(await why(tell(BOWN, { conversationId: chat }))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await raw(`delete from contact_clearing_notices`)).not.toBe("ok");
     expect(await why(as(OWN, (db) => db.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('contact', 1, current_date, 'Coba menulis sendiri')`)))).toBe("raw:42501");
     expect(await raw(`update data_clearing_rules set months = 1`)).toBe("raw:42501");
     expect(await raw(`delete from data_clearing_rules`)).toBe("raw:42501");
-    await rule("contact", null, wib(0)); // off again from today
+    await own(OWN, null); // off again from today
     expect(await why(expire(OWN, { conversationId: chat }))).toBe("ERR_GATE_CLOSED:clearing_off");
     expect(await as(OWN, (db) => duePhone(db, { lead_id: null, conversation_id: chat }))).toBeNull(); // off: nobody needs the number
   });

@@ -7,7 +7,10 @@ import { CommandError } from "../../../lib/command";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { roomNotes, type RoomNotes } from "../../../modules/safety/delegation";
+import { ADVICE, ADVICE_HEAD, adviceKind, ISOTRETINOIN, isotretinoinMatters, isotretinoinUntil, saidConditions } from "../../../modules/treatment/advice";
 import type { Execution } from "../../../modules/treatment/treatment";
+import { isNegated } from "../pemeriksaan/labels";
+import { isNotKnown } from "../pemeriksaan/safety";
 import { when } from "../pelimpahan/labels";
 import { date } from "../pelimpahan/labels";
 import { DeviceForm } from "./device-form";
@@ -35,6 +38,40 @@ export function DeviceDue({ notes, item }: { notes: RoomNotes | null; item: stri
       <p className="m-0">Tindakan tetap bisa dimulai. Tanyakan manajer sebelum memakai alat ini.</p>
     </section>
   );
+}
+
+const NOTE = "grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-muted/35 px-4 py-3 text-sm [overflow-wrap:anywhere]";
+// C5, C6 (0344): what the clinic's doctor confirmed for a patient who is pregnant, breast feeding or takes isotretinoin. For the doctor and the room only; it holds nothing.
+export function adviceLines(notes: RoomNotes | null, item: string, today: string): string[] {
+  const i = notes?.items.find((x) => x.plan_item_id === item);
+  const kind = adviceKind(i?.category, i?.device_types ?? []);
+  if (!notes?.advice || !kind) return [];
+  const said = saidConditions(notes.advice, (x) => isNegated(x) || isNotKnown(x));
+  const iso = isotretinoinMatters(kind) ? isotretinoinUntil(notes.advice.answers.isotretinoin, today) : null;
+  return [
+    ...(said.includes("pregnant") ? [`Hamil: ${ADVICE[kind].pregnant}`] : []), ...(said.includes("nursing") ? [`Menyusui: ${ADVICE[kind].nursing}`] : []),
+    ...(iso ? [`Isotretinoin: ${iso.until ? `enam bulan setelah obat terakhir jatuh pada ${date(iso.until)}. ` : ""}${ISOTRETINOIN.join(" ")}`] : []),
+  ];
+}
+export function Advice({ notes, item, today }: { notes: RoomNotes | null; item: string; today: string }) {
+  const lines = adviceLines(notes, item, today);
+  if (lines.length === 0) return null;
+  return <section aria-label="Saran untuk pasien ini" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]"><p className="m-0 font-medium">{ADVICE_HEAD}</p>{lines.map((x) => <p key={x} className="m-0">{x}</p>)}</section>;
+}
+// C11 (0344): before a filler the room knows where the patient goes when a vessel is blocked. A clinic that never answered sees that too.
+export function FillerRescue({ notes, item }: { notes: RoomNotes | null; item: string }) {
+  if (!notes || notes.items.find((x) => x.plan_item_id === item)?.category !== "filler") return null;
+  const r = notes.rescue;
+  if (r?.kind === "own") return <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Penawar filler ada di klinik ini: ${r.product}, nomor ${r.license_no}.`}</p>;
+  if (r?.kind === "hospital") return <p className={NOTE}>{`Klinik ini tidak punya penawar filler. Rujukan: ${r.hospital}, nomor ${r.phone}, ${r.minutes} menit.`}</p>;
+  return <p className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">Penawar filler dan rumah sakit rujukannya belum dicatat. Tanyakan Penanggung Jawab Klinik sebelum mulai.</p>;
+}
+// C3: light or laser and an injection at the same visit. Information, no reason is asked.
+export function SameVisitOrder({ notes, open }: { notes: RoomNotes | null; open: string[] }) {
+  if (!notes?.advice) return null;
+  const kinds = notes.items.filter((x) => open.includes(x.plan_item_id)).map((x) => ({ c: x.category, d: x.device_types ?? [] }));
+  const light = kinds.some((k) => k.c === "laser_ablative" || k.c === "laser_non_ablative" || k.d.includes("ipl"));
+  return light && kinds.some((k) => k.c === "toxin" || k.c === "filler" || k.c === "injection") ? <p className={NOTE}>Kerjakan laser atau IPL dulu, suntikan terakhir.</p> : null;
 }
 
 export function StartNotes({ notes, item, role }: { notes: RoomNotes | null; item: string; role: string }) {
@@ -77,6 +114,7 @@ export function DeviceLines({ notes, item, execution, name, ctx, now }: { notes:
           ))}
         </ul>
       )}
+      {i.lines.length === 0 && execution.outcome !== "clinic_stop" && <p className="m-0 text-sm text-warning">Setelan alat belum dicatat.</p>}
       {open && notes.devices.length > 0 && <DeviceForm {...p} />}
     </section>
   );

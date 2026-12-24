@@ -17,8 +17,9 @@ const reasons: Record<string, string> = {
   rule_off: "Penarikan tertulis di aplikasi belum dipakai di cabang ini.",
   already_on: "Aturan ini sedang berlaku. Hentikan dulu bila ingin memulainya dari tanggal lain.",
   from: "Tanggal mulai tidak boleh di masa lalu.",
-  read_on: "Tanggal dibaca tidak boleh di masa depan.",
-  read_by: "Tulis nama ahli hukum yang membaca teksnya.",
+  responsible_on: "Tanggal dibaca tidak boleh di masa depan.",
+  responsible: "Tulis nama Anda sebagai dokter penanggung jawab, minimal 3 huruf.",
+  lawyer: "Nama ahli hukum 3 sampai 120 huruf, atau kosongkan.",
   reason: "Tulis alasannya, paling sedikit 3 huruf.",
 };
 
@@ -40,12 +41,13 @@ export async function withdrawalAction(p: PaperState, f: FormData): Promise<Pape
 }
 
 export async function ruleAction(p: PaperState, f: FormData): Promise<PaperState> {
-  const [rule, mode, from, reason, readBy, readOn] = ["rule", "mode", "from", "reason", "read_by", "read_on"].map((k) => str(f, k));
+  const [rule, mode, from, reason, responsible, responsibleOn, lawyer] = ["rule", "mode", "from", "reason", "responsible", "responsible_on", "lawyer"].map((k) => str(f, k));
   if (rule !== "text" && rule !== "bc_body_photos") return stay(p, "Muat ulang halaman, lalu coba lagi.");
   if (mode !== "on" && mode !== "off") return stay(p, "Pilih aturannya.");
   if (mode === "on" && !DATE.test(from)) return stay(p, "Pilih tanggal mulai berlaku.");
-  if (mode === "on" && rule === "text" && readBy.length < 3) return stay(p, reasons.read_by);
-  if (mode === "on" && rule === "text" && !DATE.test(readOn)) return stay(p, "Pilih tanggal teksnya dibaca.");
+  if (mode === "on" && rule === "text" && responsible.length < 3) return stay(p, reasons.responsible);
+  if (mode === "on" && rule === "text" && !DATE.test(responsibleOn)) return stay(p, "Pilih tanggal teksnya dibaca.");
+  if (mode === "on" && rule === "text" && f.get("agree") !== "on") return stay(p, "Centang bahwa teks dan daftar layanan sudah dibaca.");
   if (reason.length < 3) return stay(p, reasons.reason);
-  return runPaper(p, f, "Aturan disimpan.", { path: "/persetujuan-tindakan/aturan", reasons }, (db, key, branch) => setConsentRule(db, key, branch, { rule, from: mode === "on" ? from : null, reason, readBy, readOn }));
+  return runPaper(p, f, "Aturan disimpan.", { path: "/persetujuan-tindakan/aturan", reasons }, (db, key, branch) => setConsentRule(db, key, branch, { rule, from: mode === "on" ? from : null, reason, responsible, responsibleOn, lawyer }));
 }

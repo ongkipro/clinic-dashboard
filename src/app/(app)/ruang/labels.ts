@@ -21,6 +21,7 @@ export const OUTCOME_NOTE: Record<Outcome, string> = {
 export const BLOCKER_LABEL: Record<string, string> = {
   payment_unpaid: "Pembayaran belum selesai",
   selection_missing: "Pilihan pasien belum dikirim ke Kasir", // record-text.ts withChoice
+  not_chosen: "Tidak dipilih pasien", // record-text.ts withChoice
   refund_pending: "Refund tindakan ini menunggu keputusan",
   refunded: "Uang tindakan ini sudah dikembalikan ke pasien",
   examination_unsigned: "Pemeriksaan belum ditandatangani dokter",

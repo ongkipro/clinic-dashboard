@@ -13,7 +13,8 @@ import { decideApproval } from "../../src/modules/approvals/approvals";
 import { addClosure } from "../../src/modules/org/branches/branches";
 import { renderedContext } from "../../src/modules/org/context/context";
 import { type ActingContext, assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { conflictsOf, leftBehind } from "../../src/modules/scheduling/appointments/conflicts";
+import { leftNow } from "../../src/modules/org/staff/leaving";
+import { conflictsOf } from "../../src/modules/scheduling/appointments/conflicts";
 import { walkIn } from "../../src/modules/visits/queue/queue";
 import { checkIn } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -300,14 +301,14 @@ describe("ending access with appointments left behind", () => {
     await appt(A, { staff: doc.staffId, start: at(localDay(11), "10:00") });
     await appt(A, { staff: doc.staffId, start: at(localDay(10), "10:00") });
     await appt(A, { staff: doc.staffId, start: at(localDay(9), "10:00"), state: "cancelled" });
-    expect(await as(OWN, (db) => leftBehind(db, doc.staffId))).toBeNull(); // still working there
+    expect(await as(OWN, (db) => leftNow(db, doc.staffId))).toEqual({ counts: [], appointments: 0, first: null }); // still working there
     const s = await endMembershipAction({}, await form(OWN, { key: key(), staff: doc.staffId }));
     expect(s.ok).toMatch(/^Keanggotaan diakhiri\. Semua sesinya dicabut\. Masih ada 2 janji temu mendatang .* di K1\. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk mengganti petugasnya\.$/);
     expect((await h.admin.query(`select 1 from memberships m join staff s on s.membership_id = m.id where s.id = $1 and m.effective_to is not null`, [doc.staffId])).rowCount).toBe(1);
     const idle = await person(A, "doctor", A.b1);
     expect((await endMembershipAction({}, await form(OWN, { key: key(), staff: idle.staffId }))).ok).toBe("Keanggotaan diakhiri. Semua sesinya dicabut.");
     // another tenant's owner sees none of it
-    expect(await as(BOWN, (db) => leftBehind(db, doc.staffId))).toBeNull();
+    await expect(as(BOWN, (db) => leftNow(db, doc.staffId))).rejects.toMatchObject({ code: "ERR_NOT_FOUND" });
   });
 
   it("Cabut Peran names them once no clinical role is left at that branch", async () => {

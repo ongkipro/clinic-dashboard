@@ -14,7 +14,7 @@ import { ContentsForm } from "../forms";
 import { PackagePicker } from "../package-picker";
 import { TooShort } from "../../../layanan/paket/too-short";
 
-export const metadata: Metadata = { title: "Isi Paket — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Isi Paket — Kasir" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -23,7 +23,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const c = d.contents;
   const shown = d.packages.find((x) => x.id === c?.version_id); // none: a version that a newer one replaced
   return (
-    <section className="grid min-w-0 gap-4 @t5/page:max-w-[64em]">
+    <section className="grid min-w-0 gap-4">
       <PageTitle title="Isi Paket" back={{ label: "Templat Paket", href: "/layanan/paket" }} subtitle="Layanan dan jumlah sesi dalam satu templat paket." />
       {d.packages.length === 0 ? (
         <EmptyState message="Belum ada paket di Katalog. Buat paket di Katalog terlebih dahulu." />

@@ -10,19 +10,20 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   type ContributionType, correctPerformer, createRule, DEBT_METHODS, type DebtMethod, decideRuleVersion, decideStaffDebt, markBatchPaid, newRuleVersion, openBatch, type RuleValue, type Simulation,
-  CommissionError, listRules, sameScope, sendBatch, simulateRule,
+  CommissionError, correctTax, listRules, sameScope, sendBatch, simulateRule, TAX_METHODS, type TaxMethod,
 } from "../../../modules/commission/commission";
+import { isCalendarDate } from "../../../modules/accounting/ledger/ledger";
 import { CATEGORIES as SERVICE_CATEGORIES } from "../../../modules/catalog/service/floor";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { parseWhole } from "../../../modules/settings/spec";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 
 export type KomisiState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string; sim?: Simulation };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer"];
+const TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer", "assistant"];
 // The service categories a rule may scope (the pure copy of SERVICE_CATEGORIES, kept equal by tests/catalog/service.test.ts).
 const CATEGORIES: readonly string[] = SERVICE_CATEGORIES;
 const COPY: Record<string, string> = {
@@ -46,7 +47,15 @@ const REASON: Record<string, string> = {
   pay_date: "Tanggal bayar di luar batas yang boleh dipilih.",
   pay_date_missing: "Isi tanggal bayar.",
   tax_missing: "Isi pajak untuk setiap orang. Isi 0 bila tidak ada pajak yang dipotong.",
-  tax_amount: "Pajak harus angka bulat dan tidak melebihi komisi orang itu.",
+  tax_amount: "Pajak harus angka bulat tanpa desimal.",
+  tax_above_pay: "Pajak melebihi uang yang dibayarkan ke orang itu. Isi paling banyak sebesar uangnya, tandai dibayar, lalu catat sisanya di Koreksi Pajak setelah orang itu mengembalikannya.",
+  tax_base: "Jasa dokter yang dibayar pasien tidak boleh lebih kecil dari komisinya.",
+  tax_right: "Pajak yang benar harus berbeda dari yang tercatat dan tidak melebihi jumlah bruto orang itu.",
+  tax_method: "Pilih penyelesaian selisihnya.",
+  tax_reason: "Tulis alasan (3–300 karakter).",
+  tax_changed: "Pajak orang ini baru saja dikoreksi. Periksa angka terbaru, lalu isi lagi.",
+  tax_not_paid: "Batch ini belum dibayar. Pajaknya diisi saat pembayaran dicatat.",
+  tax_never: "Batch ini dibayar sebelum pajak dicatat di aplikasi, jadi tidak ada pajak yang dapat dikoreksi.",
   tax_off: "Pencatatan pajak belum aktif. Muat ulang halaman lalu tandai dibayar tanpa pajak.",
   period: "Pilih bulan.",
   period_in_future: "Bulan ini belum bisa dibuka.",
@@ -70,7 +79,7 @@ const REASON: Record<string, string> = {
   "staff not found": "Staf tidak ditemukan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
+const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" and "Rp" are refused, never 1250 or 0
 const next = (p: KomisiState, s: KomisiState): KomisiState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
 // after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
@@ -119,7 +128,7 @@ export async function submitBatchAction(p: KomisiState, f: FormData): Promise<Ko
   const batch = str(f, "batch");
   const [seen, payOn] = [str(f, "seen"), str(f, "pay_on")];
   if (!UUID.test(batch) || !seen) return stay(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
-  if (payOn ? !DAY.test(payOn) : f.has("pay_on")) return stay(p, { error: REASON.pay_date_missing, values: keep(f) });
+  if (payOn ? !isCalendarDate(payOn) : f.has("pay_on")) return stay(p, { error: REASON.pay_date_missing, values: keep(f) });
   return run(p, f, (db, key) => sendBatch(db, key, batch, { payOn: payOn || null, seen }), () => ({ go: `/komisi/batch/${batch}?diajukan=1` }));
 }
 export async function markPaidAction(p: KomisiState, f: FormData): Promise<KomisiState> {
@@ -136,11 +145,29 @@ export async function markPaidAction(p: KomisiState, f: FormData): Promise<Komis
     if (!Number.isSafeInteger(n) || n < 0) return stay(p, { error: REASON.tax_amount, values: keep(f) });
     taxes[k.slice(4)] = n;
   }
+  // 0349: the gross for the tax of somebody who is not an employee; left empty it is the commission
+  const bases: Record<string, number> = {};
+  for (const [k, v] of f.entries()) {
+    if (!k.startsWith("base_") || typeof v !== "string" || !v.trim()) continue;
+    const n = money(v.trim());
+    if (!Number.isSafeInteger(n) || n < 0) return stay(p, { error: REASON.tax_base, values: keep(f) });
+    bases[k.slice(5)] = n;
+  }
   const typed = Object.keys(taxes).length > 0;
-  const out = await run(p, f, (db, key) => markBatchPaid(db, key, batch, method, typed ? taxes : undefined), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }));
-  // the accountant's answer was approved while the short form was open: nothing was paid, and the page with the tax fields asks for the rest
+  const out = await run(p, f, (db, key) => markBatchPaid(db, key, batch, method, typed ? taxes : undefined, Object.keys(bases).length > 0 ? bases : undefined), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }));
+  // the tax rule was switched on while the short form was open: nothing was paid, and the page with the tax fields asks for the rest
   if (!typed && out.error === REASON.tax_missing) redirect(`/komisi/batch/${batch}/bayar`);
   return out;
+}
+// Koreksi pajak (0349): the right amount, how the difference was settled, and why.
+export async function correctTaxAction(p: KomisiState, f: FormData): Promise<KomisiState> {
+  const [batch, staffId, method, reason] = ["batch", "staff_id", "method", "reason"].map((k) => str(f, k));
+  if (!UUID.test(batch) || !UUID.test(staffId)) return stay(p, { error: "Pilih orangnya.", values: keep(f) });
+  const [withheld, seen] = [money(str(f, "withheld")), Number(str(f, "seen"))];
+  if (!Number.isSafeInteger(withheld) || withheld < 0 || !Number.isSafeInteger(seen)) return stay(p, { error: REASON.tax_right, values: keep(f) });
+  if (!TAX_METHODS.includes(method as TaxMethod)) return stay(p, { error: REASON.tax_method, values: keep(f) });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: REASON.tax_reason, values: keep(f) });
+  return run(p, f, (db, key) => correctTax(db, key, batch, { staffId, withheld, seen, method: method as TaxMethod, reason }), () => ({ go: `/komisi/batch/${batch}?koreksi=1` }));
 }
 // Piutang staf (0269): what was received and what is waived; the database checks both against the debt of this moment.
 export async function decideDebtAction(p: KomisiState, f: FormData): Promise<KomisiState> {
@@ -149,7 +176,7 @@ export async function decideDebtAction(p: KomisiState, f: FormData): Promise<Kom
   const [collected, waived] = ["collected", "waived"].map((k) => money(str(f, k) || "0"));
   if (![collected, waived].every((n) => Number.isSafeInteger(n) && n >= 0) || collected + waived === 0) return stay(p, { error: REASON.debt_amounts, values: keep(f) });
   if (collected > 0 && !(DEBT_METHODS as readonly string[]).includes(method)) return stay(p, { error: REASON.debt_method, values: keep(f) });
-  if (collected > 0 && !DAY.test(receivedOn)) return stay(p, { error: "Isi tanggal terima.", values: keep(f) });
+  if (collected > 0 && !isCalendarDate(receivedOn)) return stay(p, { error: "Isi tanggal terima.", values: keep(f) });
   if (collected > 0 && !reference) return stay(p, { error: REASON.debt_reference, values: keep(f) });
   if ((waived > 0 || reason) && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan (3–500 karakter).", values: keep(f) });
   return run(p, f, (db, key) => decideStaffDebt(db, key, id, { collected, waived, method: method as DebtMethod, receivedOn, reference, reason }), () => ({ go: `/komisi/piutang/${id}?diputuskan=1` }));
@@ -167,7 +194,7 @@ export async function correctPerformerAction(p: KomisiState, f: FormData): Promi
 function ruleValue(f: FormData): (RuleValue & { effectiveFrom: string | null }) | string {
   const kind = str(f, "kind");
   const from = str(f, "effective_from");
-  if (from && !DAY.test(from)) return "Isi tanggal berlaku.";
+  if (from && !isCalendarDate(from)) return "Isi tanggal berlaku.";
   // the date is a WIB calendar day: from 00:00 Asia/Jakarta
   const effectiveFrom = from ? `${from}T00:00:00+07:00` : null;
   if (kind === "percent") {
@@ -231,9 +258,9 @@ export async function simulateAction(p: KomisiState, f: FormData): Promise<Komis
   if (!UUID.test(item)) return next(p, { error: REASON.simulation, values: keep(f) });
   if (!Number.isInteger(price) || price < 1 || price > 1_000_000_000_000) return next(p, { error: REASON.simulation, values: keep(f) });
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000) return next(p, { error: "Isi jumlah unit 1 sampai 10.000.", values: keep(f) });
-  if (at && !DAY.test(at)) return next(p, { error: "Isi tanggal penjualan.", values: keep(f) });
+  if (at && !isCalendarDate(at)) return next(p, { error: "Isi tanggal penjualan.", values: keep(f) });
   const id = (k: string) => (UUID.test(str(f, k)) ? str(f, k) : null);
   // read-only: no revalidation needed, but run() revalidates harmlessly; keep the values so the form shows what was simulated
   return run(p, f, (db) => simulateRule(db, { itemId: item, price, quantity, at: at ? `${at}T12:00:00+07:00` : null, closingBcId: id("closing"), guidingBcId: id("guiding"),
-    registrarId: id("registrar"), performerId: id("performer") }), (sim) => ({ sim, values: keep(f) }), false);
+    registrarId: id("registrar"), performerId: id("performer"), assistantId: id("assistant") }), (sim) => ({ sim, values: keep(f) }), false);
 }

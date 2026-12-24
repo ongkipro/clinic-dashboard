@@ -7,10 +7,10 @@ export const BLOCK: Record<StartBlock, string> = {
   old_map: "Sebagian jurnal bulan itu memakai pemetaan akun lama. Pilih bulan berikutnya.",
   postings_waiting: "Masih ada jurnal otomatis yang menunggu. Tunggu sebentar, lalu muat ulang halaman.",
   lists_differ: "Stok atau pemasok di jurnal belum sama dengan daftarnya. Selesaikan selisihnya dulu.",
-  map_unsigned: "Pemetaan akun belum disetujui akuntan.",
+  map_unsigned: "Pemetaan akun belum disetujui penanggung jawab keuangan klinik.",
   no_opening: "Saldo awal untuk bulan itu belum disiapkan.",
-  opening_changed: "Angka di daftar berubah sejak saldo awal disimpan. Finance menyimpan ulang, lalu akuntan menyetujui lagi.",
-  opening_unsigned: "Saldo awal belum disetujui akuntan.",
+  opening_changed: "Angka di daftar berubah sejak saldo awal disimpan. Finance menyimpan ulang, lalu saldo awal disetujui lagi.",
+  opening_unsigned: "Saldo awal belum disetujui penanggung jawab keuangan klinik.",
 };
 export type Step = { id: string; label: string; done: boolean; detail: string; href?: string };
 const ORDER: StartBlock[] = ["start_date", "period_locked", "old_map", "postings_waiting", "lists_differ"];
@@ -19,10 +19,10 @@ export function steps(s: Pick<LedgerStart, "block" | "map_signed" | "opening_sig
   const data = s.block !== null && ORDER.includes(s.block) ? s.block : null;
   const prepared = s.draft?.starts_on === s.starts_on && s.block !== "opening_changed";
   return [
-    { id: "peta", label: "Pemetaan akun disetujui akuntan", done: s.map_signed, detail: s.map_signed ? "Sudah disetujui." : "Unggah persetujuan akuntan di Kepatuhan.", href: "/kepatuhan/posting_map_signoff" },
+    { id: "peta", label: "Pemetaan akun disetujui", done: s.map_signed, detail: s.map_signed ? "Sudah disetujui." : "Baca dan tanda tangani usulannya di Kepatuhan.", href: "/kepatuhan/posting_map_signoff" },
     { id: "data", label: "Jurnal lengkap dan sama dengan daftar", done: data === null && s.waiting === 0 && s.differences.length === 0, detail: data ? BLOCK[data] : "Tidak ada jurnal yang menunggu dan tidak ada selisih." },
     { id: "saldo", label: "Saldo awal disiapkan Finance", done: prepared, detail: prepared ? "Sudah disimpan." : s.block === "opening_changed" ? BLOCK.opening_changed : "Finance mengisi saldo kas dan bank di halaman ini, lalu menyimpannya." },
-    { id: "akuntan", label: "Saldo awal disetujui akuntan", done: prepared && s.opening_signed, detail: prepared && s.opening_signed ? "Sudah disetujui." : "Unggah persetujuan akuntan atas angka yang disimpan.", href: "/kepatuhan/ledger_opening_signoff" },
+    { id: "akuntan", label: "Saldo awal disetujui", done: prepared && s.opening_signed, detail: prepared && s.opening_signed ? "Sudah disetujui." : "Tanda tangani angka yang disimpan di Kepatuhan.", href: "/kepatuhan/ledger_opening_signoff" },
     { id: "mulai", label: "Owner memulai buku resmi", done: false, detail: "Sekali saja, dan tidak dapat dibatalkan." },
   ];
 }

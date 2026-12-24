@@ -9,7 +9,7 @@ import { PintuKhususScene } from "../../../components/art/scenes";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { demoApplications } from "../../../modules/vendor/demo/demo";
-import { BRANCH_LABEL, CLEARED_NAME, DEMO_STATES, isDemoState, KEEP_MONTHS, pastKeep, ROLE_LABEL, STATE_LABEL, STATE_TONE } from "../../../modules/vendor/demo/labels";
+import { BRANCH_LABEL, DEMO_STATES, isDemoState, KEEP_MONTHS, pastKeep, ROLE_LABEL, STATE_LABEL, STATE_TONE } from "../../../modules/vendor/demo/labels";
 import { LINKS, siteOrigin } from "../../klinikmu/_site";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
@@ -19,9 +19,11 @@ export const metadata: Metadata = { title: "Pengajuan Demo" };
 
 const HREF = "/vendor/pengajuan-demo";
 const TITLE = "Pengajuan Demo";
-// ACCESS-14: past its keeping time and not cleared yet; a customer follows the contract file.
-const late = (a: { state: string; state_changed_at: string; contact_name: string }, now: Date) =>
-  a.state !== "jadi_tenant" && a.contact_name !== CLEARED_NAME && pastKeep(a.state_changed_at, now);
+// ACCESS-14, 0334: past its keeping time, not cleared and nobody told the applicant yet; a customer follows the contract file.
+type Due = { state: string; state_changed_at: string; cleared_at: string | null; told_at: string | null; tell_after: boolean };
+const late = (a: Due, now: Date) => a.state !== "jadi_tenant" && !a.cleared_at && !a.told_at && pastKeep(a.state_changed_at, now);
+const flag = (a: Due, now: Date) => (a.tell_after ? "Sudah dihapus, kabari orangnya" : late(a, now) ? "Kabari sebelum dihapus" : null);
+const Flag = ({ a, now }: { a: Due; now: Date }) => { const f = flag(a, now); return f && <StatusBadge tone="warning">{f}</StatusBadge>; };
 const count = new Intl.NumberFormat("id-ID");
 
 export default async function PengajuanDemoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -39,6 +41,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
   const { rows, counts } = r.data;
   const now = new Date();
   const site = siteOrigin();
+  const tell = rows.filter((a) => flag(a, now));
   const total = DEMO_STATES.reduce((n, x) => n + (counts[x] ?? 0), 0);
   return shell(
     <div className={s.page}>
@@ -46,6 +49,20 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
         <h1 className={s.title}>{TITLE}</h1>
         <p className={s.lead}>Pengajuan demo dari situs KlinikMu. Buka pengajuan untuk melihat kontaknya, mengubah status dan mencatat tindak lanjut.</p>
       </div>
+      {tell.length > 0 && (
+        <section className={s.section} aria-labelledby="kabari">
+          <h2 id="kabari" className={s.sectionTitle}>{`Orang yang perlu dikabari (${count.format(tell.length)})`}</h2>
+          <p className={s.help}>{`Data pengajuan disimpan ${KEEP_MONTHS} bulan sejak status terakhirnya. Tanpa kabar yang dicatat, data tidak dihapus.`}</p>
+          <ul className="m-0 grid list-none gap-2 p-0">
+            {tell.map((a) => (
+              <li key={a.id} className="flex min-w-0 flex-wrap items-center gap-2">
+                <Link prefetch={false} className={s.rowLink} href={`${HREF}/${a.id}`}>{a.cleared_at ? `Pengajuan ${whenWib(a.created_at)}` : a.clinic_name}</Link>
+                <Flag a={a} now={now} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {total === 0 ? (
         <ListEmpty
           title="Belum ada pengajuan demo."
@@ -115,7 +132,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                         </td>
                         <td className="space-x-1.5 whitespace-nowrap">
                           <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
-                          {late(a, now) && <StatusBadge tone="warning">{`Lewat ${KEEP_MONTHS} bulan`}</StatusBadge>}
+                          <Flag a={a} now={now} />
                         </td>
                         <td>{whenWib(a.created_at)}</td>
                       </tr>
@@ -133,7 +150,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                         </Link>
                       </p>
                       <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
-                      {late(a, now) && <StatusBadge tone="warning">{`Lewat ${KEEP_MONTHS} bulan`}</StatusBadge>}
+                      <Flag a={a} now={now} />
                     </div>
                     <dl className={s.pairs}>
                       <div>

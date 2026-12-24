@@ -560,7 +560,7 @@ describe("HYG-AUDIT-2 E1-05: the Kasir reaches an approved addition (0148 reader
     expect(r.body).toContain(`Kasir ${staffName}`);
     expect(r.body).toMatch(/Subtotal Rp400\.000/);
     expect(r.body).toMatch(/Total tagihan Rp400\.000/);
-    expect(r.body).toContain("Tanpa PPN"); // exempt_medical, non-PKP
+    expect(r.body).not.toContain("PPN"); // not a PKP: never the word (T6)
     expect(r.body).toMatch(/Total dibayar Rp400\.000/);
     expect(r.body).not.toContain("Diskon");
     // The auditor's copy masks the patient line too.

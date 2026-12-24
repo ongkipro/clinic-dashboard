@@ -63,9 +63,9 @@
     .figure { --kpi-tile: 2rem; }
     .figure-foot { display: none; }
   }
-  /* A laptop window: the figures give way, so the chart and the table beside it stay in view (ADAPTIVE.md). */
-  @media (min-width: 700px) and (max-height: 820px) {
-    .figure { padding-block: 0.875rem; }
+  /* A low screen (globals.css, the one height value): the figures give way, so the chart and the table beside them stay in view (ADAPTIVE.md). */
+  @variant low {
+    .figure { --kpi-tile: 1.5rem; padding-block: 0.75rem; }
     .figure-line, .figure-shares { height: 1.25rem; }
   }
 

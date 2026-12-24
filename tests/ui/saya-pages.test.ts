@@ -123,21 +123,21 @@ describe("Komisi Saya", () => {
   });
 });
 
-describe("Akses Vendor", () => {
+describe("Akses KlinikMu", () => {
   const page = async () => render(await import("../../src/app/(app)/saya/akses-vendor/page"));
   const session = { id: "00000000-0000-4000-8000-0000000000d1", operator: "Rina", purpose: "Memeriksa data", scope: [{ table: "public.staff", class: "personal" }], state: "pending_approval", needs_approval: true, minutes: 30,
     requested_at: "2026-12-05T03:00:00Z", activated_at: null, ends_at: null, extended_at: null, extension_reason: null, ended_at: null, end_reason: null, access_windows: 0, refused_reads: 0, records_read: 0 };
   const LEAD = "baru aktif setelah Owner menyetujuinya";
   it("a refused role keeps the title and is told whom the page is for", async () => {
     const out = text(await page());
-    expect(out).toContain("Akses Vendor");
-    expect(out).toContain("Anda tidak memiliki akses ke halaman Akses Vendor. Halaman ini untuk peran Owner, Admin Pusat, atau Auditor Internal.");
+    expect(out).toContain("Akses KlinikMu");
+    expect(out).toContain("Anda tidak memiliki akses ke halaman Akses KlinikMu. Halaman ini untuk peran Owner, Admin Pusat, atau Auditor Internal.");
   });
   it("Admin Pusat reads: said under the title; nothing is explained above an empty section", async () => {
     as("admin_pusat");
     io.rows = (s) => (s.includes("support_sessions_for_owner") ? [{ r: [] }] : []);
     const out = text(await page());
-    expect(out).toContain("Akses Vendor Hanya baca. Owner yang memutuskan akses vendor.");
+    expect(out).toContain("Akses KlinikMu Hanya baca. Owner yang memutuskan akses KlinikMu.");
     expect(out).not.toContain(LEAD);
     io.rows = (s) => (s.includes("support_sessions_for_owner") ? [{ r: [session] }] : []);
     const filled = text(await page());
@@ -150,7 +150,7 @@ describe("Akses Vendor", () => {
     const drafts = [{ id: "00000000-0000-4000-8000-0000000000d2", email: "a@klinik-sintetis.test", name: "Orang", roles: ["marketing"], branch_ids: [], drafted_by: "Sari", drafted_at: grant.granted_at }];
     io.rows = (q) => (q.includes("support_sessions_for_owner") ? [{ r: [] }] : q.includes("onboarding_grant_status") ? [{ r: { grant, drafts } }] : []);
     const out = await page();
-    expect(text(out)).toContain("1 undangan staf yang dulu disiapkan vendor tidak dipakai lagi. Undang staf Anda sendiri di Staf");
+    expect(text(out)).toContain("1 undangan staf yang dulu disiapkan KlinikMu tidak dipakai lagi. Undang staf Anda sendiri di Staf");
     expect(out).toContain('href="/staf?segmen=undangan"');
     expect(text(out)).not.toContain("menunggu konfirmasi Anda");
   });
@@ -158,10 +158,11 @@ describe("Akses Vendor", () => {
 
 describe("Tagihan Server", () => {
   const invoice = { id: "00000000-0000-4000-8000-0000000000e1", number: "VND-1", kind: "monthly", period: "2026-12", issue_date: "2026-12-01", due_date: "2026-12-10", service_from: "2026-12-01", service_to: "2026-12-31",
-    fee_amount: 1_000_000, amount: 1_000_000, vat: 0, total: 1_000_000, outstanding: 1_000_000, state: "issued", proration: {}, credits: [], attempts: [], payments: [] };
+    fee_amount: 1_000_000, amount: 1_000_000, vat: 0, total: 1_000_000, outstanding: 1_000_000, state: "issued", proration: {}, credits: [], attempts: [], payments: [], payable: 1_000_000, vat_status: "non_pkp", tax_invoice: null, withholding: null, transfers: [] };
+  const view = (over: object = {}, inv: object = {}) => [{ r: { role: "finance", can_pay: true, payment_available: false, bank_account: null, withholding_rate_bp: null, credit_balance: 0, invoices: [{ ...invoice, ...inv }], ...over } }];
   it("a payment the provider refused is an alert, a created one a success", async () => {
     as("finance");
-    io.rows = () => [{ r: { role: "finance", can_pay: true, payment_available: false, credit_balance: 0, invoices: [invoice] } }];
+    io.rows = () => view();
     const page = await import("../../src/app/(app)/saya/tagihan-server/page");
     expect(await render(page, { ok: "gagal" })).toMatch(/role="alert"[^>]*data-slot="form-error".*Coba metode lain\./);
     expect(await render(page, { ok: "dibuat" })).toMatch(/role="status"[^>]*data-slot="form-ok".*Instruksi pembayaran dibuat\./);
@@ -174,9 +175,46 @@ describe("Tagihan Server", () => {
     expect(io.answer).toMatchObject({ channel: "VABCA", n: 1, error: expect.stringContaining("berganti klinik") });
     const { BayarForm } = await import("../../src/app/(app)/saya/tagihan-server/forms");
     const { createElement } = await import("react");
-    const form = (codes: string[]) => renderToStaticMarkup(createElement(BayarForm, { ctx: {} as never, invoice: invoice.id, number: "VND-1", channels: codes.map((code) => ({ code, fee: "Rp4.000" })) }));
+    const form = (codes: string[]) => renderToStaticMarkup(createElement(BayarForm, { ctx: {} as never, invoice: invoice.id, number: "VND-1", channels: codes }));
     const posted = (out: string) => /<input[^>]*name="channel"[^>]*>/.exec(out)?.[0];
     expect(posted(form(["QRIS", "VABCA"]))).toContain('value="VABCA"');
     expect(posted(form(["QRIS"]))).toContain('value=""');
+  });
+  it("0331: how to pay names the approved account, or KlinikMu when there is none; never a channel fee, never a tax invoice claim", async () => {
+    as("finance");
+    const page = await import("../../src/app/(app)/saya/tagihan-server/page");
+    io.rows = () => view();
+    const none = text(await render(page, {}));
+    expect(none).toContain("Hubungi KlinikMu untuk cara membayar");
+    expect(none).toContain("Bukan faktur pajak.");
+    expect(none).not.toContain("Tanpa PPN");
+    io.rows = () => view({ bank_account: { bank: "Bank Uji", number: "1234567890", holder: "PT KlinikMu Uji" } }, { transfers: [{ received_on: "2026-12-05", amount: 1_000_000 }] });
+    const t = text(await render(page, {}));
+    for (const x of ["Transfer ke Bank Uji", "1234 5678 90", "atas nama PT KlinikMu Uji", "Transfer Rp1.000.000 tanggal 5 Des 2026 sedang dicocokkan KlinikMu."]) expect(t.replaceAll("\u00a0", " ")).toContain(x);
+    expect(t).not.toMatch(/biaya channel|[Vv]endor|Hubungi KlinikMu/);
+  });
+  it("0331: a paid bill names the real way it was paid", async () => {
+    as("finance");
+    const page = await import("../../src/app/(app)/saya/tagihan-server/page");
+    const paid = (method: string, channel: string | null) => view({}, { state: "paid", outstanding: 0, payable: 0, payments: [{ settled_at: "2026-12-05T00:00:00Z", amount: 1_000_000, method, reff_id: "REF1", channel }] });
+    io.rows = () => paid("transfer", null);
+    expect(text(await render(page, {}))).toContain("Dikonfirmasi KlinikMu dari mutasi bank. Bukti ini bukan faktur pajak.");
+    io.rows = () => paid("provider", "VABNI");
+    expect(text(await render(page, {}))).toContain("Dikonfirmasi AutoLaris. Bukti ini bukan faktur pajak.");
+  });
+  it("0331: PPh 23: owner and finance choose; the others read; the slip is asked with its last day", async () => {
+    const page = await import("../../src/app/(app)/saya/tagihan-server/page");
+    as("finance");
+    io.rows = () => view({ withholding_rate_bp: 200 });
+    const t = text(await render(page, {})).replaceAll("\u00a0", " ");
+    expect(t).toContain("Usulan aplikasi: 2% dari biaya tanpa PPN, yaitu Rp20.000. Orang pajak klinik yang memutuskan");
+    io.rows = () => view({ withholding_rate_bp: 200, can_pay: false });
+    expect(text(await render(page, {}))).not.toContain("Kami Potong PPh 23");
+    const held = { rate_bp: 200, amount: 20_000, held: 20_000, expected_by: "2027-01-20", ends_on: "2027-01-31", lapsed: false, slip: null };
+    io.rows = () => view({ withholding_rate_bp: 200 }, { outstanding: 20_000, payable: 0, withholding: held });
+    const w = text(await render(page, {}));
+    for (const x of ["Menunggu bukti potong", "Kirim paling lambat 20 Jan 2027", "Kirim Bukti Potong", "Tidak Jadi Memotong"]) expect(w).toContain(x);
+    io.rows = () => view({ withholding_rate_bp: 200 }, { withholding: { ...held, held: 0, lapsed: true } });
+    expect(text(await render(page, {}))).toContain("bagian ini kembali menjadi sisa tagihan");
   });
 });

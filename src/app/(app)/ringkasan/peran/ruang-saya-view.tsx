@@ -129,7 +129,7 @@ export function RuangSayaView(p: RuangSayaViewProps) {
         ) : p.schedule.data.length === 0 ? (
           <CardNote>Belum ada jadwal ruang hari ini.</CardNote>
         ) : (
-          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18em),1fr))] gap-x-8 gap-y-6 [&>section]:max-w-[52em]">
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18em),1fr))] gap-x-8 gap-y-6">
             {p.schedule.data.map((g) => (
               <section key={g.key} aria-label={g.roomName} className="grid min-w-0 content-start gap-3">
                 <h3 className="m-0 border-b border-border pb-2 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{g.roomName} <span className="tabular font-normal text-muted-foreground">({g.slots.length})</span></h3>

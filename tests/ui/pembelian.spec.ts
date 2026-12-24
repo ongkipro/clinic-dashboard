@@ -128,7 +128,7 @@ try {
   await pur.p.getByRole("heading", { name: /^Purchase Order/, level: 1 }).waitFor();
   // a tenant-wide role picks the branch: the seeded PO is at Cabang Kemang
   await pur.p.goto(`${BASE}/pembelian/po${q}`);
-  await pur.p.getByRole("heading", { name: "Purchase Order", level: 1 }).waitFor();
+  await pur.p.getByRole("heading", { name: "Order Pembelian (PO)", level: 1 }).waitFor();
   flow.push(["purchasing lands on PO; the sent PO listed with its total", /PO-\d{6}-\d{4}[\s\S]*PT Farma Nusantara[\s\S]*Rp[\s\S]*Terkirim/.test(await main(pur.p))]);
   await layouts(pur.p, `/pembelian/po${q}`, "po");
   await pur.p.getByRole("link", { name: "Buat PO" }).click();
@@ -143,7 +143,7 @@ try {
   await ok(pur.p, "PO dibuat sebagai draf.");
   flow.push(["a new PO saved as a draft: it opens with Tandai Terkirim in its header", /Draf[\s\S]*CV Medika Jaya/.test(await main(pur.p)) && (await pur.p.getByRole("button", { name: "Tandai Terkirim" }).count()) === 1]);
   // Next keeps the last pages mounted: Buat PO opened again by its link is a blank form, not the saved one leaving again.
-  await pur.p.getByRole("link", { name: "Purchase Order & Penerimaan" }).first().click();
+  await pur.p.getByRole("link", { name: "Order Pembelian (PO) & Penerimaan" }).first().click();
   await pur.p.getByRole("link", { name: "Buat PO" }).click();
   await pur.p.waitForURL(/\/pembelian\/po\/baru/);
   await pur.p.getByRole("form", { name: "Buat PO" }).waitFor();

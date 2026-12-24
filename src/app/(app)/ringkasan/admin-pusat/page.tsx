@@ -5,12 +5,12 @@ import { Suspense } from "react";
 import { loadAdminHome } from "./data";
 import { AdminHome } from "./view";
 
-export const metadata: Metadata = { title: "Ringkasan Admin Pusat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ringkasan Admin Pusat" };
 
 async function Body() {
   const r = await loadAdminHome();
   if (r.kind === "redirect") redirect(r.to);
-  if (r.kind === "forbidden") return <AdminHome state={{ kind: "permission", object: "ringkasan Admin Pusat", page: "/ringkasan/admin-pusat" }} />;
+  if (r.kind === "forbidden") return <AdminHome state={{ kind: "permission", object: "ringkasan Admin Pusat", page: "/ringkasan/admin-pusat", role: r.role }} />;
   return <AdminHome state={{ kind: "ready", data: r.data }} />;
 }
 

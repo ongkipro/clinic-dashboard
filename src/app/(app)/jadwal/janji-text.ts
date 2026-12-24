@@ -19,7 +19,8 @@ export const visitedText = (r: DepositResult | null): string | null =>
 /** The clinic's or the doctor's cause: never forfeited. It waits for the patient's choice, unless there is nothing to choose (paid from the balance). */
 export const clinicResult = (d: DepositView, noChoice: boolean): DepositResult => (d?.state !== "held" ? "none" : noChoice ? "moved_to_balance" : "waiting");
 export const noShowAsk = (name: string, d: DepositView): string | null =>
-  d?.state === "held" && d.noShowNow === "moved_to_balance" ? `Tandai ${name} tidak datang? ${amount(d)} masuk saldo pasien.` : null;
+  d?.state !== "held" ? null : d.noShowNow === "moved_to_balance" ? `Tandai ${name} tidak datang? ${amount(d)} masuk saldo pasien.`
+    : d.noShowNow === "waiting" ? `Tandai ${name} tidak datang? ${amount(d)} tidak hangus, karena petugasnya tidak ada. Pasien memilih saldo atau uang kembali.` : null;
 
 /** The DP result shown before Batalkan (patient's request) or Ubah Jadwal. Past the limit it is still safe for a new booking or a DP of the old system. */
 export function depositBefore(d: DepositView, tz: string, act: "batal" | "ubah", now?: Date): string {
@@ -28,17 +29,18 @@ export function depositBefore(d: DepositView, tz: string, act: "batal" | "ubah",
   const limit = moment(d.cutoffAt, tz);
   const seen = visitedText(d.resultNow);
   if (seen) return seen;
-  if (d.resultNow === "waiting") return `${amount(d)} ditahan sampai pasien memilih saldo atau uang kembali.`;
+  if (d.resultNow === "waiting") return `${amount(d)} tidak hangus. Klinik yang mengganti petugas atau petugasnya tidak ada, jadi pasien memilih saldo atau uang kembali.`;
   if (d.resultNow === "moved_to_balance" && now && now.getTime() > d.cutoffAt.getTime())
     return `${amount(d)} masuk saldo pasien. Batas perubahan sudah lewat, tetapi DP ini tidak hangus menurut syaratnya.`;
   return d.resultNow === "moved_to_balance"
     ? `${amount(d)} masuk saldo pasien. ${what} ini masih sebelum batas ${limit}.`
     : `${amount(d)} hangus, menjadi hak klinik. Batas perubahan sudah lewat: ${limit}.`;
 }
-/** The DP of the appointment as it stands (Rincian). */
-export function depositNow(d: NonNullable<DepositView>, tz: string, now?: Date): string {
+/** The DP of the appointment as it stands (Rincian). `open`: the booking still stands, so there is nothing to choose yet (question 52). */
+export function depositNow(d: NonNullable<DepositView>, tz: string, now?: Date, open = false): string {
   switch (d.state) {
-    case "held": return d.resultNow === "waiting" ? `${amount(d)} ditahan. Pasien perlu memilih: masuk saldo atau uang kembali.`
+    case "held": return open && d.resultNow === "waiting" ? `${amount(d)} sudah diterima dan ditahan. Klinik yang mengganti petugas atau petugasnya tidak ada, jadi DP tidak hangus bila janji diubah atau dibatalkan.`
+      : d.resultNow === "waiting" ? `${amount(d)} ditahan. Pasien perlu memilih: masuk saldo atau uang kembali.`
       : visitedText(d.resultNow) ? `${amount(d)} sudah diterima dan ditahan. ${visitedText(d.resultNow)}` : d.resultNow === "forfeited"
       ? `${amount(d)} sudah diterima dan ditahan. Batas ubah atau batal sudah lewat (${moment(d.cutoffAt, tz)}), jadi DP hangus bila pasien mengubah atau membatalkan.`
       : now && now.getTime() > d.cutoffAt.getTime() ? `${amount(d)} sudah diterima dan ditahan. Bila pasien mengubah atau membatalkan sekarang, DP masuk saldo pasien, tidak hangus.`
@@ -55,6 +57,9 @@ export const movedDeposit = (state: string | null): string | null =>
 
 export const permitText = (name: string, date: string) =>
   `Izin praktik ${name} sudah lewat masa berlakunya pada ${date}. Janji tetap bisa dibuat, tetapi tindakan tidak bisa dimulai sampai izin barunya dicatat dan diverifikasi.`;
+
+/** The permit does not hold for another reason than its end. One sentence for every reason: booking does not need to know which (question 33). */
+export const permitInvalidText = (name: string) => `Izin praktik ${name} belum berlaku di cabang ini.`;
 
 /** ?hasil= of the page after a saved command. */
 export const DONE: Record<string, string> = {
@@ -97,4 +102,4 @@ export function parseAffectedFrom(v: string | undefined): { cause: AffectedCause
   return cause && isDate(from) && isDate(to) ? { cause, from, to } : null;
 }
 export const downText = (x: ResourceDown) =>
-  x.cause === "left" ? "Tidak lagi bertugas di cabang ini" : x.cause === "inactive" ? `${x.kind === "room" ? "Ruang" : "Alat"} nonaktif` : "Alat rusak atau tidak bisa dipakai menurut logbook";
+  x.cause === "left" ? "Tidak lagi bertugas di cabang ini pada jadwalnya" : x.cause === "inactive" ? `${x.kind === "room" ? "Ruang" : "Alat"} nonaktif` : "Alat rusak atau tidak bisa dipakai menurut logbook";

@@ -8,8 +8,9 @@ import { EmptyState, LoadingList, PermissionState } from "../../../../../compone
 import { loadSitus } from "../../data";
 import { ServiceReview, ServiceWebForm } from "../../forms";
 import { TEXT_STATE, textState } from "../../labels";
+import { PromoRules } from "../../../../../components/templates/promo-rules";
 
-export const metadata: Metadata = { title: "Perawatan di Situs — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Perawatan di Situs" };
 
 async function Body({ params }: { params: Promise<{ itemId: string }> }) {
   const { itemId } = await params;
@@ -24,6 +25,7 @@ async function Body({ params }: { params: Promise<{ itemId: string }> }) {
       <PageTitle title={s.name} back={{ label: "Perawatan di Situs", href: "/situs?bagian=perawatan" }} status={TEXT_STATE[text]}
         subtitle={d.canEdit ? "Teks halaman perawatan ini di situs klinik. Teks yang berubah ditinjau lagi oleh Owner atau Penanggung Jawab Klinik sebelum terbit." : s.webField ? "Setujui bila teks di bawah ini benar secara klinis." : "Belum ada teks untuk ditinjau."} />
       {d.canEdit && <ServiceWebForm ctx={d.ctx} service={s} tariffAllowed={d.view.site?.tariffListAllowed ?? false} />}
+      {(d.canEdit || (d.canApprove && s.webField)) && <PromoRules />}
       {!d.canEdit && !s.webField && <EmptyState message="Teks situs untuk perawatan ini belum diisi oleh Marketing, Admin Pusat, atau Owner." />}
       {d.canApprove && s.webField && <ServiceReview ctx={d.ctx} service={s} webField={s.webField} reviewed={text === "ditinjau"} primary={!d.canEdit} />}
     </>

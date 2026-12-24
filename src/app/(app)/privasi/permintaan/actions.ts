@@ -35,7 +35,7 @@ import {
   type RestrictionPurpose,
   type Right,
 } from "../../../../modules/privacy/requests";
-import { moveCopyTask, sendCopyTask } from "../../../../modules/privacy/copy-tasks";
+import { moveCopyTask, setCopyReady, sendCopyTask } from "../../../../modules/privacy/copy-tasks";
 import { REFUSED } from "./model";
 
 export type DsrActionState = { error?: string; ok?: string; createdId?: string; values?: Record<string, string>; n?: number };
@@ -64,6 +64,7 @@ const COPY: Record<string, string> = {
   copy_not_approved: "Salinan ini belum diperiksa dokter. Teruskan ke cabang dulu; serah terima dibuka setelah diperiksa.",
   already_approved: "Salinannya sudah diperiksa, jadi tidak bisa dipindahkan. Muat ulang halaman.",
   copy_task_exists: "Permintaan salinan ini sudah diteruskan ke cabang. Muat ulang halaman.",
+  ready_on: "Pilih tanggal dari hari ini sampai 60 hari ke depan.",
   subject_required: "Permintaan ini belum punya pasien, jadi buktinya tidak bisa ditautkan.",
 };
 
@@ -135,7 +136,7 @@ export async function logDsrAction(prev: DsrActionState, f: FormData): Promise<D
   if (!REQUESTERS.includes(requester) || !RIGHTS.includes(right) || !CHANNELS.includes(channel)) {
     return done(prev, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   }
-  if (!receivedAt || !confirmedReceipt) {
+  if (!receivedAt || !confirmedReceipt || new Date(receivedAt).getTime() > Date.now()) {
     return done(prev, { error: "Isi dan konfirmasi waktu pertama permintaan diterima (WIB, tidak di masa depan).", values: keep(f) });
   }
   if (patientId && !UUID.test(patientId)) {
@@ -227,6 +228,13 @@ export async function sendCopyTaskAction(prev: DsrActionState, f: FormData): Pro
 }
 export async function moveCopyTaskAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
   return copyTask(prev, f, moveCopyTask, "Dipindahkan ke cabang lain. Anda dikabari setelah dokter di sana memeriksa salinannya.");
+}
+export async function copyReadyAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
+  const [id, branch, key, on] = [str(f, "id"), str(f, "branch"), str(f, "key"), str(f, "ready_on")];
+  if (!UUID.test(id) || !UUID.test(key)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(branch)) return done(prev, { error: "Pilih cabang tempat mengambil salinan.", values: keep(f) });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) return done(prev, { error: COPY.ready_on, values: keep(f) });
+  return runWrite(prev, f, (db) => setCopyReady(db, key, id, branch, on), () => ({ ok: "Tanggal salinan siap tersimpan. Pesan untuk pemohon sudah memakai tanggal ini." }), id);
 }
 async function copyTask(prev: DsrActionState, f: FormData, command: typeof sendCopyTask, ok: string): Promise<DsrActionState> {
   const id = str(f, "id");

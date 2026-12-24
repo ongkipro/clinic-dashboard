@@ -13,7 +13,7 @@ import { loadNew } from "../data";
 import { PROPOSERS } from "../labels";
 import { NewRequestForm } from "../forms";
 
-export const metadata: Metadata = { title: "Usul Permintaan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Usul Permintaan" };
 
 const BACK = { label: "Permintaan Klinis", href: "/permintaan" };
 

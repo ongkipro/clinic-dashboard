@@ -139,9 +139,9 @@ async function run() {
     // 1. Onboarding creates the tenant (field errors first).
     const onb = await newCtx();
     await vendorSignIn(onb.p, seed.onb);
-    await layouts(onb.p, VENDOR, [["/vendor/tenant/baru", "Buat Tenant", "buat"]]);
+    await layouts(onb.p, VENDOR, [["/vendor/tenant/baru", "Tambah Klinik", "buat"]]);
     await onb.p.goto(`${VENDOR}/vendor/tenant/baru`);
-    await onb.p.getByRole("button", { name: "Buat Tenant" }).click();
+    await onb.p.getByRole("button", { name: "Tambah Klinik" }).click();
     await onb.p.getByText("Isi nama badan usaha, 3–160 karakter.").waitFor();
     await onb.p.setViewportSize({ width: 390, height: 900 });
     await measure(onb.p, "buat-errors-390", "buat-errors-390");
@@ -152,7 +152,7 @@ async function run() {
     await onb.p.getByLabel("Nama cabang").fill("Cabang Kemang");
     await onb.p.getByLabel("Nama lengkap").fill("Ibu Laras Pemilik");
     await onb.p.getByLabel("Email", { exact: true }).fill(seed.ownerEmail);
-    await onb.p.getByRole("button", { name: "Buat Tenant" }).click();
+    await onb.p.getByRole("button", { name: "Tambah Klinik" }).click();
     await onb.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
     const tenantPath = new URL(onb.p.url()).pathname;
     await onb.p.getByText("Menunggu persetujuan Pemilik Platform lain").waitFor();

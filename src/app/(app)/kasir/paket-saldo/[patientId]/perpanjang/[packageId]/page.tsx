@@ -11,7 +11,7 @@ import { day, rp, when } from "../../../../labels";
 import { READERS, loadExtension } from "../../../data";
 import { ExtendForm, RestoreForm } from "../../../extension-forms";
 
-export const metadata: Metadata = { title: "Perpanjang Paket — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Perpanjang Paket" };
 const KIND: Record<ExtensionKind, string> = { patient: "Permintaan pasien", clinic: "Klinik tidak dapat melayani", medical: "Alasan dokter", restore: "Sesi dipulihkan" };
 
 type Props = { params: Promise<{ patientId: string; packageId: string }> };
@@ -35,7 +35,7 @@ async function Body({ params }: Props) {
     <DetailPage as="section" title={x.name} back={{ label: "Paket pasien", href: back }} subtitle={["Perpanjang paket", x.patient_ref?.name, x.patient_ref?.mrn].filter(Boolean).join(" · ")}
       facts={[["Dibeli", day(x.sold_on)], ["Hari terakhir", day(x.last_day)], ["Cabang penjual", x.sold_branch.name]]}
       sections={[
-        { id: "ubah", label: "Perpanjang", bare: true, content: (
+        { id: "ubah", label: "Perpanjang", bare: can || x.restore.available, content: (
           <div className="grid min-w-0 gap-4">
             <ExtendForm ctx={d.ctx} d={x} />
             <RestoreForm ctx={d.ctx} d={x} />

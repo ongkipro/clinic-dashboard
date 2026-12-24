@@ -129,6 +129,7 @@ const SELECTION_REASON: Record<string, string> = {
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi.",
   "the visit is closed": "Kunjungan sudah selesai.",
   item_held: "Dokter menahan salah satu tindakan yang dipilih karena kontraindikasi. Muat ulang halaman, lalu pilih yang lain.",
+  needs_prescription: "Salah satu obat yang dipilih diserahkan dengan resep dokter klinik. Muat ulang halaman, lalu kirim yang lain.",
   item_refused: "Pasien menolak salah satu tindakan yang dipilih. Muat ulang halaman, lalu pilih yang lain.",
   quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000).",
 };

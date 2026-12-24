@@ -20,14 +20,14 @@ export type AksesState = { error?: string; ok?: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Hanya Owner yang dapat memutuskan akses vendor.",
+  ERR_FORBIDDEN: "Hanya Owner yang dapat memutuskan akses KlinikMu.",
   ERR_NOT_FOUND: "Data ini sudah berubah. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Permintaan ini sudah diputuskan. Muat ulang halaman.",
   ERR_APPROVER_IS_REQUESTER: "Akun Anda sendiri yang mengajukan; minta Owner lain atau tolak.",
   ERR_INVALID_INPUT: "Pilihan tidak valid.",
   not_pending: "Sesi ini sudah tidak menunggu persetujuan. Muat ulang halaman.",
   tenant_closed: "Klinik sudah ditutup; sesi tidak dapat disetujui.",
-  operator_inactive: "Petugas vendor itu sudah tidak aktif; sesi tidak dapat disetujui.",
+  operator_inactive: "Petugas KlinikMu itu sudah tidak aktif; sesi tidak dapat disetujui.",
   approver_is_requester: "Akun Anda sendiri yang mengajukan sesi ini; Anda hanya dapat menolaknya.",
   not_found: "Sesi tidak ditemukan. Muat ulang halaman.",
   // Cabut identitas ganda (HYG-013).

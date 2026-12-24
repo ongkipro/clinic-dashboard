@@ -49,17 +49,19 @@ export const visitChoices = (db: pg.ClientBase, visitId: string) =>
   call(async () => (await db.query(`select visit_choices_get($1) as r`, [visitId])).rows[0].r as VisitChoices);
 
 /** Of the open visits the doctor is done with: those whose plan still has something to talk over with a BC (Diskusi Pilihan). A consultation without
-    a plan, a patient who bought nothing and a plan of packages with one already taken are not among them. Reads as the BC of the branch. */
+    a plan, a patient who bought nothing and a plan of packages with one already taken are not among them. Reads as the BC of the branch; the front desk
+    cannot read what was taken (visit_choices_get), so it says so itself: its board knows a package to sell. */
 // lazy: two reads per undecided visit of the day; one SQL reader when a branch has dozens at once
-export async function waitingForChoice(db: pg.ClientBase, branchId: string, visits: QueueVisit[]): Promise<QueueVisit[]> {
+export async function waitingForChoice<V extends Pick<QueueVisit, "id" | "closed" | "doctor">>(db: pg.ClientBase, branchId: string, visits: V[],
+  packageTaken: (visitId: string) => Promise<boolean> = async (id) => (await visitChoices(db, id)).packages.length > 0): Promise<V[]> {
   const seen = visits.filter((v) => !v.closed && v.doctor === "done");
   if (seen.length === 0) return [];
   const open = new Set((await db.query(`select id from visits where branch_id = $1 and id = any($2::uuid[]) and selection in ('not_started', 'in_progress')`, [branchId, seen.map((v) => v.id)])).rows.map((x) => x.id as string));
-  const out: QueueVisit[] = [];
+  const out: V[] = [];
   for (const v of seen.filter((x) => open.has(x.id))) {
     const items = (await planOptions(db, v.id)).plans.flatMap((p) => p.items).filter((i) => !i.refused);
     if (items.length === 0) continue;
-    if (items.every((i) => i.kind === "package") && (await visitChoices(db, v.id)).packages.length > 0) continue;
+    if (items.every((i) => i.kind === "package") && (await packageTaken(v.id))) continue;
     out.push(v);
   }
   return out;

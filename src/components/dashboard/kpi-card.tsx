@@ -23,10 +23,9 @@ const COLS = {
 // The cards of one row share three rows (subgrid: label, value, the rest), so a label that wraps never puts one value lower than its
 // neighbours. A card may sit in a plain <div> that only sets its span.
 const ALIGN = "[&>section]:row-span-3 [&>section]:grid-rows-subgrid [&>div:has(>section)]:row-span-3 [&>div:has(>section)]:grid [&>div:has(>section)]:grid-rows-subgrid [&>div>section]:row-span-3 [&>div>section]:grid-rows-subgrid";
-// `alone`: nothing stands beside or under the group, so it stops growing instead of drawing very wide cards.
-export function KpiGrid({ label, cols, alone, children }: { label: string; cols: keyof typeof COLS; alone?: boolean; children: React.ReactNode }) {
+export function KpiGrid({ label, cols, children }: { label: string; cols: keyof typeof COLS; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={label} className={cn(ALIGN, "grid min-w-0 grid-cols-[minmax(0,1fr)] items-stretch gap-3 [--kpi-pad:1rem] @min-[20em]:grid-cols-2 @min-[40em]:gap-4", cols < 5 || cols === 11 ? "@min-[40em]:[--kpi-pad:1.5rem]" : "[--kpi-tile:1.75rem]", COLS[cols], alone && "max-w-[80em]")}>
+    <div role="group" aria-label={label} className={cn(ALIGN, "grid min-w-0 grid-cols-[minmax(0,1fr)] items-stretch gap-3 [--kpi-pad:1rem] @min-[20em]:grid-cols-2 @min-[40em]:gap-4", cols < 5 || cols === 11 ? "@min-[40em]:[--kpi-pad:1.5rem]" : "[--kpi-tile:1.75rem]", COLS[cols])}>
       {children}
     </div>
   );
@@ -61,7 +60,7 @@ export function KpiCard({ id, label, basis, value, unavailable, delta, note, hre
   return (
     <section aria-labelledby={`kpi-${id}`} data-metric={id} data-state={off ? "unavailable" : "value"}
       className={cn("figure relative grid h-full min-w-0 content-start gap-0 rounded-[var(--radius-group)] border px-[var(--kpi-pad,1rem)]", subject ? SUBJECT_CLASS[subject] : "f0", href && "figure-link tile-host")}>
-      <div className="flex min-w-0 items-start justify-between gap-1 pb-2">
+      <div className="flex min-w-0 items-start justify-between gap-1 pb-2 low:pb-1">
         <div className="grid min-w-0 gap-0.5">
           {/* the chevron has no width of its own and stands in the label's end padding, so it never wraps to a line alone */}
           <h2 id={`kpi-${id}`} className="m-0 min-w-0 text-sm font-medium leading-5 text-foreground [overflow-wrap:anywhere]">

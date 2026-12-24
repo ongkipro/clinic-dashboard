@@ -30,7 +30,7 @@ const MESSAGES: Record<string, string> = {
   ERR_SLUG_IMMUTABLE: "Alamat situs tidak dapat diubah setelah pertama kali diterbitkan.",
   ERR_SLUG_TAKEN: "Alamat situs sudah digunakan klinik lain. Pilih alamat lain.",
   ERR_SLUG_RESERVED: "Alamat ini tidak bisa dipakai. Pilih alamat lain.",
-  ERR_GATE_CLOSED: "Bukti pendapat hukum situs klinik belum disetujui atau sudah kedaluwarsa.",
+  ERR_GATE_CLOSED: "Isi situs belum diaktifkan oleh Owner di Kepatuhan, atau masa berlakunya sudah habis.",
   ERR_NOT_FOUND: "Data situs atau layanan tidak ditemukan.",
   ERR_CONFLICT: "Konten atau versi layanan berubah sejak halaman dimuat. Muat ulang dan tinjau kembali sebelum melanjutkan.",
   ERR_INVALID_SNAPSHOT: "Isi situs belum lolos pemeriksaan aturan Permenkes 1787/2010, tinjauan klinis, atau harga.",
@@ -195,7 +195,7 @@ export async function publishSiteAction(
       if (out.reason === "no_branch") return { error: "Minimal satu cabang harus berada dalam masa tayang di situs." };
       if (out.reason === "no_contact") return { error: "Isi nomor WhatsApp cabang dulu di Data Cabang. Kebijakan Privasi harus menyebut kontak yang bisa dihubungi." };
       if (out.reason === "slug") return { error: "Alamat situs belum valid." };
-      if (out.reason === "invalid_media") return { error: "Foto utama tidak dapat dipakai. Hubungi vendor untuk memeriksa foto situs." };
+      if (out.reason === "invalid_media") return { error: "Foto utama tidak dapat dipakai. Hubungi KlinikMu untuk memeriksa foto situs." };
       // F2-08 (a): group the refusal under the four checklist headings (rules.ts CHECKLIST), naming the page (the
       // treatment slug, or brand / oneLine) and the phrase. Every RuleId belongs to one heading.
       const byPage = new Map<string, typeof out.violations>();
@@ -235,7 +235,7 @@ const MEDIA_REASON: Record<string, string> = {
   size: "Ukuran gambar maksimal 5 MB.",
   type: "Gunakan gambar JPEG, PNG, atau WebP. Logo SVG belum didukung.",
   exif: "Gambar masih membawa data kamera atau lokasi. Pilih ulang gambarnya di halaman ini.",
-  storage: "Gambar yang sama tersimpan di penyimpanan berkas, tetapi penyimpanan berkas belum dikonfigurasi di server ini. Hubungi vendor.",
+  storage: "Gambar yang sama tersimpan di penyimpanan berkas, tetapi penyimpanan berkas belum dikonfigurasi di server ini. Hubungi KlinikMu.",
 };
 export async function uploadSiteMediaAction(_prev: SitusActionState, f: FormData): Promise<SitusActionState> {
   const kind = String(f.get("kind") ?? "");

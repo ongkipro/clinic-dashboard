@@ -7,9 +7,9 @@ const wibDay = (days: number) => new Date(Date.now() + days * 86_400_000).toLoca
 export const noonWib = (days: number) => new Date(`${wibDay(days)}T05:00:00Z`);
 /** The owner uploads and approves synthetic counsel evidence, so the gate of this clinic is open. */
 export async function openPromoGate(admin: pg.ClientBase, tenantId: string, asOwner: (fn: (db: pg.PoolClient) => Promise<unknown>) => Promise<unknown>) {
-  await asOwner((db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: Buffer.from(`%PDF-1.7\ngate ${tenantId}\n%%EOF\n`),
+  await asOwner((db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: Buffer.from(`%PDF-1.7\ngate ${tenantId}\n%%EOF\n`),
     expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-  const item = (await admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [tenantId])).rows[0].id as string;
+  const item = (await admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [tenantId])).rows[0].id as string;
   const file = (await admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
   await asOwner((db) => decideEvidence(db, item, file, "approved", undefined, wibDay(300)));
 }

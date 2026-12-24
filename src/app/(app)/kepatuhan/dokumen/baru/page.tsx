@@ -8,7 +8,7 @@ import { isPaperKind } from "../../../../../modules/compliance/paper-kinds";
 import { loadPapers, PAPER_READERS } from "../data";
 import { PaperForm } from "./form";
 
-export const metadata: Metadata = { title: "Catat Dokumen Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Catat Dokumen Cabang" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 const BACK = { label: "Dokumen Cabang", href: "/kepatuhan/dokumen" };
 

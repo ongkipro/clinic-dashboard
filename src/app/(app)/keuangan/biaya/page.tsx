@@ -8,7 +8,7 @@ import { ChooseRecord } from "../../../../components/templates/choose-record";
 import { filters, loadBiaya } from "./data";
 import { BiayaTotal } from "./total";
 
-export const metadata: Metadata = { title: "Biaya Operasional & Kas Kecil — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Biaya Operasional & Kas Kecil" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 const link = "font-medium text-primary underline underline-offset-2";
 

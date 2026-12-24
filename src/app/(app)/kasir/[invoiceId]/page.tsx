@@ -1,6 +1,7 @@
 // Kasir ▸ Tagihan (UX-12): lines with the frozen price and tax badge, totals, the remaining amount, the tender sheet
 // (Terima Rp…), receipts, and the void request (secondary; unpaid tagihan only). HYG-AUDIT-2 R3: a discount waiting for approval
 // per line (E1-02), Kirim Tagihan WhatsApp on an unpaid visit tagihan (E1-04), and the Atribusi BC card (E1-17).
+import { tenderNote } from "../../../../modules/cashier/kasir/tender";
 import type { Metadata } from "next";
 import { CalendarCheck, ListX, Printer, Receipt, Undo2 } from "lucide-react";
 import Link from "next/link";
@@ -17,7 +18,7 @@ import { whatsappSending } from "../../../../lib/sending";
 import { CONTROL_ROLES } from "../../jadwal/kontrol/labels";
 import { PROFILE_READERS } from "../../../../modules/patients/profile";
 import { loadInvoice } from "../data";
-import { AttributionForm, BillForm, PortPanel, TenderSheet, VoidForm } from "../forms";
+import { AttributionForm, BillForm, PortPanel, TakeOffPromoForm, TenderSheet, VoidForm } from "../forms";
 import { BranchFirst, Main, muted, NotOkState, pair, PatientCell } from "../frame";
 import { BILL_SENDERS, FLAG, PAYERS, payState, rp, TAX_BADGE, TENDER, VOIDERS, when } from "../labels";
 import { Split } from "../split";
@@ -27,10 +28,10 @@ import { VisitNextCard } from "../visit-next-card";
 
 const REFUND_STEP: Record<string, string> = { requested: "Menunggu persetujuan", approved: "Disetujui, belum dibayarkan", paid: "Sudah dibayarkan" };
 
-export const metadata: Metadata = { title: "Tagihan — Kasir — Clinic Dashboard" };
-type Line = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["inv"]["lines"][number] & { taken?: number; why?: string; listed?: string };
+export const metadata: Metadata = { title: "Tagihan — Kasir" };
+type Line = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["inv"]["lines"][number] & { taken?: number; why?: string; listed?: string; atDesk?: boolean };
 const bcName = (b: { name: string } | null | undefined) => (b ? nameParts(b.name)[0] : "Belum ditentukan");
-const HANDOVER: Record<string, string> = { handed: "Sudah diserahkan apoteker", cancelled: "Penyerahan dibatalkan" };
+const HANDOVER: Record<string, string> = { handed: "Sudah diserahkan", cancelled: "Penyerahan dibatalkan" };
 // As the items of Volum's order page: what, how many, the price of one, the total.
 const LINES: [DataColumn<Line>, ...DataColumn<Line>[]] = [
   { id: "item", label: "Item", cell: (l) => (
@@ -42,7 +43,7 @@ const LINES: [DataColumn<Line>, ...DataColumn<Line>[]] = [
       {l.why && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{`Alasan diskon: ${l.why}`}</span>}
       {l.listed && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{l.listed}</span>}
       {!!l.taken && <span className="text-xs font-normal text-muted-foreground">{l.taken >= l.quantity ? "Dibatalkan" : `${l.taken} dari ${l.quantity} dibatalkan`}</span>}
-      {l.dispensing && <span className="text-xs font-normal text-muted-foreground">{HANDOVER[l.dispensing.state] ?? "Menunggu penyerahan apoteker"}</span>}
+      {l.dispensing && <span className="text-xs font-normal text-muted-foreground">{HANDOVER[l.dispensing.state] ?? (l.atDesk ? "Menunggu diserahkan di sini" : "Menunggu penyerahan apoteker")}</span>}
       {l.discount_requested != null && Number(l.discount_requested) > 0 && (
         <span className="grid min-w-0 justify-items-start gap-1 pt-1">
           <StatusBadge tone="warning">Diskon menunggu persetujuan</StatusBadge>
@@ -83,6 +84,8 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const named = [d.attribution?.closing, d.attribution?.guiding].every((b) => !b || d.bcs.some((x) => x.id === b.id));
   // A paid tagihan: the next steps of the cashier (the refund lives in Piutang & Refund).
   const takeOff = owed && paid > 0 && !i.void_pending && i.patient && PAYERS.has(d.role);
+  // q-market-2: a code comes off while nobody has paid on this bill (a DP of the booking may already be on it)
+  const coded = owed && !i.void_pending && i.receipts.length === 0 && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending") ? i.lines.filter((l) => l.promo_code && Number(l.discount) > 0) : [];
   const refund = i.state === "issued" && i.outstanding === 0 && i.total > 0 && i.receipts.length > 0 && i.patient && PAYERS.has(d.role);
   return (
     <>
@@ -94,6 +97,12 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
       <Split
         side={(
           <>
+            {d.atDesk.length > 0 && (
+              <FormSection title="Serahkan produk" stacked>
+                <p className="m-0 text-sm [overflow-wrap:anywhere]">{`${d.atDesk.map((x) => x.name).join(", ")} sudah dibayar dan boleh diserahkan di sini.`}</p>
+                <Link href="/apotek/produk" className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Buka Serahkan Produk</Link>
+              </FormSection>
+            )}
             {d.stopped.length > 0 && (
               <BlockedState reason={`Apoteker membatalkan ${d.stopped.map((x) => x.name).join(", ")}`}
                 unblock={paid > 0 ? "Item ini tidak akan diserahkan. Keluarkan dari tagihan ini lewat Batalkan Item" : "Batalkan tagihan ini, lalu tagih ulang tanpa item itu"} />
@@ -121,7 +130,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               <dl className="m-0 grid min-w-0 gap-2 text-sm tabular-nums">
                 {owed && <div className={pair}><dt className="text-muted-foreground">Total</dt><dd className="m-0 font-medium">{rp(i.total)}</dd></div>}
                 {off.cancelled + off.moved > 0 && <div className={pair}><dt className="text-muted-foreground">Item dibatalkan</dt><dd className="m-0">{rp(off.cancelled + off.moved)}</dd></div>}
-                {vat > 0 && <div className={pair}><dt className="text-muted-foreground">Termasuk PPN</dt><dd className="m-0">{rp(vat)}</dd></div>}
+                {vat > 0 && <div className={pair}><dt className="text-muted-foreground">Harga termasuk PPN</dt><dd className="m-0">{rp(vat)}</dd></div>}
                 <div className={pair}><dt className="text-muted-foreground">{methods ? `Dibayar · ${methods}` : "Dibayar"}</dt><dd className="m-0">{rp(kept)}</dd></div>
                 {moved > 0 && <div className={pair}><dt className="text-muted-foreground">Jadi piutang atau batal</dt><dd className="m-0">{rp(moved)}</dd></div>}
                 {/* The last line carries the weight, as in Volum: what is still owed, else the total. */}
@@ -135,10 +144,23 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               : i.void?.state === "pending" ? <BlockedState reason="Void sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau owner memutuskan di Persetujuan"} />
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).
               : i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending")
-                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} patient={i.patient && !i.counter && !d.next ? i.patient.id : null} />
+                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} due={d.due} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} />
               : null}
+            {coded.length > 0 && (
+              <FormSection title="Kode promo" description="Pasien tidak jadi memakai promo? Lepas kodenya sebelum menerima pembayaran." stacked>
+                <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+                  {coded.map((l) => (
+                    <li key={l.id} className="grid min-w-0 gap-2 py-3 first:pt-0 last:pb-0">
+                      <ItemCell name={l.name} code={`${l.promo_code} · diskon ${rp(l.discount)}`} />
+                      <TakeOffPromoForm ctx={d.ctx} line={l.id} code={l.promo_code!} name={l.name} full={Number(l.discount)} invoiceTotal={i.total} />
+                    </li>
+                  ))}
+                </ul>
+              </FormSection>
+            )}
             {i.visit_id && <Suspense fallback={null}><VisitDeposit visit={i.visit_id} /></Suspense>}
             {d.next && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.next} refund={d.back.length > 0} />}
+            {d.onSale && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.onSale} reserve={!d.onSale.reserved} />}
             {i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.void_pending && i.port && (i.outstanding > 0 || i.charges.some((c) => c.state === "pending")) && (
               <PortPanel ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} simulated={i.port.simulated}
                 channels={i.tenders.filter((t) => ["qris", "va", "payment_link"].includes(t.method) && t.available).map((t) => t.method as "qris" | "va" | "payment_link")}
@@ -159,10 +181,10 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           <>
             {i.receipts.length > 0 && (
               <FormSection title="Struk" stacked>
-                <ul className="m-0 grid min-w-0 max-w-[35em] list-none divide-y divide-border p-0">
+                <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
                   {i.receipts.map((r) => (
                     <li key={r.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0">
-                      <ItemCell name={r.number} href={`/kasir/struk/${r.id}`} code={`${r.is_simulated ? "Simulasi · " : ""}${r.payments.map((p) => `${TENDER[p.method]} ${rp(p.amount)}`).join(" + ")} · ${when(r.issued_at)}`} />
+                      <ItemCell name={r.number} href={`/kasir/struk/${r.id}`} code={`${r.is_simulated ? "Simulasi · " : ""}${r.payments.map((p) => `${TENDER[p.method]}${tenderNote(p)} ${rp(p.amount)}`).join(" + ")} · ${when(r.issued_at)}`} />
                       <span className="ml-auto text-sm font-medium tabular-nums">{rp(r.total)}</span>
                     </li>
                   ))}
@@ -203,7 +225,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           {i.state === "issued" && !owed && i.patient && CONTROL_ROLES.includes(d.role) && (
             <Link href={`/jadwal/kontrol/gratis?pasien=${i.patient.id}`} prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} justify-self-start no-underline`}><CalendarCheck aria-hidden="true" /> Jadwalkan Kontrol</Link>
           )}
-          <DataTable caption="Item" rows={i.lines.map((l) => ({ ...l, taken: d.taken[l.id]?.quantity, why: d.why[l.id], listed: d.listed[l.id] }))} rowKey={(l) => l.id} columns={LINES} from="32em" />
+          <DataTable caption="Item" rows={i.lines.map((l) => ({ ...l, taken: d.taken[l.id]?.quantity, why: d.why[l.id], listed: d.listed[l.id], atDesk: d.atDesk.some((x) => x.id === l.dispensing?.id) }))} rowKey={(l) => l.id} columns={LINES} from="32em" />
         </FormSection>
       </Split>
     </>

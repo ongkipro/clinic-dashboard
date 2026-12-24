@@ -34,7 +34,9 @@ const { serializeSelection } = await import("../../src/modules/org/context/conte
 const { appPool, CONTEXT_COOKIE } = await import("../../src/modules/org/context/store");
 const { createHarness, testPool } = await import("../rls/harness");
 const { BASE_URL, Client, PASSPHRASE } = await import("./helpers");
-const { POST } = await import("../../src/app/api/v1/activity/route");
+const { DELETE, GET, POST } = await import("../../src/app/api/v1/activity/route");
+const { liftCoverAction, unlockAction } = await import("../../src/app/(auth)/terkunci/actions");
+const { lockedPage } = await import("../../src/lib/return-to");
 
 const MIN = 60_000;
 let h: Harness;
@@ -82,6 +84,24 @@ async function report(s: Signed, opts: { origin?: string | null; site?: string; 
   io.headers = hd;
   return POST(new NextRequest(`${BASE_URL}/api/v1/activity`, { method: "POST", headers: hd }));
 }
+// The page covered itself (DELETE), and asks whether it may open again after an unlock in another tab (GET).
+async function covered(s: Signed, origin: string | null = BASE_URL): Promise<number> {
+  const hd = s.c.headers();
+  hd.delete("origin");
+  if (origin !== null) hd.set("origin", origin);
+  hd.set("host", new URL(BASE_URL).host);
+  io.headers = hd;
+  return (await DELETE(new NextRequest(`${BASE_URL}/api/v1/activity`, { method: "DELETE", headers: hd }))).status;
+}
+async function opens(s: Signed, staffId: string): Promise<number> {
+  io.headers = s.c.headers();
+  return (await GET(new NextRequest(`${BASE_URL}/api/v1/activity?staf=${staffId}`, { headers: io.headers }))).status;
+}
+const form = (fields: Record<string, string>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) f.set(k, v);
+  return f;
+};
 const probe = async (s: Signed) => (await auth.checkSession(s.c.headers(), { activity: false })).gate;
 
 beforeAll(async () => {
@@ -211,5 +231,83 @@ describe("cross-tenant", () => {
     expect([r.status, await r.text()]).toEqual([204, ""]);
     expect((await row(a)).last_active_at).toEqual(clock.now);
     expect(await row(b)).toEqual(before);
+  });
+});
+
+describe("the page covers itself (DECIDED-q-ux UX-10)", () => {
+  it("tells the page the limit the gate applies: 120 s for the front desk, SET-35 for the others", async () => {
+    for (const [role, ms] of [["fo_cashier", IDLE_LOCK_MS], ["nurse", 15 * MIN]] as const) {
+      const s = await signedIn(A, role);
+      expect(await auth.checkSession(s.c.headers(), { activity: false })).toMatchObject({ gate: "ok", locksAfterMs: ms });
+    }
+  });
+
+  it("a covered page locks its own session at once, and only from the app itself", async () => {
+    const other = await signedIn(B, "fo_cashier");
+    const s = await signedIn(A, "fo_cashier");
+    at(s, 30_000);
+    for (const o of ["https://evil.test", "http://booking.app.test", null]) expect(await covered(s, o), String(o)).toBe(403);
+    expect((await row(s)).locked_at).toBeNull();
+    expect(await covered(s)).toBe(204);
+    expect((await row(s)).locked_at).toEqual(clock.now);
+    expect(await probe(s)).toBe("locked");
+    expect((await report(s)).status).toBe(401);
+    expect(await probe(other)).toBe("ok");
+    // said twice, or without a session: nothing more happens
+    at(s, 31_000);
+    expect(await covered(s)).toBe(204);
+    expect((await row(s)).locked_at).toEqual(new Date(s.start.getTime() + 30_000));
+    s.c.cookies.clear();
+    expect(await covered(s)).toBe(204);
+  });
+
+  it("the password lifts the cover for the person the page was drawn for; a wrong one does not", async () => {
+    const s = await signedIn(A, "fo_cashier");
+    const b = await signedIn(B, "fo_cashier");
+    await covered(s);
+    expect(await opens(s, s.staffId)).toBe(401);
+    io.headers = s.c.headers();
+    expect(await liftCoverAction({}, form({ staf: s.staffId, password: "" }))).toEqual({ error: "Masukkan kata sandi." });
+    expect(await liftCoverAction({}, form({ staf: s.staffId, password: "bukan kata sandi ini" }))).toEqual({ error: "Kata sandi salah." });
+    expect(await probe(s)).toBe("locked");
+    at(s, 5 * MIN);
+    expect(await liftCoverAction({}, form({ staf: s.staffId, password: PASSPHRASE }))).toEqual({ open: true });
+    expect((await row(s)).locked_at).toBeNull();
+    expect(await opens(s, s.staffId)).toBe(204); // the other tab of this browser
+    // somebody else signed in in this browser meanwhile: the page of the first person never opens for them
+    await covered(b);
+    io.headers = b.c.headers();
+    expect(await liftCoverAction({}, form({ staf: s.staffId, password: PASSPHRASE }))).toEqual({ other: true });
+    expect(await opens(b, s.staffId)).toBe(409);
+  });
+
+  it("asking whether the page may open is no activity", async () => {
+    const s = await signedIn(A, "fo_cashier");
+    at(s, 60_000);
+    expect(await opens(s, s.staffId)).toBe(204);
+    expect((await row(s)).last_active_at).toEqual(s.start);
+  });
+
+  it("a session that has ended goes to the sign-in screen", async () => {
+    const s = await signedIn(A, "fo_cashier");
+    s.c.cookies.clear();
+    io.headers = s.c.headers();
+    await expect(liftCoverAction({}, form({ staf: s.staffId, password: PASSPHRASE }))).rejects.toMatchObject({ digest: expect.stringContaining("/masuk") });
+  });
+});
+
+describe("the way back from /terkunci", () => {
+  const areas = new Set(["kasir", "pasien", "saya"]);
+  it.each([["/kasir", "/kasir"], ["/pasien/019a?tab=riwayat&q=a%20b", "/pasien/019a?tab=riwayat&q=a%20b"], ["/saya", "/saya"]])("%s is kept", (from, to) => expect(lockedPage(from, areas)).toBe(to));
+  it.each(["", "/", "//evil.test/kasir", "/\\evil.test", "https://evil.test/kasir", "javascript:alert(1)", "kasir", "/masuk", "/terkunci", "/api/v1/activity", "/kasir/../vendor", "/kasir\n/x", `/kasir?${"a".repeat(600)}`, null, 7])(
+    "%s ends at the start", (from) => expect(lockedPage(from, areas)).toBe("/"));
+
+  it("the unlock goes to the page the tab was on, never outside the app", async () => {
+    for (const [halaman, to] of [["/kasir/terbuka?cabang=x", "/kasir/terbuka?cabang=x"], ["//evil.test", "/"], ["/vendor", "/"]] as const) {
+      const s = await signedIn(A, "fo_cashier");
+      await covered(s);
+      io.headers = s.c.headers();
+      await expect(unlockAction({}, form({ password: PASSPHRASE, halaman })), halaman).rejects.toMatchObject({ digest: expect.stringContaining(`;${to};`) });
+    }
   });
 });

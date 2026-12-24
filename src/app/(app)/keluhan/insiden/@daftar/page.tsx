@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   const l = d.list;
   return (
-    <ListPage pane as="section" title={TITLE} subtitle={l.register ? "Kejadian yang membahayakan, atau hampir membahayakan, pasien di cabang ini." : "Insiden yang Anda laporkan dan statusnya. Investigasi hanya terlihat oleh Penanggung Jawab Klinik."}
+    <ListPage pane as="section" title={TITLE} subtitle={l.register ? "Kejadian yang membahayakan, atau hampir membahayakan, pasien." : "Insiden yang Anda laporkan. Investigasi dibaca Penanggung Jawab."}
       primaryAction={l.can_report ? { label: "Catat Insiden", href: d.wide ? `/keluhan/insiden/baru?cabang=${d.branch.id}` : "/keluhan/insiden/baru", icon: <Plus /> } : undefined}
       branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/keluhan/insiden" />}
       state={l.incidents.length === 0 ? { kind: "empty", message: l.register ? "Belum ada insiden di cabang ini." : "Anda belum melaporkan insiden." } : { kind: "rows" }}>

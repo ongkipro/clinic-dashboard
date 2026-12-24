@@ -5,10 +5,11 @@
 // checked: per credit sum(allocations) = amount − remaining ≥ 0; per invoice credit + payment allocations ≤ total; no (credit, invoice) twice.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyWaiver, issue } from "../../../src/modules/vendor/billing/billing";
+import { applyWaiver } from "../../../src/modules/vendor/billing/billing";
 import { createMembership, assignRole } from "../../../src/modules/org/identity";
 import { bootstrapVendor, createVendorStaff, decideVendorRequest, requestVendorAction, type VendorCaller } from "../../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
+import { issue, issueLater } from "./issue";
 
 let h: Harness;
 let exec: pg.Pool;
@@ -94,7 +95,7 @@ beforeAll(async () => {
   await bootstrapVendor(op, PO, "Pemilik Platform", "203.0.113.0/24", "Kantor vendor");
   await createVendorStaff(op, caller(PO), FIN, "Keuangan Vendor", ["vendor_finance"]);
   await h.admin.query(`alter table vendor_billing_policy disable trigger vendor_billing_policy_guard`);
-  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'tenant', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
+  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'vendor', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
   await h.admin.query(`alter table vendor_billing_policy enable always trigger vendor_billing_policy_guard`);
   await h.admin.query(`alter table vendor_profile disable trigger user`);
   await h.admin.query(`update vendor_profile set is_pkp = false, pkp_effective_from = null, tax_evidence_ref = 'SURAT-NON-PKP-UJI' where id = 1`);
@@ -112,7 +113,7 @@ describe("T-103 lock order across tenants (review r1 P2)", () => {
   it("crash recovery and the issuer over two tenants never deadlock (both take tenant billing locks in tenant order)", async () => {
     const a = await tenant("2025-08-04");
     const b = await tenant("2025-08-04");
-    await issue(exec, WIB("2025-08-04"));
+    await issue(owner, WIB("2025-08-04"));
     const [lo, hi] = [a, b].sort();
     // abandoned `creating` attempts: the higher tenant's created first (attempt-id order would lock hi before lo)
     for (const t of [hi, lo]) {
@@ -163,11 +164,11 @@ describe("T-103 lock order across tenants (review r1 P2)", () => {
 describe("T-103 credit allocation under interleavings", () => {
   it("four parallel issuers over two new months with one open credit: each month issued once, the credit spent once, nothing over-covered", async () => {
     const t = await tenant("2025-11-21");
-    await issue(exec, WIB("2025-11-21"));
+    await issue(owner, WIB("2025-11-21"));
     const [nov] = await invoices(t);
     await credit(t, nov.id, 1_500_000);
     // November is issued (and holds the credit's first 333,333 at once); December and January come from four racing issuers
-    const r = await interleave(t, [1, 2, 3, 4].map(() => () => issue(exec, WIB("2026-01-01"))));
+    const r = await interleave(t, [1, 2, 3, 4].map(() => () => issueLater(exec, WIB("2026-01-01"))));
     expect(r.every((x) => x.status === "fulfilled")).toBe(true);
     const inv = await invoices(t);
     expect(inv.map((x) => x.period)).toEqual(["2025-11", "2025-12", "2026-01"]);
@@ -178,13 +179,13 @@ describe("T-103 credit allocation under interleavings", () => {
 
   it("the same approved waiver applied concurrently and replayed, racing an issuer: one credit note, applied once; the ledger balances", async () => {
     const t = await tenant("2025-10-06");
-    await issue(exec, WIB("2025-10-06"));
+    await issue(owner, WIB("2025-10-06"));
     const [oct] = await invoices(t);
     await credit(t, oct.id, 200_000); // an older open credit the waiver and the issuer both see
     const out = (await h.admin.query(`select vendor_invoice_outstanding($1) o`, [oct.id])).rows[0].o as number;
     const req = await requestVendorAction(op, caller(FIN), t, { kind: "invoice_waiver", invoiceId: oct.id, amountRupiah: Math.floor(out / 2) }, "Kompensasi gangguan uji konkurensi");
     await decideVendorRequest(op, caller(PO), req, true);
-    const r = await interleave(t, [() => applyWaiver(exec, req, t), () => applyWaiver(exec, req, t), () => issue(exec, WIB("2025-11-01")), () => applyWaiver(exec, req, t)]);
+    const r = await interleave(t, [() => applyWaiver(exec, req, t), () => applyWaiver(exec, req, t), () => issueLater(exec, WIB("2025-11-01")), () => applyWaiver(exec, req, t)]);
     expect(r.filter((x) => x.status === "fulfilled").length).toBe(2); // one waiver application + the issuer
     expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason?.message ?? x))).toEqual(
       expect.arrayContaining([expect.stringMatching(/already_consumed|not_approved|ERR_VERSION_CONFLICT/)]));
@@ -194,13 +195,13 @@ describe("T-103 credit allocation under interleavings", () => {
 
   it("an issuer and a waiver racing on the same open credit: the credit is split, never doubled; an exhausted credit is never allocated again", async () => {
     const t = await tenant("2025-09-01");
-    await issue(exec, WIB("2025-09-01"));
+    await issue(owner, WIB("2025-09-01"));
     const [sep] = await invoices(t);
     // September stays issued with outstanding 1,000,000; a 300,000 credit appears; the issuer (October) and the waiver race
     await credit(t, sep.id, 300_000);
     const req = await requestVendorAction(op, caller(FIN), t, { kind: "invoice_waiver", invoiceId: sep.id, amountRupiah: 100_000 }, "Kompensasi kecil uji konkurensi");
     await decideVendorRequest(op, caller(PO), req, true);
-    const r = await interleave(t, [() => issue(exec, WIB("2025-10-01")), () => applyWaiver(exec, req, t), () => issue(exec, WIB("2025-10-01"))]);
+    const r = await interleave(t, [() => issueLater(exec, WIB("2025-10-01")), () => applyWaiver(exec, req, t), () => issueLater(exec, WIB("2025-10-01"))]);
     expect(r.every((x) => x.status === "fulfilled")).toBe(true);
     expect(await ledger(t)).toEqual({ creditsBalanced: true, invoicesNotOver: true, dup: 0 });
     expect((await h.admin.query(`select sum(remaining_rupiah)::int s from vendor_credit_notes where tenant_id = $1`, [t])).rows[0].s).toBe(0);

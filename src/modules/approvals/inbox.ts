@@ -85,6 +85,7 @@ export type InboxDetail = InboxRow & {
   decisionReason: string | null;
   ownerSelf: boolean;
   approverRoles: readonly Role[];
+  alone: boolean; // the only owner answers their own request (question 51, approval_owner_alone): a reason is required and it is marked
   // Why the screen offers no Setujui/Tolak (UX-26 copy), or null when it does.
   blocked: "own-request" | "not-approver" | "decided" | null;
 };
@@ -170,8 +171,10 @@ export async function inboxDetail(db: pg.ClientBase, actor: { staffId: string; r
   const { rows } = await db.query(`${SELECT} where a.id = $1`, [id]);
   const r = rows[0];
   if (!r) return null;
+  const alone = r.state === "pending" && r.type === "merge_shortage" && actor.role === "owner" && r.requested_by === actor.staffId && (await db.query(`select approval_owner_alone($1) as ok`, [id])).rows[0].ok === true;
   const blocked =
     r.state !== "pending" ? "decided"
+    : alone ? null
     : r.requested_by === actor.staffId ? "own-request"
     : !(APPROVAL_TYPES[r.type]?.approverRoles ?? []).includes(actor.role) ? "not-approver"
     // The owner is only the fallback for clinical drafts (DEC-031 D2).
@@ -197,6 +200,7 @@ export async function inboxDetail(db: pg.ClientBase, actor: { staffId: string; r
     ownerSelf: Boolean(r.owner_self),
     // for "not-approver": who decides instead, so never the role that just may not
     approverRoles: (APPROVAL_TYPES[r.type]?.approverRoles ?? []).filter((x) => blocked !== "not-approver" || x !== actor.role),
+    alone,
     blocked,
   };
 }

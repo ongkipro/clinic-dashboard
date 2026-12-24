@@ -8,7 +8,7 @@ export const PICKUP_BLOCKER: Record<PickupBlocker, { label: string; next: string
   copy_closed: { label: "Ditutup, beli di tempat lain", next: "Pasien memakai salinan resepnya di apotek lain." },
   all_taken: { label: "Sudah diambil semua", next: "Pasien perlu resep baru dari dokter." },
   prescription_expired: { label: "Resep sudah lewat masa berlaku", next: "Pasien perlu resep baru dari dokter." },
-  ask_doctor: { label: "Kembali ke dokter", next: "Ada perubahan pada pasien. Dokter menulis resep baru bila perlu." },
+  ask_doctor: { label: "Kembali ke dokter", next: "Ada perubahan pada pasien. Beri tahu dokternya langsung, sistem tidak mengirim pemberitahuan. Dokter menulis resep baru bila perlu." },
   still_waiting: { label: "Sedang diproses", next: "Selesaikan pengambilan yang sekarang dulu." },
   refund_first: { label: "Sudah dibayar, belum diserahkan", next: "Obat ini pernah ditagih lalu dibatalkan di apotek. Kasir mengembalikan uangnya dulu, baru obatnya dapat diminta lagi." },
   broken_quantity: { label: "Sisanya bukan bilangan bulat", next: "Pasien perlu resep baru dari dokter." },

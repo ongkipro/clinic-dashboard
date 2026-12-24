@@ -16,7 +16,7 @@ import { loadBranches } from "./data";
 import { NewBranchForm } from "./forms";
 import { ABOUT, TZ_LABEL } from "./labels";
 
-export const metadata: Metadata = { title: "Data Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Data Cabang" };
 
 async function Body() {
   const p = await loadBranches();

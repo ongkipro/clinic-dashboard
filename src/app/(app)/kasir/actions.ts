@@ -11,6 +11,7 @@ import { CommandError } from "../../../lib/command";
 import { whatsappSending } from "../../../lib/sending";
 import { releaseAddition } from "../../../modules/cashier/additions/additions";
 import { chargeConsultationFee, exemptConsultationFee, type Exemption } from "../../../modules/cashier/consultation/consultation";
+import { type TakenFloat, withTakenFloat } from "../../../modules/accounting/cash/cash";
 import { receiveDeposit, refundDepositForClinic } from "../../../modules/cashier/deposits/deposits";
 import {
   cancelChargeOnce, issueKasirInvoice, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid, TENDER_METHODS, type KasirLine, type Tender, type TenderMethod,
@@ -22,13 +23,15 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { searchPatients, type PatientHit } from "../../../modules/packages/packages";
 import { createCharge } from "../../../modules/payments/payments";
+import { cardDetails, instalmentOf, PAYLATER_PROVIDERS, PAYLATER_REF } from "../../../modules/cashier/kasir/tender";
+import { takeOffPromo } from "../../../modules/promo/offers";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { type DiscountWhy, isReason } from "../../../modules/cashier/discounts/reasons";
 import { rp } from "./labels";
 import { known } from "./retry";
 
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
-export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; fields?: Record<string, string> };
+export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; fields?: Record<string, string> };
 export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,14 +44,14 @@ const COPY: Record<string, string> = {
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   ERR_TENANT_SUSPENDED: "Kasir klinik sedang tidak dapat dipakai.",
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  ERR_GATE_CLOSED: "PPN belum dapat dihitung: saran pajak belum disetujui. Owner dapat melengkapinya di Kepatuhan.",
+  ERR_GATE_CLOSED: "PPN belum dapat dihitung: aturan PPN belum disetujui. Owner atau Finance menyelesaikannya di Kepatuhan.",
   ERR_NOT_AVAILABLE: "Metode bayar ini belum tersedia.",
   ERR_BALANCE_INSUFFICIENT: "Saldo pasien tidak cukup untuk jumlah ini.",
   ERR_MIN_DP_NOT_MET: "Pembayaran pertama paket belum mencapai DP minimal.",
 };
 const REASON: Record<string, string> = {
   overpayment: "Jumlah melebihi sisa tagihan.",
-  deposit_vat: "Klinik PKP belum boleh menerima DP untuk layanan yang kena PPN. Jawaban tertulis konsultan pajak tentang DP belum disetujui di Kepatuhan. Terima pembayarannya setelah layanan ditagih.", // 0256
+  deposit_vat: "Klinik PKP belum boleh menerima DP untuk layanan yang kena PPN. Aturan PPN atas DP belum disetujui di Kepatuhan. Terima pembayarannya setelah layanan ditagih.", // 0256
   void_pending: "Tagihan sedang diajukan void. Tunggu keputusan di Persetujuan.",
   invoice_paid: "Sudah ada pembayaran. Gunakan refund.",
   visit_already_invoiced: "Kunjungan ini sudah punya tagihan. Tagihan berikutnya hanya untuk produk dan obat.",
@@ -79,6 +82,11 @@ const REASON: Record<string, string> = {
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   qris_reference: "Isi nomor referensi QRIS (RRN atau ID transaksi dari aplikasi bank/e-wallet), 6–60 huruf atau angka.",
   qris_reference_used: "Nomor referensi QRIS ini sudah tercatat untuk pembayaran lain. Periksa lagi di aplikasi bank/e-wallet.",
+  // q-market-3, 4 (tender_details)
+  card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
+  paylater_provider: "Pilih penyedia paylater.",
+  paylater_reference: "Isi nomor referensi dari aplikasi penyedia paylater, 4 sampai 60 huruf atau angka.",
+  paylater_reference_used: "Nomor referensi paylater ini sudah tercatat untuk pembayaran lain. Periksa lagi di aplikasi penyedianya.",
   patient_merged: "Pasien ini sudah digabung. Pilih rekam utama.",
   reason: "Tulis alasan void (3–500 karakter).",
   discount: "Diskon melebihi harga.",
@@ -121,16 +129,26 @@ const REASON: Record<string, string> = {
   promo_and_discount: "Satu baris hanya boleh diskon manual atau kode promo, tidak keduanya.",
   promo_inactive: "Kode promo tidak aktif.",
   promo_outside_period: "Kode promo di luar masa berlakunya.",
-  promo_exhausted: "Kuota kode promo sudah habis.",
+  promo_exhausted: "Kuota kode promo sudah habis, atau vouchernya sudah dipakai.",
+  voucher_patient: "Voucher ini milik pasien lain. Hanya pasiennya sendiri atau wali dan anak yang sudah tercatat yang bisa memakainya.",
+  voucher_medicine: "Voucher tidak berlaku untuk obat.",
   promo_branch: "Kode promo tidak berlaku di cabang ini.",
   promo_item: "Kode promo tidak berlaku untuk item ini.",
   "promo item or branch": "Kode promo tidak berlaku untuk item atau cabang ini.",
   promo_patient_limit: "Pasien ini sudah memakai kode promo ini sebanyak batasnya.",
   promo_terms: "Syarat kode promo belum terpenuhi.",
+  // q-market-2 (0327)
+  promo_min_spend: "Belanja di tagihan ini belum mencapai minimum kode promo. Obat tidak ikut dihitung.",
+  promo_birthday: "Kode ini hanya untuk pasien yang berulang tahun bulan ini.",
+  promo_birthday_unknown: "Kode ulang tahun butuh pasien dengan tanggal lahir. Pilih pasiennya, atau lengkapi tanggal lahir di Data Pasien.",
+  promo_payment: "Kode promo di tagihan ini minta cara bayar tertentu dalam satu pembayaran. Pakai cara itu, atau lepas kodenya dulu.",
+  promo_not_on_line: "Kode ini sudah tidak ada di tagihan. Muat ulang halaman.",
+  promo_paid: "Kode tidak bisa dilepas karena tagihan sudah punya pembayaran atau QRIS/VA/Link yang menunggu.",
+  "invoice line not found": "Item tagihan tidak ditemukan di cabang ini. Muat ulang halaman.",
   "promo codes are not available now": "Kode promo sedang tidak dapat dipakai.",
   // E1-10 DP booking (T-077)
   deposit_off: "DP booking tidak aktif untuk layanan atau cabang ini.",
-  deposit_not_asked: "Janji ini tidak perlu DP. Pasien cukup datang.", deposit_over_limit: "DP layanan ini di atas batas yang disetujui advokat. Minta Owner memeriksa Syarat DP.",
+  deposit_not_asked: "Janji ini tidak perlu DP. Pasien cukup datang.", deposit_over_limit: "DP layanan ini di atas batas yang ditetapkan klinik. Minta Owner memeriksa Syarat DP.",
   deposit_exists: "Janji ini sudah punya DP.",
   clinic_cause: "Refund DP karena kendala klinik hanya oleh manajer cabang atau owner.",
   deposit_decided: "DP ini sudah diputuskan (dipakai, dipindah, hangus, atau dikembalikan). Muat ulang halaman.",
@@ -218,7 +236,8 @@ function whyOf(f: FormData, i: number): DiscountWhy | string {
 }
 function lines(f: FormData): KasirLine[] | string | null {
   const out: KasirLine[] = [];
-  for (let i = 0; i < 40; i++) {
+  if (f.has("item:100")) return "Paling banyak 100 item dalam satu tagihan."; // the database's limit; a row past it is never dropped in silence
+  for (let i = 0; i < 100; i++) {
     const item = str(f, `item:${i}`);
     if (!item) continue;
     const q = str(f, `qty:${i}`);
@@ -259,7 +278,7 @@ export async function issueAction(p: KasirFormState, f: FormData): Promise<Kasir
   if (pkg && (visit || !patient || ls.length !== 1 || ls[0].quantity !== 1)) return stay(p, { error: REASON.package_invoice });
   if (closing && (!pkg || !UUID.test(closing))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, async (db, key) => {
-    const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter });
+    const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter, closingBcId: closing || null });
     const r = await issueKasirInvoice(db, `${key}:i`, invoiceId, ls);
     if (closing) await attributeSale(db, `${key}:a`, r.invoice_id, { closingBcId: closing });
     return r;
@@ -299,7 +318,16 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
         const v = str(f, `d:${i}:${k}`);
         if (v) d[k] = v.slice(0, 60);
       }
+      const months = instalmentOf(m, d.card_type ?? "", str(f, `d:${i}:instalment_months`));
+      if (months) d.instalment_months = months;
       if (Object.keys(d).length) t.details = d;
+    }
+    if (m === "paylater") {
+      const provider = str(f, `d:${i}:provider`);
+      const ref = str(f, `d:${i}:reference`).replace(/\s+/g, "");
+      if (!(PAYLATER_PROVIDERS as readonly string[]).includes(provider)) return refuse(REASON.paylater_provider, `d:${i}:provider`);
+      if (!PAYLATER_REF.test(ref)) return refuse(REASON.paylater_reference, `d:${i}:reference`);
+      t.details = { provider, reference: ref };
     }
     // HYG-AUDIT-35: manual QRIS needs the reference shown in the merchant app (spaces removed; the database checks the format and
     // that the tenant never used it before).
@@ -312,7 +340,14 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
   }
   if (!tenders.length) return stay(p, { error: "Pilih metode bayar." });
   if (tenders.filter((t) => t.method === "cash").length > 1) return stay(p, { error: "Tunai cukup satu baris." });
-  return run(p, f, (db, key) => receivePayment(db, key, invoice, tenders), (r) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change }));
+  return run(p, f, (db, key) => withTakenFloat(db, () => receivePayment(db, key, invoice, tenders)), ({ r, taken }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken }));
+}
+
+// ── Lepas Kode (q-market-2) ──
+export async function takeOffPromoAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
+  const line = str(f, "line");
+  if (!UUID.test(line)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  return run(p, f, (db, key) => takeOffPromo(db, key, line), (r) => ({ ok: `Kode dilepas. Sisa tagihan ${rp(r.outstanding)}.` }));
 }
 
 // ── Ajukan Void ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -419,6 +454,7 @@ export async function receiveDepositAction(p: KasirFormState, f: FormData): Prom
     const v = str(f, k);
     if (v && (method === "edc" || method === "transfer")) details[k] = v.slice(0, 60);
   }
+  Object.assign(details, cardDetails(method, str(f, "card_type"), str(f, "instalment_months")));
   if (method === "qris_manual") {
     details.reference = str(f, "reference");
     if (!QRIS_REF.test(details.reference)) return stay(p, { error: REASON.qris_reference });

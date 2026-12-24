@@ -9,13 +9,13 @@ import { AuthHeader } from "../auth-header";
 import { Invitation } from "./invitation";
 import s from "../auth.module.css";
 
-export const metadata: Metadata = { title: "Undangan Staf", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Undangan", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export default function UndanganPage() {
   return (
     <main className={s.screen}>
       <div className={`${s.panel} @container`}>
-        <AuthHeader title="Undangan Staf" />
+        <AuthHeader title="Undangan" />
         <Invitation scene={<MasukScene className="[@media(max-height:699px)]:hidden" />} />
       </div>
     </main>

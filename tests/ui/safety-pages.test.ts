@@ -54,7 +54,7 @@ describe("Surat Kompetensi Dokter", () => {
 });
 
 describe("notes of Ceklis Tindakan", () => {
-  const notes: RoomNotes = { hold: false, away: ["dr. Citra"], devices: [{ id: "x", label: "Laser 1", overdue: true }],
+  const notes: RoomNotes = { rescue: null, advice: null, hold: false, away: ["dr. Citra"], devices: [{ id: "x", label: "Laser 1", overdue: true }],
     items: [{ plan_item_id: "i", category: "laser_non_ablative", uses_device: true, confirmed: null, delegations: [{ staff_id: "s1", name: "Lina", state: "missing" }, { staff_id: "s3", name: "Rudi", state: "valid" }],
       lines: [{ id: "l", device_id: "x", device: "Laser 1", area: "Pipi", settings: "12 J/cm2", by: "Lina", at: `${T}T03:00:00Z` }], previous: [] }] };
   const e = { id: "e", started_at: `${T}T03:00:00Z` } as never;
@@ -118,6 +118,10 @@ describe("Logbook", () => {
     const took = { id: "w9", category: "infectious", grams: 900, stored_on: "2026-12-19", store_until: "2026-12-21", storage: "normal" };
     const html = await open({ entries: [{ ...entry, kind: "b3_waste", waste_category: "infectious", quantity_grams: 900, handler_name: "PT Berizin", handover_ref: "MNF-1", closes: [took] }] }, { tab: "b3_waste" });
     expect(text(html)).toContain("1 catatan limbah disimpan ikut diserahkan");
+  });
+  it("a failed sterilisation says to do it again, until it is corrected; a passed one says nothing", async () => {
+    const said = async (o: object) => text(await open({ entries: [{ ...entry, kind: "sterilization", items: "Pinset", method: "autoclave", ...o }] }, { tab: "sterilization" })).includes("Sterilkan ulang");
+    expect([await said({ passed: false }), await said({ passed: true }), await said({ passed: false, corrected: true })]).toEqual([true, false, false]);
   });
   it("a page past the end goes back to the first", async () => {
     await expect(open({ entries: [] }, { tab: "temperature", hal: "9" })).rejects.toThrow("redirect /logbook?tab=temperature");

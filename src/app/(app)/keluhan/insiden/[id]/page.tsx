@@ -16,7 +16,7 @@ import { CloseForm, DetermineForm, InvestigateForm, TakeForm } from "../forms";
 import { ReportsSection } from "../reports-section";
 import { PRINTERS, READERS, CLASS_LABEL, day, EVENT, roleLabel, STATE, when, WIDE } from "../labels";
 
-export const metadata: Metadata = { title: "Insiden — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Insiden" };
 const TITLE = "Insiden Keselamatan Pasien";
 const dl = "m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
 

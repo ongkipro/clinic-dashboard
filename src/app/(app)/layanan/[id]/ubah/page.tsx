@@ -10,7 +10,7 @@ import { RefusedPage } from "../../../katalog/page-parts";
 import { EDITORS, loadService, type Version } from "../../data";
 import { type Baseline, ServiceForm, type ServiceInitial } from "../../forms";
 
-export const metadata: Metadata = { title: "Ubah Layanan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ubah Layanan" };
 
 const s = (n: number | null) => (n === null ? "" : String(n));
 const recipe = (v: Version) => v.materialFormula as { material: string; qty: number; unit: string }[];
@@ -49,7 +49,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title={`Ubah ${a.name}`} back={{ label: a.name, href: `/layanan/${p.item.id}` }}
         subtitle="Perubahan berlaku untuk booking dan transaksi berikutnya. Yang sudah ada tetap memakai harga dan data lama." />
-      <ServiceForm ctx={p.ctx} itemId={p.item.id} cancelHref={`/layanan/${p.item.id}`} initial={initial} baseline={baseline} staff={p.staff ?? []}
+      <ServiceForm ctx={p.ctx} itemId={p.item.id} pkp={p.pkp} cancelHref={`/layanan/${p.item.id}`} initial={initial} baseline={baseline} staff={p.staff ?? []}
         hidden={hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!))} dropped={hidden.length - hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!)).length} />
     </main>
   );

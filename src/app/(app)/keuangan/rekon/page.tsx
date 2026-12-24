@@ -10,7 +10,7 @@ import { loadRekon } from "./data";
 import { Rekon } from "./view";
 import { READERS } from "./load";
 
-export const metadata: Metadata = { title: "Rekonsiliasi — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Rekonsiliasi" };
 type Q = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 const TITLE = "Rekonsiliasi";

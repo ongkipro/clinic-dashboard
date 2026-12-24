@@ -1,10 +1,11 @@
 // The preparation record of a compounded medicine (P17): when, by whom, what went in, until when it may be used and how it is kept.
 import type { Compounding } from "../../../modules/pharmacy/pharmacy";
 import { amount, when } from "../ruang/sisa/labels";
-import { date, STORE_LABEL } from "./labels";
+import { date, FORM_LABEL, STORE_LABEL } from "./labels";
 
 export function Compounded({ c, unit }: { c: Compounding; unit: string }) {
-  const rows: [string, string][] = [["Dibuat", `${when(c.at)}${c.by ? `, ${c.by}` : ""}`], ["Jumlah", amount(Number(c.quantity), unit)], ["Nomor racikan", c.batch_no], ["Batas pakai", date(c.use_by)], ["Simpan", STORE_LABEL[c.storage]], ["Diserahkan paling lambat", date(c.hand_by)]];
+  const rows: [string, string][] = [["Dibuat", `${when(c.at)}${c.by ? `, ${c.by}` : ""}`], ["Jumlah", amount(Number(c.quantity), unit)], ...(c.form ? [["Bentuk sediaan", FORM_LABEL[c.form] ?? c.form] as [string, string]] : []), ["Nomor racikan", c.batch_no], ["Batas pakai", date(c.use_by)],
+    ...(c.use_by_reason ? [["Alasan batas pakai", c.use_by_reason] as [string, string]] : []), ["Simpan", STORE_LABEL[c.storage]], ["Diserahkan paling lambat", date(c.hand_by)]];
   return (
     <div className="grid min-w-0 gap-3 text-sm">
       <dl className="m-0 grid min-w-0 gap-1">

@@ -1,6 +1,7 @@
 // The cards of a clinical record (Lembar Pemeriksaan, Pendampingan, Ruang Tindakan, Persetujuan Tindakan, Serahkan): one white card per part, its title
 // inside (Volum's card head). `CLINICAL_ALERT` is the box of an allergy or a pregnancy: the one red surface of the page, so it is seen first.
 import { cn } from "cn";
+import Link from "next/link";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { isNegated } from "./labels";
 
@@ -9,10 +10,17 @@ export const CLINICAL_CARD = "grid min-w-0 grid-cols-[minmax(0,1fr)] content-sta
 const BOX = "rounded-[var(--radius-group)] border p-[16px] @t4/page:px-[24px]";
 export const CLINICAL_ALERT = `${BOX} border-destructive/40 bg-danger-soft`;
 export const CLINICAL_CALM = `${BOX} border-border bg-card`;
+// The allergies and the medicines in use beside each other from t3; one of them alone takes the row.
+export const ALERT_PAIR = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t3/page:grid-cols-2 [&>:only-child]:col-span-full";
 // larger than any other badge of the page, white on the red box
 export const RED_BADGE = "max-w-full items-start whitespace-normal text-left border-destructive/40 bg-card text-sm leading-5 font-semibold [overflow-wrap:anywhere]";
 // A part inside such a card; right under the card's title it needs no line.
 export const PART = "grid min-w-0 gap-3 border-t border-border pt-4 [div:first-child+&]:border-t-0 [div:first-child+&]:pt-0";
+
+// In a small clinic the doctor is often the Penanggung Jawab Klinik too, and signs in as that: the examination starts only in the role of Dokter.
+export const AsDoctor = () => (
+  <p role="note" className="m-0 text-sm">Anda juga Dokter di klinik ini. <Link href="/saya/peran" className="inline-flex min-h-[var(--target)] items-center text-primary no-underline hover:underline">Ganti peran ke Dokter</Link> untuk memeriksa.</p>
+);
 
 export function Section({ id, title, description, action, as: Root = "section", heading: H = "h2", className, children }: {
   id: string; title: string; description?: React.ReactNode; action?: React.ReactNode; as?: "section" | "aside"; heading?: "h2" | "h3"; className?: string; children?: React.ReactNode;

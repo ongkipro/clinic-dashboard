@@ -2,10 +2,11 @@
 // lock, invitation): the product mark, the title and one lead line. The product name the
 // sign-in screens show lives here, in one place.
 import { Flower2, Shield } from "lucide-react";
+import { PRODUCT } from "../../lib/product";
 import s from "./auth.module.css";
 
 const BRAND = {
-  app: { Icon: Flower2, name: "Clinic Dashboard" },
+  app: { Icon: Flower2, name: PRODUCT },
   vendor: { Icon: Shield, name: "Konsol Vendor" },
 } as const;
 

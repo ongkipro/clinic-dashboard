@@ -15,8 +15,10 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadTemplates, TEMPLATE_READERS } from "../data";
 import { SyncTemplates, TemplateForm } from "../forms";
 import { CATEGORY, sections, TEMPLATE_STATUS, when } from "../labels";
+import { PromoRules } from "../../../../components/templates/promo-rules";
+import { promoWarnings } from "../../../../modules/public-site/rules/promo-message";
 
-export const metadata: Metadata = { title: "Templat WhatsApp — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Templat WhatsApp" };
 const TITLE = "Templat WhatsApp";
 const ABOUT = "Teks pesan yang sudah disiapkan, untuk pengingat, balasan dan promosi.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -36,6 +38,7 @@ async function Body() {
       toolbar={<>
         {!connected && <BlockedState reason="WhatsApp klinik belum terhubung" unblock={l.can_manage ? "Draf bisa disimpan sekarang, tetapi belum bisa diajukan ke Meta" : "Templat belum bisa dipakai"} />}
         {l.can_manage && connected && <SyncTemplates ctx={d.ctx} />}
+        {l.can_manage && <PromoRules message className="basis-full" />}
         {!l.can_manage && <p className={muted}>Mode baca: templat dikelola Owner, Admin Pusat dan Marketing.</p>}
       </>}
       state={l.templates.length > 0 ? { kind: "rows" } : { kind: "empty", art: <PesanSepiScene />,
@@ -46,7 +49,8 @@ async function Body() {
           return (
             <WorkRow key={t.id} name={t.language === "id" ? t.name : `${t.name} · ${t.language}`} badge={<StatusBadge tone={tone}>{label}</StatusBadge>}
               detail={`${CATEGORY[t.category] ?? t.category} · Diperbarui ${when(t.updated_at)}`}>
-              <p className="m-0 text-sm text-foreground [overflow-wrap:anywhere]">{t.body}</p>
+              <p className="m-0 whitespace-pre-line text-sm text-foreground [overflow-wrap:anywhere]">{t.body}</p>
+              {t.category === "marketing" && promoWarnings(t.body).map((w) => <p key={w} className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{`Periksa sebelum dipakai. ${w}.`}</p>)}
             </WorkRow>
           );
         })}

@@ -6,7 +6,7 @@ import { FormRow, FormSection } from "../../../../components/templates/form-page
 import { SayaFrame } from "../frame";
 import { MediaState, ReduceTransparency } from "./toggle";
 
-export const metadata: Metadata = { title: "Tampilan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tampilan" };
 
 export default function TampilanPage() {
   return (

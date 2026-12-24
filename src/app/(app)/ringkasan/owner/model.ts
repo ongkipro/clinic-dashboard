@@ -33,6 +33,8 @@ export type OwnerSummaryData = {
   k1: KpiWithPrevious;
   k2: KpiWithPrevious;
   k3: KpiWithPrevious;
+  k10: LeagueRow["k10"]; // visits of people new to the clinic and of those who came back
+  k20: { state: "value"; average: number | null; invoices: number } | { state: "unavailable"; reason: string }; // sales (K3) over issued bills; null = no bill yet
   k4: Kpi & { aging: { d0_30: Amount; d31_60: Amount; d61_90: Amount; d90: Amount } };
   k5: Kpi & { packageExpiry30: Amount };
   k6: Kpi;
@@ -73,7 +75,7 @@ export type LeagueRow = {
 // Exactly one state per screen (10 State Copy Patterns): the template states plus `ready` carrying the data.
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 
-export type Period = { label: string; basis: string; previousLabel: string; comparison?: string }; // "Minggu ini", "Tanggal bayar, WIB", "minggu lalu", "Dibanding minggu lalu pada hari yang sama"
+export type Period = { label: string; basis: string; previousLabel: string; comparison?: string; whole?: string }; // "Minggu ini", "Tanggal bayar, WIB", "minggu lalu", "Dibanding minggu lalu pada hari yang sama"
 export type Scope = { label: string; filtered: boolean }; // "Semua Cabang" or the branch name
 
 export type OwnerSummaryProps = { title?: string; scope: Scope; period: Period; leagueHref: string; league?: LeagueRow[]; state: ScreenState<OwnerSummaryData>; as?: "main" | "section" };
@@ -120,10 +122,12 @@ export const openAttention = (items: Attention[]) => items.filter((a) => "state"
 // Delta vs the tenant's own previous period only (D-11, no external benchmark). No percentage when the previous
 // period is unavailable, zero or negative (K1 is net of cash refunds): a ratio against those is meaningless, so "tanpa" states the
 // previous figure alone, with no arrow and no rise claimed. Null only when the figure itself is unavailable: there is nothing to compare.
+// `whole` (today): the other side is a finished day and today is not, so only its amount is stated: "Kamis lalu sehari penuh Rp1.200.000" (UX-5).
 export type Delta = { direction: "naik" | "turun" | "tetap" | "tanpa"; text: string } | null;
-export function delta(cur: Amount, prev: Amount, previousLabel: string): Delta {
+export function delta(cur: Amount, prev: Amount, previousLabel: string, whole?: string): Delta {
   if (cur.state !== "value") return null;
   if (prev.state !== "value") return { direction: "tanpa", text: "Pembanding belum tersedia" };
+  if (whole) return { direction: "tanpa", text: `${whole} ${rp(prev.rp)}` };
   const d = cur.rp - prev.rp;
   const direction = d > 0 ? "naik" : d < 0 ? "turun" : "tetap";
   const word = direction === "naik" ? "Naik" : direction === "turun" ? "Turun" : "Tetap";
@@ -168,9 +172,16 @@ export const trendY = (v: number, d: TrendDomain, h = TREND_H, pad = TREND_PAD):
 
 // Chart title states the finding (UX-20 §3, charts: "Summarize the main message"); only weeks where both are known count.
 export function trendFinding(weeks: OwnerSummaryData["trend"]): string {
-  const known = weeks.filter((w) => w.k1.state === "value" && w.k2.state === "value");
-  if (known.length === 0) return "Uang masuk dan layanan selesai belum tersedia";
-  if (known.every((w) => (w.k1 as { rp: number }).rp === 0 && (w.k2 as { rp: number }).rp === 0)) return "Belum ada uang masuk atau layanan selesai";
+  const read = weeks.filter((w) => w.k1.state === "value" && w.k2.state === "value");
+  if (read.length === 0) return "Uang masuk dan layanan selesai belum tersedia";
+  // Empty weeks before the first money are the time before the clinic opened; they say nothing about either figure.
+  const first = read.findIndex((w) => (w.k1 as { rp: number }).rp !== 0 || (w.k2 as { rp: number }).rp !== 0);
+  if (first < 0) return "Belum ada uang masuk atau layanan selesai";
+  const known = read.slice(first);
+  if (known.length === 1) {
+    const [a, b] = [(known[0].k1 as { rp: number }).rp, (known[0].k2 as { rp: number }).rp];
+    return a > b ? "Uang masuk melebihi layanan selesai di minggu pertama" : a === b ? "Uang masuk sama dengan layanan selesai di minggu pertama" : "Layanan selesai melebihi uang masuk di minggu pertama";
+  }
   const ahead = known.filter((w) => (w.k1 as { rp: number }).rp > (w.k2 as { rp: number }).rp).length;
   if (ahead === known.length) return `Uang masuk melebihi layanan selesai di semua ${known.length} minggu`;
   if (ahead === 0) return `Layanan selesai menyamai atau melebihi uang masuk di semua ${known.length} minggu`;

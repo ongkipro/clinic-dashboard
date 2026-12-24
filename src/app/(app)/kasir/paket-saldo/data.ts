@@ -1,11 +1,13 @@
 // Paket & Saldo data (UX-13; T-076). The database decides who reads: owner, finance and the auditor tenant-wide (masked
 // for the auditor), manager and FO/cashier at their active branch; admin pusat only Isi Paket.
+import { vatPaidPart } from "../../../../modules/tax/balance-vat";
 import "server-only";
 import { intervalDays } from "../../../../modules/treatment/intervals";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { patientBalance, type PatientBalance } from "../../../../modules/balance/balance";
 import { openingDeposits, type OpeningDeposit } from "../../../../modules/cashier/deposits/deposits";
+import { promoOffers } from "../../../../modules/promo/offers";
 import { kasirBranchStaff, kasirPatientSaleOptions, type BranchStaff, type PatientSaleOptions } from "../../../../modules/cashier/kasir/kasir";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
 import {
@@ -63,6 +65,7 @@ export async function loadPatient(id: string) {
     const branch = activeBranch;
     const opts = branch && p.patient ? ((await kasirPatientSaleOptions(db, branch, p.patient.id)) as PatientSaleOptions) : null;
     const packages = (opts?.packages ?? []).map((x) => ({ ...x, price: x.price == null ? null : Number(x.price) }));
+    const offers = branch && p.patient && packages.length > 0 ? await promoOffers(db, branch, p.patient.id) : [];
     const dpDue = (opts?.dp_due ?? []).map((x) => ({ ...x, amount: Number(x.amount) }));
     const bcs = branch ? ((await kasirBranchStaff(db, branch)) as BranchStaff).bcs : [];
     // HYG-AUDIT-22 Tukar Sesi (19 §2.7, BILL-11): the latest substitution of each session of the active packages, and for FO/manager at the
@@ -75,7 +78,11 @@ export async function loadPatient(id: string) {
       `select x::text as id, catalog_branch_price(x, $2, clock_timestamp())::bigint as price from unnest($1::uuid[]) x`, [[...names.keys()], branch])).rows
       .filter((r) => r.price != null && Number(r.price) >= 1).map((r) => ({ id: r.id as string, name: names.get(r.id as string) ?? "Layanan", price: Number(r.price) }))
       .sort((x, y) => x.name.localeCompare(y.name, "id")) : [];
-    return { p, b, schedules, deposits, opening, packages, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
+    // T8 (0339), a PKP only: the part of the balance whose VAT is paid, and the taxed packages whose close would still lower the VAT (rule not switched on)
+    const vatPaid = p.patient ? await vatPaidPart(db, p.patient.id) : 0;
+    const taxed = live.length === 0 ? [] : (await db.query<{ id: string }>(`select k.id from packages k join invoice_lines l on l.tenant_id = k.tenant_id and l.id = k.invoice_line_id
+        where k.id = any($1::uuid[]) and l.vat_amount > 0 and not feature_gate_open('balance_vat_kept')`, [live])).rows.map((r) => r.id);
+    return { vatPaid, taxed, p, b, schedules, deposits, opening, packages, offers, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
   });
 }
 // The package items of the tenant with their active version (Isi Paket picks one) and the services to put in; also the named version while it

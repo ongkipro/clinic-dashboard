@@ -27,6 +27,7 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const next = (p: KampanyeState, s: KampanyeState): KampanyeState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof CommandError && (e as { reason?: string }).reason === "scheduled_for") return "Tanggal kirim mulai hari ini sampai satu tahun ke depan.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("kampanye: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";

@@ -1,4 +1,4 @@
-// T-028 Akses Vendor actions (UX-48, PR-60): every decision posts its rendered context and is refused
+// T-028 Akses KlinikMu actions (UX-48, PR-60): every decision posts its rendered context and is refused
 // before any database work when another tab changed clinic, role or branch (HYG-009 B2-1); malformed ids
 // and decisions are refused before the database too. The database's own refusals (non-Owner, another
 // tenant's session, not pending) are covered by tests/vendor/support-scope.test.ts (T-026) and the
@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-describe("Akses Vendor actions refuse a stale context and malformed input before the database", () => {
+describe("Akses KlinikMu actions refuse a stale context and malformed input before the database", () => {
   for (const [name, run, fields] of ACTIONS) {
     it(name, async () => {
       for (const [what, now] of SWITCHES) {
@@ -95,7 +95,7 @@ describe("Akses Vendor actions refuse a stale context and malformed input before
   }
 });
 
-describe("Akses Vendor actions: database answers (review round 1)", () => {
+describe("Akses KlinikMu actions: database answers (review round 1)", () => {
   it("a refusal the database returns is committed and shown; no result cookie, no redirect", async () => {
     activate(OWNER_A);
     io.db = () => ({ r: "refused:not_pending" });
@@ -110,7 +110,7 @@ describe("Akses Vendor actions: database answers (review round 1)", () => {
   it("a non-Owner refused by the database (42501 raised) gets the Owner-only message", async () => {
     activate(ctx(U(1), "admin_pusat"));
     io.db = () => { throw Object.assign(new Error("ERR_FORBIDDEN: only the Owner decides vendor onboarding work"), { code: "42501" }); };
-    expect(await a.endSessionAction({}, form({ session: U(41) }, ctx(U(1), "admin_pusat")))).toEqual({ error: "Hanya Owner yang dapat memutuskan akses vendor." });
+    expect(await a.endSessionAction({}, form({ session: U(41) }, ctx(U(1), "admin_pusat")))).toEqual({ error: "Hanya Owner yang dapat memutuskan akses KlinikMu." });
     expect(io.cookie).toBeNull();
   });
 
@@ -139,7 +139,7 @@ describe("the result notice is shown only when the data agrees (review round 1)"
     expect(verifiedResult(`sesi-diakhiri:${U(41)}`, [sess({ state: "ended", end_reason: "operator" })], [])).toBeNull();
   });
   it("a code whose subject's state agrees shows its fixed message", () => {
-    expect(verifiedResult(`sesi-diakhiri:${U(41)}`, [sess({ state: "ended", end_reason: "owner" })], [])).toBe("Sesi diakhiri. Vendor tidak bisa membaca data lagi lewat sesi ini.");
+    expect(verifiedResult(`sesi-diakhiri:${U(41)}`, [sess({ state: "ended", end_reason: "owner" })], [])).toBe("Sesi diakhiri. KlinikMu tidak bisa membaca data lagi lewat sesi ini.");
     expect(verifiedResult(`akses-disetujui:${U(41)}`, [sess({ state: "active", activated_at: "2026-11-07T00:00:00Z" })], [])).toBe("Akses disetujui. Sesi aktif mulai sekarang.");
     expect(verifiedResult(`identitas-ditolak:${U(42)}`, [], [{ requestId: U(42), state: "rejected", clinicApprovedAt: null } as never])).toBe("Identitas ganda ditolak.");
   });
@@ -153,7 +153,7 @@ describe("Cabut identitas ganda (HYG-013)", () => {
     io.db = () => ({ s: "refused:not_effective" });
     expect(await a.revokeDualIdentityAction({}, form({ request: U(42) }, OWNER_A))).toEqual({ error: "Identitas ganda ini sudah tidak berlaku. Muat ulang halaman." });
     io.db = () => ({ s: "refused:not_owner" });
-    expect(await a.revokeDualIdentityAction({}, form({ request: U(42) }, OWNER_A))).toEqual({ error: "Hanya Owner yang dapat memutuskan akses vendor." });
+    expect(await a.revokeDualIdentityAction({}, form({ request: U(42) }, OWNER_A))).toEqual({ error: "Hanya Owner yang dapat memutuskan akses KlinikMu." });
     expect(io.cookie).toBeNull();
     io.db = () => ({ s: "revoked" });
     await expect(a.revokeDualIdentityAction({}, form({ request: U(42) }, OWNER_A))).rejects.toThrow("redirect /saya/akses-vendor");

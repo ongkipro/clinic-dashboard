@@ -2,6 +2,7 @@
 // inside withTenantContext; the database decides authority (DEC-065: doctor or nurse captures and withdraws;
 // the examining doctor reviews contraindications), generates the consent text and checks that the signature binds
 // to the text shown. The signature is a PNG (≥ 320 × 160) kept in the row and never in command records.
+import type { GuardianPaper } from "./guardian-text";
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
@@ -47,6 +48,7 @@ export const SIGNATURE_MAX_BYTES = 204_800;
 // `explained`, that explanation while it still fits the treatments (a price change keeps it); `terms_changed` (0276), a signed consent that is dearer now or whose product or area changed; per item `risky` (waits for it under the rule) and `scope` (product and area).
 export type ConsentText = {
   text: string; content_hash: string; rule?: boolean; terms_changed?: boolean; base_hash?: string; can_explain?: boolean; explained?: { by: string; at: string; mine: boolean } | null;
+  witness?: boolean; guardians?: GuardianPaper[] | null; // 0335: would this reader's signature count as witnessed; the papers seen of the patient's guardians
   items: { plan_item_id: string; stage: number; catalog_version_id: string; name: string; qty: number; dose_micro?: number; dose_unit?: DoseUnit; risky?: boolean; scope?: string }[];
 };
 /** What the service itself lists as a contraindication, per plan item: the doctor who presses Aman Dilakukan reads it there (catalog_versions_read). */

@@ -112,6 +112,7 @@ describe("what an examination still waits for", () => {
     expect(openPoints(d({ selection: "done", payment: "not_started" }, ["payment_unpaid"]), withChoice)).toMatchObject({ ready: false, payment: true, choice: false });
     expect(openPoints(d({ selection: "not_started", payment: "not_started" }, ["payment_unpaid"]), withChoice)).toMatchObject({ ready: false, payment: false, choice: true });
     expect(openPoints(d({ selection: "done", payment: "done" }), withChoice).ready).toBe(false);
+    expect(openPoints(d({ selection: "done", payment: "done" }, [], ["payment_unpaid"]), withChoice)).toMatchObject({ ready: true, payment: false }); // the second one was not chosen
     // A refused treatment is not "still missing": the other one is ready; refused alone, nothing is ready and nothing is asked.
     expect(openPoints(d({ selection: "done", payment: "done" }, [], ["consent_refused", "payment_unpaid"]), withChoice)).toMatchObject({ ready: true, consent: false, payment: false, refused: ["Peeling"] });
     expect(openPoints(d({ selection: "done", payment: "done" }, ["consent_refused"]), withChoice)).toMatchObject({ ready: false, items: [], refused: ["Peeling"] });

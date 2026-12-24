@@ -24,7 +24,7 @@ vi.mock("../../src/modules/org/context/store", () => ({
   },
 }));
 
-const { cancelInviteAction, dutyAction, revokeSessionAction } = await import("../../src/modules/org/staff/actions");
+const { cancelInviteAction, dutyAction, inviteAction, revokeSessionAction } = await import("../../src/modules/org/staff/actions");
 
 let h: Harness;
 let app: pg.Pool;
@@ -139,6 +139,22 @@ describe("keyed session commands (HYG-AUDIT-49 m3)", () => {
     expect((await cancelInviteAction({}, form(c, { key: ck, id: inv }))).ok).toBe("Undangan dibatalkan.");
     expect((await cancelInviteAction({}, form(c, { key: ck, id: inv }))).ok).toBe("Undangan dibatalkan."); // replay, not "not pending"
     expect((await cancelInviteAction({}, form(c, { key: crypto.randomUUID(), id: inv }))).error).toBeDefined(); // a new key runs: already cancelled
+  });
+
+  it("Undang says what is wrong with the invitation, never that the person may not invite", async () => {
+    const own = await person(A, "owner");
+    const c = await actAs(own, "owner");
+    const branch = (await h.admin.query(`select id from branches where tenant_id = $1`, [A.tenantId])).rows[0].id as string;
+    const say = async (o: Record<string, string>) => {
+      const r = await inviteAction({}, form(c, { email: "sekar.undang@klinik-sintetis.test", name: "Sekar", roles: "therapist", ...o }));
+      return r.error ?? (r.link ? "link" : "?");
+    };
+    expect(await say({})).toBe("Pilih minimal satu cabang untuk peran ini.");
+    expect(await say({ branches: branch, name: "S".repeat(121) })).toBe("Nama paling panjang 120 huruf.");
+    expect(await say({ branches: branch })).toBe("link");
+    expect(await say({ branches: branch })).toContain("batalkan di tab Undangan"); // the first answer was lost with its link
+    const member = (await h.admin.query(`select email from auth_user where id = $1`, [own.acc])).rows[0].email as string;
+    expect(await say({ branches: branch, email: member })).toContain("sudah terdaftar sebagai staf");
   });
 
   it("cross-tenant: B's owner with A's key runs B's own command; B can never revoke A's staff", async () => {

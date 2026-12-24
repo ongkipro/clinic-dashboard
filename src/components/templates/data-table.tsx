@@ -61,10 +61,8 @@ const STICKY = {
   "48em": { box: "@min-[48em]:overflow-x-clip", head: "@min-[48em]:sticky @min-[48em]:top-[56px] @min-[48em]:z-[5]" },
   "64em": { box: "@min-[64em]:overflow-x-clip", head: "@min-[64em]:sticky @min-[64em]:top-[56px] @min-[64em]:z-[5]" },
 } as const;
-// A table fills its place (ADAPTIVE.md section 13); the column with `fill` takes the spare room. Outside the card of a list a table of two
-// or three columns with a number is as wide as its content, at least 56 or 84em, or the number would stand far from its name.
-const BOX = "@t3/page:not-in-data-[slot=list-card]:w-fit max-w-full";
-const LEAST = { 2: "@t3/page:min-w-[min(100%,56em)]", 3: "@t3/page:min-w-[min(100%,84em)]" } as const;
+// A table fills its place whatever its columns (ADAPTIVE.md section 14); the column with `fill` takes the spare room. A table of two short
+// columns that looks empty across a page belongs beside another card (`pair`, a side column), not in a narrower box.
 const FILL = "@t4/page:w-2/5 @t5/page:w-1/2"; // a share, not the rest: the other columns keep room for their longest value
 // Volum's calm table: white head of 40 px in ink, rows of 52 px, hairlines, a grey row under the pointer.
 const HEAD = "h-10 bg-card px-3 py-2 text-sm leading-5 font-medium text-foreground";
@@ -74,6 +72,10 @@ const ONE_LINE = 14;
 const oneLine = (v: React.ReactNode) => (typeof v === "string" || typeof v === "number") && String(v).length <= ONE_LINE && "whitespace-nowrap";
 // A quiet button that begins a cell has no edge of its own: its words stand under the column's label, not its padding.
 const QUIET_START = "[&>button[data-variant=ghost]:first-child]:-ms-4 [&>button[data-size=sm][data-variant=ghost]:first-child]:-ms-3 [&>form>button[data-variant=ghost]:first-of-type]:-ms-4 [&>form>button[data-size=sm][data-variant=ghost]:first-of-type]:-ms-3";
+// The buttons of a row are always in view (DECIDED-q-ux UX-4): where a long name or treatment makes the table wider than its box, the other
+// columns move under them. The column with the id "aksi".
+const ACTION = "sticky right-0 z-[1] bg-card";
+const ACTION_CELL = `${ACTION} transition-colors [tr:hover>&]:bg-accent`;
 const HEAD_STICKY = "shadow-[inset_0_-1px_0_var(--border)]";
 // The narrow list on a tablet: two label-and-value pairs beside each other, so a value never stands a screen away from its label.
 const PAIRS = "@t2/page:@min-[40em]:grid-cols-2 @t2/page:@min-[40em]:gap-x-8";
@@ -104,9 +106,9 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
         tabIndex={0}
         role="region"
         aria-label={caption}
+        data-slot="table-box"
         className={cn(
           "hidden min-w-0 rounded-[var(--radius-group)] border border-border bg-card focus-visible:outline-2 focus-visible:outline-ring",
-          columns.length < 4 && columns.some((c) => c.numeric) && [BOX, LEAST[columns.length < 3 ? 2 : 3]],
           sticky ? "overflow-clip" : "overflow-hidden",
           FROM[from].table,
         )}
@@ -116,7 +118,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
           <TableHeader className={cn("bg-card", sticky && "[&_tr]:border-b-0")}>
             <TableRow className="hover:bg-transparent">
               {columns.map((c) => (
-                <TableHead key={c.id} scope="col" aria-sort={c.sort?.dir} className={cn(HEAD, c.fill && FILL, c.at && AT[c.at], c.numeric && "text-right", c.sort && "py-0", sticky && HEAD_STICKY, sticky && c.label.length > ONE_LINE && "whitespace-normal", sticky?.head)}>
+                <TableHead key={c.id} scope="col" aria-sort={c.sort?.dir} className={cn(HEAD, c.id === "aksi" && ACTION, c.fill && FILL, c.at && AT[c.at], c.numeric && "text-right", c.sort && "py-0", sticky && HEAD_STICKY, sticky && c.label.length > ONE_LINE && "whitespace-normal", sticky?.head)}>
                   {c.sort ? (
                     <Link
                       href={c.sort.href}
@@ -147,7 +149,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
                     <TableCell
                       key={c.id}
                       data-state={c.off?.(r) ? "unavailable" : undefined}
-                      className={cn("px-3 py-2", !c.numeric && QUIET_START, oneLine(value), c.at && AT[c.at], c.numeric && "tabular text-right", c.off?.(r) && "text-muted-foreground")}
+                      className={cn("px-3 py-2", c.id === "aksi" && ACTION_CELL, !c.numeric && QUIET_START, oneLine(value), c.at && AT[c.at], c.numeric && "tabular text-right", c.off?.(r) && "text-muted-foreground")}
                     >
                       {value}
                     </TableCell>

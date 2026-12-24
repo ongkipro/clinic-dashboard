@@ -23,7 +23,7 @@ export function SettleForm({ ctx, id, name, causes, lines }: { ctx: RenderedCont
   const pickLine = cause === "billed_unlinked" || (cause === "partial_unit" && lines.length > 0);
   return (
     <Disclosure summary={<>Selesaikan<span className="sr-only">{` ${name}`}</span></>}>
-      <form action={act} onReset={(e) => e.preventDefault()} aria-label={`Selesaikan ${name}`} className="grid min-w-0 max-w-3xl gap-3 pb-2">
+      <form action={act} onReset={(e) => e.preventDefault()} aria-label={`Selesaikan ${name}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 pb-2 @t3/page:grid-cols-2 @t3/page:[&>:not([data-slot=field])]:col-span-full">
         <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key.id} /><input type="hidden" name="dispensing" value={id} />
         <Field label="Yang terjadi">{(c) => (
           <FormSelect {...c} name="cause" required value={cause} onChange={(e) => setCause(e.target.value as Cause)}>

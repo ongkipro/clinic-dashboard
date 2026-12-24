@@ -31,14 +31,14 @@ export function filters(sp: Record<string, string | string[] | undefined>): Filt
   };
 }
 
-async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
+async function frame<T>(fn: (db: Db, role: string, header: string | null) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   if (c.actingRole === "manager" && !c.activeBranchId) return { kind: "no-branch" };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole)) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null)) }));
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
@@ -54,7 +54,7 @@ async function suppliers(db: Db, role: string): Promise<Supplier[]> {
 }
 // Cached by the five values: the list and the page beside it (@daftar) ask for the same rows in one request.
 const list = cache((from: string, to: string, branch: string | null, category: string | null, funding: ExpenseFunding | null) =>
-  frame(async (db, role) => ({ d: (await listExpenses(db, { branchId: role === "manager" ? null : branch, from, to, categoryId: category, funding })) as ExpenseList,
+  frame(async (db, role, header) => ({ d: (await listExpenses(db, { branchId: role === "manager" ? null : branch ?? header, from, to, categoryId: category, funding })) as ExpenseList,
     suppliers: await suppliers(db, role) })));
 export const loadBiaya = (f: Filters) => list(f.from, f.to, f.branch, f.category, f.funding);
 // One expense by its id alone: a link without its date, or with a wrong one, still opens it.

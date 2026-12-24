@@ -142,6 +142,8 @@ const REASON: Record<string, string> = {
   difference_photo: "Tambahkan foto paketnya, karena ada yang kurang atau rusak.",
   transfer_lines: "Daftar barangnya tidak lengkap. Muat ulang halaman.",
   transfer_involved: "Anda yang mengirim atau menerima transfer ini, jadi orang lain yang memutuskan selisihnya.",
+  transfer_manager_first: "Anda yang mengirim atau menerima transfer ini. Manajer cabang pengirim mencatat keputusannya dulu, lalu Anda menyetujuinya di Persetujuan.",
+  alone_reason: "Anda memutuskan transfer Anda sendiri, jadi tulis alasannya, paling sedikit 10 huruf.",
   decision_reason: "Tulis alasannya, 3 sampai 500 huruf.",
   decision_waiting: "Keputusan untuk selisih ini masih menunggu persetujuan. Muat ulang halaman.",
   "no pending request of yours": "Pengajuan ini sudah diputuskan atau sudah ditarik. Muat ulang halaman.",

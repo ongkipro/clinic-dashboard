@@ -11,7 +11,7 @@ import { loadUndo } from "./data";
 import { UndoForm } from "./forms";
 import { movedText, openText, rp } from "./model";
 
-export const metadata: Metadata = { title: "Batalkan Penggabungan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Batalkan Penggabungan" };
 const TITLE = "Batalkan Penggabungan";
 const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground [overflow-wrap:anywhere]";
 // lazy: merges carry no branch zone; Jakarta clock labelled WIB, as on Gabung Data Ganda.

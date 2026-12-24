@@ -1,12 +1,12 @@
 "use client";
-// Hapus Data Pemohon (ACCESS-14, 0228): the applicant asked for it, or 12 months passed since the last change. Two steps: the button opens the
+// Hapus Data Pemohon (ACCESS-14, 0228): the applicant asked for it. Two steps: the button opens the
 // question, the second one clears. The database checks the role, the step-up and the state shown here, and logs it.
 import { useState } from "react";
 import { type DemoState, KEEP_MONTHS } from "../../../../modules/vendor/demo/labels";
 import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
-export function ClearForm({ id, state, late }: { id: string; state: DemoState; late: boolean }) {
+export function ClearForm({ id, state }: { id: string; state: DemoState }) {
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -16,7 +16,7 @@ export function ClearForm({ id, state, late }: { id: string; state: DemoState; l
         Hapus Data Pemohon
       </h2>
       <p className={s.help}>
-        {late ? `Sudah lewat ${KEEP_MONTHS} bulan sejak perubahan terakhir. Kabari pemohon, lalu hapus datanya.` : `Untuk pemohon yang meminta datanya dihapus. Kabari dulu orangnya. Selain itu, data disimpan ${KEEP_MONTHS} bulan.`}
+        {`Untuk pemohon yang meminta datanya dihapus. Kabari dulu orangnya. Selain itu, data disimpan ${KEEP_MONTHS} bulan.`}
       </p>
       {error && (
         <p className={s.alert} role="alert">

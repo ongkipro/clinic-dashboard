@@ -88,9 +88,9 @@ export async function decideAllergy(db: pg.ClientBase, key: string, visitId: str
 }
 
 // Rule 126 (0219): the doctor's own safety questions. A question left out keeps its answer; "yes" to an allergy needs its name.
-export const SAFETY_QUESTIONS = ["allergy", "medication", "pregnancy", "isotretinoin", "blood_thinner", "thick_scar", "cold_sore", "infection"] as const;
+export const SAFETY_QUESTIONS = ["allergy", "medication", "pregnancy", "isotretinoin", "blood_thinner", "thick_scar", "cold_sore", "infection", "other_clinic", "sunburn", "nerve_muscle", "implant"] as const;
 export type SafetyQuestion = (typeof SAFETY_QUESTIONS)[number];
-export type SafetyAnswers = Partial<Record<SafetyQuestion, { a: "yes" | "no" | "unknown"; note?: string }>>;
+export type SafetyAnswers = Partial<Record<SafetyQuestion, { a: "yes" | "no" | "unknown"; note?: string; last?: string }>>; // `last`: the day the last isotretinoin was taken (0338)
 export async function saveAnswers(db: pg.ClientBase, key: string, examId: string, answers: SafetyAnswers) {
   const out = await command(db, "exam_answers_save", key, { examination_id: examId, answers: answers as Json }, `select exam_answers_save($1, $2::jsonb) as r`, [examId, JSON.stringify(answers)]);
   return { replayed: out.replayed };
@@ -172,6 +172,7 @@ export type PlanItem = {
   dose_micro?: number; dose_unit?: DoseUnit; note?: string; examination_id?: string;
   held?: true; // the doctor holds this item back for a contraindication (0310): not offered for sale, not to start
   refused?: true; // the patient refuses this item in writing (0248): not offered for sale, not to start
+  rx?: true; // P2 (0328): its number stands for obat keras: only by a prescription, never offered as a sale
 };
 export type Plan = { id: string; title: string; state: PlanState; created_at: string; condition?: string; created_exam_id?: string; items: PlanItem[] };
 export type DraftCopy = {
@@ -180,7 +181,7 @@ export type DraftCopy = {
     vitals: Record<string, number>; icd10_codes: string[]; marks: { label: string }[]; safety_answers?: SafetyAnswers };
 };
 export type Sheet = {
-  visit: { id: string; branch_id: string; checked_in_at: string; closed: boolean; intake: string; doctor: string; service_category: string | null; past_day: boolean };
+  visit: { id: string; branch_id: string; checked_in_at: string; closed: boolean; intake: string; doctor: string; service_category: string | null; service_devices: string[]; past_day: boolean };
   patient: { id: string; name: string; mrn: string; birth_date: string | null; sex: string };
   cautions: Caution[];
   // Allergies this draft cleared that the sheet no longer shows (0190): verifyFact(…, "confirmed") puts `value` back.
@@ -192,7 +193,7 @@ export type Sheet = {
   examination: null | {
     id: string; author_id: string; author_name: string; subjective: string | null; objective: string | null; assessment: string | null;
     plan_note: string | null; template_key: string | null; template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[];
-    updated_at: string; marks: Mark[];
+    updated_at: string; shown_parts: string; marks: Mark[]; // `shown_parts`: hash of the marks, verified facts and safety answers of this same read (0338)
     // 0219: the safety answers; signed after the day of the visit (no correction window); the parts changed after the visit closed; the copies of the draft.
     safety_answers: SafetyAnswers; signed_late: boolean; added_after_close: string[]; copies: DraftCopy[];
   } & (

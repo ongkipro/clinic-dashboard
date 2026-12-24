@@ -32,7 +32,7 @@ export function WithdrawalForm({ ctx, consent, text, back }: { ctx: RenderedCont
   }
   const missing = mode === "signed" ? (sig ? "" : `Minta ${text.signer_name} menandatangani.`) : why.trim().length < 3 ? "Tulis alasannya." : "";
   return (
-    <form action={act} aria-label="Penarikan tertulis" className="grid min-w-0 max-w-[64em] gap-4">
+    <form action={act} aria-label="Penarikan tertulis" className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-2">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="key" value={key} /><input type="hidden" name="consent" value={consent} /><input type="hidden" name="hash" value={text.content_hash} />
       <input type="hidden" name="signature" value={mode === "signed" ? sig : ""} /><input type="hidden" name="mode" value={mode} />

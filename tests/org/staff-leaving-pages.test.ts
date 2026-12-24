@@ -25,7 +25,10 @@ import { endMembershipAction, endMembershipOnAction, releaseLeftAction, removeRo
 import { loadAppointments } from "../../src/app/(app)/jadwal/daftar/data";
 import { State } from "../../src/app/(app)/jadwal/daftar/view";
 import { loadJadwal } from "../../src/app/(app)/jadwal/data";
-import { loadJanji } from "../../src/app/(app)/jadwal/janji";
+import JanjiPage from "../../src/app/(app)/jadwal/[id]/page";
+import { loadJanji, loadTerdampak } from "../../src/app/(app)/jadwal/janji";
+import { ReplacePanel } from "../../src/app/(app)/jadwal/replace-panel";
+import PekerjaanPage from "../../src/app/(app)/staf/[id]/pekerjaan/page";
 import { loadLeftWork, loadStaffDetail } from "../../src/modules/org/staff/page-data";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -168,7 +171,7 @@ describe("ending a membership", () => {
     await appointment(A, await patient(A), quarter(50 * H), x);
     await signIn(AP);
     const before = await loadStaffDetail(x.staffId);
-    expect(before).toMatchObject({ kind: "ok", behind: false, leaving: [{ branch: "DP1", kind: "appointment", count: 1 }] });
+    expect(before).toMatchObject({ kind: "ok", behind: [], leaving: [{ branch: "DP1", kind: "appointment", count: 1 }] });
     expect((await press(AP, endMembershipOnAction, { staff: x.staffId, last_day: localDay(-3) })).error).toBe("Hari kerja terakhir mulai hari ini sampai satu tahun ke depan.");
     expect((await press(AP, endMembershipOnAction, { staff: x.staffId, last_day: "" })).error).toBe("Isi hari kerja terakhir.");
     expect((await press(AP, endMembershipOnAction, { staff: x.staffId, last_day: localDay(1) })).ok).toMatch(/^Hari kerja terakhir disimpan\./);
@@ -311,5 +314,102 @@ describe("one role or one branch taken away, and the mark on the appointment", (
     expect(renderToStaticMarkup(createElement(State, { a: { state: "booked" } }))).not.toContain("Petugas perlu diganti");
     expect((await press(FO, replaceStaffAction, { appointment: id, to: DOC.staffId })).ok).toBeTruthy();
     expect(await marks(FO)).toEqual({ cal: false, list: false, one: false, options: null });
+  });
+});
+
+// The page's own server body: page() -> main -> ... -> Suspense -> Body.
+type El = { type: unknown; props: { children?: unknown; params?: unknown } };
+async function body(page: unknown): Promise<string> {
+  const find = (x: unknown): El | null => {
+    if (!x || typeof x !== "object") return null;
+    if (Array.isArray(x)) { for (const c of x) { const f = find(c); if (f) return f; } return null; }
+    const e = x as El;
+    return typeof e.type === "function" && e.props?.params ? e : find(e.props?.children);
+  };
+  const e = find(page)!;
+  return renderToStaticMarkup(await (e.type as (p: unknown) => Promise<React.ReactElement>)(e.props));
+}
+const lead = async (staffId: string) => (await h.admin.query(`insert into leads (tenant_id, branch_id, source, stage, created_by, created_as, command_key, assignee_staff_id, assigned_at)
+  values ($1, $2, 'whatsapp', 'new', $3, 'central_cs', $4, $5, now()) returning id`, [A.tenantId, A.b1, CS.staffId, crypto.randomUUID(), staffId])).rows[0].id as string;
+const also = async (p: P, role: Role) => assignBranch(h.admin, { tenantId: A.tenantId, staffRoleId: await assignRole(h.admin, { tenantId: A.tenantId, staffId: p.staffId, role }), branchId: A.b1 });
+const detail = async (staffId: string) => { await signIn(OWN); const d = await loadStaffDetail(staffId); if (d.kind !== "ok") throw new Error(d.kind); return d; };
+
+describe("repairs of the check (0321)", () => {
+  it("a role taken away: the answer and the staff page name only what is left now, also when it is no appointment or another clinical role stays", async () => {
+    const x = await person(A, "doctor", A.b1);
+    await also(x, "bc");
+    await appointment(A, await patient(A), quarter(146 * H), x);
+    await lead(x.staffId);
+    expect((await detail(x.staffId)).behind).toEqual([]);
+    expect((await press(OWN, removeRoleAction, { staff: x.staffId, role: "bc" })).ok).toBe("Peran dicabut. Masih ada pekerjaan atas nama staf ini. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk membaginya.");
+    expect((await detail(x.staffId)).behind).toEqual([{ branch: "DP1", kind: "lead", count: 1 }]); // the appointment is still theirs
+
+    const y = await person(A, "doctor", A.b1);
+    await also(y, "nurse");
+    await appointment(A, await patient(A), quarter(170 * H), y); // a service for a doctor
+    expect((await press(OWN, removeRoleAction, { staff: y.staffId, role: "doctor" })).ok).toMatch(/^Peran dicabut\. Masih ada 1 janji temu mendatang/);
+    expect((await detail(y.staffId)).behind).toEqual([{ branch: "DP1", kind: "appointment", count: 1 }]);
+  });
+
+  it("the manager's notice settles with the last piece of work, not before; a planned last day keeps it", async () => {
+    const open = async (id: string) => (await h.admin.query(`select count(*)::int n from notifications where type = 'staff_left' and subject_id = $1 and acknowledged_at is null and settled_at is null`, [id])).rows[0].n as number;
+    const x = await person(A, "doctor", A.b1);
+    await also(x, "bc");
+    const id = await appointment(A, await patient(A), quarter(194 * H), x);
+    await lead(x.staffId);
+    await press(OWN, endMembershipAction, { staff: x.staffId });
+    expect(await open(x.staffId)).toBe(1);
+    expect((await press(MGR, releaseLeftAction, { staff: x.staffId, branch: A.b1, kind: "lead" })).ok).toBeTruthy();
+    expect(await open(x.staffId)).toBe(1); // the appointment is still there
+    expect((await press(MGR, replaceStaffAction, { appointment: id, to: DOC.staffId })).ok).toBeTruthy();
+    expect(await open(x.staffId)).toBe(0);
+
+    const y = await person(A, "bc", A.b1);
+    await lead(y.staffId);
+    await press(OWN, endMembershipOnAction, { staff: y.staffId, last_day: localDay(5) });
+    expect((await press(MGR, releaseLeftAction, { staff: y.staffId, branch: A.b1, kind: "lead" })).ok).toBeTruthy();
+    expect(await open(y.staffId)).toBe(1);
+  });
+
+  it("a booking that waits for its DP can go to a colleague and keeps its deadline (0325); Admin Pusat gets no link to a cash page they may not open", async () => {
+    const x = await person(A, "doctor", A.b1);
+    const id = await appointment(A, await patient(A, "Rahasia Tahan"), quarter(41 * H), x, svc.versionId, "held");
+    await h.admin.query(`insert into cash_shifts (tenant_id, branch_id, cashier_id, cashier_role, state, opening_float, auto_opened, open_key, opened_by, opened_as) values ($1, $2, $3, 'fo_cashier', 'open', 0, false, $4, $3, 'fo_cashier')`, [A.tenantId, A.b1, x.staffId, crypto.randomUUID()]);
+    await press(OWN, endMembershipAction, { staff: x.staffId });
+    const page = async (p: P) => { await signIn(p); return body(PekerjaanPage({ params: Promise.resolve({ id: x.staffId }), searchParams: Promise.resolve({}) })); };
+    const html = await page(MGR);
+    expect(html).toContain("menunggu DP");
+    expect(html).toContain("Pilih pengganti");
+    expect(html).toContain("/kasir/tutup/");
+    expect(await page(AP)).not.toContain("/kasir/tutup/");
+    const row = async () => (await h.admin.query(`select performer_staff_id, state, hold_until from appointments where id = $1`, [id])).rows[0];
+    const before = await row();
+    expect((await press(MGR, replaceStaffAction, { appointment: id, to: DOC.staffId })).ok).toBeTruthy();
+    expect(await row()).toEqual({ ...before, performer_staff_id: DOC.staffId });
+  });
+
+  it("nobody free: the panel says that the DP is not forfeited, whoever changes it (0325); the manager's change starts from the clinic", async () => {
+    expect(renderToStaticMarkup(createElement(ReplacePanel, { ctx: { t: "t", r: "fo_cashier", b: "" } as never, id: crypto.randomUUID(), patient: "P", performer: "dr. X", options: [], held: false }))).toContain("DP pasien tidak hangus.");
+    const x = await person(A, "doctor", A.b1);
+    const id = await appointment(A, await patient(A), quarter(218 * H), x);
+    await press(OWN, endMembershipAction, { staff: x.staffId });
+    await signIn(MGR);
+    const html = await body(JanjiPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ aksi: "ubah" }) }));
+    expect(html).toContain("tidak lagi bertugas pada jadwal ini\"");
+    expect(html).toContain("Alasan perubahan"); // only with Kendala klinik
+  });
+
+  it("Janji Terdampak names somebody with an announced last day for the bookings after it, once, and nobody of another branch", async () => {
+    const x = await person(A, "doctor", A.b1);
+    await appointment(A, await patient(A), quarter(26 * H), x);
+    const late = await appointment(A, await patient(A), quarter(242 * H), x);
+    const named = async (p: P) => { await signIn(p); const r = await loadTerdampak({}); if (r.kind !== "ok") throw new Error(r.kind); return { down: r.down.filter((d) => d.id === x.staffId), options: r.options.performers.filter((o) => o.id === x.staffId) }; };
+    expect((await named(FO)).down).toEqual([]);
+    await press(OWN, endMembershipOnAction, { staff: x.staffId, last_day: localDay(3) });
+    const at = (await performer(late)).starts_at;
+    const found = await named(FO);
+    expect(found.down).toMatchObject([{ kind: "staff", cause: "left", count: 1, firstAt: at }]);
+    expect(found.options).toHaveLength(1);
+    expect((await named(FO2)).down).toEqual([]);
   });
 });

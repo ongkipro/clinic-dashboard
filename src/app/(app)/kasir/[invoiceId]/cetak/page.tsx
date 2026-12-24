@@ -6,13 +6,14 @@ import { Suspense } from "react";
 import { PrintButton } from "../../../../../components/print/print-button";
 import { PrintDocument } from "../../../../../components/print/print-document";
 import { PageTitle } from "../../../../../components/templates/templates";
+import { FormNotice } from "../../../../../components/ui/form-notice";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { loadBillPrint } from "../../data";
 import { link, Main, NotOkState } from "../../frame";
 import { payState, rp } from "../../labels";
 import { ZONE } from "../../../hari-ini/labels";
 
-export const metadata: Metadata = { title: "Cetak Tagihan — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cetak Tagihan — Kasir" };
 
 async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await params;
@@ -42,7 +43,8 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   return (
     <>
       <PageTitle title="Cetak Tagihan" status={st} back={back} subtitle={i.number ?? undefined} actionSlot={<PrintButton />} />
-      <PrintDocument clinic={d.clinic} branch={i.branch.name} address={d.address} title={`Tagihan ${i.number ?? ""}`.trim()} printedBy={d.by} printedAt={at(new Date())}>
+      {d.tax && !d.tax.address && <FormNotice answer={{ error: "Alamat terdaftar PT belum diisi. Owner mengisinya di Pengaturan, bagian Pajak." }} />}
+      <PrintDocument clinic={d.clinic} registered={d.tax} branch={i.branch.name} address={d.address} title={`Tagihan ${i.number ?? ""}`.trim()} printedBy={d.by} printedAt={at(new Date())}>
         <p><strong>{paid > 0 ? `Baru dibayar ${rp(paid)}, sisa ${rp(i.outstanding)}` : "Belum dibayar"}</strong></p>
         <p>{i.patient ? `Pasien: ${i.patient.name ?? "Pasien"} (${i.patient.mrn})` : "Penjualan langsung"}</p>
         {i.issued_at && <p>{`Tanggal tagihan: ${at(i.issued_at)}`}</p>}
@@ -50,12 +52,12 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           <thead><tr><th>Item</th><th data-number>Jumlah</th><th data-number>Harga</th><th data-number>Total</th></tr></thead>
           <tbody>
             {i.lines.map((l) => (
-              <tr key={l.id}><td>{l.name}{Number(l.discount) > 0 && ` (diskon ${rp(l.discount)})`}</td><td data-number>{l.quantity}</td><td data-number>{rp(l.unit_price)}</td><td data-number>{rp(l.line_total)}</td></tr>
+              <tr key={l.id}><td>{d.tax && d.packages?.includes(l.item_id) && "Pembayaran di muka untuk "}{l.name}{Number(l.discount) > 0 && ` (diskon ${rp(l.discount)})`}{d.tax && l.tax_category === "exempt_medical" && <><br />PPN dibebaskan (PP 49/2022)</>}</td><td data-number>{l.quantity}</td><td data-number>{rp(l.unit_price)}</td><td data-number>{rp(l.line_total)}</td></tr>
             ))}
             {cut > 0 && sum("Diskon yang sudah dihitung", cut)}
             {!!i.taken_off && sum("Item yang dibatalkan", -i.taken_off)}
             {sum("Total tagihan", i.total)}
-            {vat > 0 && sum("Termasuk PPN", vat)}
+            {vat > 0 && sum("Harga termasuk PPN", vat)}
             {paid > 0 && sum("Sudah dibayar", paid)}
             {sum("Sisa yang harus dibayar", i.outstanding, true)}
           </tbody>

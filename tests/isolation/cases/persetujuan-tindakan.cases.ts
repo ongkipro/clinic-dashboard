@@ -108,7 +108,7 @@ async function withRule<T>(env: IsolationEnv, fn: () => Promise<T>): Promise<T> 
     }
   }
   const today = (await env.owner.query(`select (clock_timestamp() at time zone timezone)::date::text as d from branches where id = $1`, [b])).rows[0].d as string;
-  const set = (from: string | null) => as(env, t, b, "facility_head", (db) => setConsentRule(db as never, crypto.randomUUID(), b, { rule: "text", from, reason: "Uji isolasi", readBy: from ? "Ahli Hukum Rahasia" : "", readOn: from ?? "" }));
+  const set = (from: string | null) => as(env, t, b, "facility_head", (db) => setConsentRule(db as never, crypto.randomUUID(), b, { rule: "text", from, reason: "Uji isolasi", responsible: from ? "dr. Rahasia" : "", responsibleOn: from ?? "" }));
   await set(today);
   try {
     return await fn();

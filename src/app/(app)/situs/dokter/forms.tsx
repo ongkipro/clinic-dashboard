@@ -113,7 +113,7 @@ export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, intr
           <div role="group" aria-label="Yang ikut tampil" className="-my-1.5 grid min-w-0 gap-1">
             <label className={check}>
               <input type="checkbox" className={box} name="showTitleAndSip" defaultChecked={current?.showTitleAndSip ?? false} />
-              <span>Tampilkan gelar tambahan dan nomor SIP, bila pendapat hukum situs mengizinkan</span>
+              <span>Tampilkan gelar tambahan dan nomor SIP, bila dinyalakan di Situs Klinik</span>
             </label>
             <label className={check}>
               <input type="checkbox" className={box} name="showPhoto" checked={showPhoto} onChange={(e) => { setShowPhoto(e.target.checked); setPhoto(null); }} />

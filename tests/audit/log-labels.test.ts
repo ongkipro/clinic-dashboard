@@ -14,11 +14,11 @@ describe("Log Audit words", () => {
   });
   it("what the vendor's team did reads as their action, in the clinic's words", () => {
     const v = row({ action: "approval", objectKind: "billing_read", actingRole: "vendor:platform_owner" });
-    expect([rowTitle(v), rowObject(v), actorRole(v.actingRole)]).toEqual(["Tagihan server dibaca", "Layanan vendor", "Tim vendor (pemilik platform)"]);
-    expect([rowTitle({ ...v, objectKind: "new_vendor_action" }), actorRole("vendor:none"), actorRole(null)]).toEqual(["Tindakan tim vendor", "Tim vendor", null]);
+    expect([rowTitle(v), rowObject(v), actorRole(v.actingRole)]).toEqual(["Tagihan server dibaca", "Layanan KlinikMu", "Tim KlinikMu (pemilik platform)"]);
+    expect([rowTitle({ ...v, objectKind: "new_vendor_action" }), actorRole("vendor:none"), actorRole(null)]).toEqual(["Tindakan tim KlinikMu", "Tim KlinikMu", null]);
     // the vendor's service writes without a role (0119); a clinic approval without a role stays an approval
     const s = row({ action: "approval", objectKind: "vendor_invoice_settled", actingRole: null });
-    expect([rowTitle(s), rowObject(s)]).toEqual(["Tagihan server lunas", "Layanan vendor"]);
+    expect([rowTitle(s), rowObject(s)]).toEqual(["Tagihan server lunas", "Layanan KlinikMu"]);
     expect([rowTitle({ ...s, objectKind: "approval" }), rowObject({ ...s, objectKind: "approval" })]).toEqual(["Persetujuan", "Persetujuan"]);
   });
   it("staff, licences, leave, rosters and branches are named, not \"Data lain\"", () => {

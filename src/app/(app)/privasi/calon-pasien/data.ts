@@ -5,7 +5,7 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { type ContactDetail, contactRequest, contactRequests, type ContactRow } from "../../../../modules/privacy/contacts/contacts";
+import { type ContactDetail, contactRequest, contactRequests, type ContactRow, type ReadyFacts, readyFacts } from "../../../../modules/privacy/contacts/contacts";
 import { OFFICERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,5 +27,5 @@ export async function officerFrame<T>(fn: (db: Db, staffId: string) => Promise<T
   }
 }
 export const loadContacts = () => officerFrame<ContactRow[]>((db) => contactRequests(db));
-export const loadContact = async (id: string): Promise<Awaited<ReturnType<typeof officerFrame<ContactDetail>>>> =>
-  UUID.test(id) ? officerFrame((db) => contactRequest(db, id)) : { kind: "not_found" };
+export const loadContact = async (id: string): Promise<Awaited<ReturnType<typeof officerFrame<{ r: ContactDetail; facts: ReadyFacts }>>>> =>
+  UUID.test(id) ? officerFrame(async (db) => ({ r: await contactRequest(db, id), facts: await readyFacts(db) })) : { kind: "not_found" };

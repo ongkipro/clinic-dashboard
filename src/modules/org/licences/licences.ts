@@ -117,12 +117,11 @@ export async function decidable(db: pg.ClientBase, ids: readonly string[]): Prom
   return new Map(rows.map((r) => [r.credential_id as string, { ok: r.ok as boolean, why: r.why as Decidable["why"] }]));
 }
 
-// A complete, valid set for one branch-free view (review r1 P1-3): a verified STR and a verified permit of the
-// same profession, both in force on `today`. The database check (credentialValid) is per branch; this drives
-// the blocked notice on the staff page only.
-export function completeSet(rows: readonly Credential[], today: string): boolean {
+// A complete, valid set (review r1 P1-3): a verified STR and a verified permit of the same profession, both in force on `today`, the permit at
+// every branch of `at`, as the database asks before a treatment (credential_valid): a permit of one branch does not cover the next.
+export function completeSet(rows: readonly Credential[], today: string, at: readonly string[]): boolean {
   const live = rows.filter((c) => !c.superseded && c.state === "verified" && c.validFrom <= today && (c.expiresOn === null || c.expiresOn >= today));
-  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession));
+  return at.length > 0 && at.every((b) => live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession && p.branchId === b)));
 }
 
 // Status of one staff member's credential set for the list (worst first). `today` is the branch-local date

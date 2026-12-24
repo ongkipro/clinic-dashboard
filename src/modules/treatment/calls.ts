@@ -8,6 +8,8 @@ export type CallView = "due" | "next" | "closed";
 export type CallState = "open" | "waiting_doctor" | "done" | "unreached" | "stopped";
 export type FollowUpCall = {
   id: string; patient_id: string; patient_name: string; patient_mrn: string; phone: string | null; treated_on: string; due_on: string; state: CallState; missed: number; message_sent: boolean;
+  /** The branch is closed until and on its day: made today, or given to somebody (0344). */
+  ahead: boolean;
   closed_at: string | null; last_at: string | null; last_by: string | null; complaint_id: string | null;
   // clinical roles only
   visit_id?: string; watched?: boolean; answers?: Record<string, boolean> | null; note?: string | null; treatments?: string | null; doctor?: string | null;

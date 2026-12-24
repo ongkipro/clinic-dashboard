@@ -1,7 +1,6 @@
 // Telepon Pasien (rulebook 139): who to call today after a treatment, a tab of Keluhan. Name, number and "tindak lanjut pasca kunjungan"; the treatment only
 // for the clinical roles. The calls come from the days the responsible doctor confirmed per service; without them this list stays empty.
 import type { Metadata } from "next";
-import { Phone } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -14,9 +13,9 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CallView, FollowUpCall } from "../../../../modules/treatment/calls";
 import { day } from "../../ruang/record-text";
 import { loadCalls } from "./data";
-import { phoneText, STATE, VIEW } from "./labels";
+import { AHEAD, phoneText, STATE, VIEW } from "./labels";
 
-export const metadata: Metadata = { title: "Telepon Pasien — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Telepon Pasien" };
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const HEAD = { title: "Telepon Pasien", subtitle: "Tindak lanjut pasca kunjungan. Telepon pasien, lalu catat hasilnya." };
 const EMPTY: Record<CallView, string> = {
@@ -41,16 +40,17 @@ async function Body({ searchParams }: { searchParams: SP }) {
     { id: "telepon", label: "Telepon", cell: phone },
     { id: "kunjungan", label: "Kunjungan", cell: (c) => <span className="grid min-w-0 [overflow-wrap:anywhere]"><span>{day(c.treated_on)}</span>{clinical && c.treatments && <span className="text-xs text-muted-foreground">{c.treatments}</span>}</span> },
     { id: "tanggal", label: "Ditelepon", cell: (c) => <span className="tabular">{day(c.due_on)}</span> },
-    { id: "status", label: "Status", cell: (c) => <span className="grid min-w-0 justify-items-start gap-0.5">{state(c)}{c.state === "open" && <span className="text-xs text-muted-foreground">{tries(c)}</span>}</span> },
+    { id: "status", label: "Status", cell: (c) => <span className="grid min-w-0 justify-items-start gap-0.5">{state(c)}{c.state === "open" && <span className="text-xs text-muted-foreground">{tries(c)}</span>}{c.ahead && <span className="text-xs text-warning">{AHEAD}</span>}</span> },
     { id: "aksi", label: "Aksi", numeric: true, cell: open },
   ];
   return (
     <ListPage as="section" {...HEAD} filters={(Object.keys(VIEW) as CallView[]).map((k) => ({ label: VIEW[k], href: k === "due" ? "/keluhan/telepon" : `/keluhan/telepon?tab=${k}`, active: k === view }))}
-      state={d.calls.length === 0 ? { kind: "empty", message: EMPTY[view], art: <Phone aria-hidden="true" strokeWidth={1.75} className="size-8 text-muted-foreground" /> } : { kind: "rows" }}>
+      state={d.calls.length === 0 ? { kind: "empty", message: EMPTY[view] } : { kind: "rows" }}>
       <TableOrRows label="Telepon tindak lanjut" from="48em" columns={columns} rows={d.calls} rowKey={(c) => c.id} row={(c) => (
         <WorkRow key={c.id} person name={c.patient_name} href={`/keluhan/telepon/${c.id}`} badge={state(c)} lead={day(c.due_on)}
           detail={[c.patient_mrn, `kunjungan ${day(c.treated_on)}`, clinical && c.treatments, c.state === "open" && tries(c).toLowerCase()].filter(Boolean).join(" · ")} next={open(c)}>
           <p className="m-0 text-sm">{phone(c)}</p>
+          {c.ahead && <p className="m-0 text-sm text-warning">{AHEAD}</p>}
         </WorkRow>
       )} />
     </ListPage>

@@ -16,7 +16,7 @@ import { parseAtribusiFilters, todayJakarta } from "../atribusi/data";
 import { BACK } from "../notes";
 import { type FreeRow, type Group, KIND, loadFreeWorkIn } from "./data";
 
-export const metadata: Metadata = { title: "Tindakan & Produk Gratis — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tindakan & Produk Gratis" };
 const TITLE = "Tindakan & Produk Gratis";
 const PATH = "/laporan/gratis";
 const ROLES = new Set(["owner", "auditor"]);

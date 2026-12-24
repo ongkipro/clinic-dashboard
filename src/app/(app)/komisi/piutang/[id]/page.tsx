@@ -14,9 +14,9 @@ import { day, rp } from "../../labels";
 import { DEBT_METHOD, debtState } from "../../piutang";
 import { DebtForm } from "./form";
 
-export const metadata: Metadata = { title: "Piutang Staf — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Piutang Staf" };
 const TITLE = "Piutang Staf";
-const BACK = { label: "Rekap Komisi & Batch", href: "/komisi" };
+const BACK = { label: "Rekap Komisi", href: "/komisi" };
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const how = (e: StaffDebtEntry) => (e.kind === "waived" ? e.reason ?? "Dihapuskan" : [e.method && DEBT_METHOD[e.method], e.received_on && day(e.received_on), e.reference && `Bukti ${e.reference}`].filter(Boolean).join(" · "));

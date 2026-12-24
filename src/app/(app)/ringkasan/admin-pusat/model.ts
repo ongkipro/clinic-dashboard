@@ -9,9 +9,9 @@ export const waitingFor = (approverRoles: readonly string[]) => approverRoles[0]
 
 // ── raw inputs (from existing readers; see data.ts) ─────────────────────────────────────────────────────────────────
 export type CredentialLite = { staffId: string; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; kind: string; profession: string;
-  validFrom: string; expiresOn: string | null; superseded: boolean };
+  branchId: string | null; validFrom: string; expiresOn: string | null; superseded: boolean };
 export type Raw = {
-  branches: { id: string; code: string; name: string; timezone: string; licenceComplete: boolean; published: boolean }[];
+  branches: { id: string; code: string; name: string; timezone: string; licenceComplete: boolean; licenceGaps?: string[]; published: boolean }[];
   hours: Record<string, number>; // branch id → weekly intervals
   rooms: Record<string, number>; // branch id → active rooms
   services: Record<string, string[]>; // branch id → offered item ids
@@ -43,10 +43,10 @@ export const TZ: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassa
 const nf = new Intl.NumberFormat("id-ID");
 const n = (x: number) => nf.format(x);
 
-// A verified STR and a verified permit of the same profession, both in force today (as licences.completeSet).
-export function credentialsComplete(rows: CredentialLite[], today: string): boolean {
+// A verified STR and a verified permit of the same profession for this branch, both in force today (as licences.completeSet).
+export function credentialsComplete(rows: CredentialLite[], today: string, branchId: string): boolean {
   const live = rows.filter((c) => !c.superseded && c.state === "verified" && c.validFrom <= today && (c.expiresOn === null || c.expiresOn >= today));
-  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession));
+  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession && p.branchId === branchId));
 }
 
 // PR-33g: what is missing per branch, in the order Admin Pusat fixes it. Copy follows the scenario ("Jam buka belum diisi").
@@ -66,10 +66,13 @@ export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup 
   if (here.length === 0) issues.push({ key: "staf", text: "Belum ada staf", href: "/staf" });
   const today = raw.today[b.id] ?? "";
   const clinical = here.filter((s) => s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id)));
-  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today));
+  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today, b.id));
   // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid STR and SIP, no treatment.
-  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP yang sudah diperiksa: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Tanpa itu tindakan tidak bisa dimulai atas nama mereka`, href: "/staf?segmen=kredensial" });
-  if (!b.licenceComplete) issues.push({ key: "izin", text: "Data izin belum lengkap", href: `${base}#izin` });
+  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP cabang ini yang sudah diperiksa: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Tanpa itu tindakan tidak bisa dimulai atas nama mereka`, href: "/staf?segmen=kredensial" });
+  // Names what is missing. The responsible person can only be chosen among the staff, so a branch without one is told to invite first.
+  const head = here.some((s) => s.roles.some((r) => r.role === "facility_head" && r.branchIds.includes(b.id)));
+  const gaps = (b.licenceGaps ?? []).map((g) => (g === "penanggung jawab" && !head ? "penanggung jawab (undang dulu stafnya)" : g));
+  if (!b.licenceComplete) issues.push({ key: "izin", text: `Data izin belum lengkap${gaps.length ? `: ${gaps.join(", ")}` : ""}`, href: `${base}#izin` });
   return { id: b.id, name: b.name, code: b.code, timezone: b.timezone, published: b.published, issues, href: base };
 }
 

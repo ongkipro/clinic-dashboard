@@ -66,6 +66,7 @@ const period: Period = { label: "Minggu ini", basis: "Tanggal bayar", previousLa
 const data = (over: Partial<OwnerSummaryData>): OwnerSummaryData => ({
   attention: [], k1: { amount: v(1), previous: v(1), href: "/a" }, k2: { amount: v(1), previous: v(1), href: "/a" }, k3: { amount: v(1), previous: v(1), href: "/a" },
   k4: { amount: v(1), href: "/a", aging: { d0_30: v(1), d31_60: v(0), d61_90: v(0), d90: v(0) } }, k5: { amount: v(1), href: "/a", packageExpiry30: v(0) }, k6: { amount: v(0), href: "/a" },
+  k10: { state: "value", newPatients: 1, returning: 1 }, k20: { state: "value", average: 1, invoices: 1 },
   k17: { amount: v(1), href: "/a" }, k18: { belowMin: 0, expiring30: 0, countVariance: 0, href: "/a" }, trend: [{ label: "M1", k1: v(1), k2: v(1) }], mix: no,
   funnel: { state: "value", lead: 1, booked: 0, arrived: 0, paid: 0, sources: { state: "rows", rows: [] }, href: "/lead" }, ...over,
 });
@@ -104,10 +105,8 @@ describe("Ringkasan Owner", () => {
 });
 
 describe("where growing stops", () => {
-  it("a group of figures that stands alone ends at 80em", () => {
-    const grid = (alone?: boolean) => html(h(KpiGrid, { label: "Angka", cols: 4, alone, children: null }));
-    expect(grid(true)).toContain("max-w-[80em]");
-    expect(grid()).not.toContain("max-w-");
+  it("a group of figures fills the frame, whatever stands around it (ADAPTIVE.md 14)", () => {
+    expect(html(h(KpiGrid, { label: "Angka", cols: 4, children: null }))).not.toContain("max-w-");
   });
   it("a bar list puts three or more items in two columns when its card is wide; a pair of label and value is at most 35em", () => {
     const list = (n: number) => html(h(BarList, { label: "L", items: Array.from({ length: n }, (_, i) => ({ key: `${i}`, label: `l${i}`, value: "1", amount: 1 })) }));

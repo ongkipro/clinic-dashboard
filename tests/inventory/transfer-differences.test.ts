@@ -20,6 +20,7 @@ import {
   decideDifference, disposeDamaged, moveLoss, noteRequest, openTransfers, receiveChecked, releaseBatch, releaseDamaged, transferCase, type TransferCheck, transferFile,
 } from "../../src/modules/inventory/transfers/transfers";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { unusual } from "../../src/modules/reporting/review/review";
 import { addSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import { receiveFromSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { runOutboxBatch } from "../../src/workers/outbox";
@@ -456,5 +457,39 @@ describe("the Owner's home (c-base-2)", () => {
     expect(await item(OWN, [A.b1, A.b2])).toEqual({ key: "selisih_transfer", count: before + 1, href: before === 0 ? `/pembelian/transfer/${transfer}` : "/pembelian/transfer" });
     expect(await item(BOWN, [B.b1])).toEqual({ key: "selisih_transfer", count: 0, href: "/pembelian/transfer" });
     for (const branches of [[A.b1, B.b1], []]) expect(await item(OWN, branches)).toMatchObject({ state: "unavailable" });
+  });
+});
+
+// Last: what the manager records here counts towards the limit of the day.
+describe("nobody else is left to decide", () => {
+  it("the owner who sent it (N3): another owner decides, else the sending branch's manager records and the owner approves, else alone with a reason and a mark", async () => {
+    const me = await person(A, "pharmacist", A.b1);
+    const boss = await addRole(me, "owner");
+    const put = async (cost = 1_000) => { const t = await shipped({ by: me, item: await fresh(), cost }); await receive(t.transfer, "4"); return { ...t, f: await diff(t.transfer) }; };
+    const free = async (p: P[], on: boolean) => { for (const x of p) await h.admin.query(`update memberships set effective_to = ${on ? "null" : "now()"} where id = (select membership_id from staff where id = $1)`, [x.staffId]); };
+    const says = async (t: string) => { const c = await as(boss, (db) => transferCase(db, t)); return [c.can_decide, c.alone, c.decided_by]; };
+    const a = await put();
+    const big = await put(6_000_000); // above the limit only an owner approves: the one who sent it, because no other is left
+    expect(await says(a.transfer)).toEqual([false, false, "owner"]);
+    const mgrs = (await h.admin.query(`select distinct r.staff_id from staff_roles r join staff_branches b on b.staff_role_id = r.id where r.tenant_id = $1 and r.role = 'manager' and b.branch_id = $2`, [A.tenantId, A.b1])).rows.map((x) => ({ staffId: x.staff_id }) as P);
+    const owners = (await h.admin.query(`select distinct staff_id from staff_roles where tenant_id = $1 and role = 'owner' and staff_id <> $2`, [A.tenantId, me.staffId])).rows.map((x) => ({ staffId: x.staff_id }) as P);
+    try {
+      await free(owners, false);
+      expect(await says(a.transfer)).toEqual([false, false, "manager"]);
+      expect(await why(decide(boss, a.f, { lost: "2" }))).toBe("ERR_FORBIDDEN: transfer_manager_first");
+      const asked = await decide(MGR, big.f, { lost: "2" });
+      expect(asked.level).toBe("owner");
+      await as(boss, async (db) => decideApproval(db, (await one(`select approval_id a from depot_transfer_decisions where id = $1`, [asked.id])).a, true));
+      expect((await one(`select state from depot_transfer_decisions where id = $1`, [asked.id])).state).toBe("posted");
+      await free(mgrs, false);
+      expect(await says(a.transfer)).toEqual([true, true, null]);
+      expect(await why(decide(boss, a.f, { lost: "2", reason: "pendek" }))).toBe("ERR_INVALID_INPUT: alone_reason");
+      const k = key();
+      expect((await decide(boss, a.f, { lost: "2", reason: "Kurir tidak bisa menunjukkan bukti" }, k)).state).toBe("posted");
+      expect((await decide(boss, a.f, { lost: "2", reason: "Kurir tidak bisa menunjukkan bukti" }, k)).replayed).toBe(true);
+      const rows = (await as(boss, (db) => unusual(db, { from: wibDay(-1), to: wibDay(0), branchId: null }))).rows.filter((r) => r.kind === "own_decision");
+      expect(rows.map((r) => r.subject_id).sort()).toEqual([a.transfer, big.transfer].sort());
+      expect(rows.every((r) => r.marks.includes("transfer"))).toBe(true);
+    } finally { await free([...owners, ...mgrs], true); }
   });
 });

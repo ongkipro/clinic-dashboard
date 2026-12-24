@@ -10,7 +10,7 @@ import { loadNewItem } from "../../data";
 import { link, muted, NotOkState } from "../../frame";
 import { ItemForm } from "../../forms";
 
-export const metadata: Metadata = { title: "Tambah Item — Stok — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tambah Item — Stok" };
 const Title = () => <PageTitle title="Tambah Item" subtitle="Bahan atau produk Katalog yang ingin dicatat stoknya." back={{ label: "Master Item", href: "/stok/item" }} />;
 // Katalog & Harga editors (katalog/data.ts EDITORS): only they can add the catalogue item a stock item needs.
 const CATALOG_EDITORS = new Set(["owner", "admin_pusat", "manager"]);

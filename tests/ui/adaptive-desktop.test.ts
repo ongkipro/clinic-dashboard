@@ -1,4 +1,5 @@
 // Large screens (ADAPTIVE.md section 3): cards of one page stand in pairs, a list fills the page, and a bill has three parts.
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -26,10 +27,12 @@ describe("ListPage on a large screen", () => {
 });
 
 describe("a card of settings rows", () => {
-  it("ends at 64em; a card that holds lists or tables, or stands in a pair, does not", () => {
+  it("fills the column it stands in; its rows and its fields share the room by the card's own width (form-page.module.css)", () => {
     const card = (stacked: boolean) => html(h(FormSection, { title: "Pajak", stacked, children: "ISI" }));
-    expect(card(false)).toContain("not-in-data-[slot=card-pairs]:max-w-[64em]");
-    expect(card(true)).not.toContain("max-w-[64em]");
+    for (const out of [card(false), card(true)]) expect(out).not.toMatch(/max-w-\[\d+em\]/);
+    expect(card(true)).toContain('data-slot="form-stack"');
+    const css = readFileSync("src/components/templates/form-page.module.css", "utf8");
+    for (const step of ["(min-width: 76em)", "(min-width: 44em)", "(min-width: 84em)"]) expect(css).toContain(step);
   });
 });
 

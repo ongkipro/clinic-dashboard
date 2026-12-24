@@ -8,7 +8,7 @@ import { CommandError } from "../../../lib/command";
 import { qtyField } from "../../../modules/import/sheet";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { compound, type Ingredient } from "../../../modules/pharmacy/compounding";
+import { compound, type CompoundForm, type Ingredient } from "../../../modules/pharmacy/compounding";
 import { type CopyPurpose, makeCopy } from "../../../modules/pharmacy/copy";
 import { cancelPickup, pickupList, type PickupRow, requestPickup, setSupplyDays, splitDispensing } from "../../../modules/pharmacy/pickups";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -62,6 +62,7 @@ async function run<T>(p: RxFormState, f: FormData, fn: (db: Db, key: string) => 
     return next(p, { error: message(e), values: typed(f) });
   }
   revalidatePath("/apotek", "layout");
+  revalidatePath("/pemeriksaan", "layout"); // P18: the doctor prints the prescription there
   return next(p, { ok: said(r) });
 }
 const whole = (s: string, max: number) => /^\d{1,6}$/.test(s) && Number(s) >= 1 && Number(s) <= max;
@@ -135,6 +136,8 @@ export async function compoundAction(p: RxFormState, f: FormData): Promise<RxFor
   const id = str(f, "dispensing");
   const useBy = str(f, "use_by");
   const storage = str(f, "storage");
+  const kind = str(f, "form");
+  const form = kind === "setengah_padat" && str(f, "tanpa_air") === "on" ? "salep_tanpa_air" : kind; // P8
   if (!UUID.test(id)) return stay(p, f, COPY.ERR_NOT_FOUND);
   const ingredients: Ingredient[] = [];
   for (let i = 0; i < MAX_INGREDIENTS; i++) {
@@ -152,5 +155,6 @@ export async function compoundAction(p: RxFormState, f: FormData): Promise<RxFor
   if (ingredients.length === 0) return stay(p, f, "Isi minimal satu bahan.");
   if (!DATE.test(useBy)) return stay(p, f, "Isi tanggal batas pakai.");
   if (storage !== "ruang" && storage !== "sejuk" && storage !== "dingin") return stay(p, f, "Pilih cara simpan.");
-  return run(p, f, (db, key) => compound(db, key, id, { useBy, storage, ingredients }), () => "Racikan tercatat dan bahannya sudah keluar dari stok. Siapkan obatnya, lalu cetak etiketnya.");
+  if (!["setengah_padat", "salep_tanpa_air", "kering", "cair", "cair_pengawet"].includes(form)) return stay(p, f, RX_REASON.compounding_form);
+  return run(p, f, (db, key) => compound(db, key, id, { useBy, storage, form: form as CompoundForm, reason: str(f, "use_by_reason") || null, ingredients }), () => "Racikan tercatat dan bahannya sudah keluar dari stok. Siapkan obatnya, lalu cetak etiketnya.");
 }

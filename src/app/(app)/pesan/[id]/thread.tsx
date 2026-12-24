@@ -25,6 +25,8 @@ import type { loadThread } from "../data";
 import { Composer, ConversationActions, MatchPatient, TakeForm } from "../forms";
 import { dayOf, outStatus, phone, timeOf, when, windowLeft } from "../labels";
 import { ChatLeadForm } from "../lead-form";
+import { PromoRules } from "../../../../components/templates/promo-rules";
+import { leadReply, stopReply } from "../../../../lib/ready-messages";
 
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const card = "min-w-0 rounded-[var(--radius-group)] border border-border bg-card";
@@ -121,7 +123,8 @@ export function Thread({ d, done }: { d: Extract<Awaited<ReturnType<typeof loadT
           {writes && c.sending && (
             <Composer ctx={d.ctx} conversation={c.id} windowOpen={c.window_open} windowText={windowLeft(c.window_expires_at, t.now)}
               templates={t.templates} promo={t.promo} shortcuts={[
-                ...(c.stop_requested_at ? [{ label: "Konfirmasi Berhenti", text: "Baik, promosi dari klinik kami ke nomor ini sudah dihentikan. Kami tetap mengirim pesan tentang janji dan perawatan Anda." }] : []),
+                ...(c.stop_requested_at ? [{ label: "Konfirmasi Berhenti", text: stopReply(d.facts) }] : []),
+                ...(!t.patient ? [{ label: "Jawaban Pertama", text: leadReply(d.facts, "WhatsApp", d.facts.privacyLink) }] : []),
                 { label: "Sapaan", text: `Halo${t.patient ? ` ${t.patient.full_name}` : ""}, terima kasih telah menghubungi kami. Ada yang bisa kami bantu?` },
                 // The clinic's booking address needs the published slug (public_sites), which the inbox roles cannot read: not built here (report C-19).
                 { label: "Link Booking", text: "Silakan pilih jadwal kunjungan melalui halaman booking klinik kami. Kami siap membantu bila ada pertanyaan." },
@@ -171,6 +174,7 @@ export function Thread({ d, done }: { d: Extract<Awaited<ReturnType<typeof loadT
             </Side>
           )}
           {!cleared && ASKERS.includes(d.role) && <Side title="Data pribadi"><AskContact ctx={d.ctx} conversation={c.id} askedAt={lastIn && wibInput(lastIn)} /></Side>}
+          {writes && <PromoRules message className="@t2/page:col-span-full @t4/page:col-span-1" />}
         </aside>
       </div>
     </section>

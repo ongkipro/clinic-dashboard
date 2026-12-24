@@ -94,10 +94,14 @@ export async function prepareDispensing(db: pg.ClientBase, key: string, dispensi
 
 // ── Serahkan ───────────────────────────────────────────────────────────────────────────────────────────
 // The checks of the row (`checks_needed`): seven, or the four of a cosmetic without a prescription. A key left out is not sent.
-export type HandOver = { checks: Partial<Record<Check, boolean>>; exceptionNote?: string | null; batches?: { batchId: string; quantity: string }[] };
+/** P19: family or a carer may collect it; the name and what they are to the patient. */
+export const RELATIONS = ["pasangan", "orang_tua", "anak", "keluarga", "pendamping"] as const;
+export type Receiver = { name: string; relation: (typeof RELATIONS)[number] };
+export type HandOver = { checks: Partial<Record<Check, boolean>>; exceptionNote?: string | null; batches?: { batchId: string; quantity: string }[]; receiver?: Receiver | null };
 export async function handOver(db: pg.ClientBase, key: string, dispensingId: string, h: HandOver) {
   const p: Record<string, Json> = { checks: Object.fromEntries(CHECKS.filter((c) => h.checks[c] !== undefined).map((c) => [c, h.checks[c] === true])) };
   if (h.exceptionNote) p.exception_note = h.exceptionNote;
+  if (h.receiver) p.receiver = h.receiver;
   if (h.batches) p.batches = h.batches.map((b) => ({ batch_id: b.batchId, quantity: qty(b.quantity) }));
   const out = await command(db, "dispense_hand_over", key, { dispensing_id: dispensingId, handover: p }, `select dispense_hand_over($1, $2, $3::jsonb) as r`, [key, dispensingId, JSON.stringify(p)]);
   return { replayed: out.replayed };
@@ -116,6 +120,11 @@ export async function createPrescription(db: pg.ClientBase, key: string, visitId
   const p: Record<string, Json> = o.isAcute !== undefined ? { is_acute: o.isAcute } : {};
   const out = await command<string>(db, "prescription_create", key, { visit_id: visitId, prescription: p }, `select prescription_create($1, $2, $3::jsonb) as r`, [key, visitId, JSON.stringify(p)]);
   return { prescriptionId: out.result, replayed: out.replayed };
+}
+/** P17: the weight on a draft, one decimal; null takes it off. */
+export async function setPrescriptionWeight(db: pg.ClientBase, key: string, prescriptionId: string, weightKg: string | null) {
+  const out = await command(db, "prescription_weight_set", key, { prescription_id: prescriptionId, weight: weightKg }, `select prescription_weight_set($1, $2, $3) as r`, [key, prescriptionId, weightKg]);
+  return { replayed: out.replayed };
 }
 export type RxItem = { catalogVersionId: string; quantity: string; signa: string; kfaCode?: string | null; externalUse?: boolean; repeats?: number; supplyDays?: number | null };
 export async function addPrescriptionItem(db: pg.ClientBase, key: string, prescriptionId: string, i: RxItem) {
@@ -145,9 +154,11 @@ export type Blocker = "prescription_unsigned" | "prescription_expired" | "paymen
   // 0253 (P17): the group of the product, its missing number, a batch that ends before the medicine does, a medicine still to be made
   | "needs_prescription" | "product_incomplete" | "batch_too_short" | "not_compounded";
 export type ProductGroup = "prescription" | "otc" | "cosmetic" | "device" | "compounded";
+/** 0328 (P1): the class its registration number stands for. */
+export type ProductClass = "keras" | "bebas" | "bebas_terbatas" | "suplemen" | "bahan_alam" | "kosmetik" | "alkes";
 export type Compounding = {
   batch_no: string; use_by: string; storage: "ruang" | "sejuk" | "dingin"; at: string; by: string | null; quantity: number; hand_by: string;
-  ingredients: { name: string; quantity: number; unit: string; batch_id?: string; batch_no?: string }[];
+  ingredients: { name: string; quantity: number; unit: string; batch_id?: string; batch_no?: string }[]; form?: string | null; use_by_reason?: string | null;
 };
 // A counter sale (T-072) has no visit: `visit_id` is then the invoice line (the grouping key), the patient may be
 // unnamed ("Penjualan langsung", no MRN) and `checked_in_at` is the queue time.
@@ -175,12 +186,15 @@ export type HandoverList = { now: string; branch_name: string; prepared: Dispens
 export type DispensingDetail = DispensingRow & {
   birth_date: string | null; cautions: { fact_id: string; value: string; provenance: string }[];
   allergy_history: "never" | "unknown" | "asked"; // 0221: whether anyone ever got an answer
+  // 0328: `sipa` null = fine; "own" the reader, "branch" nobody has a SIPA here today. From the start date (`sipa_stops`) the hand-over is refused.
+  class: ProductClass | null; sipa: "own" | "branch" | null; sipa_stops: boolean; receiver: Receiver | null;
   prescription: { id: string; state: PrescriptionState; is_acute: boolean; signed_at: string | null; valid_until: string | null; prescriber: string; signa: string; kfa_code: string | null;
     item_id: string; quantity: number; repeats: number; supply_days: number | null; handed: number } | null;
   compounding: Compounding | null; compounding_old: boolean; splits: { at: string; before: number; now: number; paid: boolean }[];
   checks: Partial<Record<Check, boolean>> | null; exception_note: string | null; cancel_reason: string | null; handed_by: string | null; batches: BatchPick[];
 };
 export type Prescription = {
+  weight_kg: number | null; measured_kg: number | null; age: number | null; // P17 (0330)
   id: string; state: PrescriptionState; is_acute: boolean; created_at: string; signed_at: string | null; valid_until: string | null; valid_days: number | null; patient: PatientRef; prescriber: string;
   items: { id: string; item: ItemRef; signa: string; kfa_code: string | null; quantity: number; external_use: boolean; repeats: number; supply_days: number | null; handed: number; dispensing: { id: string; state: DispensingState } | null }[];
 };

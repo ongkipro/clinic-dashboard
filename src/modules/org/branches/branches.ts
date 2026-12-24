@@ -39,7 +39,9 @@ const branchRow = (r: Record<string, unknown>): Branch => ({
 });
 
 // SET-46: the licence data required before clinical go-live (plan r1 open point 3).
-export const licenceComplete = (b: Branch) => !!(b.licenceNumber && b.nib && b.responsibleStaffId && b.satusehatOrgId);
+export const licenceGaps = (b: Branch): string[] =>
+  [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter((x): x is string => !!x);
+export const licenceComplete = (b: Branch) => licenceGaps(b).length === 0;
 
 export async function listBranches(db: pg.ClientBase): Promise<Branch[]> {
   return (await db.query(`select * from branches order by name, code`)).rows.map(branchRow);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { outsideLimits } from "../../src/app/(app)/katalog/limits";
 import { asDraft, blanksIn, clearDraftMark, DRAFT_LINE, isDraftText } from "../../src/lib/draft-text";
 import type { CatalogFields } from "../../src/modules/catalog/catalog";
-import { consentStarter, draftRefusal, needsOwnText } from "../../src/modules/catalog/service/consent-starters";
+import { CONSENT_LINES, consentStarter, draftRefusal, missingLines, needsOwnText } from "../../src/modules/catalog/service/consent-starters";
 import { CATEGORIES } from "../../src/modules/catalog/service/floor";
 
 const fields = (consent_template: string | null): CatalogFields => ({ name: "Filler", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 1, commission_scope: [], consent_template } as unknown as CatalogFields);
@@ -14,12 +14,18 @@ describe("consent starting texts", () => {
       const t = consentStarter(c);
       if (c === "consultation") { expect(t).toBeNull(); continue; }
       expect(isDraftText(t!), c).toBe(true);
-      for (const part of ["diagnosis", "Tujuan:", "Cara:", "Pilihan lain:", "Risiko", "Hasil tidak dijamin", "perkiraan biaya"]) expect(t, `${c} ${part}`).toContain(part);
+      expect(missingLines(t!), c).toEqual([]);
+      for (const part of ["diagnosis", ...CONSENT_LINES, "Tujuan:", "Cara:", "Pilihan lain:", "Risiko", "Hasil tidak dijamin", "perkiraan biaya"]) expect(t, `${c} ${part}`).toContain(part);
       expect(t).not.toMatch(/undefined|—|\{|\}/);
     }
     expect(consentStarter("")).toBeNull();
     expect(consentStarter("toString")).toBeNull();
     expect(consentStarter("filler")).toContain("kebutaan");
+    // Indikasi of the service fills the reason; a text of the clinic's own is told what it lacks (UU 17/2023 Pasal 293(3))
+    expect(consentStarter("filler", " bibir tipis ")).toContain("Alasan tindakan: bibir tipis\n");
+    expect(consentStarter("filler")).toContain("Alasan tindakan: [isi:");
+    expect(missingLines("Teks lama")).toEqual([...CONSENT_LINES]);
+    expect(missingLines("Teks lama. BILA TIDAK DILAKUKAN: tetap.", "jerawat")).toEqual(["Risiko pilihan lain"]);
   });
   it("a risky category without its own text is warned about; a facial and a consultation are not", () => {
     expect(CATEGORIES.filter((c) => needsOwnText(c)).sort()).toEqual(["filler", "infusion", "injection", "laser_ablative", "laser_non_ablative", "microneedling", "peeling_chemical", "threads", "toxin"]);

@@ -49,8 +49,7 @@ export async function SwitchBody({ kind }: { kind: "clinic" | "role" | "branch" 
   const grants = kind === "role" ? await waitingGrants(a) : [];
   const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
   return (
-    // 35em: the check stays near its name
-    <div className="grid max-w-[35em] gap-4">
+    <div className="grid min-w-0 gap-4">
       {/* With one role the list below already says it. */}
       {!(kind === "role" && nothingToSwitch) && <div className="grid gap-1">
         <p className="m-0 text-sm font-medium text-foreground" data-slot="active-context">

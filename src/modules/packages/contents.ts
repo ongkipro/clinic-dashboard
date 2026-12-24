@@ -20,3 +20,9 @@ export async function packageVersionRows(db: pg.ClientBase, versionId: string): 
   return (await db.query(`select s.name as service, c.count from package_contents c left join catalog_commercial() s on s.item_id = c.service_item_id
                            where c.package_version_id = $1 order by c.seq`, [versionId])).rows;
 }
+/** The services of these packages as they are on sale today, by package item: what a chosen package will pay is not billed apart. */
+export async function packageServices(db: pg.ClientBase, packageItemIds: string[]): Promise<Record<string, string[]>> {
+  if (!packageItemIds.length) return {};
+  return Object.fromEntries((await db.query(`select p.item_id::text as id, array_agg(c.service_item_id::text order by c.seq) as services from catalog_commercial() p
+      join package_contents c on c.package_version_id = p.version_id where p.item_id = any($1::uuid[]) group by 1`, [packageItemIds])).rows.map((r) => [r.id as string, r.services as string[]]));
+}

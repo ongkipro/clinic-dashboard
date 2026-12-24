@@ -1,4 +1,4 @@
-// KlinikMu's own icons (DESIGN.md Icons): the 17 menu areas and one empty state. One 1.75 line in currentColor plus one
+// KlinikMu's own icons (DESIGN.md Icons): the 19 menu areas and one empty state. One 1.75 line in currentColor plus one
 // tone shape ([data-tone]) that may be switched off, and one part that reacts once (data-move, art.css). The props match Lucide's, so an area icon can replace one in place.
 // This module reaches the browser through the client shell: keep scenes and portraits out of it.
 import { type ArtProps, IconSvg } from "./svg";
@@ -52,8 +52,30 @@ export const PasienIcon = (p: ArtProps) => (
   </IconSvg>
 );
 
+/** Face at rest under a headband. */
+export const PerawatanIcon = (p: ArtProps) => (
+  <IconSvg {...p}>
+    <path d="M12 3a6.75 7.25 0 0 1 6.75 7.25c0 5.5-3 10.75-6.75 10.75s-6.75-5.25-6.75-10.75A6.75 7.25 0 0 1 12 3Z" fill="var(--art-tone)" data-tone />
+    <path d="M5.75 8.25c3.75 1 8.75 1 12.5 0" />
+    <path d="M10.25 17c1 .75 2.5.75 3.5 0" />
+    <g data-move="eyes">
+      <path d="M8.25 12.5c.5.75 1.75.75 2.25 0M13.5 12.5c.5.75 1.75.75 2.25 0" />
+    </g>
+  </IconSvg>
+);
+
+/** Shield with a check. */
+export const MutuIcon = (p: ArtProps) => (
+  <IconSvg {...p}>
+    <path d="M12 2.5 20 5.5V11c0 5-3.25 8.75-8 10.5C7.25 19.75 4 16 4 11V5.5Z" fill="var(--art-tone)" data-tone />
+    <g data-move="check">
+      <polyline points="8.5 12 11 14.5 15.5 9.5" />
+    </g>
+  </IconSvg>
+);
+
 /** Magnifier lamp. */
-export const KlinisIcon = (p: ArtProps) => (
+export const PeriksaIcon = (p: ArtProps) => (
   <IconSvg {...p}>
     <line x1="4.5" y1="20.5" x2="14.5" y2="20.5" />
     <polyline points="9.5 20.5 3.5 13.5 10.5 8.5" />
@@ -216,13 +238,15 @@ export const KosongIcon = (p: ArtProps) => (
   </IconSvg>
 );
 
-/** Keys are the group ids of the menu (src/components/shell/nav.ts) plus "saya". */
+/** Keys are the group ids of the menu (src/components/shell/nav.ts), the areas of single pages (AREA there) and "saya". */
 export const AREA_ICON = {
   dashboard: DashboardIcon,
   "front-office": FrontOfficeIcon,
   jadwal: JadwalIcon,
   pasien: PasienIcon,
-  klinis: KlinisIcon,
+  klinis: PerawatanIcon,
+  periksa: PeriksaIcon,
+  mutu: MutuIcon,
   ruang: RuangIcon,
   kasir: KasirIcon,
   paket: PaketIcon,

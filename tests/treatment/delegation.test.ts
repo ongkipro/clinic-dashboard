@@ -12,7 +12,7 @@ import { captureConsent, consentText } from "../../src/modules/clinical/consent/
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { blockersOf, finishTreatment, startTreatment, type StartInput } from "../../src/modules/treatment/treatment";
+import { blockersOf, finishTreatment, getTreatment, startTreatment, type StartInput } from "../../src/modules/treatment/treatment";
 import { checkTreatmentStart } from "../../src/modules/clinical/consent/consent";
 import {
   competenceOverview, confirmTreatment, delegationOverview, recordCompetence, recordDelegation, recordDeviceLine, revokeDelegation, roomNotes, setDelegationHold, setPracticePlaces,
@@ -263,6 +263,10 @@ describe("written delegation (CLINICAL-31)", () => {
     await as(NUR, (db) => db.query(`select treatment_performer_correct($1, $2, $3, 'Dokter yang mengerjakan')`, [key(), e, DOC.staffId]));
     expect(await code(as(DOC, (db) => confirmTreatment(db, key(), e)))).toBe("ERR_FORBIDDEN");
     await as(DOC2, (db) => confirmTreatment(db, key(), e));
+    // the room shows who treated according to the corrected record
+    expect((await as(DOC, (db) => getTreatment(db, s.v))).items[0].execution?.performer_staff_id).toBe(DOC.staffId);
+    const mine = async (p: P) => (await as(p, (db) => db.query(`select treatment_room_list() r`))).rows[0].r.visits.find((x: { visit_id: string }) => x.visit_id === s.v).mine;
+    expect([await mine(DOC), await mine(NUR)]).toEqual([true, false]);
   });
   it("outside review: a facility head who also nurses does not write a delegation to themselves", async () => {
     const X = await person(A, "facility_head", A.b1);

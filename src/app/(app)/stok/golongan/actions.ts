@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { setPharmacyRules, setProfile } from "../../../../modules/inventory/groups";
+import { setCosmeticHandover } from "../../../../modules/pharmacy/cosmetics";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import type { ProductGroup } from "../../../../modules/pharmacy/pharmacy";
@@ -49,6 +50,12 @@ export async function profileAction(p: GroupFormState, f: FormData): Promise<Gro
   return run(p, f, held ? "Tersimpan. Semua batch produk ini ditahan sampai nomor izin edarnya dicatat." : "Golongan produk tersimpan.", (db, key) => setProfile(db, key, item, {
     group: group as ProductGroup, injectable: str(f, "injectable") === "on", noPackNumber: held, maker: str(f, "maker"), form: str(f, "form"), strength: str(f, "strength"), packContent: str(f, "pack_content"),
   }));
+}
+/** P3B (0328): the clinic's own pharmacist, or its responsible person while no pharmacist works there, answers for this choice with name and date. */
+export async function cosmeticsAction(p: GroupFormState, f: FormData): Promise<GroupFormState> {
+  const on = str(f, "on") === "1";
+  if (on && str(f, "agree") !== "on") return { error: "Centang dulu bahwa Anda yang bertanggung jawab atas pilihan ini.", n: p.n ?? 0 };
+  return run(p, f, on ? "Aktif. Front office dan dokter melihatnya di Serahkan Produk." : "Dimatikan. Produk kembali diserahkan apoteker.", (db, key) => setCosmeticHandover(db, key, on));
 }
 export async function rulesAction(p: GroupFormState, f: FormData): Promise<GroupFormState> {
   const end = str(f, "end") === "1";

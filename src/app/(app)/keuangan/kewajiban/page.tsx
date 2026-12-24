@@ -17,15 +17,16 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type AnyLedger, type Check, type Ledger, LEDGERS, type Rollforward } from "../../../../modules/accounting/subledgers/subledgers";
 import { READERS, filters, type Filters, loadKewajiban, today } from "./data";
+import type { BalanceAge } from "../../../../modules/balance/age";
 import { ExportLinks } from "../export-links";
 import { Figures } from "../figures";
 import { masa } from "../pajak/labels";
 import { ExportSheet, SettlementForm, VatFactForm } from "./forms";
 import { CHECK, day, DIM, EXPORT_REFUSAL, instant, LEDGER, rp, termLabel } from "./labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { BranchSelect } from "../../../../components/shell/branch-select";
 
-export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan" };
 const TITLE = "Piutang & Kewajiban Layanan";
 const SUBTITLE = "Uang yang belum diterima, layanan yang belum diberikan, dan utang klinik.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -126,6 +127,34 @@ function LedgerRow({ l, d }: { l: AnyLedger; d: Rollforward }) {
     </li>
   );
 }
+// T10 (0352): a balance never lapses; the owner sees whose money has been waiting, to remind them.
+const AGE = { y0: "Kurang dari 1 tahun", y1: "1 sampai 2 tahun", y2: "Lebih dari 2 tahun" } as const;
+function BalanceAges({ a }: { a: BalanceAge }) {
+  return (
+    <section id="umur-saldo" aria-label="Umur saldo pasien" className={panel}>
+      <h2 className="m-0 text-base font-semibold text-foreground">Umur saldo pasien</h2>
+      <dl className="m-0 grid min-w-0 gap-1.5">
+        {a.ages.map((x) => <Fact key={x.age} k={`${AGE[x.age]}${x.patients > 0 ? ` (${x.patients} pasien)` : ""}`}>{rp(Number(x.amount))}</Fact>)}
+        <Fact k="Total" strong>{rp(Number(a.total))}</Fact>
+      </dl>
+      <p className={muted}>Hari ini, semua cabang. Saldo tidak hangus. Uang yang masuk lebih dulu dihitung terpakai lebih dulu.</p>
+      {(a.old_patients ?? []).length > 0 && (
+        <details className="min-w-0">
+          <summary className="cursor-pointer py-1 font-medium text-primary">{`Pasien dengan saldo lebih dari 1 tahun (${a.old_patients!.length})`}</summary>
+          <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+            {a.old_patients!.map((p) => (
+              <li key={p.patient_id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 py-2">
+                <span className="grid min-w-0"><Link href={`/kasir/paket-saldo/${p.patient_id}`} className="text-primary underline underline-offset-2 [overflow-wrap:anywhere]">{p.name}</Link>
+                  <span className="text-xs text-muted-foreground">{`${p.mrn} · sejak ${day(new Date(p.since).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }))}`}</span></span>
+                <span className="tabular-nums">{rp(Number(p.amount))}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
 function Ledgers({ d }: { d: Rollforward }) {
   return (
     <div className="@container min-w-0">
@@ -158,39 +187,35 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "kewajiban dan piutang", page: "/keuangan/kewajiban", roles: [...READERS] as Role[], role: r.role }} />;
   if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Filter tidak dapat dipakai.", clearHref: "/keuangan/kewajiban" }} />;
   const d = r.d;
+  const at = f.branch ?? (r.ctx.b || null); // the branch shown: the one picked here, else the header's
   const k5 = PREPAID.reduce((s, l) => s + d.ledgers[l].closing, 0);
   const k5Complete = PREPAID.every((l) => d.ledgers[l].closing_complete);
   const any = [...LEDGERS, "staff_receivable" as const].some((l) => { const r = d.ledgers[l]; return !!r && (r.closing !== 0 || r.opening !== 0 || Object.keys(r.terms).length > 0); });
   const t = today();
   const applied: AppliedFilter[] = [];
   if (f.from !== `${t.slice(0, 8)}01` || f.to !== t) applied.push({ label: `Periode: ${day(f.from)} – ${day(f.to)}`, clearHref: `/keuangan/kewajiban${f.branch ? `?cabang=${f.branch}` : ""}` });
-  if (f.branch) applied.push({ label: `Cabang: ${d.branches.find((b) => b.id === f.branch)?.name ?? "Cabang"}`, clearHref: `/keuangan/kewajiban?${qs({ ...f, branch: null })}` });
   const toolbar = (
     <form method="get" action="/keuangan/kewajiban" aria-label="Filter periode" className={FILTER_FORM}>
+      {f.branch && <input type="hidden" name="cabang" value={f.branch} />}
       <FilterFields applied={applied} resetHref="/keuangan/kewajiban">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Periode
           <FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={t} />
-        </label>
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Cabang
-          <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
-            <option value="">Semua Cabang</option>
-            {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </FormSelect>
         </label>
       </FilterFields>
     </form>
   );
   return (
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}
+      branch={<BranchSelect all={r.ctx.b === ""} ctx={r.ctx} branches={d.branches} active={at ?? ""} path="/keuangan/kewajiban" keep={{ dari: f.from, sampai: f.to }} />}
       // Setoran QRIS/EDC (HYG-AUDIT-37): finance only (gateway_settlement_record decides; the form is not offered to owner or auditor)
-      actionSlot={d.role === "finance" && <SettlementForm ctx={r.ctx} branches={d.branches} today={t} clearing={{ on: f.to, branch: f.branch ? d.branches.find((b) => b.id === f.branch)?.name ?? "cabang ini" : null, byMethod: d.ledgers.gateway_clearing.by_dim }} />}>
+      actionSlot={d.role === "finance" && <SettlementForm ctx={r.ctx} branches={d.branches} today={t} clearing={{ on: f.to, branch: at ? d.branches.find((b) => b.id === at)?.name ?? "cabang ini" : null, byMethod: d.ledgers.gateway_clearing.by_dim }} />}>
       {refusal && <FormNotice answer={{ error: refusal }} />}
       <Figures items={[
         { id: "k5", label: "Kewajiban prabayar", value: k5Complete ? rp(k5) : UNAVAILABLE, note: k5Complete ? `Per ${day(f.to)} · layanan, paket, saldo, DP` : "Riwayat sebelum PPN dicatat di sini belum lengkap" },
         { id: "k4", label: "Piutang pasien", value: rp(d.ledgers.receivables.closing), note: `Per ${day(f.to)}` },
         { id: "k17", label: "Komisi terutang", value: rp(d.ledgers.commission_payable.closing), note: `Per ${day(f.to)}${d.ledgers.staff_receivable?.closing ? ` · piutang staf ${rp(d.ledgers.staff_receivable.closing)}` : ""}` },
       ]} />
-      {f.branch && <p className={muted}>PPN masukan, setoran PPN dan komisi dari batch lama tidak dicatat per cabang, jadi hanya tampil pada Semua Cabang.</p>}
+      {at && <p className={muted}>PPN masukan, setoran PPN dan komisi dari batch lama tidak dicatat per cabang, jadi hanya tampil pada Semua Cabang.</p>}
       {!any && <p role="status" className={nothing}>Belum ada transaksi pada periode ini.</p>}
       {d.vat.cutover_at && (["paid_not_delivered", "package_liability"] as const).some((l) => !d.ledgers[l].closing_complete || !d.ledgers[l].opening_complete) && (
         <p role="status" className={muted}>{`PPN mulai dicatat di sini pada ${instant(d.vat.cutover_at)}. Untuk sebagian transaksi sebelum itu, PPN pada kewajiban layanan dan paket tidak dapat dihitung, jadi saldonya tidak ditampilkan.`}</p>
@@ -202,9 +227,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-base font-semibold text-foreground">Rincian saldo</h2>
         {d.can_export && (
-          <ExportSheet note={`Periode ${day(f.from)} – ${day(f.to)}${f.branch ? ` · ${d.branches.find((b) => b.id === f.branch)?.name ?? "Cabang"}` : ""}. Berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID, tanpa nama atau data klinis pasien.`}>
+          <ExportSheet note={`Periode ${day(f.from)} – ${day(f.to)}${at ? ` · ${d.branches.find((b) => b.id === at)?.name ?? "Cabang"}` : ""}. Berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID, tanpa nama atau data klinis pasien.`}>
             {/* the PPN export only for a period in which the clinic was PKP (the page says "bukan PKP" otherwise) */}
-            <ExportLinks href={(k) => `/keuangan/kewajiban/ekspor?${qs(f, { jenis: k })}`} skip={d.vat.pkp_ever ? [] : ["vat"]} />
+            <ExportLinks href={(k) => `/keuangan/kewajiban/ekspor?${qs({ ...f, branch: at }, { jenis: k })}`} skip={d.vat.pkp_ever ? [] : ["vat"]} />
           </ExportSheet>
         )}
       </div>
@@ -224,6 +249,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           </dl>
         </section>
       )}
+
+      {r.age.total > 0 && <BalanceAges a={r.age} />}
 
       <h2 className="m-0 text-base font-semibold text-foreground">Pajak (PPN)</h2>
       {!d.vat.pkp_ever ? (

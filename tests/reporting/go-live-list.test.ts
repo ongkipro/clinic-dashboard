@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { goLiveRows } from "../../src/app/(app)/ringkasan/owner/go-live";
 import { GoLiveCard } from "../../src/app/(app)/ringkasan/owner/go-live-card";
 import type { SetupItem } from "../../src/app/(app)/ringkasan/owner/setup";
-import { CHECKLIST_ITEMS } from "../../src/modules/vendor/checklist/labels";
+import { CHECKLIST_ITEMS, checklistPlace } from "../../src/modules/vendor/checklist/labels";
 
 const B = [{ id: "a", code: "A01", name: "Cabang A" }, { id: "b", code: "B01", name: "Cabang B" }];
 const CLINICAL = ["clinical_authority_matrix", "appointment_responsible_person", "appointment_pharmacist", "sop_downtime", "sop_incident", "sop_waste"];
@@ -33,6 +33,12 @@ describe("Daftar buka klinik", () => {
     expect(rows.at(-1)).toMatchObject({ title: "Kesiapan KlinikMu", who: "KlinikMu" });
     expect(rows.at(-1)!.codes).toHaveLength(3); // the vendor's own points are one plain line
     expect(rest).toEqual([]);
+  });
+  it("KlinikMu's own checklist runs in the same order as the owner's list, its other blockers after it", () => {
+    const owner = goLiveRows(ALL, [B[0]], []).rows.flatMap((r) => r.codes).filter((c) => c.startsWith("checklist:") && checklistPlace(c) < CHECKLIST_ITEMS.length);
+    const vendor = [...ALL].sort((a, b) => checklistPlace(a) - checklistPlace(b));
+    const items = (l: string[]) => [...new Set(l.map((c) => c.split("@")[0]))];
+    expect(items(vendor.slice(0, owner.length))).toEqual(items(owner));
   });
   it("every setup fact stands under its point once; the clinic acts while a fact is open, after that KlinikMu checks", () => {
     const { rows } = goLiveRows(ALL, B, FACTS);
@@ -60,12 +66,17 @@ describe("Daftar buka klinik", () => {
     expect(note(paper("submitted", true))).toBe("Sudah diunggah. Periksa isinya, lalu setujui.");
     expect(note(paper("rejected"))).toContain("Unggah yang sudah diperbaiki");
     expect(goLiveRows(["checklist:branch_setup@A01"], B, FACTS).rows[0].items.map((i) => i.key)).toEqual(["a-layanan", "a-jam", "a-stok"]);
-    expect(goLiveRows([], B, FACTS).rows).toEqual([]); // nothing open: no list only for what the first patient needs
+  });
+  it("with every point ticked the list stays until KlinikMu opens the clinic, and says so last", () => {
+    expect(goLiveRows([], B, []).rows).toMatchObject([{ title: "KlinikMu membuka klinik", who: "KlinikMu" }]);
+    expect(goLiveRows([], B, FACTS).rows.map((r) => r.title)).toEqual(["Teks persetujuan pasien", "Jadwal kerja staf", "KlinikMu membuka klinik"]);
   });
   it("before KlinikMu starts the preparation it names only what the database accepts: the agreement and the papers, and that KlinikMu is next", () => {
     const { rows, rest } = goLiveRows(["agreement:processor_agreement_signed", "checklist:not_seeded", "clinical:sop_waste"], [B[0]], FACTS);
     expect(rows.map((r) => [r.title, r.who])).toEqual([["Perjanjian Pengolahan Data", "Klinik"], ["KlinikMu memulai penyiapan", "KlinikMu"], ["SOP limbah medis", "Klinik"]]);
     expect(rows[1].href).toBeUndefined();
+    expect(rows[1].note).toMatch(/^Setelah perjanjian disetujui\./);
+    expect(goLiveRows(["checklist:not_seeded"], [B[0]], []).rows[0].note).toMatch(/^Perjanjian sudah disetujui; kabari KlinikMu bila belum dimulai\./);
     expect(rest).toEqual([]); // tax, stock, permits and consent texts are refused until then
   });
   it("shows no code, no dash of its own, numbers in order; every link opens an existing page; nothing when complete", () => {

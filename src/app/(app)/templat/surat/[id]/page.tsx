@@ -14,7 +14,7 @@ import { LetterBodyForm, SignLetter } from "../../forms";
 import { LETTER_TYPE_LABEL, when } from "../../labels";
 import { LetterGaps } from "../../letter-gaps";
 
-export const metadata: Metadata = { title: "Surat — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Surat" };
 
 const muted = "m-0 text-sm text-muted-foreground";
 
@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         ...(signed && l.own && !l.pending_correction ? [{ id: "koreksi", label: "Koreksi", content: l.correctable_direct ? (
           <div className="grid min-w-0 gap-3">
             <p className={muted}>Dalam 2×24 jam sejak ditandatangani, koreksi disimpan sebagai versi baru; versi lama tetap tersimpan.</p>
-            <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} version={l.updated_at} mode="correct" />
+            <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} version={String(l.version ?? "")} mode="correct" />
           </div>
         ) : (
           <p className={muted}>Sudah lewat 2×24 jam sejak ditandatangani, jadi isi surat tidak dapat diubah (Permenkes 24/2022 Pasal 30). Bila ada kekeliruan, tambahkan adendum pada rekam medis kunjungannya.</p>

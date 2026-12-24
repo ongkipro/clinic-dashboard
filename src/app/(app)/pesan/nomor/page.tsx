@@ -17,7 +17,7 @@ import { formatPhone } from "../../../../lib/phone";
 import { loadNumbers, NUMBER_READERS } from "../data";
 import { NUMBER_STATE, sections, WABA_STATE } from "../labels";
 
-export const metadata: Metadata = { title: "Nomor WhatsApp — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Nomor WhatsApp" };
 const TITLE = "Nomor WhatsApp";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const value = "m-0 text-sm tabular-nums [overflow-wrap:anywhere]";
@@ -39,7 +39,7 @@ async function Body() {
   // Onboarding (Embedded Signup) is not in the clinic UI (DEC-082): the connection is set up with the KlinikMu team, never by a role here.
   if (!w) {
     return <ListPage {...head} state={{ kind: "empty", art: <PesanSepiScene />,
-      message: `WhatsApp klinik belum terhubung. ${arranges ? "Hubungi tim KlinikMu" : "Minta Owner atau Admin Pusat"} untuk menghubungkan nomor WhatsApp klinik.` }} />;
+      message: `WhatsApp klinik belum terhubung. ${arranges ? "Hubungi tim KlinikMu" : "Minta Owner atau Admin Pusat"} untuk menghubungkan nomor WhatsApp klinik. Saat menghubungkan, pilih penyimpanan pesan di Indonesia.` }} />;
   }
   type N = (typeof d.d.numbers)[number];
   const stateOf = (n: N) => { const [label, tone] = NUMBER_STATE[n.state] ?? NUMBER_STATE.number_registered; return <StatusBadge tone={tone}>{label}</StatusBadge>; };
@@ -47,12 +47,13 @@ async function Body() {
   const quality = (n: N) => QUALITY[n.quality_rating ?? ""] ?? "Belum dinilai";
   const also = "Tetap dipakai di aplikasi WhatsApp Business";
   return (
-    <ListPage end="form" {...head} state={{ kind: "rows" }}>
+    <ListPage {...head} state={{ kind: "rows" }}>
       <FormSection title="Akun WhatsApp Business" action={<StatusBadge tone={w.state === "active" ? "success" : w.state === "revoked" ? "locked" : "warning"}>{WABA_STATE[w.state] ?? w.state}</StatusBadge>}
         description={w.onboarding_channel === "bsp_fallback" ? "Terhubung lewat mitra WhatsApp. Nanti dipindahkan ke sambungan langsung dengan Meta." : undefined}>
         <FormRow label="Verifikasi bisnis Meta" help={w.state === "verification_required" ? `Sekarang klinik hanya bisa memakai 2 nomor WhatsApp. Untuk menambah nomor, ${arranges ? "selesaikan verifikasi bisnis di akun Meta klinik." : "minta Owner atau Admin Pusat menyelesaikan verifikasi bisnis Meta."}` : undefined}>
           <p className={value}>{VERIFY[w.business_verification_status] ?? w.business_verification_status}</p>
         </FormRow>
+        <FormRow label="Penyimpanan pesan di Meta" help="Dipilih saat nomor dihubungkan dan sulit diubah setelahnya. Pastikan bersama tim KlinikMu bahwa pilihannya Indonesia."><p className={value}>Indonesia</p></FormRow>
         <FormRow label="Batas pesan Meta"><p className={value}>{`${w.portfolio_messaging_limit.toLocaleString("id-ID")} kontak per 24 jam`}</p></FormRow>
         <FormRow label="Batas kirim harian klinik"><p className={value}>{`${w.daily_outbound_budget.toLocaleString("id-ID")} pesan`}</p></FormRow>
       </FormSection>

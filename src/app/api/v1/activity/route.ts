@@ -3,15 +3,32 @@
 // ordinary request through requestContext(): the server decides, stamps its own clock, and refuses a locked, expired or
 // revoked session exactly as a page does. The idle limit and the 12 h session end do not change. Same origin only, so
 // another site cannot keep a session open. The request carries nothing and is not read; the answer is a bare status.
+// DELETE: the page covered itself because nobody was there; the session is locked as well (only ever stricter).
+// GET ?staf=<id>: may a covered page open again, because the screen was unlocked in another tab? 204 only for an open session of the same
+// member of staff the page was drawn for, 409 when somebody else is signed in by now. Not activity.
 import type { NextRequest } from "next/server";
+import { getAuth } from "../../../../auth/instance";
 import { isSameBookingOrigin } from "../../../../lib/public-origin";
 import { requestContext } from "../../../../modules/org/context/store";
 
+const own = (request: NextRequest) => isSameBookingOrigin(request, { DEPLOY_ENV: process.env.DEPLOY_ENV, BOOKING_HOST: process.env.APP_HOST });
 const bare = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
 
 export async function POST(request: NextRequest): Promise<Response> {
   // The shared same-origin rule, for the app host (as the site endpoint does for its own host).
-  if (!isSameBookingOrigin(request, { DEPLOY_ENV: process.env.DEPLOY_ENV, BOOKING_HOST: process.env.APP_HOST })) return bare(403);
+  if (!own(request)) return bare(403);
   const rc = await requestContext({ activity: true });
   return bare(rc.kind === "ok" ? 204 : 401);
+}
+
+export async function DELETE(request: NextRequest): Promise<Response> {
+  if (!own(request)) return bare(403);
+  await (await getAuth()).lock(request.headers);
+  return bare(204);
+}
+
+export async function GET(request: NextRequest): Promise<Response> {
+  const rc = await requestContext({ activity: false });
+  if (rc.kind !== "ok") return bare(401);
+  return bare(rc.active.context.staffId === request.nextUrl.searchParams.get("staf") ? 204 : 409);
 }

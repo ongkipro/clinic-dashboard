@@ -12,8 +12,9 @@ import { cancelRequest, issueMaterials } from "../../../modules/inventory/materi
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
-  cancelDispensing, CHECKS, type Check, type DispensingDetail, getDispensing, handOver, mapRecipe, prepareDispensing, prepareMaterials, printLabel,
+  cancelDispensing, CHECKS, type Check, type DispensingDetail, getDispensing, handOver, mapRecipe, prepareDispensing, prepareMaterials, printLabel, type Receiver, RELATIONS,
 } from "../../../modules/pharmacy/pharmacy";
+import { COSMETIC_CHECKS, handOverCosmetic } from "../../../modules/pharmacy/cosmetics";
 import { type Release, releaseMedicine, settleDecline } from "../../../modules/pharmacy/product-bill";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
@@ -156,6 +157,13 @@ export async function labelAction(p: PharmacyFormState, f: FormData): Promise<Ph
   return run(p, f, "Etiket siap dicetak. Tekan Buka Dialog Cetak.", (db, key) => printLabel(db, key, id));
 }
 
+// P19 (0328): somebody else than the patient takes it. Empty = the patient; one of the two alone is refused.
+function receiverOf(f: FormData): Receiver | null | "bad" {
+  const [name, relation] = [str(f, "receiver"), str(f, "relation")];
+  if (!name && !relation) return null;
+  return name.length >= 2 && name.length <= 120 && (RELATIONS as readonly string[]).includes(relation) ? { name, relation: relation as Receiver["relation"] } : "bad";
+}
+
 // Serahkan: the seven checks (checkboxes c:<check>), an exception note covering unchecked ones.
 export async function handOverAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const id = str(f, "dispensing");
@@ -167,10 +175,22 @@ export async function handOverAction(p: PharmacyFormState, f: FormData): Promise
   const wanted = asked.length ? asked : CHECKS;
   const missing = wanted.some((c) => !checks[c]);
   if (missing && note.length < 3) return stay(p, { error: REASON.checks_incomplete });
+  const receiver = receiverOf(f);
+  if (receiver === "bad") return stay(p, { error: RX_REASON.receiver });
   return run(p, f, "Diserahkan kepada pasien.", async (db, key) => {
-    await handOver(db, key, id, { checks: Object.fromEntries(wanted.map((c) => [c, checks[c]])), exceptionNote: missing ? note : null });
+    await handOver(db, key, id, { checks: Object.fromEntries(wanted.map((c) => [c, checks[c]])), exceptionNote: missing ? note : null, receiver });
     return dispensedText(db, id, "handed");
   });
+}
+
+// Serahkan Produk (P3B, 0328): a paid cosmetic without a prescription, by the front office or the doctor. Four checks, no exception: that is the pharmacist's.
+export async function handOverCosmeticAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
+  const id = str(f, "dispensing");
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (COSMETIC_CHECKS.some((c) => str(f, `c:${c}`) !== "on")) return stay(p, { error: "Centang semua cek dulu. Bila ada yang tidak bisa dicentang, minta apoteker atau dokter." });
+  const receiver = receiverOf(f);
+  if (receiver === "bad") return stay(p, { error: RX_REASON.receiver });
+  return run(p, f, "Diserahkan kepada pasien.", (db, key) => handOverCosmetic(db, key, id, receiver).then(() => undefined));
 }
 
 export async function cancelAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {

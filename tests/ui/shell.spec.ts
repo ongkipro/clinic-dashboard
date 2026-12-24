@@ -33,7 +33,7 @@ async function unitTests() {
       );
       expect(groups.map((g) => g.label)).not.toContain("Keuangan");
       expect(labels("pharmacist")).not.toContain("Aturan Komisi");
-      expect(labels("pharmacist")).not.toContain("Rekap Komisi & Batch");
+      expect(labels("pharmacist")).not.toContain("Rekap Komisi");
     });
 
     it("an owner sees Keuangan, Aturan Komisi and Log Audit, and no pharmacy work queues", () => {
@@ -338,13 +338,16 @@ async function browserRun() {
       await page.getByRole("navigation", { name: "Menu utama" }).waitFor();
       const current = await page.locator('nav[aria-label="Menu utama"] [aria-current="page"]').allInnerTexts();
       flow.push([`${who}: sidebar highlights current page on /audit (empty when not in the role's menu)`, current]);
-      // A closed group opens by keyboard (only the current group starts open, UX4D-03).
-      const head = page.locator('nav[aria-label="Menu utama"] section > button[aria-expanded="false"]').first();
+      // A group turns by keyboard. A long menu starts with only the current group open (UX4D-03), a short one with all of them (19 §2.0).
+      const heads = page.locator('nav[aria-label="Menu utama"] section > button');
+      const shutAtStart = await page.locator('nav[aria-label="Menu utama"] section > button[aria-expanded="false"]').count();
+      flow.push([`${who}: groups start ${who === "owner" ? "closed in a long menu" : "open in a short one"}`, who === "owner" ? shutAtStart > 0 : shutAtStart === 0]);
+      const head = who === "owner" ? page.locator('nav[aria-label="Menu utama"] section > button[aria-expanded="false"]').first() : heads.first();
       const headName = (await head.innerText()).trim();
       await head.focus();
       await page.keyboard.press("Enter");
-      flow.push([`${who}: a closed group opens by keyboard (aria-expanded)`, (await page.locator('nav[aria-label="Menu utama"] section > button', { hasText: headName }).first().getAttribute("aria-expanded")) === "true"]);
-      await page.keyboard.press("Enter"); // closed again: the checks below start from the first visit's state
+      flow.push([`${who}: a group turns by keyboard (aria-expanded)`, (await heads.filter({ hasText: headName }).first().getAttribute("aria-expanded")) === String(who === "owner")]);
+      await page.keyboard.press("Enter"); // back again: the checks below start from the first visit's state
       // Below 1180 px the menu is always the icon rail (ADAPTIVE.md 2): the button opens the drawer over the page, a group icon shows its
       // pages beside the rail, and the branch name is whole in the top bar (R2).
       const shell = () => page.evaluate(() => {

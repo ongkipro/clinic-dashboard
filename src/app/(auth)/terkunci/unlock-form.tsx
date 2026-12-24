@@ -1,13 +1,18 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useSyncExternalStore } from "react";
+import { lastPage } from "../../../components/shell/last-page";
 import { PasswordInput } from "../password-input";
 import { unlockAction, type UnlockState } from "./actions";
 import s from "../auth.module.css";
 
+const never = () => () => {};
+
 export function UnlockForm() {
+  const page = useSyncExternalStore(never, lastPage, () => ""); // where this tab was; the action checks it
   const [state, action, pending] = useActionState<UnlockState, FormData>(unlockAction, {});
   return (
     <form className={s.group} action={action}>
+      <input type="hidden" name="halaman" value={page} />
       {state.error && (
         <p className={s.error} role="alert">
           {state.error}

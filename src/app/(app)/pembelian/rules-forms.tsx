@@ -3,7 +3,7 @@
 // supplier's licence, the start date and the written delegation. Each keeps what was typed after a refusal.
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { FormSection } from "../../../components/templates/form-page";
+import { FormColumns, FormGuide, FormSection } from "../../../components/templates/form-page";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import { FileInput } from "../../../components/ui/file-input";
@@ -16,7 +16,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   type BuyFormState, delegationAction, delegationRevokeAction, draftCloseAction, licenceAction, poSignAction, receiptAskAction, receiptReverseAction, rulesStartAction,
 } from "./actions";
-import { BranchField, FORM, FormEnd, Key, stay, useLeave } from "./forms";
+import { BranchField, FORM, FormEnd, GRID, Key, ONE, stay, useLeave } from "./forms";
 import { LICENCE_KIND, withOk } from "./labels";
 
 type Act = (p: BuyFormState, f: FormData) => Promise<BuyFormState>;
@@ -25,10 +25,10 @@ function ReasonForm({ ctx, action, id, name, summary, effect, label, placeholder
   const [s, act] = useActionState<BuyFormState, FormData>(action, {});
   return (
     <Disclosure summary={summary} tone="danger">
-      <form action={act} onReset={stay} aria-label={summary} className="mt-1 grid min-w-0 max-w-3xl gap-3 pb-2">
+      <form action={act} onReset={stay} aria-label={summary} className="mt-1 grid min-w-0 gap-3 pb-2">
         <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name={name} value={id} />
-        <p className="m-0 text-sm text-muted-foreground">{effect}</p>
-        <Field label="Alasan" error={s.fields?.reason}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder={placeholder} className={FIELD_INPUT} />}</Field>
+        <p className="m-0 max-w-[70ch] text-sm text-muted-foreground">{effect}</p>
+        <Field label="Alasan" error={s.fields?.reason} className={ONE}>{(c) => <input {...c} name="reason" required minLength={3} maxLength={300} placeholder={placeholder} className={FIELD_INPUT} />}</Field>
         <FormNotice answer={s} />
         <SubmitButton variant="destructive" className="justify-self-start">{label}</SubmitButton>
       </form>
@@ -83,7 +83,8 @@ export function LicenceForm({ ctx, supplier }: { ctx: RenderedContext; supplier:
   return (
     <form action={act} onReset={stay} aria-label="Catat izin pemasok" className={FORM}>
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="supplier" value={supplier} />
-      <FormSection title="Izin pemasok obat" description="Salin dari surat izinnya. Izin baru menggantikan yang lama; catatan lama tetap tersimpan.">
+      <FormColumns side={<FormGuide title="Setelah disimpan" items={["Izin baru menggantikan yang lama. Catatan lama tetap tersimpan di halaman pemasok.", "Obat hanya dapat dipesan dari pemasok yang izin dan sertifikatnya masih berlaku, bila aturan pembelian obat sudah berlaku di cabang."]} />}>
+      <FormSection title="Izin pemasok obat" description="Salin dari surat izinnya.">
         <Field label="Jenis pemasok" error={err.kind}>{(c) => (
           <FormSelect {...c} name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(LICENCE_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</FormSelect>
         )}</Field>
@@ -92,6 +93,7 @@ export function LicenceForm({ ctx, supplier }: { ctx: RenderedContext; supplier:
         <Field label="Nomor sertifikat" error={err.certificate_no} help="CDOB untuk distributor, CPOB untuk pabrik.">{(c) => <input {...c} name="certificate_no" required maxLength={80} placeholder="Contoh: nomor sertifikat CDOB" className={FIELD_INPUT} />}</Field>
         <Field label="Sertifikat berlaku sampai" error={err.certificate_until}>{(c) => <FormDatePicker {...c} name="certificate_until" required value={cert} onValueChange={setCert} />}</Field>
       </FormSection>
+      </FormColumns>
       <FormEnd answer={s} back={back}><SubmitButton aria-disabled={saved}>Simpan Izin</SubmitButton></FormEnd>
     </form>
   );
@@ -121,7 +123,7 @@ function DelegationFields({ s, act, ctx, today, staff }: { s: BuyFormState; act:
   return (
     <form action={act} onReset={stay} aria-label="Catat surat pelimpahan" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-2">
+      <div className={GRID}>
         <Field label="Petugas farmasi" error={err.staff}>{(c) => (
           <FormSelect {...c} name="staff" required value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Pilih petugas</option>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormSelect>
         )}</Field>

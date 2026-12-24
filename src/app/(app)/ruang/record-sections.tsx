@@ -1,7 +1,7 @@
 // What Ceklis Tindakan shows of a finished treatment (GAPS N04): the record with its note, the aftercare to give along and the control visit. Read apart
 // from the checklist itself: when it cannot be read the checklist still works, and says so.
 import "server-only";
-import { Clock } from "lucide-react";
+import { ChevronDown, Clock } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "../../../components/ui/button";
@@ -23,10 +23,15 @@ export function FinishedRecord({ record, item, ctx, fallback, devices, controls 
   const r: RoomRecord | undefined = record?.items.find((x) => x.plan_item_id === item);
   if (!record || !r) return <><p className={muted}>{fallback}</p><p className={muted}>Catatan tindakan belum dapat ditampilkan. Muat ulang halaman.</p>{devices}</>;
   return (
-    <div className={`grid min-w-0 gap-4 ${ROOM_BUTTONS}`}>
+    // What was done and its note at the left; what the patient takes home and comes back for at the right, under it on a narrow card.
+    <div className="@container min-w-0">
+    <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 @min-[52em]:grid-cols-[minmax(0,1fr)_22em] ${ROOM_BUTTONS}`}>
+      <div className="grid min-w-0 content-start gap-4">
       <RecordView r={r} devices={devices} />
       <NoteForm ctx={ctx} r={r} factor={factor} />
       <PerformerChange ctx={ctx} visit={r.visit_id} execution={r.execution_id} name={r.name} />
+      </div>
+      <div className="grid min-w-0 content-start gap-4 @min-[52em]:border-l @min-[52em]:border-border @min-[52em]:pl-8">
       {r.aftercare && (
         <section aria-label={`Perawatan di rumah ${r.name}`} className="grid min-w-0 justify-items-start gap-2">
           <h3 className="m-0 text-sm font-semibold">Perawatan di rumah</h3>
@@ -42,20 +47,26 @@ export function FinishedRecord({ record, item, ctx, fallback, devices, controls 
           ? <ControlWithdrawForm ctx={ctx} id={r.control.id} name={r.name} />
           : <ControlForm ctx={ctx} execution={r.execution_id} name={r.name} suggested={controls.filter((x) => x > record.today)} from={plus(record.today, 1)} to={plus(record.today, 366)} />}
       </section>
+      </div>
+    </div>
     </div>
   );
 }
 
-/** On Ruang: the reader's own finished treatments whose note still waits for a signature. */
+/** On Ruang: the reader's own finished treatments whose note still waits for a signature: one line with the count, the links once it is opened. */
 export async function NotesDue() {
   const due = await own("notes-due", (db) => notesDue(db));
   if (!due || due.length === 0) return null;
   return (
-    <section aria-labelledby="catatan-menunggu" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      <h2 id="catatan-menunggu" className="m-0 flex items-start gap-2 text-sm font-semibold"><Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{`${due.length} catatan tindakan menunggu tanda tangan Anda`}</h2>
-      <ul className="m-0 grid min-w-0 list-none gap-x-6 p-0 @t4/page:grid-cols-2">
+    <details aria-label="Catatan yang menunggu tanda tangan" className="group/due min-w-0 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 px-4 text-sm [overflow-wrap:anywhere]">
+      <summary className="flex min-h-[var(--target-clinical)] cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+        <Clock aria-hidden="true" className="size-4 shrink-0 text-warning" />
+        <span className="min-w-0 flex-1">{`${due.length} catatan tindakan menunggu tanda tangan Anda`}</span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform duration-[var(--dur-press)] group-open/due:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <ul className="m-0 grid min-w-0 list-none gap-x-6 p-0 pb-2 @t4/page:grid-cols-2">
         {due.map((d) => <li key={d.execution_id}><Link href={`/ruang/${d.visit_id}`} prefetch={false} className="inline-flex min-h-[var(--target-clinical)] items-center underline underline-offset-2">{`${d.patient_name}, ${d.treatment}, ${moment(d.finished_at, d.timezone ?? "Asia/Jakarta")}`}</Link></li>)}
       </ul>
-    </section>
+    </details>
   );
 }

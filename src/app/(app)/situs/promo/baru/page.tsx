@@ -6,8 +6,9 @@ import { PageTitle } from "../../../../../components/templates/templates";
 import { EmptyState, LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { loadPromo } from "../data";
 import { CreatePromoForm } from "../forms";
+import { PromoRules } from "../../../../../components/templates/promo-rules";
 
-export const metadata: Metadata = { title: "Buat Kode Promo — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Buat Kode Promo" };
 
 async function Body() {
   const d = await loadPromo();
@@ -16,9 +17,9 @@ async function Body() {
   return (
     <>
       <PageTitle title="Buat Kode Promo" back={{ label: "Kode Promo", href: "/situs/promo" }} subtitle="Kode dipakai di kasir atau dikirim ke pasien yang sudah memberi izin." />
-      {d.services.length === 0
-        ? <EmptyState message="Kode promo butuh minimal satu layanan aktif, dan katalog belum punya." />
-        : <CreatePromoForm ctx={d.ctx} services={d.services} branches={d.branches} />}
+      {d.items.length === 0
+        ? <EmptyState message="Kode promo butuh minimal satu layanan, produk, atau paket yang aktif, dan katalog belum punya." />
+        : <><CreatePromoForm ctx={d.ctx} items={d.items} branches={d.branches} /><PromoRules message /></>}
     </>
   );
 }

@@ -365,7 +365,7 @@ describe("Ubah PO, low stock, all branches, papers", () => {
     expect(await show(PH, "retur")).toContain("Cetak");
     // only what still lies in a depot can go back, from the depot it lies in
     const { loadReturns } = await import("../../src/app/(app)/pembelian/data");
-    const { createDepot, transferBetweenDepots } = await import("../../src/modules/inventory/depots/depots");
+    const { createDepot, getDepot, transferBetweenDepots } = await import("../../src/modules/inventory/depots/depots");
     const rows = async () => { io.ctx = await contextOf(PH); const d = await loadReturns(); return d.kind === "ok" ? d.returnable.filter((x) => x.batch_id === batch).map((x) => [x.depot_id, x.open]) : d.kind; };
     const main = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [A.b1])).rows[0].id as string;
     expect(await rows()).toEqual([[main, 2]]);
@@ -373,6 +373,27 @@ describe("Ubah PO, low stock, all branches, papers", () => {
     const shelf = (await h.admin.query(`select id from depots where branch_id = $1 and name = 'Rak Retur'`, [A.b1])).rows[0].id as string;
     await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: main, toDepotId: shelf, lines: [{ batchId: batch, quantity: "2" }] }));
     expect(await rows()).toEqual([[shelf, 2]]);
+    // Pindah Stok with several rows is one move: short in one row, nothing moves
+    const { moveAction } = await import("../../src/app/(app)/stok/depot/actions");
+    const { receiveStock } = await import("../../src/modules/inventory/stock");
+    const { batchId: other } = await as(PH, (db) => receiveStock(db, key(), null, { itemId: kasa, batchNo: "KF-RAK", expiry: day(400), quantity: "8", reason: "stok_awal" }));
+    const move = async (from: string, to: string, lines: [string, string][]) => {
+      io.ctx = await contextOf(PH);
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ ctx_t: A.tenantId, ctx_r: "pharmacist", ctx_b: A.b1, key: key(), from, to })) f.set(k, v);
+      for (const [b, q] of lines) { f.append("batch", b); f.append("quantity", q); }
+      return moveAction({}, f);
+    };
+    const lying = async (d: string) => (await as(PH, (db) => getDepot(db, d))).holdings.filter((x) => [batch, other].includes(x.batch_id)).map((x) => Number(x.quantity)).sort((x, y) => x - y);
+    expect((await move(main, shelf, [[other, "5"], [batch, "1"]])).error).toBe("Stok tidak cukup di depot asal."); // the second one lies on the shelf already
+    expect([await lying(main), await lying(shelf)]).toEqual([[8], [2]]);
+    expect((await move(main, shelf, [[other, "5"], [other, "4"]])).error).toBeTruthy(); // 9 of 8 over two rows
+    expect([await lying(main), await lying(shelf)]).toEqual([[8], [2]]);
+    expect((await move(shelf, main, [[batch, "1"], [other, "1"]])).error).toBe("Stok tidak cukup di depot asal.");
+    expect((await move(main, shelf, [[other, "5"]])).ok).toBe("Stok dipindahkan antar depot.");
+    expect((await move(shelf, main, [[batch, "1"], [other, "2"]])).ok).toBe("2 barang dipindahkan antar depot.");
+    expect([await lying(main), await lying(shelf)]).toEqual([[1, 5], [1, 3]]);
+    expect((await move(main, shelf, [[batch, "1"]])).error).toBeUndefined();
     const give = (qty: string) => act(PH, beli.returnAction, { supplier: SUP, batch: `${batch}:${shelf}`, qty, reason: "damaged", note: "Dari rak" });
     expect((await give("3")).error).toContain("melebihi");
     expect((await give("2")).error).toBeUndefined();

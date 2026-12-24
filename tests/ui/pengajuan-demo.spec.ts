@@ -38,7 +38,7 @@ type Page = Locator & {
 type Context = { newPage(): Promise<Page>; cookies(): Promise<unknown[]>; close(): Promise<void> };
 
 const SITE_API = "/api/v1/site/ajukan-demo"; // src/lib/hosts.ts SITE_API (the spec runs as plain node, without the app's modules)
-const VERSION = "2026-12-15"; // src/app/klinikmu/_site.ts SITE_PRIVACY_VERSION
+const VERSION = "2026-12-24"; // src/app/klinikmu/_site.ts SITE_PRIVACY_VERSION
 const APPLICANT = {
   nama: "Ani Browser Sintetis", klinik: "Klinik Cantik Sintetis Browser", kota: "Kota Sintetis", email: "ani.browser@klinik-sintetis.test",
   sistem: "Lembar kerja", catatan: "Ingin melihat jadwal dan kasir untuk dua cabang.",
@@ -178,7 +178,7 @@ async function run() {
     await p.addInitScript(watchCsp);
     await signIn(p, email);
     const nav = p.getByRole("navigation", { name: "Konsol Vendor" });
-    await nav.getByRole("link", { name: "Tenant" }).first().waitFor();
+    await nav.getByRole("link", { name: "Klinik" }).first().waitFor();
     return { c, p, nav };
   };
 

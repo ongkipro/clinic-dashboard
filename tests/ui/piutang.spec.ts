@@ -143,8 +143,10 @@ try {
   await fo.p.getByText("Tidak ada piutang yang cocok dengan filter.").waitFor();
   flow.push(["aging 31-60 shows the 45-day receivable only; >90 is filtered-empty with Hapus Filter",
     (l1.match(/Sari Wulandari/g) ?? []).length === 1 && /Rp150\.000/.test(l1) && (await fo.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1]);
-  flow.push(["UX4D-08: the filtered-empty list keeps its one row of status and age choices",
-    (await fo.p.getByRole("navigation", { name: "Filter piutang" }).getByRole("link").count()) === 6]);
+  // DECIDED-q-ux UX-4: under the page's own tabs these choices are one button that names the chosen one, never a second track
+  await fo.p.getByRole("button", { name: /^Umur: / }).click();
+  flow.push(["UX4D-08: the filtered-empty list keeps its status and age choices", (await fo.p.getByRole("menuitem").count()) === 6]);
+  await fo.p.keyboard.press("Escape");
   await layouts(fo.p, "/piutang?umur=%3E90", "piutang-kosong");
   await fo.p.goto(`${BASE}/piutang?lihat=refund`);
   await fo.p.getByText(/Ayu Pratiwi/).first().waitFor();

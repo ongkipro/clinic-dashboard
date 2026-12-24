@@ -27,7 +27,7 @@ import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { activeContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { completeSet, decideCredential, recordCredential } from "../../src/modules/org/licences/licences";
-import { loadStaffPage } from "../../src/modules/org/staff/page-data";
+import { loadStaffPage, permitBranches } from "../../src/modules/org/staff/page-data";
 import { roleHome } from "../../src/modules/reporting/dashboards/dashboards";
 import { setSchedule } from "../../src/modules/safety/safety";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -81,7 +81,7 @@ afterAll(async () => { await app?.end(); await owner?.end(); await h?.close?.();
 describe("Ringkasan Klinis", () => {
   const permitsOf = async (p: P) => {
     const s = await page(p, loadStaffPage);
-    return s.clinical.filter((x) => !completeSet(s.credentials.filter((c) => c.staffId === x.staffId), s.today)).length;
+    return s.clinical.filter((x) => !completeSet(s.credentials.filter((c) => c.staffId === x.staffId), s.today, permitBranches(x, s.branches.map((b) => b.id)))).length;
   };
   it("staff without a complete permit in force = Kredensial with that filter; an STR alone is not enough", async () => {
     const before = (await klinis(FH)).permits!;

@@ -20,7 +20,7 @@ import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, EXECUTOR_GROUP_ROLE, OPERATOR_GROUP_RO
 import { withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { hmacHex } from "../../src/modules/public-site/booking/db";
-import { clearDemoApplication, clearDueDemoApplications, type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
+import { clearDemoApplication, clearDueDemoApplications, tellDemoApplication, type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
 import { CLEARED_WHATSAPP, pastKeep } from "../../src/modules/vendor/demo/labels";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -38,7 +38,7 @@ let bare: pg.Pool;
 let n = 0;
 const IP = "203.0.113.10";
 const ENV = { DEPLOY_ENV: "local" }; // the synthetic HMAC key outside production (no secret in tests)
-const VERSION = "2026-12-15";
+const VERSION = "2026-12-24";
 const caller = (accountId: string): VendorCaller => ({ accountId, ip: IP, mfaAt: new Date() });
 async function account(): Promise<string> {
   return (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ('V', $1, true) returning id`, [`demo-${++n}@vendor-sintetis.test`])).rows[0].id as string;
@@ -143,7 +143,7 @@ describe("site_demo_application_submit (the public write)", () => {
     expect(all).not.toContain("198.51.100.77");
     // No column could hold an address or a tenant.
     const cols = (await h.admin.query(`select array_agg(column_name::text order by column_name) c from information_schema.columns where table_name = 'site_demo_applications'`)).rows[0].c;
-    expect(cols).toEqual(["branch_band", "city", "cleared_at", "clinic_name", "consent_at", "contact_name", "contact_role", "created_at", "current_system", "email", "id",
+    expect(cols).toEqual(["after_told_at", "branch_band", "city", "cleared_at", "clearing_told_at", "clearing_told_channel", "clinic_name", "consent_at", "contact_name", "contact_role", "created_at", "current_system", "email", "id",
       "ip_hash", "notes", "privacy_version", "source", "state", "state_changed_at", "whatsapp"]);
   });
 
@@ -362,7 +362,7 @@ describe("Konsol Vendor › Pengajuan Demo readers", () => {
       expect(r.data.rows.length).toBe(Math.min(total, 200));
       const times = r.data.rows.map((x) => new Date(x.created_at).getTime());
       expect([...times].sort((x, y) => y - x)).toEqual(times);
-      expect(Object.keys(r.data.rows[0]).sort()).toEqual(["branch_band", "city", "clinic_name", "contact_name", "contact_role", "created_at", "id", "state", "state_changed_at"]);
+      expect(Object.keys(r.data.rows[0]).sort()).toEqual(["branch_band", "city", "cleared_at", "clinic_name", "contact_name", "contact_role", "created_at", "id", "state", "state_changed_at", "tell_after", "told_at"]);
       expect(await lastAction(), role).toMatchObject({ action: "demo_applications_read", outcome: "success", reason_code: "list", acting_role: role });
     }
     const baru = await demoApplications(consoleDb, as(poTok), "baru");
@@ -503,24 +503,53 @@ describe("clearing on request (0228, ACCESS-14)", () => {
     expect(await clearDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant")).toMatchObject({ ok: false, reason: "became_tenant" });
     expect((await row(a.id)).clinic_name).toBe("Klinik Jadi Sintetis");
   });
-  it("by time (0264): nothing without a rule; with one, only what is past its period and no customer; a longer rule never reaches an older application", async () => {
+  it("by time (0264, 0334): 12 months, only after a recorded notice of 3x24 hours, no customer; the number stays until the person hears that the data is gone", async () => {
     const make = async (clinic: string, months: number) => {
       expect(await submitDemoApplication(appDb, valid({ clinic }), `198.51.100.${90 + months}`, VERSION, ENV)).toEqual({ ok: true });
       const a = await newest();
       await h.admin.query(`update site_demo_applications set created_at = created_at - make_interval(months => $2), consent_at = consent_at - make_interval(months => $2), state_changed_at = state_changed_at - make_interval(months => $2) where id = $1`, [a.id, months]);
       return a.id as string;
     };
-    const rule = (months: number, startsOn: string) => h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('demo_application', $1, (now() ${startsOn})::date, 'Uji sintetis, bukan jawaban penasihat hukum')`, [months]);
-    const [old, young, customer] = [await make("Klinik Lama Sintetis", 13), await make("Klinik Baru Sintetis", 11), await make("Klinik Pelanggan Sintetis", 14)];
+    const tell = (id: string, phase: string, channel = "whatsapp", tok = poTok, state = "baru") => tellDemoApplication(consoleDb, as(tok), id, phase, channel, state);
+    const back = (id: string, hours: number) => h.admin.query(`update site_demo_applications set clearing_told_at = clearing_told_at - make_interval(hours => $2) where id = $1`, [id, hours]);
+    expect((await h.admin.query(`select months, starts_on::text as on from data_clearing_rules where kind = 'demo_application'`)).rows).toEqual([{ months: 12, on: "2026-12-24" }]); // how it ships (0334)
+    await h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('demo_application', 12, (now() - interval '20 months')::date, 'Uji sintetis: berlaku saat ketiganya dikirim')`);
+    const [old, young, customer, gone] = [await make("Klinik Lama Sintetis", 13), await make("Klinik Baru Sintetis", 11), await make("Klinik Pelanggan Sintetis", 14), await make("Klinik Hilang Sintetis", 15)];
     await h.admin.query(`update site_demo_applications set state = 'jadi_tenant' where id = $1`, [customer]);
-    expect(await clearDueDemoApplications(appDb)).toBe(0);
+    expect(await clearDueDemoApplications(appDb)).toBe(0); // nobody was told
     expect((await row(old)).clinic_name).toBe("Klinik Lama Sintetis");
-    await rule(12, "- interval '20 months'"); // in force when all three were sent
-    await rule(36, "- interval '1 month'");
-    expect((await Promise.all([clearDueDemoApplications(appDb), clearDueDemoApplications(appDb)])).sort()).toEqual([0, 1]); // two workers at once
-    expect(await row(old)).toMatchObject({ clinic_name: "Data dihapus", whatsapp: CLEARED_WHATSAPP, state: "baru" });
+
+    for (const t of [supTok, finTok, audTok]) expect(await tell(old, "before", "whatsapp", t)).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" });
+    expect(await tell(old, "before", "burung")).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(await tell(old, "before", "whatsapp", poTok, "demo")).toMatchObject({ ok: false, reason: "stale_state" });
+    expect(await tell(old, "after")).toMatchObject({ ok: false, reason: "not_cleared" });
+    expect(await tell(young, "before")).toMatchObject({ ok: false, reason: "not_due" });
+    expect(await tell(customer, "before", "whatsapp", poTok, "jadi_tenant")).toMatchObject({ ok: false, reason: "became_tenant" });
+    expect(await tell(old, "before")).toMatchObject({ ok: true });
+    const at = (await row(old)).clearing_told_at;
+    expect(await tell(old, "before", "whatsapp", onbTok)).toMatchObject({ ok: true }); // double click: the first time stays
+    expect((await row(old)).clearing_told_at).toEqual(at);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_told", outcome: "success", object_id: old });
+    expect(await clearDueDemoApplications(appDb)).toBe(0); // 3x24 hours have not passed
+    await back(old, 73);
+    expect(await tell(gone, "before", "unreachable")).toMatchObject({ ok: true });
+    expect((await Promise.all([clearDueDemoApplications(appDb), clearDueDemoApplications(appDb)])).reduce((a, b) => a + b)).toBe(2); // two workers at once: each application once
+    expect(await row(old)).toMatchObject({ clinic_name: "Data dihapus", contact_name: "Data dihapus", email: null, state: "baru", whatsapp: "+6281234567890" }); // the number stays until the person is told
+    expect(await row(gone)).toMatchObject({ clinic_name: "Data dihapus", whatsapp: CLEARED_WHATSAPP });
     expect([(await row(young)).clinic_name, (await row(customer)).clinic_name]).toEqual(["Klinik Baru Sintetis", "Klinik Pelanggan Sintetis"]);
-    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "expired", object_id: old });
+    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "expired" });
+    const list = await demoApplications(consoleDb, as(poTok), null);
+    expect(list.ok && list.data.rows.filter((x) => x.tell_after).map((x) => x.id)).toEqual([old]);
+    expect(await tell(old, "after")).toMatchObject({ ok: true });
+    expect((await row(old)).whatsapp).toBe(CLEARED_WHATSAPP);
+    expect(await tell(old, "before")).toMatchObject({ ok: false, reason: "already_cleared" });
+    // never told afterwards: the number goes by itself after 14 days
+    const late = await make("Klinik Lupa Sintetis", 16);
+    await tell(late, "before"); await back(late, 73);
+    expect(await clearDueDemoApplications(appDb)).toBe(1);
+    await h.admin.query(`update site_demo_applications set cleared_at = cleared_at - interval '15 days' where id = $1`, [late]);
+    expect(await clearDueDemoApplications(appDb)).toBe(0);
+    expect((await row(late)).whatsapp).toBe(CLEARED_WHATSAPP);
     await expect(consoleDb.query(`select demo_application_clear_due()`)).rejects.toMatchObject({ code: "42501" });
   });
   it("is past its keeping period 12 months after the last change", () => {

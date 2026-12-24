@@ -382,7 +382,7 @@ try {
     && (await mgr.p.getByRole("button", { name: "Berlakukan" }).count()) === 0]);
   await mgr.p.goto(`${BASE}/komisi`);
   await mgr.p.getByText("Anda tidak memiliki akses ke rekap komisi.").waitFor();
-  flow.push(["the manager has no Rekap Komisi & Batch", true]);
+  flow.push(["the manager has no Rekap Komisi", true]);
   await mgr.c.close();
 
   // BC Ayu: Komisi Saya — her own rows only, no patient names.
@@ -400,7 +400,7 @@ try {
   await layouts(bc.p, `/saya/komisi?bulan=${seed.periods.waiting}`, "saya");
   await bc.p.goto(`${BASE}/komisi`);
   await bc.p.getByRole("heading", { level: 1 }).waitFor();
-  flow.push(["a BC has no Rekap Komisi & Batch", /Anda tidak memiliki akses ke rekap komisi/.test(await main(bc.p))]);
+  flow.push(["a BC has no Rekap Komisi", /Anda tidak memiliki akses ke rekap komisi/.test(await main(bc.p))]);
   await bc.c.close();
 
   // Auditor: reads without forms; admin pusat: no access.

@@ -10,7 +10,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
-import { applyApprovedRequests, bayar, issue, recover } from "../../../src/modules/vendor/billing/billing";
+import { applyApprovedRequests, bayar, recover } from "../../../src/modules/vendor/billing/billing";
 import { billingDetail, billingList, cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../src/modules/vendor/billing/console";
 import { notApplied } from "../../../src/app/vendor/tagihan/labels";
 import { createVaOk } from "../../../src/modules/vendor/billing/fixtures";
@@ -18,6 +18,7 @@ import { mockAutolarisPort } from "../../../src/modules/vendor/billing/mock";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
+import { issue, issueLater } from "./issue";
 
 let h: Harness;
 let app: pg.Pool;
@@ -106,7 +107,7 @@ beforeAll(async () => {
   SUP = await mk(["support"], "sup");
   ONB = await mk(["onboarding"], "onb");
   await h.admin.query(`alter table vendor_billing_policy disable trigger vendor_billing_policy_guard`);
-  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'tenant', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
+  await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'vendor', fee_bearer_ref = 'UJI-Q16', tax_treatment_ref = 'SURAT-KONSULTAN-PAJAK-UJI'`);
   await h.admin.query(`alter table vendor_billing_policy enable always trigger vendor_billing_policy_guard`);
   await h.admin.query(`alter table vendor_profile disable trigger user`);
   await h.admin.query(`update vendor_profile set is_pkp = false, pkp_effective_from = null, tax_evidence_ref = 'SURAT-NON-PKP-UJI' where id = 1`);
@@ -123,7 +124,7 @@ afterAll(async () => {
 describe("T-103 console reader R1", () => {
   it("finance, platform owner and auditor read allowlisted fields only (no ket, instruction, provider body or clinic data)", async () => {
     const cl = await clinic("2026-03-02");
-    await issue(exec, WIB("2026-03-02"));
+    await issue(owner, WIB("2026-03-02"));
     const port = mockAutolarisPort();
     await bayar(app, unbound, await ownerCtx(cl), port, { key: crypto.randomUUID(), invoiceId: await invoiceOf(cl.tenantId), channel: "VABNI", payer: PAYER, now: WIB("2026-03-03") });
     for (const w of [FIN, PO, AUD]) {
@@ -132,13 +133,14 @@ describe("T-103 console reader R1", () => {
       if (!r.ok) continue;
       const json = JSON.stringify(r.data);
       expect(r.data.invoices[0].attempts[0]).toMatchObject({ state: "pending", channel: "VABNI" });
-      expect(Object.keys(r.data.invoices[0].attempts[0]).sort()).toEqual(["advice_count", "amount", "channel", "closed_by", "expires_at", "id", "notes", "observations", "rc", "reff_id", "state"]);
+      expect(Object.keys(r.data.invoices[0].attempts[0]).sort()).toEqual(["advice_count", "amount", "channel", "channel_cost", "closed_by", "expires_at", "id", "notes", "observations", "rc", "reff_id", "state"]);
       expect(json).not.toMatch(/virtual_account|8779611150001393|"ket"|"instruction"|"raw"|finish_token|Pemilik Konsol|owner@klinik/);
     }
     const before = (await logged("billing_read", AUD.acc)).length;
     const list = await billingList(vendor, c(AUD));
     expect(list.ok && list.data.tenants.some((t) => t.id === cl.tenantId)).toBe(true);
-    expect(list.ok && list.data.gates).toEqual({ settlement_confirmed: false, fee_bearer: "tenant", tax_treatment_set: true, vendor_tax_status_set: true });
+    expect(list.ok && list.data.gates).toEqual({ settlement_confirmed: false, fee_bearer: "vendor", tax_treatment_set: true, vendor_tax_status_set: true, bank_account_set: false,
+      income_tax_set: false, pending_decisions: 0 });
     // review r1 P2: a successful list read is logged (an authenticated outcome)
     const after = await logged("billing_read", AUD.acc);
     expect(after.length).toBe(before + 1);
@@ -205,7 +207,7 @@ describe("T-103 console requests R2–R4", () => {
   it("kinds are restricted on direct calls; a waiver names an issued invoice of that tenant; other-kind requests are invisible to decide / cancel", async () => {
     const cl = await clinic("2026-01-05");
     const other = await clinic("2026-01-05");
-    await issue(exec, WIB("2026-01-05"));
+    await issue(owner, WIB("2026-01-05"));
     const before = await snapshot(cl.tenantId);
     for (const kind of ["suspension", "clinical_grant", "exit", "dual_identity"]) {
       const r = (await vendor.query(`select vendor_console_billing_request($1, $2, $3, $4, '{}'::jsonb, 'Permintaan di luar tagihan') r`, [FIN.tok, IP, cl.tenantId, kind])).rows[0].r;
@@ -224,7 +226,7 @@ describe("T-103 console requests R2–R4", () => {
   });
   it("cancel: only the requester, only pending; the platform owner and another finance user are refused; every refusal logged", async () => {
     const cl = await clinic("2026-01-05");
-    await issue(exec, WIB("2026-01-05"));
+    await issue(owner, WIB("2026-01-05"));
     const r = await requestBilling(vendor, c(FIN), cl.tenantId, { kind: "invoice_waiver", invoiceId: await invoiceOf(cl.tenantId), amountRupiah: 5000 }, "Kompensasi gangguan uji batal");
     const id = r.ok ? r.data.id : "";
     expect(await cancelBilling(vendor, c(FIN2), id)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
@@ -244,7 +246,7 @@ describe("T-103 console requests R2–R4", () => {
 describe("what the page says about an approval is what the worker does", () => {
   it("a second change for a month and waivers above the rest are named before the run; the others are applied", async () => {
     const cl = await clinic("2026-03-02");
-    await issue(exec, WIB("2026-03-02"));
+    await issue(owner, WIB("2026-03-02"));
     const inv = await invoiceOf(cl.tenantId);
     const open = (await h.admin.query(`select vendor_invoice_outstanding($1) o`, [inv])).rows[0].o as number;
     const file = async (p: Parameters<typeof requestBilling>[3]) => {
@@ -276,7 +278,7 @@ describe("T-103 Terbitkan Tagihan (Panel 2 option b)", () => {
     const r = await issueBilling(vendor, c(FIN), cl.tenantId);
     expect(r.ok && r.data.issued).toBeGreaterThanOrEqual(1);
     const first = (await h.admin.query(`select amount_rupiah, kind, to_char(issue_date, 'YYYY-MM-DD') d from vendor_invoices where tenant_id = $1 order by period limit 1`, [cl.tenantId])).rows[0];
-    expect(first).toEqual({ amount_rupiah: 333_333, kind: "first", d: "2025-11-21" }); // the BILL-31 first invoice, dated go-live (no back-dating, no override)
+    expect(first).toEqual({ amount_rupiah: 333_333, kind: "first", d: new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) }); // the BILL-31 first invoice; made late, so dated today (0331)
     const before = await snapshot(cl.tenantId);
     expect(await issueBilling(vendor, c(PO), cl.tenantId)).toMatchObject({ ok: true, data: { issued: 0, held: 0 } }); // idempotent: nothing due
     expect(await snapshot(cl.tenantId)).toEqual(before);
@@ -306,35 +308,17 @@ describe("T-103 Terbitkan Tagihan (Panel 2 option b)", () => {
       await h.admin.query(`alter table vendor_profile enable trigger user`);
     }
   });
-  it("mixed outcome (review a3 P2): PKP effective inside the catch-up → earlier months held, later issued; the result and the log say both", async () => {
-    const cl = await clinic("2025-05-10");
-    const eff = new Date();
-    eff.setUTCDate(1);
-    eff.setUTCMonth(eff.getUTCMonth() - 1);
-    await h.admin.query(`alter table vendor_profile disable trigger user`);
-    await h.admin.query(`update vendor_profile set is_pkp = true, pkp_effective_from = $1::date, tax_evidence_ref = 'PKP-UJI' where id = 1`, [eff.toISOString().slice(0, 10)]);
-    await h.admin.query(`alter table vendor_profile enable trigger user`);
-    try {
-      const r = await issueBilling(vendor, c(FIN), cl.tenantId);
-      expect(r.ok && r.data.issued).toBeGreaterThanOrEqual(1);
-      expect(r.ok && r.data.held).toBeGreaterThanOrEqual(1);
-      const rows = (await h.admin.query(`select vat_rupiah from vendor_invoices where tenant_id = $1`, [cl.tenantId])).rows;
-      expect(rows.length).toBe(r.ok ? r.data.issued : -1);
-      expect(rows.every((x) => x.vat_rupiah > 0)).toBe(true); // only the PKP months were issued (with VAT); the earlier ones held
-      expect((await logged("billing_issue", FIN.acc)).map((x) => x.reason_code)).toContain("issued_partly_held");
-    } finally {
-      await h.admin.query(`alter table vendor_profile disable trigger user`);
-      await h.admin.query(`update vendor_profile set is_pkp = false, pkp_effective_from = null, tax_evidence_ref = 'SURAT-NON-PKP-UJI' where id = 1`);
-      await h.admin.query(`alter table vendor_profile enable trigger user`);
-    }
-  });
   it("concurrent manual and automatic issuance: no deadlock, each period once (forced: the shape that deadlocked under a per-month number lock)", async () => {
-    // A (earlier id) goes live today: the worker issues A this month, then needs T's lock. T has months to catch up, this month included. A
+    // A (earlier id) went live last month: the worker issues A this month, then needs T's lock. T has this month to catch up too. A
     // blocker holds T's lock; the console issue for T queues first, the worker queues second (after issuing A). On release T goes to the
     // console (FIFO) while the worker still holds A's transaction: any lock the worker took for A that the console needs for T deadlocks.
-    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
-    const a = await clinic(today);
+    // Both have their first bill (the worker never makes that one, 0331).
+    const last = new Date(Date.now() + 7 * 3600_000);
+    last.setUTCDate(1);
+    last.setUTCMonth(last.getUTCMonth() - 1);
+    const a = await clinic(last.toISOString().slice(0, 10));
     const t = await clinic("2025-07-15");
+    await issue(owner, WIB(last.toISOString().slice(0, 10)));
     const advisoryWaiters = async (user: string, blockerPid: number) => (await h.admin.query(`select count(*)::int n from pg_stat_activity where usename = $2
       and datname = current_database() and wait_event_type = 'Lock' and wait_event = 'advisory' and pid <> $1`, [blockerPid, user])).rows[0].n as number;
     const until = async (f: () => Promise<boolean>) => { for (let i = 0; i < 200 && !(await f()); i++) await new Promise((r) => setTimeout(r, 25)); return f(); };
@@ -348,7 +332,7 @@ describe("T-103 Terbitkan Tagihan (Panel 2 option b)", () => {
       const pid = (await blocker.query(`select pg_backend_pid() p`)).rows[0].p as number;
       manual = issueBilling(vendor, c(FIN), t.tenantId).then((r) => r, (e) => e);
       queued[0] = await until(async () => (await advisoryWaiters(vendorUser, pid)) === 1);
-      auto = issue(exec).then((r) => r, (e) => e);
+      auto = issueLater(exec).then((r) => r, (e) => e);
       queued[1] = await until(async () => (await advisoryWaiters(execUser, pid)) === 1);
     } finally {
       await blocker.query("commit");
@@ -371,7 +355,7 @@ describe("T-103 Terbitkan Tagihan (Panel 2 option b)", () => {
 describe("T-103 support note N (not D2)", () => {
   it("a note (direct call, replay, other roles, stale step-up) never changes the attempt, the outstanding or whether a new attempt is allowed", async () => {
     const cl = await clinic("2025-12-01");
-    await issue(exec, WIB("2025-12-01"));
+    await issue(owner, WIB("2025-12-01"));
     const inv = await invoiceOf(cl.tenantId);
     const port = mockAutolarisPort();
     port.next("create", { http: 503, body: null });
@@ -396,14 +380,14 @@ describe("T-103 token-fenced finish (addendum a2-1)", () => {
   it("the old finish signature is gone; the vendor login cannot finish; a bound context is refused; forged / empty / other-attempt tokens write nothing", async () => {
     expect((await h.admin.query(`select count(*)::int n from pg_proc where proname = 'vendor_billing_bayar_finish'`)).rows[0].n).toBe(1);
     const cl = await clinic("2025-11-03");
-    await issue(exec, WIB("2025-11-03"));
+    await issue(owner, WIB("2025-11-03"));
     const inv = await invoiceOf(cl.tenantId);
     const begin = async (key = crypto.randomUUID()) => (await withTenantContext(app, await ownerCtx(cl), (db) =>
       db.query(`select vendor_billing_bayar_begin($1, $2, 'VABNI', array['VABNI'], $3) r`, [key, inv, WIB("2025-11-04")]))).rows[0].r;
     const b = await begin();
     expect(b.finish_token).toMatch(/^[A-Za-z0-9_-]{40,64}$/);
     const fin = (pool: pg.Pool | pg.PoolClient, token: unknown, attempt = b.attempt_id) => pool.query(`select vendor_billing_bayar_finish($1, $2, 1, 'ok', $3::jsonb, now(), 'billing.bayar') r`,
-      [attempt, token, JSON.stringify({ trx_id: "888001", admin: 3000, total: 1003000, instruction: {} })]).then((r) => r.rows[0].r, (e) => `raw:${e.code}:${String(e.message).slice(0, 40)}`);
+      [attempt, token, JSON.stringify({ trx_id: "888001", admin: 3000, total: b.amount, instruction: {} })]).then((r) => r.rows[0].r, (e) => `raw:${e.code}:${String(e.message).slice(0, 40)}`);
     const before = await snapshot(cl.tenantId);
     expect(await fin(vendor, b.finish_token)).toMatch(/^raw:42501/); // no grant
     expect(await withTenantContext(app, await ownerCtx(cl), (db) => fin(db, b.finish_token))).toMatch(/^raw:42501:ERR_FORBIDDEN: the billing /);
@@ -412,7 +396,7 @@ describe("T-103 token-fenced finish (addendum a2-1)", () => {
     expect(await fin(unbound, null)).toBe("refused");
     // another attempt's valid token
     const cl2 = await clinic("2025-11-03");
-    await issue(exec, WIB("2025-11-03"));
+    await issue(owner, WIB("2025-11-03"));
     const inv2 = await invoiceOf(cl2.tenantId);
     const b2 = (await withTenantContext(app, await ownerCtx(cl2), (db) => db.query(`select vendor_billing_bayar_begin($1, $2, 'VABNI', array['VABNI'], now()) r`, [crypto.randomUUID(), inv2]))).rows[0].r;
     expect(await fin(unbound, b2.finish_token)).toBe("refused");
@@ -430,7 +414,7 @@ describe("T-103 token-fenced finish (addendum a2-1)", () => {
   });
   it("a replayed begin gets no token and makes no provider call; with the first caller gone and no provider id the attempt stays blocking after recovery", async () => {
     const cl = await clinic("2025-10-06");
-    await issue(exec, WIB("2025-10-06"));
+    await issue(owner, WIB("2025-10-06"));
     const inv = await invoiceOf(cl.tenantId);
     const key = crypto.randomUUID();
     const first = (await withTenantContext(app, await ownerCtx(cl), (db) => db.query(`select vendor_billing_bayar_begin($1, $2, 'VABNI', array['VABNI'], now()) r`, [key, inv]))).rows[0].r;

@@ -10,6 +10,7 @@ import { Suspense } from "react";
 import { DataTable } from "../../../../../components/templates/data-table";
 import { FormRow, FormSection } from "../../../../../components/templates/form-page";
 import { PersonCell } from "../../../../../components/templates/person";
+import { TwoStacks } from "../../../../../components/templates/settings-frame";
 import { PageTitle } from "../../../../../components/templates/templates";
 import type { Role } from "../../../../../auth/policy";
 import { LinkTabs } from "../../../../../components/ui/link-tabs";
@@ -17,7 +18,7 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { Button } from "../../../../../components/ui/button";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { formatPhone } from "../../../../../lib/phone";
-import { type Interval, licenceComplete } from "../../../../../modules/org/branches/branches";
+import { type Interval, licenceComplete, licenceGaps } from "../../../../../modules/org/branches/branches";
 import { PengaturanFrame, PengaturanRefused } from "../../frame";
 import { type DetailData, loadBranch } from "../data";
 import { ActiveToggle, AddClosureForm, DeviceForm, HoursForm, ProfileForm, RemoveClosure, RoomForm, ServicesForm } from "../forms";
@@ -25,7 +26,7 @@ import { ABOUT, DAYS, DEVICE_LABEL, ROOM_LABEL, TABS, type TabId, TZ_LABEL } fro
 import { OpenSection } from "./open-section";
 import { ResponsibleNote } from "./responsible-note";
 
-export const metadata: Metadata = { title: "Cabang — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Cabang" };
 const muted = "m-0 text-sm text-muted-foreground";
 const LIST = "m-0 grid list-none divide-y divide-border p-0";
 const ITEM = "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0";
@@ -75,13 +76,14 @@ function cardsOf(tab: TabId, p: Data): React.ReactNode {
       const from = localDate(b.publishFrom, tz);
       const until = localDate(b.publishUntil, tz);
       return (
-        <>
+        <TwoStacks left={<>
           {profile("identitas", "Identitas", [["Nama cabang", b.name], ["Kode", b.code], ["Zona waktu", TZ_LABEL[tz]], ["Alamat", b.address]])}
-          {profile("kontak", "Nomor WhatsApp", [["Nomor", b.whatsappNumber && formatPhone(b.whatsappNumber)]])}
           {profile("lokasi", "Lokasi & Peta", [["Tautan peta", b.mapUrl]])}
+        </>} right={<>
+          {profile("kontak", "Nomor WhatsApp", [["Nomor", b.whatsappNumber && formatPhone(b.whatsappNumber)]])}
           {profile("situs", "Situs", [["Tayang mulai", from && dayLabel(from)], ["Tayang sampai", until ? dayLabel(until) : from && "Tanpa batas"]],
             from ? "Halaman cabang ini tampil di situs klinik pada rentang tanggal ini." : "Halaman cabang ini belum tampil di situs klinik karena tanggal mulai belum diisi.")}
-        </>
+        </>} />
       );
     }
     case "jam":
@@ -176,7 +178,7 @@ function cardsOf(tab: TabId, p: Data): React.ReactNode {
 
 // The sections of Pengaturan that open on a tab of a branch (../jam, ../ruang).
 // On a wide page the cards of these tabs stand in pairs; one form or a short table keeps its reading width.
-const BODY: Partial<Record<TabId, "pair">> = { profil: "pair", jam: "pair", ruang: "pair" };
+const BODY: Partial<Record<TabId, "pair" | "fill">> = { profil: "fill", jam: "pair", ruang: "pair" };
 const SECTION_OF: Partial<Record<TabId, string>> = { jam: "jam-operasional", ruang: "ruang-alat" };
 const READ_ONLY = new Set<TabId>(["profil", "layanan", "izin"]); // for the manager
 
@@ -212,7 +214,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const tab: TabId = tabs.find((t) => t.id === bagian)?.id ?? "profil";
   const href = (t: TabId) => `/pengaturan/cabang/${b.id}${t === "profil" ? "" : `?bagian=${t}`}`;
   const chosen = p.staff.find((s) => s.id === b.responsibleStaffId);
-  const gaps = [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter(Boolean);
+  const gaps = licenceGaps(b);
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle

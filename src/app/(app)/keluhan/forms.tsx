@@ -37,7 +37,7 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targe
   const [kind, setKind] = useState(kinds[0]);
   const pre = visits.find((v) => v.visit_id === preset);
   return (
-    <form action={act} aria-label="Laporkan keluhan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
+    <form action={act} aria-label="Laporkan keluhan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
       {branch && <input type="hidden" name="branch" value={branch} />}
       {pharmacist && kind === "klinis" && <input type="hidden" name="source" value="pharmacist" />}

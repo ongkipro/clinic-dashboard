@@ -24,12 +24,13 @@ export async function call<T>(fn: () => Promise<T>, Err: new (c: ErrorCode, r?: 
   }
 }
 
-export type TaxProfileInput = { isPkp: boolean; pkpEffectiveFrom?: string | null; npwp?: string | null; reason: string };
+export type TaxProfileInput = { isPkp: boolean; pkpEffectiveFrom?: string | null; npwp?: string | null; taxAddress?: string | null; reason: string };
 export async function setTaxProfile(db: pg.ClientBase, key: string, i: TaxProfileInput) {
   await assertProductionGoLive(db);
   const p: Record<string, Json> = { is_pkp: i.isPkp, reason: i.reason };
   if (i.pkpEffectiveFrom !== undefined) p.pkp_effective_from = i.pkpEffectiveFrom;
   if (i.npwp !== undefined) p.npwp = i.npwp;
+  if (i.taxAddress !== undefined) p.tax_address = i.taxAddress;
   const out = await call(() => runCommand<string>(db, { command: "tax_profile_set", key, body: p }, async (c) =>
     (await c.query(`select tax_profile_set($1, $2::jsonb) as r`, [key, JSON.stringify(p)])).rows[0].r));
   if (!out.ok) throw out.error;
@@ -37,10 +38,11 @@ export async function setTaxProfile(db: pg.ClientBase, key: string, i: TaxProfil
 }
 
 export type TaxProfile = {
-  npwp: string | null; is_pkp: boolean; pkp_effective_from: string | null; pkp_now: boolean; vat_gate_open: boolean; can_change: boolean;
+  npwp: string | null; tax_address?: string | null; is_pkp: boolean; pkp_effective_from: string | null; pkp_now: boolean; vat_gate_open: boolean; can_change: boolean;
   turnover_12m: number; as_of: string; warning: "none" | "near" | "over";
   // 0261 (rulebook 95): the current book year with the figure finance added, and the day of the first bill here
   book_year?: number; turnover_year?: number; turnover_opening?: { amount: number; source: string; at: string; by: string | null } | null; data_since?: string | null;
+  turnover_last_year?: number; // 0352 (T5)
   year_over?: boolean; can_add_turnover?: boolean;
   history: { id: string; npwp: string | null; is_pkp: boolean; pkp_effective_from: string | null; reason: string; changed_at: string; changed_by: string }[];
 };

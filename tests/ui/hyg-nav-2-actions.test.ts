@@ -8,14 +8,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[] }));
+const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[], args: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", () => ({
   withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) =>
-    fn({ query: async (sql: string) => { io.sql.push(sql); return { rows: [] }; } }),
+    fn({ query: async (sql: string, args?: unknown[]) => { io.sql.push(sql); io.args.push(args); return { rows: [] }; } }),
 }));
 
 const T = "00000000-0000-4000-8000-000000000001";
@@ -44,6 +44,16 @@ describe("Gudang & Depot actions — PH / PU only, before any command (review r1
       expect(await moveAction({}, form({ ...move, ...rendered(role, b) })), role).toEqual({ error: "Peran Anda tidak dapat mengubah depot.", n: 0 });
       expect(io.sql, role).toEqual([]);
     }
+  });
+  it("a treatment-room depot is created with its room; another kind never carries one, and a made-up room is refused (d-start)", async () => {
+    const { createDepotAction } = await import("../../src/app/(app)/stok/depot/actions");
+    io.ctx = ctx("pharmacist", "b1");
+    const sent = async (over: Record<string, string>) => { io.sql = []; io.args = []; const r = await createDepotAction({}, form({ ...create, ...over, ...rendered("pharmacist", "b1") })); return { r, args: JSON.stringify(io.args) }; };
+    expect((await sent({ kind: "ruang", room: "ruang satu" })).r.error).toBe("Pilih ruang tindakan dari daftar.");
+    expect(io.sql).toEqual([]);
+    // the command sends a fingerprint of what it was asked: the room counts for a treatment-room depot only
+    expect((await sent({ kind: "ruang", room: U(61) })).args).not.toBe((await sent({ kind: "ruang" })).args);
+    expect((await sent({ kind: "apotek", room: U(61) })).args).toBe((await sent({ kind: "apotek" })).args);
   });
   it("pharmacist and purchasing reach the depot commands", async () => {
     const { createDepotAction, moveAction } = await import("../../src/app/(app)/stok/depot/actions");

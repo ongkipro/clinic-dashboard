@@ -185,7 +185,7 @@ export function ProfileForm({ title, description, ctx, branch, section, initial,
             <Field label="Nomor izin klinik">{(c) => <input {...c} className={input} name="licence_number" defaultValue={v("licence_number")} placeholder="Masukkan nomor izin klinik" />}</Field>
             <Field label="NIB" help="13 digit">{(c) => <FormInput {...c} lock="digits" maxLength={13} name="nib" defaultValue={v("nib")} placeholder="Contoh: 1234567890123" />}</Field>
             <Field label="Kode fasyankes">{(c) => <FormInput {...c} lock="code" name="facility_code" defaultValue={v("facility_code")} placeholder="Masukkan kode fasyankes" />}</Field>
-            <Field label="ID organisasi SATUSEHAT">{(c) => <FormInput {...c} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
+            <Field label="ID organisasi SATUSEHAT" help="Dari SATUSEHAT Platform milik Kementerian Kesehatan, setelah klinik terdaftar di sana.">{(c) => <FormInput {...c} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
             <Field label="Penanggung jawab klinik" help={staff?.some((s) => !s.unfit) ? "Hanya staf aktif dengan peran Penanggung Jawab Klinik di cabang ini." : <>Belum ada staf dengan peran Penanggung Jawab Klinik di cabang ini. Beri peran itu dulu di <Link href="/staf">Data Staf</Link>.</>}>
               {(c) => (
                 <FormCombobox {...c} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">

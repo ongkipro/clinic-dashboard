@@ -123,9 +123,9 @@ try {
   // "/" is a placeholder outside the app shell: start from a page inside it, then use the menu.
   await m.goto(`${BASE}/pengaturan`);
   const menu = m.getByRole("navigation", { name: "Menu utama" });
-  await menu.getByRole("link", { name: "Jadwal Staf" }).click(); // in the group of this page (Staf & Pengaturan), which starts open (UX4D-03)
+  await menu.getByRole("link", { name: "Jadwal Praktik" }).click(); // in the group of this page (Staf & Pengaturan), which starts open (UX4D-03)
   await m.waitForURL(/\/jadwal-staf/);
-  await m.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor();
+  await m.getByRole("heading", { name: "Jadwal Praktik", exact: true }).waitFor();
   // The title is also in the Suspense fallback: wait for the streamed body (its hours heading) before reading the page (W20 round 3).
   await m.locator("main:visible").getByRole("heading", { level: 2, name: /^Jam buka & libur / }).waitFor();
   // The page writes times the Indonesian way, 07.00 (`dot()` in page.tsx since HYG-AUDIT-1); the spec had kept "07:00" (W20 round 3).
@@ -256,7 +256,7 @@ try {
   f.on("console", onConsole);
   await signIn(f, seed.people.fo.email, false); // FO/cashier is not a TOTP role (policy TOTP_ROLES)
   await f.goto(`${BASE}/jadwal-staf`);
-  await f.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor(); await loaded(f);
+  await f.getByRole("heading", { name: "Jadwal Praktik", exact: true }).waitFor(); await loaded(f);
   flow.push(["the FO sees the permission state and no week form", (await main(f)).includes("Anda tidak memiliki akses ke jadwal staf") && (await form(f, "Jadwal minggu ini").count()) === 0]);
   await fCtx.close();
 } catch (e) {

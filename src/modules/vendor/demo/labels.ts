@@ -16,7 +16,7 @@ export const STATE_LABEL: Record<DemoState, string> = {
   demo: "Demo",
   penawaran: "Penawaran",
   ditolak: "Ditolak",
-  jadi_tenant: "Jadi Tenant",
+  jadi_tenant: "Bergabung",
 };
 // UI-3: colour + symbol + word (StatusBadge tones). A new application waits for someone; a closed one is locked or done.
 export const STATE_TONE: Record<DemoState, "warning" | "neutral" | "locked" | "success"> = {
@@ -33,8 +33,9 @@ export const isDemoState = (v: unknown): v is DemoState => typeof v === "string"
 // What vendor_console_demo_application_clear (0228) leaves in place of the number: no real number, so it marks a cleared application.
 export const CLEARED_NAME = "Data dihapus";
 export const CLEARED_WHATSAPP = "+6280000000000";
-// ACCESS-14: an application is kept 12 months after its last change, then cleared (draft period, for the lawyer).
+// ACCESS-14: an application is kept 12 months after its last change, then cleared (0334, data_clearing_rules). Told by hand 3x24 hours before.
 export const KEEP_MONTHS = 12;
+export const TOLD_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", phone: "Telepon", unreachable: "Tidak bisa dihubungi" };
 export function pastKeep(changedAt: string, now: Date): boolean {
   const d = new Date(changedAt);
   d.setUTCMonth(d.getUTCMonth() + KEEP_MONTHS);

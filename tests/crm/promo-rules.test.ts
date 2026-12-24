@@ -119,9 +119,9 @@ let svc: string; let cream: string; let drug: string; let text: string; let META
 const pnid = "990000000077";
 const pdf = (s: string) => Buffer.from(`%PDF-1.7\n${s}\n%%EOF\n`);
 async function counsel(o: P, decision: "approved" | "revoked") {
-  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
+  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
     expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [o.tenantId])).rows[0].id as string;
+  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [o.tenantId])).rows[0].id as string;
   const file = (await h.admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
   await as(o, (db) => decideEvidence(db, item, file, decision, decision === "revoked" ? "Dicabut untuk uji" : undefined,
     decision === "approved" ? new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10) : undefined));

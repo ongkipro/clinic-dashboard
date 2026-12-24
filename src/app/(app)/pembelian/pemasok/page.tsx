@@ -14,7 +14,7 @@ import { loadSuppliers } from "../data";
 import { branchQ, Main, NotOkState, wideRole } from "../frame";
 import { canSee, matches, SEGMENTS } from "../labels";
 
-export const metadata: Metadata = { title: "Pemasok — Pembelian — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Pemasok — Pembelian" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;

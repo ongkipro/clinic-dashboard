@@ -1,5 +1,5 @@
 // Staff schedules (PR-48, UX-33; T-043, DEC-053). Every call runs inside withTenantContext. Writes go
-// through roster_set_week / leave_add / leave_cancel (migration 0060); booking (T-044) reads through
+// through roster_set_week / leave_add / leave_cancel / leave_return (migrations 0060, 0341); booking (T-044) reads through
 // staff_available and roster_window. Dates are branch-local "YYYY-MM-DD", times "HH:MM" ("24:00" allowed).
 import type pg from "pg";
 import { CommandError, type ErrorCode } from "../../../lib/command";
@@ -42,6 +42,18 @@ export async function addLeave(db: pg.ClientBase, i: { branchId: string; staffId
 
 export async function cancelLeave(db: pg.ClientBase, id: string, reason: string): Promise<void> {
   await call(() => db.query(`select leave_cancel($1, $2)`, [id, reason]));
+}
+
+// Back at work before the leave ends (0341): from today the person can be planned again; the days already taken stay.
+export async function returnFromLeave(db: pg.ClientBase, id: string): Promise<void> {
+  await call(() => db.query(`select leave_return($1)`, [id]));
+}
+
+/** The other branches where this person works: a leave counts at its own branch only (PR-48). */
+export async function otherBranches(db: pg.ClientBase, staffId: string, branchId: string): Promise<string[]> {
+  const r = await db.query<{ name: string }>(`select distinct b.name from staff_branches sb join branches b on b.tenant_id = sb.tenant_id and b.id = sb.branch_id
+    where sb.staff_id = $1 and sb.branch_id <> $2 order by 1`, [staffId, branchId]);
+  return r.rows.map((x) => x.name);
 }
 
 // The week as stored (RLS: booking roles at the branch, or the staff themselves).

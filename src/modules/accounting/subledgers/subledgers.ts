@@ -115,7 +115,7 @@ export const recordVatPayment = (db: pg.ClientBase, key: string, f: VatFact) => 
 // Setoran QRIS/EDC (HYG-AUDIT-37, migration 0174; spec 11 GatewaySettlementReceived; SET-14 MDR borne by the clinic): finance records one
 // acquirer payout per branch and method — gross cleared from Kliring gateway, received in the bank, the MDR fee is their difference.
 // Integer rupiah; the database refuses a payout above the open clearing, a reused reference and a future date, and posts the entry.
-export const SETTLEMENT_METHODS = ["qris", "qris_manual", "edc", "va", "payment_link"] as const;
+export const SETTLEMENT_METHODS = ["qris", "qris_manual", "edc", "va", "payment_link", "paylater"] as const;
 export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
 export type GatewaySettlement = { branchId: string; method: SettlementMethod; settledOn: string; gross: number; received: number; reference: string };
 export async function recordGatewaySettlement(db: pg.ClientBase, key: string, f: GatewaySettlement) {
