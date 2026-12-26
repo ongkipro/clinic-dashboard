@@ -4,6 +4,8 @@ import * as React from "react"
 import { cn } from "cn"
 import { Avatar as AvatarPrimitive } from "radix-ui"
 
+import { personTone } from "./tile"
+
 function Avatar({
   className,
   size = "default",
@@ -16,7 +18,7 @@ function Avatar({
       data-slot="avatar"
       data-size={size}
       className={cn(
-        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6",
+        "group/avatar relative flex size-8 shrink-0 rounded-full select-none data-[size=lg]:size-10 data-[size=sm]:size-6",
         className
       )}
       {...props}
@@ -40,15 +42,18 @@ function AvatarImage({
   )
 }
 
+/** Initials. With `name` they stand on that person's own cool pair (personTone); without one the ground is neutral. */
 function AvatarFallback({
   className,
+  name,
   ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
+}: React.ComponentProps<typeof AvatarPrimitive.Fallback> & { name?: string }) {
   return (
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
       className={cn(
-        "flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",
+        "size-full text-xs",
+        name ? cn("person-mark", personTone(name)) : "flex items-center justify-center rounded-full bg-muted font-medium text-foreground",
         className
       )}
       {...props}

@@ -1,7 +1,7 @@
 import { cn } from "cn"
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  // Static: DESIGN.md forbids looping animations on admin dashboards.
+  // Flat and still: nothing loops (DESIGN.md Motion).
   return (
     <div
       data-slot="skeleton"
