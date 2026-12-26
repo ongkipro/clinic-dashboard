@@ -202,16 +202,23 @@ last_resort() { # name expected-tenants pgbackrest-restore-options...
 last_resort immediate 30 "--set=$label" --type=immediate --target-action=promote
 last_resort time 35 --type=time --target-action=promote "--target=$target"
 
-# WAL dropped with a healthy repository (written faster than archive-push-queue-max allows): the archive command fails once per dropped file, so
-# pg_stat_archiver, and with it the backup probe, sees the gap; then PostgreSQL goes on and pg_wal does not grow. Also with a quiet log level.
+# WAL written faster than archive-push-queue-max allows is dropped: the archive command fails once per dropped file, so pg_stat_archiver, and with it the
+# backup probe, sees the gap; then PostgreSQL goes on and pg_wal does not grow. Also with a quiet log level. The repository gets its stanza only after the
+# first drop: until then no file can leave the queue, so the second one always passes the limit, on a slow runner too; from then on a file that is alone
+# in the queue (below the limit, never dropped) is archived.
 echo "== a write burst past archive-push-queue-max"
 docker run -d --name "$src-drop" --network "$net" "${env[@]}" -e POSTGRES_DB=clinic_dashboard -e PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX=16MiB -e PGBACKREST_LOG_LEVEL_CONSOLE=error "$image" >/dev/null
 wait_ready "$src-drop"
 for i in 1 2 3; do psql_in "$src-drop" -c "create table burst$i as select generate_series(1, 200000) x" -c "select pg_switch_wal()" >/dev/null; done
+for _ in $(seq 1 120); do
+  if docker logs "$src-drop" 2>&1 | grep "was dropped, not archived: failing once" >/dev/null; then break; fi
+  sleep 0.5
+done
+docker exec -u postgres "$src-drop" pgbackrest --stanza=clinic stanza-create
 seen=""
 for _ in $(seq 1 120); do
   seen="$(psql_in "$src-drop" -c "select last_failed_time is not null and last_archived_time > last_failed_time from pg_stat_archiver")"
-  if [ "$seen" = t ] && docker logs "$src-drop" 2>&1 | grep -q "was dropped, not archived: failing once" &&
+  if [ "$seen" = t ] && docker logs "$src-drop" 2>&1 | grep "was dropped, not archived: failing once" >/dev/null &&
      [ -z "$(docker exec "$src-drop" find /var/lib/postgresql/data/pg_wal/archive_status -name '*.ready')" ]; then break; fi
   seen=""
   sleep 0.5
