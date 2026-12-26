@@ -9,7 +9,11 @@ import { type Query, READERS, type Rekon, rekonIn } from "./load";
 export async function loadRekon(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | Rekon> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !(READERS as readonly string[]).includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!(READERS as readonly string[]).includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
-  return withTenantContext(await appPool(), c, (db) => rekonIn(db, q, now));
+  const r = await withTenantContext(await appPool(), c, (db) => rekonIn(db, q, now, c.actingRole), { oneSnapshot: true }); // the report and the names of its documents
+  if (r.kind !== "ok" || c.actingRole !== "finance") return r; // only finance opens Mutasi Pembayaran and takes a payout back
+  const { from, to, branch } = r.props.scope;
+  return { ...r, props: { ...r.props, payoutHref: `/keuangan/mutasi?${new URLSearchParams({ dari: from, sampai: to, ...(branch ? { cabang: branch } : {}) })}#h-settlement` } };
 }

@@ -1,20 +1,38 @@
 // Pemulihan Akses section of the staff detail (IAM-15), rendered for the Owner only: the open recovery link (deadline, Batalkan), or the
 // Pulihkan Akses sheet. Reads the grant under RLS (owner-only policy) in the request's active context.
-import { openRecovery } from "../../../auth/recovery";
+import { helpState, openRecovery } from "../../../auth/recovery";
 import { withTenantContext } from "../../../db/rls/context";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { CancelRecovery, IssueRecovery } from "./pulihkan-forms";
+import { AskHelp, CancelRecovery, IssueRecovery } from "./pulihkan-forms";
 
 const time = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
+const HELP = {
+  wanted: "Permintaan sudah dikirim. Tim KlinikMu akan menghubungi orangnya.",
+  checked: "Identitasnya sudah diperiksa. Menunggu persetujuan orang kedua di KlinikMu.",
+  open: "Disetujui. Tautannya sudah diberikan langsung kepada orangnya.",
+} as const;
+
 export async function RecoverySection({ staffId, name, ctx }: { staffId: string; name: string; ctx: RenderedContext }) {
-  const rc = await requestContext({ activity: false });
+  const rc = await requestContext();
   if (rc.kind !== "ok" || rc.active.context.actingRole !== "owner") return null;
-  const open = await withTenantContext(await appPool(), rc.active.context, (db) => openRecovery(db, staffId));
+  const { open, help } = await withTenantContext(await appPool(), rc.active.context, async (db) => ({ open: await openRecovery(db, staffId), help: await helpState(db, staffId) }));
+  if (help?.byPlatform) {
+    return (
+      <div className="grid gap-3">
+        <p className="m-0 text-sm text-muted-foreground">
+          Akun ini dipulihkan oleh KlinikMu, karena pemiliknya juga Owner atau memakainya di tempat lain. Dua orang dari KlinikMu memeriksa identitasnya lebih dulu.
+        </p>
+        {help.state && help.expiresAt
+          ? <p className="m-0 text-sm" role="status">{HELP[help.state]} Berlaku sampai {time.format(help.expiresAt)} WIB.</p>
+          : <AskHelp staffId={staffId} name={name} ctx={ctx} />}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-3">
-      <p className="m-0 text-sm text-[var(--label-2)]">
+      <p className="m-0 text-sm text-muted-foreground">
         Untuk staf yang lupa kata sandi atau kehilangan aplikasi autentikator. Pemulihan dicatat di Log Audit dan diberitahukan ke staf
         dan Owner.
       </p>

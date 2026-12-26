@@ -2,6 +2,8 @@
 // PR-63 boundary: Admin Pusat configures branches, catalog, staff, settings drafts and the public site; this screen shows
 // setup completeness, pending configuration and what waits for the Owner — never revenue, cash, commission, prices or any
 // patient or clinical data. The types below carry counts, names of branches / staff / roles, and links only.
+import type { Deadline } from "../../../../modules/privacy/deadlines";
+import { type Attention, deadlineAttention } from "../owner/model";
 import type { ListState } from "../../../../components/templates/templates";
 
 // Who decides an approval type first (APPROVAL_TYPES order); the Owner decides fallbacks only.
@@ -9,9 +11,9 @@ export const waitingFor = (approverRoles: readonly string[]) => approverRoles[0]
 
 // ── raw inputs (from existing readers; see data.ts) ─────────────────────────────────────────────────────────────────
 export type CredentialLite = { staffId: string; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; kind: string; profession: string;
-  validFrom: string; expiresOn: string | null; superseded: boolean };
+  branchId: string | null; validFrom: string; expiresOn: string | null; superseded: boolean };
 export type Raw = {
-  branches: { id: string; code: string; name: string; timezone: string; licenceComplete: boolean; published: boolean }[];
+  branches: { id: string; code: string; name: string; timezone: string; licenceComplete: boolean; licenceGaps?: string[]; published: boolean }[];
   hours: Record<string, number>; // branch id → weekly intervals
   rooms: Record<string, number>; // branch id → active rooms
   services: Record<string, string[]>; // branch id → offered item ids
@@ -22,14 +24,16 @@ export type Raw = {
   approvalsPending: { id: string; type: string; typeLabel: string; waitingFor: string }[]; // own pending requests (approvals_read: requester)
   roleRequestsPending: { id: string; staffName: string; role: string; change: "grant" | "revoke"; state: "pending" | "awaiting_confirmation" }[];
   today: Record<string, string>; // branch id → branch-local YYYY-MM-DD
+  proposal?: Attention; // a change of the reminders that marketing proposed (AU-growth-vendor-8)
+  deadlines?: Deadline[] | null; // data requests and breaches, for one with the data-protection duty; null = could not be read, absent = not this person's work
 };
 
 // ── output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type IssueKey = "jam" | "ruang" | "layanan" | "harga" | "staf" | "kredensial" | "izin";
 export type Issue = { key: IssueKey; text: string; href: string };
 export type BranchSetup = { id: string; name: string; code: string; timezone: string; published: boolean; issues: Issue[]; href: string };
-export type Pending = { key: string; title: string; subtitle: string; href: string };
-export type AdminHomeData = { branches: BranchSetup[]; pendingConfig: Pending[]; waitingOwner: Pending[] };
+export type Pending = { key: string; title: string; subtitle: string; href: string; n?: number }; // n: how many wait behind the row (1 when absent)
+export type AdminHomeData = { branches: BranchSetup[]; pendingConfig: Pending[]; waitingOwner: Pending[]; attention: Attention[] };
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 export type AdminHomeProps = { state: ScreenState<AdminHomeData>; as?: "main" | "section" };
 
@@ -43,10 +47,10 @@ export const TZ: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassa
 const nf = new Intl.NumberFormat("id-ID");
 const n = (x: number) => nf.format(x);
 
-// A verified STR and a verified permit of the same profession, both in force today (as licences.completeSet).
-export function credentialsComplete(rows: CredentialLite[], today: string): boolean {
+// A verified STR and a verified permit of the same profession for this branch, both in force today (as licences.completeSet).
+export function credentialsComplete(rows: CredentialLite[], today: string, branchId: string): boolean {
   const live = rows.filter((c) => !c.superseded && c.state === "verified" && c.validFrom <= today && (c.expiresOn === null || c.expiresOn >= today));
-  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession));
+  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession && p.branchId === branchId));
 }
 
 // PR-33g: what is missing per branch, in the order Admin Pusat fixes it. Copy follows the scenario ("Jam buka belum diisi").
@@ -66,9 +70,13 @@ export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup 
   if (here.length === 0) issues.push({ key: "staf", text: "Belum ada staf", href: "/staf" });
   const today = raw.today[b.id] ?? "";
   const clinical = here.filter((s) => s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id)));
-  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today)).length;
-  if (missing > 0) issues.push({ key: "kredensial", text: `${n(missing)} staf klinis kredensialnya belum lengkap`, href: "/staf?segmen=kredensial" });
-  if (!b.licenceComplete) issues.push({ key: "izin", text: "Data izin belum lengkap", href: `${base}#izin` });
+  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today, b.id));
+  // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid STR and SIP, no treatment.
+  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini`, href: "/staf?segmen=kredensial" });
+  // Names what is missing. The responsible person can only be chosen among the staff, so a branch without one is told to invite first.
+  const head = here.some((s) => s.roles.some((r) => r.role === "facility_head" && r.branchIds.includes(b.id)));
+  const gaps = (b.licenceGaps ?? []).map((g) => (g === "penanggung jawab" && !head ? "penanggung jawab (undang dulu stafnya)" : g));
+  if (!b.licenceComplete) issues.push({ key: "izin", text: `Data izin belum lengkap${gaps.length ? `: ${gaps.join(", ")}` : ""}`, href: `${base}#izin` });
   return { id: b.id, name: b.name, code: b.code, timezone: b.timezone, published: b.published, issues, href: base };
 }
 
@@ -91,12 +99,12 @@ export function assemble(raw: Raw): AdminHomeData {
     })),
   ];
   const pendingConfig: Pending[] = [
-    ...(raw.invitationsPending > 0 ? [{ key: "undangan", title: `${n(raw.invitationsPending)} undangan staf belum diterima`, subtitle: "Undangan", href: "/staf?segmen=undangan" }] : []),
+    ...(raw.invitationsPending > 0 ? [{ key: "undangan", title: `${n(raw.invitationsPending)} undangan staf belum diterima`, subtitle: "Buka daftar undangan", href: "/staf?segmen=undangan", n: raw.invitationsPending }] : []),
     ...raw.approvalsPending.filter((a) => a.waitingFor !== "owner").map((a) => ({
       key: `ap-${a.id}`, title: a.typeLabel, subtitle: `Menunggu persetujuan ${ROLE_WORD[a.waitingFor] ?? a.waitingFor}`, href: approvalHref(a.type),
     })),
   ];
-  return { branches, pendingConfig, waitingOwner };
+  return { branches, pendingConfig, waitingOwner, attention: [...(raw.deadlines === undefined ? [] : deadlineAttention(raw.deadlines)), ...(raw.proposal ? [raw.proposal] : [])] };
 }
 
 // Admin Pusat home only (nav "AP"); every other role has its own home.

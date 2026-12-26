@@ -1,0 +1,51 @@
+"use server";
+// Jadikan Lead (PLAN 4, PR-29): one press on a conversation makes its lead. lead_create (0107) takes the branch, the contact and the patient of
+// the conversation and sets the source to WhatsApp; one open lead per conversation. Key rule of HYG-AUDIT-95/96: a refusal before the database
+// and an unknown outcome keep n (same key), an answer of the database moves it.
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { withTenantContext } from "../../../db/rls/context";
+import { CommandError } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { CLINIC_CLOSED, SENT_BEFORE } from "../../../lib/refusal-text";
+import { unsure } from "../../../lib/unsure";
+import { createLead } from "../../../modules/crm/leads/leads";
+import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
+import { appPool, requestContext } from "../../../modules/org/context/store";
+import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { nAfter } from "../kasir/retry";
+
+export type ChatLeadState = { error?: string; n?: number };
+const REASON: Record<string, string> = {
+  open_lead_exists: "Sudah ada lead terbuka untuk pasien atau percakapan ini. Bila tidak terlihat di sini, lead itu ditangani staf lain.",
+  "conversation not found": "Percakapan tidak ditemukan. Muat ulang halaman.",
+};
+const COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Peran Anda tidak dapat membuat lead.",
+  ERR_NOT_FOUND: "Percakapan tidak ditemukan. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
+  ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
+};
+
+export async function chatLeadAction(p: ChatLeadState, f: FormData): Promise<ChatLeadState> {
+  const n = p.n ?? 0;
+  const conversationId = str(f, "conversation");
+  const key = str(f, "key");
+  if (!UUID.test(key)) return { error: "Tekan Jadikan Lead sekali lagi.", n: n + 1 };
+  if (!UUID.test(conversationId)) return { error: COPY.ERR_NOT_FOUND, n };
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  let lead: string;
+  try {
+    lead = (await withTenantContext(await appPool(), rc.active.context, (db) => createLead(db, key, { source: "whatsapp", conversationId }))).leadId;
+  } catch (e) {
+    if (e instanceof GoLiveBlockedError) return { error: "Data sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n: nAfter(p, e) };
+    if (e instanceof CommandError) return { error: REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? "Lead belum bisa dibuat. Muat ulang halaman.", n: nAfter(p, e) };
+    return { error: unsure("pesan lead", e, "Lead belum pasti tersimpan. Tekan Jadikan Lead lagi untuk memastikan."), n };
+  }
+  revalidatePath("/lead");
+  revalidatePath(`/pesan/${conversationId}`); // Back shows Buka Lead, not the button again
+  redirect(`/lead/${lead}?ok=created`);
+}

@@ -6,6 +6,7 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import type { ActingContext } from "../../../../modules/org/identity";
 import { type Branch, detailIn, leagueIn, type NotFound, summaryIn } from "./load";
+import { readGoLive } from "./go-live";
 import { readOwnerSetup } from "./setup";
 
 export const OWNER_ONLY = ["owner"] as const;
@@ -38,4 +39,10 @@ export async function loadSetup(now?: Date) {
   const g = await gate();
   if (g.kind !== "ok") return [];
   return withTenantContext(await appPool(), g.context, (db) => readOwnerSetup(db, now));
+}
+// N07: the go-live points of a clinic that is not live yet; null once live, for another role, or when they cannot be read.
+export async function loadGoLive() {
+  const g = await gate();
+  if (g.kind !== "ok") return null;
+  return withTenantContext(await appPool(), g.context, readGoLive);
 }

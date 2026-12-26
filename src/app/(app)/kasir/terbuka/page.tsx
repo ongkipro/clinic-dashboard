@@ -1,46 +1,31 @@
 // Kasir ▸ Tagihan Terbuka (19:113): issued tagihan still owing (belum dibayar, sebagian), oldest first.
+import { Search } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ListPage, Row, RowList } from "../../../../components/templates/templates";
+import { activeZone } from "../../active-zone";
+import { BranchSelect } from "../../../../components/shell/branch-select";
+import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
-import { StatusBadge } from "../../../../components/ui/status-badge";
-import { loadQueue } from "../data";
-import { BranchChips, Main, NotOkState, wide } from "../frame";
-import { patientLabel, payState, rp, SEGMENTS, when } from "../labels";
+import { loadOpen } from "../data";
+import { Main, NotOkState, TIGHT, wide } from "../frame";
+import { PAYERS, rp, SEGMENTS } from "../labels";
+import { OpenBills } from "./table";
 
-export const metadata: Metadata = { title: "Tagihan Terbuka — Kasir — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Tagihan Terbuka · Kasir" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const d = await loadQueue(typeof sp.cabang === "string" ? sp.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan Terbuka" />;
+  const d = await loadOpen(typeof sp.cabang === "string" ? sp.cabang : undefined);
+  if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan Terbuka" page="/kasir/terbuka" />;
   const q = d.q;
   const keep = wide(d.role) ? `?cabang=${q.branch.id}` : "";
   return (
-    <ListPage as="section" title={`Tagihan Terbuka · ${q.branch.name}`} filters={SEGMENTS("terbuka", d.role, keep)} state={{ kind: "rows" }}>
-      {wide(d.role) && <BranchChips path="/kasir/terbuka" branches={d.branches} active={q.branch.id} />}
-      {q.open.length === 0 ? (
-        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
-          Tidak ada tagihan yang belum lunas.
-        </p>
-      ) : (
-        <RowList label="Tagihan terbuka">
-          {q.open.map((r) => {
-            const st = payState(r.total, r.outstanding, r.state);
-            return (
-              <Row key={r.id} href={`/kasir/${r.id}`} title={patientLabel(r.patient)}
-                subtitle={[r.number, r.issued_at && `terbit ${when(r.issued_at)}`, r.void_pending && "void diajukan"].filter(Boolean).join(" · ")}
-                trailing={
-                  <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-sm font-semibold tabular-nums">{`Sisa ${rp(r.outstanding)}`}</span>
-                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                  </span>
-                } />
-            );
-          })}
-        </RowList>
-      )}
-    </ListPage>
+    <div className={TIGHT}><ListPage noun="tagihan" as="section" title="Tagihan Terbuka" subtitle={q.open.length === 0 ? "Tagihan yang belum dibayar atau baru dibayar sebagian." : `${q.open.length} tagihan belum lunas, sisanya ${rp(q.open.reduce((s, r) => s + r.outstanding, 0))}.`} tabs={SEGMENTS("terbuka", d.role, keep)}
+      branch={wide(d.role) && <BranchSelect ctx={d.ctx} branches={d.branches} active={q.branch.id} path="/kasir/terbuka" />}
+      secondary={[{ label: "Cari Tagihan Lama", href: `/kasir${keep}#cari-tagihan`, icon: <Search aria-hidden="true" /> }]}
+      state={q.open.length === 0 ? { kind: "empty", message: "Tidak ada tagihan yang belum lunas." } : { kind: "rows" }}>
+      <OpenBills rows={d.open} pays={PAYERS.has(d.role)} tz={await activeZone()} />
+    </ListPage></div>
   );
 }
 

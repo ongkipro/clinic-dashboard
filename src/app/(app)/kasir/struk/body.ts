@@ -7,4 +7,6 @@ export const stamp = (s: string) =>
   s.replace(/\b(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})\b/g, (m, dd: string, mm: string, yyyy: string, hh: string, mi: string) =>
     MONTHS[Number(mm) - 1] ? `${Number(dd)} ${MONTHS[Number(mm) - 1]} ${yyyy}, ${hh}.${mi} WIB` : m);
 
-export const receiptLines = (body: string) => body.split("\n").filter((l) => !/^NPWP\s*-?\s*$/.test(l.trim())).map(stamp);
+/** A sale without a patient has no patient line. `cancelled`: a cancelled receipt no longer asks to be kept as proof of payment. */
+export const receiptLines = (body: string, cancelled = false) =>
+  body.split("\n").filter((l) => !/^(NPWP\s*-?|Pasien\s*-\s*(·\s*-?\s*)?)$/.test(l.trim()) && !(cancelled && /sebagai bukti pembayaran/i.test(l))).map(stamp);

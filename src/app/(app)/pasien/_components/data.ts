@@ -5,11 +5,12 @@ import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { type Branch, listBranches } from "../../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
+import { PATIENT_SEARCHERS } from "../../../../modules/patients/search/roles";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { marketingContacts } from "../../../../modules/patients/consents/consents";
 import { maskPhone, mySegments, type Segment } from "../../../../modules/patients/search/search";
 
-export const READERS = ["owner", "admin_pusat", "manager", "facility_head", "records_officer", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist", "pharmacist", "finance"];
+export const READERS = PATIENT_SEARCHERS;
 export const CLINICAL = ["doctor", "nurse", "therapist", "facility_head", "records_officer", "pharmacist", "bc"];
 
 export type DaftarData =

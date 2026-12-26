@@ -1,16 +1,18 @@
 "use client";
 // What can happen next on a tenant (DEC-033, TEN-12): the first-owner invitation (approve
 // by another platform owner → the one-time link; cancel; a new one after expiry or
-// cancellation) and Mulai Onboarding once the Owner approved the processor agreement.
+// cancellation; who asked never gets the link, DEC-033) and Mulai Penyiapan once the Owner approved the processor agreement.
 // Buttons appear only for roles that may use them; the database decides again.
 import { useState } from "react";
+import { inviteMessage } from "../../../../lib/invite-message";
 import { ConfirmButton } from "../../_lib/confirm-button";
+import { LinkBox } from "../../_lib/link-box";
 import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
 type Invitation = { id: string; name: string; email: string; state: string; requestedById: string; requestedBy: string; expires: string | null };
 
-export function TenantActions(p: { tenantId: string; state: string; hasOwner: boolean; agreement: boolean; me: string; roles: string[]; invitation: Invitation | null }) {
+export function TenantActions(p: { tenantId: string; clinic: string; state: string; hasOwner: boolean; agreement: boolean; me: string; roles: string[]; invitation: Invitation | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<string>();
@@ -41,21 +43,16 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
   return (
     <section className={s.section} aria-labelledby="langkah">
       <h2 id="langkah" className={s.sectionTitle}>
-        Langkah Berikutnya
+        Langkah berikutnya
       </h2>
       {alert}
-      {link && (
-        <div className={s.box}>
-          <p className={s.notice} role="status">
-            Undangan disetujui. Kirim tautan ini ke {i?.email}. Tautan hanya tampil sekali dan berlaku 7 hari.
-          </p>
-          <p className={s.link} aria-label="Tautan undangan Owner">
-            {link}
-          </p>
-          <button type="button" className={s.plain} onClick={() => navigator.clipboard?.writeText(link)}>
-            Salin Tautan
-          </button>
-        </div>
+      {link && i && (
+        <LinkBox
+          said={`Undangan disetujui. Kirim sendiri ke ${i.email}. Tautan ini hanya tampil sekali dan berlaku 7 hari.`}
+          name="Tautan undangan Owner"
+          link={link}
+          message={inviteMessage({ name: i.name, clinic: p.clinic, link, authenticator: true })}
+        />
       )}
       {!p.hasOwner && i && !link && (
         <div className={s.box}>
@@ -65,11 +62,11 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
           {i.state === "pending" ? (
             <p className={s.boxMuted}>Dibuat oleh {i.requestedBy}. Menunggu persetujuan Pemilik Platform lain.</p>
           ) : (
-            <p className={s.boxMuted}>Tautan sudah dikirim. Berlaku sampai {i.expires}.</p>
+            <p className={s.boxMuted}>Undangan sudah disetujui, berlaku sampai {i.expires}. Tautannya dikirim oleh yang menyetujui. Tautannya hilang? Batalkan undangan ini, lalu buat yang baru.</p>
           )}
           <div className={s.actions}>
             {i.state === "pending" && owner && i.requestedById !== p.me && (
-              <button type="button" className={s.primary} aria-disabled={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
+              <button type="button" className={s.primary} aria-disabled={busy} aria-busy={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
                 Setujui Undangan
               </button>
             )}
@@ -89,7 +86,7 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
         <div className={s.box}>
           <p className={s.boxText}>
             {p.agreement ? <strong>Owner sudah menyetujui Perjanjian Pengolahan Data.</strong> : <strong>Menunggu Owner mengunggah dan menyetujui Perjanjian Pengolahan Data.</strong>}{" "}
-            {p.agreement ? "Onboarding bisa dimulai." : "Onboarding dapat dimulai setelah itu."}
+            {p.agreement ? "Penyiapan bisa dimulai." : "Penyiapan bisa dimulai setelah itu."}
           </p>
           {maker && (
             <OnboardingStart tenantId={p.tenantId} enabled={p.agreement} busy={busy} run={run} />
@@ -137,7 +134,7 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
   if (!enabled) {
     return (
       <button type="button" className={s.primary} aria-disabled="true">
-        Mulai Onboarding
+        Mulai Penyiapan
       </button>
     );
   }
@@ -154,10 +151,10 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
         <label className={s.label} htmlFor="reason">
           Catatan
         </label>
-        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai onboarding" minLength={10} maxLength={500} required />
+        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai penyiapan" minLength={10} maxLength={500} required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
-        Mulai Onboarding
+        Mulai Penyiapan
       </button>
     </form>
   );

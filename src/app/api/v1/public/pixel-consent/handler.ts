@@ -1,14 +1,13 @@
 // Public pixel consent & withdrawal POST handler (PR-39, UX-51; T-127 r4).
 // Extracted into a sibling module so Next.js App Router route.ts exports ONLY HTTP POST.
-// BOOKING_HOST only; verifies full Origin (scheme + host) & Fetch Metadata, resolves live published pixel config
+// On the clinic's own host only (DOM-1); verifies full Origin (scheme + host) & Fetch Metadata, resolves live published pixel config
 // + persisted pixelConfigRevision strictly on the server, verifies banner presentation token without mutating
-// newer choices on stale-tab submit, signs HMAC-SHA256 HttpOnly cookie scoped strictly to Path=/{slug}, and handles
+// newer choices on stale-tab submit, signs HMAC-SHA256 HttpOnly __Host- cookie of that host, and handles
 // explicit withdrawal ("cabut") without ever mutating another tenant's consent cookie.
 import type { Pool, PoolClient } from "pg";
 import { NextResponse, type NextRequest } from "next/server";
-import { isSameBookingOrigin } from "../../../../../lib/public-origin";
-import { envOf } from "../../../../../modules/platform/residency";
 import { resolvePublicSiteBySlug } from "../../../../../modules/public-site";
+import { requestClinic } from "../../../../../modules/public-site/hosts";
 import {
   buildClearConsentCookieHeader,
   buildSetConsentCookieHeader,
@@ -19,9 +18,9 @@ import {
   signPixelConsentCookie,
   verifyBannerPresentationToken,
 } from "../../../../(public)/_pixel-policy";
+import { FORM_MAX, limitedBody } from "../../../../../lib/limited-body";
 
 type Db = Pick<Pool, "query"> | Pick<PoolClient, "query">;
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
 const SEC_HEADERS = {
   "cache-control": "private, no-store",
@@ -31,50 +30,34 @@ const SEC_HEADERS = {
   "x-content-type-options": "nosniff",
 } as const;
 
-function requestProtocol(req: NextRequest, env: Partial<Record<string, string>>): "https:" | "http:" {
-  if (envOf(env.DEPLOY_ENV) === "production") return "https:";
-  const xfProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
-  if (xfProto === "https") return "https:";
-  if (xfProto === "http") return "http:";
-  return req.nextUrl.protocol === "https:" ? "https:" : "http:";
-}
-
 export async function handlePixelConsentPost(
   request: NextRequest,
   deps?: { db?: Db; env?: Partial<Record<string, string>> },
 ) {
   const env = deps?.env ?? process.env;
-  if (!isSameBookingOrigin(request, env)) {
-    return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
+  const db = deps?.db ?? (await (await import("../../../../../modules/org/context/store")).appPool());
+  const clinic = await requestClinic(request, db, { write: true, env });
+  if (typeof clinic === "number") {
+    return new NextResponse(null, { status: clinic, headers: SEC_HEADERS });
   }
+  const slug = clinic.slug;
 
-  const form = await request.formData().catch(() => null);
+  const sent = await limitedBody(request, FORM_MAX);
+  if (!sent) return new NextResponse(null, { status: 413, headers: SEC_HEADERS });
+  const form = await sent.formData().catch(() => null);
   if (!form) {
     return new NextResponse(null, { status: 400, headers: SEC_HEADERS });
   }
 
-  const slug = String(form.get("slug") ?? request.nextUrl.searchParams.get("slug") ?? "")
-    .trim()
-    .toLowerCase();
-  if (!SLUG_RE.test(slug)) {
-    return new NextResponse(null, { status: 404, headers: SEC_HEADERS });
-  }
-
-  const rawReturn = String(form.get("kembali") ?? `/${slug}`).trim();
-  const safeReturn = redactedPublicPath(rawReturn, slug) ?? `/${slug}`;
+  const rawReturn = String(form.get("kembali") ?? "/").trim();
+  const safeReturn = redactedPublicPath(rawReturn, slug) ?? "/";
   const choice = String(form.get("pilihan") ?? "").trim().toLowerCase();
-  const proto = requestProtocol(request, env);
-  const secure = proto === "https:";
-  const host = request.headers.get("host") ?? request.nextUrl.host;
-  const redirectTarget = new URL(safeReturn, `${proto}//${host}`);
+  // Relative, as the booking routes: the browser resolves it against the clinic's host.
+  const back = () => new NextResponse(null, { status: 303, headers: { ...SEC_HEADERS, Location: safeReturn } });
 
   if (choice === "cabut") {
-    const resp = NextResponse.redirect(redirectTarget, {
-      status: 303,
-      headers: SEC_HEADERS,
-    });
-    // Per-tenant cookie path (Path=/{slug}) ensures Tenant A withdrawal never clears Tenant B's cookie.
-    resp.headers.append("set-cookie", buildClearConsentCookieHeader(slug, secure));
+    const resp = back();
+    resp.headers.append("set-cookie", buildClearConsentCookieHeader());
     return resp;
   }
 
@@ -85,13 +68,9 @@ export async function handlePixelConsentPost(
   const secret = pixelConsentSecret(env);
   if (!secret) {
     // Missing secret must neither sign nor clear a cookie (no stale/misconfig response may erase a choice).
-    return NextResponse.redirect(redirectTarget, {
-      status: 303,
-      headers: SEC_HEADERS,
-    });
+    return back();
   }
 
-  const db = deps?.db ?? (await (await import("../../../../../modules/org/context/store")).appPool());
   const resolved = await resolvePublicSiteBySlug(slug, db);
   if (resolved.state !== "published") {
     // Unpublished/unknown site must not emit a clearing Set-Cookie (prevents delayed stale response erasing a republished choice).
@@ -105,10 +84,7 @@ export async function handlePixelConsentPost(
   });
   if (!hasActivePixel(activeConfig)) {
     // Disabled pixels must not emit a clearing Set-Cookie (0139 revision invalidates old cookies; delayed response cannot erase a later re-enabled choice).
-    return NextResponse.redirect(redirectTarget, {
-      status: 303,
-      headers: SEC_HEADERS,
-    });
+    return back();
   }
 
   // Finding #1 (T-127 r3) + Finding #2 (T-127 r4): verify server-signed banner presentation token against live config
@@ -121,10 +97,7 @@ export async function handlePixelConsentPost(
       config: activeConfig,
     })
   ) {
-    return NextResponse.redirect(redirectTarget, {
-      status: 303,
-      headers: SEC_HEADERS,
-    });
+    return back();
   }
 
   const signed = signPixelConsentCookie(secret, {
@@ -133,10 +106,7 @@ export async function handlePixelConsentPost(
     choice,
   });
 
-  const resp = NextResponse.redirect(redirectTarget, {
-    status: 303,
-    headers: SEC_HEADERS,
-  });
-  resp.headers.append("set-cookie", buildSetConsentCookieHeader(resolved.slug, signed, secure));
+  const resp = back();
+  resp.headers.append("set-cookie", buildSetConsentCookieHeader(signed));
   return resp;
 }

@@ -1,12 +1,7 @@
 "use client";
-// Error state of Otomasi (10 State Copy Patterns: message + "Coba Lagi"); nothing changed.
-import { ErrorState } from "../../../components/ui/states";
+// Error state of Otomasi (10 State Copy Patterns: message + "Coba Lagi").
+import { PageError } from "../../../components/templates/page-error";
 
-export default function OtomasiError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Otomasi, Pengingat & Aftercare</h1>
-      <ErrorState message="Otomasi belum bisa dimuat. Tidak ada yang berubah." onRetry={retry} />
-    </main>
-  );
+export default function OtomasiError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <PageError title="Otomasi, Pengingat & Aftercare" message="Otomasi belum bisa dimuat." onRetry={retry} error={error} />;
 }

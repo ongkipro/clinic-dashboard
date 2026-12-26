@@ -1,4 +1,4 @@
-// Saya › Akses Vendor data (UX-48, PR-60): one request in the active context. Owner and Admin Pusat
+// Saya › Akses Vendor data (UX-48, PR-60): one request in the active context. Owner, Admin Pusat and auditor
 // read sessions, their access log and dual identities (the database functions refuse anyone else);
 // the onboarding grant is the Owner's (onboarding_grant_status refuses Admin Pusat).
 import "server-only";
@@ -9,7 +9,7 @@ import { grantStatus, type GrantStatus } from "../../../../modules/vendor/onboar
 import { type DualIdentity, vendorDualIdentities } from "../../../../modules/vendor/staff/staff";
 import { type OwnerSession, sessionLog, type SessionLog, sessionsForOwner } from "../../../../modules/vendor/support/scope";
 
-export const READERS = ["owner", "admin_pusat"] as const;
+export const READERS = ["owner", "admin_pusat", "auditor"] as const;
 export const LOG_PAGE = 50;
 
 export type AksesVendorPage =
@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESULT = new Map<string, string>([
   ["akses-disetujui", "Akses disetujui. Sesi aktif mulai sekarang."],
   ["akses-ditolak", "Akses ditolak. Sesi diakhiri."],
-  ["sesi-diakhiri", "Sesi diakhiri. Vendor tidak bisa membaca data lagi lewat sesi ini."],
+  ["sesi-diakhiri", "Sesi diakhiri. KlinikMu tidak bisa membaca data lagi lewat sesi ini."],
   ["identitas-disetujui", "Identitas ganda disetujui."],
   ["identitas-ditolak", "Identitas ganda ditolak."],
   ["identitas-dicabut", "Identitas ganda dicabut. Akun itu tidak lagi menjadi staf klinik ini."],

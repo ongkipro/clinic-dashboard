@@ -1,105 +1,93 @@
 // Pemusnahan (19 §2.9 "Pemusnahan dengan saksi & persetujuan", UX-11 action, CD-21, SET-43; HYG-NAV-2, E2-04). Pharmacist and owner. Lists
-// the disposal candidates of one branch (unfit batches with stock: expired, recalled, quarantined, temperature excursion) and those
-// expiring soon, with the SET-43 approval thresholds. The pharmacist records a disposal on a candidate (witness, quantity, reason); the
+// the disposal candidates of one branch or of all (unfit batches with stock: expired, recalled, quarantined, temperature excursion),
+// with the SET-43 approval thresholds. The pharmacist records a disposal on a candidate (witness, quantity, reason); the
 // database posts it or opens a `disposal` approval. The branch's disposals are listed with their state.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BranchSelect } from "../../../../components/shell/branch-select";
+import { CardNote } from "../../../../components/dashboard/section-card";
+import { DataTable, UntilTier } from "../../../../components/templates/data-table";
+import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
+import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { BranchChips, NotOkState } from "../frame";
+import { factLink } from "../../pembelian/frame";
+import { ApprovalLink, Badged, branchQ, link, muted, NotOkState, Section, Two } from "../frame";
 import { DisposeForm } from "../forms";
 import { date, UNFIT_LABEL, when } from "../labels";
 import { loadPemusnahan } from "./data";
-import { candidates, daysLabel, DISPOSAL_STATE, soon } from "./model";
+import { candidates, daysLabel, DISPOSAL_STATE } from "./model";
 
-export const metadata: Metadata = { title: "Pemusnahan — Stok — Clinic Dashboard" };
-const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+export const metadata: Metadata = { title: "Pemusnahan · Stok" };
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const d = await loadPemusnahan(typeof q.cabang === "string" ? q.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Pemusnahan" />;
-  const wide = d.role !== "pharmacist";
-  const link = (item: string) => `/stok/item/${item}${wide ? `?cabang=${d.branch.id}` : ""}`;
+  if (d.kind !== "ok") return <NotOkState d={d} title="Pemusnahan" page="/stok/pemusnahan" />;
+  const cabang = d.all ? [{ id: "cabang", label: "Cabang", at: "t5" as const, cell: (x: { branch: { name: string } }) => x.branch.name }] : [];
   const cand = candidates(d.watch);
-  const later = soon(d.watch);
-  const pending = new Set(d.disposals.disposals.filter((x) => x.state === "pending_approval").map((x) => x.batch_id));
+  const past = d.disposals;
+  const pending = new Map(past.filter((x) => x.state === "pending_approval").map((x) => [x.batch_id, x.approval_id]));
   const recorder = d.role === "pharmacist";
+  const asked = (id: string | null) => <ApprovalLink id={id} own={d.own} decides={d.role === "owner"} />;
+  const rules = d.thresholds && (
+    <Section id="ambang" title="Kapan perlu persetujuan" className="gap-2">
+      <p className={muted}>Batch yang ditahan (karantina), ditarik, atau suhunya menyimpang selalu perlu persetujuan. Batch kedaluwarsa perlu persetujuan mulai {rp(d.thresholds.musnah_kedua_kejadian)} sekali musnah, atau {rp(d.thresholds.musnah_kedua_bulan)} dalam sebulan. Vial, toksin, barang bernilai tinggi, dan barang tanpa harga beli juga selalu perlu persetujuan. Mulai {rp(d.thresholds.musnah_owner)}, Owner yang menyetujui. Yang mengajukan tidak bisa menyetujuinya sendiri.</p>
+      <p className={muted}>{d.role === "owner" ? <>Batas ini diatur di <Link href="/pengaturan/uang" className={factLink}>Pengaturan › Uang & Kasir</Link>.</> : "Batas ini diatur Owner di Pengaturan › Uang & Kasir."}</p>
+    </Section>
+  );
   return (
-    <ListPage as="section" title={`Pemusnahan · ${d.branch.name}`}
-      state={cand.length === 0 && later.length === 0 && d.disposals.disposals.length === 0 ? { kind: "empty", message: "Tidak ada batch tidak layak atau hampir kedaluwarsa di cabang ini." } : { kind: "rows" }}>
-      {wide && <BranchChips path="/stok/pemusnahan" branches={d.stock.branches} active={d.branch.id} />}
-      {d.thresholds && (
-        <section aria-labelledby="ambang" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <h2 id="ambang" className="m-0 text-base font-semibold text-foreground">Siapa yang menyetujui</h2>
-          <p className={muted}>Persetujuan kedua mulai {rp(d.thresholds.musnah_kedua_kejadian)} per kejadian atau {rp(d.thresholds.musnah_kedua_bulan)} per bulan; Owner mulai {rp(d.thresholds.musnah_owner)}. Pengaju tidak pernah menyetujui permintaannya sendiri.</p>
-          <p className={muted}>{d.role === "owner" ? <>Ambang diatur di <Link href="/pengaturan/uang" className="font-semibold text-[var(--tint)]">Pengaturan › Uang & Kasir</Link>.</> : "Ambang diatur Owner di Pengaturan › Uang & Kasir."}</p>
-        </section>
-      )}
-      <section aria-labelledby="calon" className="grid min-w-0 gap-2">
-          <h2 id="calon" className="m-0 text-base font-semibold text-foreground">Calon pemusnahan ({cand.length})</h2>
-          {cand.length === 0 && <p className={muted}>Tidak ada batch yang perlu dimusnahkan sekarang.</p>}
-          {cand.length > 0 && <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-            {cand.map((b) => (
-              <li key={b.id} data-batch={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Link href={link(b.item_id)} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{b.name}</Link>
-                  <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit ?? ""] ?? "Tidak layak"}</StatusBadge>
-                </div>
-                <span className={muted}>Batch {b.batch_no} · kedaluwarsa {date(b.expiry)} ({daysLabel(b)}) · sisa {qf.format(b.quantity)} {b.unit}{b.hold_reason ? ` · ${b.hold_reason}` : ""}</span>
-                {pending.has(b.id) ? <p className={muted}>Pemusnahan batch ini menunggu persetujuan.</p>
-                  : recorder && (d.disposals.witnesses.length > 0
-                    ? <DisposeForm ctx={d.ctx} batch={b.id} label={b.batch_no} unit={b.unit} max={b.quantity} witnesses={d.disposals.witnesses} />
-                    : <p className={muted}>Belum ada staf lain di cabang ini yang bisa menjadi saksi.</p>)}
-              </li>
-            ))}
-          </ul>}
-        </section>
-      {d.disposals.disposals.length > 0 && (
-        <section aria-labelledby="riwayat" className="grid min-w-0 gap-2">
-          <h2 id="riwayat" className="m-0 text-base font-semibold text-foreground">Riwayat pemusnahan</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-            {d.disposals.disposals.map((x) => (
-              <li key={x.id} data-disposal={x.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-semibold [overflow-wrap:anywhere]">{x.name}</span>
-                  <StatusBadge tone={DISPOSAL_STATE[x.state]?.tone ?? "neutral"}>{DISPOSAL_STATE[x.state]?.label ?? x.state}</StatusBadge>
-                </div>
-                <span className={muted}>{x.vial ? "Sisa vial · " : ""}Batch {x.batch_no}{x.depot_name ? ` · ${x.depot_name}` : ""} · {qf.format(x.quantity)} {x.unit} · perkiraan {rp(x.value)} · {UNFIT_LABEL[x.cause] ?? x.cause}</span>
-                <span className={muted}>{when(x.requested_at)} · dicatat {x.requested_by_name ?? "—"} · saksi {x.witness_name ?? "—"} · {x.reason}</span>
-                {x.state === "pending_approval" && x.approval_id && d.role === "owner" && (
-                  <Link href={`/persetujuan/${x.approval_id}`} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka di Persetujuan</Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {later.length > 0 && (
-        <section aria-labelledby="segera" className="grid min-w-0 gap-2">
-          <h2 id="segera" className="m-0 text-base font-semibold text-foreground">Segera kedaluwarsa ({later.length})</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-            {later.map((b) => (
-              <li key={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                <div className="flex min-w-0 flex-wrap items-center gap-2"><Link href={link(b.item_id)} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{b.name}</Link>
-                  <StatusBadge tone="warning">{daysLabel(b)}</StatusBadge></div>
-                <span className={muted}>Batch {b.batch_no} · kedaluwarsa {date(b.expiry)} · sisa {qf.format(b.quantity)} {b.unit}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <Announcer>
+    <ListPage as="section" title="Pemusnahan" subtitle="Batch yang tidak boleh dipakai lagi, dan yang sudah dimusnahkan."
+      branch={<BranchSelect all={d.ctx.b === ""} ctx={d.ctx} branches={d.stock.branches} active={d.all ? "" : d.branch.id} path="/stok/pemusnahan" />}
+      side={rules ? { below: true, content: rules } : undefined}
+      state={{ kind: "rows" }}>
+      <Announcement />
+      <Section id="calon" title={`Calon pemusnahan (${cand.length})`} description="Kedaluwarsa, ditarik, atau ditahan, dan masih ada sisanya.">
+        {cand.length === 0 ? <CardNote>Tidak ada batch yang perlu dimusnahkan sekarang.</CardNote> : (
+          <>
+            {recorder && d.witnesses.length === 0 && <p className={muted}>Pemusnahan perlu saksi, dan belum ada staf lain di cabang ini yang bisa menjadi saksi.</p>}
+            <DataTable caption="Calon pemusnahan" from="40em" rows={cand} rowKey={(b) => b.id} columns={[
+              { id: "item", label: "Item", cell: (b) => <ItemCell href={`/stok/item/${b.item_id}${branchQ(d.role, b.branch.id)}`} name={b.name} code={<><UntilTier at="t4">{`Batch ${b.batch_no}`}</UntilTier>{d.all && <UntilTier at="t5">{b.branch.name}</UntilTier>}</>} /> },
+              ...cabang,
+              { id: "sebab", label: "Sebab", cell: (b) => <Badged badge={<StatusBadge tone="danger">{UNFIT_LABEL[b.unfit ?? ""] ?? "Tidak layak"}</StatusBadge>}>{b.hold_reason && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{b.hold_reason}</span>}<UntilTier at="t3">{`${date(b.expiry)} (${daysLabel(b)})`}</UntilTier></Badged> },
+              { id: "batch", label: "Batch", at: "t4", cell: (b) => b.batch_no },
+              { id: "kedaluwarsa", label: "Kedaluwarsa", at: "t3", cell: (b) => `${date(b.expiry)} (${daysLabel(b)})` },
+              { id: "sisa", label: "Sisa", numeric: true, cell: (b) => `${qf.format(b.quantity)} ${b.unit}` },
+              // The key holds the quantity: a part disposed leaves the batch in the list with a new rest to fill in.
+              { id: "aksi", label: "Pemusnahan", cell: (b) => (pending.has(b.id) ? <span className="grid min-w-0"><span>Menunggu persetujuan</span>{asked(pending.get(b.id) ?? null)}</span>
+                : recorder && d.witnesses.length > 0 ? <DisposeForm key={`${b.id}:${b.quantity}`} ctx={d.ctx} batch={b.id} label={b.batch_no} name={b.name} unit={b.unit} max={b.quantity} held={(b.unfit ?? "expired") !== "expired"} witnesses={d.witnesses} />
+                  : "Belum dicatat"), off: (b) => !pending.has(b.id) && !recorder },
+            ]} />
+          </>
+        )}
+      </Section>
+      {past.length > 0 && (
+        <Section id="riwayat" title={`Riwayat pemusnahan (${d.more ? "50 terbaru" : past.length})`} description="Yang sudah dimusnahkan atau diajukan, dengan pencatat dan saksinya.">
+          <DataTable caption="Riwayat pemusnahan" from="40em" rows={past} rowKey={(x) => x.id} columns={[
+            { id: "item", label: "Item", cell: (x) => <ItemCell name={x.name} code={<>{`${x.vial ? "Sisa vial, batch" : "Batch"} ${x.batch_no}${x.depot_name ? `, ${x.depot_name}` : ""}`}<UntilTier at="t5">{x.witness_name ? `Saksi ${x.witness_name}` : "Saksi tidak diketahui"}</UntilTier>{d.all && <UntilTier at="t5">{x.branch.name}</UntilTier>}</>} /> },
+            ...cabang,
+            { id: "status", label: "Status", cell: (x) => <Badged badge={<StatusBadge tone={DISPOSAL_STATE[x.state]?.tone ?? "neutral"}>{DISPOSAL_STATE[x.state]?.label ?? "Lainnya"}</StatusBadge>}>{x.state === "pending_approval" && x.approval_id && asked(x.approval_id)}<UntilTier at="t4">{UNFIT_LABEL[x.cause] ?? "Lainnya"}{x.reason && `. ${x.reason}`}</UntilTier></Badged> },
+            { id: "jumlah", label: "Jumlah", numeric: true, cell: (x) => <Two a={`${qf.format(x.quantity)} ${x.unit}`} b={<>sekitar <span className="whitespace-nowrap">{rp(x.value)}</span></>} /> },
+            { id: "sebab", label: "Sebab", at: "t4", cell: (x) => <Two a={UNFIT_LABEL[x.cause] ?? "Lainnya"} b={x.reason} /> },
+            { id: "dicatat", label: "Dicatat", cell: (x) => (x.requested_by_name ? <PersonCell name={x.requested_by_name} detail={when(x.requested_at)} /> : <Two a="Tidak diketahui" b={when(x.requested_at)} />) },
+            { id: "berkas", label: "Berkas", cell: (x) => (x.state === "posted" ? <Link href={`/stok/pemusnahan/${x.id}/laporan`} aria-label={`Berita acara ${x.name}, batch ${x.batch_no}${x.report_due ? ", belum dilaporkan" : ""}`} className={link}>{x.report_due ? "Berita acara, belum dilaporkan" : "Berita acara"}</Link> : "Belum ada"), off: (x) => x.state !== "posted" },
+            { id: "saksi", label: "Saksi", at: "t5", cell: (x) => (x.witness_name ? <PersonCell name={x.witness_name} /> : "Tidak diketahui"), off: (x) => !x.witness_name },
+          ]} />
+        </Section>
       )}
     </ListPage>
+    </Announcer>
   );
 }
 
 export default function PemusnahanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat calon pemusnahan" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

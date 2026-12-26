@@ -4,11 +4,13 @@
 // - Enforces same-origin POST, requestContext(), ContextFields (staleContext), and HYG-026 fresh step-up.
 // - Never accepts credentials in URL query parameters or browser-supplied step-up proofs.
 // - Delegates full manifest/byte integrity + post-integrity success audit / denial audit to releaseTenantExport.
+import { Readable } from "node:stream";
 import { getAuth } from "../../../../../auth/instance";
 import { CommandError } from "../../../../../lib/command";
 import { releaseTenantExport } from "../../../../../modules/export/tenant.export";
 import { STALE_CONTEXT, staleContext } from "../../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
+import { logFailure } from "../../../../../lib/log";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -68,7 +70,7 @@ export async function POST(req: Request, ctx: RouteContext<"/ekspor/[id]/unduh">
   try {
     fd = await req.formData();
   } catch {
-    return errorResponse(400, "ERR_INVALID_INPUT", "Isian formulir tidak sah.");
+    return errorResponse(400, "ERR_INVALID_INPUT", "Isian formulir belum benar. Muat ulang halaman, lalu coba lagi.");
   }
 
   if (staleContext(fd, rc.active.context)) {
@@ -84,7 +86,7 @@ export async function POST(req: Request, ctx: RouteContext<"/ekspor/[id]/unduh">
 
   try {
     const out = await releaseTenantExport(await appPool(), rc.active.context, id, proof);
-    return new Response(Buffer.from(out.zip), {
+    return new Response(out.pieces ? (Readable.toWeb(Readable.from(out.pieces, { objectMode: false })) as ReadableStream) : Buffer.from(out.zip), {
       status: 200,
       headers: {
         ...NO_STORE,
@@ -107,7 +109,7 @@ export async function POST(req: Request, ctx: RouteContext<"/ekspor/[id]/unduh">
                 : 409;
       return errorResponse(status, e.code, "Ekspor tidak dapat diunduh.");
     }
-    console.error("ekspor: download failed", { error: e instanceof Error ? e.name : "unknown" });
+    logFailure("ekspor: download failed", e);
     return errorResponse(500, "ERR_INTERNAL", "Unduhan gagal diproses.");
   }
 }

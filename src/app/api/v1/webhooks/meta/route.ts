@@ -8,6 +8,7 @@ import { metaVerifyChallenge, receiveMetaWebhook } from "../../../../../modules/
 import { MAX_WEBHOOK_BYTES, META_SIGNATURE_HEADER, mockMetaAppSecret } from "../../../../../modules/messaging/inbox/mock";
 import { workerPool } from "../../../../../modules/payments/worker-pool";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { limitedBody } from "../../../../../lib/limited-body";
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
@@ -31,9 +32,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_WEBHOOK_BYTES) return new Response(null, { status: 413, headers: HEADERS });
-  const raw = await req.text();
+  const sent = await limitedBody(req, MAX_WEBHOOK_BYTES);
+  if (!sent) return new Response(null, { status: 413, headers: HEADERS });
+  const raw = await sent.text();
   const a = await receiveMetaWebhook(await workerPool(), raw, req.headers.get(META_SIGNATURE_HEADER));
   return new Response(null, { status: a.status, headers: HEADERS });
 }

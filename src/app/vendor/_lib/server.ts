@@ -3,6 +3,7 @@
 //                         (must match VENDOR_HOST)
 //   AUTH_DATABASE_URL     login in clinic_auth (the shared account store)
 //   VENDOR_DATABASE_URL   login in clinic_vendor only (EXECUTE on vendor_* functions)
+//   OPERATOR_DATABASE_URL login in clinic_operator only (reads inside a support session); unset = no data page
 //   BETTER_AUTH_SECRET    same secret as the clinic app (one account store)
 //   TRUSTED_IP_HEADER     header the origin proxy sets to the client address (default
 //                         x-real-ip); honoured only outside production and on staging
@@ -16,11 +17,11 @@
 import "server-only";
 import { headers } from "next/headers";
 import type pg from "pg";
-import { AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../../db/rls/context";
+import { AUTH_GROUP_ROLE, OPERATOR_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../../db/rls/context";
 import { openAppPool } from "../../../db/rls/pool";
 import { type Auth, createAuth } from "../../../auth/server";
 import { withAuthorityRecheck } from "../../../modules/vendor/authority";
-import { listSessions } from "../../../modules/vendor/support/support";
+import { type Around, readAround } from "../../../modules/vendor/home/home";
 import { logVendorPasswordChange } from "../../../modules/vendor/staff/staff";
 import { envOf } from "../../../modules/platform/residency";
 
@@ -62,7 +63,7 @@ export function vendorOrigin(): string {
 
 export function vendorAuth(): Promise<Auth> {
   auth ??= (async () => {
-    const authPool = await openAppPool({ connectionString: env("AUTH_DATABASE_URL"), max: 3 }, AUTH_GROUP_ROLE);
+    const authPool = await openAppPool({ connectionString: env("AUTH_DATABASE_URL"), max: 3 }, AUTH_GROUP_ROLE, "vendor-auth");
     return createAuth({
       pool: authPool,
       baseURL: vendorOrigin(),
@@ -86,17 +87,31 @@ export function vendorAuth(): Promise<Auth> {
 }
 
 export function vendorPool(): Promise<pg.Pool> {
-  pool ??= openAppPool({ connectionString: env("VENDOR_DATABASE_URL"), max: 3 }, VENDOR_GROUP_ROLE).catch((e) => {
+  pool ??= openAppPool({ connectionString: env("VENDOR_DATABASE_URL"), max: 3 }, VENDOR_GROUP_ROLE, "vendor").catch((e) => {
     pool = undefined;
     throw e;
   });
   return pool;
 }
 
+let operator: Promise<pg.Pool> | undefined;
+/** The read-only login of a running support session (OPERATOR_DATABASE_URL, in clinic_operator only); null where it is not configured. */
+export function operatorPool(): Promise<pg.Pool> | null {
+  const url = process.env.OPERATOR_DATABASE_URL;
+  if (!url) return null;
+  operator ??= openAppPool({ connectionString: url, max: 2 }, OPERATOR_GROUP_ROLE, "vendor-support").catch((e) => {
+    operator = undefined;
+    throw e;
+  });
+  return operator;
+}
+
 export type VendorRole = "platform_owner" | "onboarding" | "support" | "vendor_finance" | "vendor_auditor";
 // `sessions`: the caller's own active support sessions, for the shell's --warning banner (UI-17, HYG-AUDIT-2 G-03).
 export type ActiveSession = { id: string; tenantId: string; tenantName: string | null; endsAt: string | null };
-export type ConsoleUser = { staffId: string; name: string; roles: VendorRole[]; sessions?: ActiveSession[] };
+// `session`: the id of this sign-in; every write of the page names it (_lib/step-up.ts).
+// `around`: the bell, the menu counts and the clinics of the search; undefined when they could not be read (the shell says so, never 0).
+export type ConsoleUser = { staffId: string; name: string; roles: VendorRole[]; session?: string; sessions?: ActiveSession[]; around?: Pick<Around, "todo" | "clinics"> };
 export type Caller = { token: string; ip: string };
 
 export type ConsoleGate =
@@ -115,24 +130,27 @@ export async function consoleGate(): Promise<ConsoleGate> {
   if (s.gate !== "ok") return { kind: "signed-out" };
   const caller: Caller = { token: s.token, ip: h.get(ipHeader()) ?? "" };
   const r = await call<{ staff_id: string; name: string; roles: VendorRole[] }>("vendor_console_me", caller);
-  if (!r.ok) return r.reason === "no_session" ? { kind: "signed-out" } : { kind: "refused", reason: r.reason ?? "forbidden" };
-  const roles = r.data.roles;
-  return { kind: "ok", caller, user: { staffId: r.data.staff_id, name: r.data.name, roles, sessions: await ownSessions(caller, roles) } };
+  if (!r.ok) return gateOf(r.reason);
+  const a = await around(caller);
+  // Access ended between the two reads: refused, not a console without its counts.
+  if ("refusal" in a) return gateOf(a.refusal);
+  return { kind: "ok", caller, user: { staffId: r.data.staff_id, name: r.data.name, roles: r.data.roles, session: s.sessionId, ...a } };
 }
 
-// Only roles that can open a session (support_caller: support, onboarding, platform owner) can have one. A failed read shows no
-// banner; the page itself still loads. lazy: reads the whole session list per page; a caller-filtered reader if it grows.
-async function ownSessions(caller: Caller, roles: VendorRole[]): Promise<ActiveSession[]> {
-  if (!roles.some((x) => x === "support" || x === "onboarding" || x === "platform_owner")) return [];
+/** What a refusal of the database means for the page. */
+export const gateOf = (reason: string | undefined): Extract<ConsoleGate, { kind: "signed-out" | "refused" }> =>
+  reason === "no_session" ? { kind: "signed-out" } : { kind: "refused", reason: reason ?? "forbidden" };
+
+// What the shell shows around every page (vendor_console_shell). A failed read leaves the banner, the counts and the clinics out; the page
+// itself still loads.
+async function around(caller: Caller): Promise<Pick<ConsoleUser, "sessions" | "around"> | { refusal: string | undefined }> {
   try {
-    const r = await listSessions(await vendorPool(), caller, null);
-    if (!r.ok) return [];
-    return r.data.rows
-      .filter((x) => x.mine && x.state === "active")
-      .map((x) => ({ id: x.id, tenantId: x.tenant_id, tenantName: x.tenant_name, endsAt: x.ends_at }));
+    const r = await readAround(await vendorPool(), caller);
+    if (!r.ok) return { refusal: r.reason };
+    return { around: r.data, sessions: r.data.sessions.map((x) => ({ id: x.id, tenantId: x.tenant_id, tenantName: x.name, endsAt: x.ends_at })) };
   } catch (e) {
-    console.error("vendor: session banner read failed", (e as { code?: string }).code ?? "unknown");
-    return [];
+    console.error("vendor: shell read failed", (e as { code?: string }).code ?? "unknown");
+    return {};
   }
 }
 

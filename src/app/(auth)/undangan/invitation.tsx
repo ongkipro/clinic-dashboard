@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { INVITE_RETURN_COOKIE, LINK_KEEP_SECONDS } from "../../../auth/link-token";
 import { forgetLinkToken, useLinkToken } from "../../../auth/link-token-client";
+import { EntryHead, EntrySteps } from "../entry-frame";
+import { GoneNotice } from "../gone-notice";
+import { LinkFacts } from "../link-facts";
 import { SignOutLink } from "../sign-out-link";
 import { AcceptForm } from "./accept-form";
 import { AcceptSignedInForm } from "./accept-signed-in";
 import { type InvitationView, viewInvitationAction } from "./actions";
-import { GONE } from "./copy";
+import { GONE_ASK, GONE_WHAT } from "./copy";
 import s from "../auth.module.css";
 
 const BASE = "/undangan";
@@ -27,6 +30,8 @@ const toSignIn = (e: React.MouseEvent<HTMLAnchorElement>) => {
   location.assign("/masuk");
 };
 
+const STEPS = ["Kata sandi", "Autentikator", "Kode cadangan"] as const;
+
 export function Invitation() {
   const token = useLinkToken(BASE);
   // Keyed by the token it answers, so a second link pasted into the tab never shows the first one's answer.
@@ -36,60 +41,99 @@ export function Invitation() {
     if (token === undefined) return;
     returnHere(false);
     if (token === null) return;
+    let live = true; // a second link pasted meanwhile: the late answer of the first says nothing about it
     startTransition(async () => {
       const view = await viewInvitationAction(token);
+      if (!live) return;
       if (view.kind === "gone") forgetLinkToken(BASE);
       setAnswer({ token, view });
     });
+    return () => {
+      live = false;
+    };
   }, [token]);
 
   if (token === null) return <Gone />;
   const view = answer && answer.token === token ? answer.view : undefined;
-  if (!token || !view) return <p className={s.lead} aria-busy="true" />;
+  if (!token || !view) {
+    return (
+      <div aria-busy="true">
+        <EntryHead title="Undangan" lead="Memeriksa undangan…" />
+      </div>
+    );
+  }
   if (view.kind === "gone") return <Gone />;
   return (
     <>
-      {view.owner ? (
-        <p className={s.lead}>
-          <strong>{view.displayName}</strong>, Anda didaftarkan sebagai Owner {view.clinic}.
-        </p>
-      ) : (
-        <p className={s.lead}>
-          {view.clinic} mengundang <strong>{view.displayName}</strong> sebagai {view.roles.join(", ")}.
-        </p>
-      )}
-      <Accept token={token} view={view} />
+      <EntryHead
+        title={`Undangan dari ${view.clinic}`}
+        lead={
+          <>
+            <strong>{view.displayName}</strong>, {view.owner ? "Anda didaftarkan sebagai Owner klinik ini." : view.back ? "selamat datang kembali di klinik ini." : "Anda diundang bekerja di klinik ini."}
+          </>
+        }
+      />
+      {view.session === "anonymous" && view.totp && !view.back && <EntrySteps steps={STEPS} at={0} />}
+      <LinkFacts
+        label="Isi undangan"
+        facts={[
+          ["Peran", view.owner ? "Owner" : view.roles.join(", ")],
+          ["Cabang", view.branches.join(", ")],
+          ...(view.back ? [["Hari kerja pertama", view.back.day] as [string, string]] : []),
+          ["Diundang oleh", view.invitedBy],
+          ["Berlaku sampai", view.until],
+        ]}
+      />
+      <Accept token={token} view={view} onGone={() => setAnswer((a) => (a?.token === token ? { token, view: { kind: "gone" } } : a))} />
     </>
   );
 }
 
-function Gone() {
-  return (
-    <div className={s.group} role="status">
-      <p className={s.lead}>{GONE}</p>
-      <Link prefetch={false} className={s.secondary} href="/masuk">
-        Ke halaman Masuk
-      </Link>
-    </div>
-  );
-}
+const Gone = () => (
+  <>
+    <EntryHead title="Undangan" />
+    <GoneNotice what={GONE_WHAT} ask={GONE_ASK} />
+  </>
+);
 
-function Accept({ token, view }: { token: string; view: Extract<InvitationView, { kind: "open" }> }) {
+function Accept({ token, view, onGone }: { token: string; view: Extract<InvitationView, { kind: "open" }>; onGone: () => void }) {
+  if (view.back && !view.back.started) {
+    return <p className={s.lead} role="status">Undangan ini bisa diterima mulai {view.back.day}. Simpan tautannya dan buka lagi hari itu.</p>;
+  }
+  if (view.back && view.session === "anonymous") {
+    return (
+      <div className={s.group}>
+        <p className={s.lead}>Masuk dengan akun Anda yang lama, {view.email}. Setelah itu Anda kembali ke undangan ini untuk menerimanya.</p>
+        <Link prefetch={false} className={`${s.secondaryButton} ${s.cardAction}`} href="/masuk" onClick={toSignIn}>
+          Masuk
+        </Link>
+        <p className={s.hint}>Lupa kata sandi? Minta Owner klinik memulihkan akses Anda. Jangan membuat akun baru.</p>
+      </div>
+    );
+  }
+  if (view.back?.again && view.session !== "other") {
+    return (
+      <div className={s.group} role="status">
+        <p className={s.lead}>Anda masuk sejak sebelum berhenti bekerja di klinik ini. Keluar, lalu masuk sekali lagi untuk menerima undangan ini.</p>
+        <SignOutLink to={BASE} />
+      </div>
+    );
+  }
   if (view.session === "anonymous") {
     return (
       <>
         <p className={s.lead}>
-          {view.owner
-            ? "Buat kata sandi untuk akun Anda. Setelah masuk, Anda akan memasang aplikasi autentikator."
-            : "Buat kata sandi untuk akun staf Anda."}
+          {view.totp
+            ? "Buat kata sandi dulu. Setelah itu Anda memasang aplikasi autentikator, jadi siapkan ponsel Anda."
+            : "Buat kata sandi untuk akun Anda. Setelah itu aplikasi langsung terbuka."}
         </p>
-        <AcceptForm token={token} email={view.email} />
+        <AcceptForm token={token} email={view.email} onGone={onGone} />
         <p className={s.hint}>
           Sudah punya akun dengan email ini?{" "}
           <Link prefetch={false} href="/masuk" onClick={toSignIn}>
             Masuk
           </Link>
-          ; setelah itu Anda kembali ke undangan ini.
+          , lalu Anda kembali ke undangan ini.
         </p>
       </>
     );
@@ -107,8 +151,8 @@ function Accept({ token, view }: { token: string; view: Extract<InvitationView, 
   if (view.session === "unfinished") {
     return (
       <div className={s.group} role="status">
-        <p className={s.lead}>Selesaikan masuk ke akun Anda dulu; setelah itu Anda kembali ke undangan ini.</p>
-        <Link prefetch={false} className={s.secondary} href="/masuk" onClick={toSignIn}>
+        <p className={s.lead}>Selesaikan masuk ke akun Anda dulu, lalu Anda kembali ke undangan ini.</p>
+        <Link prefetch={false} className={`${s.secondaryButton} ${s.cardAction}`} href="/masuk" onClick={toSignIn}>
           Ke halaman Masuk
         </Link>
       </div>
@@ -116,8 +160,8 @@ function Accept({ token, view }: { token: string; view: Extract<InvitationView, 
   }
   return (
     <>
-      <p className={s.lead}>Anda masuk sebagai {view.email}. Terima undangan untuk menambahkan klinik ini ke akun Anda.</p>
-      <AcceptSignedInForm token={token} />
+      <p className={s.lead}>Anda masuk sebagai {view.email}. {view.back ? "Terima undangan untuk bekerja lagi di klinik ini." : "Terima undangan untuk menambahkan klinik ini ke akun Anda."}</p>
+      <AcceptSignedInForm token={token} onGone={onGone} />
     </>
   );
 }

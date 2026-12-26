@@ -1,65 +1,67 @@
 "use client";
-// Undangan Tim Vendor body (HYG-003, DEC-036; HYG-AUDIT-69): reads the token from the link's fragment (useLinkToken) and posts it to
-// the console's sessionless staff-invite-lookup (the vendor host takes no Server Action, src/proxy.ts). Shows the invited name and
-// roles; an invalid, used or expired token shows one message and the way to sign in.
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { forgetLinkToken, useLinkToken } from "../../../auth/link-token-client";
-import { MemberAcceptForm } from "./accept-form";
-import s from "../_lib/console.module.css";
+// Undangan Tim KlinikMu body (HYG-003, DEC-036; HYG-AUDIT-69): who invites, for which roles and until when, then the password. The token
+// comes from the link's fragment and is posted to the console's sessionless staff-invite-lookup (no Server Action on this host).
+import { useState } from "react";
+import { EntryHead, EntrySteps } from "../../(auth)/entry-frame";
+import { GoneNotice } from "../../(auth)/gone-notice";
+import { LinkFacts } from "../../(auth)/link-facts";
+import { untilWib } from "../../(auth)/until";
+import { useLink } from "../_lib/use-link";
+import { GONE, MemberAcceptForm } from "./accept-form";
+import s from "../../(auth)/auth.module.css";
 
-const BASE = "/vendor/undangan";
-type View = { name: string; email: string; roles: string[] } | null;
+const TITLE = "Undangan Tim KlinikMu";
 
 export function VendorInvitation({ labels }: { labels: Record<string, string> }) {
-  const token = useLinkToken(BASE);
-  // Keyed by the token it answers, so a second link pasted into the tab never shows the first one's answer.
-  const [answer, setAnswer] = useState<{ token: string; info: View; failed?: true }>();
-  useEffect(() => {
-    if (!token) return;
-    let live = true;
-    void fetch("/vendor/api/console/staff-invite-lookup", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token }),
-    })
-      .then(async (res) => {
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; name?: string; email?: string; roles?: string[] };
-        if (res.ok && data.ok && data.name && data.email && data.roles) return { info: { name: data.name, email: data.email, roles: data.roles } };
-        if (res.status === 404) forgetLinkToken(BASE);
-        return res.status === 404 ? { info: null } : { info: null, failed: true as const };
-      })
-      .catch(() => ({ info: null, failed: true as const }))
-      .then((v) => {
-        if (live) setAnswer({ token, ...v });
-      });
-    return () => {
-      live = false;
-    };
-  }, [token]);
-
-  const view = answer && answer.token === token ? answer : token === null ? { info: null } : undefined;
-  if (!view) return <p className={s.lead} aria-busy="true" />;
-  if (view.info && token) {
+  const view = useLink("/vendor/undangan", "staff-invite-lookup");
+  const [gone, setGone] = useState<string>(); // the link that was used or withdrawn while its form stood here
+  if (view.kind === "wait") {
+    return (
+      <div aria-busy="true">
+        <EntryHead title={TITLE} lead="Memeriksa undangan…" />
+      </div>
+    );
+  }
+  if (view.kind === "gone" || (view.kind === "open" && view.token === gone)) {
     return (
       <>
-        <p className={s.lead}>
-          <strong>{view.info.name}</strong>, Anda diundang sebagai {view.info.roles.map((r) => labels[r] ?? r).join(", ")}. Buat kata sandi untuk akun Anda. Setelah
-          masuk, Anda akan memasang aplikasi autentikator.
-        </p>
-        <MemberAcceptForm token={token} email={view.info.email} />
+        <EntryHead title={TITLE} />
+        <GoneNotice {...GONE} base="/vendor/masuk" />
       </>
     );
   }
+  if (view.kind === "failed") {
+    return (
+      <>
+        <EntryHead title={TITLE} />
+        <p className={s.error} role="alert">
+          Undangan belum dapat dibuka. Periksa koneksi, lalu muat ulang halaman ini.
+        </p>
+      </>
+    );
+  }
+  const { name, email, roles, invitedBy, expiresAt } = view.data as { name: string; email: string; roles: string[]; invitedBy: string; expiresAt: string };
   return (
-    <div className={s.box} role="status">
-      <p className={s.boxText}>
-        {"failed" in view && view.failed ? "Undangan belum dapat dibuka. Periksa koneksi lalu muat ulang halaman ini." : "Undangan sudah tidak berlaku. Minta undangan baru ke Pemilik Platform."}
-      </p>
-      <Link prefetch={false} className={s.plain} href="/vendor/masuk">
-        Ke halaman Masuk
-      </Link>
-    </div>
+    <>
+      <EntryHead
+        title={TITLE}
+        lead={
+          <>
+            <strong>{name}</strong>, Anda diundang bekerja di konsol pengelola.
+          </>
+        }
+      />
+      <EntrySteps steps={["Kata sandi", "Autentikator", "Kode cadangan"]} at={0} />
+      <LinkFacts
+        label="Isi undangan"
+        facts={[
+          ["Peran", roles.map((r) => labels[r] ?? r).join(", ")],
+          ["Diundang oleh", invitedBy],
+          ["Berlaku sampai", expiresAt && untilWib(new Date(expiresAt))],
+        ]}
+      />
+      <p className={s.lead}>Buat kata sandi dulu. Setelah itu Anda memasang aplikasi autentikator, jadi siapkan ponsel Anda.</p>
+      <MemberAcceptForm token={view.token} email={email} onGone={() => setGone(view.token)} />
+    </>
   );
 }

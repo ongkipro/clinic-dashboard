@@ -1,29 +1,38 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AccountCue } from "../../(auth)/account-cue";
-import { AuthHeader } from "../../(auth)/auth-header";
+import { AlreadyOn } from "../../(auth)/aktifkan-2fa/already-on";
 import { EnrolForm } from "../../(auth)/aktifkan-2fa/enrol-form";
+import { EntryFrame } from "../../(auth)/entry-frame";
 import { SignOutLink } from "../../(auth)/sign-out-link";
+import { hasAuthenticator, needsSession } from "../../(auth)/step-guard";
+import { PintuKhususScene } from "../_lib/scene";
 import { vendorAuth } from "../_lib/server";
-import s from "../../(auth)/auth.module.css";
 
 export const metadata: Metadata = { title: "Aktifkan Verifikasi Dua Langkah" };
 
-export default function VendorAktifkan2faPage() {
+export default async function VendorAktifkan2faPage() {
+  await needsSession(vendorAuth, "/vendor/masuk");
+  const on = await hasAuthenticator(vendorAuth, false);
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <AuthHeader
-          surface="vendor"
+    <EntryFrame
+      surface="vendor"
+      scene={<PintuKhususScene className="block h-auto w-full" />}
+      footer={on ? undefined : <SignOutLink base="/vendor/api/auth" to="/vendor/masuk" prompt="Belum bisa sekarang?" />}
+    >
+      {on ? <AlreadyOn home="/vendor" security="/vendor/keamanan" /> : (
+        <EnrolForm
           title="Aktifkan verifikasi dua langkah"
-          lead="Semua akun Tim Vendor wajib memakai aplikasi autentikator sebelum membuka Konsol Vendor. Siapkan aplikasinya di ponsel, lalu masukkan ulang kata sandi untuk mulai."
+          lead="Setiap anggota tim KlinikMu memakai aplikasi autentikator sebelum membuka konsol. Siapkan ponsel Anda."
+          account={
+            <Suspense>
+              <AccountCue auth={vendorAuth} />
+            </Suspense>
+          }
+          base="/vendor/api/auth"
+          home="/vendor"
         />
-        <Suspense>
-          <AccountCue auth={vendorAuth} />
-        </Suspense>
-        <EnrolForm base="/vendor/api/auth" home="/vendor/tenant" />
-        <SignOutLink base="/vendor/api/auth" to="/vendor/masuk" prompt="Belum bisa sekarang?" />
-      </div>
-    </main>
+      )}
+    </EntryFrame>
   );
 }

@@ -1,12 +1,7 @@
 "use client";
-// Error state of Ekspor Keuangan (10 State Copy Patterns: message + "Coba Lagi"); nothing changed (F1-24, UI-5).
-import { ErrorState } from "../../../../components/ui/states";
+// Error state of Ekspor Keuangan (10 State Copy Patterns: message + "Coba Lagi") (F1-24, UI-5); numbers are saved here, so it claims nothing about a save.
+import { PageError } from "../../../../components/templates/page-error";
 
-export default function EksporKeuanganError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Ekspor Keuangan</h1>
-      <ErrorState message="Daftar ekspor belum bisa dimuat. Tidak ada yang berubah." onRetry={retry} />
-    </main>
-  );
+export default function EksporKeuanganError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <PageError title="Ekspor Keuangan" message="Daftar ekspor belum bisa dimuat." onRetry={retry} error={error} />;
 }

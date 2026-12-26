@@ -2,24 +2,27 @@
 // the same branch rule as /jadwal (T-045): Owner, Admin Pusat and Central CS pick any branch, every other booking role its own. The
 // database decides what each role reads (appointments_window, waitlist_list); a refusal on another tenant's branch is not-found.
 import "server-only";
-import { withTenantContext } from "../../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { lapsedHolds } from "../../../../modules/cashier/deposits/holds";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
 import { type Branch, listBranches, offeredServices } from "../../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { type Calendar, calendar } from "../../../../modules/scheduling/appointments/appointments";
+import { type Calendar, calendar, withUnstaffed } from "../../../../modules/scheduling/appointments/appointments";
+import { withLinks } from "../../../../modules/scheduling/together/together";
+import { contacts } from "../janji";
+import { opensAt } from "../../../../components/shell/counts";
+import { isDate } from "../janji-text";
 import { type WaitlistRow, waitlistList } from "../../../../modules/scheduling/waitlist/waitlist";
 
 // appointments_window readers (0061); waitlist_list readers (0114) are the five writers.
 export const CALENDAR_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
 export const WAITLIST_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs"];
 const WIDE = ["owner", "admin_pusat", "central_cs"];
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-export type Frame = { ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; today: string };
-export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" };
+export type Frame = { ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; today: string; others: boolean }; // others: the person has more branches than this page offers
+export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "choose"; branches: Branch[] };
 
 export const addDays = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
@@ -27,34 +30,43 @@ export const addDays = (d: string, n: number) => {
   return x.toISOString().slice(0, 10);
 };
 
-async function frame<T>(readers: readonly string[], cabang: string | undefined, fn: (db: Db, f: Frame) => Promise<T>): Promise<NotOk | ({ kind: "ok" } & Frame & T)> {
+// `counted`: a list with a number in the menu opens in "Semua Cabang" on the branch that number is about; with nothing waiting it asks too.
+// Every other list asks which branch in "Semua Cabang".
+// `activeOnly`: a reader that answers for the active branch alone (waitlist_list, 0114): another branch in the address does not count then.
+export async function frame<T>(readers: readonly string[], cabang: string | undefined, fn: (db: Db, f: Frame) => Promise<T>, activeOnly = false, counted?: "booking-online" | "daftar-tunggu"): Promise<NotOk | ({ kind: "ok" } & Frame & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !readers.includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!readers.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
   const allowed = rc.active.branches.map((b) => b.id);
   return withTenantContext(await appPool(), c, async (db) => {
     const all = await listBranches(db);
-    const branches = WIDE.includes(c.actingRole) ? all : all.filter((b) => allowed.includes(b.id));
-    const branch = branches.find((b) => b.id === cabang) ?? branches.find((b) => b.id === c.activeBranchId) ?? branches[0];
+    const mine = WIDE.includes(c.actingRole) ? all : all.filter((b) => allowed.includes(b.id));
+    const branches = activeOnly && c.activeBranchId ? mine.filter((b) => b.id === c.activeBranchId) : mine;
+    const branch = branches.find((b) => b.id === cabang) ?? branches.find((b) => b.id === c.activeBranchId)
+      ?? (counted && await opensAt(db, counted, null).then((w) => branches.find((b) => w?.n && b.id === w.id))) ?? (branches.length === 1 ? branches[0] : undefined);
+    if (!branch && branches.length > 1) return { kind: "choose" as const, branches }; // "Semua Cabang": it asks, and never shows the first branch as if it were all
     if (!branch) return { kind: "no-branch" as const };
     const today = (await db.query(`select to_char(clock_timestamp() at time zone $1, 'YYYY-MM-DD') as d`, [branch.timezone])).rows[0].d as string;
-    const f: Frame = { ctx: renderedContext(c), role: c.actingRole, branches, branch, today };
+    const f: Frame = { ctx: renderedContext(c), role: c.actingRole, branches, branch, today, others: mine.length > branches.length };
     return { kind: "ok" as const, ...f, ...(await fn(db, f)) };
   });
 }
 
 // Appointments of a branch for [from, from + days) (appointments_window allows ≤ 62 days).
-export async function loadAppointments(q: { cabang?: string; dari?: string; hari?: string }) {
+// `lapsed`: also the online bookings whose DP did not come in time (P08), for the roles that may handle them.
+export async function loadAppointments(q: { cabang?: string; dari?: string; hari?: string; lapsed?: boolean }) {
   const days = q.hari === "30" ? 30 : 7;
   try {
     return await frame(CALENDAR_READERS, q.cabang, async (db, f) => {
-      const from = q.dari && DATE.test(q.dari) ? q.dari : f.today;
+      const from = isDate(q.dari) ? q.dari : f.today;
       const to = addDays(from, days - 1);
-      return { from, to, days, cal: (await calendar(db, f.branch.id, from, to)) as Calendar };
-    });
+      const cal = await calendar(db, f.branch.id, from, to);
+      return { from, to, days, cal: { ...cal, appointments: await withLinks(db, f.branch.id, from, to, await withUnstaffed(db, f.branch.id, from, to, cal.appointments)) } as Calendar, lapsed: q.lapsed && WAITLIST_READERS.includes(f.role) ? await lapsedHolds(db, f.branch.id) : [], now: new Date() };
+    }, false, q.lapsed ? "booking-online" : undefined);
   } catch (e) {
-    if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "forbidden" as const };
+    if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "forbidden" as const, role: undefined };
     throw e;
   }
 }
@@ -69,8 +81,10 @@ export async function loadWaitlist(q: { cabang?: string }) {
       const catalog = (await commercialCatalog(db)).filter((r) => r.kind === "service");
       const offered = new Set(await offeredServices(db, f.branch.id));
       const itemOf = new Map(catalog.map((r) => [r.versionId, r.itemId]));
-      const live = rows.some((r) => r.state === "offered")
-        ? (await calendar(db, f.branch.id, f.today, addDays(f.today, 62))).appointments
+      const offers = rows.some((r) => r.state === "offered");
+      const cal = await calendar(db, f.branch.id, f.today, offers ? addDays(f.today, 62) : f.today);
+      const live = offers
+        ? cal.appointments
             .filter((a) => ["held", "booked", "confirmed"].includes(a.state))
             .map((a) => ({ id: a.id, patientId: a.patientId, itemId: itemOf.get(a.versionId) ?? "", startsAt: a.startsAt }))
         : [];
@@ -79,10 +93,12 @@ export async function loadWaitlist(q: { cabang?: string }) {
         services: Object.fromEntries(catalog.map((r) => [r.itemId, r.name])) as Record<string, string>,
         bookable: catalog.filter((r) => offered.has(r.itemId)).map((r) => ({ itemId: r.itemId, name: r.name })),
         live,
+        performers: cal.performers.map((x) => ({ id: x.id, name: x.name })),
+        contact: await contacts(db, f.role, [...new Set(rows.map((r) => r.patient_id))]),
       };
-    });
+    }, true, "daftar-tunggu");
   } catch (e) {
-    if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "forbidden" as const };
+    if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "forbidden" as const, role: undefined };
     throw e;
   }
 }

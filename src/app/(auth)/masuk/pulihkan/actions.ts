@@ -12,7 +12,7 @@ import { GONE } from "./copy";
 export type RecoverState = { error?: string };
 
 // What the link page shows for a posted token: the person and the clinic of an open, unexpired link; null for anything else.
-export type RecoveryView = { displayName: string; clinic: string; email: string } | null;
+export type RecoveryView = { displayName: string; clinic: string | null; email: string } | null;
 export async function viewRecoveryAction(token: unknown): Promise<RecoveryView> {
   if (typeof token !== "string" || !RECOVERY_TOKEN.test(token)) return null;
   const info = await lookupRecovery(await appPool(), token);

@@ -9,11 +9,12 @@
 // The enhanced form asks for JSON ({ ok } or { ok: false, galat, kolom }); a plain form post gets a 303 back to the form page with
 // `terkirim=1` or `galat=` (and `kolom=`), never a field value. Nothing personal is logged: a failure logs its error code only.
 import { NextResponse, type NextRequest } from "next/server";
+import { logFailure } from "../../../../../lib/log";
 import { isSameBookingOrigin } from "../../../../../lib/public-origin";
 import { publicClientIp, verifyTurnstile } from "../../../../../lib/turnstile";
 import { appPool } from "../../../../../modules/org/context/store";
 import { submitDemoApplication } from "../../../../../modules/vendor/demo/demo";
-import { waNumber } from "../../../../(public)/[slug]/booking/model";
+import { waNumber } from "../../../../../modules/public-site/booking/model";
 import { SITE_PRIVACY_VERSION } from "../../../../klinikmu/_site";
 
 const MAX_BODY = 16 * 1024;
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
   if (field("versi") !== SITE_PRIVACY_VERSION) return answer("versi");
   const whatsapp = waNumber(field("whatsapp"));
   if (!whatsapp) return answer("data", "whatsapp");
-  if (!(await verifyTurnstile(field("cf-turnstile-response").trim(), ip))) return answer("verifikasi");
+  if (!(await verifyTurnstile(field("cf-turnstile-response").trim(), ip, request.headers.get("host")))) return answer("verifikasi");
 
   try {
     const r = await submitDemoApplication(
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
     console.error("site: demo application refused on a server field", r.field);
     return answer("gagal");
   } catch (e) {
-    console.error("site: demo application not stored", (e as { code?: string } | null)?.code ?? (e instanceof Error ? e.message : "unknown"));
+    logFailure("site: demo application not stored", e);
     return answer("gagal");
   }
 }

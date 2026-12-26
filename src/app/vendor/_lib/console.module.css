@@ -1,16 +1,25 @@
-/* Vendor console shell (UI-17, Hybrid shadcn/ui Admin Dashboard; light only; zero inline styles for SEC-21 CSP).
-   Desktop (>= 700 px): 256 px sidebar + 64 px sticky header + crisp bordered cards & tables.
-   Compact (< 700 px): 56 px sticky top bar with a <details> navigation menu. */
+/* Vendor console (UI-17) in the Volum Admin frame; light only; zero inline styles (SEC-21 CSP).
+   From 700 px: a 256 px sidebar (or a 48 px icon rail) on the tinted frame, and the page in an inset white panel with a 56 px sticky
+   header. Below 700 px: the panel is the whole screen and the menu is a drawer from the left. */
+.frame {
+  display: contents;
+}
 .shell {
-  min-height: 100dvh;
-  background: var(--bg-grouped);
+  min-height: calc(100dvh - var(--notice, 0px));
+  background: var(--bg);
   color: var(--label);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  font-size: 0.875rem;
+  line-height: 1.4286;
 }
 @media (min-width: 700px) {
   .shell {
     grid-template-columns: 256px minmax(0, 1fr);
+    background: linear-gradient(var(--rail), var(--frame-2)) fixed;
+  }
+  .frame[data-rail="on"] .shell {
+    grid-template-columns: 64px minmax(0, 1fr);
   }
 }
 
@@ -35,7 +44,7 @@
   outline-offset: 2px;
 }
 
-/* Compact: the sidebar is hidden; navigation is the <details> menu in the top bar (.mobileNav). */
+/* Below 700 px the sidebar is hidden; the drawer (.mobileNav) holds the same parts. */
 .sidebar {
   display: none;
 }
@@ -44,44 +53,40 @@
     display: flex;
     flex-direction: column;
     position: sticky;
-    top: 0;
-    inset: auto;
+    top: var(--notice, 0px); /* the line of a lost connection (shell/connection.tsx) */
     width: 256px;
-    height: 100dvh;
+    height: calc(100dvh - var(--notice, 0px));
     z-index: 20;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    box-shadow: none;
-    overflow: hidden;
+    padding: 8px;
+    background: var(--sidebar);
   }
 }
-
 .brandRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 64px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  min-height: 48px;
+  margin: 8px 8px 0;
+  padding: 8px;
   flex: none;
 }
-.brandLeft {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.brandIcon {
-  width: 18px;
-  height: 18px;
-  color: var(--tint);
+.brandTile {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--on-tint);
   flex: none;
+}
+.brandTile svg {
+  width: 16px;
+  height: 16px;
 }
 .brandText {
   display: grid;
   min-width: 0;
-  gap: 1px;
 }
 .product {
   margin: 0;
@@ -89,23 +94,36 @@
   font-weight: 700;
   line-height: 1.25;
   color: var(--label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .productSub {
   margin: 0;
   font-size: 0.75rem;
-  line-height: 1.2;
+  line-height: 1.3;
   color: var(--label-2);
 }
 .navScroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 10px;
+  overscroll-behavior: contain;
+}
+.navGroup {
+  padding: 4px 8px;
+}
+.navGroupLabel {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--label-2);
 }
 .nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;
@@ -114,312 +132,955 @@
 .navLink {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 6px 10px;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 8px;
   border-radius: var(--radius-field);
-  color: var(--label-2);
+  color: var(--sidebar-foreground);
   text-decoration: none;
   font-size: 0.875rem;
-  font-weight: 500;
-  transition: background-color var(--dur-press), color var(--dur-press);
+  line-height: 1.25rem;
+  font-weight: 400;
+  transition: background-color var(--dur-press);
 }
-@media (max-width: 699px) {
+@media (max-width: 767px), (pointer: coarse) {
   .navLink {
     min-height: 44px;
-    font-size: 0.9375rem;
   }
 }
-.navLink:hover {
-  background: var(--bg-grouped);
-  color: var(--label);
+@media (hover: hover) {
+  .navLink:hover {
+    background: var(--tint-soft); /* as in the clinic app: --sidebar-hover does not show on the frame */
+  }
 }
+.navLink:active {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+/* The white chip of the clinic app's menu; every page draws this menu anew, so it stands in place and does not slide. */
 .navLink[aria-current="page"] {
-  background: var(--tint-soft);
-  color: var(--tint);
-  font-weight: 600;
+  background: var(--surface);
+  box-shadow: var(--e-chip);
+  color: var(--sidebar-accent-foreground);
+  font-weight: 500;
 }
-.navLink svg {
+.navLabel {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere; /* wraps at 200 % text instead of being cut */
+}
+/* The number of matters of a page that wait for this person: beside a menu row and in the bell. */
+.navCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: min(1.25rem, 26px);
+  height: min(1.25rem, 26px);
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--label);
+  font-size: min(0.75rem, 16px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* The search field of the sidebar opens the search box (search.tsx); in the header it is an icon on a phone and beside the rail. */
+.searchBtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 36px;
+  margin: 8px 8px 0;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--label-2);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .searchBtn {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) {
+  .searchBtn:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.searchBtn svg {
   width: 16px;
   height: 16px;
   flex: none;
 }
-.navLabel {
+.searchWord {
+  flex: 1;
   min-width: 0;
+}
+.kbd {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font: inherit;
+  font-size: min(0.75rem, 14px);
+  line-height: 1.5;
+}
+.searchBox {
+  width: min(32rem, calc(100vw - 32px));
+  max-width: none;
+  max-height: 74vh;
+  margin: 12vh auto auto;
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  color: var(--label);
+  box-shadow: var(--shadow-overlay);
+  font-size: 0.875rem;
+}
+.searchBox::backdrop {
+  background: var(--scrim);
+}
+.searchInner {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(74vh - 2px);
+}
+.searchField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.searchField svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--label-2);
+}
+.searchField input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  font-size: 1rem;
+}
+/* The box is open for this field alone and its line turns to the accent, so the ring stays off the letters. */
+.shell .searchField input:is(:focus, :focus-visible) {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+.searchField:focus-within {
+  box-shadow: inset 0 -2px 0 var(--tint);
+}
+.searchField:has(.searchClose:focus-visible) {
+  box-shadow: none;
+}
+.searchClose {
+  flex: none;
+  min-height: var(--target);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--label-2);
+  font: inherit;
+  cursor: pointer;
+}
+.searchList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+.searchGroup {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--label-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: var(--radius-field);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .searchRow {
+    min-height: 44px;
+  }
+}
+.searchRow[data-highlighted] {
+  background: var(--tint-soft);
+}
+@media (forced-colors: active) {
+  .searchRow[data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+.searchLabel {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.searchNote {
+  color: var(--label-2);
+  font-size: 0.75rem;
+}
+.searchNone {
+  margin: 0;
+  padding: 8px 16px 24px;
+  color: var(--label-2);
+  overflow-wrap: anywhere;
+}
+/* Forced colours drop the fill, so the current row gets an edge. */
+@media (forced-colors: active) {
+  .navLink[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
-.who {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+/* Foot: the whole row opens the account menu. */
+.footMenu {
+  position: relative;
   flex: none;
+  padding: 8px;
+  border-top: 1px solid var(--sidebar-border);
+}
+.footMenu > summary,
+.barMenu > summary,
+.mobileNav > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.footMenu > summary::-webkit-details-marker,
+.barMenu > summary::-webkit-details-marker,
+.mobileNav > summary::-webkit-details-marker {
+  display: none;
 }
 .whoRow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.footMenu[open] > .whoRow {
+  background: var(--pressed);
+}
+@media (hover: hover) {
+  .whoRow:hover {
+    background: var(--tint-soft);
+  }
 }
 .avatar {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 999px;
   background: var(--tint-soft);
-  color: var(--tint);
-  font-size: 0.75rem;
-  font-weight: 700;
+  color: var(--tint-ink);
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
+  flex: none;
+}
+.footMenu[open] > .whoRow .avatar {
+  background: var(--support-active);
+}
+@media (hover: hover) {
+  .whoRow:hover .avatar {
+    background: var(--support-active);
+  }
+}
+/* Initials of a person in a list. */
+.person {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--tint-soft);
+  color: var(--tint-ink);
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
   flex: none;
 }
 .whoMeta {
+  flex: 1;
   min-width: 0;
   display: grid;
-  gap: 1px;
 }
 .whoName {
-  margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  line-height: 1.25;
   font-weight: 600;
   color: var(--label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .whoRoles {
-  margin: 0;
   font-size: 0.75rem;
+  line-height: 1.3;
   color: var(--label-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+/* A long name or two roles take a second line before anything is cut. */
+.whoRow .whoName,
+.whoRow .whoRoles {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.whoChevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--label-2);
+}
+.popup {
+  position: absolute;
+  z-index: 50;
+  width: max-content;
+  min-width: 14rem;
+  max-width: min(20rem, calc(100vw - 24px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: var(--shadow-overlay);
+}
+.footMenu > .popup {
+  left: 0;
+  right: 0;
+  width: auto;
+  bottom: calc(100% + 4px);
+}
+@media (min-width: 700px) {
+  .footMenu > .popup {
+    left: calc(100% + 4px);
+    right: auto;
+    bottom: 8px;
+    width: max-content;
+  }
+}
+.barMenu > .popup {
+  right: 0;
+  top: calc(100% + 4px);
+}
+.popupWho {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.popupGroup {
+  padding: 4px;
+  border-top: 1px solid var(--border);
+}
+.popupRow,
+.popup .signOut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.popup .signOut {
+  color: var(--danger);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .popupRow,
+  .popup .signOut {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) {
+  .popupRow:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.popupRow svg,
+.signOut svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.popupRow > svg {
+  color: var(--label-2);
+}
+@media (hover: hover) {
+  .popup .signOut:hover {
+    background: var(--danger-soft);
+  }
+}
+/* The "..." menu of a list row (row-menu.tsx): a native popover, placed by its button. `display` stays the browser's own. */
+.rowPopup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 11rem;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--label);
+  box-shadow: var(--shadow-overlay);
+}
+.popupDanger,
+.popupDanger svg {
+  color: var(--danger);
+}
+@media (hover: hover) {
+  .popupDanger:hover {
+    background: var(--danger-soft);
+  }
+}
+/* The same button on a full-screen state (Akses ditolak). */
 .signOut {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   justify-self: start;
-  min-height: var(--target); /* 44 px on compact (H-06 d); 32 px from 700 px (rule below) */
-  padding: 0 8px;
-  border: 1px solid transparent;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 12px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-field);
-  background: transparent;
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
   color: var(--danger);
   font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 500;
   cursor: pointer;
 }
-.signOut:hover {
-  background: var(--danger-soft);
-}
-.signOut svg {
-  width: 15px;
-  height: 15px;
-}
-@media (min-width: 700px) {
-  .signOut {
-    min-height: 32px;
+@media (hover: hover) {
+  .signOut:hover {
+    background: var(--danger-soft);
   }
 }
 
+/* The icon rail: words leave the eye, not the accessibility tree; `title` names an icon for the mouse. */
+@media (min-width: 700px) {
+  .frame[data-rail="on"] .sidebar {
+    width: 64px;
+  }
+  .frame[data-rail="on"] .sidebar .brandRow {
+    margin-inline: 0;
+  }
+  .frame[data-rail="on"] .sidebar .brandText,
+  .frame[data-rail="on"] .sidebar .navLabel,
+  .frame[data-rail="on"] .sidebar .whoRow .whoMeta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .frame[data-rail="on"] .sidebar .navGroupLabel,
+  .frame[data-rail="on"] .sidebar .whoChevron,
+  .frame[data-rail="on"] .sidebar .searchWord,
+  .frame[data-rail="on"] .sidebar .kbd {
+    display: none;
+  }
+  .frame[data-rail="on"] .sidebar .searchBtn {
+    justify-content: center;
+    margin-inline: 4px;
+  }
+  /* On the rail the number is a dot at the plate; the words stay for assistive tech. */
+  .frame[data-rail="on"] .sidebar .navLink {
+    position: relative;
+  }
+  .frame[data-rail="on"] .sidebar .navCount {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    width: 8px;
+    min-width: 0;
+    height: 8px;
+    padding: 0;
+    border: 0;
+    background: var(--badge);
+    font-size: 0;
+  }
+  .frame[data-rail="on"] .sidebar .navGroup {
+    position: relative;
+    padding-block: 2px;
+  }
+  .frame[data-rail="on"] .sidebar .navLink {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .frame[data-rail="on"] .sidebar .footMenu {
+    padding-inline: 0;
+  }
+  .frame[data-rail="on"] .sidebar .whoRow {
+    padding: 8px;
+  }
+}
+
+/* The panel: whole screen on a phone, inset on the frame from 700 px. */
 .mainArea {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--notice, 0px));
+  background: var(--bg);
+}
+@media (min-width: 700px) {
+  .mainArea {
+    min-height: calc(100dvh - 16px - var(--notice, 0px));
+    margin: 8px 8px 8px 0;
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .frame[data-rail="on"] .mainArea {
+    margin-left: 8px;
+  }
+}
+/* No choice made yet: a tablet opens with the rail, a desktop with the whole menu (VOLUM-CONTRACT.md). The same rules as [data-rail="on"] above. */
+@media (min-width: 700px) and (max-width: 1023.98px) {
+  .frame[data-rail="auto"] .shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .frame[data-rail="auto"] .sidebar {
+    width: 64px;
+  }
+  .frame[data-rail="auto"] .sidebar .brandRow {
+    margin-inline: 0;
+  }
+  .frame[data-rail="auto"] .sidebar .brandText,
+  .frame[data-rail="auto"] .sidebar .navLabel,
+  .frame[data-rail="auto"] .sidebar .whoRow .whoMeta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .frame[data-rail="auto"] .sidebar .navGroupLabel,
+  .frame[data-rail="auto"] .sidebar .whoChevron,
+  .frame[data-rail="auto"] .sidebar .searchWord,
+  .frame[data-rail="auto"] .sidebar .kbd {
+    display: none;
+  }
+  .frame[data-rail="auto"] .sidebar .searchBtn {
+    justify-content: center;
+    margin-inline: 4px;
+  }
+  .frame[data-rail="auto"] .sidebar .navLink {
+    position: relative;
+  }
+  .frame[data-rail="auto"] .sidebar .navCount {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    width: 8px;
+    min-width: 0;
+    height: 8px;
+    padding: 0;
+    border: 0;
+    background: var(--badge);
+    font-size: 0;
+  }
+  .frame[data-rail="auto"] .sidebar .navGroup {
+    position: relative;
+    padding-block: 2px;
+  }
+  .frame[data-rail="auto"] .sidebar .navLink {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .frame[data-rail="auto"] .sidebar .footMenu {
+    padding-inline: 0;
+  }
+  .frame[data-rail="auto"] .sidebar .whoRow {
+    padding: 8px;
+  }
+  .frame[data-rail="auto"] .mainArea {
+    margin-left: 8px;
+  }
+}
+/* Beranda: one light behind the header and the title, gone before the first card, as on the homes of the clinic app. */
+.mainArea[data-light] {
+  background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent) 20%, var(--bg)) 0 0 / 100% 15rem no-repeat, var(--glow) 0 0 / 100% 15rem no-repeat, var(--bg);
 }
 .topbar {
   position: sticky;
-  top: 0;
+  top: var(--notice, 0px);
   z-index: 15;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  gap: clamp(4px, calc(16px - 0.5rem), 8px); /* 8px; with 200% text on a phone the row needs the room */
   min-height: 56px;
-  padding: 0 var(--space-4);
-  background: var(--surface);
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
 }
-@media (min-width: 700px) {
-  .topbar {
-    height: 64px;
-    padding: 0 var(--space-6);
+/* The glass is its own layer: a backdrop filter on the bar itself would catch the fixed drawer inside it. Same values as .bar-glass. */
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 0.92);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .topbar::before {
+    background: var(--surface);
+    backdrop-filter: none;
   }
 }
-.topLeft {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+:global(html.reduce-transparency) .topbar::before {
+  background: var(--surface);
+  backdrop-filter: none;
 }
-.mobileNav {
-  position: relative;
+/* The soft shadow appears once the page has moved; without scroll timelines the hairline alone does the work. */
+@supports (animation-timeline: scroll()) {
+  .topbar {
+    animation: lifted linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 10px;
+  }
 }
-.mobileNav > summary {
-  list-style: none;
+@supports (animation-timeline: scroll()) {
+  .mainArea[data-light] .topbar {
+    border-color: transparent;
+  }
+  .mainArea[data-light] .topbar::before {
+    animation: glass linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 10px;
+  }
 }
-.mobileNav > summary::-webkit-details-marker {
+@keyframes glass {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lifted {
+  to {
+    box-shadow: var(--shadow-control);
+  }
+}
+/* The one frame of the clinic app (ADAPTIVE.md 14): header and page begin and end on the same lines; growing stops at --page-max. */
+@media (min-width: 700px) {
+  .mainArea {
+    --frame-end: max(var(--space-6), 100% - var(--page-max) - var(--space-6));
+  }
+  .topbar {
+    gap: 12px;
+    padding: 0 var(--frame-end) 0 var(--space-6);
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  }
+  .topbar::before {
+    border-radius: inherit;
+  }
+}
+.iconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--label);
+  cursor: pointer;
+  flex: none;
+}
+@media (hover: hover) {
+  .iconBtn:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.iconBtn:active {
+  background: var(--pressed);
+}
+.iconBtn svg {
+  width: 16px;
+  height: 16px;
+}
+.railBtn {
   display: none;
 }
-.mobileMenuPanel {
-  position: fixed;
-  top: 56px;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 45;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  overflow-y: auto;
-  padding: 16px;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+@media (min-width: 700px) {
+  .barSearch {
+    display: none; /* the sidebar has it */
+  }
 }
-.mobileBrand {
-  display: flex;
+.bellBtn {
+  position: relative;
+}
+.bellBtn .bellCount {
+  position: absolute;
+  top: calc(50% - min(1rem, 20px));
+  left: 50%;
+  min-width: min(1rem, 20px);
+  height: min(1rem, 20px);
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--badge);
+  color: #fff;
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
+  line-height: min(1rem, 20px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.barMenu > .bellPopup {
+  width: min(20rem, calc(100vw - 24px));
+}
+@media (max-width: 699px) {
+  .barMenu > .bellPopup {
+    position: fixed; /* the bell is not the last control, so the box follows the screen, not the button */
+    top: 60px;
+    right: 12px;
+  }
+}
+.popupHead {
+  margin: 0;
+  padding: 12px 12px 8px;
+  font-weight: 600;
+}
+.bellList {
+  max-height: 50vh;
+  margin: 0;
+  padding: 0 4px 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.bellLabel {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bellNone {
+  margin: 0;
+  padding: 0 12px 12px;
+  color: var(--label-2);
+}
+.barLine {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex: none;
+}
+/* Volum's workspace switcher, as a label: the platform has one workspace, so there is nothing to switch. */
+.workspace {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+  padding-inline: 4px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--label);
+  flex: none;
+}
+.workspaceMark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--on-tint);
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
+}
+.crumb {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.crumbLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-field);
+  color: var(--label-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .crumbLink:hover {
+    background: var(--sidebar-hover);
+    color: var(--label);
+  }
+}
+.crumbLink svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .crumbLink {
+    min-height: 44px;
+  }
+}
+@media (max-width: 699px) {
+  .workspace[data-detail] {
+    display: none; /* a detail page keeps its one way back instead */
+  }
+}
+.barMenu {
+  position: relative;
+  flex: none;
+}
+.avatarBtn {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  margin-right: -2px;
+  border-radius: 999px;
+}
+.avatarBtn > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--tint-soft);
+  color: var(--tint-ink);
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
+}
+.barMenu[open] > .avatarBtn > span {
+  background: var(--pressed);
+}
+@media (hover: hover) {
+  .avatarBtn:hover > span {
+    background: var(--pressed);
+  }
+}
+
+/* Drawer: 288 px from the left. The scrim belongs to the summary, so a press on it closes the drawer. */
+.whenOpen,
+.mobileNav[open] .whenClosed {
+  display: none;
+}
+.mobileNav[open] .whenOpen {
+  display: block;
+}
+.mobileNav[open] > summary::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  height: 100dvh;
+  background: var(--scrim);
+}
+.mobileNav[open] > summary > svg {
+  position: fixed;
+  z-index: 46;
+  left: calc(min(18rem, 100vw - 44px) - 34px);
+  top: calc(26px + var(--notice, 0px));
+}
+.drawer {
+  position: fixed;
+  top: var(--notice, 0px);
+  left: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(18rem, calc(100vw - 44px));
+  height: calc(100dvh - var(--notice, 0px));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--sidebar);
+  box-shadow: var(--shadow-overlay);
+}
+.drawer .brandRow {
+  margin: 8px 44px 0 0;
 }
 @media (min-width: 700px) {
   .mobileNav {
     display: none;
   }
-}
-
-.menuBtn {
-  display: inline-grid;
-  place-items: center;
-  width: var(--target); /* 44 px on compact (H-06 d) */
-  height: var(--target);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--surface);
-  color: var(--label-2);
-  cursor: pointer;
-  flex: none;
-}
-.menuBtn:hover {
-  background: var(--bg-grouped);
-  color: var(--label);
-}
-.menuBtn svg {
-  width: 16px;
-  height: 16px;
-}
-@media (min-width: 700px) {
-  .menuBtn {
-    width: 32px;
-    height: 32px;
-  }
-}
-.crumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 0.875rem;
-}
-.crumbRoot {
-  color: var(--label-2);
-  white-space: nowrap;
-}
-.crumbSep {
-  color: var(--label-3);
-}
-.crumbCurrent {
-  font-weight: 600;
-  color: var(--label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Section crumb on a detail page (Konsol Vendor / Tenant / PT …): a link that can shrink. */
-.crumbLink {
-  flex: 0 1 auto;
-  min-width: 32px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--label-2);
-  text-decoration: none;
-  /* Target size (DESIGN.md): 32 px with a mouse, 44 px on the compact bar and any touch screen. A line box, not inline-flex,
-     so the ellipsis still works; the min-width stops the shrink at the target (200 % text). */
-  line-height: 32px;
-}
-.crumbLink:hover {
-  color: var(--tint);
-  text-decoration: underline;
-}
-@media (max-width: 699px) {
-  /* Compact top bar: a three-level trail drops the root so the record name stays readable. */
-  .crumb[data-depth="3"] .crumbRoot,
-  .crumb[data-depth="3"] .crumbRoot + .crumbSep {
-    display: none;
-  }
-}
-@media (max-width: 699px), (pointer: coarse) {
-  .crumbLink {
-    min-width: 44px;
-    line-height: 44px;
-  }
-}
-.topRole {
-  display: none;
-}
-@media (min-width: 768px) {
-  .topRole {
-    display: inline-flex;
-    align-items: center;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--bg-grouped);
-    color: var(--label-2);
-    font-size: 0.75rem;
-    font-weight: 600;
-    white-space: nowrap;
+  .railBtn {
+    display: inline-grid;
   }
 }
 
 .content {
+  --pad: 16px; /* inside of a card */
+  container: console page / inline-size; /* `page`: the width steps of the shared parts (@t2/page to @t6/page) hold in the console too */
   min-width: 0;
   flex: 1;
-  padding: var(--space-4);
+  padding: 16px 14px 32px;
   outline: none;
 }
 @media (min-width: 700px) {
   .content {
-    padding: var(--space-6);
+    --pad: 24px;
+    padding: var(--space-6) var(--frame-end) var(--space-6) var(--space-6);
   }
 }
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: 16px;
   width: 100%;
-  max-width: 1280px;
   min-width: 0;
-  margin: 0 auto;
 }
 .title {
   margin: 0;
-  font-size: 1.5rem;
-  line-height: 1.3;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
   letter-spacing: -0.02em;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+@media (min-width: 700px) {
+  .title {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
 }
 .lead {
   margin: 0;
@@ -428,83 +1089,96 @@
   overflow-wrap: anywhere;
 }
 
-/* KPI summary strip: 2 × 2 at 390 px so the list stays above the fold; one column at 200 % text (rem-based track). */
-.kpiGrid {
-  display: grid;
+/* "Perlu ditangani", as the strip of the clinic app's summary pages: the matter is one bordered link. */
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.kpiCard {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  padding: 16px;
+  padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-group);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  font-size: 0.875rem;
 }
-.kpiLabel {
+.attentionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--label-2);
+  font-weight: 600;
 }
-.kpiValue {
-  margin: 0;
-  font-size: 1.5rem;
-  line-height: 1.25;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--label);
-  overflow-wrap: anywhere;
+.attentionTitle svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--warning);
 }
-.kpiSub {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--label-2);
-}
-@media (max-width: 699px) {
-  .kpiValue {
-    font-size: clamp(1.125rem, 5vw, 1.5rem);
-  }
-}
-/* A KPI tile that filters the list below it: the whole tile is the link. */
-.kpiCardLink {
-  padding: 0;
-}
-.kpiLink {
-  display: grid;
+.attentionLink {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 16px;
-  border-radius: inherit;
-  color: inherit;
+  min-height: 32px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--label);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
-.kpiLink:hover {
-  background: var(--bg-grouped);
+@media (hover: hover) {
+  .attentionLink:hover {
+    background: var(--sidebar-hover);
+  }
 }
-.kpiLink[aria-current="true"] {
-  box-shadow: inset 0 0 0 2px var(--tint);
+.attentionLink:active {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.attentionLink svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--label-2);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .attentionLink {
+    min-height: 44px;
+  }
+}
+/* On a phone it is one line without a frame, the words only for a screen reader, as the strip of the clinic app. */
+@media (max-width: 699px) {
+  .attention {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+  }
+  .attentionTitle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
-/* Dense bordered table at regular width; cards at compact (NAV-7). */
+/* Dense bordered table where the page itself has 800 px, room for seven columns with their heads on one line; a list of rows below that
+   (NAV-7). Measured on the page, not the window: beside the sidebar an 820 px tablet leaves it about 520 px. */
 .tableWrap {
   display: none;
   min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius-group);
+  border-radius: var(--radius-field);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
 }
-@media (min-width: 700px) {
+@container console (min-width: 50rem) {
   .tableWrap {
     display: block;
   }
@@ -517,23 +1191,40 @@
 }
 .table th,
 .table td {
-  padding: 10px 14px;
+  height: 52px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
-.table thead tr {
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+/* A short word or a button never breaks in the middle; a table that is still too wide scrolls inside its frame. */
+.table button {
+  overflow-wrap: normal;
+}
+.table th .help {
+  font-weight: 400;
 }
 .table thead th {
   height: 40px;
-  padding-block: 8px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--label-2);
+  font-weight: 500;
+  white-space: nowrap;
 }
-.table tbody tr:hover {
-  background: color-mix(in srgb, var(--surface-2) 35%, var(--surface));
+.table [data-slot="status-badge"] {
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .table tbody tr:has(a[href]):hover {
+    background: var(--sidebar-hover);
+  }
+}
+.table tbody th {
+  font-weight: 500;
+}
+/* The cell that names the row is never its narrowest one: a title in one-word lines beside two full dates. */
+@container console (min-width: 50rem) {
+  .table tbody th {
+    min-width: 14rem;
+  }
 }
 .table tbody tr:last-child > * {
   border-bottom: 0;
@@ -542,14 +1233,58 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.cards {
+.cards,
+.rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-@media (min-width: 700px) {
+/* Where a table has no room its records are rows of one bordered list inside the same card, as the clinic app's DataTable (.rows: a list
+   that is never a table). Only .cardsAlways stands as separate cards. */
+.cards:not(.cardsAlways),
+.rows {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+}
+:is(.cards:not(.cardsAlways), .rows) > .card {
+  padding: 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:is(.cards:not(.cardsAlways), .rows) > .card + .card {
+  border-top: 1px solid var(--border);
+}
+/* First line of a row: who or what at the left, its badge or menu at the right; under it where enlarged text leaves no room. */
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.rowHead > :first-child {
+  flex: 1 1 9rem;
+}
+.rowHead > .iconBtn {
+  margin-left: auto;
+}
+.rowWho {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rowWho > :last-child {
+  min-width: 0;
+}
+@container console (min-width: 50rem) {
   .cards {
     display: none;
   }
@@ -563,7 +1298,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-group);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
 }
 .cardTitle {
   margin: 0;
@@ -572,28 +1306,10 @@
   color: var(--label);
   overflow-wrap: anywhere;
 }
-.cardMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin: 0;
-  font-size: 0.875rem;
-}
-.cardMeta dt {
-  color: var(--label-2);
-  font-size: 0.8125rem;
-}
-.cardMeta dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere; /* a long value (URL, e-mail) wraps instead of widening the card (H-26 /vendor/profil) */
-  font-weight: 500;
-}
 /* Label-left / value-right rows inside a card, one pair per row (a long value wraps under its own label, never beside the next one). */
 .pairs {
   display: grid;
+  gap: 4px;
   margin: 0;
   min-width: 0;
 }
@@ -603,67 +1319,69 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 2px 12px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
-}
-.pairs > div:last-child {
-  border-bottom: 0;
 }
 .pairs dt {
   color: var(--label-2);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
 .pairs dd {
   margin: 0;
   min-width: 0;
   font-size: 0.875rem;
-  font-weight: 500;
   text-align: right;
   overflow-wrap: anywhere;
 }
 
-/* Sign-in screens on the vendor host. */
+/* Full-screen states (Akses ditolak, errors, not found) as Volum's sign-in: the mark centred above one white card. */
 .screen {
-  min-height: 100dvh;
+  min-height: 100svh;
   display: grid;
   justify-items: center;
-  align-items: start;
-  padding: 48px var(--space-4) var(--space-8);
-  background: var(--bg-grouped);
+  align-items: center;
+  padding: calc(48px + 2.5rem) 16px 32px;
+  background: var(--bg);
   color: var(--label);
 }
-@media (min-width: 700px) {
-  .screen {
-    align-items: center;
-  }
-}
 .panel {
+  position: relative;
   width: 100%;
-  max-width: 420px;
+  max-width: 24rem;
   min-width: 0;
   display: grid;
   gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
-.brandHead {
-  display: grid;
-  gap: 6px;
-}
-.brandMark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.8125rem;
+.panel .title {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
   font-weight: 600;
-  color: var(--tint);
 }
-.brandMark svg {
-  width: 18px;
-  height: 18px;
+.panel > .box {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
 }
 .eyebrow {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 500;
+  color: var(--label);
+}
+.eyebrow svg {
+  width: 24px;
+  height: 24px;
   color: var(--tint);
 }
 .box {
@@ -673,7 +1391,26 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-group);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+/* One empty state for every console list. */
+.empty {
+  justify-items: center;
+  padding-block: 32px;
+  text-align: center;
+  color: var(--label-2);
+}
+.empty .boxText {
+  color: var(--label);
+  font-weight: 600;
+}
+.empty .boxMuted {
+  max-width: 30rem;
+}
+.empty > a {
+  justify-self: center;
+}
+.refusal {
+  container-type: inline-size; /* a scene inside shows only where it has room */
 }
 .boxText {
   margin: 0;
@@ -686,39 +1423,17 @@
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
-.retry {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  text-decoration: none;
-  min-height: var(--target);
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--surface);
-  color: var(--tint);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.narrow {
-  max-width: var(--page-narrow);
-}
-
-/* Forms and detail (T-023). Ergonomic form measure: never stretch single-column inputs 1280 px wide. */
+/* Forms and detail (T-023). */
 .form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   width: 100%;
-  max-width: var(--page-narrow);
   box-sizing: border-box;
-  padding: 20px;
+  padding: var(--pad);
   border: 1px solid var(--border);
   border-radius: var(--radius-group);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   min-width: 0;
 }
 .fieldset {
@@ -730,17 +1445,22 @@
   border: 0;
   min-width: 0;
 }
-.legend {
+/* Floated, a legend is an ordinary first row of the group: otherwise the browser sets it on the border and the line runs through it. */
+.fieldset > legend:not(:global(.sr-only)) {
+  float: left;
+  width: 100%;
   padding: 0;
-  margin-bottom: 6px;
+}
+.legend {
   font-size: 1rem;
   font-weight: 600;
   color: var(--label);
 }
 /* Groups of one form read as separate groups: a hairline and air above every group after the first. */
 .form > .fieldset + .fieldset {
+  margin-inline: calc(-1 * var(--pad));
+  padding: 20px var(--pad) 0;
   border-top: 1px solid var(--border);
-  padding-top: 20px;
 }
 .field {
   display: grid;
@@ -774,7 +1494,7 @@
   font: inherit;
   font-size: var(--control-text);
   line-height: 1.4286;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  box-shadow: var(--shadow-control);
   transition: border-color var(--dur-press), box-shadow var(--dur-press);
 }
 .input::placeholder { color: var(--label-2); opacity: 1; }
@@ -798,12 +1518,89 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+/* Settings rows (Volum): label and help at the left, the field at the right, a hairline between rows. Only where the page has the room;
+   below it a field stands under its label. */
+@container console (min-width: 50rem) {
+  :is(.page, .section, .stack) > .form > .row2,
+  :is(.page, .section, .stack) > .form > .fieldset > .row2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  :is(.page, .section, .stack) > .form > .fieldset {
+    gap: 16px;
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)) {
+    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 2px 24px;
+    margin-inline: calc(-1 * var(--pad));
+    padding-inline: var(--pad);
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)):not(.form > .field:first-child) {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)) > * {
+    grid-column: 2;
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)) > :is(:first-child, .label, .help) {
+    grid-column: 1;
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)) > :first-child:not(.input) {
+    padding-top: 8px;
+  }
+  :is(:is(.page, .section, .stack) > .form > .field, :is(.page, .section, .stack) > .form > .row2 > .field, :is(.page, .section, .stack) > .form > .fieldset > .field, :is(.page, .section, .stack) > .form > .fieldset > .row2 > .field):not(:has(> .check)) > :is(:first-child + :not(.help), :first-child + .help + *) {
+    grid-row: 1 / span 2;
+    align-self: start; /* a long help text never stretches its field */
+    max-width: 32em; /* ADAPTIVE.md 14.4 */
+  }
+}
+/* The last line of every form: Batal first, the main button at the right edge. */
+form:is(.form, .fieldset) > .actions:last-child {
+  justify-content: flex-end;
+}
+/* The foot of a form that is a card: note at the left, buttons at the right. */
+:is(.page, .section, .stack, .columns) > .form > .actions:last-child {
+  justify-content: flex-end;
+  margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: 16px var(--pad);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-group) var(--radius-group);
+  background: var(--rail);
+}
+/* Something of the same card follows this form: the foot is a band across the card, not its rounded end. */
+.section > .form:not(:last-child) > .actions:last-child {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+:is(.page, .section, .stack, .columns) > .form > .actions:last-child > .help {
+  order: -1;
+  margin-right: auto;
+}
+/* A form inside a card is part of that card. */
+.card > .form {
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
+/* A button gives way while it is pressed: `press` of src/styles/layer.css. */
+.primary { composes: press from global; }
+.plain { composes: press from global; }
+.retry { composes: press from global; }
+.danger { composes: press from global; }
+.dangerQuiet { composes: press from global; }
+.signOut { composes: press from global; }
+.chipOn { composes: press from global; }
+.attentionLink { composes: press from global; }
 .primary {
   display: inline-flex;
   align-items: center;
@@ -811,30 +1608,49 @@
   justify-self: start;
   gap: 6px;
   min-height: var(--target);
-  padding: 0 16px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-field);
   background: var(--tint);
   color: var(--on-tint);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   text-decoration: none;
   max-width: 100%;
   text-align: center;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-  transition: background-color var(--dur-press);
+  box-shadow: var(--e-accent);
 }
-.primary:hover {
-  background: var(--tint-pressed);
+/* No edge of its own: forced colours drop the fill, so the button takes one there. */
+@media (forced-colors: active) {
+  .primary { outline: 1px solid ButtonBorder; outline-offset: -1px; }
+  .primary:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }
-.primary[aria-disabled="true"] {
-  background: var(--neutral-soft);
-  color: var(--label-3);
+@media (hover: hover) {
+  .primary:hover {
+    background: var(--tint-pressed);
+  }
+}
+.primary:active {
+  background: var(--tint-active);
+  transition-duration: 0s;
+}
+/* A submit button is marked aria-disabled while it sends: it keeps its fill, as does a plain button marked aria-busy.
+   Any other plain button marked aria-disabled cannot be used yet. */
+.primary[type="submit"][aria-disabled="true"],
+.primary[aria-busy="true"] {
+  background: var(--tint-active);
+}
+.primary[type="button"][aria-disabled="true"]:not([aria-busy="true"]) {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--label-2);
+  box-shadow: none;
   cursor: not-allowed;
 }
-.plain {
+.plain,
+.retry {
   display: inline-flex;
   align-items: center;
   justify-self: start;
@@ -846,16 +1662,24 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-field);
   background: var(--surface);
+  box-shadow: var(--shadow-control);
   color: var(--label);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color var(--dur-press);
 }
-.plain:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .plain:hover,
+  .retry:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.plain:active,
+.retry:active {
+  background: var(--pressed);
+  transition-duration: 0s;
 }
 .danger {
   display: inline-flex;
@@ -866,18 +1690,23 @@
   text-align: left;
   overflow-wrap: anywhere;
   min-height: var(--target);
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
   border-radius: var(--radius-field);
   background: var(--danger-soft);
   color: var(--danger);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
-.danger:hover {
-  background: var(--danger-pressed);
+@media (hover: hover) {
+  .danger:hover {
+    background: var(--danger-pressed);
+  }
+}
+.danger:active {
+  background: var(--danger-active);
 }
 .alert {
   margin: 0;
@@ -926,6 +1755,134 @@
   gap: 12px;
   min-width: 0;
 }
+/* A section is Volum's card: title (with its action) inside, then its rows, table or form, edge to edge. It is the
+   same card at every width. Only a section that lists cards of its own (.cardsAlways) stays open on the page. */
+.section:has(> .facts, > .box, > .form, > .fieldset, > .actions, > .tableWrap, > .rows):not(:has(> .cardsAlways)) {
+  gap: 16px;
+  padding: var(--pad);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+}
+.section:not(:has(> .cardsAlways)) > :is(.facts, .box, .form) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.section:not(:has(> .cardsAlways)) > .facts {
+  margin-inline: calc(-1 * var(--pad));
+  border-top: 1px solid var(--border);
+}
+.section:not(:has(> .cardsAlways)) > .empty {
+  padding-block: 16px;
+}
+.section > .facts:last-child {
+  margin-bottom: calc(-1 * var(--pad));
+}
+.section > .facts + .facts {
+  margin-top: -16px;
+}
+/* Sections with no card around them. */
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+/* A record on the frame: its work at the left, its facts beside it from 52rem of page (a window of 1180 px); under that one below the other. `.sideFirst`: the
+   side comes first in the document (read first on a phone) and still stands at the right; `.sideBetween`: work, side, then what is only looked
+   up, which stands under the work again. A column is a stack, so a form in the main part
+   keeps its settings rows; in the side a field stands under its label. */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+@container console (min-width: 52rem) {
+  .columns {
+    grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
+  }
+  .sideFirst > .side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .sideFirst > .stack {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .sideBetween {
+    grid-template-rows: auto 1fr;
+  }
+  .sideBetween > .side {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .sideBetween > .stack {
+    grid-column: 1;
+  }
+  .side .facts > div {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 4px 16px;
+  }
+  .side .factsStacked > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Beside its side column the main part of a small window is itself a narrow page: its tables fold and its fields stand under their labels. */
+@container console (min-width: 52rem) and (max-width: 63.99rem) {
+  .columns:not(.columnsWide) > .stack {
+    container: console / inline-size;
+  }
+}
+.guide {
+  gap: 16px;
+  padding: var(--pad);
+}
+/* A main part that needs its width (a long text to write) keeps the whole page until there is room for both. */
+@container console (max-width: 77.99rem) {
+  .columnsWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  color: var(--label-2);
+  font-size: 0.875rem;
+}
+.steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  counter-increment: step;
+}
+.steps > li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--tint-soft);
+  color: var(--tint-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
 .sectionTitle {
   margin: 0;
   font-size: 1rem;
@@ -937,11 +1894,17 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   margin: 0;
-  padding: 0 16px;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-group);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+.facts > * {
+  padding: 12px var(--pad);
+  border-bottom: 1px solid var(--border);
+}
+.facts > :last-child {
+  border-bottom: 0;
 }
 .facts > div {
   display: flex;
@@ -949,11 +1912,6 @@
   justify-content: space-between;
   align-items: baseline; /* a value that is a link (a tall touch target) keeps its text on the label's line */
   gap: 4px 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-.facts > div:last-child {
-  border-bottom: 0;
 }
 .facts dt {
   color: var(--label-2);
@@ -961,13 +1919,22 @@
 }
 .facts dd {
   margin: 0;
+  min-width: 0;
   font-size: 0.875rem;
   font-weight: 500;
   overflow-wrap: anywhere;
   text-align: right;
 }
-.back {
-  justify-self: start;
+/* As Volum's settings rows: label at the left, value in its own column. */
+@container console (min-width: 43.75rem) {
+  .facts > div {
+    display: grid;
+    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    gap: 4px 24px;
+  }
+  .facts dd {
+    text-align: left;
+  }
 }
 /* Row and card links read as links (tint), as list rows elsewhere do. */
 /* A row link is a target of its own (not running text): --target high (44 px compact/coarse, 36 px desktop) and never
@@ -979,11 +1946,13 @@
   min-width: 44px;
   overflow-wrap: anywhere;
   color: var(--tint);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
 }
-.rowLink:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .rowLink:hover {
+    text-decoration: underline;
+  }
 }
 /* Responsive multi-column card grid (replaces the old 1-column 1280px stacked list) */
 .cardsAlways {
@@ -1009,13 +1978,37 @@
   font-size: 0.875rem;
 }
 .check input {
+  flex: none;
   width: 16px;
   height: 16px;
   accent-color: var(--tint);
 }
+/* The help of one checkbox: directly under its label, in line with the label's text. */
+.check:has(+ .help) {
+  align-items: end;
+}
+.check:has(+ .help) input {
+  margin-bottom: 2px;
+}
+.fieldset > .field:has(> .check) {
+  margin-top: -8px;
+}
+.check + .help {
+  margin-top: -4px;
+  padding-left: 24px;
+}
+.form > .check + .help {
+  margin-top: -14px;
+}
+/* A long set of checkboxes, as many columns as fit. */
+.checkGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  column-gap: 16px;
+}
 .blockerRow {
   list-style: none;
-  padding: 8px 0;
+  padding-block: 8px;
   border-bottom: 1px solid var(--border);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
@@ -1029,12 +2022,14 @@
   /* the shell's target (44 px compact or coarse, 36 px fine desktop) like .rowLink; a fixed 32 px was under 44 at 390 (HYG-AUDIT-70) */
   min-height: var(--target);
   color: var(--tint);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.cardLink:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .cardLink:hover {
+    text-decoration: underline;
+  }
 }
 
 /* ---- HYG-AUDIT-1 X8 additions ---- */
@@ -1063,17 +2058,20 @@
   overflow-wrap: anywhere;
   min-height: var(--target);
   padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border: 1px solid var(--border);
   border-radius: var(--radius-field);
   background: var(--surface);
+  box-shadow: var(--shadow-control);
   color: var(--danger);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
-.dangerQuiet:hover {
-  background: var(--danger-soft);
+@media (hover: hover) {
+  .dangerQuiet:hover {
+    background: var(--danger-soft);
+  }
 }
 /* Second step of a destructive or irreversible action: the question, then Batal / {Aksi}. */
 .confirm {
@@ -1083,7 +2081,7 @@
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-field);
-  background: var(--bg-grouped);
+  background: var(--rail);
 }
 .warnNotice {
   margin: 0;
@@ -1095,6 +2093,16 @@
   color: var(--warning);
   font-size: 0.875rem;
   font-weight: 500;
+}
+/* A notice with its one action beside it; it stands above the page. */
+.noticeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+  margin: 0 0 16px;
 }
 .inlineLink {
   color: var(--tint);
@@ -1110,11 +2118,10 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.quietLink:hover {
-  text-decoration: underline;
-}
-.cellPlain {
-  font-weight: 400;
+@media (hover: hover) {
+  .quietLink:hover {
+    text-decoration: underline;
+  }
 }
 /* A pressed filter chip (on state of a toggle link). */
 .chipOn {
@@ -1125,13 +2132,13 @@
   max-width: 100%;
   min-height: var(--target);
   padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--tint) 30%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-field);
   background: var(--tint-soft);
-  color: var(--tint);
+  color: var(--tint-ink);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
 }
 /* Six summary tiles: 2 × 3 on wide screens, never a ragged 4 + 2. */
@@ -1148,19 +2155,10 @@
 /* Facts whose value is prose (history reasons): label above, value left-aligned. */
 .factsStacked > div {
   display: grid;
-  gap: 2px;
+  gap: 2px 24px;
 }
 .factsStacked dd {
   text-align: left;
-}
-.capped {
-  max-width: 48rem;
-}
-.formWidth {
-  max-width: var(--page-narrow);
-}
-.inputCode {
-  max-width: 12rem;
 }
 .sectionHead {
   display: flex;
@@ -1183,39 +2181,26 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.disclosure > summary {
-  cursor: pointer;
-  color: var(--tint);
-  font-weight: 600;
-  min-height: 32px;
+/* The preview beside the text it is made from (templat/actions.tsx) is as tall as that field. */
+.templateSide {
+  height: calc(20 * 1.4286 * var(--control-text) + 14px);
+  max-height: none;
 }
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
+/* The list of a filter button (domain/page.tsx). */
+.filterMenu {
+  position: relative;
+  justify-self: start;
 }
-.chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-capsule);
-  background: var(--surface);
-  color: var(--label);
-  font: inherit;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 0.8125rem;
-  cursor: pointer;
+.filterMenu > summary {
+  list-style: none;
 }
-.chip:hover {
-  background: var(--surface-2);
+.filterMenu > summary::-webkit-details-marker {
+  display: none;
 }
-@media (max-width: 767px) {
-  .chip {
-    min-height: var(--target);
-  }
+.filterMenu > .popup {
+  top: calc(100% + 4px);
+  left: 0;
+  padding: 4px;
 }
 /* A table that has no card twin stays visible below 700 px and scrolls sideways inside its frame (NAV-7). */
 .tableAlways {

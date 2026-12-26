@@ -12,7 +12,7 @@ import { READERS } from "../labels";
 
 export const DEPOT_WRITERS = ["pharmacist", "purchasing"]; // depot_create / depot_transfer (0078)
 export type DepotData =
-  | { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" }
+  | { kind: "choose"; branches: StockContext["branches"] } | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" }
   | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; depots: DepotRow[]; details: DepotDetail[]; write: boolean;
     rooms: { id: string; name: string }[] };
 
@@ -20,11 +20,12 @@ export async function loadDepots(cabang?: string): Promise<DepotData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   if ((c.actingRole === "manager" || c.actingRole === "pharmacist") && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const stock = await stockContext(db);
+      if (!cabang && !stock.active_branch_id && stock.branches.length > 1) return { kind: "choose" as const, branches: stock.branches };
       const branch = stock.branches.find((b) => b.id === cabang) ?? stock.branches.find((b) => b.id === stock.active_branch_id) ?? stock.branches[0];
       if (!branch) return { kind: "no-branch" as const };
       const depots = (await listDepots(db, branch.id)) as DepotRow[];

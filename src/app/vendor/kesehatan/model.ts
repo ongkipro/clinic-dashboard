@@ -2,31 +2,34 @@
 // (SQL-DRAFT.sql) returns aggregates only; projectHealth keeps an explicit allowlist of keys so a reader that returned more (patient ids,
 // contacts, payloads, provider bodies, amounts, order refs) renders none of it (PR-60, PR-62 "error codes and counts only"). Error codes
 // pass a strict pattern or become "lainnya". Uptime and the app error rate have no source yet: they are "not_measured" and render
-// "Belum terpantau" — never a fake 0 or 100 %. GAP-04: worker heartbeat and backup age come from ops_health_snapshot (drizzle/0180) when
-// the page passes it (the guarded reader's `ops` key, data.ts opsView); a missing snapshot, a worker never seen or no backup record keeps them "Belum terpantau".
-// OBS-4 thresholds are constants here (class F, not settings); the worker/backup checks use src/lib/observability/ops.ts thresholdsFrom.
+// "Belum terpantau" — never a fake 0 or 100 %. GAP-04: worker heartbeat and backup age come from ops_health_snapshot (drizzle/0180, the guarded
+// reader's `ops` key, data.ts opsView); a missing snapshot, a worker never seen or no backup record is red, not "Belum terpantau" (console-17).
+// 0606: what needs a look is decided by the database alone (vendor_tenant_health_reasons), so this page, Beranda and Klinik count the same clinics. The
+// worker/backup checks use src/lib/observability/ops.ts thresholdsFrom.
 // No database, no Next.js: tests/vendor/health.test.ts runs this module.
 import type { Check, OpsSnapshot } from "../../../lib/observability/ops";
+import { type HealthReason, reasonWords } from "../../../modules/vendor/tenants/health";
 
 export const HEALTH_ROLES = ["platform_owner", "support"] as const;
 export const ROUTE = "/vendor/kesehatan";
 
-// OBS-4 alert thresholds.
-export const OBS4 = { backlogSeconds: 15 * 60, satusehatFailureRate: 0.05, heartbeatSeconds: 5 * 60, backupHours: 26 } as const;
-
 export const PROVIDERS = ["outbox", "whatsapp", "satusehat", "payment_webhook", "meta_webhook"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const PROVIDER_LABEL: Record<Provider, string> = {
-  outbox: "Antrean event", whatsapp: "WhatsApp keluar", satusehat: "SATUSEHAT", payment_webhook: "Webhook pembayaran", meta_webhook: "Webhook Meta",
+  outbox: "Pekerjaan latar", whatsapp: "WhatsApp keluar", satusehat: "SATUSEHAT", payment_webhook: "Kabar pembayaran", meta_webhook: "WhatsApp masuk",
 };
 
-export const NOT_MEASURED = ["uptime", "worker_heartbeat", "backup_age", "error_rate"] as const;
+// The matters of a clinic that belong to no service: its audit log and its data export.
+export const CLINIC_LABEL = "Data klinik";
+export const labelOf = (p: Provider | "clinic") => (p === "clinic" ? CLINIC_LABEL : PROVIDER_LABEL[p]);
+const OWNER_OF: readonly [string, Provider][] = [["events_", "outbox"], ["whatsapp_", "whatsapp"], ["satusehat_", "satusehat"], ["payment_", "payment_webhook"], ["meta_", "meta_webhook"]];
+const serviceOf = (code: string): Provider | "clinic" => OWNER_OF.find(([start]) => code.startsWith(start))?.[1] ?? "clinic";
+
+export const NOT_MEASURED = ["uptime", "error_rate"] as const;
 export type NotMeasuredKey = (typeof NOT_MEASURED)[number];
 export const NOT_MEASURED_COPY: Record<NotMeasuredKey, { label: string; why: string }> = {
-  uptime: { label: "Uptime", why: "Pemeriksaan uptime belum dipasang" },
-  worker_heartbeat: { label: "Detak worker", why: "Proses worker belum berjalan" },
-  backup_age: { label: "Umur backup", why: "Catatan backup belum tersedia" },
-  error_rate: { label: "Tingkat error aplikasi", why: "Penghitung error aplikasi belum ada" },
+  uptime: { label: "Ketersediaan aplikasi", why: "Pemeriksaan otomatis belum dipasang" },
+  error_rate: { label: "Kesalahan aplikasi", why: "Penghitung kesalahan belum dipasang" },
 };
 
 const CODE = /^[A-Za-z][A-Za-z0-9_.]{1,48}$/;
@@ -40,7 +43,8 @@ const cnt = (v: unknown): Count => (int(v) === null ? { kind: "none" } : { kind:
 const iso = (v: unknown): string | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 
 export type ProviderRow = {
-  provider: Provider;
+  provider: Provider | "clinic";
+  reasons: HealthReason[]; // why it needs a look, as the database says
   open: Count; // queued / received-unprocessed
   oldestSeconds: number | null; // age of the oldest open item
   failed1h: Count;
@@ -56,10 +60,10 @@ export type Health = {
   tenants: TenantHealth[];
   platform: { unrouted: Count; walArchivedAt: string | null; walFailedAt: string | null; walReadable: boolean };
   notMeasured: NotMeasuredKey[];
-  // GAP-04: present only with a readable snapshot; worker / backup is null when that source has no record yet (stays not measured).
-  ops: { worker: { snap: OpsSnapshot["worker"]; outbox: OpsSnapshot["outbox"]; check: Check } | null; backup: { snap: OpsSnapshot["backup"]; check: Check } | null } | null;
+  // GAP-04: null when the snapshot could not be read; the page then says that worker and backup are not seen.
+  ops: { worker: { snap: OpsSnapshot["worker"]; outbox: OpsSnapshot["outbox"]; check: Check }; backup: { snap: OpsSnapshot["backup"]; check: Check }; audit: { snap: OpsSnapshot["audit"]; check: Check } | null } | null;
 };
-export type OpsInput = { snapshot: OpsSnapshot; worker: Check; backup: Check } | null;
+export type OpsInput = { snapshot: OpsSnapshot; worker: Check; backup: Check; audit?: Check } | null;
 export type Projection = { kind: "ok"; health: Health } | { kind: "invalid" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,14 +83,20 @@ function codes(v: unknown): { code: string; count: number }[] {
   return [...merged.entries()].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)).slice(0, 5);
 }
 
-function provider(p: Provider, v: unknown): ProviderRow {
+const TONES = new Set(["alert", "warning", "info"]);
+function reasons(v: unknown): HealthReason[] {
+  return (Array.isArray(v) ? v : []).map(obj).filter((r) => typeof r.tone === "string" && TONES.has(r.tone) && safeCode(r.code) !== OTHER)
+    .map((r) => ({ code: r.code as string, tone: r.tone as HealthReason["tone"], count: int(r.count) ?? 0, oldest_seconds: int(r.oldest_seconds) }));
+}
+
+function provider(p: Provider | "clinic", v: unknown, why: HealthReason[]): ProviderRow {
   const o = obj(v);
   const oldest = int(o.oldest_seconds);
-  return { provider: p, open: cnt(o.open), oldestSeconds: oldest, failed1h: cnt(o.failed_1h), failed24h: cnt(o.failed_24h), attempts1h: cnt(o.attempts_1h),
+  return { provider: p, reasons: why.filter((r) => serviceOf(r.code) === p), open: cnt(o.open), oldestSeconds: oldest, failed1h: cnt(o.failed_1h), failed24h: cnt(o.failed_24h), attempts1h: cnt(o.attempts_1h),
     deadLetter: cnt(o.dead_letter), codes: codes(o.codes), lastActivity: iso(o.last_activity) };
 }
 
-// Allowlist projection. Reads exactly: at; tenants[].{id, name, state, providers.<PROVIDERS>.{open, oldest_seconds, failed_1h, failed_24h,
+// Allowlist projection. Reads exactly: at; tenants[].{id, name, state, reasons[].{code, tone, count, oldest_seconds}, providers.<PROVIDERS>.{open, oldest_seconds, failed_1h, failed_24h,
 // attempts_1h, dead_letter, codes[].{code, count}, last_activity}}; platform.{unrouted, wal_archived_at, wal_failed_at, wal_readable}; not_measured.
 export function projectHealth(raw: unknown, opsIn: OpsInput = null): Projection {
   const r = obj(raw);
@@ -98,66 +108,65 @@ export function projectHealth(raw: unknown, opsIn: OpsInput = null): Projection 
     if (typeof o.id !== "string" || !UUID.test(o.id) || typeof o.state !== "string" || !STATES.has(o.state)) return { kind: "invalid" };
     const name = typeof o.name === "string" && o.name.trim() !== "" ? o.name.slice(0, 120) : null;
     const ps = obj(o.providers);
-    tenants.push({ id: o.id, name, state: o.state, providers: PROVIDERS.map((p) => provider(p, ps[p])) });
+    const why = reasons(o.reasons);
+    const own = provider("clinic", null, why);
+    tenants.push({ id: o.id, name, state: o.state, providers: [...PROVIDERS.map((p) => provider(p, ps[p], why)), ...(own.reasons.length > 0 ? [own] : [])] });
   }
   const pl = obj(r.platform);
   const nm = Array.isArray(r.not_measured) ? r.not_measured.filter((x): x is NotMeasuredKey => (NOT_MEASURED as readonly unknown[]).includes(x)) : [];
   const ops: Health["ops"] = opsIn && {
-    worker: opsIn.snapshot.worker.lastBeatAt ? { snap: opsIn.snapshot.worker, outbox: opsIn.snapshot.outbox, check: opsIn.worker } : null,
-    backup: opsIn.snapshot.backup.lastAt ? { snap: opsIn.snapshot.backup, check: opsIn.backup } : null,
+    worker: { snap: opsIn.snapshot.worker, outbox: opsIn.snapshot.outbox, check: opsIn.worker },
+    backup: { snap: opsIn.snapshot.backup, check: opsIn.backup },
+    audit: opsIn.audit && opsIn.snapshot.audit.checkedAt ? { snap: opsIn.snapshot.audit, check: opsIn.audit } : null,
   };
-  const measured = new Set<NotMeasuredKey>([...(ops?.worker ? ["worker_heartbeat" as const] : []), ...(ops?.backup ? ["backup_age" as const] : [])]);
   return {
     kind: "ok",
     health: {
       at, tenants: tenants.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "id") || a.id.localeCompare(b.id)),
       platform: { unrouted: cnt(pl.unrouted), walArchivedAt: iso(pl.wal_archived_at), walFailedAt: iso(pl.wal_failed_at), walReadable: pl.wal_readable === true },
-      // Option A: a source without data is always reported as not measured, whatever the reader says; GAP-04 measures two of them.
-      notMeasured: [...new Set<NotMeasuredKey>([...NOT_MEASURED, ...nm])].filter((k) => !measured.has(k)),
+      // Option A: a source without data is always reported as not measured, whatever the reader says.
+      notMeasured: [...new Set<NotMeasuredKey>([...NOT_MEASURED, ...nm])],
       ops,
     },
   };
 }
 
-// ── OBS-4 status per provider row ─────────────────────────────────────────────────────────────────────────────────────────────
-export type Tone = "ok" | "warning" | "alert" | "none";
-export type Status = { tone: Tone; reasons: string[] };
-export function failureRate(row: ProviderRow): number | null {
-  if (row.attempts1h.kind !== "count" || row.attempts1h.value === 0 || row.failed1h.kind !== "count") return null;
-  return row.failed1h.value / row.attempts1h.value;
+// ── status per provider row ───────────────────────────────────────────────────────────────────────────────────────────────────
+export type Tone = "ok" | "warning" | "alert" | "off" | "idle" | "none";
+export type Status = { tone: Tone; reasons: { code: string; text: string }[] };
+// Nothing ran, nothing waits, nothing failed: no evidence that the service works, so never a green "Normal". The outbox reader has no
+// last activity; there the worker's heartbeat (`workerSeen`) is the evidence.
+const nil = (c: Count) => c.kind === "none" || c.value === 0;
+const idle = (row: ProviderRow, workerSeen: boolean) =>
+  (row.provider === "outbox" ? !workerSeen : row.lastActivity === null) && row.oldestSeconds === null
+  && [row.open, row.failed1h, row.failed24h, row.attempts1h, row.deadLetter].every(nil);
+// `off`: the clinic has not connected the service, so what waits there is no fault and is not counted.
+export function statusOf(row: ProviderRow, workerSeen = true): Status {
+  const why = row.reasons.map((r) => ({ code: r.code, text: reasonWords(r) }));
+  const has = (tone: HealthReason["tone"]) => row.reasons.some((r) => r.tone === tone);
+  if (has("alert")) return { tone: "alert", reasons: why };
+  if (has("warning")) return { tone: "warning", reasons: why };
+  if (has("info")) return { tone: "off", reasons: why };
+  if (row.open.kind === "none" && row.failed24h.kind === "none" && row.deadLetter.kind === "none") return { tone: "none", reasons: [] };
+  return { tone: idle(row, workerSeen) ? "idle" : "ok", reasons: [] };
 }
-export function statusOf(row: ProviderRow): Status {
-  const reasons: string[] = [];
-  if (row.oldestSeconds !== null && row.oldestSeconds > OBS4.backlogSeconds) reasons.push(`Antrean tertua ${duration(row.oldestSeconds)} (> 15 menit)`);
-  const rate = failureRate(row);
-  if (row.provider === "satusehat" && rate !== null && rate > OBS4.satusehatFailureRate) reasons.push(`Gagal ${percent(rate)} dalam 1 jam (> 5%)`);
-  // the dead-letter stock is always named, also beside an alert (an old exhausted receipt is usually also the oldest open one)
-  const dead = row.deadLetter.kind === "count" && row.deadLetter.value > 0 ? [`${row.deadLetter.value} habis percobaan (surat mati)`] : [];
-  if (reasons.length) return { tone: "alert", reasons: [...reasons, ...dead] };
-  const warn = [...dead];
-  if (row.failed24h.kind === "count" && row.failed24h.value > 0) warn.push(`${row.failed24h.value} gagal dalam 24 jam`);
-  if (warn.length) return { tone: "warning", reasons: warn };
-  if (row.open.kind === "none" && row.failed24h.kind === "none") return { tone: "none", reasons: [] };
-  return { tone: "ok", reasons: [] };
-}
-export const needsAttention = (t: TenantHealth) => t.providers.some((p) => statusOf(p).tone === "alert" || statusOf(p).tone === "warning");
+const rowNeedsAttention = (p: ProviderRow) => p.reasons.some((r) => r.tone !== "info");
+export const needsAttention = (t: TenantHealth) => t.providers.some(rowNeedsAttention);
 
 // GAP-04 reason codes (src/lib/observability/ops.ts) in the console's words.
 export const OPS_REASON: Record<string, string> = {
-  worker_never_seen: "Worker belum pernah berdetak", worker_stale: "Detak terakhir lewat batas", worker_job_errors: "Ada job worker yang gagal",
-  outbox_backlog: "Antrean event tertua lewat batas", outbox_dead_letter: "Ada event habis percobaan",
-  backup_missing: "Belum ada catatan backup", backup_stale: "Backup terakhir lewat batas", wal_archive_failing: "Arsip WAL sedang gagal",
+  worker_never_seen: "Belum ada tanda proses berjalan", worker_stale: "Tanda terakhir lewat batas", worker_job_errors: "Ada pekerjaan yang gagal",
+  outbox_backlog: "Pekerjaan tertua menunggu lewat batas", outbox_dead_letter: "Ada pekerjaan yang gagal, percobaan habis",
+  backup_missing: "Belum ada catatan cadangan", backup_stale: "Cadangan terakhir lewat batas", wal_archive_failing: "Arsip database sedang gagal",
+  audit_chain_broken: "Ada catatan yang diubah atau hilang", audit_check_stale: "Pemeriksaan harian terlambat", audit_copy_stale: "Salinan harian terlambat",
+  wal_gap_possible: "Arsip database mungkin tidak lengkap, perlu cadangan baru",
 };
 export const opsReasons = (c: Check) => c.reasons.map((r) => OPS_REASON[r] ?? OTHER);
 
 // ── formatting ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const nf = new Intl.NumberFormat("id-ID");
-const pf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
-export const percent = (r: number) => `${pf.format(r * 100)}%`;
-export const showCount = (c: Count) => (c.kind === "count" ? nf.format(c.value) : "—");
-// r2 (review 1d2a370d #2): the outbox records no failure time, so its 1-hour and 24-hour failure counts are not measured — said so, not "—".
-export const UNMEASURED_FAILURES: readonly Provider[] = ["outbox"];
-export const showFailed = (p: Provider, c: Count) => (UNMEASURED_FAILURES.includes(p) ? "Tidak diukur" : showCount(c));
+// A count without a source is said, never 0 (the outbox records no failure time, the payment webhook has no queue).
+export const showCount = (c: Count) => (c.kind === "count" ? nf.format(c.value) : "Tidak diukur");
 export function duration(s: number): string {
   if (s < 60) return `${s} detik`;
   if (s < 3600) return `${Math.floor(s / 60)} menit`;
@@ -177,10 +186,11 @@ export function filterHref(f: Filter): string {
   const qs = new URLSearchParams({ ...(f.provider ? { penyedia: f.provider } : {}), ...(f.attention ? { perlu: "1" } : {}) }).toString();
   return qs ? `${ROUTE}?${qs}` : ROUTE;
 }
+// "Hanya yang perlu dicek" keeps only the rows that need it, not every row of a clinic that has one.
 export function visible(h: Health, f: Filter): TenantHealth[] {
   return h.tenants
-    .map((t) => ({ ...t, providers: f.provider ? t.providers.filter((p) => p.provider === f.provider) : t.providers }))
-    .filter((t) => !f.attention || needsAttention(t));
+    .map((t) => ({ ...t, providers: t.providers.filter((p) => (!f.provider || p.provider === f.provider) && (!f.attention || rowNeedsAttention(p))) }))
+    .filter((t) => t.providers.length > 0);
 }
 export type ViewState =
   | { kind: "permission" } | { kind: "error" } | { kind: "empty"; health: Health }

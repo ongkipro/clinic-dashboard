@@ -1,12 +1,7 @@
 "use client";
-// Error state of Antrean and the pages under it (10 State Copy Patterns: message + "Coba Lagi"; UI-5); nothing changed.
-import { ErrorState } from "../../../components/ui/states";
+// Error state of Antrean and the pages under it (10 State Copy Patterns: message + "Coba Lagi"; UI-5).
+import { PageError } from "../../../components/templates/page-error";
 
-export default function AntreanError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Antrean</h1>
-      <ErrorState message="Antrean belum bisa dimuat. Tidak ada yang berubah." onRetry={retry} />
-    </main>
-  );
+export default function AntreanError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <PageError title="Antrean" message="Antrean belum bisa dimuat." onRetry={retry} error={error} />;
 }

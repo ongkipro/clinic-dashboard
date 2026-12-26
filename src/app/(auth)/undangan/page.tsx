@@ -4,19 +4,16 @@
 // has an account signs in first and returns here; the page then offers "Terima Undangan" for that account (the database checks the
 // email), or says that another account is signed in and offers Keluar.
 import type { Metadata } from "next";
-import { AuthHeader } from "../auth-header";
+import { DeretKlinikScene } from "../../../components/art/scenes";
+import { EntryFrame } from "../entry-frame";
 import { Invitation } from "./invitation";
-import s from "../auth.module.css";
 
-export const metadata: Metadata = { title: "Undangan Staf", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Undangan", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export default function UndanganPage() {
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <AuthHeader title="Undangan Staf" />
-        <Invitation />
-      </div>
-    </main>
+    <EntryFrame scene={<DeretKlinikScene className="block h-auto w-full" />}>
+      <Invitation />
+    </EntryFrame>
   );
 }

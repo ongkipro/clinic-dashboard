@@ -8,8 +8,12 @@ import { listManualDiscounts, type ManualDiscountRow } from "../../../../modules
 import { listShifts } from "../../../../modules/cashier/shifts/shifts";
 import { getCount, listCounts } from "../../../../modules/inventory/stock";
 import { roleHome, type AuditHome } from "../../../../modules/reporting/dashboards/dashboards";
+import { todayAt } from "../../branch-time";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Rows per list of voids, refunds, write-offs and cash counts, newest first; their amounts are summed without it.
+export const READ_LIMIT = 200;
 
 export type AuditFilters = {
   from: string;
@@ -37,6 +41,7 @@ export type RefundRow = {
   branchName: string;
   amount: number; // signed negative for paid cash outflow; stored positive amount shown as negative refund impact
   destination: string;
+  payout: boolean; // P02: a balance paid out, not a refund of a sale
   state: string;
   paidMethod: string | null;
   requestedAs: string | null;
@@ -56,6 +61,7 @@ export type WriteOffRow = {
 
 export type StockVarianceRow = {
   countId: string;
+  cancelled: boolean; // N5: a count taken back after its shortage was known stays in the list, outside the numbers above it
   branchId: string;
   branchName: string;
   countedAt: string;
@@ -77,6 +83,7 @@ export type CashVarianceRow = {
   countedCash: number;
   difference: number;
   escalated: boolean;
+  replaced: boolean; // a first count that the next count of the same shift took over: listed, not in the number and not in the sum
   countedAs: string;
   countedAt: string;
 };
@@ -85,9 +92,28 @@ export type AuditSummaryTotals = {
   manualDiscountTotal: number;
   voidTotal: number;
   paidRefundTotal: number;
+  payoutTotal: number; // balances paid out: the refund that filled the balance is already in paidRefundTotal
   writeOffTotal: number;
-  cashVarianceTotal: number;
+  cash: CashDifferences;
 };
+
+/** Cash counted at the end of a shift against what should be there: too much and too little apart, because one never makes the other good. */
+export type CashDifferences = { over: number; short: number; count: number };
+export async function cashDifferences(db: pg.ClientBase, f: AuditFilters): Promise<CashDifferences> {
+  const r = (await db.query<{ over: string; short: string; n: number }>(
+    `select coalesce(sum(c.counted_cash - c.expected_cash) filter (where c.counted_cash > c.expected_cash), 0)::bigint as over,
+            coalesce(sum(c.expected_cash - c.counted_cash) filter (where c.counted_cash < c.expected_cash), 0)::bigint as short, count(*)::int as n
+       from cash_shift_counts c
+      where c.counted_cash <> c.expected_cash
+        -- a blind first count (0197) is replaced by the count that follows it; both are listed, only one is summed
+        and (c.approval_id is not null or not exists (select 1 from cash_shift_counts n
+              where n.tenant_id = c.tenant_id and n.shift_id = c.shift_id and n.seq > c.seq))
+        and ($1::uuid is null or c.branch_id = $1::uuid)
+        and (c.counted_at at time zone (select b.timezone from branches b where b.id = c.branch_id))::date between $2::date and $3::date`,
+    [f.branchId, f.from, f.to],
+  )).rows[0];
+  return { over: Number(r.over), short: Number(r.short), count: r.n };
+}
 
 export type AuditInternalData = {
   from: string;
@@ -108,12 +134,10 @@ export type AuditInternalData = {
 export const todayJakarta = (now: Date = new Date()) =>
   now.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 
-const localDateOf = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-
-const inRange = (iso: string | null | undefined, from: string, to: string) => {
+// A fact belongs to the day of its branch, as in every report; the period itself starts from the day in Jakarta.
+const inRange = (iso: string | null | undefined, tz: string, from: string, to: string) => {
   if (!iso) return false;
-  const d = localDateOf(iso);
+  const d = todayAt(tz, new Date(iso));
   return d >= from && d <= to;
 };
 
@@ -152,11 +176,12 @@ export async function loadAuditInternalIn(
   now: Date = new Date(),
 ): Promise<AuditInternalData> {
   const branches = (
-    await db.query<{ id: string; name: string }>(
-      `select id, name from branches order by created_at asc, id asc`,
+    await db.query<{ id: string; name: string; tz: string }>(
+      `select id, name, timezone as tz from branches order by created_at asc, id asc`,
     )
   ).rows;
   const branchNames = new Map(branches.map((b) => [b.id, b.name]));
+  const zones = new Map(branches.map((b) => [b.id, b.tz]));
 
   if (filters.branchId && !branchNames.has(filters.branchId)) {
     throw new CommandError("ERR_NOT_FOUND");
@@ -169,7 +194,7 @@ export async function loadAuditInternalIn(
   // 1. Manual discounts (definer: owner + auditor only; excludes finance at SQL boundary).
   const allManualDiscounts = await listManualDiscounts(db, filters.branchId ?? undefined);
   const manualDiscounts = allManualDiscounts
-    .filter((d) => inRange(d.issued_at, filters.from, filters.to))
+    .filter((d) => inRange(d.issued_at, zones.get(d.branch.id) ?? "Asia/Jakarta", filters.from, filters.to))
     .sort((a, b) => b.issued_at.localeCompare(a.issued_at));
 
   // 2. Header counts from dashboard_home() when current month (best effort if actingRole is auditor).
@@ -185,7 +210,7 @@ export async function loadAuditInternalIn(
     }
   }
 
-  // 3. Voids (RLS invoice_readable; NEVER select patient_id!; filter Jakarta date range BEFORE LIMIT 200).
+  // 3. Voids (RLS invoice_readable; NEVER select patient_id!; filter the days of the branch BEFORE LIMIT 200).
   const voidRows = (
     await db.query<{
       id: string;
@@ -201,9 +226,9 @@ export async function loadAuditInternalIn(
         where i.state = 'void'
           and i.voided_at is not null
           and ($1::uuid is null or i.branch_id = $1::uuid)
-          and (i.voided_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
+          and (i.voided_at at time zone (select b.timezone from branches b where b.id = i.branch_id))::date between $2::date and $3::date
         order by i.voided_at desc, i.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -224,6 +249,7 @@ export async function loadAuditInternalIn(
       branch_id: string;
       amount: string;
       destination: string;
+      payout: boolean;
       state: string;
       paid_method: string | null;
       requested_as: string | null;
@@ -231,13 +257,13 @@ export async function loadAuditInternalIn(
       paid_as: string | null;
       paid_at: Date | null;
     }>(
-      `select r.id, r.branch_id, r.amount::bigint as amount, r.destination, r.state,
+      `select r.id, r.branch_id, r.amount::bigint as amount, r.destination, r.kind is not distinct from 'balance' as payout, r.state,
               r.paid_method, r.requested_as, r.requested_at, r.paid_as, r.paid_at
          from refunds r
         where ($1::uuid is null or r.branch_id = $1::uuid)
-          and (coalesce(r.paid_at, r.requested_at) at time zone 'Asia/Jakarta')::date between $2::date and $3::date
+          and (coalesce(r.paid_at, r.requested_at) at time zone (select b.timezone from branches b where b.id = r.branch_id))::date between $2::date and $3::date
         order by coalesce(r.paid_at, r.requested_at) desc, r.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -247,6 +273,7 @@ export async function loadAuditInternalIn(
     branchName: branchNames.get(r.branch_id) ?? "Cabang",
     amount: -Math.abs(Number(r.amount)),
     destination: r.destination,
+    payout: r.payout,
     state: r.state,
     paidMethod: r.paid_method,
     requestedAs: r.requested_as,
@@ -267,9 +294,9 @@ export async function loadAuditInternalIn(
       `select w.id, w.branch_id, w.amount::bigint as amount, w.owner_self, w.created_at
          from write_offs w
         where ($1::uuid is null or w.branch_id = $1::uuid)
-          and (w.created_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
+          and (w.created_at at time zone (select b.timezone from branches b where b.id = w.branch_id))::date between $2::date and $3::date
         order by w.created_at desc, w.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -293,12 +320,13 @@ export async function loadAuditInternalIn(
     for (const c of counts) {
       if (c.state === "draft") continue;
       const at = c.submitted_at ?? c.started_at;
-      if (!inRange(at, filters.from, filters.to)) continue;
+      if (!inRange(at, b.tz, filters.from, filters.to)) continue;
       const detail = await getCount(db, c.id);
       for (const line of detail.lines) {
         if (line.difference === null || line.difference === 0) continue;
         stockVariances.push({
           countId: c.id,
+          cancelled: c.state === "cancelled",
           branchId: b.id,
           branchName: b.name,
           countedAt: at,
@@ -328,18 +356,21 @@ export async function loadAuditInternalIn(
       threshold: string;
       counted_as: string;
       counted_at: Date;
+      replaced: boolean;
     }>(
       `select c.id, c.branch_id, c.shift_id, c.seq,
               c.counted_cash::bigint as counted_cash,
               c.expected_cash::bigint as expected_cash,
               c.threshold::bigint as threshold,
-              c.counted_as, c.counted_at
+              c.counted_as, c.counted_at,
+              c.approval_id is null and exists (select 1 from cash_shift_counts n
+                where n.tenant_id = c.tenant_id and n.shift_id = c.shift_id and n.seq > c.seq) as replaced
          from cash_shift_counts c
         where c.counted_cash <> c.expected_cash
           and ($1::uuid is null or c.branch_id = $1::uuid)
-          and (c.counted_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
+          and (c.counted_at at time zone (select b.timezone from branches b where b.id = c.branch_id))::date between $2::date and $3::date
         order by c.counted_at desc, c.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -358,6 +389,7 @@ export async function loadAuditInternalIn(
       countedCash: counted,
       difference: diff,
       escalated: escalatedByShift.get(r.shift_id) ?? Math.abs(diff) > threshold,
+      replaced: r.replaced,
       countedAs: r.counted_as,
       countedAt: r.counted_at.toISOString(),
     };
@@ -375,7 +407,9 @@ export async function loadAuditInternalIn(
         and l.discount_kind = 'manual'
         and l.discount > 0
         and ($1::uuid is null or i.branch_id = $1::uuid)
-        and (i.issued_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
+        -- the bare column, so that the index finds the period before the read policy is asked per bill
+        and i.issued_at >= ($2::date - 1)::timestamptz and i.issued_at < ($3::date + 2)::timestamptz
+        and (i.issued_at at time zone (select b.timezone from branches b where b.id = i.branch_id))::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
   );
   const voidTotalRow = await db.query<{ total: string }>(
@@ -385,39 +419,32 @@ export async function loadAuditInternalIn(
       where i.state = 'void'
         and i.voided_at is not null
         and ($1::uuid is null or i.branch_id = $1::uuid)
-        and (i.voided_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
+        and (i.voided_at at time zone (select b.timezone from branches b where b.id = i.branch_id))::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
   );
-  const paidRefundTotalRow = await db.query<{ total: string }>(
-    `select coalesce(sum(-abs(r.amount)), 0)::bigint as total
+  const paidRefundTotalRow = await db.query<{ total: string; payout: string }>(
+    `select coalesce(sum(-abs(r.amount)) filter (where r.kind is distinct from 'balance'), 0)::bigint as total,
+            coalesce(sum(-abs(r.amount)) filter (where r.kind = 'balance'), 0)::bigint as payout
        from refunds r
       where r.state = 'paid'
         and ($1::uuid is null or r.branch_id = $1::uuid)
-        and (coalesce(r.paid_at, r.requested_at) at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
+        and (coalesce(r.paid_at, r.requested_at) at time zone (select b.timezone from branches b where b.id = r.branch_id))::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
   );
   const writeOffTotalRow = await db.query<{ total: string }>(
     `select coalesce(sum(w.amount), 0)::bigint as total
        from write_offs w
       where ($1::uuid is null or w.branch_id = $1::uuid)
-        and (w.created_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
+        and (w.created_at at time zone (select b.timezone from branches b where b.id = w.branch_id))::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
   );
-  const cashVarTotalRow = await db.query<{ total: string }>(
-    `select coalesce(sum(c.counted_cash - c.expected_cash), 0)::bigint as total
-       from cash_shift_counts c
-      where c.counted_cash <> c.expected_cash
-        and ($1::uuid is null or c.branch_id = $1::uuid)
-        and (c.counted_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
-    [filters.branchId, filters.from, filters.to],
-  );
-
   const totals: AuditSummaryTotals = {
     manualDiscountTotal: Number(manualDiscountTotalRow.rows[0]?.total ?? 0),
     voidTotal: Number(voidTotalRow.rows[0]?.total ?? 0),
     paidRefundTotal: Number(paidRefundTotalRow.rows[0]?.total ?? 0),
+    payoutTotal: Number(paidRefundTotalRow.rows[0]?.payout ?? 0),
     writeOffTotal: Number(writeOffTotalRow.rows[0]?.total ?? 0),
-    cashVarianceTotal: Number(cashVarTotalRow.rows[0]?.total ?? 0),
+    cash: await cashDifferences(db, filters),
   };
 
   return {

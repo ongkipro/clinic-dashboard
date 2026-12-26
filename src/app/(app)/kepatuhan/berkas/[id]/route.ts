@@ -2,6 +2,7 @@
 // database (evidence_file_content). Served as an attachment with its stored type; never
 // rendered inline.
 import { withTenantContext } from "../../../../../db/rls/context";
+import { attachment } from "../../../../../lib/attachment";
 import { CommandError } from "../../../../../lib/command";
 import { downloadEvidence } from "../../../../../modules/compliance/compliance";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
@@ -15,15 +16,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/kepatuhan/berkas/[i
   if (rc.kind !== "ok") return new Response("Tidak ditemukan", { status: 404 });
   try {
     const f = await withTenantContext(await appPool(), rc.active.context, (db) => downloadEvidence(db, id));
-    return new Response(new Uint8Array(f.content), {
-      headers: {
-        "content-type": f.mediaType,
-        "content-disposition": `attachment; filename="${f.fileName.replace(/[^\w.-]/g, "_")}"`,
-        "x-content-type-options": "nosniff",
-        "cache-control": "private, no-store",
-        "x-checksum-sha256": f.sha256,
-      },
-    });
+    return attachment(f);
   } catch (e) {
     if (e instanceof CommandError) return new Response("Tidak ditemukan", { status: 404 });
     throw e;

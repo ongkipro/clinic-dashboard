@@ -12,15 +12,16 @@ import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
 export type LifecycleRow = {
-  id: string; kind: "suspension" | "reactivation" | "exit"; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
+  id: string; kind: "suspension" | "reactivation" | "exit" | "closure"; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
   requestedBy: string | null; requestedAt: string; decidedBy: string | null; decisionReason: string | null; consumed: boolean; mine: boolean;
-  appliedAt: string | null; blocked: string | null;
+  appliedAt: string | null; blocked: string | null; handover: string | null;
 };
 
-const KIND: Record<LifecycleRow["kind"], { action: string; noun: string }> = {
-  suspension: { action: "Ajukan Suspend", noun: "Suspend" },
-  reactivation: { action: "Aktifkan Kembali", noun: "Aktifkan kembali" },
-  exit: { action: "Mulai Exit", noun: "Exit" },
+const KIND: Record<LifecycleRow["kind"], { action: string; noun: string; ask: string }> = {
+  suspension: { action: "Ajukan Penangguhan", noun: "Penangguhan", ask: "penangguhan klinik ini" },
+  reactivation: { action: "Aktifkan Kembali", noun: "Aktifkan kembali", ask: "klinik ini aktif kembali" },
+  exit: { action: "Ajukan Klinik Keluar", noun: "Klinik keluar", ask: "klinik ini mulai proses keluar" },
+  closure: { action: "Ajukan Penutupan", noun: "Penutupan klinik", ask: "penutupan klinik ini" }, // asked in closure.tsx
 };
 // Why an approved request cannot be applied (vendor_lifecycle_block, 0152); anything else reads as the generic line.
 const BLOCKED: Record<string, string> = {
@@ -34,7 +35,7 @@ const blockedText = (b: string) => BLOCKED[b] ?? "Pengajuan ini ditolak saat dit
 const STATE: Record<LifecycleRow["state"], { label: string; tone: StatusTone }> = {
   pending: { label: "Menunggu persetujuan", tone: "warning" },
   // The worker applies an approved request within minutes; until then the clinic's status has not changed.
-  approved: { label: "Disetujui — sedang diterapkan", tone: "warning" },
+  approved: { label: "Disetujui, sedang diterapkan", tone: "warning" },
   rejected: { label: "Ditolak", tone: "danger" },
   cancelled: { label: "Dibatalkan", tone: "neutral" },
 };
@@ -69,10 +70,19 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
     window.location.reload();
   }
 
-  if (kinds.length === 0 && rows.length === 0) return null;
+  if (kinds.length === 0 && rows.length === 0) {
+    if (!owner || (state !== "live" && state !== "suspended")) return null;
+    // The one who decides sees who may ask, instead of nothing (vendor_request_roles).
+    return (
+      <section className={s.section} aria-labelledby="siklus">
+        <h2 id="siklus" className={s.sectionTitle}>Status klinik</h2>
+        <div className={s.box}><p className={s.boxMuted}>Penangguhan dan proses keluar diajukan tim Keuangan atau Dukungan, lalu disetujui di sini oleh Pemilik Platform.</p></div>
+      </section>
+    );
+  }
   return (
     <section className={s.section} aria-labelledby="siklus">
-      <h2 id="siklus" className={s.sectionTitle}>Siklus Hidup</h2>
+      <h2 id="siklus" className={s.sectionTitle}>Status klinik</h2>
       {error && <p className={s.alert} role="alert">{error}</p>}
       {kinds.length > 0 && (
         <div className={s.actions}>
@@ -95,7 +105,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
           <p className={s.boxText}><strong>{KIND[kind].action}</strong>. Pemilik Platform lain perlu menyetujui. Status klinik baru berubah setelah pengajuan yang disetujui diterapkan.</p>
           <div className={s.field}>
             <label className={s.label} htmlFor="lc-reason">Alasan</label>
-            <input className={s.input} id="lc-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan server belum dibayar 60 hari" required />
+            <input className={s.input} id="lc-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan belum dibayar" required />
           </div>
           <div className={s.actions}>
             <button type="button" className={s.plain} onClick={() => setKind(null)}>Batal</button>
@@ -104,7 +114,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
         </form>
       )}
       {rows.length > 0 && (
-        <ul className={s.cardsAlways} aria-label="Pengajuan siklus hidup">
+        <ul className={s.cardsAlways} aria-label="Pengajuan perubahan status">
           {rows.map((r) => (
             <li key={r.id} className={s.card} data-request={r.id}>
               <div className={s.header}>
@@ -119,7 +129,8 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
               </div>
               <dl className={s.pairs}>
                 <div><dt>Alasan</dt><dd>{r.reason}</dd></div>
-                <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "—"} · {r.at}</dd></div>
+                {r.handover && <div><dt>Penyerahan data</dt><dd>{r.handover}</dd></div>}
+                <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "Tidak tercatat"} · {r.at}</dd></div>
                 {r.decidedBy && <div><dt>Diputuskan</dt><dd>{r.decidedBy}{r.decisionReason ? ` · ${r.decisionReason}` : ""}</dd></div>}
                 {r.appliedAt && <div><dt>Diterapkan</dt><dd>{r.appliedAt}</dd></div>}
               </dl>
@@ -127,27 +138,27 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
                 <p className={s.warnNotice}>
                   {r.blocked
                     ? `Status klinik tidak berubah. ${blockedText(r.blocked)} Ajukan lagi bila masih perlu.`
-                    : "Status klinik berubah otomatis dalam beberapa menit, lalu pemilik klinik menerima pemberitahuan."}
+                    : r.kind === "closure" ? "Klinik ditutup otomatis dalam beberapa menit, lalu semua aksesnya berakhir." : "Status klinik berubah otomatis dalam beberapa menit, lalu Owner klinik menerima pemberitahuan."}
                 </p>
               )}
               {r.state === "pending" && owner && !r.mine && (
                 <div className={s.fieldset}>
                   <div className={s.field}>
-                    <label className={s.label} htmlFor={`d-${r.id}`}>Alasan keputusan (wajib untuk Tolak)</label>
+                    <label className={s.label} htmlFor={`d-${r.id}`}>Alasan keputusan (wajib bila menolak)</label>
                     <input className={s.input} id={`d-${r.id}`} maxLength={500} value={reasons[r.id] ?? ""} onChange={(e) => setReasons({ ...reasons, [r.id]: e.target.value })} placeholder="Tulis alasan" />
                   </div>
                   <div className={s.actions}>
                     <ConfirmButton
                       label="Setujui"
                       tone="primary"
-                      question={`Setujui ${KIND[r.kind].noun.toLowerCase()} untuk klinik ini? Status klinik berubah otomatis dalam beberapa menit dan pemilik klinik diberi tahu.`}
+                      question={`Setujui ${KIND[r.kind].ask}? ${r.kind === "closure" ? "Akses klinik berakhir dalam beberapa menit dan tidak bisa dibuka lagi." : "Status klinik berubah otomatis dalam beberapa menit dan Owner klinik diberi tahu."}`}
                       busy={busy}
                       onConfirm={() => run("lifecycle-decide", { requestId: r.id, approve: true, reason: reasons[r.id] ?? "" })}
                     />
                     {/* HYG-AUDIT-50: a rejection is final, so it asks first (after the reason check), as Setujui does. */}
                     <ConfirmButton
                       label="Tolak"
-                      question={`Tolak ${KIND[r.kind].noun.toLowerCase()} untuk klinik ini? Pengajuan ditutup dan perlu diajukan ulang bila masih diperlukan.`}
+                      question={`Tolak ${KIND[r.kind].ask}? Pengajuan ditutup dan perlu diajukan ulang bila masih diperlukan.`}
                       busy={busy}
                       check={() => ((reasons[r.id] ?? "").trim().length < 3 ? (setError("Tulis alasan penolakan."), false) : true)}
                       onConfirm={() => run("lifecycle-decide", { requestId: r.id, approve: false, reason: reasons[r.id] ?? "" })}
