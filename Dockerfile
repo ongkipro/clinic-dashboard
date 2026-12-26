@@ -42,6 +42,10 @@ COPY src/db/vendor-bootstrap.ts ./migrate/src/db/vendor-bootstrap.ts
 #   cd /app/migrate && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-allow-address.ts \
 #     <ip/cidr> --operator "<name>" --reason "..."   (DATABASE_URL = migration role)
 COPY src/db/vendor-allow-address.ts ./migrate/src/db/vendor-allow-address.ts
+# Event receipts that failed too often, back in the queue once the cause is repaired (OBSERVABILITY.md, worker-stalled):
+#   cd /app/migrate && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/receipt-retry.ts <consumer> [<receipt id>... \
+#     --operator "<name>" --reason "..."]   (DATABASE_URL = migration role)
+COPY src/db/receipt-retry.ts ./migrate/src/db/receipt-retry.ts
 COPY src/auth/policy.ts ./migrate/src/auth/policy.ts
 COPY drizzle ./migrate/drizzle
 # Compiled background worker scheduler (DEL-4, OBS-3): runs from this same image via

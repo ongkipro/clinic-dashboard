@@ -2,7 +2,8 @@
 # Edge drill (HYG-AUDIT-79): runs a real Traefik with Coolify's static settings (entrypoints http/https, docker provider with
 # exposedbydefault=false, file provider on /traefik/dynamic, the `letsencrypt` resolver) against the UNCHANGED klinikmu-edge.yaml and
 # the UNCHANGED traefik.* labels of the `app` service in deploy/production/compose.yaml, with traefik/whoami standing in for the app.
-# Only the label traefik.docker.network is pointed at the drill's network. Every client is a container with a fixed source address:
+# Only the label traefik.docker.network is pointed at the drill's network, and ${SITE_HOST:-site.invalid} is resolved as Compose does:
+# first unset with the site's certificate files absent (production until the site opens), then as situs.example. Every client is a container with a fixed source address:
 #   cf       197.234.240.2  inside a Cloudflare range (197.234.240.0/22)  -> stands in for a Cloudflare edge
 #   office   10.250.77.2    in the drill's vendor allowlist               -> vendor office
 #   stranger 10.250.77.3    neither                                        -> anyone else
@@ -58,6 +59,8 @@ leaf server server-ca app.klinikmu.com "subjectAltName=DNS:app.klinikmu.com,DNS:
 extendedKeyUsage=serverAuth"
 leaf origin origin-ca klinikmu.id "subjectAltName=DNS:klinikmu.id,DNS:*.klinikmu.id
 extendedKeyUsage=serverAuth"
+leaf site origin-ca situs.example "subjectAltName=DNS:situs.example
+extendedKeyUsage=serverAuth"
 leaf cloudflare aop-ca "Cloudflare AOP client" "extendedKeyUsage=clientAuth"
 leaf rogue rogue-ca "Cloudflare AOP client" "extendedKeyUsage=clientAuth"
 cat "$c/server-ca.pem" "$c/origin-ca.pem" >"$c/trust.pem"
@@ -106,16 +109,22 @@ docker run -d --name "$id-proxy" --network "$id-edge" -p 127.0.0.1::80 -p 127.0.
 docker network connect --ip 197.234.240.6 "$id-cf" "$id-proxy"
 docker network connect --ip 10.250.77.6 "$id-office" "$id-proxy"
 
-labels=()
-while IFS= read -r l; do
-  [[ "$l" == traefik.docker.network=* ]] && l="traefik.docker.network=$id-edge"
-  labels+=(--label "$l")
-done < <(sed -n 's/^ *- \(traefik\..*\)$/\1/p' "$compose")
-[[ ${#labels[@]} -gt 0 ]] || { echo "no traefik labels found in $compose"; exit 1; }
-# Attached to the database-side network first, so a router that ignored traefik.docker.network could pick an unreachable address.
-docker create --name "$id-app" --network "$id-db" "${labels[@]}" "$WHOAMI_IMAGE" --port 3000 >/dev/null
-docker network connect "$id-edge" "$id-app"
-docker start "$id-app" >/dev/null
+SITE_VAR='${SITE_HOST:-site.invalid}'
+grep -qF "$SITE_VAR" "$compose" || { echo "no $SITE_VAR label in $compose"; exit 1; }
+start_app() { # what the site label's variable becomes
+  local labels=() l
+  while IFS= read -r l; do
+    [[ "$l" == traefik.docker.network=* ]] && l="traefik.docker.network=$id-edge"
+    labels+=(--label "${l//"$SITE_VAR"/"$1"}")
+  done < <(sed -n 's/^ *- \(traefik\..*\)$/\1/p' "$compose")
+  [[ ${#labels[@]} -gt 0 ]] || { echo "no traefik labels found in $compose"; exit 1; }
+  docker rm -f "$id-app" >/dev/null 2>&1 || true
+  # Attached to the database-side network first, so a router that ignored traefik.docker.network could pick an unreachable address.
+  docker create --name "$id-app" --network "$id-db" "${labels[@]}" "$WHOAMI_IMAGE" --port 3000 >/dev/null
+  docker network connect "$id-edge" "$id-app"
+  docker start "$id-app" >/dev/null
+}
+start_app site.invalid
 
 ip_on() { docker inspect -f "{{(index .NetworkSettings.Networks \"$id-$2\").IPAddress}}" "$1"; }
 P_CF=$(ip_on "$id-proxy" cf)
@@ -135,8 +144,10 @@ client() {
   esac
   docker run --rm --network "$id-$net" --ip "$ip" -v "$c:/c:ro" "$CURL_IMAGE" -s --max-time 5 --cacert "${CA:-/c/trust.pem}" \
     --resolve "app.klinikmu.com:443:$proxy" --resolve "vendor.klinikmu.com:443:$proxy" --resolve "klinikmu.id:443:$proxy" \
+    --resolve "situs.example:443:$proxy" --resolve "situs.example:80:$proxy" --resolve "site.invalid:443:$proxy" \
     --resolve "app.klinikmu.com:80:$proxy" --resolve "klinikmu.id:80:$proxy" --resolve "unknown.example:443:$proxy" \
-    --resolve "unknown.example:80:$proxy" "$@" || true
+    --resolve "unknown.example:80:$proxy" --resolve "klinik-a.klinikmu.id:443:$proxy" --resolve "klinik-a.klinikmu.id:80:$proxy" \
+    --resolve "www.klinik-a.example:443:$proxy" "$@" || true
 }
 code() { client "$@" -o /dev/null -w '%{http_code}'; }
 await_code() { # who expected curl-args... (polls up to 10 s)
@@ -168,6 +179,39 @@ check "cf source, client cert from another CA (refused)" 000 "$(code cf "${ROGUE
 check "non-Cloudflare source + AOP client cert" 403 "$(code stranger "${AOP[@]}" https://klinikmu.id/)"
 check "plain http to the booking host (no router)" 404 "$(code cf http://klinikmu.id/)"
 check "SNI app. with Host klinikmu.id, no cert (no fronting into the mTLS host)" 421 "$(code cf -H 'Host: klinikmu.id' https://app.klinikmu.com/)"
+
+echo "--- clinics: any subdomain and any own domain, behind the default TLS option (which of them is a clinic, the app decides)"
+check "subdomain: cf source + AOP client cert, on the origin certificate" 200 "$(CA=/c/origin-ca.pem code cf "${AOP[@]}" https://klinik-a.klinikmu.id/)"
+check "own domain: cf source + AOP client cert (-k: shown our certificate, not one for that name)" 200 "$(code cf -k "${AOP[@]}" https://www.klinik-a.example/)"
+seen=$(client cf -k "${AOP[@]}" -w '%{certs}' -o /dev/null https://www.klinik-a.example/ | sed -n 's/^Subject:CN *= *//p' | head -1)
+check "own domain: shown our origin certificate, not Traefik's own" klinikmu.id "$seen"
+for name in klinik-a.klinikmu.id www.klinik-a.example; do
+  check "$name: no client cert (handshake refused)" 000 "$(code cf -k "https://$name/")"
+  check "$name: client cert from another CA (refused)" 000 "$(code cf -k "${ROGUE[@]}" "https://$name/")"
+  check "$name: non-Cloudflare source + AOP client cert" 403 "$(code stranger -k "${AOP[@]}" "https://$name/")"
+  check "SNI app. with Host $name, no cert (no fronting into the clinics)" 421 "$(code cf -H "Host: $name" https://app.klinikmu.com/)"
+  check "SNI $name with Host vendor. (no fronting past the vendor allowlist)" 421 "$(code cf -k "${AOP[@]}" -H 'Host: vendor.klinikmu.com' "https://$name/")"
+done
+check "plain http to a subdomain (no router)" 404 "$(code cf http://klinik-a.klinikmu.id/)"
+
+echo "--- site host (SITE_HOST): off, then on"
+check "SITE_HOST unset: the future name is an unknown name like any other, for our Cloudflare pulls alone" "200 000" "$(code cf -k "${AOP[@]}" https://situs.example/) $(code cf -k https://situs.example/)"
+start_app "$SITE_VAR" # Coolify's label escaping left on: the rule holds the literal text
+check "label escaped: the booking host is unaffected" 200 "$(await_code cf 200 "${AOP[@]}" https://klinikmu.id/)"
+check "label escaped: the site has no router of its own" 000 "$(code cf https://situs.example/)"
+cp "$c/site.pem" "$p/origin/klinikmu-site.pem"
+cp "$c/site.key" "$p/origin/klinikmu-site.key"
+chmod 0600 "$p/origin/klinikmu-site.pem" "$p/origin/klinikmu-site.key"
+printf '\n# reload for the site certificate\n' >>"$p/dynamic/klinikmu-edge.yaml"
+start_app situs.example
+check "cf source + AOP client cert, on its own origin certificate" 200 "$(CA=/c/origin-ca.pem await_code cf 200 "${AOP[@]}" https://situs.example/)"
+check "cf source, no client cert (handshake refused)" 000 "$(code cf https://situs.example/)"
+check "cf source, client cert from another CA (refused)" 000 "$(code cf "${ROGUE[@]}" https://situs.example/)"
+check "non-Cloudflare source + AOP client cert, with a forged Cf-Connecting-Ip" 403 "$(code stranger "${AOP[@]}" -H 'Cf-Connecting-Ip: 198.51.100.1' https://situs.example/)"
+check "SNI app. with the site's Host, no cert (no fronting into the mTLS host)" 421 "$(code cf -H 'Host: situs.example' https://app.klinikmu.com/)"
+check "plain http to the site (no router)" 404 "$(code cf http://situs.example/)"
+check "booking host still served beside it" 200 "$(await_code cf 200 "${AOP[@]}" https://klinikmu.id/)"
+check "booking host still needs the client cert" 000 "$(code cf https://klinikmu.id/)"
 
 echo "--- app host"
 check "any source" 200 "$(code stranger https://app.klinikmu.com/)"
@@ -212,10 +256,11 @@ await() { # who url expected
   echo "$got"
 }
 rm "$p/dynamic/klinikmu-vendor-allow.yaml"
-check "file removed: vendor host from the office" 404 "$(await office https://vendor.klinikmu.com/ 404)"
+# Its router is gone, so the clinics' catch-all has the name, whose TLS option is another one: 421, never the application.
+check "file removed: vendor host from the office" 421 "$(await office https://vendor.klinikmu.com/ 421)"
 check "file removed: app host unaffected" 200 "$(code stranger https://app.klinikmu.com/?after-limit)"
 vendor_allow ' []'
-check "empty sourceRange: vendor host from the office" 404 "$(await office https://vendor.klinikmu.com/ 404)"
+check "empty sourceRange: vendor host from the office" 421 "$(await office https://vendor.klinikmu.com/ 421)"
 vendor_allow $'\n          - 10.250.77.2/32'
 check "file restored: vendor host from the office" 200 "$(await office https://vendor.klinikmu.com/ 200)"
 
@@ -242,7 +287,7 @@ echo "--- a second router for klinikmu.id with other TLS options (strictTLSOptio
 printf '%s\n' 'http:' '  routers:' '    drill-conflict:' '      rule: Host(`klinikmu.id`) && PathPrefix(`/conflict`)' \
   '      entryPoints: [https]' '      service: klinikmu-app@docker' '      tls: {}' >"$p/dynamic/drill-conflict.yaml"
 sleep 3
-check "conflict: cf source without a client cert gets no booking page" 404 "$(client cf -k -o /dev/null -w '%{http_code}' https://klinikmu.id/)"
+check "conflict: cf source without a client cert gets no booking page" 000 "$(client cf -k -o /dev/null -w '%{http_code}' https://klinikmu.id/)"
 rm "$p/dynamic/drill-conflict.yaml"
 check "conflict removed: booking without a client cert refused again" 000 "$(await_code cf 000 https://klinikmu.id/)"
 
@@ -254,7 +299,7 @@ statuses() {
 }
 await_statuses() { local got; for _ in $(seq 1 20); do got=$(statuses); [[ "$got" == "$1" ]] && break; sleep 0.5; done; echo "$got"; }
 all_ok="app=200 vendor=200 booking=200"
-all_down="app=404 vendor=404 booking=000" # booking: router in error, no TLS option for the name -> no handshake
+all_down="app=000 vendor=000 booking=000" # routers in error, no TLS option for the names -> no handshake
 invalid_allow() {
   printf '%s\n' 'http:' '  middlewares:' '    vendor-allow:' '      ipAllowList:' '        sourceRange:' '          - 10.250.77.2/32' \
     '         - broken-indent' >"$p/dynamic/klinikmu-vendor-allow.yaml"

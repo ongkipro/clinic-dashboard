@@ -58,8 +58,9 @@ host, switch to a URL button with base `https://<BOOKING_HOST>/aftercare/{{1}}` 
 whole path), so ask engineering first.
 
 The clinic templates (`pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
-(Embedded Signup, T-089); the live Embedded Signup adapter (`WabaGraphPort`) is **not built yet**, so those sends stay on the
-mock until it is. This checklist activates the platform OTP sender and the webhook first.
+(Embedded Signup, T-089). With all five variables set, the worker's queue, the replies from Pesan and the photos patients send go
+through the Cloud API with the clinic's own token; messages that waited too long are skipped, never sent late (0451). Not built:
+the live Embedded Signup adapter (`WabaGraphPort`), so no clinic can get a real token yet, and its sends have nothing to go out with.
 
 ## 3. Application variables (Coolify runtime, app and worker; all five or none)
 
@@ -79,9 +80,11 @@ A partial or malformed set refuses with the variable names (never values).
   (AGENTS.md: Meta webhooks go to the app host).
 - **Verify token**: the value of `WHATSAPP_VERIFY_TOKEN` (the GET handshake compares it in constant time; POST signatures use
   `WHATSAPP_APP_SECRET`).
-- **Subscribe** the app to the WABA field `messages` (statuses arrive on the same field).
+- **Subscribe** the app to the WABA fields `messages` (statuses arrive on the same field), `account_update`,
+  `phone_number_quality_update`, `phone_number_name_update` (notices to Owner and Admin Pusat) and `user_preferences` (promo stop).
 - Signature, duplicate, late and out-of-order deliveries are handled by the existing intake (`receiveMetaWebhook`); bodies are
-  sealed per tenant, never logged.
+  sealed per tenant, never logged. A photo is fetched from Meta when staff first open it, at most 5 MB, and kept sealed in the
+  database; Meta keeps it 7 days, so one that nobody opened in that time is gone.
 
 ## 5. Before the first live message
 

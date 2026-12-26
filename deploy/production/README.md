@@ -17,7 +17,9 @@ reaches PostgreSQL as `klinikmu-db:5432` (a network alias, so Coolify's containe
 publishes no port. Deploy the database first; `migrate` fails until `klinikmu-db` answers.
 
 Domains: **none in Coolify** (leave the application's Domains empty). `app.klinikmu.com`, `vendor.klinikmu.com` (DNS-only) and
-`klinikmu.id` (Cloudflare-proxied, H-02c) are Traefik routers in the `app` service's labels, with the edge rules below ("Edge").
+`klinikmu.id` (Cloudflare-proxied, H-02c) are Traefik routers in the `app` service's labels, with the edge rules below ("Edge"). So is
+the optional `SITE_HOST` (KlinikMu's own site, DEC-219; proxied; off until "Edge" step 7), and so are the clinics' addresses
+(`<slug>.klinikmu.id`, later their own domains; proxied; "Edge" step 8): one catch-all router, the application knows the names.
 
 ## Edge (Traefik; ARCH-3, RELEASE.md owner gate 1, HYG-AUDIT-79)
 
@@ -26,13 +28,16 @@ Domains: **none in Coolify** (leave the application's Domains empty). `app.klini
 | `app.klinikmu.com` | `klinikmu-app` (+ `-http`: 301 to https) | anyone | Let's Encrypt (`letsencrypt` resolver), TLS ≥ 1.2 | `app-ratelimit` 100/s, burst 600 |
 | `vendor.klinikmu.com` | `klinikmu-vendor` (+ `-http`) | `vendor-allow` (host-only file) | same | `vendor-ratelimit` 20/s, burst 200 |
 | `klinikmu.id` | `klinikmu-booking` (no port-80 router) | `cloudflare-only` (Cloudflare's published ranges, TCP peer) | Cloudflare Origin CA certificate from the file provider (no resolver); per-hostname AOP: client certificate from the owner's CA required (`booking-aop`) | `booking-ratelimit` 20/s, burst 200, per `Cf-Connecting-Ip` |
-| any other name, or the server IP | none | — | no handshake without a matching SNI (`sniStrict`) | — (HTTP: Traefik's 404) |
+| `SITE_HOST` (optional; unset: the router names `site.invalid`) | `klinikmu-site` (no port-80 router) | `cloudflare-only` | its own Origin CA certificate, for that one name; per-hostname AOP (`booking-aop`) | `booking-ratelimit`, per `Cf-Connecting-Ip` |
+| every other name: `<slug>.klinikmu.id` and own domains of clinics | `klinikmu-clinics` (catch-all, priority 10, no port-80 router) | `cloudflare-only` | the TLS option `default`: client certificate from the owner's CA required (zone-level AOP); shown the Origin CA certificate of step 2 | `booking-ratelimit`, per `Cf-Connecting-Ip` |
+| the server IP | the same | — | no handshake without that client certificate | — (HTTP: Traefik's 404) |
 
 Why labels and not Coolify Domains: a Domain makes Coolify generate its own routers for the same host. They would carry none of
 these middlewares, so a missing middleware (which takes our router down) would leave the generated one serving the host: fail open.
 And two routers for `klinikmu.id` with different TLS options make Traefik drop to the default TLS option, silently ending the mTLS
 requirement (Traefik TLS options docs), unless `--core.strictTLSOptions=true` is set (step 1). With labels only, every fault answers
-404 or no handshake; the drill proves each. The proxy forwards to the app's address on `klinikmu-edge` (`traefik.docker.network`);
+404, 421 or no handshake; the drill proves each. The option named `default` is the strict one, because a rule without `Host()` cannot name an
+option: app. and vendor. name `staff`, and a router that forgets to is closed, not open. The proxy forwards to the app's address on `klinikmu-edge` (`traefik.docker.network`);
 Coolify also joins the proxy to the application's own `<uuid>` network, which routing does not use.
 Security headers come from the application (`src/proxy.ts`: CSP, HSTS on app./vendor., nosniff, referrer and permissions policy,
 cache control); the edge adds none, so nothing is duplicated or contradicted.
@@ -44,10 +49,10 @@ edge rules. What an invalid file there (bad YAML, a misspelt field) does:
 - **Live edit** (Coolify's Dynamic Configurations or a file write): Traefik refuses the new directory and keeps the last good
   configuration; every host keeps working with the old rules. Nothing looks broken.
 - **The next proxy start with that file still there** (proxy restart, Coolify upgrade or proxy reset, server reboot): Traefik has no
-  file configuration at all, so **every KlinikMu host is down**: app. and vendor. answer 404, `klinikmu.id` refuses the handshake,
-  and unknown names get a handshake again (the default `sniStrict` lives in the file). Coolify's own `coolify.yaml` routes are gone
+  file configuration at all, so **every KlinikMu host is down**: app., vendor. and `klinikmu.id` refuse the handshake,
+  and unknown names get one again, with a 404 (the option `default` lives in the file). Coolify's own `coolify.yaml` routes are gone
   too. Fixing the file recovers live, without another restart.
-- **`klinikmu-edge.yaml` missing**: the same outage at once (app./vendor. 404, booking no handshake). Fail closed, never open.
+- **`klinikmu-edge.yaml` missing**: the same outage at once (no handshake). Fail closed, never open.
 
 So **check every edit before it is saved**: copy `deploy/production/traefik/check-dynamic.sh` to the host once (it needs only docker),
 write the candidate outside the directory, then
@@ -89,7 +94,7 @@ key (host-only). Host steps, each with the owner's approval:
    and check from outside: `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout
    -issuer` names Let's Encrypt.
    Renew before it expires (Cloudflare shows the date). Missing files: no certificate matches `klinikmu.id` and the handshake is
-   refused (drilled).
+   refused (drilled). The file is also the default certificate (`stores.default`): it is what Cloudflare is shown for a clinic's own domain.
 3. **Authenticated Origin Pulls, per hostname** (Cloudflare's shared global AOP certificate is presented by every Cloudflare
    account and only proves the request came from Cloudflare's network, so it is never trusted here). On the owner's machine:
    ```sh
@@ -105,19 +110,41 @@ key (host-only). Host steps, each with the owner's approval:
    A missing or unreadable CA file refuses every booking handshake (drilled), never accepts any client.
 4. **Vendor allowlist**: the template with the vendor office and owner addresses, checked with `check-dynamic.sh`, saved as
    `/data/coolify/proxy/dynamic/klinikmu-vendor-allow.yaml`. Decision: no permissive default. Missing, or present with an empty
-   list, `vendor.klinikmu.com` answers 404 to everyone and the clinic hosts are unaffected (drilled); invalid YAML is the
+   list, `vendor.klinikmu.com` answers 421 to everyone and the clinic hosts are unaffected (drilled); invalid YAML is the
    directory-wide case above. Recovery when the owner's address changes: replace that file (checked) from the Coolify dashboard,
    over SSH, or from Biznet Gio's web console if SSH is also limited to the old address; Traefik reloads it within seconds, no
    restart or redeploy. The console's own allowlist (DEC-141, `vendor:allow-address`) is separate and still applies.
 5. **Edge rules**: `traefik/klinikmu-edge.yaml` unchanged, checked with `check-dynamic.sh`, saved as
    `/data/coolify/proxy/dynamic/klinikmu-edge.yaml`, after steps 2–4 (its TLS option and certificate name those files).
+   **From that moment every router on this proxy that names no TLS option refuses clients without our certificate** (the option `default`): the staging
+   stack, whose routers Coolify makes from its Domains, and the Coolify dashboard if it is opened through this proxy. Move staging off the host or
+   accept that it is off, and try another way to the dashboard, before this step.
    Re-fetch https://www.cloudflare.com/ips-v4 and `/ips-v6` before each release; `tests/platform/production-edge.test.ts` fails once
    the snapshot date in the file is 120 days old.
 6. Deploy the application, then from outside the server: `curl -sI https://app.klinikmu.com/api/health` (200),
    `curl -sI http://app.klinikmu.com/` (301), `curl -sI https://vendor.klinikmu.com/` from a non-listed address (403),
    `curl -sI --resolve klinikmu.id:443:<server IP> https://klinikmu.id/` (handshake refused), `curl -skI https://<server IP>/`
-   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (200), and (required) `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout -issuer`
+   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (404 with
+   `x-host-policy: refused`: the application refuses the booking host's bare root by design, so this header proves the request
+   reached it; once a clinic site is published, `https://klinikmu.id/<slug>` answers 308 to `https://<slug>.klinikmu.id/`), and (required) `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout -issuer`
    and the same for `vendor.klinikmu.com` name Let's Encrypt (step 2: a covering file certificate makes ACME skip them).
+7. **The site (`SITE_HOST`, optional, HYG-AUDIT-100)**, only when the owner opens it; until then leave `SITE_HOST` unset. The site's
+   quota trusts `cf-connecting-ip`, so all of this comes before the variable: the name is proxied in Cloudflare (Full (strict)); a
+   Cloudflare Origin CA certificate for **that one name** (no wildcard: one covering `*.klinikmu.com` would make ACME skip `app.` and
+   `vendor.`, step 2) saved as `/data/coolify/proxy/origin/klinikmu-site.pem` and `.key` (0600), then re-save `klinikmu-edge.yaml` so
+   Traefik loads it; the AOP client certificate enabled for that hostname too (step 3; `booking-aop` requires it); the name added to
+   the Turnstile widget. In Coolify turn the application's **Escape special characters in labels?** off (on by default; it would keep
+   `${SITE_HOST…}` in the router's rule as literal text, and the site would answer nothing; no other label holds a `$`), set
+   `SITE_HOST` (runtime) and redeploy. Then from outside: `docker inspect` of `app` shows the real name in
+   `traefik.http.routers.klinikmu-site.rule`, `https://<SITE_HOST>/` through Cloudflare answers 200, and
+   `curl -sI --resolve <SITE_HOST>:443:<server IP> https://<SITE_HOST>/` is refused in the handshake.
+8. **Clinics' addresses** (`spec/08-DOMAIN-ROUTING.md`, Runbook, in the documentation repository: the order, the check and the undo of each step; every step is the owner's). Before the first
+   deployment that carries them: proxied DNS records `*` and `asal` to the server and `CNAME cname` to `asal.klinikmu.id`; the AOP client
+   certificate of step 3 uploaded a second time as the **zone-level** certificate and switched on (Cloudflare applies it to the names step 3 does not
+   list, custom hostnames included); `klinikmu.id` added to the Turnstile widget. Then from outside: `https://x1.klinikmu.id/` through Cloudflare answers
+   404 with `x-host-policy: refused`, `curl -skI --resolve x1.klinikmu.id:443:<server IP> https://x1.klinikmu.id/` is refused in the handshake, and
+   `https://klinikmu.id/<slug>` leads to the clinic's subdomain. Own domains stay off (`SITE_DOMAIN_ADAPTER` unset = `off`) until runbook steps 9 to 14 are proven with a
+   domain of the owner; then `manual`. A release from before this step answers 404 on every clinic address: roll forward, not back.
 
 Rollback: a Coolify rollback or redeploy of a commit from before these labels (HYG-AUDIT-79) runs `app` without routers while the
 Domains stay empty: every host answers 404 until a commit with the labels is deployed again.
@@ -137,6 +164,14 @@ Drill (no Coolify, no external call): `heavy-run --lock clinic-dashboard-env -- 
 `traefik:v3.7.20` (the production proxy's version; `TRAEFIK_IMAGE=` overrides) with Coolify's static settings plus `--core.strictTLSOptions=true` against the unchanged file and labels, including
 the invalid-file, missing-file, missing-certificate and TLS-conflict cases and `check-dynamic.sh`;
 `tests/platform/production-edge.test.ts` checks that every label references a defined middleware or TLS option.
+
+## Maintenance page (not switched on)
+
+`deploy/production/maintenance/maintenance.html` is one file without requests, scripts or a product name, for the time the application does not answer.
+The application cannot serve it itself. Switching it on is a host step for the owner's go-live list: a small static file service that answers every
+path with this file, status 503, `Retry-After: 120` and `Cache-Control: no-store`, behind a router on the app, booking, vendor and site hosts with the
+lowest priority (Traefik drops the application's own routers when its container is gone, so this one then answers). Not drilled yet. A planned
+maintenance while the application runs is announced in the console (Gangguan & Pengumuman); it then shows above the sign-in form too.
 
 ## One-time host preparation (root)
 
@@ -168,12 +203,15 @@ Application resource, required (`${NAME:?}`: the deployment fails without them):
 - `DB_OWNER_PASSWORD` (the same value as on the database resource; used only by `migrate`), `APP_DB_PASSWORD`,
   `AUTH_DB_PASSWORD`, `VENDOR_DB_PASSWORD`, `OPERATOR_DB_PASSWORD`, `EXECUTOR_DB_PASSWORD` (`openssl rand -hex 32` each;
   `roles.sh` sets them on every deploy). `EXECUTOR_DATABASE_URL` (the `clinic_executor_login` the worker's lifecycle executor and
-  Impor Pasien stage/apply use) is built from `EXECUTOR_DB_PASSWORD` in `compose.yaml` (HYG-AUDIT-77); do not set it in Coolify.
+  Impor Pasien stage/apply use) is built from `EXECUTOR_DB_PASSWORD` in `compose.yaml` (HYG-AUDIT-77); do not set it in Coolify. The same holds for `OPERATOR_DATABASE_URL` (the data page of a support
+  session, `/vendor/sesi/[id]`), built from `OPERATOR_DB_PASSWORD`; without it that page says it is not set up.
 - `RESIDENCY_<KIND>_{PROVIDER,REGION,COUNTRY}` for `DATABASE`, `OBJECT_STORAGE`, `BACKUPS`, `LOGS`, `ERROR_TRACKING`: the truthful
   location of each (ARCH-9, ARCH-10). No defaults here, unlike staging: a production value must be a statement, not a fallback.
 
-Generated by Coolify: `SERVICE_BASE64_64_{AUTH,AFTERCARE,IMPORT,PIXEL,BOOKING}`. Optional, as on staging: `TURNSTILE_SECRET_KEY`
-and `TURNSTILE_SITE_KEY` (set both before opening public booking), `APP_RELEASE_DIGEST`, `OBJECT_STORE_*` (the Biznet clinical
+Generated by Coolify: `SERVICE_BASE64_64_{AUTH,AFTERCARE,IMPORT,PIXEL,BOOKING,SITEPROBE}`. Optional, as on staging: `TURNSTILE_SECRET_KEY`
+and `TURNSTILE_SITE_KEY` (set both before opening public booking; the server accepts only a token solved on the host it is sent to, so
+Cloudflare's test secret keys, which always answer `example.com`, are refused), `SITE_HOST` ("Edge" step 7), `SITE_DOMAIN_ADAPTER` ("Edge" step 8; unset = no own domains),
+`TURNSTILE_SITE_KEY_<n>` and `TURNSTILE_SECRET_KEY_<n>` (a further widget for own domains; add them to `compose.yaml` with the first one), `APP_RELEASE_DIGEST`, `OBJECT_STORE_*` (the Biznet clinical
 bucket, all six or none, `deploy/object-storage.md`), `HEALTH_PROBE_TOKEN`, `ALERT_*`, `OPS_*`
 (`OPS_BACKUP_MAX_AGE_HOURS` defaults to 26 here, OBS-4).
 
@@ -212,4 +250,5 @@ repository drops a pinned version, a database redeploy fails to build while the 
 ## Rollback
 
 `scripts/release-rollback.mjs` against the **application** resource (`COOLIFY_APP_UUID` = the application, never the database).
-The database is never rolled back by a script (RELEASE.md, "Rollback procedure").
+The database is never rolled back by a script (RELEASE.md, "Rollback procedure"). The previous image's `migrate` runs first on the
+newer database: it applies nothing, reverts nothing and re-sets the login roles' passwords (HYG-AUDIT-113).

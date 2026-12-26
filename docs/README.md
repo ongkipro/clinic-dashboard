@@ -16,7 +16,19 @@ Full development documentation, specifications, task plans, milestone evidence r
 | **Canonical Specification Pack (`00`–`19`, Decision Register, Fixtures)** | [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | [`spec/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/spec) |
 | **Detailed Task Plans & Addenda (`T-001`–`T-131`, `HYG-*`)** | [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | [`tasks/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/tasks) |
 | **Milestone Exit Evidence & NFR Reports (`m0`–`m9`)** | [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | [`evidence/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/evidence) |
+| **Working notes that code comments and `DECISIONS.md` name (`ADAPTIVE.md`, `CLINIC-SITE.md`, `RULEBOOK`, `DECIDED-q-*`, `WORDS.md` and others)** | [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | [`notes/ui-rebuild-2026-12/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/notes/ui-rebuild-2026-12) |
 | **Market, UX & Review Research (Evidence Only)** | [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | [`research/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/research) |
+
+## Guides in this repository
+
+| Document | For | What it is |
+|---|---|---|
+| [`ui-runs.md`](ui-runs.md) | Developers | How a browser spec runs, what makes it fail, the nightly run |
+| [`site-designs.md`](site-designs.md) | Developers | How a clinic gets a design of its own for its public site |
+| [`form-permintaan-desain.md`](form-permintaan-desain.md) | Clinics | The form for such a design, in Indonesian |
+| [`api/panduan.md`](api/panduan.md) | Site builders of a clinic | How to connect a site to the public API, in Indonesian; the contract is `src/modules/public-api/openapi.json` |
+| [`../deploy/staging/README.md`](../deploy/staging/README.md), [`../deploy/production/README.md`](../deploy/production/README.md) | Operators | The two runbooks |
+| [`../deploy/object-storage.md`](../deploy/object-storage.md), [`../deploy/whatsapp.md`](../deploy/whatsapp.md) | Operators | Switching on the object store and WhatsApp |
 
 ## Local Verification Across Both Repositories
 

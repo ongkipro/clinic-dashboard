@@ -7,7 +7,7 @@
 # a live edit but takes every KlinikMu host down at the next proxy start (README.md "Edge", drilled). Check before saving: check-dynamic.sh.
 http:
   middlewares:
-    # Booking host (klinikmu.id, Cloudflare-proxied): only Cloudflare's published ranges, matched against the TCP peer (no ipStrategy:
+    # Booking host (klinikmu.id), the site (SITE_HOST) and the clinics' addresses, all Cloudflare-proxied: only Cloudflare's published ranges, matched against the TCP peer (no ipStrategy:
     # X-Forwarded-For is never consulted). Fetched read-only from https://www.cloudflare.com/ips-v4 and /ips-v6 on 2026-12-07
     # (sha256 f02c6d83bc01ab0a… ips-v4, 9e9d39e3e83bad00… ips-v6). Cloudflare changes them rarely; re-fetch before each release.
     # Cloudflare ranges are shared by every Cloudflare customer: the per-hostname Authenticated Origin Pulls TLS option below
@@ -54,8 +54,8 @@ http:
         average: 20
         period: 1s
         burst: 200
-    # klinikmu.id: every TCP peer is a Cloudflare edge address, so the bucket is the visitor address Cloudflare writes into
-    # Cf-Connecting-Ip. Safe only because `cloudflare-only` and `booking-aop` admit nothing but this zone's Cloudflare pulls; Indonesian
+    # klinikmu.id, SITE_HOST and the clinics' addresses: every TCP peer is a Cloudflare edge address, so the bucket is the visitor address Cloudflare writes into
+    # Cf-Connecting-Ip. Safe only because `cloudflare-only` and the client certificate (`booking-aop`, `default`) admit nothing but this zone's Cloudflare pulls; Indonesian
     # mobile carriers put many visitors behind one address, hence the headroom. Cloudflare's own WAF and rate rules come first.
     booking-ratelimit:
       rateLimit:
@@ -65,7 +65,7 @@ http:
         sourceCriterion:
           requestHeaderName: Cf-Connecting-Ip
 
-    # app. and vendor. on port 80: redirect only (what Coolify's generated routers did). klinikmu.id has no port-80 router.
+    # app. and vendor. on port 80: redirect only (what Coolify's generated routers did). klinikmu.id, SITE_HOST and the clinics have no port-80 router.
     redirect-to-https:
       redirectScheme:
         scheme: https
@@ -76,16 +76,38 @@ tls:
   # klinikmu.id is only reached through the proxy), so no ACME runs through Cloudflare. Host files, root-owned, 0600:
   # /data/coolify/proxy/origin/klinikmu-id.pem and .key. Picked by SNI; the booking router has no certresolver. Missing files: no
   # certificate matches klinikmu.id and sniStrict refuses the handshake (fail closed, drilled).
+  # klinikmu-site.pem / .key: the same for SITE_HOST (HYG-AUDIT-100), for that one name only. Absent until the site opens: Traefik logs
+  # that it cannot load the pair and serves every other host as before (drilled).
   certificates:
     - certFile: /traefik/origin/klinikmu-id.pem
       keyFile: /traefik/origin/klinikmu-id.key
+    - certFile: /traefik/origin/klinikmu-site.pem
+      keyFile: /traefik/origin/klinikmu-site.key
+  # What a name without a certificate of ours is shown: a clinic's own domain, for which Cloudflare sends the clinic's name (spec/08-DOMAIN-ROUTING.md).
+  # Subdomains of klinikmu.id match the same certificate by SNI.
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /traefik/origin/klinikmu-id.pem
+        keyFile: /traefik/origin/klinikmu-id.key
   options:
-    # Every other host on this proxy, and any handshake without a known name: TLS 1.2+, and no handshake at all without an SNI that
-    # matches a certificate, so https://<server IP> gets nothing (not even Traefik's default certificate).
+    # Every name no router lists: the clinics' addresses (router `klinikmu-clinics`, a rule without Host() cannot name an option, so Traefik takes the one
+    # called `default`), and any stray handshake. Only Cloudflare pulls of our zone get in: client certificate of our own CA (zone-level Authenticated
+    # Origin Pulls, which Cloudflare also uses for custom hostnames). sniStrict must stay off here, see the store above; without the client
+    # certificate https://<server IP> still gets nothing.
     default:
       minVersion: VersionTLS12
+      sniStrict: false
+      clientAuth:
+        caFiles:
+          - /traefik/aop/klinikmu-aop-ca.pem
+        clientAuthType: RequireAndVerifyClientCert
+    # app. and vendor.: opened by staff directly (DNS only), so no client certificate. Both routers name it; one that forgets it falls to `default` and is
+    # closed, not open.
+    staff:
+      minVersion: VersionTLS12
       sniStrict: true
-    # klinikmu.id: per-hostname Authenticated Origin Pulls. The CA is the owner's own (never Cloudflare's shared global AOP certificate,
+    # klinikmu.id and SITE_HOST: per-hostname Authenticated Origin Pulls. The CA is the owner's own (never Cloudflare's shared global AOP certificate,
     # which every Cloudflare account presents): its certificate on the host at /data/coolify/proxy/aop/klinikmu-aop-ca.pem (Coolify
     # mounts /data/coolify/proxy at /traefik). Must exist before this file is loaded: README.md "Edge".
     booking-aop:

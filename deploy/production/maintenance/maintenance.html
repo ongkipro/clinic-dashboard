@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- The page while the application does not answer (update, server down). One file without a request, a script or a name of ours: staff, patients and
+     visitors of every host can see it. The proxy in front serves it with status 503 and Retry-After; switching that on is a step on the host that has
+     not been done (README.md, "Maintenance page"). Colours and drawing follow src/lib/not-found-page.ts. -->
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#F0FAFE">
+<title>Sebentar, sistem belum dapat dibuka</title>
+<style>
+body{margin:0;display:grid;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:8px;background:linear-gradient(160deg,#F0FAFE,#F3F7FF);color:#101418;font:400 1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}
+main{display:grid;align-content:center;justify-items:center;padding:32px 16px;border-radius:14px;background:#FFF;box-shadow:0 0 0 .5px rgb(16 60 74/.12),0 10px 30px rgb(16 60 74/.07);text-align:center}
+svg{width:min(300px,70vw);height:auto}
+h1{margin:24px 0 0;max-width:22em;font-size:1.75rem;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+p{margin:12px 0 0;max-width:34em;color:#585E67;text-wrap:pretty}
+a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;margin-top:24px;padding:8px 20px;border-radius:8px;background:#0A6E86;color:#FFF;font-weight:600;text-decoration:none}
+a:hover{background:#07505F}
+a:focus-visible{outline:2px solid #0A6E86;outline-offset:2px}
+@media(forced-colors:active){svg{display:none}a{border:1px solid ButtonText}}
+</style>
+</head>
+<body>
+<main>
+<svg viewBox="0 0 320 200" fill="none" aria-hidden="true" focusable="false"><ellipse cx="160" cy="184" rx="140" ry="9" fill="#D4F3FE"/><path d="M86 68h148v116H86Z" fill="#D4F3FE"/><path d="M74 44h172l12 28H62Z" fill="#0A6E86"/><path d="M62 72h28v8a14 14 0 0 1-28 0ZM118 72h28v8a14 14 0 0 1-28 0ZM174 72h28v8a14 14 0 0 1-28 0ZM230 72h28v8a14 14 0 0 1-28 0Z" fill="#0A6E86"/><path d="M90 72h28v8a14 14 0 0 1-28 0ZM146 72h28v8a14 14 0 0 1-28 0ZM202 72h28v8a14 14 0 0 1-28 0Z" fill="#86BFCD"/><path d="M104 106h46v78h-46Z" fill="#86BFCD"/><path d="M110 112h34v72h-34Z" fill="#FFF"/><circle cx="138" cy="150" r="3" fill="#0A6E86"/><path d="M168 110h48v40h-48Z" fill="#FFF" stroke="#86BFCD" stroke-width="5"/><path d="M192 118v13l9 6" stroke="#0A6E86" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 156h28l-4 28h-20Z" fill="#86BFCD"/><path d="M280 156c-2-20-12-27-22-29 0 16 8 27 22 29Zm0 0c0-25 8-37 18-43 4 20-4 36-18 43Z" fill="#0A6E86"/></svg>
+<h1>Sebentar, sistem belum dapat dibuka</h1>
+<p>Tunggu beberapa menit, lalu muat ulang halaman ini. Kalau tadi Anda sedang menyimpan sesuatu, periksa hasilnya setelah sistem terbuka lagi.</p>
+<a href="">Muat Ulang</a>
+</main>
+</body>
+</html>

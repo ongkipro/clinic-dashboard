@@ -37,9 +37,10 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
 6. runs the spec with `RUN_UI=1`, `BASE_URL`, `BOOKING_BASE`, `VENDOR_URL`, `SITE_BASE`, `SEED`, the seed's `specEnv` and any
    `VAR=value` arguments, and prints the layout and flow summary from `report.json`;
 7. stops the server (TERM, then KILL after 5 s) and drops the database and its harness roles under the shared DDL lock;
-   a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock is free.
+   a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock no session of the server has (`pg_locks`, so a run with another
+   admin URL is seen too).
 
-Evidence lands in `coverage/ui-runs/<spec>-<epoch>/` (git-ignored; set `UI_RUN_OUT` to change it).
+Evidence lands in `coverage/ui-runs/<spec>-<epoch>-<random>/` (git-ignored; set `UI_RUN_OUT` to change it).
 
 The verdict (HYG-AUDIT-70) is the judge at the end of `ui-run.sh` (`scripts/ui-judge.mjs`, unit test `tests/platform/ui-judge.test.ts`), the one source of truth for `pnpm ui:run`, `pnpm ui:nightly`
 and the nightly workflow. A run FAILS (non-zero) when any of these holds, and its last line says which
@@ -56,7 +57,8 @@ and the nightly workflow. A run FAILS (non-zero) when any of these holds, and it
   scroll). `layout-bad` lists each entry with `why`;
 - `report.console` is not an array (`console not recorded`) or is non-empty (HYG-AUDIT-73). Each spec records `console` errors
   itself (`page.on("console", …)` on every page it opens; audit and nav-sweep also record uncaught `pageerror`s), leaving
-  out only answers it expects (401/403/404 prefetches and forbidden-page checks, Chromium's `caret-color` note); a spec
+  out only answers it expects (401/403/404 prefetches and forbidden-page checks, Chromium's `caret-color` note); the judge
+  prints but does not count `net::ERR_NETWORK_CHANGED` (a network interface of the machine came or went); a spec
   without a browser writes `console: []`.
 
 Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
@@ -67,6 +69,10 @@ Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
   matching current URL; a role whose landing page is `/` itself would time out there, loudly). A predicate wait on a sign-in page
   also excludes `/` (`u.pathname !== "/" && …`). `tests/platform/ui-spec-waits.test.ts` fails on a bare-root `waitForURL` and on a
   sign-in predicate that does not exclude `/` (HYG-AUDIT-74: the nightly's `situs` run got a null response from `goto("/situs")`);
+- write `main:visible` or `getByRole("main")`, never a bare `main`: after a link the page before stays in the document, hidden
+  (`cacheComponents`), so a bare `main` finds two. A screen reader meets only the one shown. The same test refuses it;
+- many pages show their heading while the rest loads: after a heading wait, call `await loaded(page)` (`tests/ui/support/loaded.ts`) before
+  reading the page, or wait for the content itself. `tests/platform/ui-spec-waits.test.ts` names the heading waits that read too early;
 - FormSelect / FormCombobox / FormTimePicker are not native controls: pick with `tests/ui/_select.ts` (`pickOption`), read options from the
   open listbox, type into the visible time field, and by keyboard press Enter on the option before Tab;
 - a sheet (vaul drawer) re-anchors when a full-page screenshot resizes the viewport: shoot the viewport while a sheet is open.
@@ -75,17 +81,32 @@ Specs run on the device system font (DESIGN.md Typography). Local runs and the n
 (`fonts-noto-core`; the workflow installs it): a runner left on DejaVu Sans renders text wider than any clinic device and
 overflowed 390 px @ 200 % layouts only in CI, so the workflow fails when `fc-match system-ui` is not Noto Sans. `tests/ui/seeds/_clinic.ts` is the shared start of the newer seeds (harness, clinics, staff, `as`). A spec's
 header names any extra argument, e.g. `public-pixels.spec.ts PIXEL_TEST_STUB_ORIGIN=http://127.0.0.1:47127` (the spec serves
-that loopback stub itself). gallery/templates need no seed (`next dev` page).
+that loopback stub itself).
+
+Two header lines change what the runner does:
+
+- `// Seed: none: … — run: pnpm ui:run tests/ui/<x>.spec.ts.` (controls, form-controls, gallery, layer, overlays, templates): the spec shows the
+  component galleries under `/dev`, which a production build refuses, so the runner starts `next dev` on a free port, without a build or a
+  database. `next dev` writes to `.next/dev` beside a build and allows one server per tree: a developer's own must be stopped first. React's
+  message that it has no `eval()` is not counted (`tests/ui/support/report.ts`, also the report writer of the specs that only ask yes or no);
+- `// Server: tests/ui/support/whatsapp-on.mjs` (pesan): the app server loads that file first. This one switches WhatsApp sending on with synthetic
+  values made for the run and plays Meta itself; a request to any other host outside this machine is refused.
+- `// Breaks: table approvals` or `// Breaks: function compliance_register` (kepatuhan, pengaturan, persetujuan, vendor): the spec gets an
+  `ERROR_HOOK`. `$ERROR_HOOK break` takes the reading rights of that one table or function away on the run's own database, `$ERROR_HOOK fix`
+  gives exactly those back (`scripts/ui-break.mjs`), so the error state and "Coba Lagi" are seen against a real failure.
+
+A file in `tests/ui` that opens no browser is named `.test.ts`; `tests/platform/ui-nightly-plan.test.ts` refuses a `.spec.ts` there that no run starts.
 
 ## Nightly run and NFR re-runs (GAP-13, GAP-14)
 
-`pnpm ui:nightly [spec ...]` (`scripts/ui-nightly.sh`) runs every spec with a `// Seed:` header through `ui-run.sh`, one
+`pnpm ui:nightly [spec ...]` (`scripts/ui-nightly.sh`) runs every spec with a `// Seed:` header that names its run through `ui-run.sh`, one
 after another, on the existing standalone build (`pnpm run build` first). Runner arguments come from the spec's header
 (`ui:run <spec> VAR=value`, and each `(then VAR=value)` note runs it once more; `UI_NIGHTLY_PLAN=1` prints the runs without
 running them, pinned by `tests/platform/ui-nightly-plan.test.ts`). It writes `$UI_RUN_OUT/nightly-summary.tsv` (the
-exit column is the judge's status) and exits 1 when any run failed; each run is capped at `UI_SPEC_TIMEOUT` seconds (default 1200). `.github/workflows/ui-nightly.yml` runs it every night (02:00 WIB) and on demand
+exit column is the judge's status) and exits 1 when any run failed; each run is capped at `UI_SPEC_TIMEOUT` seconds (default 1200). `UI_NIGHTLY_SHARD=k/n` takes every n-th run from the k-th on.
+`.github/workflows/ui-nightly.yml` runs it in four such shards every night (02:00 WIB) and on demand
 (`workflow_dispatch`, optional `specs` list) against a service PostgreSQL with `playwright-core` pinned in the workflow, and
-uploads `coverage/ui-runs/` as the `ui-nightly-evidence` artifact.
+uploads `coverage/ui-runs/` of each shard as the `ui-nightly-evidence-<shard>` artifact.
 
 - `tests/ui/nfr4-sweep.spec.ts` (NFR-4): `/masuk` and every role's landing page and phone tabs at 390/820/1180/1440, each at
   100 % and 200 % text, with the layout rule of `support/layout.ts` and axe-core (WCAG 2.0–2.2 A/AA tags; the repository's
@@ -105,7 +126,8 @@ uploads `coverage/ui-runs/` as the `ui-nightly-evidence` artifact.
   controls on a page, a role without a signed-in state or an empty shard also fail. Writes `sweep.json` (every control, its
   outcome, the shard's seconds, redirected pages and pages without a control).
 - `tests/ui/nfr2-load.spec.ts` (NFR-2): `scripts/load-probe.mjs` (`pnpm load:probe`) against the local build, signed out
-  (`/api/health`, `/masuk`) and with the seed's manager session (`/hari-ini`, `/pasien`, `/antrean`). Writes `nfr2-load.json`.
+  (`/api/health`, `/masuk`) and with the seed's manager session (`/hari-ini`, `/pasien`, `/antrean`). Writes `nfr2-load.json`. The write targets (booking, treatment finish) have a local
+  baseline without a browser: `tests/milestones/m9/nfr2-local.test.ts` (its command is in the file).
   The probe refuses any non-loopback host unless `--allow-host <hostname>` names it; a staging run is the integrator's, after
   a deploy, with a session cookie passed through `--cookie-env <VAR>` (never on the command line).
 - `tests/ui/antrean-status.spec.ts`: the Antrean states (check-in → Menunggu → Dipanggil → in treatment on Hari Ini →

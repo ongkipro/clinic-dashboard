@@ -1,8 +1,8 @@
 # PLAN — Clinic Dashboard: Implementation Plan and Default Policy Register
 
-- Status: kit v0.7, Approved (2026-11-02). G1 passed: development authorized by P-27; M0 not started.
-- Owner: Engineering owner; decisions by Product owner (Paduka Ongki).
-- Requirements: `docs/spec/02-PRD.md` (PR-1–PR-98, PR-33a–g; all Must per P-21/P-24; PR-40 Phase 4). Design: `docs/spec/03`–`19`. Tasks: `TASKS.md` (T-001–T-131). This file holds the build order and the default policy register; it does not restate requirements.
+- Status: kit v0.7, Approved (2026-11-02). G1 passed: development authorized by P-27; M0 to M9 are built, their exit items stand in `STATUS.md`.
+- Owner: Engineering owner; decisions by the Product owner.
+- Requirements: `../clinic-dashboard-docs/spec/02-PRD.md` (PR-1–PR-98, PR-33a–g; all Must per P-21/P-24; PR-40 Phase 4). Design: `03`–`19` in the same folder. Tasks: `TASKS.md` (T-001–T-131). This file holds the build order and the default policy register; it does not restate requirements.
 
 ## 1. Build Order
 
@@ -38,7 +38,7 @@ Several `T-*` tasks may share one primary `PR-*` (e.g. PR-19, PR-20, PR-23, PR-5
 
 ### Release 1 scope (decided P-21: complete research-based product)
 
-The narrowing proposed by review R3-F (moving vendor console extras, AutoLaris automation, extra roles and dashboards to a later release) was declined by the owner on 2026-11-02 (P-21); the full record is in `reviews/round3-review-6-agent-readiness-fable.md`.
+The narrowing proposed by review R3-F (moving vendor console extras, AutoLaris automation, extra roles and dashboards to a later release) was declined by the owner on 2026-11-02 (P-21); the full record is in `../clinic-dashboard-docs/research/reviews/round3-review-6-agent-readiness-fable.md`.
 
 §1 is the plan. Navigation and pages follow `19`; settings follow `19` §5.
 
@@ -58,7 +58,7 @@ Nothing is forked or copied from Kliniknuma. It is consulted only for lessons:
 
 ## 3. Money Scenario Suite (domain behaviour M4, commission M5, journals and scenario 20 M8)
 
-From `docs/research/SESSION-HANDOFF-2026-10-30.md` §7 and `docs/research/OPERATIONAL-SCENARIO-AUDIT.md`:
+From `../clinic-dashboard-docs/research/SESSION-HANDOFF-2026-10-30.md` §7 and `../clinic-dashboard-docs/research/OPERATIONAL-SCENARIO-AUDIT.md`:
 1. New patient buys products only.
 2. New patient prepays and completes treatment.
 3. Additional treatment approved in the room, started unpaid, settled; and unsettled → receivable.
@@ -96,12 +96,12 @@ Class: S = tenant setting (PR-38 registry, `19` §5; the SET row holds the canon
 | CD-06 | Booking DP | Off per treatment; cutoff 24 h | S → SET-10 | B-05 |
 | CD-07 | Commission amounts | None configured until owner sets | S/D | B-07 |
 | CD-08 | Cash refund approver | Owner (tenant may add manager) | S → SET-11 | B-04, B-09 |
-| CD-09 | Lateness release | Off | S → SET-15 | D-05 |
+| CD-09 | Lateness release | Off; after SET-15 staff release by hand, never the system (DEC-240) | S → SET-15 | D-05 |
 | CD-10 | Front-desk idle lock | 120 s | F | Kliniknuma DEC-015 |
 | CD-11 | Session value | Equal split / proportional to normal prices | F | B-03 |
 | CD-12 | Partial payment allocation | Proportional after discount, excl. tax; largest remainder | F | B-07, RG-04 |
 | CD-13 | Tax computation | 12% × 11/12 when taxable and PKP; snapshot per line | D | RG-11, A-06 |
-| CD-14 | Correction window | 2×24 h; later admin corrections need approval | F | Permenkes 24/2022 Pasal 30 |
+| CD-14 | Correction window | 2×24 h; after that signed content never changes, only an addendum (DEC-159) | F | Permenkes 24/2022 Pasal 30 |
 | CD-15 | Retention | Clinical ≥ 25 years from last visit; financial ≥ 10 years | F | Pasal 39; RG-32 |
 | CD-16 | Delegation matrix | Kliniknuma RG-16 default (doctor-only for filler, toxin, threads, ablative laser; therapist never invasive) pending clinical lead | D | RG-16, PRD Q-07 |
 | CD-17 | Measurement templates | GAGS, mMASI, IGA, Fitzpatrick, hydration; no % efficacy — LATER (no Release 1 PR) | D | RG-17 |

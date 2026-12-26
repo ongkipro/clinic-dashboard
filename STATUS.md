@@ -1,10 +1,46 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-27 (block "Now"; the counts there were measured by the lead agent, not run again for this text). Earlier: 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
 ## Now
+
+State of 2026-12-27, 00:20 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
+Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
+
+- `main` = `57205b92` (PR 44), with migrations to `0186`. **Nothing of the work below is in `main` until its pull request is merged.** Production is not deployed,
+  nothing of this branch is on staging, and `RELEASE.md` is `DRAFT`.
+- Branch `audit-integ` holds the system review and rebuild of 2026-12-15 to 2026-12-27: about 4,160 changed files against `main`, migrations to `0645`
+  (644 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
+  (`DEC-259` to `DEC-366`), money and clinical corrections, the new look, the vendor console, own addresses of clinic sites, custom site designs,
+  the public API and the website of KlinikMu (`DEC-230` to `DEC-234`, `DEC-256` to `DEC-258`).
+- **Tests, measured on one unchanged tree** (27 December, after `0645`): types, lint, production build, migration chain, image build with its migration check, `pnpm docs:check` with
+  and without the documentation repository, promotion check and code map clean; the eight Vitest shards with the restore drill, isolation and RLS without a failure. Each shard was also
+  run on four cores against a PostgreSQL with a password, as on a CI runner: the longest took 9 minutes of the 30 allowed. That run found two faults the usual local run hides (repaired:
+  `0645_ledger_post_meets`, and two test files that signed in as the owner without a password).
+- **Browser.** The same tree: all 110 planned runs of the browser specs (`scripts/ui-nightly.sh`) without a failure, on a local machine; the nightly workflow itself has not run on this
+  branch. `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
+  Produk Belum Ditagih for a prescription medicine.
+- **Dependencies.** `pnpm audit --prod` finds nothing. With the development tools one moderate finding stays: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
+- **Outside review.** The reviewer is another AI model behind a command line, not a person. By the review map of 27 December, 00:15, it had read the present text of 2,380 of 2,402 database
+  functions in full, and of 190 of 229 server action and route files. Not read in full: 268 of 893 other `.ts` files and nearly all pages (`.tsx`), which are read by risk. The money
+  migrations `0634` to `0643` are closed. `0644` and `0645` were read and passed on 27 December. Repairs of the closing round made after its last packets have tests and were not read again.
+- **Security audit.** The database, the routes and actions, and sign-in, console and public entry were checked by AI agents in this closing round, on local copies; what they proved wrong is repaired. The host steps, headers against the real proxy, and the checklist TSK-083 belong to go-live.
+- **Not checked by a person outside the project.** The rules in `DEC-235` to `DEC-255` and `DEC-262` to `DEC-366` come from regulations, sources and use read by AI agents. No lawyer, tax adviser,
+  accountant, doctor, pharmacist or authority looked at them. Each clinic's own responsible person switches on what the law puts on the clinic.
+- **Not connected.** WhatsApp, SATUSEHAT, payment gateway, AutoLaris, e-mail and Cloudflare custom hostnames run on mock adapters or are switched off. No live call was made;
+  `src/lib/sending.ts` says which senders have a caller: WhatsApp (queue and Pesan) sends as soon as all five `WHATSAPP_*` are set in an environment, SATUSEHAT and the daily digest have none.
+- **Not measured or not run.** `NFR-2` and `NFR-4` have probes and no filed result for this branch; booking reservation and treatment completion have no measurement of their own. Every browser spec
+  is in the nightly plan (`scripts/ui-nightly.sh`). The milestone scripts `check-scenarios.py` in the documentation repository still look for the paths from before the split.
+- **Known limits of the money rules** (books, reports and held money agree in each): with one service sold at two prices on one visit, a waiting refund also holds a treatment that could have started;
+  a paid choice of one visit can be marked free on a visit open at the same time at another branch, and the paid money stays held and refundable; a prescription medicine billed by hand in two
+  lines for one hand-over is linked to one of them, the other stays "paid, not delivered"; a hand-over named on another visit's bill brings its cost and no revenue.
+
+Next, in this order: the closing round ends (gates on one commit: typecheck, lint, Vitest, isolation, migration chain, build, browser specs, `pnpm docs:check` with the documentation
+repository); a clean branch, one pull request here and one in the documentation repository; a green nightly run. Deploy, DNS and live providers only on the owner's word.
+
+### Before 2026-12-25 (history)
 
 - `main` = `origin/main` `50ecb157` (2026-12-02): history rewritten and development docs split out (`DEC-151`, renumbered from
   `DEC-136` by the audit port): `docs/spec`, `docs/tasks`, `docs/evidence` reports and `docs/research` live in the private
@@ -85,7 +121,7 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   suites (payments, cashier, reporting, patients, rls, isolation, migrations) pass; browser specs `pasien-360` (390/1440),
   `struk-print` (58/80/A4) and `kasir` (pays by QRIS Manual, the struk shows the reference) pass on build `OmdU3QKQCcC3W3njUFiJ7`.
 
-## Next
+## Next (before 2026-12-25, history; the current order stands in "Now")
 
 - **Next:** wave 36 (the local presentation demo), then `HYG-AUDIT-106` (R3, the rest of wave 42), `-103` (R3), `-113` (R3, rollback across a migration), `-109` and `-110` (R3, dashboard readers), `-90` (R3; migration `0186` is wave 44's, so it takes the next free number), `-97` and `-100`. Dependabot PR #33 needs review. Owner decisions open: `DEC-201` (second approver for clinical-signer recovery), Owner and vendor-staff recovery design (`W21-recovery-report`), the required `ci` check on `main` (branch protection), WhatsApp Cloud API (not worked on now, owner 2026-12-05; adapter off behind `WHATSAPP_*`), GAP-15 KPIs (pilot data), and the `RELEASE.md` gates (Biznet bucket and second region, TSK-083 hardening, processor agreement, pharmacist SOP, DPO/DPIA, production).
 
@@ -115,11 +151,11 @@ Earlier next items (2026-12-03, kept as written; waves 7–19 closed or moved mo
 - Live adapters still mock: OTP sender, payments (`T-103` gates Q-13, D2, Q-16, BILL-33), WhatsApp (`DEC-082`), and the
   email provider for the owner digest (`DEC-124`, email only) and Pengaturan › Integrasi (`/pengaturan/cabang/integrasi`
   option S vs H).
-- Books gates G-ACT, G-RETRO, G-PENDING, G-EXPORT, G-SETTLE; draft KPIs K4/K12/K14/K15/K17 (`M8-AMEND-1-DRAFT-KPI`).
+- Books gates G-ACT, G-RETRO, G-PENDING, G-EXPORT, G-SETTLE. (The draft mark of K4, K12, K14, K15 and K17 is gone since `DEC-254`.)
 - Cloudflare-IP origin lock for production (`TSK-083`); `RELEASE.md` `production-gate`.
 - Evidence trail: no delivery-ledger run after `RUN-20261125T212908Z-1d720eb8` (T-128) for the 20 commits up to `11c7a4df`,
   and `Independent-Review-Head: UNSET` (audit A-13). Whether to backfill or to change the rule is an owner decision.
-- Decided but never queued: `HYG-012` (vendor allowlist switch, `DEC-042`); `HYG-019` (proposal).
+- `HYG-012`: the vendor allowlist switch and its command are built (0146, 0179, `HYG-AUDIT-65`); only optional passkeys stay deferred. `HYG-019` is a proposal.
 
 ## Standing rules
 

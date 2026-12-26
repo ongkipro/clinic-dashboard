@@ -5,7 +5,9 @@
 // is `false` (one level: a failure detail or a [check, detail] pair recorded in place of false, HYG-AUDIT-92); other values (URLs,
 // counts, labels, lists of text, measurement objects such as `{hits, cookiePath}`) are recorded on purpose. The run FAILS (exit 1) when the spec exits non-zero, writes no report.json,
 // records an error (a spec that caught its own exception and still exited 0), any bad flow, any bad layout, or a console error
-// (`report.console` must be an array, empty; HYG-AUDIT-73); the last line says why.
+// (`report.console` must be an array, empty; HYG-AUDIT-73); the last line says why. One message is the machine's, never the app's:
+// net::ERR_NETWORK_CHANGED (Chrome ends its requests when a network interface comes or goes, e.g. a container starting). It is printed, not
+// counted: a page that suffered from it fails its flow.
 import fs from "node:fs";
 const [out, rc] = process.argv.slice(2);
 const p = out + "/report.json";
@@ -21,7 +23,8 @@ console.log("layout-bad", JSON.stringify(Object.fromEntries(bad.map((k) => { con
   return [k, { why: why(v), under: v.under, touch: v.touch?.under, unnamedBy: v.unnamed ? v.unnamedBy : undefined, squeezed: n(v.squeezed) ? v.squeezed : undefined, overflowX: v.overflowX || undefined }]; }))));
 console.log("flow-false", JSON.stringify(ff));
 const con = r.console; // the spec's own filtered list (errors only; expected 401/403/404 prefetches excluded there)
-const conBad = !Array.isArray(con) ? "console not recorded" : con.length ? `${con.length} console error(s)` : "";
+const conOwn = Array.isArray(con) ? con.filter((c) => !/net::ERR_NETWORK_CHANGED/.test(typeof c === "string" ? c : JSON.stringify(c))) : [];
+const conBad = !Array.isArray(con) ? "console not recorded" : conOwn.length ? `${conOwn.length} console error(s)` : "";
 const fail = [rc !== "0" && `spec exit ${rc}`, r.error && "error", ff.length && `${ff.length} false flow(s)`, bad.length && `${bad.length} bad layout(s)`, conBad].filter(Boolean);
 console.log(fail.length ? `verdict FAIL: ${fail.join(", ")}` : "verdict PASS");
 process.exit(fail.length ? 1 : 0);
