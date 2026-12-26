@@ -33,10 +33,12 @@ import { branches, staff, tenants } from "../org/schema";
 import { appointments } from "../scheduling/schema";
 
 export const SITE_STATES = ["draft", "published", "unpublished"] as const;
+// The first three are pages of the clinic sites; the agreement (0614) is offered to clinics on Kepatuhan and never published.
 export const LEGAL_TEMPLATE_KINDS = [
   "kebijakan-privasi",
   "syarat-ketentuan",
   "kebijakan-pembatalan",
+  "perjanjian-pengolahan-data",
 ] as const;
 
 export const publicSites = pgTable(
@@ -64,6 +66,14 @@ export const publicSites = pgTable(
     metaPixelId: text("meta_pixel_id"),
     gaMeasurementId: text("ga_measurement_id"),
     pixelConfigRevision: integer("pixel_config_revision").notNull().default(1),
+    // The look (0430): live at once, no publication. Lists: src/site-designs/_contract.ts.
+    lookMood: text("look_mood").notNull().default("tenang"),
+    lookCover: text("look_cover").notNull().default("foto"),
+    lookOrder: text("look_order").array().notNull().default(sql`ARRAY['perawatan','dokter','cabang','cara']`),
+    lookRev: integer("look_rev").notNull().default(1),
+    showSteps: boolean("show_steps").notNull().default(true),
+    showLicence: boolean("show_licence").notNull().default(false),
+    heroPhotoSmall: text("hero_photo_small"),
     updatedBy: uuid("updated_by").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -106,6 +116,12 @@ export const publicSites = pgTable(
     check("public_sites_meta_pixel_check", sql`${t.metaPixelId} is null or ${t.metaPixelId} ~ '^[0-9]{8,20}$'`),
     check("public_sites_ga_check", sql`${t.gaMeasurementId} is null or ${t.gaMeasurementId} ~ '^G-[A-Z0-9]{6,16}$'`),
     check("public_sites_pixel_rev_check", sql`${t.pixelConfigRevision} >= 1`),
+    check("public_sites_look_check", sql`${t.lookMood} in ('tenang','hangat','tegas') and ${t.lookCover} in ('foto','gambar') and ${t.lookRev} >= 1`),
+    check("public_sites_look_order_check", sql`cardinality(${t.lookOrder}) = 4 and ${t.lookOrder} @> ARRAY['perawatan','dokter','cabang','cara']`),
+    check(
+      "public_sites_hero_small_check",
+      sql`${t.heroPhotoSmall} is null or ${t.heroPhotoSmall} ~ '^/media/public/[a-z0-9-]+/[a-f0-9]{64}\\.(jpg|jpeg|png|webp)$'`,
+    ),
   ],
 ).enableRLS();
 
@@ -250,7 +266,7 @@ export const vendorLegalTemplates = pgTable(
     uniqueIndex("vendor_legal_templates_one_active").on(t.kind).where(sql`${t.isActive}`),
     check(
       "vendor_legal_templates_kind_check",
-      sql`${t.kind} in ('kebijakan-privasi','syarat-ketentuan','kebijakan-pembatalan')`,
+      sql`${t.kind} in ('kebijakan-privasi','syarat-ketentuan','kebijakan-pembatalan','perjanjian-pengolahan-data')`,
     ),
     check("vendor_legal_templates_version_check", sql`${t.version} >= 1`),
     check("vendor_legal_templates_body_check", sql`length(btrim(${t.body})) between 20 and 50000 and ${t.body} !~ '[<>]'`),
@@ -288,6 +304,7 @@ export const publicBookingIntents = pgTable(
     purgedAt: timestamp("purged_at", { withTimezone: true }),
     appointmentId: uuid("appointment_id"),
     commandKey: text("command_key"),
+    promoWishAt: timestamp("promo_wish_at", { withTimezone: true }), // 0345: a wish, not the consent
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
@@ -389,5 +406,62 @@ export const doctorListingConsents = pgTable(
       sql`(${t.state} = 'granted' and ${t.withdrawnAt} is null and ${t.withdrawnBy} is null and ${t.withdrawnAs} is null)
        or (${t.state} = 'withdrawn' and ${t.withdrawnAt} is not null and ${t.withdrawnBy} is not null and ${t.withdrawnAs} is not null and ${t.photoRef} is null and ${t.photoBytes} is null and ${t.photoMediaType} is null)`,
     ),
+  ],
+).enableRLS();
+
+// Names of the clinics' public sites (0425; steps of own domains 0426; spec/08-DOMAIN-ROUTING.md). The checks, partial unique indexes and guards are in the
+// migrations. The application role reads no row: site_host_resolve, site_main_name (hosts/index.ts) and site_domain_* (domains/db.ts) do.
+const at = (name: string) => timestamp(name, { withTimezone: true });
+export const siteHostnames = pgTable(
+  "site_hostnames",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    kind: text("kind", { enum: ["sub", "own"] }).notNull(),
+    name: text("name").notNull(),
+    domain: text("domain"),
+    state: text("state", { enum: ["waiting", "checking", "active", "failed", "removed"] }).notNull(),
+    reason: text("reason"),
+    isMain: boolean("is_main").notNull().default(false),
+    wantedMain: boolean("wanted_main").notNull().default(false),
+    proof: text("proof"),
+    proofSeenAt: at("proof_seen_at"),
+    providerId: text("provider_id"),
+    providerStatus: text("provider_status"),
+    providerSslStatus: text("provider_ssl_status"),
+    providerDeletedAt: at("provider_deleted_at"),
+    turnstileSlot: integer("turnstile_slot"),
+    turnstileOkAt: at("turnstile_ok_at"),
+    probeOkAt: at("probe_ok_at"),
+    probeGood: integer("probe_good").notNull().default(0),
+    probeBad: integer("probe_bad").notNull().default(0),
+    activatedAt: at("activated_at"),
+    stateSince: at("state_since").notNull().default(sql`now()`),
+    deadlineAt: at("deadline_at"),
+    nextCheckAt: at("next_check_at"),
+    createdBy: uuid("created_by"),
+    createdAt: at("created_at").notNull().default(sql`now()`),
+    removedBy: uuid("removed_by"),
+    removedAt: at("removed_at"),
+    // 0426: hand_by and hand_ok_by reference vendor_staff
+    askedAt: at("asked_at"),
+    providerCheckedAt: at("provider_checked_at"),
+    providerError: text("provider_error"),
+    warnedAt: at("warned_at"),
+    handScope: text("hand_scope", { enum: ["all", "turnstile"] }),
+    handBy: uuid("hand_by"),
+    handAt: at("hand_at"),
+    handOkBy: uuid("hand_ok_by"),
+    handOkAt: at("hand_ok_at"),
+    cleanedAt: at("cleaned_at"),
+    stopNote: text("stop_note"),
+    mainAskedAt: at("main_asked_at"),
+    providerRestartedAt: at("provider_restarted_at"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "site_hostnames_created_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "site_hostnames_removed_by_fk", columns: [t.tenantId, t.removedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("site_hostnames_tenant_id_id_key").on(t.tenantId, t.id),
   ],
 ).enableRLS();

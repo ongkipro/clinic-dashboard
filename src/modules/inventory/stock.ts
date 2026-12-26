@@ -6,7 +6,7 @@
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
 import { assertProductionGoLive } from "../vendor/profile/profile";
-import type { BATCH_STATES, COUNT_STATES, MOVEMENT_KINDS, RECEIVE_REASONS, STOCK_STORAGE_KINDS } from "./schema";
+import type { BATCH_STATES, COUNT_STATES, MOVEMENT_KINDS, PATIENT_USES, RECEIVE_REASONS, STOCK_STORAGE_KINDS } from "./schema";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT",
@@ -14,11 +14,7 @@ const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "E
 // Domain refusals stored by runCommand (a retry with the same key gets the same answer, src/lib/command.ts).
 const STORED = new Set(["ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class StockError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class StockError extends CommandError {}
 const asStockError = (e: unknown): StockError | null => {
   if (e instanceof StockError) return e;
   const m = CODE.exec((e as { message?: string }).message ?? "");
@@ -32,7 +28,8 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw asStockError(e) ?? e;
   }
 }
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
+/** The command wrapper of the stock modules (counts, papers, vials): go-live gate, idempotency key, stored stock refusals. */
+export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() =>
     runCommand<T>(db, { command: name, key, body }, async (c) => {
@@ -57,7 +54,7 @@ export type CountState = (typeof COUNT_STATES)[number];
 // A quantity as a decimal string (≤ 4 decimals), e.g. "12.5".
 export type Qty = string;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
-const qty = (q: Qty) => {
+export const qty = (q: Qty) => {
   if (!QTY.test(q)) throw new StockError("ERR_INVALID_INPUT", "quantity");
   return q;
 };
@@ -65,12 +62,27 @@ const qty = (q: Qty) => {
 export type ItemInput = {
   catalogItemId?: string; unit: string; vialSize?: Qty | null; openedUseHours?: number | null; storage: Storage;
   registrationNo?: string | null; highValue: boolean; active: boolean;
+  openedUseSource?: string | null; // P10 (0329): the leaflet the hours come from; left out = unchanged
+  // 0217: left out = unchanged. patientUse: one patient per opened vial, several, or a tool never shared. markReason: why a mark is removed.
+  toxin?: boolean; patientUse?: PatientUse | null; purchaseUnit?: string | null; packSize?: Qty | null; markReason?: string | null;
+  // 0388: left out = unchanged (the dates go with the number: a new number without them has none)
+  registrationUntil?: string | null; registrationCheckedOn?: string | null; barcode?: string | null;
 };
-export async function saveItem(db: pg.ClientBase, key: string, itemId: string | null, i: ItemInput) {
+export type PatientUse = (typeof PATIENT_USES)[number];
+export async function saveItem(db: pg.ClientBase, key: string, itemId: string | null, i: ItemInput, beside?: Json) { // beside: stored together with this save, so another value under the same key is refused, not dropped
   const p: Record<string, Json> = { unit: i.unit, storage: i.storage, high_value: i.highValue, active: i.active,
     vial_size: i.vialSize ? qty(i.vialSize) : null, opened_use_hours: i.openedUseHours ?? null, registration_no: i.registrationNo ?? null };
   if (itemId === null) p.catalog_item_id = i.catalogItemId ?? null;
-  const out = await command<string>(db, "stock_item_save", key, { item_id: itemId, item: p }, `select stock_item_save($1, $2::jsonb) as r`, [itemId, JSON.stringify(p)]);
+  if (i.toxin !== undefined) p.toxin = i.toxin;
+  if (i.patientUse !== undefined) p.patient_use = i.patientUse;
+  if (i.purchaseUnit !== undefined) p.purchase_unit = i.purchaseUnit;
+  if (i.packSize !== undefined) p.pack_size = i.packSize ? qty(i.packSize) : null;
+  if (i.markReason) p.mark_reason = i.markReason;
+  if (i.registrationUntil !== undefined) p.registration_until = i.registrationUntil;
+  if (i.registrationCheckedOn !== undefined) p.registration_checked_on = i.registrationCheckedOn;
+  if (i.barcode !== undefined) p.barcode = i.barcode;
+  if (i.openedUseSource !== undefined) p.opened_use_source = i.openedUseSource;
+  const out = await command<string>(db, "stock_item_save", key, { item_id: itemId, item: p, ...(beside !== undefined && { beside }) }, `select stock_item_save($1, $2::jsonb) as r`, [itemId, JSON.stringify(p)]);
   return { itemId: out.result, replayed: out.replayed };
 }
 
@@ -81,8 +93,9 @@ export async function receiveStock(db: pg.ClientBase, key: string, branchId: str
   return { batchId: out.result, replayed: out.replayed };
 }
 
-export async function holdBatch(db: pg.ClientBase, key: string, batchId: string, state: BatchState, reason: string | null) {
-  const out = await command(db, "stock_batch_hold", key, { batch_id: batchId, state, reason }, `select stock_batch_hold($1, $2, $3) as r`, [batchId, state, reason]);
+export async function holdBatch(db: pg.ClientBase, key: string, batchId: string, state: BatchState, reason: string | null, beside?: Json) {
+  // beside: the letter written with a recall; another letter under the same key is refused, not dropped
+  const out = await command(db, "stock_batch_hold", key, { batch_id: batchId, state, reason, ...(beside !== undefined && { beside }) }, `select stock_batch_hold($1, $2, $3) as r`, [batchId, state, reason]);
   return { replayed: out.replayed };
 }
 
@@ -139,11 +152,12 @@ export async function disposeVial(db: pg.ClientBase, key: string, d: { vialId: s
 export type StockContext = {
   role: string; active_branch_id: string | null; branches: { id: string; name: string }[]; can_edit_items: boolean; can_receive: boolean;
   can_hold: boolean; can_open_vial: boolean; can_set_levels: boolean; can_count: boolean; near_expiry_days: number;
+  near_expiry_raised_from: number | null; // STOCK-08: the saved days when they are below the lowest allowed 90
 };
 export type ItemRow = {
   id: string; code: string; name: string; kind: "material" | "product"; unit: string; vial_size: number | null; opened_use_hours: number | null;
   storage: Storage; high_value: boolean; active: boolean; quantity: number; fit_quantity: number; near_expiry: number; unfit: number;
-  min_qty: number | null; target_qty: number | null; low: boolean;
+  min_qty: number | null; target_qty: number | null; low: boolean; toxin: boolean; purchase_unit: string | null; pack_size: number | null;
 };
 export type BatchRow = {
   id: string; batch_no: string; expiry: string; quantity: number; state: BatchState; hold_reason: string | null; received_at: string;
@@ -153,6 +167,8 @@ export type BatchRow = {
   holdings: { depot_id: string; quantity: number }[];
 };
 export type ItemDetail = Omit<ItemRow, "quantity" | "fit_quantity" | "near_expiry" | "unfit" | "min_qty" | "target_qty" | "low"> & {
+  opened_use_source: string | null;
+  patient_use: PatientUse | null; marks: { mark: "toxin" | "high_value"; active: boolean; reason: string | null; at: string; by_name: string | null }[];
   catalog_item_id: string; registration_no: string | null; branch_id: string; next_batch_id: string | null;
   level: { min_qty: number; target_qty: number } | null; batches: BatchRow[];
 };
@@ -168,23 +184,29 @@ export type Watch = {
 };
 export type CountRow = {
   id: string; state: CountState; blind: boolean; started_at: string; started_as: string; started_by_name: string | null; lines: number; counted: number;
-  exceeds: boolean | null; approval_id: string | null; submitted_at: string | null; closed_at: string | null;
+  // hidden (0230): a blind count this reader may not judge yet; exceeds is then null.
+  hidden: boolean; exceeds: boolean | null; approval_id: string | null; submitted_at: string | null; closed_at: string | null;
 };
+// Why a count waits (STOCK-13): found stock, one line over the limit, the calendar month over the limit, a shortage of a marked product.
+export type WaitCode = "found" | "line" | "month" | "toxin" | "high_value" | "room"; // room: a difference in the nurse's count of a room (0493)
 export type CountDetail = {
   id: string; branch_id: string; state: CountState; blind: boolean; reason: string | null; threshold_pct: number | null; exceeds: boolean | null;
   approval_id: string | null; started_at: string; started_as: string; submitted_at: string | null; closed_at: string | null; can_count: boolean; can_cancel: boolean;
+  can_note: boolean; hidden: boolean; wait_codes: WaitCode[] | null; // null while hidden, and for a count from before 0217
   lines: { id: string; item_id: string; name: string; unit: string; batch_id: string; batch_no: string; expiry: string; system_qty: number | null;
-    counted_qty: number | null; difference: number | null }[];
+    counted_qty: number | null; difference: number | null; depot: string | null; note: string | null; note_at: string | null; note_by: string | null }[];
 };
 export type DisposalView = {
   disposals: { id: string; batch_id: string; batch_no: string; name: string; unit: string; quantity: number; value: number; cause: string; reason: string;
     level: DisposalLevel; state: "posted" | "pending_approval" | "rejected" | "cancelled"; approval_id: string | null; requested_at: string;
-    requested_by_name: string | null; witness_name: string | null; vial: boolean; depot_name: string | null }[];
+    requested_by_name: string | null; witness_name: string | null; vial: boolean; depot_name: string | null;
+    reported: boolean; report_due: boolean /* P15 (0330): medicine, cosmetic or toxin destroyed since then, not reported */ }[];
   witnesses: { id: string; name: string }[];
 };
 export type ItemOption = { catalog_item_id: string; code: string; kind: "material" | "product"; name: string };
 
-const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
+/** One jsonb reader; a refusal of the database is a StockError. */
+export const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
 export const stockContext = (db: pg.ClientBase) => read<StockContext>(db, `select stock_context() as r`, []);
 export const listItems = (db: pg.ClientBase, branchId: string | null) => read<ItemRow[]>(db, `select stock_item_list($1) as r`, [branchId]);
 export const getItem = (db: pg.ClientBase, itemId: string, branchId: string | null) => read<ItemDetail>(db, `select stock_item_get($1, $2) as r`, [itemId, branchId]);

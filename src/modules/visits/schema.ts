@@ -11,6 +11,8 @@ import { appointments } from "../scheduling/schema";
 
 export const STEP_STATES = ["not_started", "in_progress", "done", "not_needed", "blocked"] as const;
 export const VISIT_KINDS = ["booked", "walk_in"] as const;
+export const VISIT_PURPOSES = ["konsultasi", "sesi_paket", "kontrol", "produk"] as const; // Keperluan of a walk-in, optional (0229)
+export const LEFT_REASONS = ["long_wait", "changed_mind", "other"] as const; // Pulang sebelum dilayani (0574)
 const STATES = sql.raw(STEP_STATES.map((s) => `'${s}'`).join(","));
 
 export const visits = pgTable(
@@ -36,6 +38,8 @@ export const visits = pgTable(
     closedAt: timestamp("closed_at", { withTimezone: true }),
     closedBy: uuid("closed_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    purpose: text("purpose", { enum: VISIT_PURPOSES }),
+    leftReason: text("left_reason", { enum: LEFT_REASONS }), // the patient went home before any step was started
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -49,11 +53,40 @@ export const visits = pgTable(
     unique("visits_tenant_appointment_key").on(t.tenantId, t.appointmentId),
     uniqueIndex("visits_one_open_per_patient").on(t.tenantId, t.branchId, t.patientId).where(sql`${t.closedAt} is null`),
     index("visits_branch_checked_in_idx").on(t.tenantId, t.branchId, t.checkedInAt),
+    index("visits_branch_closed_idx").on(t.tenantId, t.branchId, t.closedAt), // 0187 (HYG-AUDIT-109)
+    index("visits_patient_idx").on(t.tenantId, t.patientId, t.checkedInAt), // 0187 (HYG-AUDIT-109), 0194 (HYG-AUDIT-118)
     check("visits_kind_check", sql`${t.kind} in ('booked','walk_in') and ((${t.kind} = 'booked') = (${t.appointmentId} is not null))`),
     check("visits_closed_check", sql`(${t.closedAt} is null) = (${t.closedBy} is null)`),
     check("visits_blocker_check", sql`${t.blocker} is null or length(btrim(${t.blocker})) between 1 and 120`),
+    check("visits_purpose_check", sql`${t.purpose} is null or ${t.purpose} in ('konsultasi','sesi_paket','kontrol','produk')`),
+    check("visits_left_reason_check", sql`${t.leftReason} is null or ${t.leftReason} in ('long_wait','changed_mind','other')`),
     check("visits_states_check", sql`${t.intake} in (${STATES}) and ${t.doctor} in (${STATES}) and ${t.selection} in (${STATES}) and ${t.consent} in (${STATES})
       and ${t.payment} in (${STATES}) and ${t.preparation} in (${STATES}) and ${t.treatment} in (${STATES}) and ${t.dispensing} in (${STATES})`),
+  ],
+);
+
+// Every further appointment of the same patient, branch and day served in one visit (0368): insert only, written by visit_join_appointment.
+export const visitJoinedAppointments = pgTable(
+  "visit_joined_appointments",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    visitId: uuid("visit_id").notNull(),
+    appointmentId: uuid("appointment_id").notNull(),
+    joinedBy: uuid("joined_by").notNull(),
+    joinedAs: text("joined_as", { enum: ["owner", "admin_pusat", "manager", "fo_cashier"] }).notNull(),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_appointment_fk", columns: [t.tenantId, t.branchId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.branchId, appointments.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_joined_appointments_joined_by_fk", columns: [t.tenantId, t.joinedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("visit_joined_appointments_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("visit_joined_appointments_appointment_key").on(t.tenantId, t.appointmentId),
+    index("visit_joined_appointments_visit_idx").on(t.tenantId, t.visitId),
+    check("visit_joined_appointments_as_check", sql`${t.joinedAs} in ('owner','admin_pusat','manager','fo_cashier')`),
   ],
 );
 
@@ -117,5 +150,26 @@ export const queueDisplays = pgTable(
     check("queue_displays_label_check", sql`length(btrim(${t.label})) between 2 and 60`),
     check("queue_displays_token_check", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check("queue_displays_revoked_check", sql`(${t.revokedAt} is null) = (${t.revokedBy} is null)`),
+  ],
+);
+
+// Somebody runs late today (0539, FF-5): insert only, the newest row of a person and day counts, 0 takes it back. Read and written by functions only.
+export const staffDelays = pgTable(
+  "staff_delays",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    onDay: date("on_day").notNull(),
+    minutes: integer("minutes").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("staff_delays_tenant_id_id_key").on(t.tenantId, t.id),
+    index("staff_delays_day_idx").on(t.tenantId, t.branchId, t.onDay, t.staffId),
+    check("staff_delays_check", sql`${t.minutes} between 0 and 240`),
   ],
 );

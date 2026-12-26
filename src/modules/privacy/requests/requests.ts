@@ -38,7 +38,7 @@ export const RESTRICTION_PURPOSES = ["marketing_wa", "publication"] as const;
 export type RestrictionPurpose = (typeof RESTRICTION_PURPOSES)[number];
 export const RESTRICTION_PURPOSE_LABEL: Record<RestrictionPurpose, string> = {
   marketing_wa: "Promosi WhatsApp",
-  publication: "Publikasi / testimoni",
+  publication: "Publikasi foto",
 };
 
 export const CHANNELS = ["in_person", "paper", "whatsapp", "phone", "email"] as const;
@@ -98,12 +98,12 @@ export const OUTCOME_BASES = [
 export type OutcomeBasisCode = (typeof OUTCOME_BASES)[number];
 export const OUTCOME_BASIS_LABEL: Record<OutcomeBasisCode, string> = {
   fulfilled_delivered: "Salinan data telah diserahkan kepada pemohon terverifikasi",
-  fulfilled_corrected: "Koreksi klinis (adendum RME) telah disetujui dan diterapkan",
+  fulfilled_corrected: "Data sudah diperbaiki",
   fulfilled_consent_withdrawn: "Penarikan persetujuan telah dicatat pada buku besar persetujuan",
   fulfilled_restricted: "Seluruh tujuan pemrosesan opsional yang diminta sudah tidak aktif",
   partial_medical_record_retention_pmk24_2022: "Sebagian dipenuhi (persetujuan opsional ditarik); rekam medis wajib disimpan sesuai Permenkes 24/2022",
   partial_demographic_edit_pending: "Sebagian dipenuhi; pembaruan data demografi menunggu alur koreksi demografi terpisah",
-  partial_subset_applied: "Sebagian tujuan pemrosesan yang diminta telah diterapkan",
+  partial_subset_applied: "Sebagian dari yang diminta sudah dijalankan",
   refused_medical_record_retention_pmk24_2022: "Ditolak berdasarkan kewajiban penyimpanan rekam medis (Permenkes 24/2022)",
   refused_statutory_tax_accounting_retention: "Ditolak berdasarkan kewajiban penyimpanan data pajak dan akuntansi",
   refused_demographic_edit_unavailable: "Ditolak sementara; alur perubahan data demografi belum tersedia pada rilis ini",
@@ -112,16 +112,10 @@ export const OUTCOME_BASIS_LABEL: Record<OutcomeBasisCode, string> = {
   withdrawn_by_requester: "Permintaan dibatalkan oleh pemohon",
 };
 
+// patient_revision (0579): a change made with Ubah Data since the request came in, for a name, phone number or address.
 // record_addendum (0170, HYG-AUDIT-59): after 2x24 h a clinical correction is a signed addendum (DEC-159), named as its own kind.
-export const LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal"] as const;
+export const LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal", "patient_revision"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
-export const LINK_KIND_LABEL: Record<LinkKind, string> = {
-  record_copy: "Serah terima salinan RME",
-  record_version: "Versi koreksi RME",
-  record_correction: "Koreksi RME disetujui & diterapkan",
-  record_addendum: "Adendum RME bertanda tangan",
-  consent_withdrawal: "Penarikan persetujuan",
-};
 
 export const DEADLINE_HOURS = 72;
 const HOUR = 3_600_000;
@@ -159,6 +153,7 @@ export type RequestLink = {
   addressesRequest: boolean;
   clusterValid: boolean;
   purpose?: string | null;
+  changed?: string[] | null; // the fields of a patient_revision, by name
   createdAt: Date;
 };
 
@@ -206,7 +201,6 @@ export type Refusal =
   | "link_required"
   | "cluster_changed"
   | "clinical_retention"
-  | "demographic_unavailable"
   | "restriction_still_active"
   | "not_found";
 
@@ -227,7 +221,7 @@ export function canVerify(r: Pick<Request, "state" | "requester">, method: Ident
 export function allowedLinkKinds(r: Pick<Request, "right" | "correctionScope">): readonly LinkKind[] {
   switch (r.right) {
     case "access": return ["record_copy"];
-    case "correction": return r.correctionScope === "clinical" ? ["record_version", "record_correction", "record_addendum"] : [];
+    case "correction": return r.correctionScope === "clinical" ? ["record_version", "record_correction", "record_addendum"] : ["patient_revision"];
     case "consent_withdrawal":
     case "restriction":
     case "erasure":
@@ -238,7 +232,6 @@ export function allowedLinkKinds(r: Pick<Request, "right" | "correctionScope">):
 export function canLink(r: Pick<Request, "state" | "identityVerifiedAt" | "right" | "correctionScope">, kind: LinkKind): Check {
   const p = canProgress(r);
   if (!p.ok) return p;
-  if (r.right === "correction" && r.correctionScope === "demographic") return no("demographic_unavailable");
   return allowedLinkKinds(r).includes(kind) ? yes : no("link_required");
 }
 
@@ -306,12 +299,6 @@ export function canClose(r: Request, o: CloseInput): Check {
     return yes;
   }
 
-  // Finding #1: demographic correction cannot close 'fulfilled' until D2 demographic-edit lands.
-  if (r.right === "correction" && r.correctionScope === "demographic") {
-    if (o.outcome === "fulfilled") return no("demographic_unavailable");
-    return yes;
-  }
-
   if (o.outcome === "refused") return yes;
 
   if (r.right === "restriction") {
@@ -331,9 +318,6 @@ export function canClose(r: Request, o: CloseInput): Check {
   return yes;
 }
 
-const ORDER: State[] = ["received", "in_progress", "closed"];
-export const canMove = (from: State, to: State) => from !== "closed" && ORDER.indexOf(to) > ORDER.indexOf(from);
-
 export const REFUSAL_COPY: Record<Refusal, string> = {
   identity_unverified: "Identitas pemohon belum diverifikasi",
   identity_method: "Cara verifikasi tidak sesuai pemohon. Wali perlu dokumen perwalian; kuasa perlu surat kuasa.",
@@ -346,7 +330,6 @@ export const REFUSAL_COPY: Record<Refusal, string> = {
   link_required: "Tautkan bukti pemenuhan yang sah sebelum menutup permintaan.",
   cluster_changed: "Sebagian bukti tertaut tidak lagi termasuk klaster pasien saat ini setelah pemisahan gabungan. Tinjau ulang sebelum menutup.",
   clinical_retention: "Data pasien dan rekam medis tidak dihapus (Permenkes 24/2022). Tutup sebagai sebagian dipenuhi (penarikan persetujuan opsional) atau ditolak dengan dasar penyimpanan.",
-  demographic_unavailable: "Perbaikan data demografi belum tersedia pada rilis ini; tidak dapat ditutup sebagai dipenuhi melalui tautan klinis.",
   restriction_still_active: "Masih ada persetujuan aktif pada tujuan yang diminta pembatasannya. Tarik persetujuan terkait terlebih dahulu.",
   not_found: "Permintaan tidak ditemukan.",
 };

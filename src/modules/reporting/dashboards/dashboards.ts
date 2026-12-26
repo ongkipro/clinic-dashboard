@@ -1,7 +1,7 @@
 // Dashboard read models (PR-33, Appendix A, UX-60; T-107, migration 0126 provisional). Two on-read definers decide who reads what:
 // dashboard_kpi (K1–K18; per KPI role list, Level 3 roles their active branch only; K4/K12/K14/K15/K17 per Panel 2 slice-4 decisions) and
-// dashboard_home (the UX-60 role homes). No clinical field is ever in a payload. K19 = target_mine / target_list; Ruang Saya =
-// treatment_room_list + appointments_window + target_mine (own commission).
+// dashboard_home (the UX-60 role homes). No clinical field is ever in a payload. K19 = target_mine / target_list; the figures on top of
+// Ruang (nurse, therapist) = treatment_room_list + appointments_window + target_mine (own commission).
 import type pg from "pg";
 import { call, isCalendarDate, SubledgerError } from "../../accounting/subledgers/subledgers";
 
@@ -15,15 +15,20 @@ export type KpiResult = {
   by_dim: Counts; by_branch: Record<string, Counts>;
   by_grp1: Record<string, Counts>; // K13 source, K15 performer staff id, K17 staff id
   by_grp2: Record<string, Counts>; // K13 assignee staff id, K17 contribution type
-  extra: K4Extra | K12Extra | K14Extra | K15Extra | K17Extra | null;
+  extra: K4Extra | K12Extra | K14Extra | K15Extra | K17Extra | K18Extra | null;
   // K15 rows also carry grp1 (performer) and refs (contributing records: non-additive metadata, the minutes are on the row once)
   rows: ({ branch_id: string | null; day: string; dim: string; amount: number; source_kind: string; source_id: string } & Partial<K15RowExtra>)[] | null;
 };
 export type K15RowExtra = { grp1: string; refs: { source_kind: string; source_id: string }[] };
 // K4 (r3): complete = every cancellation is dated by its writer's fact; when false, total / by_dim / by_branch / rows are empty (unavailable)
-export type K4Extra = { undated_cancellations: number; complete: boolean };
+// since (0235): the day from which the age of a receivable runs from its bill, on an answer that uses it.
+export type K4Extra = { undated_cancellations: number; complete: boolean; since?: string | null };
 
-export type K12Extra = { booked: number; failed: number };
+// K12 (0235): booked and failed without the appointments the clinic cancelled; those are counted beside them, per cause.
+export type K12Extra = { booked: number; failed: number; clinic_cause?: number; doctor_decision?: number; since?: string | null };
+// K18 (0235): count lines short and over, per branch too. The values (rupiah at average cost) only for a role that reads stock value;
+// uncosted = differences without a known cost.
+export type K18Extra = { short: number; surplus: number; by_branch: Record<string, { short: number; surplus: number }>; short_value?: number; surplus_value?: number; uncosted?: number };
 // K14 (r4): the on-time shares compare the exact elapsed time; median_minutes is for display (one decimal). within_sla counts each lead
 // against the SET-20 in effect when it entered; sla_mix splits that count per threshold (the label); sla_minutes is today's setting only.
 // The K14 amounts (by_dim / by_branch / rows) are elapsed SECONDS, fraction kept.
@@ -32,13 +37,21 @@ export type K14Extra = { leads: number; answered: number; median_minutes: number
 export type K15Extra = { covered_minutes: number; rostered_minutes: number };
 // K17 (r3): by_dim = { accrued, adjusted, paid_net (negative, dated paid_at) } sums to total (owed). current_workflow = gross rupiah of the
 // same entitlements / adjustments by their batch's state NOW (informational, not history, never part of owed).
-export type K17Extra = { earned_net: number; current_workflow: { as_of: string; accrued: number; pending_approval: number; approved: number; paid: number } };
+// Since kpi_definition_since('k17') (0269): unpaid commission only; staff_debt = what staff still have to give back, never subtracted; since = that day.
+export type K17Extra = { since?: string; staff_debt?: number; staff_debt_by_staff?: Record<string, number>; earned_net: number; current_workflow: { as_of: string; accrued: number; pending_approval: number; approved: number; paid: number } };
 
 export function kpi(db: pg.ClientBase, o: { kpi: Kpi; from: string; to: string; branchId?: string | null; detail?: boolean }): Promise<KpiResult> {
   if (!KPIS.includes(o.kpi)) throw new SubledgerError("ERR_INVALID_INPUT", "kpi");
   if (!isCalendarDate(o.from) || !isCalendarDate(o.to)) throw new SubledgerError("ERR_INVALID_INPUT", "period");
   return call(async () => (await db.query(`select dashboard_kpi($1, $2::date, $3::date, $4, $5) as r`,
     [o.kpi, o.from, o.to, o.branchId ?? null, o.detail ?? false])).rows[0].r as KpiResult);
+}
+
+export type KpiWeek = { from: string; to: string } & Pick<KpiResult, "total" | "by_dim" | "by_branch">;
+// K1 or K2 of each week from `from` to `to` (7 days each, the last one cut at `to`) in one read: the figures `kpi` gives for that week.
+export function kpiWeeks(db: pg.ClientBase, o: { kpi: "k1" | "k2"; from: string; to: string }): Promise<KpiWeek[]> {
+  if (!isCalendarDate(o.from) || !isCalendarDate(o.to)) throw new SubledgerError("ERR_INVALID_INPUT", "period");
+  return call(async () => (await db.query(`select dashboard_kpi_weeks($1, $2::date, $3::date) as r`, [o.kpi, o.from, o.to])).rows[0].r as KpiWeek[]);
 }
 
 type Base = { branch_id: string | null; today: string };
@@ -57,7 +70,7 @@ export type MarketingHome = Base & {
   surveys_this_month: { count: number; average: number | null; low: number };
 };
 export type ApotekHome = Base & {
-  home: "apotek"; to_prepare: number; to_hand_over: number; near_expiry: number; vials_lapsed: number; vials_due_24h: number;
+  home: "apotek"; to_prepare: number; to_hand_over: number; returns_waiting?: number; near_expiry: number; vials_lapsed: number; vials_due_24h: number;
   po_received_today: number; batches_held: { quarantined: number; recalled: number };
 };
 export type PembelianHome = Base & { home: "pembelian"; below_min_by_branch: Counts; po_open: number; payables_due: { count: number; outstanding: number } };

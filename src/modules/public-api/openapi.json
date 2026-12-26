@@ -1,0 +1,1974 @@
+{
+  "openapi": "3.1.2",
+  "info": {
+    "title": "KlinikMu Public Clinic API",
+    "version": "1.0.0",
+    "summary": "What one clinic published, its free times, and bookings confirmed by the patient's code.",
+    "description": "The key names the clinic; a clinic, tenant or slug sent in a query or a body is refused. There is no call that reads, lists, changes or cancels a booking, and no patient, staff, stock or medical data. New fields may appear within v1; none disappears. Guide in Indonesian: docs/api/panduan.md."
+  },
+  "servers": [
+    {
+      "url": "https://{booking_host}/api/v1/public/clinic",
+      "variables": {
+        "booking_host": {
+          "default": "booking.example.id",
+          "description": "The fixed booking host of KlinikMu, given together with the key. A clinic's own address answers 404 here."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "browserKey": []
+    },
+    {
+      "serverKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Site"
+    },
+    {
+      "name": "Times"
+    },
+    {
+      "name": "Booking"
+    },
+    {
+      "name": "Contract"
+    }
+  ],
+  "paths": {
+    "/site": {
+      "get": {
+        "operationId": "getSite",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Name, logo, addresses and versions of the legal texts",
+        "description": "Scope `site:read`.",
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Site"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/branches": {
+      "get": {
+        "operationId": "listBranches",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Branches with hours and coming closures",
+        "description": "Scope `site:read`.",
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Branch"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/branches/{slug}": {
+      "get": {
+        "operationId": "getBranch",
+        "tags": [
+          "Site"
+        ],
+        "summary": "One branch",
+        "description": "Scope `site:read`.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branch"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/treatments": {
+      "get": {
+        "operationId": "listTreatments",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Treatments with prices as published",
+        "description": "Scope `site:read`.",
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Treatment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/treatments/{slug}": {
+      "get": {
+        "operationId": "getTreatment",
+        "tags": [
+          "Site"
+        ],
+        "summary": "One treatment",
+        "description": "Scope `site:read`.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Treatment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/doctors": {
+      "get": {
+        "operationId": "listDoctors",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Doctors who agreed to be shown",
+        "description": "Scope `site:read`.",
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Doctor"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/doctors/{slug}": {
+      "get": {
+        "operationId": "getDoctor",
+        "tags": [
+          "Site"
+        ],
+        "summary": "One doctor",
+        "description": "Scope `site:read`.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doctor"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/slots": {
+      "get": {
+        "operationId": "listSlots",
+        "tags": [
+          "Times"
+        ],
+        "summary": "Free times of up to seven days",
+        "description": "Scope `slots:read`.",
+        "parameters": [
+          {
+            "name": "treatment",
+            "in": "query",
+            "required": true,
+            "description": "Slug of a bookable treatment.",
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": true,
+            "description": "Slug of a branch of that treatment.",
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "description": "First day.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Number of days.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7,
+              "default": 1
+            }
+          },
+          {
+            "name": "doctor",
+            "in": "query",
+            "required": false,
+            "description": "Slug of a doctor.",
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slots"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/booking-terms": {
+      "get": {
+        "operationId": "getBookingTerms",
+        "tags": [
+          "Times"
+        ],
+        "summary": "What the patient must read before sending the form",
+        "description": "Scope `slots:read`.",
+        "parameters": [
+          {
+            "name": "treatment",
+            "in": "query",
+            "required": true,
+            "description": "Slug of a bookable treatment.",
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": true,
+            "description": "Slug of a branch of that treatment.",
+            "schema": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As published.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTerms"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/bookings": {
+      "post": {
+        "operationId": "requestBooking",
+        "tags": [
+          "Booking"
+        ],
+        "summary": "Send the patient's details; a code goes to their WhatsApp",
+        "description": "Scope `bookings:write`, server key only. Also bound by the limits of the clinic's own form: 5 requests per number and 20 per visitor address in 15 minutes.",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The code is on its way. Nothing is booked yet.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingPending"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/bookings/code": {
+      "post": {
+        "operationId": "resendCode",
+        "tags": [
+          "Booking"
+        ],
+        "summary": "Send another code",
+        "description": "Scope `bookings:write`, server key only. At the earliest 60 seconds after the last code.",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "A new code is on its way; the old one no longer works.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Expired"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/bookings/confirm": {
+      "post": {
+        "operationId": "confirmBooking",
+        "tags": [
+          "Booking"
+        ],
+        "summary": "Confirm with the code; the booking is made",
+        "description": "Scope `bookings:write`, server key only. Five wrong codes end the request.",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The booking stands. A repeat with the same Idempotency-Key answers the same.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Expired"
+          },
+          "422": {
+            "$ref": "#/components/responses/CodeMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "tags": [
+          "Contract"
+        ],
+        "summary": "This document",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Price": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount",
+              "currency",
+              "text",
+              "note"
+            ],
+            "properties": {
+              "type": {
+                "const": "amount"
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Whole rupiah."
+              },
+              "currency": {
+                "const": "IDR"
+              },
+              "text": {
+                "type": "string",
+                "description": "Ready to show."
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "consultation"
+              },
+              "text": {
+                "type": "string",
+                "description": "Show this sentence. The clinic did not publish an amount."
+              }
+            }
+          }
+        ]
+      },
+      "Site": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "tagline",
+          "logo_url",
+          "cover_url",
+          "url",
+          "booking_url",
+          "sections",
+          "legal",
+          "published_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "booking_url": {
+            "type": "string",
+            "description": "Hosted booking page, the simplest way to book.",
+            "format": "uri"
+          },
+          "sections": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "treatments",
+              "branches",
+              "doctors"
+            ],
+            "properties": {
+              "treatments": {
+                "type": "boolean"
+              },
+              "branches": {
+                "type": "boolean"
+              },
+              "doctors": {
+                "type": "boolean"
+              }
+            },
+            "description": "A section that is off answers 404 on its own address."
+          },
+          "legal": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "version",
+                "url"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "kebijakan-privasi",
+                    "syarat-ketentuan",
+                    "kebijakan-pembatalan"
+                  ]
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Branch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "name",
+          "city",
+          "address",
+          "timezone",
+          "map_url",
+          "whatsapp",
+          "hours",
+          "closures",
+          "url",
+          "booking_url"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "examples": [
+              "Asia/Jakarta"
+            ]
+          },
+          "map_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "whatsapp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Digits with country code, for wa.me."
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "weekday",
+                "opens",
+                "closes"
+              ],
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6,
+                  "description": "0 is Sunday."
+                },
+                "opens": {
+                  "type": "string",
+                  "description": "Local time of the branch.",
+                  "examples": [
+                    "09:00"
+                  ]
+                },
+                "closes": {
+                  "type": "string",
+                  "description": "Local time of the branch.",
+                  "examples": [
+                    "09:00"
+                  ]
+                }
+              }
+            }
+          },
+          "closures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "opens",
+                "closes"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "opens": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "closes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Days with other hours; without opens and closes the branch is closed."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "booking_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "Treatment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "name",
+          "category",
+          "purpose",
+          "performed_by",
+          "duration",
+          "downtime",
+          "sessions",
+          "contraindications",
+          "photo_url",
+          "photo_alt",
+          "caption",
+          "price",
+          "branches",
+          "bookable",
+          "url",
+          "booking_url"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "performed_by": {
+            "type": "string"
+          },
+          "duration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "downtime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contraindications": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Show it in full where the treatment is shown."
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "photo_alt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/Price"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slug",
+                "price"
+              ],
+              "properties": {
+                "slug": {
+                  "type": "string",
+                  "description": "Stable name in addresses.",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+                },
+                "price": {
+                  "$ref": "#/components/schemas/Price"
+                }
+              }
+            }
+          },
+          "bookable": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "booking_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        }
+      },
+      "Doctor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "name",
+          "title",
+          "schedule",
+          "focus_areas",
+          "photo_url",
+          "branches",
+          "licences",
+          "url",
+          "booking_url"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schedule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "focus_areas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Stable name in addresses.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+            }
+          },
+          "licences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "branch",
+                "number"
+              ],
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "description": "Stable name in addresses.",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+                },
+                "number": {
+                  "type": "string",
+                  "description": "SIP number."
+                }
+              }
+            }
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "booking_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "Slots": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "treatment",
+          "branch",
+          "doctor",
+          "timezone",
+          "days"
+        ],
+        "properties": {
+          "treatment": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "doctor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "slots"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "slots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "starts_at",
+                      "local_time"
+                    ],
+                    "properties": {
+                      "starts_at": {
+                        "type": "string",
+                        "description": "Send back unchanged.",
+                        "format": "date-time"
+                      },
+                      "local_time": {
+                        "type": "string",
+                        "description": "Local time of the branch.",
+                        "examples": [
+                          "09:00"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "BookingTerms": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "treatment",
+          "branch",
+          "duration_minutes",
+          "deposit",
+          "privacy",
+          "cancellation_url",
+          "terms_url",
+          "code",
+          "human_check_site_key"
+        ],
+        "properties": {
+          "treatment": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "duration_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "deposit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount",
+                  "currency",
+                  "new_patients_only",
+                  "terms"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "currency": {
+                    "const": "IDR"
+                  },
+                  "new_patients_only": {
+                    "type": "boolean"
+                  },
+                  "terms": {
+                    "type": "string",
+                    "description": "Show it before the patient sends the form."
+                  }
+                }
+              }
+            ]
+          },
+          "privacy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "url"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          },
+          "cancellation_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "terms_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "code": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "digits",
+              "valid_minutes",
+              "attempts",
+              "resend_after_seconds"
+            ],
+            "properties": {
+              "digits": {
+                "type": "integer"
+              },
+              "valid_minutes": {
+                "type": "integer"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "resend_after_seconds": {
+                "type": "integer"
+              }
+            }
+          },
+          "human_check_site_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cloudflare Turnstile site key for the page with the form. Null: not prepared, booking by API is refused."
+          }
+        }
+      },
+      "BookingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "treatment",
+          "branch",
+          "starts_at",
+          "name",
+          "whatsapp",
+          "birth_date",
+          "sex",
+          "privacy_version",
+          "human_check",
+          "visitor_ip"
+        ],
+        "properties": {
+          "treatment": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Stable name in addresses.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+          },
+          "starts_at": {
+            "type": "string",
+            "description": "starts_at of a free time, unchanged.",
+            "format": "date-time"
+          },
+          "doctor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "whatsapp": {
+            "type": "string",
+            "description": "Indonesian mobile number.",
+            "examples": [
+              "081200000000"
+            ]
+          },
+          "birth_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "sex": {
+            "enum": [
+              "female",
+              "male"
+            ]
+          },
+          "privacy_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version of the privacy text the patient read and accepted."
+          },
+          "human_check": {
+            "type": "string",
+            "description": "Turnstile token made on your page. Works once.",
+            "maxLength": 2048
+          },
+          "visitor_ip": {
+            "type": "string",
+            "description": "Address of the visitor, not of your server."
+          },
+          "promo_wish": {
+            "type": "boolean",
+            "description": "The patient ticked an empty box to be asked about promotions."
+          }
+        }
+      },
+      "BookingPending": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "booking_token",
+          "code_expires_at",
+          "sent_to"
+        ],
+        "properties": {
+          "booking_token": {
+            "type": "string",
+            "description": "Keep it on your server for the next two calls. Works for 30 minutes at most.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "code_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_to": {
+            "type": "string",
+            "description": "Masked number."
+          }
+        }
+      },
+      "CodeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "booking_token"
+        ],
+        "properties": {
+          "booking_token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "CodeSent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code_expires_at"
+        ],
+        "properties": {
+          "code_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConfirmRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "booking_token",
+          "code"
+        ],
+        "properties": {
+          "booking_token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "code": {
+            "type": "string",
+            "description": "Code from WhatsApp.",
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "Booking": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "reference",
+          "starts_at",
+          "ends_at",
+          "hold_until"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "confirmed",
+              "held"
+            ],
+            "description": "held: waits for the deposit until hold_until."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Short code to show to the patient.",
+            "pattern": "^[0-9A-F]{8}$"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hold_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "request_id"
+        ],
+        "properties": {
+          "type": {
+            "const": "about:blank"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "enum": [
+              "ERR_INVALID_INPUT",
+              "ERR_UNAUTHENTICATED",
+              "ERR_FORBIDDEN",
+              "ERR_NOT_FOUND",
+              "ERR_VERSION_CONFLICT",
+              "ERR_IDEMPOTENCY_CONFLICT",
+              "ERR_EXPIRED",
+              "ERR_OTP_MISMATCH",
+              "ERR_RATE_LIMITED",
+              "ERR_UNAVAILABLE"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "description": "Sentence in Indonesian that may be shown."
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "message"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "attempts_remaining": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "browserKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Klinik-Key",
+        "description": "Starts with kmb_. For fetch() in a web page; works only from the https origins of the key, and only reads."
+      },
+      "serverKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Starts with kms_. For your server only: a call with an Origin header is refused."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "New for every step, the same for a repeat of that step. The same key with another body answers 409.",
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7e]+$"
+        }
+      }
+    },
+    "headers": {
+      "RateLimit-Limit": {
+        "description": "Calls allowed in this minute.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "RateLimit-Remaining": {
+        "description": "Calls left in this minute.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Retry-After": {
+        "description": "Seconds to wait.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "responses": {
+      "InvalidInput": {
+        "description": "Shape is wrong, or an unknown field was sent.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "No key, or an unknown, ended or withdrawn one. One answer for all.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Scope, origin, a server key in a browser, or the API is off for this clinic.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not published, or unknown. One answer for both.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The time was taken, the privacy text has a newer version, or the Idempotency-Key was used for something else.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Expired": {
+        "description": "The booking request or its code has ended; start again.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CodeMismatch": {
+        "description": "Wrong code; attempts_remaining says how many are left.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many calls.",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The code could not be sent, or the service does not answer.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

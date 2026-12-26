@@ -1,6 +1,6 @@
 // Opening-data import AEAD row envelope + PostgreSQL definer adapter (PR-85, DATA-58, MIG-3, DEC-133; T-128).
 // - Trusted writer boundary (r3 P1 #1 & P2 #5): import_stage, import_staged_rows_for_apply, import_apply, and
-//   import_purge_expired are granted STRICTLY to clinic_executor (revoked from PUBLIC and clinic_app).
+//   import_purge_expired_tenant (0208) are granted STRICTLY to clinic_executor (revoked from PUBLIC and clinic_app).
 // - Strict minimal projection (r4 P2 #3): buildRowApplyData projects ONLY the exact fields SQL consumes (zero nik
 //   or unconsumed payload fields cross the wire), and sanitizeImportError strips pg detail/hint/where metadata.
 // - Leap-day anniversary rule (r4 P2 #4): defaultOpeningPackageExpiry clamps Feb 29 -> Feb 28 in non-leap years and
@@ -9,6 +9,7 @@
 //   catalogVersionId into applyDigest and manifest; SQL import_apply rechecks active service eligibility.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { ClientBase, Pool } from "pg";
+import { countEachTenant, type Queryable } from "../../lib/each-tenant";
 import { bindResidencyContext } from "../platform/residency";
 import {
   computeCanonicalPayloadSha256,
@@ -64,6 +65,9 @@ function sanitizeImportError(err: unknown): Error {
   return new Error("ERR_IMPORT_FAILED: import operation failed");
 }
 
+type OldHistory = { lastVisit: string | null; visits: number | null; allergy: string | null; note: string | null };
+type PackageLine = { code: string; versionId: string; remaining: number; amount: string };
+
 export function computeApplyDigest(params: {
   entity: ImportEntityKind;
   branchId: string;
@@ -77,6 +81,8 @@ export function computeApplyDigest(params: {
     const sex = String(params.data.sex ?? "");
     const phone = params.data.phone ? String(params.data.phone).trim() : "";
     tuple = `v1|patients|${params.branchId}|${fullName}|${birthDate}|${sex}|${phone}`;
+    const h = params.data.history as OldHistory | undefined;
+    if (h) tuple += `|h1|${h.lastVisit ?? ""}|${h.visits ?? ""}|${h.allergy ?? ""}|${h.note ?? ""}`;
   } else {
     const patientHash = String(params.data.patientSourceKeyHash ?? "");
     if (params.entity === "packages") {
@@ -86,6 +92,14 @@ export function computeApplyDigest(params: {
       const hist = String(params.data.historicalUsedCount ?? "0");
       const exp = String(params.data.expiresOn ?? "");
       tuple = `v1|packages|${params.branchId}|${patientHash}|${params.amountIdr}|${catCode}|${catVerId}|${rem}|${hist}|${exp}`;
+      const lines = params.data.lines as PackageLine[] | undefined;
+      if (lines) tuple += `|l1|${lines.map((l) => `${l.code}:${l.versionId}:${l.remaining}:${l.amount}`).join(";")}`;
+    } else if (params.entity === "treatments") {
+      const d = params.data;
+      tuple = `v1|treatments|${params.branchId}|${patientHash}|${d.treatedOn}|${d.treatment}|${d.performer ?? ""}`;
+    } else if (params.entity === "appointments") {
+      const d = params.data;
+      tuple = `v1|appointments|${params.branchId}|${patientHash}|${d.catalogCode}|${d.catalogVersionId}|${d.startsAt}|${d.performer ?? ""}|${d.depositSourceKeyHash ?? ""}`;
     } else {
       tuple = `v1|${params.entity}|${params.branchId}|${patientHash}|${params.amountIdr}`;
     }
@@ -114,18 +128,34 @@ function buildRowApplyData(
       birthDate,
       sex: String(r.payload.sex ?? ""),
       phone: typeof r.payload.phone === "string" && r.payload.phone.trim() ? r.payload.phone.trim() : null,
+      ...(r.payload.history ? { history: r.payload.history } : {}),
     };
   }
   const patExt = typeof r.payload.patientExternalId === "string" ? r.payload.patientExternalId.trim() : "";
   if (!patExt) throw new Error("ERR_INVALID_INPUT: missing patient reference");
   const patientSourceKeyHash = computeSourceKeyHash(params.tenantHmacKey, src, "patients", patExt);
 
+  const versionOf = (code: string): string => {
+    const id = params.serviceVersionLookup.get(code)?.toLowerCase() ?? null;
+    if (!id || !UUID_RE.test(id)) throw new Error("ERR_NOT_FOUND: unmapped active catalog service version");
+    return id;
+  };
+
+  if (r.entity === "treatments") {
+    return { patientSourceKeyHash, treatedOn: r.payload.treatedOn, treatment: r.payload.treatment, performer: r.payload.performer ?? null };
+  }
+  if (r.entity === "appointments") {
+    const catalogCode = String(r.payload.catalogCode ?? "");
+    const dep = r.payload.depositExternalId;
+    return {
+      patientSourceKeyHash, catalogCode, catalogVersionId: versionOf(catalogCode), startsAt: r.payload.startsAt, performer: r.payload.performer ?? null,
+      depositSourceKeyHash: typeof dep === "string" ? computeSourceKeyHash(params.tenantHmacKey, src, "booking_dps", dep) : null,
+    };
+  }
   if (r.entity === "packages") {
     const catCode = String(r.payload.catalogCode ?? "").trim().toUpperCase();
-    const catalogVersionId = params.serviceVersionLookup.get(catCode)?.toLowerCase() ?? null;
-    if (!catalogVersionId || !UUID_RE.test(catalogVersionId)) {
-      throw new Error("ERR_NOT_FOUND: unmapped active catalog service version");
-    }
+    const catalogVersionId = versionOf(catCode);
+    const lines = r.payload.lines as { code: string; remaining: number; amount: string }[] | undefined;
     const rawExpiry = typeof r.payload.expiresOn === "string" && r.payload.expiresOn.trim() ? r.payload.expiresOn.trim() : null;
     const expiresOn = rawExpiry ?? defaultOpeningPackageExpiry(params.cutoverDate);
     if (!isValidCalendarIsoDate(expiresOn)) {
@@ -138,6 +168,7 @@ function buildRowApplyData(
       remainingSessions: r.payload.remainingCount,
       historicalUsedCount: r.payload.historicalUsedCount ?? 0,
       expiresOn,
+      ...(lines ? { lines: lines.map((l) => ({ code: l.code, versionId: versionOf(l.code), remaining: l.remaining, amount: l.amount })) } : {}),
     };
   }
 
@@ -451,6 +482,7 @@ export async function applyApprovedImportBatch(
             birthDate: decrypted.applyData.birthDate,
             sex: decrypted.applyData.sex,
             phone: decrypted.applyData.phone ?? null,
+            ...(decrypted.applyData.history ? { history: decrypted.applyData.history } : {}),
           }
         : r.entity === "packages"
           ? {
@@ -460,10 +492,15 @@ export async function applyApprovedImportBatch(
               remainingSessions: decrypted.applyData.remainingSessions,
               historicalUsedCount: decrypted.applyData.historicalUsedCount ?? 0,
               expiresOn: decrypted.applyData.expiresOn,
+              ...(decrypted.applyData.lines ? { lines: decrypted.applyData.lines } : {}),
             }
-          : {
-              patientSourceKeyHash: decrypted.applyData.patientSourceKeyHash,
-            };
+          : r.entity === "treatments"
+            ? pick(decrypted.applyData, ["patientSourceKeyHash", "treatedOn", "treatment", "performer"])
+            : r.entity === "appointments"
+              ? pick(decrypted.applyData, ["patientSourceKeyHash", "catalogCode", "catalogVersionId", "startsAt", "performer", "depositSourceKeyHash"])
+              : {
+                  patientSourceKeyHash: decrypted.applyData.patientSourceKeyHash,
+                };
     return {
       entity: r.entity,
       rowNo: r.rowNo,
@@ -487,6 +524,35 @@ export async function applyApprovedImportBatch(
   } catch (err) {
     throw sanitizeImportError(err);
   }
+}
+
+const pick = (o: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
+
+// PF-3: the patients this batch names but does not bring, when an earlier import brought them (Owner, clinic_app). Only hashes cross the wire.
+export async function knownImportedPatients(
+  db: Db,
+  tenantHmacKey: Buffer,
+  input: Pick<ImportBatchInput, "sourceSystem" | "patients" | "packages" | "balances" | "receivables" | "bookingDps" | "treatments" | "appointments">,
+): Promise<ReadonlySet<string>> {
+  const own = new Set(input.patients.map((p) => p.externalId.trim()));
+  const named = [input.packages, input.balances, input.receivables, input.bookingDps, input.treatments ?? [], input.appointments ?? []]
+    .flatMap((rows: { patientExternalId: string }[]) => rows.map((r) => (r.patientExternalId ?? "").trim()));
+  const byHash = new Map([...new Set(named)].filter((id) => id && !own.has(id)).map((id) => [computeSourceKeyHash(tenantHmacKey, input.sourceSystem, "patients", id), id]));
+  if (byHash.size === 0) return new Set();
+  const { rows } = await db.query<{ res: string[] }>(`SELECT public.import_known_patients($1::text, $2::text[]) AS res`, [input.sourceSystem, [...byHash.keys()]]);
+  return new Set(rows[0].res.map((h) => byHash.get(h)!));
+}
+
+export type AppointmentClash = { row: number; problem: string; detail: { name?: string; from?: string; to?: string } | null };
+// PF-3: can every appointment of the batch stand in the book as it is now (Owner, clinic_app)? The database books them all and undoes it.
+export async function checkOpeningAppointments(db: Db, tenantHmacKey: Buffer, sourceSystem: string, rows: readonly NormalizedRow[]): Promise<AppointmentClash[]> {
+  const list = rows.filter((r) => r.entity === "appointments").map((r) => ({
+    row: r.rowNo, patient: computeSourceKeyHash(tenantHmacKey, sourceSystem, "patients", String(r.payload.patientExternalId)), branch: r.branchCode,
+    code: r.payload.catalogCode, at: r.payload.startsAt, performer: r.payload.performer,
+  }));
+  if (list.length === 0) return [];
+  const res = await db.query<{ res: AppointmentClash[] }>(`SELECT public.import_appointments_check($1::text, $2::jsonb) AS res`, [sourceSystem, JSON.stringify(list)]);
+  return res.rows[0].res;
 }
 
 // One-time operational match for a held opening booking deposit to an appointment (r4 P1 #1).
@@ -513,14 +579,11 @@ export async function rollbackImportBatch(
   return rows[0].res;
 }
 
-// Executor-only retention purge (requires clinic_executor login role; refused for clinic_app).
-export async function purgeExpiredImportBatches(db: Db, limit = 50): Promise<{ purgedBatches: number }> {
-  const { rows } = await db.query<{ res: { purgedBatches: number } }>(
-    `SELECT public.import_purge_expired($1::int) AS res`,
-    [limit],
-  );
-  return rows[0].res;
-}
+// Retention purge (worker, clinic_executor login only; 0208): empties the sealed row copies of batches past their 7 days, per clinic and
+// whatever the clinic's state (a clinic that left keeps no imported file either). Never the patients or records an applied batch created.
+// Returns the number of batches; at most 50 per clinic and run, the rest at the next run.
+export const purgeExpiredImportBatches = (executor: Queryable): Promise<number> =>
+  countEachTenant(executor, "import.purge", `select import_purge_expired_tenant($1, $2::int) as n`, null, { all: true });
 
 export async function listImportBatches(db: Db): Promise<BatchSummaryDto[]> {
   const { rows } = await db.query<{ rows: BatchSummaryDto[] }>(`SELECT public.import_batches_list() AS rows`);

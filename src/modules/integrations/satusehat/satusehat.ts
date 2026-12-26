@@ -6,8 +6,10 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
-import { decryptField, encryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
-import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
+import { countEachTenant, type Queryable } from "../../../lib/each-tenant";
+import { decryptField, encryptField } from "../../../lib/keys/envelope";
+import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
+import { logFailure } from "../../../lib/log";
 import { ensureWabaTenantKeys } from "../../messaging/waba/waba";
 import { IDENTITY_PURPOSE } from "../../patients/patients";
 import { bindDeployEnv } from "../../payments/payments";
@@ -20,11 +22,7 @@ import { type LookupOutcome, parseNik, runPractitionerLookup, sealLookupNik } fr
 
 export const SECRET_PURPOSE = "satusehat.secret";
 
-export class SatusehatError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class SatusehatError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -37,17 +35,6 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
-function keysOf(tenantId: string, rows: { version: number; wrapped: string; is_current?: boolean }[]): TenantKeys | null {
-  if (!rows.length) return null;
-  const deks: WrappedDek[] = rows.map((r) => ({ tenantId, version: r.version, wrapped: r.wrapped }));
-  const cur = rows.find((r) => r.is_current !== false) ?? rows[rows.length - 1];
-  return { tenantId, current: deks.find((d) => d.version === cur.version)!, byVersion: (v) => deks.find((d) => d.version === v) };
-}
 
 // ── Bound commands ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -57,8 +44,8 @@ export async function setCredentials(db: pg.ClientBase, key: string, i: { branch
   await assertProductionGoLive(db);
   if (!/^.{8,500}$/.test(i.clientSecret)) throw new SatusehatError("ERR_INVALID_INPUT", "secret");
   const tenantId = (await db.query(`select app_tenant_id() t`)).rows[0].t as string;
-  const keys = await ensureWabaTenantKeys(db, ring(), tenantId); // owner / admin_pusat + configuration (0104)
-  const sealed = encryptField(ring(), keys, SECRET_PURPOSE, i.clientSecret);
+  const keys = await ensureWabaTenantKeys(db, requireKekRing(), tenantId); // owner / admin_pusat + configuration (0104)
+  const sealed = encryptField(requireKekRing(), keys, SECRET_PURPOSE, i.clientSecret);
   const body = { branch_id: i.branchId, environment: i.environment, organization_id: i.organizationId, client_id: i.clientId,
     secret_enc: sealed, dek_ref: `dek:v${sealed.split(".")[1]}` };
   // the idempotency body excludes the sealed value (a fresh IV each time); the secret's fingerprint is not stored either
@@ -93,10 +80,10 @@ export async function requestPractitionerLookup(db: pg.ClientBase, key: string, 
   // the tenant's DEK: the existing one (any member reads the wrapped keys); the owner may create the first one (waba_data_key_ensure, owner /
   // admin_pusat). A facility head with no DEK yet is refused: the branch credential (set by the owner) always created one, so in practice
   // a tenant with an active credential has a DEK.
-  const keys = keysOf(tenantId, (await db.query(`select version, wrapped, is_current from tenant_data_keys_for()`)).rows)
-    ?? await ensureWabaTenantKeys(db, ring(), tenantId);
+  const keys = await tenantKeys(db, tenantId)
+    ?? await ensureWabaTenantKeys(db, requireKekRing(), tenantId);
   const lookupId = (await db.query(`select uuid_generate_v7() id`)).rows[0].id as string;
-  const sealed = sealLookupNik(ring(), keys, { staffId: i.staffId, lookupId }, nik);
+  const sealed = sealLookupNik(requireKekRing(), keys, { staffId: i.staffId, lookupId }, nik);
   return call(async () => (await db.query(`select satusehat_practitioner_lookup_request($1, $2, $3, $4, $5) r`,
     [lookupId, key, i.staffId, i.branchId, sealed])).rows[0].r as string);
 }
@@ -118,6 +105,10 @@ export const resolveIdentity = (db: pg.ClientBase, patientId: string, ihs: strin
   call(async () => (await db.query(`select satusehat_identity_resolve($1, $2, $3) r`, [patientId, ihs, evidence])).rows[0].r as string);
 export const setContextRoom = (db: pg.ClientBase, visitId: string, roomId: string) =>
   call(() => db.query(`select satusehat_context_room_set($1, $2)`, [visitId, roomId])).then(() => undefined);
+/** Several visits in the transaction of `db`, in one order, so two savers never wait for each other in a circle. */
+export async function setContextRooms(db: pg.ClientBase, rooms: { visitId: string; roomId: string }[]) {
+  for (const r of [...rooms].sort((a, b) => a.visitId.localeCompare(b.visitId))) await setContextRoom(db, r.visitId, r.roomId);
+}
 export const RESEND_REASONS = ["remote_checked", "provider_recovered", "data_corrected"] as const;
 export async function resend(db: pg.ClientBase, visitId: string, reason: (typeof RESEND_REASONS)[number]) {
   await bindDeployEnv(db);
@@ -130,13 +121,16 @@ export async function monitor(db: pg.ClientBase, branchId: string) {
 
 // ── The UX-23 page (increment 3): the projection per role is decided in the database (satusehat_page) ─────────────────────────────────
 export type PageException = { visit_id: string; type: string; status: string; reason: string | null; attempt_id: string | null;
-  error_code: string | null; error_path: string | null; at: string; patient_id: string | null };
+  error_code: string | null; error_path: string | null; at: string;
+  visit_at: string | null; patient_id: string | null; patient_name: string | null };
+// Whose visit it is: filled for the facility head only (0203), null for every other role.
+type VisitPatient = { patient_id: string | null; patient_name: string | null };
 export type SatusehatPage = {
   role: string; branch_id: string; environment: "sandbox" | "production"; credential_active: boolean;
   counts?: { outbox: Record<string, number>; links: Record<string, number> };
-  exceptions?: PageException[]; held_items?: { visit_id: string; reason: string; since: string }[];
+  exceptions?: PageException[]; held_items?: ({ visit_id: string; reason: string; since: string; visit_at: string | null } & VisitPatient)[];
   identity_queue?: { patient_id: string; mrn: string; name: string; reason: string | null; state: string }[];
-  no_room?: { visit_id: string; signed_at: string }[]; rooms?: { id: string; name: string }[];
+  /** room_id (0572): the active room of the visit itself, a proposal */ no_room?: ({ visit_id: string; signed_at: string; room_id?: string | null } & VisitPatient)[]; rooms?: { id: string; name: string }[];
   practitioners?: { staff_id: string; name: string; ihs: string | null }[];
   services?: { item_id: string; code: string; name: string | null; map: { code: string; display: string; validated: boolean } | null }[];
   mine?: { visit_id: string; patient_id: string; patient_name: string; signed_at: string; state: string | null; links: { type: string; status: string; reason: string | null; error_code: string | null }[] }[];
@@ -145,9 +139,13 @@ export async function satusehatPage(db: pg.ClientBase, branchId: string) {
   await bindDeployEnv(db);
   return call(async () => (await db.query(`select satusehat_page($1) r`, [branchId])).rows[0].r as SatusehatPage);
 }
-// The provider's error body (clinical class): the facility head only; audited as a clinical read.
-export const errorBody = (db: pg.ClientBase, attemptId: string) =>
-  call(async () => (await db.query(`select satusehat_error_body($1) r`, [attemptId])).rows[0].r as Record<string, unknown>);
+// One rejected answer with its visit, data type and time (0203; clinical class): the facility head only; audited as a clinical read.
+export type ErrorDetail = VisitPatient & { body: Record<string, unknown>; branch_id: string; at: string; http_status: number | null; error_code: string | null;
+  error_path: string | null; type: string; visit_id: string; visit_at: string | null; status: string | null; reason: string | null; latest: boolean };
+export async function errorDetail(db: pg.ClientBase, attemptId: string) {
+  await bindDeployEnv(db);
+  return call(async () => (await db.query(`select satusehat_error_detail($1) r`, [attemptId])).rows[0].r as ErrorDetail);
+}
 
 // ── The worker ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -156,7 +154,9 @@ export const errorBody = (db: pg.ClientBase, attemptId: string) =>
 type CacheKey = string;
 const tokens = new Map<CacheKey, { token: string; until: number }>();
 export const tokenCacheKeys = () => [...tokens.keys()];
-export const clearTokenCache = () => tokens.clear();
+export const clearTokenCache = () => { tokens.clear(); tokenFaults.clear(); };
+// A key without a token: when it was last logged. Every visit of a branch asks again on every pass, so an outage says so once an hour.
+const tokenFaults = new Map<CacheKey, number>();
 
 // Everything a builder reads, pinned per link revision by satusehat_materialize (increment 2 adds the other resource types' fields).
 type Pinned = { visit_id: string; organization: string; patient_ihs: string; practitioner_ihs?: string; location_id?: string; arrived_at?: string;
@@ -180,12 +180,24 @@ async function tokenFor(p: { tenant_id: string; branch_id: string; environment: 
   const k: CacheKey = [p.tenant_id, p.environment, p.branch_id, c.id, c.generation, c.organization_id].join("|");
   const hit = tokens.get(k);
   if (hit && hit.until > now.getTime()) return hit.token;
-  const keys = keysOf(p.tenant_id, p.keys);
-  if (!keys) throw new Error("token_unavailable");
-  const t = await port.token({ environment: p.environment, organizationId: c.organization_id, clientId: c.client_id,
-    clientSecret: decryptField(ring(), keys, SECRET_PURPOSE, c.secret_enc) });
-  tokens.set(k, { token: t.accessToken, until: t.issuedAtMs + (t.expiresInSec - 60) * 1000 });
-  return t.accessToken;
+  let step = "keys"; // what failed: our keys, opening the secret, or the provider's answer
+  try {
+    const keys = keysOf(p.tenant_id, p.keys);
+    if (!keys) throw new Error("token_unavailable");
+    step = "secret";
+    const clientSecret = decryptField(requireKekRing(), keys, SECRET_PURPOSE, c.secret_enc);
+    step = "provider";
+    const t = await port.token({ environment: p.environment, organizationId: c.organization_id, clientId: c.client_id, clientSecret });
+    tokens.set(k, { token: t.accessToken, until: t.issuedAtMs + (t.expiresInSec - 60) * 1000 });
+    tokenFaults.delete(k);
+    return t.accessToken;
+  } catch (e) {
+    if (now.getTime() - (tokenFaults.get(k) ?? -Infinity) >= 3_600_000) {
+      tokenFaults.set(k, now.getTime());
+      logFailure("satusehat: no token", e, { step, tenant: p.tenant_id, branch: p.branch_id });
+    }
+    throw e;
+  }
 }
 
 const outcomeOf = (r: CallResult<unknown>) => r.kind === "ok" ? { outcome: "ok", http_status: r.status }
@@ -365,7 +377,7 @@ async function runPractitionerLookups(w: Q, port: SatusehatPort, clock: () => Da
       const cred = l.credential;
       outcome = await runPractitionerLookup(
         { lookupId: l.id, staffId: l.staff_id, nikEnc: l.nik_enc, expiresAt: l.expires_at, environment: l.environment },
-        { port, ring: ring(), keys: keysOf(l.tenant_id, l.keys), clock,
+        { port, ring: requireKekRing(), keys: keysOf(l.tenant_id, l.keys), clock,
           token: () => tokenFor({ tenant_id: l.tenant_id, branch_id: l.branch_id, environment: l.environment, credential: cred, keys: l.keys }, port, clock()) });
     }
     // only the outcome crosses into SQL: never the NIK (the ambiguous count stays here)
@@ -378,13 +390,18 @@ async function runPractitionerLookups(w: Q, port: SatusehatPort, clock: () => Da
   return claimed.length;
 }
 
+// Clears sealed NIKs whose 15 minutes are over (worker, unbound clinic_app; 0208), per clinic. Only this sweep is scheduled: it claims no lookup,
+// opens no NIK and calls nothing. Without it a NIK typed into "Cari Nomor IHS" stayed, because only the unscheduled runSatusehatSync swept.
+export const expirePractitionerLookups = (worker: Queryable): Promise<number> =>
+  countEachTenant(worker, "satusehat.lookup_expiry", `select satusehat_practitioner_lookup_expire_tenant($1) as n`, undefined, { all: true });
+
 async function identityLookup(p: IdentityPacket, port: SatusehatPort, now: Date) {
   try {
     if (!p.credential) return { kind: "error" };
     const keys = keysOf(p.tenant_id, p.keys);
     if (!keys) return { kind: "error" };
     const token = await tokenFor({ ...p, credential: p.credential }, port, now);
-    const nik = decryptField(ring(), keys, IDENTITY_PURPOSE, p.identity.identity_enc);
+    const nik = decryptField(requireKekRing(), keys, IDENTITY_PURPOSE, p.identity.identity_enc);
     const r = await port.searchPatientByNik(token, p.environment, nik);
     if (r.kind !== "ok") return { kind: "error" };
     if (r.value.length === 0) return { kind: "none" };

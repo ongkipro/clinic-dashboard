@@ -30,11 +30,7 @@ const KNOWN = new Set([
   "ERR_IMMUTABLE",
 ]);
 
-export class DsrError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class DsrError extends CommandError {}
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -98,12 +94,14 @@ export type DsrLinkOptions = {
   recordCorrections: { id: string; decidedAt: Date | null; versionId: string }[];
   recordAddenda: { id: string; seq: number; createdAt: Date }[];
   consentWithdrawals: { id: string; purpose: string; withdrawnAt: Date }[];
+  patientRevisions: { id: string; changed: string[]; createdAt: Date }[];
 };
 
+// artifactSha256 null: the fingerprint of the file the app made counts (0355); a given one has to be a file of this copy.
 export async function confirmCopyHandoff(
   db: pg.ClientBase,
   requestId: string,
-  input: { copyRequestId: string; artifactSha256: string; channel: Channel; handedOffAt: Date; handoffRef: string },
+  input: { copyRequestId: string; artifactSha256: string | null; channel: Channel; handedOffAt: Date; handoffRef: string },
 ): Promise<string> {
   return (
     await call(() =>
@@ -275,6 +273,7 @@ export async function getDsr(db: pg.ClientBase, id: string): Promise<DsrDetail> 
         addressesRequest: Boolean(l.addresses_request),
         clusterValid: Boolean(l.cluster_valid),
         purpose: (l.purpose as string | null) ?? null,
+        changed: (l.changed as string[] | null) ?? null,
         createdAt: new Date(l.created_at as string),
       }),
     ),
@@ -330,5 +329,6 @@ export async function getDsrLinkOptions(db: pg.ClientBase, id: string): Promise<
       purpose: x.purpose as string,
       withdrawnAt: new Date(x.withdrawn_at as string),
     })),
+    patientRevisions: (raw.patient_revisions ?? []).map((x) => ({ id: x.id as string, changed: (x.changed as string[] | null) ?? [], createdAt: new Date(x.created_at as string) })),
   };
 }

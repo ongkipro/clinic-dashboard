@@ -1,11 +1,15 @@
 // Cloudflare Turnstile server check and the client address it is checked for (G-07, DEC-138 (5)), shared by the public booking
 // OTP route and the site's Ajukan Demo endpoint (HYG-AUDIT-94). Moved unchanged from src/app/api/v1/public/booking/otp/route.ts.
 // - verifyTurnstile: with no TURNSTILE_SECRET_KEY it passes only outside production (local runs and tests never call Cloudflare);
-//   with a secret, a missing token, a network error, a non-2xx answer or anything but `success: true` fails closed.
+//   with a secret, a missing token, a network error, a non-2xx answer or anything but `success: true` fails closed. So does an answer
+//   whose `hostname` (where the challenge was served) is not `host`, the request's Host: the booking host and the site share one site
+//   key (HYG-AUDIT-100). Cloudflare's test secret keys always answer example.com, so they are refused too.
+//   Several hosts: a clinic's own site that books through the public API may have more than one address (public-api/handler).
+//   `secret`: that of the widget the page used, for a clinic's own domain on another widget than the first (public-site/hosts turnstileKeys).
 // - publicClientIp: the address Turnstile's `remoteip` and the per-IP quotas key on. S4: in production both TRUSTED_IP_HEADER and a
 //   non-empty value of that header are required (never a loopback fallback); elsewhere the configured header or x-real-ip.
 // - ipQuotaKey (added by HYG-AUDIT-94's review): the part of that address a per-address quota counts. The site's Ajukan Demo quota
-//   uses it; the booking quota still hashes the whole address (HYG-AUDIT-100).
+//   and the booking quota both use it (HYG-AUDIT-100).
 import { isIPv4, isIPv6 } from "node:net";
 import { envOf } from "../modules/platform/residency";
 
@@ -13,12 +17,12 @@ type Env = Partial<Record<string, string | undefined>>;
 
 export const TURNSTILE_SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-export async function verifyTurnstile(token: string, remoteIp: string, env: Env = process.env): Promise<boolean> {
-  const secret = env.TURNSTILE_SECRET_KEY;
+export async function verifyTurnstile(token: string, remoteIp: string, host: string | readonly string[] | null, env: Env = process.env, secret: string | null = env.TURNSTILE_SECRET_KEY ?? null): Promise<boolean> {
   if (!secret) {
     return envOf(env.DEPLOY_ENV) !== "production";
   }
-  if (!token) return false;
+  const hosts = [host ?? []].flat().map((h) => h.replace(/:\d+$/, "").toLowerCase()).filter(Boolean);
+  if (!token || hosts.length === 0) return false;
   try {
     const res = await fetch(TURNSTILE_SITEVERIFY, {
       method: "POST",
@@ -26,8 +30,8 @@ export async function verifyTurnstile(token: string, remoteIp: string, env: Env 
       body: new URLSearchParams({ secret, response: token, remoteip: remoteIp }),
     });
     if (!res.ok) return false;
-    const json = (await res.json()) as { success?: boolean };
-    return json.success === true;
+    const json = (await res.json()) as { success?: boolean; hostname?: unknown };
+    return json.success === true && typeof json.hostname === "string" && hosts.includes(json.hostname.toLowerCase());
   } catch {
     return false;
   }

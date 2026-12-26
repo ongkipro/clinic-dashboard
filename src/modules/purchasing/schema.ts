@@ -10,7 +10,8 @@
 // - supplier_credit_expectations (tenant-ledger, money_total): one per return; expected → received | written_off
 //   once (the transitions are T-067's).
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, foreignKey, index, integer, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { approvals } from "../approvals/schema";
 import { depots, stockBatches, stockItems, stockMovements } from "../inventory/schema";
 import { branches, staff, tenants } from "../org/schema";
 
@@ -35,6 +36,8 @@ export const suppliers = pgTable(
     address: text("address"),
     paymentTermsDays: integer("payment_terms_days").notNull().default(30),
     active: boolean("active").notNull().default(true),
+    deliveryWeeks: integer("delivery_weeks"), // 0503: from order to goods; null: not known
+    returnDays: integer("return_days"), // 0503: goods go back until so many days before expiry
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     updatedBy: uuid("updated_by").notNull(),
@@ -72,6 +75,7 @@ export const supplierReceipts = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     receivedBy: uuid("received_by").notNull(),
     receivedAs: text("received_as").notNull(),
+    bonus: boolean("bonus").notNull().default(false), // 0527: free with a PO, Rp0, not counted as ordered
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -79,6 +83,7 @@ export const supplierReceipts = pgTable(
     foreignKey({ name: "supplier_receipts_supplier_fk", columns: [t.tenantId, t.supplierId], foreignColumns: [suppliers.tenantId, suppliers.id] }).onDelete("restrict"),
     foreignKey({ name: "supplier_receipts_batch_fk", columns: [t.tenantId, t.branchId, t.batchId], foreignColumns: [stockBatches.tenantId, stockBatches.branchId, stockBatches.id] }).onDelete("restrict"),
     foreignKey({ name: "supplier_receipts_by_fk", columns: [t.tenantId, t.receivedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("supplier_receipts_bonus", sql`not ${t.bonus} or ${t.unitCost} = 0 and ${t.sourceKind} = 'goods_receipt'`),
     unique("supplier_receipts_tenant_id_id_key").on(t.tenantId, t.id),
     unique("supplier_receipts_command_key").on(t.tenantId, t.commandKey),
     index("supplier_receipts_batch_idx").on(t.tenantId, t.branchId, t.supplierId, t.batchId),
@@ -167,7 +172,7 @@ export const supplierCreditExpectations = pgTable(
 );
 
 // ── T-067 (PR-90, DATA-25, DATA-64, BILL-34; migration 0084, DEC-077) ────────────────────────────────────────────
-// - purchase_orders / purchase_order_lines (branch-scoped, personal): draft → sent → partially_received → received,
+// - purchase_orders / purchase_order_lines (branch-scoped, personal): draft → sent → partially_received → received (also closed short, 0294),
 //   or cancelled before any receipt; lines unique per item, deactivated rather than deleted; unit_price is not granted to
 //   the app role (money readers go through the definers).
 // - goods_receipts (branch-scoped, personal): the header of supplier_receipts rows written with source `goods_receipt`.
@@ -201,6 +206,9 @@ export const purchaseOrders = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelReason: text("cancel_reason"),
+    closedShortAt: timestamp("closed_short_at", { withTimezone: true }), // 0294: the supplier sends no more; state is `received`
+    closedShortBy: uuid("closed_short_by"),
+    closedShortReason: text("closed_short_reason"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -231,6 +239,10 @@ export const purchaseOrderLines = pgTable(
     receivedQty: numeric("received_qty").notNull().default("0"),
     unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
     active: boolean("active").notNull().default(true),
+    // 0527: the price before the discount of the line; unit_price is the net price. Not granted to the app role, as unit_price
+    listPrice: bigint("list_price", { mode: "number" }),
+    discountPct: numeric("discount_pct"),
+    discountRp: bigint("discount_rp", { mode: "number" }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -238,8 +250,53 @@ export const purchaseOrderLines = pgTable(
     foreignKey({ name: "purchase_order_lines_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
     unique("purchase_order_lines_tenant_id_id_key").on(t.tenantId, t.id),
     unique("purchase_order_lines_item_key").on(t.tenantId, t.poId, t.itemId),
+    check("purchase_order_lines_discount", sql`${t.listPrice} is null and ${t.discountPct} is null and ${t.discountRp} is null
+      or ${t.listPrice} is not null and ${t.listPrice} between 1 and 1000000000 and (${t.discountPct} is null) <> (${t.discountRp} is null)
+        and (${t.discountPct} is null or ${t.discountPct} > 0 and ${t.discountPct} <= 100 and scale(${t.discountPct}) <= 2 and ${t.unitPrice} = round(${t.listPrice} * (100 - ${t.discountPct}) / 100))
+        and (${t.discountRp} is null or ${t.discountRp} between 1 and ${t.listPrice} and ${t.unitPrice} = ${t.listPrice} - ${t.discountRp})`),
     check("purchase_order_lines_check", sql`${qty(t.orderedQty)} and ${t.receivedQty} between 0 and ${t.orderedQty} and scale(${t.receivedQty}) <= 4
       and ${t.unitPrice} between 0 and 1000000000 and (${t.active} or ${t.receivedQty} = 0)`),
+  ],
+);
+
+// 0196: the owner's approval of one PO at or above SET-43 "po_owner" (lines, quantities and prices as asked). One live request per PO;
+// a changed draft ends it. Amounts and prices are not granted to the app role (po_approval_get / approval_subject return them).
+export const PO_REQUEST_STATES = ["pending", "approved", "rejected", "cancelled", "superseded"] as const;
+export const purchaseOrderRequests = pgTable(
+  "purchase_order_requests",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    poId: uuid("po_id").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    ownerFrom: bigint("owner_from", { mode: "number" }).notNull(),
+    lines: jsonb("lines").notNull(),
+    expectedDate: text("expected_date"), // and the note: as asked, like the lines
+    note: text("note"),
+    state: text("state", { enum: PO_REQUEST_STATES }).notNull().default("pending"),
+    approvalId: uuid("approval_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "purchase_order_requests_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "purchase_order_requests_po_fk", columns: [t.tenantId, t.poId], foreignColumns: [purchaseOrders.tenantId, purchaseOrders.id] }).onDelete("restrict"),
+    foreignKey({ name: "purchase_order_requests_approval_fk", columns: [t.tenantId, t.approvalId], foreignColumns: [approvals.tenantId, approvals.id] }).onDelete("restrict"),
+    foreignKey({ name: "purchase_order_requests_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("purchase_order_requests_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("purchase_order_requests_approval_key").on(t.tenantId, t.approvalId),
+    unique("purchase_order_requests_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("purchase_order_requests_live_key").on(t.tenantId, t.poId).where(sql`${t.state} in ('pending','approved')`),
+    index("purchase_order_requests_po_idx").on(t.tenantId, t.poId, t.requestedAt),
+    check("purchase_order_requests_check", sql`${t.amount} between 0 and ${sql.raw(MONEY)} and ${t.ownerFrom} between 0 and ${t.amount}
+      and jsonb_typeof(${t.lines}) = 'array' and ${t.state} in (${inList(PO_REQUEST_STATES)})
+      and (${t.state} = 'pending') = (${t.closedAt} is null) and ${KEY(t.commandKey)}
+      and ${t.requestedAs} in ('purchasing','admin_pusat','manager')`),
   ],
 );
 
@@ -341,6 +398,39 @@ export const supplierInvoiceLines = pgTable(
   ],
 );
 
+// Where a supplier is paid (0536): proposed by one person, checked by another; every number stays readable.
+export const supplierAccounts = pgTable(
+  "supplier_accounts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "restrict" }),
+    supplierId: uuid("supplier_id").notNull(),
+    bank: text("bank").notNull(),
+    number: text("number").notNull(),
+    holder: text("holder").notNull(),
+    note: text("note"),
+    state: text("state", { enum: ["waiting", "active", "rejected", "withdrawn", "replaced"] }).notNull().default("waiting"),
+    commandKey: text("command_key").notNull(),
+    proposedBy: uuid("proposed_by").notNull(),
+    proposedAs: text("proposed_as").notNull(),
+    proposedAt: timestamp("proposed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedBy: uuid("decided_by"),
+    decidedAs: text("decided_as"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decideNote: text("decide_note"),
+  },
+  (t) => [
+    foreignKey({ name: "supplier_accounts_supplier_id_fk", columns: [t.tenantId, t.supplierId], foreignColumns: [suppliers.tenantId, suppliers.id] }).onDelete("restrict"),
+    foreignKey({ name: "supplier_accounts_proposed_by_fk", columns: [t.tenantId, t.proposedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "supplier_accounts_decided_by_fk", columns: [t.tenantId, t.decidedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("supplier_accounts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("supplier_accounts_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("supplier_accounts_waiting_key").on(t.tenantId, t.supplierId).where(sql`${t.state} = 'waiting'`),
+    uniqueIndex("supplier_accounts_active_key").on(t.tenantId, t.supplierId).where(sql`${t.state} = 'active'`),
+    check("supplier_accounts_check", sql`length(btrim(${t.bank})) BETWEEN 2 AND 40 AND ${t.number} ~ '^[0-9]{5,30}$' AND length(btrim(${t.holder})) BETWEEN 2 AND 80 AND (${t.note} IS NULL OR length(btrim(${t.note})) BETWEEN 3 AND 300) AND ${t.state} IN ('waiting','active','rejected','withdrawn','replaced') AND ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' AND (${t.state} = 'waiting') = (${t.decidedAt} IS NULL) AND num_nonnulls(${t.decidedAt}, ${t.decidedBy}, ${t.decidedAs}) IN (0, 3) AND (${t.state} NOT IN ('active','rejected','replaced') OR ${t.decidedBy} <> ${t.proposedBy}) AND (${t.state} <> 'rejected' OR length(btrim(${t.decideNote})) BETWEEN 3 AND 300)`),
+  ],
+);
+
 export const supplierPayments = pgTable(
   "supplier_payments",
   {
@@ -360,9 +450,16 @@ export const supplierPayments = pgTable(
     reversedAt: timestamp("reversed_at", { withTimezone: true }),
     reversedBy: uuid("reversed_by"),
     reverseReason: text("reverse_reason"),
+    poId: uuid("po_id"), // 0536: paid before the goods of this order came
+    accountId: uuid("account_id"), // the account it was transferred to
+    advanceAmount: bigint("advance_amount", { mode: "number" }).notNull().default(0), // what no invoice took when it was recorded: an asset until it is used
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "supplier_payments_po_fk", columns: [t.tenantId, t.poId], foreignColumns: [purchaseOrders.tenantId, purchaseOrders.id] }).onDelete("restrict"),
+    foreignKey({ name: "supplier_payments_account_fk", columns: [t.tenantId, t.accountId], foreignColumns: [supplierAccounts.tenantId, supplierAccounts.id] }).onDelete("restrict"),
+    check("supplier_payments_advance_check", sql`${t.advanceAmount} BETWEEN 0 AND ${t.amount} AND (${t.accountId} IS NULL OR ${t.method} = 'bank_transfer')`),
+    index("supplier_payments_po_idx").on(t.tenantId, t.poId).where(sql`${t.poId} IS NOT NULL`),
     foreignKey({ name: "supplier_payments_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ name: "supplier_payments_supplier_fk", columns: [t.tenantId, t.supplierId], foreignColumns: [suppliers.tenantId, suppliers.id] }).onDelete("restrict"),
     foreignKey({ name: "supplier_payments_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
@@ -390,6 +487,7 @@ export const supplierPaymentAllocations = pgTable(
     reversed: boolean("reversed").notNull().default(false),
     commandKey: text("command_key").notNull(),
     allocatedAt: timestamp("allocated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    fromAdvance: boolean("from_advance").notNull().default(false), // 0536: taken from an advance, so the bank is not credited again
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -441,7 +539,7 @@ export const supplierCreditNotes = pgTable(
     unique("supplier_credit_notes_tenant_id_id_key").on(t.tenantId, t.id),
     unique("supplier_credit_notes_scope_key").on(t.tenantId, t.branchId, t.supplierId, t.id),
     unique("supplier_credit_notes_command_key").on(t.tenantId, t.commandKey),
-    unique("supplier_credit_notes_return_key").on(t.tenantId, t.returnId),
+    uniqueIndex("supplier_credit_notes_return_live_key").on(t.tenantId, t.returnId).where(sql`${t.state} = 'live'`), // 0256: a note taken back frees its return
     uniqueIndex("supplier_credit_notes_number_key").on(t.tenantId, t.supplierId, sql`lower(btrim(${t.number}))`),
     check("supplier_credit_notes_check", sql`${DOCNO(t.number)} and ${money(t.amount, "1")} and ${t.taxAmount} between 0 and ${t.amount}
       and ${t.availableAmount} between 0 and ${t.amount} and ${t.sourceKind} in (${inList(CREDIT_SOURCES)})

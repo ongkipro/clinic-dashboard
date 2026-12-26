@@ -19,6 +19,8 @@ export type WabaStatusResult = { businessVerificationStatus: VerificationStatus;
 export interface WabaGraphPort {
   exchangeCode(i: { code: string; onboardingChannel: OnboardingChannel; bspProvider?: string | null }): Promise<ExchangeResult>;
   subscribeApp(i: { metaWabaId: string; accessToken: string }): Promise<{ subscribed: boolean }>;
+  // The live adapter registers with local storage in Indonesia ("data_localization_region": "ID"; q-privacy-1, Meta local storage guide): the clinic's
+  // privacy page says so. It is chosen at registration; changing it later means registering the number again.
   registerNumber(i: { metaWabaId: string; phoneNumberId: string; phoneNumber: string; displayName: string; pin: string; isCoexistence: boolean;
     historySyncEnabled: boolean; accessToken: string }): Promise<RegisterResult>;
   fetchWabaStatus(i: { metaWabaId: string; phoneNumberIds: string[]; accessToken: string }): Promise<WabaStatusResult>;

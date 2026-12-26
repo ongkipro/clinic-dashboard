@@ -82,8 +82,17 @@ export function parseQtyId(raw: string, decimals = 4, max = 1_000_000_000): stri
 // caller's own pattern (/^\d+(\.\d+)?$/) refuses.
 export const qtyField = (raw: string, decimals = 4, max = 1_000_000_000) => (raw.trim() === "" ? "" : parseQtyId(raw, decimals, max) ?? "x");
 
+/** A typed quantity above 0 and not above `max`: what a form checks before it asks "Ya?". */
+export const qtyFits = (typed: string, max: number) => { const n = Number(parseQtyId(typed) ?? 0); return n > 0 && n <= max; };
+
 // The hint every quantity refusal shows.
 export const QTY_HINT = "Tulis angka: titik pemisah ribuan, koma desimal (mis. 1.000 atau 2,5).";
+
+/** Units that are counted one by one, where half of one is a typing slip. A tube, pot or box is not among them: treatments use a part of it. */
+export const inPieces = (unit: string) => /^(pcs|pc|buah|biji|lembar|pasang|set|helai)$/i.test(unit.trim());
+/** The refusal of "2,5 pcs" in a count; undefined when it is right. Stock that itself lies in parts (`has`) may be counted in parts. */
+export const partOfPiece = (l: { name: string; unit: string; has: number }, counted: string) =>
+  inPieces(l.unit) && !Number.isInteger(Number(counted)) && Number.isInteger(l.has) ? `${l.name}: ${l.unit} dihitung utuh, tanpa koma.` : undefined;
 
 // A stored quantity (number, or a numeric string such as PostgreSQL's "5.000") written back in the same rule, so it shows the
 // way people type it and re-saving it is never refused: no trailing zeros, "." thousands groups, "," decimal (5 → "5",

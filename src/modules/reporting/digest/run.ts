@@ -18,6 +18,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { bindDeployEnv } from "../../payments/payments";
 import { composeDigest, digestKey } from "./digest";
 import { type DigestDeliveryPort, emailDelivery } from "./delivery";
+import { logFailure } from "../../../lib/log";
 
 type Claimed = { id: string; tenant_id: string; business_date: string; gen: number };
 type Dispatch = { mode: "send"; recipients: string[] } | { mode: "recover" } | { mode: "closed"; outcome: string };
@@ -56,7 +57,7 @@ export async function runOne(pool: pg.Pool, c: Claimed, port: DigestDeliveryPort
     return await complete(pool, c, "sent");
   } catch (e) {
     // ids and the error class only: never the facts or the text
-    console.error("digest: run failed", { run: c.id, error: e instanceof Error ? e.name : "unknown" });
+    logFailure("digest: run failed", e, { run: c.id });
     return null;
   }
 }

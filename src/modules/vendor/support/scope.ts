@@ -36,7 +36,7 @@ export type SessionEvent =
   | { kind: "refused"; at: string; reason: string }
   // row_found: the row exists now in this tenant; false = deleted since, or never this
   // tenant's (a forged record — shown as evidence); null = the table cannot be checked.
-  | { kind: "read"; at: string; object_kind: string; id: string; row_found: boolean | null };
+  | { kind: "read"; at: string; object_kind: string; id?: string; row_found: boolean | null };
 export type SessionLog = { totals: { windows: number; refused: number; reads: number }; events: SessionEvent[] };
 export async function sessionLog(db: pg.ClientBase, sessionId: string, page: { offset: number; limit: number } = { offset: 0, limit: 100 }): Promise<SessionLog> {
   if (!Number.isInteger(page.offset) || page.offset < 0 || !Number.isInteger(page.limit) || page.limit < 1 || page.limit > 500) {

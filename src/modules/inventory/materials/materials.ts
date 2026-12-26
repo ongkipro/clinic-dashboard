@@ -14,11 +14,7 @@ const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "E
 // Domain refusals stored by runCommand: a replay of the same key gets the same refusal without running.
 const STORED = new Set(["ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class MaterialError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class MaterialError extends CommandError {}
 const asError = (e: unknown): MaterialError | null => {
   if (e instanceof MaterialError) return e;
   const m = CODE.exec((e as { message?: string }).message ?? "");
@@ -59,7 +55,8 @@ const qty = (q: Qty) => {
   if (!QTY.test(q)) throw new MaterialError("ERR_INVALID_INPUT", "quantity");
   return q;
 };
-// A line of a consume/return/waste: the item of the request, the quantity, optionally the batch (precise lines).
+// A line of a consume/return/waste: the item of the request, the quantity, optionally the batch (precise lines). A use may name
+// one item several times, each row with its own batch (0446); a return or waste names an item once.
 export type UseLine = { itemId: string; quantity: Qty; batchId?: string | null };
 const toUseLines = (ls: UseLine[]) => ls.map((l) => ({ item_id: l.itemId, quantity: qty(l.quantity), batch_id: l.batchId ?? null }));
 
@@ -97,11 +94,19 @@ export async function proposeReturn(db: pg.ClientBase, key: string, requestId: s
   const out = await command<string>(db, "material_return_propose", key, { request_id: requestId, return: p }, `select material_return_propose($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);
   return { returnId: out.result, replayed: out.replayed };
 }
-export async function decideReturn(db: pg.ClientBase, key: string, returnId: string, outcome: "usable" | "waste", toDepotId: string | null) {
-  const out = await command(db, "material_return_decide", key, { return_id: returnId, outcome, to_depot_id: toDepotId },
-    `select material_return_decide($1, $2, $3) as r`, [returnId, outcome, toDepotId]);
+// The room's form (0199): one return per material and batch, so the pharmacist decides each on its own; all of them or none.
+export async function returnLeftovers(db: pg.ClientBase, key: string, requestId: string, r: { condition: ReturnCondition; lines: UseLine[] }) {
+  const p = { condition: r.condition, lines: toUseLines(r.lines) };
+  const out = await command<string[]>(db, "material_return_split", key, { request_id: requestId, return: p }, `select material_return_split($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);
+  return { returnIds: out.result, replayed: out.replayed };
+}
+export async function decideReturn(db: pg.ClientBase, key: string, returnId: string, outcome: "usable" | "waste", toDepotId: string | null, stayedCold?: boolean) {
+  // 0217 (STOCK-27): a material kept cold goes back only when the pharmacist confirms that it stayed cold.
+  const out = await command(db, "material_return_decide", key, { return_id: returnId, outcome, to_depot_id: toDepotId, ...(stayedCold ? { stayed_cold: true } : {}) },
+    `select material_return_decide($1, $2, $3, $4) as r`, [returnId, outcome, toDepotId, stayedCold ?? false]);
   return { replayed: out.replayed };
 }
+// Beside a lapsed open vial this counts as sealed stock while there is any (0190); the vial's remainder leaves with disposeVial (stock.ts).
 export async function wasteMaterials(db: pg.ClientBase, key: string, requestId: string, w: { reason: string; lines: UseLine[] }) {
   const p = { reason: w.reason, lines: toUseLines(w.lines) };
   const out = await command<string>(db, "material_waste", key, { request_id: requestId, waste: p }, `select material_waste($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);

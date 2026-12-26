@@ -14,7 +14,8 @@ import { withTenantContext, type TenantContext } from "../../db/rls/context";
 import { CommandError, type ErrorCode } from "../../lib/command";
 import { decryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../lib/keys/envelope";
 import { configuredObjects, type ConfiguredObjects } from "../../lib/object-store";
-import { toCsv } from "../accounting/subledgers/subledgers";
+import { csvCell } from "../accounting/subledgers/subledgers";
+import { doseDecimal, type Point } from "../treatment/point-sums";
 import { mediaObjectKey, readMediaObject } from "../clinical/media/store";
 import { renderPdf, type PdfLine } from "../clinical/records/pdf";
 import {
@@ -29,7 +30,13 @@ import {
   mediaPath,
   parseVerifiedManifest,
   pdfPath,
+  ROW_FAMILIES,
+  ROW_FAMILY_NAMES,
+  type RowFamily,
   sha256,
+  signaturePath,
+  zipPieces,
+  zipSize,
   verifyManifest,
   type ExportFile,
   type ExportState,
@@ -137,7 +144,8 @@ export async function recordExportDenialAudit(
 }
 
 export type ReleaseExportResult = {
-  zip: Uint8Array;
+  zip: Uint8Array; // empty when `pieces` holds the archive
+  pieces: AsyncGenerator<Uint8Array> | null; // an archive too large to be held in memory, file by file
   fileName: string;
   manifestSha256: string;
   sizeBytes: number;
@@ -162,12 +170,15 @@ type LoadedReleaseRow = {
 // expiry, canonical manifest_json === manifest_sha256, 1-to-1 file rows + byte SHA-256 + pilot
 // ceilings, builds ZIP, and ONLY THEN calls export_release_commit (which increments download_count
 // and appends audit_append 'success'). Any refusal rolls back and logs a surviving denial audit.
+// An archive above `whole` in the object store (0452) is held against the manifest by its rows first and file by file while it is sent: a file
+// that was changed breaks the download off and leaves a denial in the log beside the release.
 export async function releaseTenantExport(
   pool: pg.Pool,
   ctx: TenantContext,
   exportId: string,
   stepUp: StepUp,
   store: ExportStore = configuredExportStore(),
+  whole: number = MAX_TOTAL_BYTES,
 ): Promise<ReleaseExportResult> {
   try {
     return await withTenantContext(pool, ctx, async (db) => {
@@ -194,6 +205,25 @@ export async function releaseTenantExport(
         exportId,
         generation: head.published_generation,
       });
+
+      if (!store.inDatabase && manifest.files.reduce((n, f) => n + f.size, 0) > whole) {
+        const listed = new Map(manifest.files.map((f) => [f.path, f]));
+        for (const r of rows) {
+          const f = r.path === null ? undefined : listed.get(r.path);
+          if (!f || r.bytes !== null || r.kind !== f.kind || r.sha256 !== f.sha256 || Number(r.size) !== f.size) throw new ExportRuleError("ERR_VERSION_CONFLICT", "manifest_integrity:rows");
+          listed.delete(f.path);
+        }
+        if (listed.size > 0) throw new ExportRuleError("ERR_VERSION_CONFLICT", "manifest_integrity:missing");
+        await call(() => db.query(`select public.export_release_commit($1)`, [exportId]));
+        const load = (path: string) => store.get({ tenantId: head.tenant_id, exportId, generation: head.published_generation, path });
+        return {
+          zip: new Uint8Array(),
+          pieces: deniedWhenBroken(pool, ctx, exportId, zipPieces(manifest, load, new Date(head.completed_at))),
+          fileName: `ekspor-${exportId}.zip`,
+          manifestSha256: head.manifest_sha256,
+          sizeBytes: zipSize(manifest),
+        };
+      }
 
       const files: ExportFile[] = [];
       for (const r of rows) {
@@ -225,14 +255,24 @@ export async function releaseTenantExport(
 
       return {
         zip,
+        pieces: null,
         fileName: `ekspor-${exportId}.zip`,
         manifestSha256: head.manifest_sha256,
         sizeBytes: zip.byteLength,
       };
     });
   } catch (e) {
-    const reason = e instanceof ExportRuleError ? e.reason.replace(/[^a-z0-9_]/gi, "_").toLowerCase().slice(0, 48) : "export_release_failed";
-    await recordExportDenialAudit(pool, ctx, exportId, reason || "export_release_denied");
+    await recordExportDenialAudit(pool, ctx, exportId, denialReason(e));
+    throw e;
+  }
+}
+const denialReason = (e: unknown) =>
+  (e instanceof ExportRuleError ? e.reason.replace(/[^a-z0-9_]/gi, "_").toLowerCase().slice(0, 48) : "export_release_failed") || "export_release_denied";
+async function* deniedWhenBroken(pool: pg.Pool, ctx: TenantContext, exportId: string, pieces: AsyncGenerator<Uint8Array>): AsyncGenerator<Uint8Array> {
+  try {
+    yield* pieces;
+  } catch (e) {
+    await recordExportDenialAudit(pool, ctx, exportId, denialReason(e));
     throw e;
   }
 }
@@ -267,6 +307,7 @@ export type TenantSnapshot = {
     kind: string;
     checked_in_at: string;
     closed_at: string | null;
+    purpose?: string | null; // 0280
   }[];
   record_versions: {
     id: string;
@@ -299,12 +340,21 @@ export type TenantSnapshot = {
     created_as: string;
     created_at: string;
   }[];
+  // 0242: finished treatments with their signed notes; optional as the addenda.
+  treatments?: (Record<"execution_id" | "branch_id" | "patient_id" | "visit_id" | "treatment" | "outcome" | "started_at" | "finished_at", string>
+    & Record<"performer" | "note_kind" | "note" | "reason" | "signed_by" | "signed_as" | "signed_at" | "content_hash", string | null> & { note_version: number | null; note_fields?: string | null; observations?: Record<string, unknown>[] | null })[];
+  // 0424: every version of the points and doses really given; optional as the treatments.
+  treatment_points?: (Record<"execution_id" | "branch_id" | "patient_id" | "visit_id" | "saved_as" | "saved_at", string> & Record<"saved_by" | "reason" | "signed_at" | "content_hash", string | null>
+    & { version: number; points: Point[] })[];
+  // 0280: what each finished treatment used; optional as the treatments. No batch: an estimated bulk material.
+  treatment_materials?: { execution_id: string; branch_id: string; patient_id: string; visit_id: string; material: string; unit: string; amount: number;
+    batch_no: string | null; expiry: string | null; estimated: boolean }[];
   media: {
     id: string;
     patient_id: string;
     content_type: string;
     sha256: string;
-    content_b64: string | null; // null: the bytes are in the object store (0168); hydrateSnapshotMedia fills them
+    content_b64: string | null; // null: the bytes are in the object store (0168); the worker reads them (mediaBytes)
   }[];
   invoices: {
     id: string;
@@ -403,7 +453,7 @@ export type TenantSnapshot = {
     id: string;
     branch_id: string | null;
     patient_id: string | null;
-    contact_wa_id: string;
+    contact_wa_id: string | null;
     contact_name_enc: string | null;
     state: string;
     last_inbound_at: string | null;
@@ -418,6 +468,8 @@ export type TenantSnapshot = {
     status: string;
     created_at: string;
   }[];
+  // 0452: the lists of public.export_rows, one flat record per row; optional as the treatments.
+  rows?: Partial<Record<RowFamily, Record<string, unknown>[]>>;
 };
 
 const EXT_BY_MIME: Record<string, string> = {
@@ -455,6 +507,16 @@ function requireDecrypt(
 }
 
 const s = (v: unknown): string | null => (v == null ? null : String(v));
+
+function groupBy<T>(rows: readonly T[], key: (x: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of rows) {
+    const g = m.get(key(x));
+    if (g) g.push(x);
+    else m.set(key(x), [x]);
+  }
+  return m;
+}
 
 function buildPatientFhirBundle(
   patient: TenantSnapshot["patients"][number],
@@ -575,10 +637,21 @@ function buildRecordPdf(
   return new Uint8Array(renderPdf(lines));
 }
 
-export function buildTenantExportFiles(
+/** A file whose bytes lie elsewhere: a photo (perhaps in the object store) or the drawn signature of a consent. */
+export type FileElsewhere = { path: string; kind: "media"; media: TenantSnapshot["media"][number] } | { path: string; kind: "media"; signatureOf: string; sha256: string };
+
+export const buildTenantExportFiles = (snapshot: TenantSnapshot, opts: { kekRing?: KekRing } = {}): ExportFile[] =>
+  Array.from(tenantExportFiles(snapshot, opts), (f) => {
+    if (!("bytes" in f)) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
+    return f;
+  });
+
+/** Every file of the archive in turn. `total`: how many bytes all together may have, null without a limit (object store). */
+export function* tenantExportFiles(
   snapshot: TenantSnapshot,
-  opts: { kekRing?: KekRing } = {},
-): ExportFile[] {
+  opts: { kekRing?: KekRing; total?: number | null } = {},
+): Generator<ExportFile | FileElsewhere> {
+  const maxTotal = opts.total === undefined ? MAX_TOTAL_BYTES : opts.total ?? Infinity;
   const keyMap = new Map<number, WrappedDek>(
     snapshot.tenant_keys.map((k) => [k.version, { tenantId: snapshot.tenant.id, version: k.version, wrapped: k.wrapped }]),
   );
@@ -592,12 +665,12 @@ export function buildTenantExportFiles(
         }
       : undefined;
 
-  const files: ExportFile[] = [];
+  let count = 0;
   let totalBytes = 0;
   // DEC-117 Row 9 P2: enforce entry/file/total ceilings BEFORE allocating or buffering oversized
   // payloads (entry capacity check pre-generation, base64 decoded-length preflight, row-by-row CSV byte budget).
   const checkEntrySlot = () => {
-    if (files.length >= MAX_ENTRIES) {
+    if (count >= MAX_ENTRIES) {
       throw new ExportRuleError("ERR_INVALID_INPUT", "export_too_many_entries");
     }
   };
@@ -605,15 +678,16 @@ export function buildTenantExportFiles(
     if (size > MAX_FILE_BYTES) {
       throw new ExportRuleError("ERR_INVALID_INPUT", "export_file_too_large");
     }
-    if (totalBytes + size > MAX_TOTAL_BYTES) {
+    if (totalBytes + size > maxTotal) {
       throw new ExportRuleError("ERR_INVALID_INPUT", "export_total_too_large");
     }
   };
-  const pushFile = (f: ExportFile) => {
+  const checked = (f: ExportFile): ExportFile => {
     checkEntrySlot();
     checkByteBudget(f.bytes.byteLength);
     totalBytes += f.bytes.byteLength;
-    files.push(f);
+    count++;
+    return f;
   };
   const estimateBase64Bytes = (b64: string): number => {
     const clean = b64.replace(/\s+/g, "");
@@ -623,15 +697,18 @@ export function buildTenantExportFiles(
   const sortedPatients = [...snapshot.patients].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const patientIndex = new Map<string, number>();
   sortedPatients.forEach((p, idx) => patientIndex.set(p.id, idx + 1));
+  const visitsOf = groupBy(snapshot.visits, (v) => v.patient_id);
+  const versionsOf = groupBy(snapshot.record_versions, (rv) => rv.patient_id);
+  const addendaOf = groupBy(snapshot.record_addenda ?? [], (a) => a.examination_id);
 
   // Per-patient FHIR R4 Bundle (local IDs, D2=a)
   for (const p of sortedPatients) {
     checkEntrySlot();
     const n = patientIndex.get(p.id)!;
     const nikPlain = requireDecrypt(opts.kekRing, keys, EXPORT_DECRYPT_PURPOSES.patientIdentity, p.identity_enc);
-    const pVisits = snapshot.visits.filter((v) => v.patient_id === p.id);
-    const pVersions = snapshot.record_versions.filter((rv) => rv.patient_id === p.id);
-    pushFile({
+    const pVisits = visitsOf.get(p.id) ?? [];
+    const pVersions = versionsOf.get(p.id) ?? [];
+    yield checked({
       path: fhirPath(n),
       kind: "fhir",
       bytes: buildPatientFhirBundle(p, nikPlain, pVisits, pVersions),
@@ -641,9 +718,9 @@ export function buildTenantExportFiles(
     for (const rv of pVersions) {
       checkEntrySlot();
       const addenda = latest.get(rv.examination_id) === rv.version
-        ? (snapshot.record_addenda ?? []).filter((a) => a.examination_id === rv.examination_id).sort((a, b) => a.seq - b.seq)
+        ? [...(addendaOf.get(rv.examination_id) ?? [])].sort((a, b) => a.seq - b.seq)
         : [];
-      pushFile({
+      yield checked({
         path: pdfPath(n, rv.version, rv.id),
         kind: "pdf",
         bytes: buildRecordPdf(snapshot.tenant.legal_name, p, rv, addenda),
@@ -656,17 +733,21 @@ export function buildTenantExportFiles(
     const n = patientIndex.get(m.patient_id);
     if (!n) continue;
     checkEntrySlot();
-    if (m.content_b64 === null) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
-    checkByteBudget(estimateBase64Bytes(m.content_b64));
     const ext = EXT_BY_MIME[m.content_type] ?? "bin";
-    pushFile({
+    if (m.content_b64 === null) {
+      count++;
+      yield { path: mediaPath(n, m.id, ext), kind: "media", media: m };
+      continue;
+    }
+    checkByteBudget(estimateBase64Bytes(m.content_b64));
+    yield checked({
       path: mediaPath(n, m.id, ext),
       kind: "media",
       bytes: new Uint8Array(Buffer.from(m.content_b64, "base64")),
     });
   }
 
-  // 13 formula-safe CSV families (explicit inventory, zero runtime secrets/credentials/DEKs/auth hashes);
+  // The formula-safe CSV families (explicit inventory, zero runtime secrets/credentials/DEKs/auth hashes);
   // preflight entry slot BEFORE building rows and check remaining byte budget cell-by-cell BEFORE allocating row buffers.
   const csvCellBytes = (val: string | null): number => {
     if (val === null) return 0;
@@ -676,35 +757,46 @@ export function buildTenantExportFiles(
     // Exact RFC 4180 formula-safe size without allocating an escaped copy:
     // leading "'" + outer quotes + 1 extra byte per embedded '"'
     const needsQuote = quoteCount > 0 || /[,\r\n]/.test(val);
-    const formulaPrefix = /^[=+\-@\t\r]/.test(val) ? 1 : 0;
+    const formulaPrefix = /^[\s\u0000-\u001f\u007f]*[=+\-@]|^[\u0000-\u001f\u007f]/.test(val) ? 1 : 0; // csvCell; an integer counts one too many
     return raw + formulaPrefix + quoteCount + (needsQuote ? 2 : 0);
   };
-  const addCsv = (family: string, buildRows: () => (string | null)[][]) => {
+  // A list longer than one file may be goes on in "<family>-2.csv", with the header again.
+  const addCsv = function* (family: string, buildRows: () => (string | null)[][]): Generator<ExportFile> {
     checkEntrySlot();
     const rows = buildRows();
-    const chunks: Buffer[] = [];
-    let csvBytes = 3; // UTF-8 BOM on header row
-    checkByteBudget(csvBytes);
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      // Preflight estimated row byte size BEFORE serializing or allocating the Buffer
-      let estRowBytes = Math.max(0, row.length - 1) + 2; // commas + CRLF
-      for (let j = 0; j < row.length; j++) {
-        estRowBytes += csvCellBytes(row[j]);
-        checkByteBudget(csvBytes + estRowBytes);
+    const size = (row: (string | null)[]) => {
+      // Preflight row byte size BEFORE serializing or allocating the Buffer
+      let n = Math.max(0, row.length - 1) + 2; // commas + CRLF
+      for (const cell of row) {
+        n += csvCellBytes(cell);
+        checkByteBudget(3 + n);
       }
-      const lineStr = i === 0 ? toCsv([row]) : toCsv([row]).replace(/^\uFEFF/, "");
-      const buf = Buffer.from(lineStr, "utf8");
-      const actualBytes = i === 0 ? buf.byteLength : csvBytes + buf.byteLength;
-      csvBytes = actualBytes;
-      checkByteBudget(csvBytes);
-      chunks.push(buf);
+      return n;
+    };
+    // every row at full width; the BOM so that a spreadsheet reads the letters right
+    const line = (row: (string | null)[]) => Buffer.from(row.map(csvCell).join(",") + "\r\n", "utf8");
+    const header = Buffer.concat([Buffer.from("\uFEFF", "utf8"), line(rows[0])]);
+    const head = 3 + size(rows[0]);
+    let part = 1;
+    let chunks = [header];
+    let bytes = head;
+    for (const row of rows.slice(1)) {
+      const n = size(row);
+      if (bytes + n > MAX_FILE_BYTES && chunks.length > 1) {
+        yield checked({ path: csvPath(family, part++), kind: "csv", bytes: new Uint8Array(Buffer.concat(chunks)) });
+        chunks = [header];
+        bytes = head;
+      }
+      checkByteBudget(bytes + n);
+      bytes += n;
+      chunks.push(line(row));
     }
-    pushFile({ path: csvPath(family), kind: "csv", bytes: new Uint8Array(Buffer.concat(chunks, csvBytes)) });
+    yield checked({ path: csvPath(family, part), kind: "csv", bytes: new Uint8Array(Buffer.concat(chunks)) });
   };
 
-  addCsv("pasien", () => [
-    ["id", "mrn", "full_name", "birth_date", "sex", "identity_type", "identity_number", "phone", "address", "ihs_patient_id", "registered_branch_id", "created_at"],
+  yield* addCsv("pasien", () => [
+    ["id", "mrn", "full_name", "birth_date", "sex", "identity_type", "identity_number", "phone", "address", "ihs_patient_id", "registered_branch_id", "created_at",
+      "religion", "occupation", "education", "marital_status"], // Permenkes 24/2022 Pasal 14; "belum_diisi" = nobody was asked (0226)
     ...sortedPatients.map((p) => [
       p.id,
       p.mrn,
@@ -718,62 +810,86 @@ export function buildTenantExportFiles(
       p.ihs_patient_id,
       p.registered_branch_id,
       p.created_at,
+      p.religion, p.occupation, p.education, p.marital_status,
     ]),
   ]);
 
   // HYG-AUDIT-55 (0169): every signed addendum as rows too (also printed on the record PDF above).
-  addCsv("adendum_rekam_medis", () => [
+  yield* addCsv("adendum_rekam_medis", () => [
     ["id", "branch_id", "patient_id", "visit_id", "examination_id", "seq", "base_version_id", "body", "reason", "content_hash", "author_name", "created_as", "created_at"],
     ...(snapshot.record_addenda ?? []).map((a) => [a.id, a.branch_id, a.patient_id, a.visit_id, a.examination_id, s(a.seq), a.base_version_id, a.body, a.reason,
       a.content_hash, a.author_name, a.created_as, a.created_at]),
   ]);
 
-  addCsv("kunjungan", () => [
-    ["id", "branch_id", "patient_id", "kind", "checked_in_at", "closed_at"],
-    ...snapshot.visits.map((v) => [v.id, v.branch_id, v.patient_id, v.kind, v.checked_in_at, v.closed_at]),
+  yield* addCsv("kunjungan", () => [
+    ["id", "branch_id", "patient_id", "kind", "checked_in_at", "closed_at", "purpose"],
+    ...snapshot.visits.map((v) => [v.id, v.branch_id, v.patient_id, v.kind, v.checked_in_at, v.closed_at, s(v.purpose)]),
   ]);
 
-  addCsv("tagihan", () => [
+  // 0242: finished treatments; one row per signed version of the note, a treatment without a note once.
+  yield* addCsv("tindakan", () => [
+    ["execution_id", "branch_id", "patient_id", "visit_id", "treatment", "outcome", "performer", "started_at", "finished_at", "note_version", "note_kind", "note", "reason", "signed_by",
+      "signed_as", "signed_at", "content_hash", "note_fields", "observations"],
+    ...(snapshot.treatments ?? []).map((t) => [t.execution_id, t.branch_id, t.patient_id, t.visit_id, t.treatment, t.outcome, t.performer, t.started_at, t.finished_at, s(t.note_version), t.note_kind,
+      t.note, t.reason, t.signed_by, t.signed_as, t.signed_at, t.content_hash, s(t.note_fields), t.observations ? JSON.stringify(t.observations) : ""]),
+  ]);
+
+  // 0424: one row per point of every saved version; a version that was emptied once, without a point.
+  yield* addCsv("titik_tindakan", () => [
+    ["execution_id", "branch_id", "patient_id", "visit_id", "version", "saved_by", "saved_as", "saved_at", "reason", "signed_at", "content_hash", "point", "template", "x", "y", "label", "product", "dose", "unit"],
+    ...(snapshot.treatment_points ?? []).flatMap((t) => {
+      const head = [t.execution_id, t.branch_id, t.patient_id, t.visit_id, s(t.version), t.saved_by, t.saved_as, t.saved_at, t.reason, t.signed_at, t.content_hash];
+      return t.points.length === 0 ? [[...head, "", "", "", "", "", "", "", ""]]
+        : t.points.map((p, i) => [...head, s(i + 1), p.template, s(p.x), s(p.y), p.label, p.name ?? "", doseDecimal(p.dose_micro), p.dose_unit]);
+    }),
+  ]);
+
+  yield* addCsv("bahan_tindakan", () => [
+    ["execution_id", "branch_id", "patient_id", "visit_id", "material", "unit", "amount", "batch_no", "expiry", "estimated"],
+    ...(snapshot.treatment_materials ?? []).map((m) => [m.execution_id, m.branch_id, m.patient_id, m.visit_id, m.material, m.unit, s(m.amount), m.batch_no, m.expiry, s(m.estimated)]),
+  ]);
+
+  yield* addCsv("tagihan", () => [
     ["id", "branch_id", "patient_id", "visit_id", "number", "state", "issued_at", "created_at"],
     ...snapshot.invoices.map((i) => [i.id, i.branch_id, i.patient_id, i.visit_id, i.number, i.state, i.issued_at, i.created_at]),
   ]);
 
-  addCsv("baris_tagihan", () => [
+  yield* addCsv("baris_tagihan", () => [
     ["id", "invoice_id", "item_id", "quantity", "unit_price", "discount", "line_total", "tax_category", "vat_base", "vat_amount", "created_at"],
     ...snapshot.invoice_lines.map((l) => [l.id, l.invoice_id, l.item_id, s(l.quantity), s(l.unit_price), s(l.discount), s(l.line_total), l.tax_category, s(l.vat_base), s(l.vat_amount), l.created_at]),
   ]);
 
-  addCsv("pembayaran", () => [
+  yield* addCsv("pembayaran", () => [
     ["id", "branch_id", "invoice_id", "patient_id", "method", "amount", "is_simulated", "received_at"],
     ...snapshot.payments.map((p) => [p.id, p.branch_id, p.invoice_id, p.patient_id, p.method, s(p.amount), s(p.is_simulated), p.received_at]),
   ]);
 
-  addCsv("paket", () => [
+  yield* addCsv("paket", () => [
     ["id", "sold_branch_id", "patient_id", "invoice_id", "item_id", "price", "state", "validity_end", "created_at"],
     ...snapshot.packages.map((p) => [p.id, p.sold_branch_id, p.patient_id, p.invoice_id, p.item_id, s(p.price), p.state, p.validity_end, p.created_at]),
   ]);
 
-  addCsv("saldo", () => [
+  yield* addCsv("saldo", () => [
     ["id", "account_id", "patient_id", "branch_id", "kind", "amount", "balance_after", "created_at"],
     ...snapshot.balance_entries.map((b) => [b.id, b.account_id, b.patient_id, b.branch_id, b.kind, s(b.amount), s(b.balance_after), b.created_at]),
   ]);
 
-  addCsv("piutang", () => [
+  yield* addCsv("piutang", () => [
     ["id", "branch_id", "patient_id", "visit_id", "amount", "collected_amount", "written_off_amount", "state", "created_at"],
     ...snapshot.receivables.map((r) => [r.id, r.branch_id, r.patient_id, r.visit_id, s(r.amount), s(r.collected_amount), s(r.written_off_amount), r.state, r.created_at]),
   ]);
 
-  addCsv("jurnal", () => [
+  yield* addCsv("jurnal", () => [
     ["id", "kind", "event", "source_kind", "source_id", "business_date", "period", "posted_at"],
     ...snapshot.journal_entries.map((j) => [j.id, j.kind, j.event, j.source_kind, j.source_id, j.business_date, j.period, j.posted_at]),
   ]);
 
-  addCsv("baris_jurnal", () => [
+  yield* addCsv("baris_jurnal", () => [
     ["id", "entry_id", "account_id", "branch_id", "debit", "credit"],
     ...snapshot.journal_lines.map((jl) => [jl.id, jl.entry_id, jl.account_id, jl.branch_id, s(jl.debit), s(jl.credit)]),
   ]);
 
-  addCsv("lead", () => [
+  yield* addCsv("lead", () => [
     ["id", "branch_id", "source", "patient_id", "contact_name", "contact_phone", "stage", "created_at"],
     ...snapshot.leads.map((l) => [
       l.id,
@@ -787,7 +903,7 @@ export function buildTenantExportFiles(
     ]),
   ]);
 
-  addCsv("percakapan", () => [
+  yield* addCsv("percakapan", () => [
     ["id", "branch_id", "patient_id", "contact_wa_id", "contact_name", "state", "last_inbound_at", "created_at"],
     ...snapshot.conversations.map((c) => [
       c.id,
@@ -801,7 +917,7 @@ export function buildTenantExportFiles(
     ]),
   ]);
 
-  addCsv("pesan_wa", () => [
+  yield* addCsv("pesan_wa", () => [
     ["id", "conversation_id", "direction", "kind", "body", "status", "created_at"],
     ...snapshot.messages.map((m) => [
       m.id,
@@ -814,27 +930,29 @@ export function buildTenantExportFiles(
     ]),
   ]);
 
-  assertPilotCeilings(files);
-  return files;
+  // 0452: the lists that need no key and no reshaping. A column the list does not name would be lost without a word: it stops the export.
+  for (const family of ROW_FAMILY_NAMES) {
+    const columns: readonly string[] = ROW_FAMILIES[family];
+    const rows = snapshot.rows?.[family] ?? [];
+    for (const r of rows) if (Object.keys(r).length !== columns.length || !columns.every((c) => c in r)) throw new ExportRuleError("ERR_INVALID_INPUT", "export_columns");
+    yield* addCsv(family, () => [[...columns], ...rows.map((r) => columns.map((c) => s(r[c])))]);
+  }
+  for (const c of snapshot.rows?.persetujuan_tindakan ?? []) {
+    const n = patientIndex.get(String(c.patient_id));
+    if (!n || !c.signature_sha256) continue;
+    checkEntrySlot();
+    count++;
+    yield { path: signaturePath(n, String(c.id)), kind: "media", signatureOf: String(c.id), sha256: String(c.signature_sha256) };
+  }
 }
 
-// Media stored in the object store (0168) reach the snapshot without bytes (export_snapshot_read encodes a null content). The
-// worker fills them before building the archive: fetched, decrypted and checked against the sha256 the database recorded. With no
-// object store configured, a null content stays null and the build refuses it (media_bytes_missing).
-export async function hydrateSnapshotMedia(snapshot: TenantSnapshot, objects: ConfiguredObjects | null = configuredObjects()): Promise<TenantSnapshot> {
-  if (!snapshot.media.some((m) => m.content_b64 === null)) return snapshot;
+// Media stored in the object store (0168) reach the snapshot without bytes (export_snapshot_read encodes a null content). The worker reads them
+// one at a time: fetched, decrypted and checked against the sha256 the database recorded. With no object store configured they are refused.
+export async function mediaBytes(tenantId: string, sha: string, objects: ConfiguredObjects | null = configuredObjects()): Promise<Buffer> {
   if (!objects) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
-  const media = [];
-  for (const m of snapshot.media) {
-    if (m.content_b64 !== null) {
-      media.push(m);
-      continue;
-    }
-    const bytes = await readMediaObject(objects.os, objects.ring, mediaObjectKey(snapshot.tenant.id, m.sha256)).catch(() => {
-      throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
-    });
-    if (sha256(bytes) !== m.sha256) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_integrity");
-    media.push({ ...m, content_b64: bytes.toString("base64") });
-  }
-  return { ...snapshot, media };
+  const bytes = await readMediaObject(objects.os, objects.ring, mediaObjectKey(tenantId, sha)).catch(() => {
+    throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
+  });
+  if (sha256(bytes) !== sha) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_integrity");
+  return bytes;
 }

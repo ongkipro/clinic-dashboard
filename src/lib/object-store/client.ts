@@ -9,13 +9,15 @@ import type { ObjectStoreConfig } from "./config";
 import { sha256Hex, sign, uriEncode } from "./sigv4";
 
 export class ObjectStoreError extends Error {
+  override name = "ObjectStoreError"; // a job logs only the error's name
   constructor(readonly op: string, readonly status: number | null) {
     super(`object store ${op} failed${status === null ? " (network or timeout)" : ` (HTTP ${status})`}`);
   }
 }
 
 export type ObjectStore = {
-  put(key: string, body: Buffer, contentType?: string): Promise<void>;
+  // `createOnly`: refused (412) when the key exists.
+  put(key: string, body: Buffer, contentType?: string, opts?: { createOnly?: boolean }): Promise<void>;
   get(key: string, maxBytes?: number): Promise<Buffer | null>; // null: no such object; larger than maxBytes: refused unread
   head(key: string): Promise<{ size: number } | null>;
   // `timeoutMs` / `attempts`: a caller with its own time budget (the expiry purge) shortens the call and turns off retries.
@@ -100,11 +102,12 @@ export function createObjectStore(cfg: ObjectStoreConfig, opts: { now?: () => Da
   }
 
   return {
-    async put(key, body, contentType = "application/octet-stream") {
+    async put(key, body, contentType = "application/octet-stream", { createOnly = false } = {}) {
       // Content-MD5 lets the provider refuse a body damaged in transit; the signed x-amz-content-sha256 binds the body to the signature.
       const res = await send("put", "PUT", urlOf(key), body, {
         "content-type": contentType,
         "content-md5": createHash("md5").update(body).digest("base64"),
+        ...(createOnly ? { "if-none-match": "*" } : {}),
       });
       await res?.body?.cancel();
     },

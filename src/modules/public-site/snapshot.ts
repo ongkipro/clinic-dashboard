@@ -10,6 +10,8 @@
 import { RESERVED_SEGMENTS as RESERVED } from "../../lib/hosts";
 import {
   DEFAULT_LEGAL_TEMPLATES,
+  DEFAULT_LEGAL_VERSION,
+  hasContact,
   renderLegalTemplate,
   validateLegalTemplate,
   type LegalTemplateKind,
@@ -185,7 +187,7 @@ export type PublishInput = {
 
 export type PublishBuildResult =
   | { ok: true; dto: PublicSiteDto }
-  | { ok: false; gateReason?: "counsel_evidence" | "slug" | "no_branch" | "invalid_media" | "invalid_template"; violations: Violation[] };
+  | { ok: false; gateReason?: "counsel_evidence" | "slug" | "no_branch" | "no_contact" | "invalid_media" | "invalid_template"; violations: Violation[] };
 
 export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
   if (!i.counselApproved) return { ok: false, gateReason: "counsel_evidence", violations: [] };
@@ -196,6 +198,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
 
   const activeBranches = i.branches.filter((b) => branchInWindow(b, i.now));
   if (activeBranches.length === 0) return { ok: false, gateReason: "no_branch", violations: [] };
+  if (!hasContact(i.templateVars)) return { ok: false, gateReason: "no_contact", violations: [] };
 
   const liveBranchSlugs = new Set(activeBranches.map((b) => b.slug));
   const violations: Violation[] = [
@@ -277,7 +280,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
   // Pin legal templates with version + sha256 (T-129 Finding #9)
   const legalPages = {} as Record<LegalTemplateKind, PublicLegalPageDto>;
   for (const kind of ["kebijakan-privasi", "syarat-ketentuan", "kebijakan-pembatalan"] as const) {
-    const tpl = i.legalTemplates?.[kind] ?? { version: 1, body: DEFAULT_LEGAL_TEMPLATES[kind] };
+    const tpl = i.legalTemplates?.[kind] ?? { version: DEFAULT_LEGAL_VERSION, body: DEFAULT_LEGAL_TEMPLATES[kind] };
     const v = validateLegalTemplate(tpl.body);
     if (!v.ok) return { ok: false, gateReason: "invalid_template", violations: [] };
     legalPages[kind] = Object.freeze({

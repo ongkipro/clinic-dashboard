@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { authUser } from "../../auth/schema";
 import { branches } from "../org/schema";
 
@@ -327,6 +327,7 @@ export const tenantOwnerInvitations = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     acceptedAccount: uuid("accepted_account").references(() => authUser.id, { onDelete: "restrict" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    handedAt: timestamp("handed_at", { withTimezone: true }), // 0613; closed in 0644, never written any more
   },
   (t) => [
     unique("tenant_owner_invitations_token_key").on(t.tokenHash),
@@ -579,15 +580,15 @@ export const onboardingChecklistItems = pgTable(
   (t) => [
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     unique("onboarding_checklist_items_tenant_branch_item_key").on(t.tenantId, t.branchId, t.item).nullsNotDistinct(),
-    check("onboarding_checklist_items_item_check", sql`(${t.branchId} is null and ${t.item} in ('entity_tax','catalog','staff_credentials','money_settings','payment_port','waba','satusehat')) or (${t.branchId} is not null and ${t.item} = 'branch_setup')`),
+    check("onboarding_checklist_items_item_check", sql`(${t.branchId} is null and ${t.item} in ('entity_tax','catalog','staff_credentials','money_settings','payment_port','waba','satusehat','data_move','training')) or (${t.branchId} is not null and ${t.item} = 'branch_setup')`),
     check("onboarding_checklist_items_status_check", sql`${t.status} in ('open','done','not_applicable')`),
-    check("onboarding_checklist_items_na_check", sql`${t.status} <> 'not_applicable' or (${t.item} in ('payment_port','waba','satusehat') and length(btrim(coalesce(${t.note}, ''))) between 3 and 500)`),
+    check("onboarding_checklist_items_na_check", sql`${t.status} <> 'not_applicable' or (${t.item} in ('payment_port','waba','satusehat','data_move') and length(btrim(coalesce(${t.note}, ''))) between 3 and 500)`),
     check("onboarding_checklist_items_note_check", sql`${t.note} is null or length(${t.note}) <= 500`),
   ],
 );
 
 // Platform & tenant feature flags (ADR-7, B-23; T-129 / HYG-024, migration 0140).
-// Policy kind: platform. Release 1 ships an empty catalogue and keeps console writes closed.
+// Policy kind: platform. Catalogue rows and the console writer: drizzle/0429.
 // Clinic reads go solely through feature_flag_on(p_key) bound to app.tenant_id.
 export const platformFeatureFlags = pgTable(
   "platform_feature_flags",
@@ -619,9 +620,184 @@ export const tenantFeatureFlags = pgTable(
       .notNull()
       .references(() => authUser.id, { onDelete: "restrict" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    reason: text("reason"), // 0429
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.flagKey] }),
     check("tenant_feature_flags_dec_chk", sql`${t.decisionRef} ~ '^DEC-[0-9]{3,5}$'`),
+    check("tenant_feature_flags_reason_check", sql`${t.reason} is null or length(btrim(${t.reason})) between 3 and 300`),
+  ],
+);
+
+// Gangguan & Pengumuman (0399, VENDOR-PLAN item 7). Policy kind platform: written by vendor_console_notice_* only; a clinic reads its open
+// ones through platform_notices_open(). A published text is fixed, its history append-only (platform_notice_guard).
+export const platformNotices = pgTable(
+  "platform_notices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    commandKey: text("command_key").notNull(),
+    kind: text("kind", { enum: ["incident", "maintenance", "announcement"] }).notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    audience: text("audience", { enum: ["all", "chosen"] }).notNull(),
+    parts: text("parts").array().notNull().default(sql`'{}'::text[]`),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    state: text("state").notNull().default("draft"),
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    publishedBy: uuid("published_by"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    // Only an incident: does it touch personal data, since when KlinikMu knew, when, how and to whom the clinic was told.
+    personalData: boolean("personal_data"),
+    knownAt: timestamp("known_at", { withTimezone: true }),
+    toldAt: timestamp("told_at", { withTimezone: true }),
+    toldHow: text("told_how"),
+    toldTo: text("told_to"),
+  },
+  (t) => [
+    unique("platform_notices_command_key").on(t.commandKey),
+    index("platform_notices_open_idx").on(t.publishedAt).where(sql`published_at is not null and closed_at is null`),
+    foreignKey({ name: "platform_notices_created_by_fk", columns: [t.createdBy], foreignColumns: [vendorStaff.id] }).onDelete("restrict"),
+    foreignKey({ name: "platform_notices_published_by_fk", columns: [t.publishedBy], foreignColumns: [vendorStaff.id] }).onDelete("restrict"),
+    check("platform_notices_check", sql`${t.kind} in ('incident','maintenance','announcement') and ${t.version} > 0`), // whole rule: drizzle/0399
+  ],
+);
+
+export const platformNoticeClinics = pgTable(
+  "platform_notice_clinics",
+  { noticeId: uuid("notice_id").notNull(), tenantId: uuid("tenant_id").notNull() },
+  (t) => [
+    primaryKey({ name: "platform_notice_clinics_pkey", columns: [t.noticeId, t.tenantId] }),
+    index("platform_notice_clinics_tenant_idx").on(t.tenantId),
+    foreignKey({ name: "platform_notice_clinics_notice_fk", columns: [t.noticeId], foreignColumns: [platformNotices.id] }).onDelete("restrict"),
+    foreignKey({ name: "platform_notice_clinics_tenant_fk", columns: [t.tenantId], foreignColumns: [tenantsRegistry.id] }).onDelete("restrict"),
+  ],
+);
+
+export const platformNoticeUpdates = pgTable(
+  "platform_notice_updates",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    noticeId: uuid("notice_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    staffId: uuid("staff_id").notNull(),
+    state: text("state").notNull(),
+    body: text("body"),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    internal: boolean("internal").notNull().default(false),
+    record: jsonb("record"),
+  },
+  (t) => [
+    index("platform_notice_updates_notice_idx").on(t.noticeId, t.at),
+    foreignKey({ name: "platform_notice_updates_notice_fk", columns: [t.noticeId], foreignColumns: [platformNotices.id] }).onDelete("restrict"),
+    foreignKey({ name: "platform_notice_updates_staff_fk", columns: [t.staffId], foreignColumns: [vendorStaff.id] }).onDelete("restrict"),
+  ],
+);
+
+// Periksa akses tim (0400): another platform owner confirmed that the person still needs these roles. Append-only.
+export const vendorAccessReviews = pgTable(
+  "vendor_access_reviews",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    staffId: uuid("staff_id").notNull(),
+    roles: text("roles").array().notNull(),
+    reviewedBy: uuid("reviewed_by").notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("vendor_access_reviews_staff_idx").on(t.staffId, t.reviewedAt),
+    foreignKey({ name: "vendor_access_reviews_staff_fk", columns: [t.staffId], foreignColumns: [vendorStaff.id] }).onDelete("restrict"),
+    foreignKey({ name: "vendor_access_reviews_by_fk", columns: [t.reviewedBy], foreignColumns: [vendorStaff.id] }).onDelete("restrict"),
+    check("vendor_access_reviews_check", sql`${t.reviewedBy} <> ${t.staffId} and cardinality(${t.roles}) > 0`),
+  ],
+);
+
+// 0402: whom KlinikMu calls at the clinic (one per clinic) and the notes about what was agreed (append-only, withdrawn, never changed).
+// Written and read only by vendor_console_clinic_* and vendor_console_tenant_detail.
+export const vendorClinicContacts = pgTable(
+  "vendor_clinic_contacts",
+  {
+    tenantId: uuid("tenant_id").primaryKey().references(() => tenantsRegistry.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    position: text("position").notNull(),
+    whatsapp: text("whatsapp"),
+    email: text("email"),
+    updatedBy: uuid("updated_by").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [check("vendor_clinic_contacts_reach_check", sql`${t.whatsapp} is not null or ${t.email} is not null`)], // whole rules: drizzle/0402
+);
+export const vendorClinicNotes = pgTable(
+  "vendor_clinic_notes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull().references(() => tenantsRegistry.id, { onDelete: "restrict" }),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    staffId: uuid("staff_id").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    body: text("body").notNull(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    withdrawnBy: uuid("withdrawn_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [unique("vendor_clinic_notes_command_key").on(t.commandKey), index("vendor_clinic_notes_tenant_idx").on(t.tenantId, t.at)],
+);
+
+// 0554: the company names a clinic had, and one that waits for its second person. Written and read only by vendor_console_clinic_name_* and
+// tenant_bill_names (src/modules/vendor/tenants/names.ts). Every check: drizzle/0554.
+export const tenantNameChanges = pgTable(
+  "tenant_name_changes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull().references(() => tenantsRegistry.id, { onDelete: "restrict" }),
+    oldName: text("old_name").notNull(),
+    newName: text("new_name").notNull(),
+    reason: text("reason").notNull(),
+    state: text("state").notNull().default("pending"),
+    requestedBy: uuid("requested_by").notNull().references(() => vendorStaff.id, { onDelete: "restrict" }),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    decidedBy: uuid("decided_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [uniqueIndex("tenant_name_changes_pending_key").on(t.tenantId).where(sql`${t.state} = 'pending'`), index("tenant_name_changes_tenant_idx").on(t.tenantId, t.requestedAt)],
+);
+
+// 0415 (IAM-15): account recovery through KlinikMu, for an Owner, an account of several clinics and a person of the team. Written and read only by
+// vendor_console_recovery_*, account_recovery_help_* and platform_recovery_* (src/modules/vendor/recovery). Every check: drizzle/0415.
+export const platformRecoveryRequests = pgTable(
+  "platform_recovery_requests",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    accountId: uuid("account_id").notNull(),
+    tenantId: uuid("tenant_id"),
+    staffId: uuid("staff_id"),
+    vendorStaffId: uuid("vendor_staff_id").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    state: text("state").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    wantedBy: uuid("wanted_by"),
+    wantedNote: text("wanted_note"),
+    askedBy: uuid("asked_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    askedAs: text("asked_as"),
+    askedAt: timestamp("asked_at", { withTimezone: true }),
+    reachedBy: text("reached_by"),
+    metBy: text("met_by"),
+    identityNote: text("identity_note"),
+    approvedBy: uuid("approved_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    tokenHash: text("token_hash"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
+    reviewedBy: uuid("reviewed_by").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("platform_recovery_requests_token_key").on(t.tokenHash),
+    index("platform_recovery_requests_tenant_idx").on(t.tenantId, t.createdAt),
+    index("platform_recovery_requests_created_idx").on(t.createdAt),
   ],
 );

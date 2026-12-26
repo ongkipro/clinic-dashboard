@@ -12,11 +12,7 @@ const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "E
 // Domain refusals stored by runCommand: a replay of the same key gets the same refusal without running.
 const STORED = new Set(["ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class CostError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CostError extends CommandError {}
 const asError = (e: unknown): CostError | null => {
   if (e instanceof CostError) return e;
   const m = CODE.exec((e as { message?: string }).message ?? "");

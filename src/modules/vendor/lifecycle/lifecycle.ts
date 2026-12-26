@@ -115,16 +115,21 @@ export async function tenantLifecycleStatus(db: pg.ClientBase): Promise<{ state:
 // Konsol Vendor › Detail Tenant › Siklus Hidup (G-04; 19 §3, PR-56/57). Console entry points bound to the vendor session: the
 // requester roles come from vendor_request_roles (suspension, exit: vendor finance or support; reactivation: platform owner); a
 // different platform owner approves; approval never applies (applyLifecycleRequest above does, on clinic_executor).
-export type ConsoleLifecycleKind = "suspension" | "reactivation" | "exit";
+export type ConsoleLifecycleKind = LifecycleRequestKind;
 export type LifecycleRequestRow = {
   id: string; kind: ConsoleLifecycleKind; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
   requested_by: string | null; requested_at: string; decided_by: string | null; decided_at: string | null; decision_reason: string | null;
   consumed: boolean; mine: boolean;
   // 0152: when the executor applied it, and why an approved, unapplied request cannot be applied (null: the worker will apply it).
   applied_at: string | null; blocked: string | null;
+  // 0404, a closure only: the export the clinic took, or why there is none and how and when it was told.
+  handover: { export_on?: string; files?: number | null; no_export?: string; told_by?: string; told_on?: string } | null;
 };
 export const requestLifecycle = (db: pg.Pool, c: ConsoleCall, tenantId: string | null, kind: string, reason: string) =>
   call<{ id: string }>(db, `select vendor_console_lifecycle_request($1, $2, $3, $4, $5) as r`, [c.token, c.ip, tenantId, kind, reason], { tenant: tenantId });
+// 0404: closing a clinic that left (exit to closed). Refused without an export taken since, unless the reason and the notice are written down.
+export const requestClosure = (db: pg.Pool, c: ConsoleCall, tenantId: string | null, i: { reason: string; noExport: string; toldBy: string | null; toldOn: string | null }) =>
+  call<{ id: string }>(db, `select vendor_console_closure_request($1, $2, $3, $4, $5, $6, $7) as r`, [c.token, c.ip, tenantId, i.reason, i.noExport, i.toldBy, i.toldOn], { tenant: tenantId });
 export const decideLifecycle = (db: pg.Pool, c: ConsoleCall, requestId: string | null, approve: boolean, reason: string) =>
   call<{ state: "approved" | "rejected" }>(db, `select vendor_console_lifecycle_decide($1, $2, $3, $4, $5) as r`, [c.token, c.ip, requestId, approve, reason], { object: requestId });
 export const cancelLifecycle = (db: pg.Pool, c: ConsoleCall, requestId: string | null) =>

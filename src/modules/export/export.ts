@@ -4,29 +4,27 @@
 // - Canonical manifest binds (version, tenantId, exportId, generation, completedAt, files[]) deterministically.
 // - Release verification checks sha256(manifest_json) === manifest_sha256, rejects duplicate paths,
 //   missing/extra files, kind mismatches, and byte/hash tampering 1-to-1 before streaming a single byte.
-// - Explicit pilot ceilings enforced before buffering: MAX_FILE_BYTES=20 MiB, MAX_TOTAL_BYTES=256 MiB, MAX_ENTRIES=10_000.
+// - Ceilings enforced before buffering: MAX_FILE_BYTES per file, MAX_ENTRIES, and MAX_TOTAL_BYTES for what stays in the database or in memory;
+//   an export in the object store has no total (0452): built, stored and downloaded one file at a time.
 // - Decoupled purge plan: ready past expires_at -> expired+purged; failed past requested_at+24h -> purged keeping failed+error_code.
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import type { StepUp } from "../../auth/server";
 import { CommandError, type ErrorCode } from "../../lib/command";
+import { EXPIRY_MS, EXPORTABLE_STATES, expiresAt, type ExportState } from "./state";
 
+export * from "./state";
 export type { StepUp };
 
-export const EXPIRY_MS = 24 * 60 * 60 * 1000; // PR-52 Scenario: 24 hours from completed_at
 export const RATE = { requests: 5, windowMs: 5 * 60 * 1000 } as const; // RATE-5: <= 5 per 5 min per user
 export const MANIFEST_PATH = "manifest.json";
 export const MAX_ATTEMPTS = 3;
-// lazy: bytea in DB; upgrade = S3-compatible object-store adapter via ARCH-9 config when an export approaches pilot ceilings.
-export const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB
-export const MAX_TOTAL_BYTES = 256 * 1024 * 1024; // 256 MiB
-export const MAX_ENTRIES = 10_000;
+export const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB; a longer list goes on in "<name>-2.csv"
+export const MAX_TOTAL_BYTES = 256 * 1024 * 1024; // 256 MiB: without an object store the files are bytea in the database, and up to here a download is checked whole
+export const MAX_ENTRIES = 200_000; // export_finish refuses more (0452)
 
-export const STATES = ["queued", "running", "ready", "failed", "expired"] as const;
-export type ExportState = (typeof STATES)[number];
 export const FILE_KINDS = ["fhir", "pdf", "csv", "media"] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
-export const EXPORTABLE_STATES = ["live", "suspended", "exit"] as const;
 
 export type ExportFile = { path: string; kind: FileKind; bytes: Uint8Array };
 export type ManifestEntry = { path: string; kind: FileKind; sha256: string; size: number };
@@ -79,20 +77,24 @@ export function buildManifest(o: {
   completedAt: Date;
   files: readonly ExportFile[];
 }): Manifest {
+  assertPilotCeilings(o.files);
+  return manifestOf({ ...o, entries: o.files.map((f) => ({ path: f.path, kind: f.kind, sha256: sha256(f.bytes), size: f.bytes.byteLength })) });
+}
+
+/** The manifest of files that are already stored: nothing but their names, sizes and hashes in memory. */
+export function manifestOf(o: { tenantId: string; exportId: string; generation: number; completedAt: Date; entries: readonly ManifestEntry[] }): Manifest {
   if (!Number.isInteger(o.generation) || o.generation < 1) {
     throw new ExportRuleError("ERR_INVALID_INPUT", "generation");
   }
-  assertPilotCeilings(o.files);
+  if (o.entries.length > MAX_ENTRIES) throw new ExportRuleError("ERR_INVALID_INPUT", "export_too_many_entries");
   const seen = new Set<string>();
-  for (const f of o.files) {
+  for (const f of o.entries) {
     if (!safePath(f.path)) throw new ExportRuleError("ERR_INVALID_INPUT", "invalid_path");
     if (!FILE_KINDS.includes(f.kind)) throw new ExportRuleError("ERR_INVALID_INPUT", "kind");
     if (seen.has(f.path)) throw new ExportRuleError("ERR_INVALID_INPUT", "duplicate_path");
     seen.add(f.path);
   }
-  const files = [...o.files]
-    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-    .map((f) => ({ path: f.path, kind: f.kind, sha256: sha256(f.bytes), size: f.bytes.byteLength }));
+  const files = [...o.entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
     version: 1,
     tenantId: o.tenantId,
@@ -208,23 +210,6 @@ export function verifyManifest(m: Manifest, files: readonly ExportFile[]): strin
   return out;
 }
 
-export const expiresAt = (completedAt: Date): Date => new Date(completedAt.getTime() + EXPIRY_MS);
-
-export type DownloadDecision = { ok: true } | { ok: false; code: "ERR_EXPIRED" | "ERR_VERSION_CONFLICT"; reason: string };
-
-export function canDownload(
-  e: { state: ExportState; completedAt: Date | null; purgedAt?: Date | null; tenantState?: string },
-  now: Date,
-): DownloadDecision {
-  if (e.tenantState && !(EXPORTABLE_STATES as readonly string[]).includes(e.tenantState)) {
-    return { ok: false, code: "ERR_VERSION_CONFLICT", reason: `tenant_${e.tenantState}` };
-  }
-  if (e.state === "expired" || e.purgedAt) return { ok: false, code: "ERR_EXPIRED", reason: "expired" };
-  if (e.state !== "ready" || !e.completedAt) return { ok: false, code: "ERR_VERSION_CONFLICT", reason: `not_ready:${e.state}` };
-  if (now.getTime() >= expiresAt(e.completedAt).getTime()) return { ok: false, code: "ERR_EXPIRED", reason: "expired" };
-  return { ok: true };
-}
-
 export type PurgeCandidate = {
   id: string;
   state: ExportState;
@@ -273,58 +258,120 @@ export function checkRequest(c: RequestCheck): void {
   if (c.tenantInFlight > 0) throw new ExportRuleError("ERR_VERSION_CONFLICT", "export_in_progress");
 }
 
-// Store-only ZIP (zero dependency; CRC-32 from node:zlib). Pilot ceiling MAX_ENTRIES=10_000 & MAX_TOTAL_BYTES=256 MiB << ZIP32 limit.
+// Store-only ZIP (zero dependency; CRC-32 from node:zlib). One file is at most MAX_FILE_BYTES; an archive with more than 65,535 files or 4 GiB gets
+// the ZIP64 records (APPNOTE 4.3.14, 4.3.15, 4.5.3), which Windows, macOS and every current unzip read.
 const U32 = 0xffffffff;
+const ZIP64_OFFSET = 12;
+type ZipClock = { time: number; date: number };
+const zipClock = (at: Date): ZipClock => ({
+  time: ((at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | Math.floor(at.getUTCSeconds() / 2)) & 0xffff,
+  date: (((at.getUTCFullYear() - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate()) & 0xffff,
+});
+function zipEntry(path: string, data: Buffer, offset: number, at: ZipClock): { local: Buffer; central: Buffer } {
+  const name = Buffer.from(path, "utf8");
+  const crc = crc32(data) >>> 0;
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0x0800, 6);
+  local.writeUInt16LE(at.time, 10);
+  local.writeUInt16LE(at.date, 12);
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(data.byteLength, 18);
+  local.writeUInt32LE(data.byteLength, 22);
+  local.writeUInt16LE(name.byteLength, 26);
+  const far = offset >= U32;
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(far ? 45 : 20, 6);
+  central.writeUInt16LE(0x0800, 8);
+  central.writeUInt16LE(at.time, 12);
+  central.writeUInt16LE(at.date, 14);
+  central.writeUInt32LE(crc, 16);
+  central.writeUInt32LE(data.byteLength, 20);
+  central.writeUInt32LE(data.byteLength, 24);
+  central.writeUInt16LE(name.byteLength, 28);
+  central.writeUInt16LE(far ? ZIP64_OFFSET : 0, 30);
+  central.writeUInt32LE(far ? U32 : offset, 42);
+  const extra = Buffer.alloc(far ? ZIP64_OFFSET : 0);
+  if (far) {
+    extra.writeUInt16LE(1, 0);
+    extra.writeUInt16LE(8, 2);
+    extra.writeBigUInt64LE(BigInt(offset), 4);
+  }
+  return { local: Buffer.concat([local, name]), central: Buffer.concat([central, name, extra]) };
+}
+function zipEnd(count: number, cdSize: number, cdOffset: number): Buffer {
+  const big = count >= 0xffff || cdSize >= U32 || cdOffset >= U32;
+  const wide = Buffer.alloc(big ? 76 : 0);
+  if (big) {
+    wide.writeUInt32LE(0x06064b50, 0);
+    wide.writeBigUInt64LE(BigInt(44), 4);
+    wide.writeUInt16LE(45, 12);
+    wide.writeUInt16LE(45, 14);
+    wide.writeBigUInt64LE(BigInt(count), 24);
+    wide.writeBigUInt64LE(BigInt(count), 32);
+    wide.writeBigUInt64LE(BigInt(cdSize), 40);
+    wide.writeBigUInt64LE(BigInt(cdOffset), 48);
+    wide.writeUInt32LE(0x07064b50, 56);
+    wide.writeBigUInt64LE(BigInt(cdOffset + cdSize), 64);
+    wide.writeUInt32LE(1, 72);
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Math.min(count, 0xffff), 8);
+  end.writeUInt16LE(Math.min(count, 0xffff), 10);
+  end.writeUInt32LE(Math.min(cdSize, U32), 12);
+  end.writeUInt32LE(Math.min(cdOffset, U32), 16);
+  return Buffer.concat([wide, end]);
+}
+
 export function zipStore(files: readonly { path: string; bytes: Uint8Array }[], at: Date): Uint8Array {
-  if (files.length > 0xffff) throw new ExportRuleError("ERR_INVALID_INPUT", "too_many_files");
-  const dosTime = ((at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | Math.floor(at.getUTCSeconds() / 2)) & 0xffff;
-  const dosDate = (((at.getUTCFullYear() - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate()) & 0xffff;
-  const locals: Buffer[] = [];
+  const clock = zipClock(at);
+  const parts: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const f of files) {
-    const name = Buffer.from(f.path, "utf8");
     const data = Buffer.from(f.bytes);
-    if (data.byteLength >= U32 || offset >= U32) throw new ExportRuleError("ERR_INVALID_INPUT", "too_large");
-    const crc = crc32(data) >>> 0;
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(0, 8);
-    local.writeUInt16LE(dosTime, 10);
-    local.writeUInt16LE(dosDate, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.byteLength, 18);
-    local.writeUInt32LE(data.byteLength, 22);
-    local.writeUInt16LE(name.byteLength, 26);
-    local.writeUInt16LE(0, 28);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(dosTime, 12);
-    central.writeUInt16LE(dosDate, 14);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(data.byteLength, 20);
-    central.writeUInt32LE(data.byteLength, 24);
-    central.writeUInt16LE(name.byteLength, 28);
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, name, data);
-    centrals.push(central, name);
-    offset += local.byteLength + name.byteLength + data.byteLength;
+    const e = zipEntry(f.path, data, offset, clock);
+    parts.push(e.local, data);
+    centrals.push(e.central);
+    offset += e.local.byteLength + data.byteLength;
   }
   const cd = Buffer.concat(centrals);
-  if (offset >= U32 || cd.byteLength >= U32) throw new ExportRuleError("ERR_INVALID_INPUT", "too_large");
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(cd.byteLength, 12);
-  end.writeUInt32LE(offset, 16);
-  return new Uint8Array(Buffer.concat([...locals, cd, end]));
+  return new Uint8Array(Buffer.concat([...parts, cd, zipEnd(files.length, cd.byteLength, offset)]));
+}
+
+/** The archive piece by piece, one file in memory at a time. Each file is held against the manifest before a byte of it leaves; one that does not
+ *  fit ends the download in an error, and the browser keeps nothing. */
+export async function* zipPieces(m: Manifest, load: (path: string) => Promise<Uint8Array>, at: Date): AsyncGenerator<Uint8Array> {
+  const clock = zipClock(at);
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const e of [null, ...m.files]) {
+    const data = Buffer.from(e ? await load(e.path) : manifestBytes(m));
+    if (e && (data.byteLength !== e.size || sha256(data) !== e.sha256)) throw new ExportRuleError("ERR_VERSION_CONFLICT", "manifest_integrity:changed");
+    const z = zipEntry(e ? e.path : MANIFEST_PATH, data, offset, clock);
+    centrals.push(z.central);
+    offset += z.local.byteLength + data.byteLength;
+    yield z.local;
+    yield data;
+  }
+  const cd = Buffer.concat(centrals);
+  yield cd;
+  yield zipEnd(centrals.length, cd.byteLength, offset);
+}
+/** The exact length of zipPieces, known before the first file is read. */
+export function zipSize(m: Manifest): number {
+  let offset = 0;
+  let cd = 0;
+  for (const e of [{ path: MANIFEST_PATH, size: manifestBytes(m).byteLength }, ...m.files]) {
+    const name = Buffer.byteLength(e.path);
+    cd += 46 + name + (offset >= U32 ? ZIP64_OFFSET : 0);
+    offset += 30 + name + e.size;
+  }
+  return offset + cd + zipEnd(m.files.length + 1, cd, offset).byteLength;
 }
 
 export function exportZip(m: Manifest, files: readonly ExportFile[], at: Date): Uint8Array {
@@ -371,21 +418,68 @@ export const pdfPath = (n: number, version: number, recordId: string): string =>
   `rekam-medis/pasien-${String(n).padStart(5, "0")}/rekam-${recordId}-v${version}.pdf`;
 export const mediaPath = (n: number, mediaId: string, ext: string): string =>
   `media/pasien-${String(n).padStart(5, "0")}/media-${mediaId}.${ext.replace(/[^a-z0-9]/gi, "").toLowerCase() || "bin"}`;
-export const csvPath = (family: string): string => `csv/${family}.csv`;
+export const signaturePath = (n: number, consentId: string): string => `media/pasien-${String(n).padStart(5, "0")}/tanda-tangan-${consentId}.png`;
+export const csvPath = (family: string, part = 1): string => `csv/${family}${part > 1 ? `-${part}` : ""}.csv`;
 
-export const CSV_FAMILIES = [
-  "pasien",
-  "kunjungan",
-  "tagihan",
-  "baris_tagihan",
-  "pembayaran",
-  "paket",
-  "saldo",
-  "piutang",
-  "jurnal",
-  "baris_jurnal",
-  "lead",
-  "percakapan",
-  "pesan_wa",
-] as const;
-export type CsvFamily = (typeof CSV_FAMILIES)[number];
+/** The lists that public.export_rows (0452) reads, each with its columns in the order of the CSV. */
+export const ROW_FAMILIES = {
+  cabang: [
+    "id", "code", "name", "timezone", "address", "whatsapp_number", "licence_number",
+  ],
+  staf: [
+    "id", "name", "roles", "created_at",
+  ],
+  katalog: [
+    "catalog_version_id", "item_id", "kind", "code", "version", "state", "name", "category", "normal_price", "created_at",
+  ],
+  janji_temu: [
+    "id", "branch_id", "patient_id", "catalog_version_id", "performer_staff_id", "starts_at", "ends_at", "state", "state_reason", "state_changed_at",
+    "rescheduled_to", "channel", "source", "campaign", "note", "created_as", "created_at",
+  ],
+  persetujuan_data: [
+    "id", "patient_id", "purpose", "text_version", "text", "granted_at", "granted_by", "granted_as", "grant_channel", "withdrawn_at", "withdrawn_by",
+    "withdrawn_as", "withdraw_channel", "withdraw_reason",
+  ],
+  persetujuan_tindakan: [
+    "id", "branch_id", "patient_id", "visit_id", "examination_id", "version", "state", "signer", "guardian_name", "guardian_relation", "captured_by",
+    "captured_as", "captured_at", "consent_text", "content_hash", "signature_sha256", "superseded_at", "superseded_by_id", "withdrawn_at",
+    "withdrawn_by", "withdrawn_as", "withdraw_reason", "refuse_reason",
+  ],
+  keterangan_pasien: [
+    "id", "branch_id", "patient_id", "visit_id", "kind", "value", "provenance", "reported_by", "reported_as", "reported_at", "decision",
+    "corrected_value", "clear_reason", "decided_by", "decided_at",
+  ],
+  alat_tindakan: [
+    "id", "execution_id", "branch_id", "patient_id", "visit_id", "device", "device_type", "area", "settings", "corrects", "recorded_by",
+    "recorded_as", "recorded_at",
+  ],
+  resep: [
+    "prescription_id", "branch_id", "visit_id", "patient_id", "prescriber", "state", "is_acute", "signed_at", "valid_until", "weight_kg",
+    "created_at", "item_id", "item", "signa", "quantity", "repeats", "supply_days", "external_use", "removed_at",
+  ],
+  keluhan: [
+    "id", "branch_id", "patient_id", "visit_id", "kind", "source", "triage", "category", "summary", "state", "due_at", "assigned_to", "reported_by",
+    "created_at", "resolved_at", "resolved_by", "resolution_outcome", "resolution_note",
+  ],
+  insiden: [
+    "id", "branch_id", "classification", "occurred_at", "patient_id", "visit_id", "execution_id", "complaint_id", "summary", "immediate_response",
+    "state", "reported_by", "reported_at", "investigation", "root_cause", "investigated_at", "corrective_action", "report_recipient", "submitted_at",
+    "submission_ref", "closed_at",
+  ],
+  stok: [
+    "batch_id", "branch_id", "item_id", "item", "unit", "batch_no", "expiry", "quantity", "state", "hold_reason", "received_at",
+  ],
+  mutasi_stok: [
+    "id", "branch_id", "item_id", "batch_id", "kind", "quantity", "balance_after", "reason", "source_kind", "source_id", "created_by", "created_as",
+    "created_at",
+  ],
+  // 0514: what came along from the system before this one, the attendance with its corrections, uang duduk and the typed lines of every pay sheet
+  riwayat_sistem_lama: ["id", "patient_id", "kind", "branch_id", "on", "treatment", "performer", "visit_count", "note", "import_state"],
+  kehadiran: ["id", "attendance_id", "branch_id", "staff_id", "work_date", "came_at", "left_at", "reason", "entered_by", "entered_as", "entered_at"],
+  bayaran: [
+    "id", "sheet_id", "period", "state", "paid_at", "staff_id", "branch_id", "kind", "for_period", "shifts", "amount", "reason", "entered_by", "entered_at",
+    "voided_at",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+export type RowFamily = keyof typeof ROW_FAMILIES;
+export const ROW_FAMILY_NAMES = Object.keys(ROW_FAMILIES) as RowFamily[];

@@ -8,11 +8,7 @@ import { CommandError, type ErrorCode } from "../../../lib/command";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT"]);
 
-export class BranchError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class BranchError extends CommandError {}
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -30,29 +26,60 @@ export type Branch = {
   id: string; code: string; name: string; timezone: Timezone; address: string | null; mapUrl: string | null; whatsappNumber: string | null;
   licenceNumber: string | null; nib: string | null; facilityCode: string | null; satusehatOrgId: string | null; responsibleStaffId: string | null;
   publishFrom: Date | null; publishUntil: Date | null;
+  closesOn: string | null; closedAt: Date | null; // the last day open; closed for good (0588)
 };
 const branchRow = (r: Record<string, unknown>): Branch => ({
   id: r.id as string, code: r.code as string, name: r.name as string, timezone: r.timezone as Timezone, address: (r.address as string | null) ?? null,
   mapUrl: (r.map_url as string | null) ?? null, whatsappNumber: (r.whatsapp_number as string | null) ?? null, licenceNumber: (r.licence_number as string | null) ?? null,
   nib: (r.nib as string | null) ?? null, facilityCode: (r.facility_code as string | null) ?? null, satusehatOrgId: (r.satusehat_org_id as string | null) ?? null,
   responsibleStaffId: (r.responsible_staff_id as string | null) ?? null, publishFrom: (r.publish_from as Date | null) ?? null, publishUntil: (r.publish_until as Date | null) ?? null,
+  closesOn: (r.last_day as string | null) ?? null, closedAt: (r.closed_at as Date | null) ?? null,
 });
 
 // SET-46: the licence data required before clinical go-live (plan r1 open point 3).
-export const licenceComplete = (b: Branch) => !!(b.licenceNumber && b.nib && b.responsibleStaffId && b.satusehatOrgId);
+export const licenceGaps = (b: Branch): string[] =>
+  [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter((x): x is string => !!x);
+export const licenceComplete = (b: Branch) => licenceGaps(b).length === 0;
 
+/** Every branch, the closed ones last. A choice for new work leaves those out (`!b.closedAt`); history and reports keep them. */
 export async function listBranches(db: pg.ClientBase): Promise<Branch[]> {
-  return (await db.query(`select * from branches order by name, code`)).rows.map(branchRow);
+  return (await db.query(`select *, closes_on::text as last_day from branches order by closed_at is not null, name, code`)).rows.map(branchRow);
 }
+/** The branch a page of one branch opens on: the one its address names, else the active one, else the only one. Without an answer the page
+ *  asks (AskBranch in pembelian/frame.tsx) and never shows the first branch as if it were all. `branches`: the ones this person may read. */
+export const branchOf = <B extends { id: string }>(branches: readonly B[], asked: string | undefined, active: string | null | undefined): B | undefined =>
+  branches.find((b) => b.id === asked) ?? branches.find((b) => b.id === active) ?? (branches.length === 1 ? branches[0] : undefined);
 export async function getBranch(db: pg.ClientBase, id: string): Promise<Branch | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-  const r = (await db.query(`select * from branches where id = $1`, [id])).rows[0];
+  const r = (await db.query(`select *, closes_on::text as last_day from branches where id = $1`, [id])).rows[0];
   return r ? branchRow(r) : null;
 }
 
 export async function createBranch(db: pg.ClientBase, i: { code: string; name: string; timezone: string }): Promise<string> {
   return (await call(() => db.query(`select branch_create($1, $2, $3) as id`, [i.code, i.name, i.timezone]))).rows[0].id;
 }
+
+export async function setCode(db: pg.ClientBase, branchId: string, code: string): Promise<void> {
+  await call(() => db.query(`select branch_set_code($1, $2)`, [branchId, code]));
+}
+
+// Closing a branch (0588): a last day stops new work after it; the branch closes when nothing that `stops` is left; both can be undone.
+export const LEFT = ["appointments", "visits", "cash", "stock", "transfers", "orders", "deposits", "refunds", "money", "waitlist", "receivables", "staff"] as const;
+export type Left = { kind: (typeof LEFT)[number]; n: number; after: number; stops: boolean };
+export type Closing = { closed_by: string | null; code_used: boolean; last: boolean; left: Left[] };
+export const closingOf = async (db: pg.ClientBase, branchId: string): Promise<Closing> => (await call(() => db.query(`select branch_close_get($1) as r`, [branchId]))).rows[0].r;
+export async function planClosing(db: pg.ClientBase, branchId: string, last: string | null): Promise<void> {
+  await call(() => db.query(`select branch_close_plan($1, $2::date)`, [branchId, last]));
+}
+export async function closeBranch(db: pg.ClientBase, branchId: string): Promise<void> {
+  await call(() => db.query(`select branch_close($1)`, [branchId]));
+}
+export async function reopenBranch(db: pg.ClientBase, branchId: string): Promise<void> {
+  await call(() => db.query(`select branch_reopen($1)`, [branchId]));
+}
+export type BranchChange = { key: string; before: unknown; after: unknown };
+export const branchHistory = async (db: pg.ClientBase, branchId: string): Promise<{ at: string; section: string; by: string | null; changes: BranchChange[] | null }[]> =>
+  (await call(() => db.query(`select branch_history($1) as r`, [branchId]))).rows[0].r;
 
 export type ProfileFields = Partial<{
   name: string; timezone: string; address: string; whatsapp_number: string; map_url: string; licence_number: string; nib: string;
@@ -77,8 +104,9 @@ export async function weeklyHours(db: pg.ClientBase, branchId: string): Promise<
 }
 
 export type Closure = { id: string; date: string; from: string | null; until: string | null; reason: string };
-export async function addClosure(db: pg.ClientBase, branchId: string, c: { date: string; from?: string | null; until?: string | null; reason: string }): Promise<string> {
-  return (await call(() => db.query(`select branch_closure_add($1, $2::date, $3::time, $4::time, $5) as id`, [branchId, c.date, c.from ?? null, c.until ?? null, c.reason]))).rows[0].id;
+// HYG-AUDIT-117: refused `appointment_conflict` over a live appointment unless overAppointments (an emergency closure) is set.
+export async function addClosure(db: pg.ClientBase, branchId: string, c: { date: string; from?: string | null; until?: string | null; reason: string; overAppointments?: boolean }): Promise<string> {
+  return (await call(() => db.query(`select branch_closure_add($1, $2::date, $3::time, $4::time, $5, $6) as id`, [branchId, c.date, c.from ?? null, c.until ?? null, c.reason, c.overAppointments ?? false]))).rows[0].id;
 }
 export async function removeClosure(db: pg.ClientBase, id: string): Promise<void> {
   await call(() => db.query(`select branch_closure_remove($1)`, [id]));

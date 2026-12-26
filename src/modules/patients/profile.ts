@@ -7,7 +7,7 @@ import type pg from "pg";
 import type { Role } from "../../auth/policy";
 import { CommandError } from "../../lib/command";
 import { type ConsentChannel, type ConsentRow, type Outcome, patientConsents, type WithdrawRefusal, withdrawConsent } from "./consents/consents";
-import { getPatient, type PatientView } from "./patients";
+import { call, getPatient, type PatientView } from "./patients";
 
 type ClinicalSection = "rekam-medis" | "foto" | "resep";
 export type SectionId = "ringkasan" | "wali" | "persetujuan" | "kunjungan" | "paket-saldo" | ClinicalSection;
@@ -19,7 +19,9 @@ export const PROFILE_READERS: readonly Role[] = [
 ];
 // Who sees each clinical section (07:44-50): examination and plan, intake photos, prescriptions.
 const CLINICAL: Record<ClinicalSection, readonly Role[]> = {
-  "rekam-medis": ["doctor", "facility_head", "records_officer", "nurse", "therapist"],
+  // Nurse and therapist do not open the examination notes (record_get refuses them; ACCESS-04, provisional until the responsible doctor
+  // answers): the plan, the allergies, the consent and the sessions of the visit are in Ruang Tindakan.
+  "rekam-medis": ["doctor", "facility_head", "records_officer"],
   foto: ["doctor", "facility_head", "records_officer", "bc", "nurse", "therapist"],
   resep: ["doctor", "pharmacist", "facility_head", "records_officer"],
 };
@@ -55,4 +57,11 @@ export async function withdrawFromProfile(
   const own = (await patientConsents(db, i.patientId)).some((c) => c.id === i.consentId);
   if (!own) throw new CommandError("ERR_NOT_FOUND");
   return withdrawConsent(db, key, { consentId: i.consentId, channel: i.channel, reason: i.reason });
+}
+
+// "Sudah dibayar, belum dikerjakan" (GAPS N03, 0226): services paid at a bill whose treatment has not started. For the money readers
+// (kasir_reader decides); front office and manager see their active branch's bills. A list of work: no amount.
+export type PaidNotDone = { name: string; quantity: number; at: string; branch: string };
+export async function paidNotDone(db: pg.ClientBase, patientId: string): Promise<PaidNotDone[]> {
+  return call(async () => (await db.query(`select patient_paid_not_done($1) as r`, [patientId])).rows[0].r as PaidNotDone[]);
 }

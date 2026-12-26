@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { STORAGE_KINDS, VENDOR_PROFILE_FIELDS, type VendorProfileField } from "../schema";
+import { LEGAL_NAME } from "../tenants/legal-name";
 
 export type VendorRole = "platform_owner" | "onboarding" | "support" | "vendor_finance" | "vendor_auditor";
 export type VendorActor = { accountId: string; vendorRole: VendorRole };
@@ -66,7 +67,7 @@ export async function assertProductionGoLive(db: pg.ClientBase, env: DeployEnv =
 }
 
 const TEXT_RULES: Record<VendorProfileField, RegExp> = {
-  legal_name: /^(PT|CV|Koperasi|Yayasan|Perum|Persero) [\p{L}\p{N}][\p{L}\p{N} .,&'()-]{1,119}$/u,
+  legal_name: LEGAL_NAME,
   nib: /^[0-9]{13}$/,
   pse_number: /^[0-9A-Za-z./-]{4,60}$/,
   npwp: /^[0-9]{15,16}$/,
@@ -185,12 +186,12 @@ function validateReason(reason: string) {
   }
 }
 
-// Strict calendar date (Date.parse accepts 2026-02-31), not in the future.
+// Strict calendar date (Date.parse accepts 2026-02-31), from 2000 to today in Jakarta: the rule of vendor_console_residency_opinion_set (0146).
 function isPastOrTodayDate(v: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  return d.toISOString().slice(0, 10) === v && d.getTime() <= Date.now();
+  return d.toISOString().slice(0, 10) === v && v >= "2000-01-01" && v <= new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 }
 
 async function logChange(db: pg.ClientBase, actor: VendorActor, field: string, oldValue: unknown, newValue: unknown, reason: string) {

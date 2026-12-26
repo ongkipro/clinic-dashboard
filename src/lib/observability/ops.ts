@@ -1,5 +1,6 @@
 // Platform probe logic (GAP-04, OBS-2/OBS-3/OBS-4, DR-1), pure: no database, no Next.js (tests/observability/ops.test.ts).
-// projectOps keeps an explicit allowlist of the keys drizzle/0180_ops_probes.sql ops_health_snapshot returns, so a reader that returned
+// projectOps keeps an explicit allowlist of the keys ops_health_snapshot (drizzle/0180, `audit` since 0459) returns, plus the archiver's statistics
+// reset both readers add (probe.ts OPS_SQL, src/app/vendor/kesehatan/data.ts: every role may read pg_stat_archiver), so a reader that returned
 // more renders none of it. evaluate* turn a snapshot into ok/degraded plus reason codes against configured thresholds.
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -9,7 +10,9 @@ export type OpsSnapshot = {
   at: string;
   worker: { workers: number; lastBeatAt: string | null; beatAgeSeconds: number | null; ok: boolean | null; tick: number | null; errorCount: number | null; failingSeconds: number | null };
   outbox: { pending: number; oldestPendingSeconds: number | null; deadLetter: number };
-  backup: { lastAt: string | null; ageSeconds: number | null; walReadable: boolean; walArchivedAt: string | null; walFailedAt: string | null };
+  backup: { lastAt: string | null; ageSeconds: number | null; walReadable: boolean; walArchivedAt: string | null; walFailedAt: string | null; walStatsResetAt: string | null };
+  // the audit log's daily check and copy: the oldest of all clinics; null before the first
+  audit: { clinics: number; broken: number; checkedAt: string | null; checkAgeSeconds: number | null; copiedAt: string | null; copyAgeSeconds: number | null };
 };
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -24,6 +27,7 @@ export function projectOps(raw: unknown): OpsSnapshot | null {
   const w = obj(r.worker);
   const o = obj(r.outbox);
   const b = obj(r.backup);
+  const a = obj(r.audit);
   const walReadable = b.wal_readable === true;
   return {
     at,
@@ -44,6 +48,11 @@ export function projectOps(raw: unknown): OpsSnapshot | null {
       walReadable,
       walArchivedAt: walReadable ? iso(b.wal_archived_at) : null,
       walFailedAt: walReadable ? iso(b.wal_failed_at) : null,
+      walStatsResetAt: walReadable ? iso(b.wal_stats_reset_at) : null,
+    },
+    audit: {
+      clinics: nat(a.clinics) ?? 0, broken: nat(a.broken) ?? 0, checkedAt: iso(a.checked_at), checkAgeSeconds: nat(a.check_age_seconds),
+      copiedAt: iso(a.copied_at), copyAgeSeconds: nat(a.copy_age_seconds),
     },
   };
 }
@@ -88,6 +97,28 @@ export function evaluateBackup(s: OpsSnapshot, t: Thresholds): Check {
   else if (b.ageSeconds > t.backupMaxAgeSeconds) reasons.push("backup_stale");
   // RPO signal (DR-1): the archiver's last failure is newer than its last success.
   if (b.walFailedAt && (!b.walArchivedAt || Date.parse(b.walFailedAt) > Date.parse(b.walArchivedAt))) reasons.push("wal_archive_failing");
+  // HYG-AUDIT-119: archiving recovered, but with archive-push-queue-max pgBackRest drops queued WAL and reports success, so the
+  // off-server copy may have a gap that only a backup finished after the failure closes (deploy/object-storage.md). "Finished" is enough:
+  // pgBackRest checks every WAL segment from a backup's start to its stop in the repository (archive-check, on by default), so a backup
+  // that itself lost a segment fails and backup.sh never records it. Crash recovery empties pg_stat_archiver, a failure included, and
+  // moves its stats_reset: a reset after the last backup counts as a failure too.
+  // WAL dropped while the bucket is healthy (written faster than it is archived) is a failure here too: the archive command fails once for each
+  // dropped file (ops/pgbackrest/pgbackrest-archive-push.sh).
+  // lazy: pg_stat_archiver cannot tell a drop from a short outage, so any failure asks for a new backup.
+  else if (b.lastAt && [b.walFailedAt, b.walStatsResetAt].some((t) => t && Date.parse(t) >= Date.parse(b.lastAt!))) reasons.push("wal_gap_possible");
+  return { status: reasons.length ? "degraded" : "ok", reasons };
+}
+
+// The audit log (SEC-5): checked and, with a bucket, copied once a day (src/workers/audit.ts). "off" until the first check (a run without the
+// executor login checks nothing). Two days leave room for one failed night.
+const AUDIT_MAX_AGE_SECONDS = 48 * 3600;
+export function evaluateAudit(s: OpsSnapshot): Check {
+  const a = s.audit;
+  if (a.checkAgeSeconds === null) return { status: "off", reasons: [] };
+  const reasons: string[] = [];
+  if (a.broken > 0) reasons.push("audit_chain_broken");
+  if (a.checkAgeSeconds > AUDIT_MAX_AGE_SECONDS) reasons.push("audit_check_stale");
+  if (a.copyAgeSeconds !== null && a.copyAgeSeconds > AUDIT_MAX_AGE_SECONDS) reasons.push("audit_copy_stale");
   return { status: reasons.length ? "degraded" : "ok", reasons };
 }
 

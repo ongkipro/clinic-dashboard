@@ -1,19 +1,15 @@
 // Kampanye & Segmen (PR-94, UX-19; T-100, migration 0115, DEC-112). Segments are saved filters over non-clinical rules (branch, last visit
 // window, birthday month, age band, sex), always intersected with an active marketing_wa consent (PR-4); members are counted, never listed.
-// A campaign is scheduled with a segment, an approved marketing template and a date; sending is gated by the Q-15 counsel evidence
-// (campaign_sending, PR-97): while it is not approved, sending is refused and nothing is queued. When it is open the consented members are
+// A campaign is scheduled with a segment, an approved marketing template and a date; sending is gated by the obligation
+// campaign_rules (campaign_sending, PR-97; 0333: the clinic's owner signs the app's proposal): while it is not in force, sending is refused and nothing is queued. When it is open the consented members are
 // queued under the per-patient cap; delivery outcomes are read from the outbound queue. No message leaves through this module directly.
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 
-export const SEND_LOCKED = "Pengiriman kampanye terkunci sampai bukti hukum disetujui";
+export const SEND_LOCKED = "Kampanye belum bisa dikirim sampai diaktifkan Owner";
 
-export class CampaignError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CampaignError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_GATE_CLOSED",
   "ERR_IDEMPOTENCY_CONFLICT"]);
@@ -49,6 +45,11 @@ export async function saveSegment(db: pg.ClientBase, key: string, s: { id?: stri
   return { segmentId: out.result, replayed: out.replayed };
 }
 
+/** Puts a segment away or takes it back; refused while a scheduled campaign uses it. */
+export async function archiveSegment(db: pg.ClientBase, key: string, segmentId: string, archive: boolean) {
+  return (await keyed<boolean>(db, "campaign_segment_archive", key, "configuration", { segment_id: segmentId, archive }, `select campaign_segment_archive($1, $2) r`, [segmentId, archive])).result;
+}
+
 export async function scheduleCampaign(db: pg.ClientBase, key: string, campaignId: string, s: { segmentId: string; templateId: string; scheduledFor: string }) {
   const p = { segment_id: s.segmentId, template_id: s.templateId, scheduled_for: s.scheduledFor };
   return (await keyed<string>(db, "campaign_schedule", key, "configuration", { campaign_id: campaignId, ...p },
@@ -61,7 +62,7 @@ export async function unscheduleCampaign(db: pg.ClientBase, key: string, campaig
 }
 
 export type SendResult = { queued: number; skipped: Record<string, number> };
-// ERR_GATE_CLOSED (the Q-15 evidence is not approved) → nothing queued; the caller shows SEND_LOCKED.
+// ERR_GATE_CLOSED (campaign_rules is not in force) → nothing queued; the caller shows SEND_LOCKED.
 export async function sendCampaign(db: pg.ClientBase, key: string, campaignId: string) {
   const out = await keyed<{ queued: number; skipped: { [k: string]: Json } }>(db, "campaign_send", key, "marketing_message", { campaign_id: campaignId },
     `select campaign_send($1) r`, [campaignId]);
@@ -71,10 +72,10 @@ export async function sendCampaign(db: pg.ClientBase, key: string, campaignId: s
 export const previewSegment = (db: pg.ClientBase, rules: SegmentRules) =>
   call(async () => (await db.query(`select campaign_segment_preview($1::jsonb) r`, [JSON.stringify(rules)])).rows[0].r as number);
 
-export type Outcomes = { queued: number; sending: number; sent: number; skipped: number; failed: number };
+export type Outcomes = { queued: number; sending: number; sent: number; skipped: number; failed: number; unknown: number };
 export type Workspace = {
   role: string; can_manage: boolean; gate: { open: boolean; missing: string[] };
-  segments: { id: string; name: string; rules: SegmentRules; members: number; updated_at: string }[];
+  segments: { id: string; name: string; rules: SegmentRules; members: number; archived: boolean; updated_at: string }[];
   campaigns: { id: string; name: string; code: string; channel: string; active: boolean; segment_id: string | null; template_id: string | null;
     template_name: string | null; scheduled_for: string | null; send_state: "draft" | "scheduled" | "queued" | "cancelled"; queued_at: string | null;
     outcomes: Outcomes }[];

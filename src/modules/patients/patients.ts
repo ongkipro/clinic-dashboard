@@ -4,67 +4,31 @@
 // migration 0057). The number is never logged, returned, put in an event or an error message.
 import type pg from "pg";
 import { blindIndex, decryptField, encryptField, type KekRing, type TenantKeys } from "../../lib/keys/envelope";
-import { EncryptionUnavailableError, ensureTenantKeys, kekRing, tenantKeys } from "../../lib/keys/runtime";
-import { CommandError, runCommand, type ErrorCode } from "../../lib/command";
+import { ensureTenantKeys, requireKekRing, tenantKeys } from "../../lib/keys/runtime";
+import { CommandError, runCommand } from "../../lib/command";
 import { bindResidencyContext } from "../platform/residency";
-import { assertProductionGoLive } from "../vendor/profile/profile";
+import { assertProductionGoLive, GoLiveBlockedError } from "../vendor/profile/profile";
+import { refusals } from "../refusals";
+import { type IdentityType, normaliseIdentity } from "./normalise";
 
 export const IDENTITY_PURPOSE = "patient.identity";
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
-export class PatientError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new PatientError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class PatientError extends CommandError {}
+export const { call } = refusals(PatientError, KNOWN);
 
-export type IdentityType = "nik" | "passport" | "kitas" | "newborn_via_guardian";
-
-// The normalised identity number, or null when it is malformed (plan r1 P1-2).
-export function normaliseIdentity(type: IdentityType, raw: string): string | null {
-  const v = (raw ?? "").replace(/\s+/g, "");
-  if (type === "nik") return /^[0-9]{16}$/.test(v) ? v : null;
-  if (type === "passport" || type === "kitas") {
-    const u = v.toUpperCase();
-    return /^[A-Z0-9-]{4,30}$/.test(u) ? u : null;
-  }
-  return null;
-}
-
-// Phone normalisation, the same rule as patient_phone_norm in SQL.
-export function normalisePhone(raw: string): string | null {
-  const s = (raw ?? "").trim();
-  const d = s.replace(/[^0-9]/g, "");
-  const v = d.startsWith("0") ? `+62${d.slice(1)}` : d.startsWith("62") ? `+${d}` : s.startsWith("+") ? `+${d}` : null;
-  return v && /^\+[1-9][0-9]{7,14}$/.test(v) ? v : null;
-}
+export { type IdentityType, normaliseIdentity, normalisePhone } from "./normalise";
 
 // A masked display of the identity number: the last four characters only.
 export const maskIdentity = (normalised: string) => `${"•".repeat(Math.max(normalised.length - 4, 0))}${normalised.slice(-4)}`;
 
 export type Sealed = { enc: string; bidx: string; masked: string };
 
-function ring(): KekRing {
-  const r = kekRing();
-  if (!r) throw new EncryptionUnavailableError();
-  return r;
-}
 const indexOf = (r: KekRing, keys: TenantKeys, type: IdentityType, normalised: string) => blindIndex(r, keys, IDENTITY_PURPOSE, `${type}:${normalised}`);
 
 // Seals a normalised identity number for a write (creates the tenant data key at the first write).
 export async function sealIdentity(db: pg.ClientBase, tenantId: string, type: IdentityType, normalised: string): Promise<Sealed> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await ensureTenantKeys(db, r, tenantId);
   return { enc: encryptField(r, keys, IDENTITY_PURPOSE, normalised), bidx: indexOf(r, keys, type, normalised), masked: maskIdentity(normalised) };
 }
@@ -72,7 +36,7 @@ export async function sealIdentity(db: pg.ClientBase, tenantId: string, type: Id
 // The blind index for a search; null when the tenant has no key yet (then nothing is encrypted, so
 // nothing can match) — a read never creates a key (plan r1 open point 1).
 export async function identityIndexForSearch(db: pg.ClientBase, tenantId: string, type: IdentityType, normalised: string): Promise<string | null> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await tenantKeys(db, tenantId);
   return keys ? indexOf(r, keys, type, normalised) : null;
 }
@@ -80,7 +44,7 @@ export async function identityIndexForSearch(db: pg.ClientBase, tenantId: string
 // A sealed pair posted back by the duplicate step: it must open under the tenant key and index to the
 // posted index, or it was tampered with (plan r2 P3-1). Returns the masked display.
 export async function verifySealed(db: pg.ClientBase, tenantId: string, type: IdentityType, enc: string, bidx: string): Promise<string | null> {
-  const r = ring();
+  const r = requireKekRing();
   const keys = await tenantKeys(db, tenantId);
   if (!keys) return null;
   try {
@@ -90,6 +54,19 @@ export async function verifySealed(db: pg.ClientBase, tenantId: string, type: Id
   } catch {
     return null;
   }
+}
+
+// Whether this clinic may register patients now (0226): asked before the form is shown, for the two registering roles.
+export type RegistrationState = "open" | "not_live" | "suspended";
+export async function registrationState(db: pg.ClientBase): Promise<RegistrationState> {
+  try {
+    await assertProductionGoLive(db);
+  } catch (e) {
+    if (e instanceof GoLiveBlockedError) return "not_live";
+    throw e;
+  }
+  await bindResidencyContext(db);
+  return (await call(() => db.query(`select patient_registration_state() as r`))).rows[0].r as RegistrationState;
 }
 
 export type Match = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
@@ -102,7 +79,7 @@ export type RegistrationFields = {
   identity_type: IdentityType; no_identity_reason?: string | null;
   religion: string; occupation: string; education: string; marital_status: string; address?: string | null;
   branch_id?: string | null;
-  guardian?: { name: string; relation: string; phone?: string | null } | null;
+  guardian?: { name: string; relation: string; phone?: string | null; document?: string | null } | null;
 };
 export type RegisterResult =
   | { ok: true; patientId: string; mrn: string }
@@ -125,6 +102,35 @@ export async function registerPatient(
   return j.ok ? { ok: true, patientId: j.patient_id, mrn: j.mrn } : { ok: false, code: j.code, matches: matches(j.matches) };
 }
 
+// ── A caller (owner question 12, GAPS N03; migration 0226) ───────────────────────────────────────────
+// Front office and central CS book somebody new with name, phone, birth date and sex. The patient is stored as an online booking stores one:
+// no identity number, social data "belum_diisi"; both are completed at the first visit (Lengkapi NIK, Ubah Data). Under 18 the full form with
+// the guardian is needed (minor_full_form). A possible duplicate is a pause, never a stored answer: the idempotency record holds ids only.
+export type CallerFields = { full_name: string; birth_date: string; sex: string; phone: string; branch_id: string };
+class DuplicatePause extends Error {
+  constructor(readonly found: unknown) {
+    super("duplicate_decision_required");
+  }
+}
+export async function registerCaller(db: pg.ClientBase, key: string, fields: CallerFields, decision: "new" | null): Promise<RegisterResult> {
+  await assertProductionGoLive(db);
+  await bindResidencyContext(db);
+  try {
+    const out = await call(() =>
+      runCommand<{ patient_id: string; mrn: string }>(db, { command: "patient_register_caller", key, body: { ...fields, decision } }, async (c) => {
+        const j = (await c.query(`select patient_register_caller($1::jsonb, $2) as r`, [JSON.stringify(fields), decision])).rows[0].r;
+        if (!j.ok) throw new DuplicatePause(j.matches);
+        return { patient_id: j.patient_id, mrn: j.mrn };
+      }),
+    );
+    if (!out.ok) throw out.error;
+    return { ok: true, patientId: out.result.patient_id, mrn: out.result.mrn };
+  } catch (e) {
+    if (e instanceof DuplicatePause) return { ok: false, code: "duplicate_decision_required", matches: matches(e.found) };
+    throw e;
+  }
+}
+
 // Cari dulu (19:53), FO and CS: by phone, name (with birth date), MRN or the identity index.
 export async function findMatches(
   db: pg.ClientBase,
@@ -141,7 +147,7 @@ export type StoredIdentityType = IdentityType | "online_pending" | "opening_impo
 export type PatientView = {
   id: string; mrn: string; fullName: string; birthDate: string; sex: string; identityType: StoredIdentityType; religion: string; occupation: string;
   education: string; maritalStatus: string; address: string | null; registeredBranchId: string; createdAt: string; phone: string | null;
-  guardians: { name: string; relation: string; phone: string | null }[];
+  guardians: { name: string; relation: string; phone: string | null; document: string | null }[]; // document: which paper was seen
 };
 // One patient for an identity reader, or null (scenario PR-1: every not-found is audited in the caller's
 // tenant; the caller must let the transaction commit).
@@ -216,4 +222,19 @@ export async function correctIdentity(db: pg.ClientBase, key: string, tenantId: 
   );
   if (!out.ok) throw out.error;
   return { revision: out.result.revision, rematch: out.result.rematch, completed: out.result.completed, masked: sealed.masked, replayed: out.replayed };
+}
+
+// ── Lengkapi Data (front desk walk of 24 December) ───────────────────────────────────────────────────
+// What a caller or an online patient was not asked, filled in at the first visit in one step: the social data and address through patient_update
+// (kind "change") and the first NIK through patient_identity_correct ("complete"). Both rules stay in the database; one transaction, so a
+// refused NIK leaves nothing half saved. `keys`: one idempotency key per command.
+export const COMPLETE_REASON = "Dilengkapi saat pasien datang";
+export async function completePatient(
+  db: pg.ClientBase, keys: { data: string; nik: string }, tenantId: string, patientId: string, before: PatientEdit, filled: Partial<PatientEdit>, rawNik: string | null,
+) {
+  const after = { ...before, ...filled };
+  const data = (Object.keys(before) as (keyof PatientEdit)[]).some((k) => before[k] !== after[k])
+    ? await updatePatient(db, keys.data, patientId, before, after, COMPLETE_REASON, "change") : null;
+  const nik = rawNik ? await correctIdentity(db, keys.nik, tenantId, patientId, rawNik, COMPLETE_REASON, "complete") : null;
+  return { changed: data?.changed ?? [], masked: nik?.masked ?? null };
 }

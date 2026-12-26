@@ -1,6 +1,7 @@
 // Object-store configuration (HYG-AUDIT-53, ARCH-9, DEC-153): endpoint, region, bucket and keys come from the environment only,
-// never from code. All six variables or none: none keeps the database stores (pilot default); a partial set refuses to start with
-// the names of the missing or malformed variables, never a value. Patient bytes are encrypted before upload with the KEK ring
+// never from code. All six variables or none: none keeps the database stores (pilot default); a partial set fails startup with
+// the names of the missing or malformed variables, never a value: the worker exits 1, the app server answers every request 500.
+// Patient bytes are encrypted before upload with the KEK ring
 // (crypt.ts), so a configured store also needs KEK_FILE.
 export const OBJECT_STORE_VARS = [
   "OBJECT_STORE_ENDPOINT",
@@ -61,14 +62,22 @@ export function parseObjectStoreConfig(env: Record<string, string | undefined>):
   };
 }
 
+// The write-once bucket of the audit copies (src/workers/audit.ts), at the provider and with the keys of OBJECT_STORE_*. Unset = no copies.
+export function auditCopyBucket(env: Record<string, string | undefined> = process.env): string | null {
+  const name = (env.AUDIT_COPY_BUCKET ?? "").trim();
+  if (!name) return null;
+  const store = parseObjectStoreConfig(env);
+  if (!store) throw new ObjectStoreConfigError("AUDIT_COPY_BUCKET needs OBJECT_STORE_*");
+  if (!BUCKET.test(name) || name === store.bucket || (!store.pathStyle && name.includes("."))) {
+    throw new ObjectStoreConfigError("AUDIT_COPY_BUCKET must be a bucket name other than OBJECT_STORE_BUCKET");
+  }
+  return name;
+}
+
 let cached: ObjectStoreConfig | null | undefined;
-// The process-wide configuration, read once. Call at startup (src/instrumentation.ts register) so a partial set stops the
-// server before it serves a request; every store selector calls it too.
+// The process-wide configuration, read once. Called at startup (src/instrumentation.ts register), so with a partial set the
+// app server answers every request 500 (Next 16.4 keeps the process up after register() throws); every store selector calls it too.
 export function objectStoreConfig(): ObjectStoreConfig | null {
   if (cached === undefined) cached = parseObjectStoreConfig(process.env);
   return cached;
-}
-// Tests only.
-export function setObjectStoreConfigForTests(c: ObjectStoreConfig | null | undefined): void {
-  cached = c;
 }

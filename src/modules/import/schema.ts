@@ -22,6 +22,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
+import { patients } from "../patients/schema";
 
 export const IMPORT_BATCH_STATES = [
   "staged",
@@ -40,6 +41,8 @@ export const IMPORT_ROW_ENTITIES = [
   "balances",
   "receivables",
   "booking_dps",
+  "treatments",
+  "appointments",
 ] as const;
 
 export const OPENING_FACT_KINDS = [
@@ -216,5 +219,51 @@ export const importOpeningFacts = pgTable(
     check("import_opening_facts_amount_check", sql`${t.amountIdr} between 1 and 1000000000000`),
     index("import_opening_facts_batch_idx").on(t.tenantId, t.batchId),
     index("import_opening_facts_date_idx").on(t.tenantId, t.effectiveDate),
+  ],
+).enableRLS();
+
+// PF-3 (0514): what the system before this one knew of a patient. Written by import_apply, read by patient_old_system; they count while their batch is applied.
+export const patientOldRecords = pgTable(
+  "patient_old_records",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    patientId: uuid("patient_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    lastVisitOn: date("last_visit_on"),
+    visitCount: integer("visit_count"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("patient_old_records_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("patient_old_records_patient_key").on(t.tenantId, t.patientId),
+    check("patient_old_records_values_check", sql`num_nonnulls(${t.lastVisitOn}, ${t.visitCount}, ${t.note}) > 0 and (${t.visitCount} is null or ${t.visitCount} between 0 and 9999) and (${t.note} is null or length(btrim(${t.note})) between 1 and 500)`),
+    foreignKey({ name: "patient_old_records_tenant_id_tenants_id_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_old_records_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_old_records_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [importBatches.tenantId, importBatches.id] }).onDelete("restrict"),
+  ],
+).enableRLS();
+export const patientOldTreatments = pgTable(
+  "patient_old_treatments",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    patientId: uuid("patient_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    treatedOn: date("treated_on").notNull(),
+    treatment: text("treatment").notNull(),
+    performer: text("performer"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("patient_old_treatments_tenant_id_id_key").on(t.tenantId, t.id),
+    index("patient_old_treatments_patient_idx").on(t.tenantId, t.patientId, t.treatedOn.desc()),
+    check("patient_old_treatments_values_check", sql`length(btrim(${t.treatment})) between 2 and 160 and (${t.performer} is null or length(btrim(${t.performer})) between 1 and 120)`),
+    foreignKey({ name: "patient_old_treatments_tenant_id_tenants_id_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_old_treatments_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_old_treatments_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_old_treatments_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [importBatches.tenantId, importBatches.id] }).onDelete("restrict"),
   ],
 ).enableRLS();

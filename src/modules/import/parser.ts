@@ -17,6 +17,8 @@ export const IMPORT_ENTITIES = [
   "balances",
   "receivables",
   "booking_dps",
+  "treatments", // PF-3: what the old system did, read only as "Dari sistem lama"
+  "appointments", // PF-3: the booked days still to come
 ] as const;
 export type ImportEntityKind = (typeof IMPORT_ENTITIES)[number];
 
@@ -41,7 +43,21 @@ export type ImportErrorCode =
   | "invalid_session_counts"
   | "overcollected_package"
   | "invalid_expiry_date"
-  | "invalid_due_date";
+  | "invalid_due_date"
+  | "invalid_last_visit"
+  | "invalid_visit_count"
+  | "allergy_too_long"
+  | "note_too_long"
+  | "package_rows_differ"
+  | "package_money_mixed"
+  | "invalid_treatment_date"
+  | "invalid_treatment"
+  | "invalid_performer"
+  | "invalid_appointment_date"
+  | "invalid_appointment_time"
+  | "duplicate_appointment"
+  | "unknown_deposit_ref"
+  | "deposit_used_twice";
 
 export type RowIssue = {
   entity: ImportEntityKind;
@@ -54,6 +70,8 @@ const INT_RUPIAH = /^[0-9]{1,13}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EXT_ID = /^[A-Za-z0-9_.:/-]{1,120}$/;
 const NIK_16 = /^[0-9]{16}$/;
+const HHMM = /^([01]\d|2[0-3]):(00|15|30|45)$/; // the quarter hours of Buat Janji
+const MAX_NOTE = 500;
 const PHONE_E164 = /^\+[1-9][0-9]{7,14}$/;
 
 export function isValidIsoDate(s: string | null | undefined): s is string {
@@ -148,8 +166,15 @@ export type RawPatientRow = {
   nik?: string | null;
   phone?: string | null;
   branchCode: string;
+  // PF-3, all optional: absent or empty leaves the row (and its digests) exactly as before
+  lastVisit?: string | null;
+  visits?: number | null;
+  allergy?: string | null; // several with a semicolon between them
+  note?: string | null;
 };
 
+// Several rows with the same externalId are one package with several treatments (PF-3), one row per catalogCode. Its money stands on the
+// first row only (the others empty: spread over all sessions left) or on every row (each its own part).
 export type RawPackageRow = {
   externalId: string;
   patientExternalId: string;
@@ -185,6 +210,24 @@ export type RawBookingDpRow = {
   amountIdr: string;
 };
 
+export type RawTreatmentRow = {
+  patientExternalId: string;
+  branchCode: string;
+  treatedOn: string;
+  treatment: string;
+  performer?: string | null; // a name as the old system wrote it: that person may be gone
+};
+
+export type RawAppointmentRow = {
+  patientExternalId: string;
+  branchCode: string;
+  date: string;
+  time: string;
+  catalogCode: string;
+  performer?: string | null; // the name in Data Staf; empty: whoever is free
+  depositExternalId?: string | null; // a row of bookingDps in this batch
+};
+
 export type ImportBatchInput = {
   sourceSystem: string;
   cutoverDate: string;
@@ -197,6 +240,8 @@ export type ImportBatchInput = {
   balances: RawBalanceRow[];
   receivables: RawReceivableRow[];
   bookingDps: RawBookingDpRow[];
+  treatments?: RawTreatmentRow[];
+  appointments?: RawAppointmentRow[];
 };
 
 export type NormalizedRow = {
@@ -246,7 +291,8 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
     issues.push({ entity: "patients", rowNo: 0, code: "invalid_source_system" });
   }
   if (!isValidIsoDate(input.cutoverDate)) {
-    issues.push({ entity: "patients", rowNo: 0, code: "invalid_cutover_date" });
+    // alone: every date is measured against it, so the rows cannot be judged without it
+    return { ok: false, issues: [...issues, { entity: "patients", rowNo: 0, code: "invalid_cutover_date" }] };
   }
 
   const totalRaw =
@@ -254,7 +300,9 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
     input.packages.length +
     input.balances.length +
     input.receivables.length +
-    input.bookingDps.length;
+    input.bookingDps.length +
+    (input.treatments?.length ?? 0) +
+    (input.appointments?.length ?? 0);
 
   if (totalRaw === 0) {
     return { ok: false, issues: [{ entity: "patients", rowNo: 0, code: "batch_empty" }] };
@@ -333,9 +381,23 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
     const phone = p.phone?.trim() || null;
     if (phone !== null && !PHONE_E164.test(phone)) issues.push({ entity: "patients", rowNo, code: "invalid_phone" });
 
+    const lastVisit = p.lastVisit?.trim() || null;
+    const visits = p.visits ?? null;
+    const allergy = p.allergy?.trim() || null;
+    const note = p.note?.trim() || null;
+    if (lastVisit !== null && (!isValidIsoDate(lastVisit) || lastVisit > input.cutoverDate || lastVisit < p.birthDate)) {
+      issues.push({ entity: "patients", rowNo, code: "invalid_last_visit" });
+    }
+    if (visits !== null && (!Number.isSafeInteger(visits) || visits < 0 || visits > 9_999)) {
+      issues.push({ entity: "patients", rowNo, code: "invalid_visit_count" });
+    }
+    if (allergy !== null && allergy.length > MAX_NOTE) issues.push({ entity: "patients", rowNo, code: "allergy_too_long" });
+    if (note !== null && note.length > MAX_NOTE) issues.push({ entity: "patients", rowNo, code: "note_too_long" });
+    const history = lastVisit === null && visits === null && allergy === null && note === null ? {} : { history: { lastVisit, visits, allergy, note } };
+
     if (keyHash) {
       batchPatientIds.add(p.externalId.trim());
-      const payload = { fullName, birthDate: p.birthDate, sex, nik, phone, branchCode };
+      const payload = { fullName, birthDate: p.birthDate, sex, nik, phone, branchCode, ...history };
       normalized.push({
         entity: "patients",
         rowNo,
@@ -349,73 +411,106 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
     }
   });
 
-  // 2. Packages
-  input.packages.forEach((pk, idx) => {
-    const rowNo = idx + 1;
+  // 2. Packages: the rows of one kode together
+  const packageGroups = new Map<string, { row: RawPackageRow; rowNo: number }[]>();
+  input.packages.forEach((row, idx) => {
+    const id = (row.externalId ?? "").trim() || `row:${idx}`;
+    const g = packageGroups.get(id);
+    if (g) g.push({ row, rowNo: idx + 1 });
+    else packageGroups.set(id, [{ row, rowNo: idx + 1 }]);
+  });
+  for (const group of packageGroups.values()) {
+    const { row: pk, rowNo } = group[0];
+    const before = issues.length;
+    const issue = (code: ImportErrorCode, at = rowNo) => issues.push({ entity: "packages", rowNo: at, code });
     const keyHash = checkKey("packages", rowNo, pk.externalId);
     const branchCode = (pk.branchCode ?? "").trim().toUpperCase();
-    if (!knownBranches.has(branchCode)) issues.push({ entity: "packages", rowNo, code: "invalid_branch_code" });
-    if (!batchPatientIds.has((pk.patientExternalId ?? "").trim())) {
-      issues.push({ entity: "packages", rowNo, code: "unknown_patient_ref" });
-    }
-    const catalogCode = (pk.catalogCode ?? "").trim().toUpperCase();
-    if (!knownServices.has(catalogCode)) issues.push({ entity: "packages", rowNo, code: "unknown_catalog_code" });
-    const validSessionCounts =
-      Number.isSafeInteger(pk.totalSessions) &&
-      Number.isSafeInteger(pk.historicalUsedCount) &&
-      pk.totalSessions >= 1 &&
-      pk.totalSessions <= MAX_PACKAGE_SESSIONS &&
-      pk.historicalUsedCount >= 0 &&
-      pk.historicalUsedCount < pk.totalSessions;
-    if (!validSessionCounts) {
-      issues.push({ entity: "packages", rowNo, code: "invalid_session_counts" });
-    }
-    const contract = parseRupiahBigInt(pk.contractValueIdr);
-    const paid = parseRupiahBigInt(pk.paidValueIdr);
-    const used = parseRupiahBigInt(pk.usedValueIdr);
-    if (!contract.ok) issues.push({ entity: "packages", rowNo, code: contract.code });
-    if (!paid.ok) issues.push({ entity: "packages", rowNo, code: paid.code });
-    if (!used.ok) issues.push({ entity: "packages", rowNo, code: used.code });
-    if (pk.expiresOn && !isValidIsoDate(pk.expiresOn)) {
-      issues.push({ entity: "packages", rowNo, code: "invalid_expiry_date" });
-    }
+    const patient = (pk.patientExternalId ?? "").trim();
+    if (!knownBranches.has(branchCode)) issue("invalid_branch_code");
+    if (!batchPatientIds.has(patient)) issue("unknown_patient_ref");
+    if (pk.expiresOn && !isValidIsoDate(pk.expiresOn)) issue("invalid_expiry_date");
 
-    if (contract.ok && paid.ok && used.ok) {
-      if (paid.value > contract.value || used.value > paid.value) {
-        issues.push({ entity: "packages", rowNo, code: "overcollected_package" });
-      } else if (keyHash && validSessionCounts) {
-        const remainingCount = pk.totalSessions - pk.historicalUsedCount;
-        const paidRemaining = paid.value - used.value;
-        if (paidRemaining <= BigInt("0")) {
-          issues.push({ entity: "packages", rowNo, code: "invalid_amount" });
-        } else {
-          const allocated = allocateRemainingSessions(paidRemaining, remainingCount).map((x) => x.toString());
-          sumPkg += paidRemaining;
-          addBranch(branchCode).pkg += paidRemaining;
-          const payload = {
-            patientExternalId: pk.patientExternalId.trim(),
-            branchCode,
-            catalogCode,
-            totalSessions: pk.totalSessions,
-            historicalUsedCount: pk.historicalUsedCount,
-            remainingCount,
-            paidRemainingIdr: paidRemaining.toString(),
-            sessionAllocationsIdr: allocated,
-            expiresOn: pk.expiresOn ?? null,
-          };
-          normalized.push({
-            entity: "packages",
-            rowNo,
-            sourceKeyHash: keyHash,
-            canonicalPayloadSha256: computeCanonicalPayloadSha256(payload),
-            branchCode,
-            amountIdr: paidRemaining,
-            payload,
-          });
+    const several = group.length > 1;
+    const blank = (r: RawPackageRow) => [r.contractValueIdr, r.paidValueIdr, r.usedValueIdr].every((x) => !String(x ?? "").trim());
+    const once = several && group.slice(1).every((g) => blank(g.row));
+    const codes = new Set<string>();
+    const lines: { code: string; remaining: number; amount: bigint }[] = [];
+    let total = 0;
+    let usedCount = 0;
+    let paidRemaining = BigInt("0");
+    for (const [i, { row: r, rowNo: at }] of group.entries()) {
+      const code = (r.catalogCode ?? "").trim().toUpperCase();
+      if (!knownServices.has(code)) issue("unknown_catalog_code", at);
+      if (codes.has(code)) issue("duplicate_external_id_in_batch", at); // the same treatment twice is a row typed twice
+      codes.add(code);
+      if (i > 0 && ((r.patientExternalId ?? "").trim() !== patient || (r.branchCode ?? "").trim().toUpperCase() !== branchCode || (r.expiresOn && r.expiresOn !== pk.expiresOn))) {
+        issue("package_rows_differ", at);
+      }
+      const counts =
+        Number.isSafeInteger(r.totalSessions) && Number.isSafeInteger(r.historicalUsedCount) && r.totalSessions >= 1 && r.totalSessions <= MAX_PACKAGE_SESSIONS &&
+        r.historicalUsedCount >= 0 && (several ? r.historicalUsedCount <= r.totalSessions : r.historicalUsedCount < r.totalSessions);
+      if (!counts) issue("invalid_session_counts", at);
+      const remaining = counts ? r.totalSessions - r.historicalUsedCount : 0;
+      total += counts ? r.totalSessions : 0;
+      usedCount += counts ? r.historicalUsedCount : 0;
+      let amount = BigInt("0");
+      if (i > 0 && !once && blank(r)) {
+        issue("package_money_mixed", at);
+      } else if (i === 0 || !once) {
+        const [contract, paid, used] = [r.contractValueIdr, r.paidValueIdr, r.usedValueIdr].map(parseRupiahBigInt);
+        for (const x of [contract, paid, used]) if (!x.ok) issue(x.code, at);
+        if (contract.ok && paid.ok && used.ok) {
+          if (paid.value > contract.value || used.value > paid.value) issue("overcollected_package", at);
+          else amount = paid.value - used.value;
+          if (several && !once && remaining === 0 && amount > BigInt("0")) issue("invalid_session_counts", at); // money left on a treatment that is used up
         }
       }
+      paidRemaining += amount;
+      if (remaining > 0) lines.push({ code, remaining, amount });
     }
-  });
+    const remainingCount = lines.reduce((n, l) => n + l.remaining, 0);
+    if (issues.length > before || !keyHash) continue;
+    if (total > MAX_PACKAGE_SESSIONS || remainingCount < 1) {
+      issue("invalid_session_counts");
+      continue;
+    }
+    if (paidRemaining <= BigInt("0")) {
+      issue("invalid_amount");
+      continue;
+    }
+    if (once) {
+      // the exact spread over every session left, cut along the treatments
+      const all = allocateRemainingSessions(paidRemaining, remainingCount);
+      let at = 0;
+      for (const l of lines) {
+        l.amount = all.slice(at, at + l.remaining).reduce((n, x) => n + x, BigInt("0"));
+        at += l.remaining;
+      }
+    }
+    sumPkg += paidRemaining;
+    addBranch(branchCode).pkg += paidRemaining;
+    const payload = {
+      patientExternalId: patient,
+      branchCode,
+      catalogCode: lines[0].code,
+      totalSessions: total,
+      historicalUsedCount: usedCount,
+      remainingCount,
+      paidRemainingIdr: paidRemaining.toString(),
+      sessionAllocationsIdr: lines.flatMap((l) => allocateRemainingSessions(l.amount, l.remaining)).map((x) => x.toString()),
+      expiresOn: pk.expiresOn ?? null,
+      ...(lines.length > 1 ? { lines: lines.map((l) => ({ code: l.code, remaining: l.remaining, amount: l.amount.toString() })) } : {}),
+    };
+    normalized.push({
+      entity: "packages",
+      rowNo,
+      sourceKeyHash: keyHash,
+      canonicalPayloadSha256: computeCanonicalPayloadSha256(payload),
+      branchCode,
+      amountIdr: paidRemaining,
+      payload,
+    });
+  }
 
   // 3. Balances
   input.balances.forEach((b, idx) => {
@@ -507,6 +602,63 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
     }
   });
 
+  // 6. Treatments of the old system. A row has no number of its own there: its key is its content, and the second equal row is the second treatment of that day.
+  const seenTreatments = new Map<string, number>();
+  (input.treatments ?? []).forEach((t, idx) => {
+    const rowNo = idx + 1;
+    const issue = (code: ImportErrorCode) => issues.push({ entity: "treatments", rowNo, code });
+    const branchCode = (t.branchCode ?? "").trim().toUpperCase();
+    const patientExternalId = (t.patientExternalId ?? "").trim();
+    const treatment = (t.treatment ?? "").trim().replace(/\s+/g, " ");
+    const performer = t.performer?.trim().replace(/\s+/g, " ") || null;
+    if (!knownBranches.has(branchCode)) issue("invalid_branch_code");
+    if (!batchPatientIds.has(patientExternalId)) issue("unknown_patient_ref");
+    if (!isValidIsoDate(t.treatedOn) || t.treatedOn > input.cutoverDate) issue("invalid_treatment_date");
+    if (treatment.length < 2 || treatment.length > 160) issue("invalid_treatment");
+    if (performer !== null && performer.length > 120) issue("invalid_performer");
+    const payload = { patientExternalId, branchCode, treatedOn: t.treatedOn, treatment, performer };
+    const content = computeCanonicalPayloadSha256(payload);
+    const n = (seenTreatments.get(content) ?? 0) + 1;
+    seenTreatments.set(content, n);
+    const keyHash = checkKey("treatments", rowNo, `${content}-${n}`);
+    if (keyHash) normalized.push({ entity: "treatments", rowNo, sourceKeyHash: keyHash, canonicalPayloadSha256: content, branchCode, amountIdr: BigInt("0"), payload });
+  });
+
+  // 7. Appointments. Whether the hour is free is asked of the database (checkOpeningAppointments); here only the cells.
+  const deposits = new Map(input.bookingDps.map((d) => [d.externalId.trim(), `${(d.patientExternalId ?? "").trim()}|${(d.branchCode ?? "").trim().toUpperCase()}`]));
+  const seenDeposits = new Set<string>();
+  const seenAppointments = new Set<string>();
+  (input.appointments ?? []).forEach((ap, idx) => {
+    const rowNo = idx + 1;
+    const issue = (code: ImportErrorCode) => issues.push({ entity: "appointments", rowNo, code });
+    const branchCode = (ap.branchCode ?? "").trim().toUpperCase();
+    const patientExternalId = (ap.patientExternalId ?? "").trim();
+    const catalogCode = (ap.catalogCode ?? "").trim().toUpperCase();
+    const performer = ap.performer?.trim().replace(/\s+/g, " ") || null;
+    const depositExternalId = ap.depositExternalId?.trim() || null;
+    if (!knownBranches.has(branchCode)) issue("invalid_branch_code");
+    if (!batchPatientIds.has(patientExternalId)) issue("unknown_patient_ref");
+    if (!knownServices.has(catalogCode)) issue("unknown_catalog_code");
+    if (!isValidIsoDate(ap.date) || ap.date < input.cutoverDate) issue("invalid_appointment_date");
+    if (!HHMM.test(ap.time)) issue("invalid_appointment_time");
+    if (performer !== null && performer.length > 120) issue("invalid_performer");
+    if (depositExternalId !== null) {
+      if (deposits.get(depositExternalId) !== `${patientExternalId}|${branchCode}`) issue("unknown_deposit_ref");
+      else if (seenDeposits.has(depositExternalId)) issue("deposit_used_twice");
+      seenDeposits.add(depositExternalId);
+    }
+    const startsAt = `${ap.date}T${ap.time}`;
+    const id = computeCanonicalPayloadSha256({ patientExternalId, branchCode, startsAt, catalogCode });
+    if (seenAppointments.has(id)) {
+      issue("duplicate_appointment");
+      return;
+    }
+    seenAppointments.add(id);
+    const keyHash = checkKey("appointments", rowNo, id);
+    const payload = { patientExternalId, branchCode, startsAt, catalogCode, performer, depositExternalId };
+    if (keyHash) normalized.push({ entity: "appointments", rowNo, sourceKeyHash: keyHash, canonicalPayloadSha256: computeCanonicalPayloadSha256(payload), branchCode, amountIdr: BigInt("0"), payload });
+  });
+
   if (issues.length > 0) return { ok: false, issues };
 
   const byBranch: ReconciliationSummary["byBranch"] = {};
@@ -542,10 +694,12 @@ export function dryRunValidateImport(input: ImportBatchInput): DryRunResult {
       totalRows: normalized.length,
       counts: {
         patients: input.patients.length,
-        packages: input.packages.length,
+        packages: packageGroups.size,
         balances: input.balances.length,
         receivables: input.receivables.length,
         booking_dps: input.bookingDps.length,
+        treatments: input.treatments?.length ?? 0,
+        appointments: input.appointments?.length ?? 0,
       },
       totalsIdr: {
         packagesPaidRemaining: sumPkg.toString(),

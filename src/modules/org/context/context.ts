@@ -10,8 +10,8 @@ import { accountMemberships, type ActingContext, IdentityError, isLevel2, type M
 
 export type Selection = { tenantId?: string; role?: string; branchId?: string | null };
 
-export type ClinicOption = { tenantId: string; name: string };
-export type BranchOption = { id: string; name: string };
+export type ClinicOption = { tenantId: string; name: string; legal?: string }; // name: as people know the clinic (clinic_names, 0593); legal: the PT
+export type BranchOption = { id: string; name: string; timezone: string; closed?: boolean }; // a closed branch (0588) stands last and says so
 
 export type ActiveContext = {
   context: ActingContext;
@@ -131,7 +131,8 @@ export async function activeContext(
     for (const r of candidates) {
       try {
         const ctx = await resolveContext(app, accountId, { tenantId: t, actingRole: r });
-        clinics.push({ tenantId: t, name: await withTenantContext(app, ctx, async (db) => (await db.query(`select legal_name from tenants`)).rows[0]?.legal_name ?? "") });
+        const n = await withTenantContext(app, ctx, async (db) => (await db.query<{ brand: string; legal: string }>(`select brand, legal from clinic_names()`)).rows[0]);
+        clinics.push({ tenantId: t, name: n?.brand ?? "", legal: n?.legal ?? "" });
         break;
       } catch (e) {
         if (!(e instanceof IdentityError)) throw e; // this role cannot act yet: try the next
@@ -140,7 +141,7 @@ export async function activeContext(
   }
 
   return withTenantContext(app, context, async (db) => {
-    const b = await db.query<BranchOption>(`select id, name from branches order by name`);
+    const b = await db.query<BranchOption>(`select id, name || case when closed_at is null then '' else ' (tutup)' end as name, timezone, closed_at is not null as closed from branches order by closed_at is not null, name`);
     const s = await db.query<{ display_name: string; membership_id: string }>(
       `select display_name, membership_id from staff where id = $1`,
       [context.staffId],
@@ -153,6 +154,11 @@ export async function activeContext(
       if (rev.rows[0]?.revoked) return null;
     }
     const allowed = context.allowedBranchIds;
+    // Nobody chose a branch and the first one has closed: start at one that is open. A chosen closed branch stays (its history, one's own payslip).
+    if (!sel.branchId && context.activeBranchId && b.rows.find((x) => x.id === context.activeBranchId)?.closed) {
+      const open = b.rows.find((x) => !x.closed && (allowed === "*" || allowed.includes(x.id)));
+      if (open) context = { ...context, activeBranchId: open.id };
+    }
     return {
       context,
       clinic: clinics.find((x) => x.tenantId === tenantId) ?? { tenantId, name: "" },
@@ -179,6 +185,8 @@ export class ContextSwitchError extends Error {}
 // freshly resolved context, and a missing or different field refuses it.
 export type RenderedContext = { t: string; r: string; b: string };
 export const STALE_CONTEXT = "Halaman ini sudah berganti klinik, peran atau cabang di tab lain. Muat ulang lalu coba lagi.";
+// A form sent after the idle lock (IAM-7, SET-35) where typed text would be lost by going to /terkunci: it answers in place (HYG-AUDIT-120).
+export const SESSION_LOCKED = "Sesi terkunci karena tidak ada aktivitas. Buka kunci di tab lain, lalu kirim lagi.";
 
 export function renderedContext(c: ActingContext): RenderedContext {
   return { t: c.tenantId, r: c.actingRole, b: c.activeBranchId ?? "" };

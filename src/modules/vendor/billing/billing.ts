@@ -4,22 +4,20 @@
 //           (outside any transaction) → bayar_finish (an unbound connection, the token, fenced on state and generation).
 //   Advice = advice_due (executor) → advice (port, per attempt) → advice_record (executor): success envelope first, then only a CONFIRMED
 //           AutoLaris rule settles, expires or fails (Q-13 fail-closed); a settlement is allocated up to the payable, the rest is a credit.
-// Fail-closed gates (Panel 2, plan addendum a1): Bayar is refused while the channel-fee bearer is undecided (Q-16); no invoice is issued while
+// Fail-closed gates (Panel 2, plan addendum a1): Bayar is refused while the vendor has not decided to carry the channel cost (Q-16); no invoice is issued while
 // the VAT treatment or the vendor's tax status is unknown (BILL-33); nothing unlocks a new attempt except Advice under a confirmed rule.
+import { createHash } from "node:crypto";
 import type pg from "pg";
 import { withTenantContext, type TenantContext } from "../../../db/rls/context";
 import { CommandError, type ErrorCode } from "../../../lib/command";
+import { eachTenant } from "../../../lib/each-tenant";
 import { type AutolarisPort, type Channel, envelopeOk } from "./port";
 
-export class BillingError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class BillingError extends CommandError {}
 // The refusal reason: "ERR_X: (reason)" at the end (vendor_request_consume's form), else a message that is one snake_case token; else none.
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
 const reasonOf = (rest: string) => /\((\w+)\)$/.exec(rest)?.[1] ?? (/^[a-z][a-z_]*$/.test(rest) ? rest : undefined);
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_INVALID_FILE"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -60,6 +58,8 @@ export async function bayar(app: pg.Pool, unbound: pg.Pool, ctx: TenantContext, 
   const offered = (await channels(port)).map((c) => c.channel_code);
   const b = await withTenantContext(app, ctx, (db) => one<{ attempt_id: string; reff_id: string; amount: number; channel: string; expires_at: string;
     generation: number; state: string; replayed: boolean; finish_token?: string }>(db, `select vendor_billing_bayar_begin($1, $2, $3, $4, $5)`, [o.key, o.invoiceId, o.channel, offered, now]));
+  // the key already made an attempt with another method: say so, never show that one as the answer to this choice (HYG-AUDIT-96)
+  if (b.replayed && b.channel !== o.channel) throw new BillingError("ERR_IDEMPOTENCY_CONFLICT");
   // a replay never receives the one-time finish token (a2-1): it makes no provider call and cannot finish
   if (b.replayed || !b.finish_token) return { attemptId: b.attempt_id, reffId: b.reff_id, state: b.state as BayarResult["state"], replayed: true };
   const x = await port.createPayment({
@@ -112,16 +112,57 @@ export async function runAdvice(executor: pg.Pool, port: AutolarisPort, o: { now
   return r;
 }
 
-// The scheduler's other steps (executor login, unbound): issue, recover abandoned `creating` attempts, reminders.
-export const issue = (executor: pg.Pool, now = new Date(), service = "billing.issue") => one<number>(executor, `select vendor_billing_issue($1, $2)`, [now, service]);
+// The daily job (0331, V1): recover abandoned `creating` attempts, then per clinic the later monthly bills and at most one reminder per bill. A
+// clinic's first bill is never made here: vendor finance issues it in the console after seeing the fee, the days and the VAT.
+export type DailyResult = { issued: number; held: number; reminded: number };
+export const dailyTenant = (executor: pg.Pool, tenantId: string, now = new Date()) =>
+  one<DailyResult>(executor, `select vendor_billing_daily($1, $2, $3)`, [tenantId, now, "billing.daily"]);
+export async function runBillingDaily(executor: pg.Pool, now = new Date()): Promise<DailyResult> {
+  const r: DailyResult = { issued: 0, held: 0, reminded: 0 };
+  await recover(executor, now);
+  await eachTenant(executor, "vendor.billing_daily", async (tenantId) => {
+    const x = await dailyTenant(executor, tenantId, now);
+    r.issued += x.issued;
+    r.held += x.held;
+    r.reminded += x.reminded;
+  }, { all: true });
+  return r;
+}
 export const recover = (executor: pg.Pool, now = new Date(), service = "billing.recover") => one<number>(executor, `select vendor_billing_recover($1, $2)`, [now, service]);
-export const reminders = (executor: pg.Pool, now = new Date(), service = "billing.reminders") => one<number>(executor, `select vendor_billing_reminders($1, $2)`, [now, service]);
 
-// An approved server_fee_change / invoice_waiver applied by the executor (the request is consumed in the same call; a refusal rolls back).
+// Applies an approved server_fee_change / invoice_waiver on the executor login (the request is consumed in the same call; a refusal rolls back).
 export const applyFeeChange = (executor: pg.Pool, requestId: string, tenantId: string, service = "billing.fee") =>
   one<string>(executor, `select vendor_billing_apply_fee_change($1, $2, $3)`, [requestId, tenantId, service]);
 export const applyWaiver = (executor: pg.Pool, requestId: string, tenantId: string, service = "billing.waiver") =>
   one<string>(executor, `select vendor_billing_apply_waiver($1, $2, $3)`, [requestId, tenantId, service]);
+
+// The worker job (0208): applies every approved fee change and waiver that can be applied now, each in its own statement, per clinic. A fee change
+// becomes a fee version for its month; invoices already issued never change. Applying twice, or by two workers at once, has no second effect:
+// vendor_request_consume takes a request once. It sends nothing. Advice stays unscheduled until a live provider port exists (DEC-114).
+export type ApplyResult = { applied: number; refused: number };
+export async function applyApprovedRequests(executor: pg.Pool): Promise<ApplyResult> {
+  const r: ApplyResult = { applied: 0, refused: 0 };
+  await eachTenant(executor, "vendor.billing_apply", async (tenantId) => {
+    const due = (await executor.query<{ id: string; kind: string }>(`select id, kind from vendor_billing_apply_due($1)`, [tenantId])).rows;
+    const failed: unknown[] = [];
+    for (const q of due) {
+      try {
+        await (q.kind === "server_fee_change" ? applyFeeChange : applyWaiver)(executor, q.id, tenantId);
+        r.applied++;
+      } catch (e) {
+        // it changed since the list was read (another worker applied it, the invoice was paid, an earlier approval took the month: 23505, one
+        // fee version per month): the next list leaves it out
+        if (e instanceof BillingError || (e as { code?: string }).code === "23505") r.refused++;
+        else {
+          console.error("billing: apply failed", { request: q.id, code: (e as { code?: string }).code }); // ids and codes only (OBS-1)
+          failed.push(e);
+        }
+      }
+    }
+    if (failed.length) throw failed[0]; // the clinic's other requests were tried; the runner still learns of the failure
+  }, { all: true });
+  return r;
+}
 
 // Saya › Tagihan Server (UX-49) for the bound tenant.
 export type TenantInvoice = {
@@ -130,7 +171,30 @@ export type TenantInvoice = {
   state: "issued" | "paid" | "waived" | "credited"; outstanding: number; credits: { kind: string; amount: number }[];
   attempts: { id: string; reff_id: string; channel: string; amount: number; state: string; expires_at: string; admin: number | null; total: number | null;
     instruction: { virtual_account?: string; qr?: string; payment_code?: string; url?: string } | null }[];
-  payments: { settled_at: string; amount: number; reff_id: string; channel: string }[];
+  payments: { settled_at: string; amount: number; method: "provider" | "transfer"; reff_id: string; channel: string | null }[];
+  payable: number; vat_status: "pkp" | "non_pkp" | null; tax_invoice: { number: string; date: string } | null; withholding: Withholding | null;
+  transfers: { received_on: string; amount: number }[];
 };
-export type TenantView = { role: string; can_pay: boolean; payment_available: boolean; credit_balance: number; invoices: TenantInvoice[] };
+// PPh 23 the clinic withholds from a bill (V3): `held` is not asked now; `lapsed` = the slip did not come in time, the part is open again.
+export type Withholding = { id: string; rate_bp: number; amount: number; held: number; expected_by: string | null; ends_on: string | null; lapsed: boolean;
+  slip: { id: string; number: string; date: string; amount: number; state: "submitted" | "accepted" | "rejected"; file_name: string; reason: string | null } | null };
+export type BankAccount = { bank: string; number: string; holder: string };
+export type TenantView = { role: string; can_pay: boolean; payment_available: boolean; bank_account: BankAccount | null; withholding_rate_bp: number | null;
+  credit_balance: number; invoices: TenantInvoice[] };
+// One bill as a paper, for the clinic (0604) and for the console (console.ts, billPaper); null: not a bill of this clinic.
+export type BillPaper = { id: string; number: string; kind: "first" | "monthly"; period: string; service_from: string; service_to: string; issue_date: string; due_date: string;
+  fee_amount: number; proration: { days: number; days_in_month: number }; amount: number; dpp: number | null; vat: number; total: number; vat_status: "pkp" | "non_pkp" | null;
+  state: string; outstanding: number; payable: number; paid: number; credits: { kind: string; amount: number }[]; tax_invoice: { number: string; date: string } | null;
+  seller: { name: string | null; npwp: string | null; email: string | null; phone: string | null } | null; buyer: { name: string; npwp: string | null; address: string | null };
+  bank_account: BankAccount | null };
+export const tenantBillPaper = (db: pg.ClientBase, invoiceId: string) => one<BillPaper | null>(db, `select vendor_billing_tenant_paper($1)`, [invoiceId]);
 export const tenantView = (db: pg.ClientBase) => one<TenantView>(db, `select vendor_billing_tenant_view()`, []);
+
+// "Kami potong PPh 23" (V3; owner, finance): the choice, taking it back, and the slip with its file.
+export const chooseWithholding = (db: pg.ClientBase, key: string, invoiceId: string) =>
+  one<{ id: string; amount: number; replayed: boolean }>(db, `select vendor_withholding_choose($1, $2)`, [key, invoiceId]);
+// `shown`: the withholding on the page; taken back twice it is the same answer, and another one made meanwhile stays (0410+).
+export const cancelWithholding = (db: pg.ClientBase, invoiceId: string, shown: string) => one<null>(db, `select vendor_withholding_cancel($1, $2)::text`, [invoiceId, shown]);
+export const sendSlip = (db: pg.ClientBase, s: { key: string; invoiceId: string; number: string; date: string; amount: number; fileName: string; content: Buffer }) =>
+  one<{ id: string; replayed: boolean }>(db, `select vendor_withholding_slip($1, $2, $3, $4::date, $5, $6, $7, $8)`,
+    [s.key, s.invoiceId, s.number, s.date, s.amount, s.fileName, s.content, createHash("sha256").update(s.content).digest("hex")]);

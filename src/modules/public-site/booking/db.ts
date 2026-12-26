@@ -7,12 +7,19 @@
 // returns ONLY opaque public slugs, timestamps, and neutral not_found (zero internal UUIDs).
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { PublishedBookingCatalog } from "../../../app/(public)/[slug]/booking/model";
+import type { PublishedBookingCatalog } from "./model";
+import { ipQuotaKey } from "../../../lib/turnstile";
 import { MockInboxUnavailableError, mockInboxPort } from "../../messaging/inbox/mock";
 import type { InboxPort } from "../../messaging/inbox/port";
 import { createCloudOtpPort } from "../../messaging/cloud/cloud";
 import { parseWhatsappConfig, whatsappConfig } from "../../messaging/cloud/config";
 import { bindResidencyContext, envOf } from "../../platform/residency";
+import { logFailure } from "../../../lib/log";
+
+// A booking in progress lives on the clinic's own host only. All clinic subdomains are one site to a browser, so the __Host- prefix, not SameSite, keeps
+// another clinic's page from planting one (DOM-8). It needs Secure, which browsers accept on http://*.localhost too.
+export const BOOKING_COOKIES = { intent: "__Host-cd_pub_booking_intent", mask: "__Host-cd_pub_booking_mask", confirm: "__Host-cd_pub_booking_confirm", form: "__Host-cd_pub_booking_form" } as const;
+export const bookingCookie = (maxAge: number) => ({ httpOnly: true, sameSite: "lax" as const, secure: true, path: "/", maxAge });
 
 type Db = Pool | PoolClient;
 
@@ -20,7 +27,7 @@ function isPool(db: Db): db is Pool {
   return typeof (db as Pool).connect === "function";
 }
 
-async function withResidencyTx<T>(
+export async function withResidencyTx<T>(
   db: Db,
   env: Partial<Record<string, string>>,
   fn: (c: PoolClient) => Promise<T>,
@@ -59,6 +66,15 @@ export function publicBookingHmacKey(env: Partial<Record<string, string>> = proc
 
 export const hmacHex = (s: string, env: Partial<Record<string, string>> = process.env) =>
   createHmac("sha256", publicBookingHmacKey(env)).update(s, "utf8").digest("hex");
+
+// HYG-AUDIT-117: the public handle of an intent. Step 4's address and forms and the signed confirmation carry it, so a page, a form and
+// a confirmation of two people on one device are never taken for each other. It opens nothing: the code check needs the token itself,
+// which stays in its HttpOnly cookie, and the database stores another hash of it (intent:).
+export const publicBookingIntentRef = (intentToken: string) => sha256Hex(`intent-ref:${intentToken}`).slice(0, 32);
+export const INTENT_REF_RE = /^[0-9a-f]{32}$/;
+
+// The short code of a finished booking that the patient reads on the confirmation ("Kode booking"), the same for every repeat of one command.
+export const bookingReference = (slug: string, startsAt: string, commandKey: string) => sha256Hex(`${slug}:${startsAt}:${commandKey}`).slice(0, 8).toUpperCase();
 
 // The number shown on step 4 ("+62812••••789"): the first 6 and last 3 characters of the E.164 number, never the whole number.
 export const maskBookingPhone = (e164: string) => `${e164.slice(0, 6)}••••${e164.slice(-3)}`;
@@ -190,6 +206,22 @@ export type PublicVerifyAndBookResult =
       holdUntil: string | null;
     };
 
+// What the confirmation page may name (0205): public slugs of one finished booking, answered only to the holder of its intent token.
+export type PublicBookingConfirmation =
+  | { state: "not_found" }
+  | { state: "found"; treatmentSlug: string | null; branchSlug: string; doctorSlug: string | null };
+
+export async function getPublicBookingConfirmation(
+  db: Db,
+  params: { slug: string; intentToken: string; commandKey: string },
+): Promise<PublicBookingConfirmation> {
+  const { rows } = await db.query<{ res: PublicBookingConfirmation }>(
+    `SELECT public.public_booking_confirmation($1::text,$2::text,$3::text) AS res`,
+    [params.slug, sha256Hex(`intent:${params.intentToken}`), params.commandKey],
+  );
+  return rows[0]?.res ?? { state: "not_found" };
+}
+
 export async function getPublicBookingCatalog(db: Db, slug: string): Promise<PublicBookingCatalogResult> {
   const { rows } = await db.query<{ res: PublicBookingCatalogResult }>(
     `SELECT public.public_booking_catalog($1::text) AS res`,
@@ -225,6 +257,7 @@ export async function requestPublicBookingOtp(
     otpCode: string;
     intentToken: string;
     clientIp: string;
+    promoWish?: boolean; // the empty promo box was ticked: a wish the desk asks about, never the consent itself (0345)
   },
   env: Partial<Record<string, string>> = process.env,
   otpPort: PublicBookingOtpPort = configuredPublicBookingOtpPort(env),
@@ -252,9 +285,10 @@ export async function requestPublicBookingOtp(
         params.sex,
         sha256Hex(`otp:${params.intentToken}:${params.otpCode}`),
         intentHash,
-        hmacHex(`ip:${params.clientIp}`, env),
+        hmacHex(`ip:${ipQuotaKey(params.clientIp)}`, env),
       ],
     );
+    if (params.promoWish && rows[0]?.res.state === "otp_sent") await c.query(`SELECT public.public_booking_promo_wish($1::text,$2::text)`, [params.slug, intentHash]);
     return rows[0]?.res ?? { state: "not_found" as const };
   });
 
@@ -271,8 +305,8 @@ export async function requestPublicBookingOtp(
     // Purge PII immediately if runtime OTP delivery failed so no PII is stranded in DB.
     await db
       .query(`SELECT public.public_booking_otp_abort($1::text, $2::text)`, [params.slug, intentHash])
-      .catch(() => {});
-    console.error("public_booking_otp_send_failed", e instanceof Error ? e.name : "unknown");
+      .catch((purge) => logFailure("public_booking_otp_abort_failed", purge)); // the name and number stay until the scheduled purge
+    logFailure("public_booking_otp_send_failed", e);
     return { state: "send_failed" };
   }
 }
@@ -320,7 +354,7 @@ export async function resendPublicBookingOtp(
       templateName: "kode_otp",
     });
   } catch (e) {
-    console.error("public_booking_otp_resend_failed", e instanceof Error ? e.name : "unknown");
+    logFailure("public_booking_otp_resend_failed", e);
     return { state: "send_failed" };
   }
 
