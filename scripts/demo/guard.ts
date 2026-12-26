@@ -41,7 +41,8 @@ export type DemoGuardCode =
   | "FENCE_LOST"
   | "UNSAFE_CREDENTIALS_PATH"
   | "INVALID_DB_IDENTIFIER"
-  | "INVALID_AUTH_CONFIG";
+  | "INVALID_AUTH_CONFIG"
+  | "TEST_NOW_REFUSED";
 
 // No TypeScript parameter properties in scripts/demo: plain Node type stripping rejects them.
 export class DemoGuardError extends Error {
@@ -70,6 +71,13 @@ export function assertStagingEnv(env: DemoEnv = process.env): void {
       `REFUSED: DEPLOY_ENV must be "staging" (got ${JSON.stringify(env.DEPLOY_ENV ?? null)})`,
     );
   }
+}
+
+// The seed takes another "now" only from a test: in a throwaway database of tests/rls/harness.ts, inside the test runner, and never a moment to come
+// (the rows would lie in the future once the clock is back).
+export function assertTestNow(dbName: string, behind: number, env: Record<string, string | undefined> = process.env): void {
+  if (env.VITEST !== "true" || !/^rls_[0-9a-f]{12}$/.test(dbName)) throw new DemoGuardError("TEST_NOW_REFUSED", "REFUSED: another moment of seeding is for the test harness only");
+  if (!Number.isFinite(behind) || behind < 0) throw new DemoGuardError("TEST_NOW_REFUSED", "REFUSED: the moment of seeding of a test must lie in the past");
 }
 
 // Checks BOTH platform_environment (singleton id = 1) AND residency_attestations (required

@@ -1,0 +1,102 @@
+{
+  "tax": { "npwp": "0000000000000101", "address": "Jl. Contoh Kemang No. 88, Jakarta Selatan", "reason": "Data PT sesuai berkas pajak; belum pengusaha kena pajak" },
+  "nib": ["0000000000101", "0000000000102"],
+  "payments": { "reason": "Metode yang dipakai kasir di kedua cabang" },
+  "rescue": [
+    { "kind": "own", "product": "Hialuronidase 1.500 IU (contoh)", "license_no": "DKI0000000003A1" },
+    { "kind": "hospital", "hospital": "RS Contoh Menteng", "phone": "+6281100009110", "minutes": 12, "contact": "Petugas IGD, dr. Contoh" }
+  ],
+  "leave": [
+    { "who": "RO", "branch": 0, "kind": "sick", "asked": -31, "from": -31, "to": -30, "note": "Demam, dokter meminta istirahat dua hari.", "answer": "yes" },
+    { "who": "FH", "branch": 1, "kind": "leave", "asked": -32, "from": -24, "to": -23, "note": "Mengikuti seminar kedokteran estetika.", "answer": "yes" },
+    { "who": "RO", "branch": 1, "kind": "absent", "asked": -13, "from": -13, "to": -13, "note": "Tidak dapat masuk karena urusan mendadak di rumah.", "answer": "yes" },
+    { "who": "RO", "branch": 0, "kind": "leave", "asked": -5, "from": 17, "to": 18, "note": "Mengikuti pelatihan pengelolaan rekam medis.", "answer": "yes" },
+    { "who": "MGR", "branch": 0, "kind": "leave", "asked": -7, "from": 21, "to": 22, "note": "Cuti tahunan, laporan harian diteruskan ke Owner.", "answer": "yes" },
+    { "who": "FO1", "branch": 0, "kind": "leave", "asked": -4, "from": 2, "to": 3, "note": "Ingin mengambil cuti akhir pekan.", "answer": "Meja depan Kemang belum ada pengganti pada tanggal itu. Silakan ajukan minggu berikutnya." },
+    { "who": "BC1", "branch": 0, "kind": "leave", "asked": -6, "from": 14, "to": 14, "note": "Acara keluarga.", "answer": "withdrawn" },
+    { "who": "THR", "branch": 0, "kind": "leave", "asked": -1, "from": 12, "to": 13, "note": "Izin menghadiri acara keluarga di Bandung." },
+    { "who": "BC2", "branch": 1, "kind": "leave", "asked": -1, "from": 10, "to": 11, "note": "Mengurus administrasi kependudukan di luar kota." },
+    { "who": "FO2", "branch": 1, "kind": "leave", "asked": -2, "from": 16, "to": 16, "note": "Mengantar orang tua kontrol ke rumah sakit." }
+  ],
+  "invitations": [
+    { "email": "perawat-pengganti.demo@klinik-estetika.test", "name": "Hana Puspitasari", "role": "nurse", "branches": [0], "phone": "+6281100020204", "day": -20, "days": 7 },
+    { "email": "cs-malam.demo@klinik-estetika.test", "name": "Tania Kuswandi", "role": "central_cs", "branches": [0, 1], "phone": "+6281100020203", "day": -12, "days": 7 },
+    { "email": "bc-paruhwaktu.demo@klinik-estetika.test", "name": "Sela Mahardika", "role": "bc", "branches": [1], "phone": "+6281100020205", "day": -8, "days": 14, "cancelled": -5 },
+    { "email": "terapis-baru.demo@klinik-estetika.test", "name": "Kiki Damayanti", "role": "therapist", "branches": [1], "phone": "+6281100020202", "day": -2, "days": 7 },
+    { "email": "fo-cadangan.demo@klinik-estetika.test", "name": "Gita Saraswati", "role": "fo_cashier", "branches": [0], "phone": "+6281100020201", "day": -1, "days": 7 }
+  ],
+  "certificates": {
+    "issuer": "Lembaga Pelatihan Estetika Nusantara Contoh",
+    "scope": "Perawatan wajah dasar dan kebersihan ruang",
+    "unclear": { "number": "CONTOH/SERT/TRP/0007", "note": "Unggahan pertama buram di bagian nomor", "why": "Nomor pada pindaian belum terbaca jelas. Unggah ulang dengan foto yang terang." },
+    "clear": { "number": "CONTOH/SERT/TRP/0008", "note": "Pindaian baru, nomor terbaca jelas" },
+    "renewal": { "number": "CONTOH/SIPP/MNT/0004", "issuer": "Dinas Kesehatan DKI Jakarta Contoh", "note": "Perpanjangan SIPP cabang Menteng, menunggu diperiksa" }
+  },
+  "delegations": [
+    { "branch": 0, "who": "nurse", "category": "peeling_chemical", "from": -52, "until": -4, "paper": "SP-KMG-04" },
+    { "branch": 1, "who": "nurse", "category": "facial", "from": -30, "until": 150, "paper": "SP-MNT-04", "ended": -7, "why": "Diganti surat baru dengan rincian alat" },
+    { "branch": 1, "who": "nurse", "category": "facial", "from": -7, "until": 330, "paper": "SP-MNT-05" }
+  ],
+  "targets": { "branches": [120000000, 75000000], "bc": [[65000000, 30], [50000000, 25]] },
+  "accessNotes": [
+    "Semua pembukaan yang dicek sesuai kunjungan atau tugas staf cabang ini.",
+    "Satu pembukaan di luar hari kunjungan berasal dari permintaan salinan oleh petugas rekam medis."
+  ],
+  "processors": [
+    { "name": "PT KlinikMu Teknologi Contoh", "service": "Aplikasi klinik dan rekam medis", "data_categories": "Identitas pasien, jadwal, transaksi, rekam medis", "location": "Jakarta, Indonesia", "role": "processor", "cross_border": false, "agreement_ref": "CONTOH/PDP/001" },
+    { "name": "PT Gerbang Pesan Contoh", "service": "Penerusan pesan WhatsApp", "data_categories": "Nomor telepon dan isi pesan tanpa catatan medis", "location": "Jakarta, Indonesia", "role": "sub_processor", "cross_border": false, "agreement_ref": "CONTOH/PDP/003" },
+    { "name": "PT Bayar Cepat Contoh", "service": "Pencatatan pembayaran QRIS", "data_categories": "Nama pembayar, nominal, nomor referensi", "location": "Jakarta, Indonesia", "role": "processor", "cross_border": false, "agreement_ref": "CONTOH/PDP/005" },
+    { "name": "Layanan Pesan Global Contoh", "service": "Jalur pesan resmi WhatsApp", "data_categories": "Nomor telepon tujuan dan status kirim", "location": "Singapura", "role": "sub_processor", "cross_border": true, "transfer_basis": "Klausul kontrak pelindungan data yang setara", "agreement_ref": "CONTOH/PDP/006" },
+    { "name": "Kantor Akuntan Publik Contoh", "service": "Pemeriksaan laporan keuangan tahunan", "data_categories": "Ringkasan pembukuan tanpa nama pasien", "location": "Jakarta, Indonesia", "role": "processor", "cross_border": false, "agreement_ref": "CONTOH/PDP/007" }
+  ],
+  "requests": {
+    "erasureRefused": "Pasien sudah diberi penjelasan bahwa rekam medis wajib disimpan paling singkat 25 tahun.",
+    "erasurePartly": "Izin pesan promo ditarik. Rekam medis dan bukti pembayaran tetap disimpan.",
+    "withdrawal": "Izin pesan promo ditarik dan dicatat.",
+    "withdrawalReason": "Pasien meminta tidak dikirimi pesan promo",
+    "taken": "Pasien membatalkan permintaan setelah tahu fotonya tidak pernah dipakai untuk promosi.",
+    "takenBy": "Pasien mengonfirmasi pembatalan lewat telepon.",
+    "copyReason": "Permintaan salinan dari pasien",
+    "copyDone": "Salinan rekam medis diserahkan dalam amplop tertutup di cabang."
+  },
+  "contacts": [
+    { "name": "Farida Utami", "phone": "+6281100030103", "source": "instagram", "branch": 0, "campaign": 0, "met": -29, "asked": -21, "kind": "erase", "answered": -20, "how": "cleared" },
+    { "name": "Yulia Handoko", "phone": "+6281100030106", "source": "phone", "branch": 0, "met": -28, "asked": -26, "kind": "question", "answered": -24, "how": "answered" },
+    { "name": "Nurmala Sidabutar", "phone": "+6281100030104", "source": "website", "branch": 1, "campaign": 2, "met": -19, "asked": -17, "kind": "erase", "answered": -16, "how": "declined" },
+    { "name": "Winda Prasetya", "phone": "+6281100030105", "source": "tiktok", "branch": 1, "campaign": 1, "met": -11, "asked": -5, "kind": "erase", "answered": -4, "how": "held" },
+    { "name": "Rosalia Tanjung", "phone": "+6281100030101", "source": "tiktok", "branch": 0, "campaign": 1, "met": -9, "asked": -1, "kind": "erase" },
+    { "name": "Meutia Hasanah", "phone": "+6281100030102", "source": "website", "branch": 1, "campaign": 2, "met": -6, "asked": -2, "kind": "question" },
+    { "name": "Agnes Simbolon", "phone": "+6281100030107", "source": "instagram", "branch": 0, "campaign": 0, "met": -4 },
+    { "name": "Hilda Ramadhani", "phone": "+6281100030108", "source": "tiktok", "branch": 1, "campaign": 1, "met": -3 }
+  ],
+  "campaigns": [
+    { "name": "Info Jam Buka Hari Libur", "code": "info-jam-libur", "channel": "instagram" },
+    { "name": "Edukasi Kulit Sensitif", "code": "edukasi-kulit-sensitif", "channel": "tiktok" },
+    { "name": "Informasi Peeling Wajah", "code": "info-peeling-wajah", "channel": "website" }
+  ],
+  "segments": [
+    { "name": "Pasien Kemang aktif 60 hari", "branch": 0, "rules": { "visit_within_days": 60 } },
+    { "name": "Pasien Menteng aktif 60 hari", "branch": 1, "rules": { "visit_within_days": 60 } },
+    { "name": "Belum berkunjung lebih dari 30 hari", "rules": { "no_visit_within_days": 30 } },
+    { "name": "Pasien perempuan usia 25 sampai 40", "rules": { "sex": "female", "age_min": 25, "age_max": 40 } },
+    { "name": "Undangan pembukaan cabang", "branch": 0, "rules": { "age_min": 21 }, "archived": true }
+  ],
+  "promos": [
+    { "code": "MENTENG10", "quota": 40, "day": -55, "from": 0, "until": 50, "terms": { "discountKind": "percent", "discountValue": 10, "maxDiscount": 100000, "perPatientLimit": 1, "minSpend": 400000 }, "items": ["SVC-FAC-GLOW", "SVC-FAC-ACNE"], "branch": 1 },
+    { "code": "ULANGTAHUN15", "quota": 80, "day": -45, "from": 0, "until": 165, "terms": { "discountKind": "percent", "discountValue": 15, "maxDiscount": 250000, "perPatientLimit": 1, "minSpend": 500000, "birthdayMonth": true }, "items": ["SVC-FAC-GLOW", "SVC-PEEL-BRIGHT", "SVC-RF-LIFT"] },
+    { "code": "QRISHEMAT50", "quota": 60, "day": -25, "from": 0, "until": 35, "terms": { "discountKind": "rupiah", "discountValue": 50000, "perPatientLimit": 1, "minSpend": 500000, "payMethod": "qris" }, "items": ["SVC-FAC-ACNE", "SVC-PEEL-ACNE"], "branch": 0 },
+    { "code": "SERUMCERAH25", "quota": 30, "day": -15, "from": 0, "until": 45, "terms": { "discountKind": "rupiah", "discountValue": 25000, "perPatientLimit": 1 }, "items": ["PRD-SERUM-C"], "paused": -3 },
+    { "code": "KARTUCONTOH10", "quota": 50, "day": -10, "from": 0, "until": 55, "terms": { "discountKind": "percent", "discountValue": 10, "maxDiscount": 200000, "perPatientLimit": 2, "minSpend": 1500000, "payMethod": "edc", "payBank": "Bank Contoh A" }, "items": ["SVC-LASER-TONE", "SVC-LASER-PICO"] },
+    { "code": "DUASESI100", "quota": 40, "day": -2, "from": 7, "until": 52, "terms": { "discountKind": "rupiah", "discountValue": 100000, "perPatientLimit": 1, "minSpend": 1000000, "minItems": 2 }, "items": ["SVC-FAC-GLOW", "SVC-FAC-HYDRA"], "branch": 1 }
+  ],
+  "vouchers": [
+    { "day": -23, "branch": 0, "by": "owner", "amount": 75000, "reason": "ulang_tahun", "until": 20, "minSpend": 250000 },
+    { "day": -12, "branch": 1, "by": "manager", "amount": 100000, "reason": "maaf", "note": "Waktu tunggu ruang tindakan lebih lama dari jadwal yang disepakati.", "until": 30, "minSpend": 300000 },
+    { "day": -9, "branch": 1, "by": "owner", "amount": 150000, "reason": "maaf", "note": "Jadwal dipindah mendadak karena alat diperiksa.", "until": 40, "minSpend": 500000, "withdrawn": -8 },
+    { "day": -3, "branch": 0, "by": "manager", "amount": 50000, "reason": "terima_kasih", "until": 45, "minSpend": 250000 }
+  ],
+  "automation": {
+    "value": { "aftercare": 1, "kepuasan": 7, "rencana": 14, "belum_jadwal": 21, "pengingat": 2, "isi_ulang": 5, "ulang_tahun": true, "batas_harian": 2 },
+    "reason": "Pengingat janji dua hari sebelumnya, supaya pasien masih sempat memilih jam lain"
+  }
+}

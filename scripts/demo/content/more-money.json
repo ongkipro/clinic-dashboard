@@ -1,0 +1,171 @@
+{
+  "people": [
+    { "code": "amara", "name": "Amara Listyaningrum", "birth": "1990-02-17", "occupation": "Pemilik Toko Roti", "marital": "kawin" },
+    { "code": "bening", "name": "Bening Sasmita", "birth": "1994-09-05", "occupation": "Penerjemah", "marital": "belum_kawin" },
+    { "code": "cempaka", "name": "Cempaka Wiryawan", "birth": "1986-12-20", "occupation": "Guru Musik", "marital": "kawin" },
+    { "code": "danastri", "name": "Danastri Paramitha", "birth": "1992-07-11", "occupation": "Editor Buku", "marital": "kawin" },
+    { "code": "embun", "name": "Embun Rahayuningsih", "birth": "1998-04-29", "occupation": "Desainer Interior", "marital": "belum_kawin" },
+    { "code": "fiona", "name": "Fiona Tedjasukmana", "birth": "1983-10-02", "occupation": "Pengusaha Katering", "marital": "kawin" },
+    { "code": "gendis", "name": "Gendis Ardhanari", "birth": "1995-01-24", "occupation": "Staf Bank", "marital": "belum_kawin" },
+    { "code": "hapsari", "name": "Hapsari Widowati", "birth": "1989-05-16", "occupation": "Dosen", "marital": "kawin" },
+    { "code": "ilona", "name": "Ilona Mahardhika", "birth": "1997-08-08", "occupation": "Analis Keuangan", "marital": "belum_kawin" },
+    { "code": "jelita", "name": "Jelita Kinasih", "birth": "1991-03-13", "occupation": "Pramusaji Utama", "marital": "kawin" }
+  ],
+  "sales": [
+    { "day": -51, "at": "11:25", "home": "b1", "who": "amara", "lines": [["PRD-SUN-50", 1], ["PRD-LIP-BALM", 1]], "tender": "transfer" },
+    { "day": -44, "at": "16:35", "home": "b2", "who": "bening", "lines": [["PRD-NIACIN", 1]], "tender": "edc" },
+    { "day": -37, "at": "13:35", "home": "b1", "who": "cempaka", "lines": [["PRD-MOIST-C", 1], ["PRD-TONER-P", 1]], "tender": "qris_manual" },
+    { "day": -31, "at": "14:25", "home": "b2", "who": "danastri", "lines": [["PRD-MOIST-C", 1]], "tender": "transfer" },
+    { "day": -24, "at": "12:35", "home": "b1", "who": "embun", "lines": [["PRD-RET-NIGHT", 1]], "tender": "edc" },
+    { "day": -18, "at": "17:35", "home": "b2", "who": "fiona", "lines": [["PRD-SERUM-C", 1], ["PRD-LIP-BALM", 1]], "tender": "qris_manual" },
+    { "day": -11, "at": "13:20", "home": "b1", "who": "amara", "lines": [["PRD-SUN-50", 1]], "tender": "transfer" },
+    { "day": -8, "at": "15:45", "home": "b2", "who": "bening", "lines": [["PRD-TONER-P", 1], ["PRD-MASK-HYD", 2]], "tender": "edc" },
+    { "day": -3, "at": "16:15", "home": "b1", "who": "gendis", "lines": [["PRD-NIACIN", 1]], "tender": "qris_manual" },
+    { "day": -1, "at": "14:15", "home": "b2", "who": "fiona", "lines": [["PRD-MOIST-C", 1]], "tender": "edc" }
+  ],
+  "today": [
+    { "before": 34, "home": "b1", "who": "hapsari", "lines": [["PRD-LIP-BALM", 1], ["PRD-TONER-P", 1]], "tender": "qris_manual", "end": "paid" },
+    { "before": 26, "home": "b2", "who": "danastri", "lines": [["PRD-NIACIN", 1]], "tender": "edc", "end": "paid" },
+    { "before": 17, "home": "b1", "who": "ilona", "lines": [["PRD-SERUM-C", 1]], "tender": "transfer", "end": "issued" },
+    { "before": 9, "home": "b2", "who": "jelita", "lines": [["PRD-MOIST-C", 1], ["PRD-LIP-BALM", 1]], "tender": "transfer", "end": "issued" }
+  ],
+  "refunds": [
+    { "day": -27, "home": "b1", "who": "danastri", "product": "PRD-MASK-HYD", "reason": "Pasien salah memilih produk dan belum mengambilnya", "to": "balance" },
+    { "day": -14, "home": "b2", "who": "hapsari", "product": "PRD-RET-NIGHT", "reason": "Produk belum diambil, dokter menyarankan pilihan lain", "to": "cash", "end": "paid", "answer": "Setuju, kembalikan lewat transfer" },
+    { "day": -9, "home": "b1", "who": "ilona", "product": "PRD-SERUM-C", "reason": "Pasien ingin membatalkan pembelian", "to": "cash", "end": "refused", "answer": "Pasien akhirnya setuju mengambil produknya" },
+    { "day": -2, "home": "b2", "who": "cempaka", "product": "PRD-NIACIN", "reason": "Pasien pindah kota sebelum mengambil produk", "to": "cash", "end": "approved", "answer": "Setuju, transfer hari berikutnya" }
+  ],
+  "voids": [
+    { "day": -22, "home": "b1", "who": "gendis", "product": "PRD-SUN-50", "reason": "Tagihan dibuat dua kali untuk pembelian yang sama", "approve": true, "answer": "Benar, tagihannya ganda" },
+    { "day": -13, "home": "b2", "who": "jelita", "product": "PRD-MASK-HYD", "reason": "Pasien ingin menunda pembayaran", "approve": false, "answer": "Tagihannya benar, tunggu pasien membayar", "then": true }
+  ],
+  "packages": [
+    { "code": "peel-1", "day": -53, "at": "13:10", "home": "b1", "who": "bening", "package": "peel", "tender": "transfer" },
+    { "code": "peel-2", "day": -50, "at": "15:35", "home": "b2", "who": "embun", "package": "peel", "tender": "edc" },
+    { "code": "glow-cancelled", "day": -41, "at": "12:40", "home": "b2", "who": "gendis", "package": "glow", "tender": "transfer" },
+    { "code": "laser-parts", "day": -33, "at": "14:50", "home": "b2", "who": "hapsari", "package": "laser", "tender": "transfer", "pays": 1800000, "instalments": [[-3, 1500000], [27, 1500000]] },
+    { "code": "glow-cheaper", "day": -20, "at": "13:15", "home": "b1", "who": "jelita", "package": "glow", "tender": "edc" },
+    { "code": "glow-refused", "day": -15, "at": "16:25", "home": "b2", "who": "amara", "package": "glow", "tender": "transfer" },
+    { "code": "glow-asks", "day": -6, "at": "12:20", "home": "b1", "who": "fiona", "package": "glow", "tender": "qris_manual" },
+    { "code": "laser-asks", "day": -4, "at": "17:10", "home": "b2", "who": "ilona", "package": "laser", "tender": "transfer" }
+  ],
+  "cancelled": { "code": "glow-cancelled", "day": -28, "at": "11:40", "home": "b2", "reason": "Pasien pindah kota sebelum memulai perawatan" },
+  "swaps": [
+    { "code": "glow-cheaper", "day": -16, "at": "13:25", "home": "b1", "to": "SVC-PEEL-ACNE", "reason": "Jerawat sedang aktif, pasien ingin peeling lebih dulu", "end": "approved" },
+    { "code": "glow-refused", "day": -10, "at": "16:20", "home": "b2", "to": "SVC-RF-LIFT", "reason": "Pasien ingin mencoba tindakan pengencangan", "end": "declined", "answer": "Belum sesuai dengan kondisi kulit pasien saat ini" },
+    { "code": "glow-asks", "day": -1, "at": "12:45", "home": "b1", "to": "SVC-FAC-HYDRA", "reason": "Kulit pasien sedang kering, ingin perawatan yang melembapkan", "end": "pending" },
+    { "code": "laser-asks", "day": -1, "at": "17:20", "home": "b2", "to": "SVC-LASER-TONE", "reason": "Pasien ingin mulai dari laser yang lebih ringan", "end": "pending" }
+  ],
+  "reversals": [
+    { "day": -13, "home": "b1", "reason": "Sesi tercatat dua kali menurut pasien", "answer": "Tindakan memang dilakukan, catatannya benar", "end": "denied" },
+    { "day": -8, "home": "b2", "reason": "Pasien memakai paket yang salah pada kunjungan ini", "answer": "Benar, seharusnya memakai tindakan satuan", "end": "rejected", "decision": "Pasien sudah menyetujui pemakaian paket saat datang" },
+    { "day": -2, "home": "b1", "reason": "Sesi terpotong padahal pasien membayar satuan", "answer": "Benar, tindakan ini dibayar satuan", "end": "confirmed" },
+    { "day": -1, "home": "b2", "reason": "Pasien merasa sesi ini belum dipakai", "end": "requested" }
+  ],
+  "topUps": [
+    { "day": -29, "at": "15:20", "home": "b1", "who": "cempaka", "amount": 1500000 },
+    { "day": -7, "at": "13:50", "home": "b2", "who": "danastri", "amount": 750000 }
+  ],
+  "notes": [
+    { "day": -9, "home": "b1", "body": "Uang kembalian pecahan Rp20.000 sudah ditukar pagi ini.", "done": true },
+    { "day": -4, "home": "b2", "body": "Bukti transfer DP laser sudah dicocokkan dengan pembayaran masuk.", "done": true },
+    { "day": -1, "home": "b2", "body": "Kertas struk 80 mm tinggal dua gulung, sudah diminta ke bagian pembelian." },
+    { "day": 0, "home": "b2", "body": "Satu pasien mengambil produknya sore ini, barangnya masih di apotek." },
+    { "day": 0, "home": "b1", "body": "Kertas struk tinggal satu gulung, sudah pesan ke bagian pembelian." },
+    { "day": 0, "home": "b1", "body": "Mesin EDC kadang lambat, tunggu sampai struknya keluar." }
+  ],
+  "suppliers": [
+    { "code": "bumi", "name": "PT Bumi Rawat Kosmetika", "contactName": "Sari Utomo", "phone": "+6281100009011", "email": "sales@bumi-rawat.test", "address": "Jl. Raya Contoh No. 21, Tangerang", "terms": 30, "licence": { "kind": "distributor", "no": "CONTOH-DAK-0211", "certificate": "CONTOH-CDAKB-0211", "until": 410 } },
+    { "code": "bahan", "name": "PT Karya Bahan Klinik", "contactName": "Yohan Salim", "phone": "+6281100009012", "email": "sales@karya-bahan.test", "address": "Jl. Gudang Contoh No. 8, Jakarta Timur", "terms": 14, "licence": { "kind": "distributor", "no": "CONTOH-PAK-0312", "certificate": "CONTOH-CDAKB-0312", "until": 24 } },
+    { "code": "alat", "name": "CV Mitra Alat Estetika", "contactName": "Prita Halim", "phone": "+6281100009013", "email": "halo@mitra-alat.test", "address": "Jl. Teknik Contoh No. 3, Bandung", "terms": 7 },
+    { "code": "kemasan", "name": "Toko Kemasan Lestari", "contactName": "Bu Ningsih", "phone": "+6281100009014", "email": "toko@kemasan-lestari.test", "address": "Pasar Contoh Blok B No. 12, Jakarta Barat", "terms": 0, "inactive": true }
+  ],
+  "mainLicence": { "kind": "distributor", "no": "CONTOH-PBF-0101", "certificate": "CONTOH-CDOB-0101", "until": 520 },
+  "orders": [
+    { "code": "BR1", "supplier": "bumi", "home": "b1", "day": -34, "at": "11:10", "note": "Tambahan perawatan harian", "lines": [["PRD-NIACIN", 10], ["PRD-WASH-G", 10]], "batches": [["PRD-NIACIN", "NB-2411", 6], ["PRD-NIACIN", "NB-2412", 4], ["PRD-WASH-G", "WS-2409", 10]], "comes": 2, "bill": "BRK/11/0451", "pays": [[12, 1]] },
+    { "code": "KB1", "supplier": "bahan", "home": "b1", "day": -25, "at": "10:40", "note": "Kasa dan gel ruang tindakan", "lines": [["MAT-GAUZE", 400], ["MAT-GEL", 3000]], "batches": [["MAT-GAUZE", "KS-3301", 400], ["MAT-GEL", "GP-3302", 3000]], "comes": 3, "bill": "KBK-24118", "pays": [[13, 1]] },
+    { "code": "BR2", "supplier": "bumi", "home": "b2", "day": -19, "at": "11:30", "note": "Isi ulang rak Menteng", "lines": [["PRD-TONER-P", 8], ["PRD-MASK-HYD", 12]], "batches": [["PRD-TONER-P", "TP-2502", 8], ["PRD-MASK-HYD", "MK-2410", 12]], "comes": 2, "bill": "BRK/12/0038", "pays": [[10, 0.5]] },
+    { "code": "KB2", "supplier": "bahan", "home": "b2", "day": -12, "at": "13:40", "note": "Kasa steril Menteng", "lines": [["MAT-GAUZE", 300]], "batches": [["MAT-GAUZE", "KS-3340", 300]], "comes": 2, "bill": "KBK-24163", "pays": [] },
+    { "code": "BR3", "supplier": "bumi", "home": "b2", "day": -2, "at": "11:15", "note": "Persiapan bulan depan", "lines": [["PRD-MOIST-C", 8], ["PRD-LIP-BALM", 10]], "batches": [], "comes": 5, "bill": "", "pays": [] }
+  ],
+  "holds": [
+    { "order": "BR1", "batch": "NB-2412", "home": "b1", "day": -9, "at": "10:15", "state": "quarantined", "reason": "Segel dua botol longgar, menunggu jawaban pemasok" },
+    { "order": "BR2", "batch": "MK-2410", "home": "b2", "day": -6, "at": "08:50", "state": "temperature_excursion", "reason": "Pendingin ruang penyimpanan mati semalam", "release": { "day": -4, "at": "14:20", "reason": "Pemasok menyatakan produk aman sampai 35 derajat", "paper": "Jawaban pemasok MK-2410" } },
+    { "order": "BR1", "batch": "WS-2409", "home": "b1", "day": -5, "at": "11:05", "state": "recalled", "reason": "Surat pemasok: label komposisi salah cetak", "letter": { "class": "III", "no": "BRK/TARIK/017", "day": -6, "returnBy": 9, "note": "Pemasok menjemput barang minggu depan" } }
+  ],
+  "counts": [
+    { "day": -35, "home": "b1", "item": "MAT-GAUZE", "off": 2, "why": "Dua lembar rusak karena basah", "reason": "Hitung bahan ruang tindakan", "end": "applied" },
+    { "day": -36, "home": "b2", "item": "MAT-GAUZE", "off": 3, "why": "Tiga lembar terpakai dan belum dicatat", "reason": "Hitung bahan ruang tindakan", "end": "applied" },
+    { "day": -21, "home": "b2", "item": "PRD-SUN-50", "off": 0, "why": "", "reason": "", "end": "cancelled" },
+    { "day": -12, "home": "b1", "item": "PRD-MASK-HYD", "off": 1, "why": "Satu masker tidak ada di rak", "reason": "Hitung ulang rak depan", "end": "rejected", "answer": "Masker itu ada di ruang konsultasi, hitung lagi" },
+    { "day": -10, "home": "b1", "item": "PRD-ACNE-GEL", "off": 0, "why": "", "reason": "", "end": "cancelled" }
+  ],
+  "countToday": { "home": "b1", "items": ["PRD-ACNE-GEL", "PRD-RET-NIGHT"] },
+  "transfers": [
+    { "day": -30, "from": "b1", "item": "PRD-LIP-BALM", "quantity": 3 },
+    { "day": -23, "from": "b2", "item": "PRD-WASH-G", "quantity": 2 },
+    { "day": -17, "from": "b1", "item": "MAT-GAUZE", "quantity": 100, "asked": "Kasa di Menteng cukup untuk tiga hari" }
+  ],
+  "requests": [
+    { "day": -8, "home": "b2", "to": "b1", "item": "MAT-HA", "quantity": 4, "note": "Untuk jadwal minggu depan", "end": "refused", "answer": "Stok Kemang juga menipis, pesan ke pemasok" },
+    { "day": -4, "home": "b1", "to": "b2", "item": "PRD-SERUM-C", "quantity": 2, "note": "Titipan pasien", "end": "cancelled" },
+    { "day": -1, "home": "b1", "to": null, "item": "PRD-ACNE-GEL", "quantity": 12, "note": "Banyak dicari minggu ini", "end": "open" }
+  ],
+  "refills": [
+    { "day": -19, "home": "b1", "lines": [["MAT-GAUZE", 60], ["MAT-GEL", 300]], "note": "Untuk jadwal akhir pekan", "end": "issued" },
+    { "day": -12, "home": "b2", "lines": [["MAT-GAUZE", 40]], "note": "Persediaan ruang tinggal sedikit", "end": "issued" },
+    { "day": -7, "home": "b1", "lines": [["MAT-GEL", 2000]], "note": "Isi penuh", "end": "refused", "answer": "Terlalu banyak untuk satu ruang, minta sesuai batas ruang" },
+    { "day": -3, "home": "b2", "lines": [["MAT-GEL", 200]], "note": "Untuk tindakan laser", "end": "issued" },
+    { "day": 0, "home": "b1", "lines": [["MAT-GAUZE", 50]], "note": "Untuk jadwal sore", "end": "open" }
+  ],
+  "levels": [["b1", "MAT-GAUZE", 150], ["b1", "MAT-GEL", 800], ["b2", "MAT-GAUZE", 100], ["b2", "MAT-GEL", 500]],
+  "samples": [
+    { "day": -26, "home": "b2", "item": "PRD-SUN-50", "note": "Contoh di meja depan" },
+    { "day": -10, "home": "b2", "item": "PRD-MOIST-C", "note": "Contoh untuk pasien baru" }
+  ],
+  "disposal": { "home": "b2", "item": "PRD-TONER-P", "batch": "TON-LAMA", "quantity": 2, "expires": -12, "day": -10, "apart": "Tanggal kedaluwarsa dekat, dipisah dari stok jual", "reason": "Lewat tanggal kedaluwarsa", "answer": "Setuju, sesuai catatan apotek", "handler": "PT Angkut Limbah Contoh", "paper": "BA-MNT-01" },
+  "supplierReturn": { "home": "b2", "item": "PRD-TONER-P", "order": "BR2", "batch": "TP-2502", "quantity": 1, "day": -11, "note": "Pompa botol tidak berfungsi" },
+  "rules": [
+    { "name": "Jasa Asisten Rp30.000", "type": "assistant", "fixed": 30000, "day": -40, "end": "active" },
+    { "name": "Pasien Baru Rp25.000", "type": "new_patient", "fixed": 25000, "day": -40, "end": "active" },
+    { "name": "Pendamping Rencana Perawatan 1%", "type": "guiding_bc", "percent": 100, "day": -38, "end": "ended", "until": -24 },
+    { "name": "Closing Paket Laser 6%", "type": "closing_bc", "percent": 600, "package": "laser", "day": -3, "end": "draft" },
+    { "name": "Jasa Dokter Pico Laser 8%", "type": "performer", "percent": 800, "service": "SVC-LASER-PICO", "day": -2, "end": "draft" },
+    { "name": "Closing Produk 10%", "type": "closing_bc", "percent": 1000, "product": "PRD-RET-NIGHT", "day": -18, "end": "cancelled" }
+  ],
+  "newValue": { "rule": "Jasa Tindakan Rp75.000", "fixed": 80000, "day": -1 },
+  "questions": [
+    { "day": -16, "who": "nurse", "counted": true, "body": "Apakah tindakan ini memakai nilai yang sama dengan bulan lalu?", "answer": "Ya, nilainya belum berubah sejak aturan ini berlaku." },
+    { "day": -7, "who": "bc", "counted": false, "body": "Apakah paket yang dibayar bertahap langsung masuk komisi penuh?", "answer": "Komisinya mengikuti uang yang sudah diterima dari pasien." },
+    { "day": -5, "who": "therapist", "counted": true, "body": "Apakah nilai ini sudah memakai aturan bulan ini?", "answer": "Sudah. Aturannya bisa dilihat dengan menekan baris komisinya." },
+    { "day": -2, "who": "doc", "counted": true, "body": "Tindakan laser saya dihitung tetap atau persen?" },
+    { "day": -1, "who": "therapist", "counted": false, "body": "Kapan komisi bulan ini dibayar?" }
+  ],
+  "performers": [
+    { "day": -11, "home": "b1", "reason": "Dokter yang tercatat hanya mendampingi, rekannya yang melakukan tindakan", "end": "approved", "answer": "Sesuai catatan ruang tindakan" },
+    { "day": -4, "home": "b2", "reason": "Kedua dokter bertukar ruang sebelum tindakan dimulai", "end": "pending" },
+    { "day": -2, "home": "b1", "reason": "Nama dokter salah dipilih saat mulai tindakan", "end": "recorded" }
+  ],
+  "banks": [
+    { "name": "Bank Contoh A Operasional", "last4": "4412", "part": 0.5 },
+    { "name": "Bank Contoh B Penerimaan Kartu", "last4": "7835", "part": 0.3 },
+    { "name": "Bank Contoh C Cadangan", "last4": "9021", "part": 0.2 }
+  ],
+  "bankFee": { "amount": 32500, "note": "Biaya administrasi bank belum dicatat di pembukuan" },
+  "routine": [
+    { "home": "b1", "category": "Operasional Cabang", "name": "Angkut limbah medis", "amount": 850000, "day": 15, "pays": true },
+    { "home": "b2", "category": "Operasional Cabang", "name": "Angkut limbah medis", "amount": 750000, "day": 15, "pays": true },
+    { "home": "b1", "category": "Kebersihan", "name": "Jasa kebersihan gedung", "amount": 900000, "day": 20, "pays": true },
+    { "home": "b2", "category": "Kebersihan", "name": "Jasa kebersihan gedung", "amount": 700000, "day": 20, "pays": true },
+    { "home": "b1", "category": "Iklan & Promosi", "name": "Langganan aplikasi desain", "amount": 180000, "day": 8, "skips": "Bulan ini memakai paket gratis" },
+    { "home": "b1", "category": "Sewa Tempat", "name": "Sewa tempat Kemang", "amount": 9500000, "day": 2, "next": true },
+    { "home": "b2", "category": "Sewa Tempat", "name": "Sewa tempat Menteng", "amount": 7800000, "day": 2, "next": true }
+  ],
+  "wrongExpense": { "day": -17, "home": "b2", "category": "Konsumsi Staf", "amount": 275000, "text": "Makan siang rapat bulanan", "reason": "Tercatat dua kali" },
+  "journals": [
+    { "day": -32, "home": "b1", "memo": "Sarung tangan ruang tindakan dipindah ke biaya bahan", "debit": "materials_cost", "credit": "branch_expense", "amount": 140000 },
+    { "day": -12, "home": "b2", "memo": "Kapas ruang konsultasi dipindah ke biaya bahan", "debit": "materials_cost", "credit": "branch_expense", "amount": 95000 },
+    { "day": -5, "home": "b1", "memo": "Kapas dan sarung tangan dipindah ke biaya bahan", "debit": "materials_cost", "credit": "branch_expense", "amount": 25000, "back": "Salah pindah, sejak awal sudah benar di biaya cabang" }
+  ],
+  "pettyCash": { "day": -20, "amount": 1000000, "note": "Tambahan kas kecil" }
+}

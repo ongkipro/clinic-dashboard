@@ -1,0 +1,100 @@
+{
+  "team": {
+    "second": { "email": "vendor.owner-2@klinik-estetika.test", "name": "Tessa Purnama", "roles": ["platform_owner", "vendor_finance"] },
+    "waiting": { "email": "vendor.support-2@klinik-estetika.test", "name": "Niken Laras", "roles": ["support"] }
+  },
+  "billing": {
+    "bank": { "bank": "Bank Contoh A", "number": "000111222333", "holder": "PT KlinikMu Teknologi Contoh" },
+    "taxStatusEvidence": "CONTOH/PJK/001",
+    "taxTreatmentEvidence": "CONTOH/PJK/002",
+    "bankEvidence": "CONTOH/REK/001",
+    "incomeTaxEvidence": "CONTOH/PJK/003",
+    "responsible": "Kantor Konsultan Pajak Contoh"
+  },
+  "agreement": "Perjanjian Pengolahan Data antara {{klinik.nama}} dan {{vendor.nama}}.\n\n1. Klinik menentukan untuk apa data pasien dipakai. {{vendor.nama}} mengolah data hanya untuk menjalankan aplikasi klinik.\n2. Data disimpan di Indonesia dan dicadangkan setiap hari.\n3. Staf {{vendor.nama}} membuka data klinik hanya lewat sesi bantuan dengan alasan dan batas waktu. Data pribadi pasien hanya dibuka setelah disetujui pemilik klinik.\n4. Kebocoran data diberitahukan kepada klinik paling lambat 24 jam sejak diketahui.\n5. Saat kerja sama selesai, klinik menerima salinan datanya sebelum data dihapus.\n\nPertanyaan tentang perjanjian ini: {{klinik.kontak}}.",
+  "own": {
+    "contact": { "name": "Rania Prameswari", "position": "Pemilik", "whatsapp": "+6281100020101", "email": "owner.demo@klinik-estetika.test" },
+    "notes": [
+      { "day": -50, "body": "Minggu pertama berjalan lancar di dua cabang. Kasir meminta contoh struk yang lebih pendek." },
+      { "day": -26, "body": "Sebulan memakai aplikasi. Pemilik puas dengan laporan harian, manajer minta panduan jadwal staf." },
+      { "day": -4, "body": "Panggilan rutin. Tidak ada kendala, laporan komisi akan dibahas minggu depan." }
+    ]
+  },
+  "clinics": {
+    "live": {
+      "legalName": "PT Kembangteduh Rona Nusantara", "sak": "ep", "owner": "Ratih Prabasari", "ownerEmail": "owner.kembangteduh@kembangteduh.test",
+      "head": { "name": "dr. Lestari Widyaningrum", "email": "pj.kembangteduh@kembangteduh.test", "phone": "+6281100040306" },
+      "branches": [{ "code": "KTB", "name": "Klinik Kembangteduh Kotabaru" }, { "code": "SLM", "name": "Klinik Kembangteduh Sleman" }, { "code": "MKB", "name": "Klinik Kembangteduh Manahan" }],
+      "contact": { "name": "Ratih Prabasari", "position": "Direktur", "whatsapp": "+6281100040301", "email": "owner.kembangteduh@kembangteduh.test" },
+      "fee": 2000000, "feeReason": "Biaya server untuk tiga cabang sesuai penawaran yang disepakati.",
+      "checklist": { "branch_setup": "Alamat, ruang, dan jam buka sudah lengkap.", "staff_credentials": "Semua izin praktik sudah diperiksa.", "catalog": "28 layanan aktif.", "entity_tax": "Status pajak dipilih dan ditandatangani pemilik.", "money_settings": "Tunai, EDC, transfer, dan QRIS siap dipakai.", "data_move": "Berkas pasien-kembangteduh.csv, 860 baris, diperiksa admin pusat.", "training": "Sudah dilatih: pemilik, manajer, front office, dokter, dan apoteker." },
+      "notes": [
+        { "day": -42, "body": "Minggu pertama selesai. Cabang Manahan minta latihan ulang untuk front office." },
+        { "day": -19, "body": "Sebulan berjalan. Semua cabang sudah memakai jadwal dan kasir setiap hari." },
+        { "day": -3, "body": "Klinik tutup sementara untuk perbaikan ruang di ketiga cabang. Aplikasi dipakai lagi minggu depan." }
+      ]
+    },
+    "paused": {
+      "legalName": "PT Lembahembun Estetika Prima", "sak": "emkm", "owner": "Widyatama Prakarsa", "ownerEmail": "owner.lembahembun@lembahembun.test",
+      "head": { "name": "dr. Nugraha Saputra", "email": "pj.lembahembun@lembahembun.test", "phone": "+6281100040404" },
+      "branches": [{ "code": "SMK", "name": "Klinik Lembahembun Simpang" }, { "code": "BPL", "name": "Klinik Lembahembun Banyumanik" }],
+      "contact": { "name": "Widyatama Prakarsa", "position": "Pemilik", "whatsapp": "+6281100040401", "email": "owner.lembahembun@lembahembun.test" },
+      "fee": 1500000, "feeReason": "Biaya server untuk dua cabang sesuai penawaran yang disepakati.",
+      "checklist": { "branch_setup": "Alamat, ruang, dan jam buka sudah lengkap.", "staff_credentials": "Izin lengkap saat mulai beroperasi.", "catalog": "19 layanan aktif.", "entity_tax": "Status pajak dipilih dan ditandatangani pemilik.", "money_settings": "Tunai dan EDC aktif.", "data_move": "Berkas pasien-lembahembun.csv, 310 baris, diperiksa manajer.", "training": "Sudah dilatih: manajer, front office, dan dokter." },
+      "suspend": "Dua tagihan server lewat jatuh tempo dan belum ada pembayaran.",
+      "notes": [
+        { "day": -20, "body": "Tagihan pertama belum dibayar. Pemilik diingatkan lewat telepon." },
+        { "day": -8, "body": "Pengingat kedua dikirim lewat WhatsApp dan email kepada pemilik." },
+        { "day": -2, "body": "Pemilik berjanji melunasi tunggakan minggu ini dan meminta klinik diaktifkan lagi sesudahnya." }
+      ]
+    },
+    "preparing": {
+      "legalName": "PT Selaruna Medika Utama", "sak": "emkm", "owner": "Titis Ambarwati", "ownerEmail": "owner.selaruna@selaruna.test",
+      "branches": [{ "code": "RKT", "name": "Klinik Selaruna Rungkut" }, { "code": "GUB", "name": "Klinik Selaruna Gubeng" }],
+      "contact": { "name": "Titis Ambarwati", "position": "Pemilik", "whatsapp": "+6281100040201", "email": "owner.selaruna@selaruna.test" },
+      "fee": 1500000, "feeReason": "Penyesuaian biaya server untuk klinik dua cabang sesuai penawaran.",
+      "checklist": { "branch_setup": "Alamat, ruang, dan jam buka 7 hari sudah lengkap.", "entity_tax": "Status pajak dipilih dan ditandatangani pemilik.", "money_settings": "Tunai, EDC, transfer, dan QRIS manual sudah aktif.", "payment_port": "Klinik memakai transfer dan QRIS cabang lebih dulu.", "data_move": "Berkas pasien-selaruna.csv, 420 baris, diperiksa manajer." },
+      "open": { "staff_credentials": "Menunggu pemeriksaan izin apoteker oleh dokter penanggung jawab.", "catalog": "12 layanan sudah masuk, 2 layanan menunggu harga resmi.", "training": "Sudah dilatih: front office dan apoteker. Menunggu jadwal dokter." },
+      "notes": [{ "day": -1, "body": "Dua hal menunggu jawaban klinik: izin apoteker dan dua harga layanan." }]
+    },
+    "new": {
+      "legalName": "PT Lintangira Estetika Mandiri", "sak": "emkm", "owner": "Damaris Kinanti", "ownerEmail": "owner.lintangira@lintangira.test",
+      "branches": [{ "code": "CMK", "name": "Klinik Lintangira Cempaka" }],
+      "contact": { "name": "Damaris Kinanti", "position": "Pemilik", "whatsapp": "+6281100040101", "email": "owner.lintangira@lintangira.test" },
+      "notes": [{ "day": -1, "body": "Penawaran disetujui. Undangan pemilik menunggu persetujuan Pemilik Platform." }]
+    }
+  },
+  "applications": [
+    { "clinic": "Klinik Selaruna", "city": "Surabaya", "branches": "2-3", "name": "Titis Ambarwati", "role": "owner", "whatsapp": "+6281100040201", "email": "owner.selaruna@selaruna.test", "system": "Spreadsheet", "notes": "Ingin satu catatan pasien untuk dua cabang.", "channel": "meeting", "day": -28, "steps": [[-26, "demo", "Demo untuk dua cabang, pemilik dan manajer hadir."], [-22, "penawaran", "Penawaran dua cabang dikirim lewat email."]], "clinicKey": "preparing" },
+    { "clinic": "Klinik Pucukmelati", "city": "Tangerang", "branches": "1", "name": "Edo Mahesa", "role": "lainnya", "whatsapp": "+6281100040506", "email": "edo@pucukmelati.test", "system": "Aplikasi klinik lain", "notes": "Menanyakan cara pindah data pasien.", "channel": "email", "day": -35, "steps": [[-33, "dihubungi", "Dijelaskan lewat telepon."], [-30, "ditolak", "Kontrak lama masih berjalan sampai tahun depan."]] },
+    { "clinic": "Klinik Rindangasa", "city": "Malang", "branches": "1", "name": "Larasati Nugraheni", "role": "owner", "whatsapp": "+6281100040505", "email": "laras@rindangasa.test", "system": "Catatan buku harian", "notes": "Ingin jadwal dan kasir dalam satu aplikasi.", "channel": "whatsapp", "day": -16, "steps": [[-14, "dihubungi", "Minta contoh laporan harian."], [-10, "demo", "Demo lewat video, 45 menit."], [-6, "penawaran", "Penawaran biaya bulanan dikirim lewat email."]], "follow": 3 },
+    { "clinic": "Klinik Lintangira", "city": "Bandung", "branches": "1", "name": "Damaris Kinanti", "role": "owner", "whatsapp": "+6281100040101", "email": "owner.lintangira@lintangira.test", "system": "Spreadsheet", "notes": "Klinik baru, ingin mulai rapi sejak awal.", "channel": "phone", "day": -12, "steps": [[-9, "demo", "Pemilik mencoba jadwal dokter dan daftar layanan."], [-4, "penawaran", "Penawaran satu cabang dikirim."]], "clinicKey": "new" },
+    { "clinic": "Klinik Cahayatelaga", "city": "Makassar", "branches": "4-5", "name": "Nurfadilah Syukur", "role": "owner", "whatsapp": "+6281100040504", "email": "owner@cahayatelaga.test", "system": "Aplikasi lama di satu komputer", "notes": "Ingin melihat laporan semua cabang dari rumah.", "channel": "meeting", "day": -10, "steps": [[-8, "dihubungi", "Jadwal demo disepakati."], [-3, "demo", "Demo pertama selesai, minta demo kedua untuk bagian keuangan."]], "follow": 1 },
+    { "clinic": "Klinik Tunjungbiru", "city": "Balikpapan", "branches": "2-3", "name": "Raka Prasetya", "role": "manajer", "whatsapp": "+6281100040503", "email": "manajer@tunjungbiru.test", "system": "Pencatatan manual", "notes": "Mencari aplikasi untuk stok dan komisi.", "channel": "whatsapp", "day": -4, "steps": [[-2, "dihubungi", "Minta jadwal demo minggu depan."]], "follow": 2 },
+    { "clinic": "Klinik Sinarlembut", "city": "Denpasar", "branches": "1", "name": "Putu Saraswati", "role": "dokter", "whatsapp": "+6281100040502", "email": "info@sinarlembut.test", "system": "Aplikasi kasir umum", "notes": "Mencari rekam medis untuk klinik estetika.", "channel": "email", "day": -1, "steps": [], "follow": 1 },
+    { "clinic": "Klinik Padmahening", "city": "Medan", "branches": "2-3", "name": "Mutiara Harahap", "role": "owner", "whatsapp": "+6281100040501", "email": "halo@padmahening.test", "system": "Spreadsheet dan catatan kertas", "notes": "Ingin merapikan jadwal dokter dua cabang dan saldo paket.", "channel": "whatsapp", "day": -1, "steps": [] }
+  ],
+  "notices": {
+    "incident": { "title": "Pesan WhatsApp sempat tertahan", "body": "Sebagian pesan pengingat tertahan sejak pagi. Penyebabnya sedang diperiksa.", "monitoring": "Jalur kirim sudah normal. Pesan yang tertahan sedang diteruskan.", "done": "Semua pesan yang tertahan sudah terkirim. Tidak ada pesan yang hilang." },
+    "maintenanceDone": { "title": "Pembaruan sambungan pembayaran", "body": "Pembayaran online tidak bisa dipakai sekitar 15 menit pada malam hari. Pembayaran di kasir tetap berjalan.", "done": "Pembaruan selesai. Catatan pembayaran tidak berubah." },
+    "maintenanceNext": { "title": "Pemeliharaan malam hari", "body": "Aplikasi tidak bisa dipakai sekitar 15 menit mulai pukul 01.00 WIB. Jadwal pasien hari berikutnya tidak terpengaruh." },
+    "published": { "title": "Tampilan pemakaian bahan lebih ringkas", "body": "Halaman pemakaian bahan sekarang memperlihatkan selisih setiap kelompok barang dalam satu baris." },
+    "withdrawn": { "title": "Pemeliharaan booking online", "body": "Booking online tidak bisa dipakai sekitar 10 menit pada malam hari.", "why": "Dibatalkan. Pekerjaannya digabung dengan pemeliharaan berikutnya." },
+    "draft": { "title": "Panduan tutup buku akhir bulan", "body": "Panduan singkat untuk bagian keuangan: urutan memeriksa kas, piutang, dan komisi sebelum bulan ditutup." }
+  },
+  "support": [
+    { "clinic": "live", "day": -44, "scope": ["public.branches", "public.rooms"], "minutes": 30, "purpose": "Membantu memeriksa ruang dan jam buka cabang Manahan.", "end": 18 },
+    { "clinic": "own", "day": -27, "scope": ["public.journal_entries"], "minutes": 45, "purpose": "Memeriksa selisih pembulatan pada ringkasan pembayaran bulanan.", "end": 31 },
+    { "clinic": "own", "day": -19, "scope": ["public.appointments", "public.rooms"], "minutes": 30, "purpose": "Memeriksa jadwal yang tidak tampil di ruang tindakan cabang Menteng.", "end": 22, "approve": true },
+    { "clinic": "own", "day": -11, "scope": ["public.branches", "public.branch_hours"], "minutes": 15, "purpose": "Mencocokkan jam buka cabang Menteng setelah ada ruang tambahan." },
+    { "clinic": "preparing", "day": -7, "scope": ["public.branches", "public.rooms", "public.branch_hours"], "minutes": 30, "purpose": "Membantu memeriksa ruang dan jam buka kedua cabang selama penyiapan.", "end": 25 },
+    { "clinic": "own", "day": -5, "scope": ["public.document_templates"], "minutes": 20, "purpose": "Menelusuri kendala cetak struk di meja depan cabang Kemang.", "end": 12 },
+    { "clinic": "own", "day": -2, "scope": ["public.patients"], "minutes": 30, "purpose": "Memeriksa pasien yang tampil dua kali di pencarian.", "approve": false },
+    { "clinic": "own", "day": -1, "scope": ["public.notifications", "public.wa_numbers"], "minutes": 30, "purpose": "Memeriksa dua pengingat WhatsApp yang tertunda di cabang Kemang." }
+  ],
+  "recoveries": {
+    "approved": { "note": "Ponsel lama hilang. Wajah dan KTP cocok dengan berkas klinik saat panggilan video.", "why": "Bukti lengkap" },
+    "declined": { "note": "Meminta akses lewat email, panggilan video terputus sebelum KTP diperlihatkan.", "why": "Orangnya belum terlihat jelas. Ulangi panggilan video." },
+    "waiting": { "note": "Ganti ponsel dan kode masuk tidak ikut pindah. Wajah dan KTP cocok saat panggilan video." }
+  }
+}

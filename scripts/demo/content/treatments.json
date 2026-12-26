@@ -1,0 +1,101 @@
+{
+  "facial-glow": {
+    "code": "SVC-FAC-GLOW",
+    "publicSlug": "facial-glow",
+    "purpose": "Untuk kulit yang tampak kusam dan kering. Kami membersihkan wajah pelan, mengangkat sel kulit mati dengan lembut, lalu mengoleskan masker, pelembap, dan tabir surya. Sesudahnya, pakai tabir surya setiap pagi.",
+    "performedBy": "Dokter, perawat, atau terapis",
+    "downtime": "Kulit dapat memerah beberapa jam. Jangan menggosok wajah hari itu, dan pakai tabir surya setiap pagi.",
+    "sessions": null,
+    "intervalDays": null,
+    "heroAlt": "Terapis bersarung tangan mengoleskan masker krem di pipi pasien yang berbaring dengan mata terpejam",
+    "publishPrice": true
+  },
+  "hydra-facial": {
+    "code": "SVC-FAC-HYDRA",
+    "publicSlug": "hydra-facial",
+    "purpose": "Alat genggam kecil membasahi kulit dengan cairan pembersih sambil menyedot kotoran dan minyak secara lembut. Perawatan ini membantu membersihkan pori tersumbat dan komedo di hidung dan dagu. Di akhir, kami mengoleskan pelembap ke kulit Anda.",
+    "performedBy": "Dokter, perawat, atau terapis",
+    "downtime": "Kemerahan dapat muncul beberapa jam, terutama di sekitar hidung. Jangan memencet wajah pada hari itu.",
+    "sessions": null,
+    "intervalDays": null,
+    "heroAlt": "Alat genggam putih ditempelkan di sisi hidung pasien yang berbaring dengan penutup kepala krem",
+    "publishPrice": true
+  },
+  "konsultasi-dokter": {
+    "code": "SVC-KONSUL",
+    "publicSlug": "konsultasi-dokter",
+    "purpose": "Dokter mendengarkan keluhan Anda serta menanyakan alergi, obat yang dipakai, dan perawatan sebelumnya. Setelah memeriksa kulit, dokter menjelaskan pilihan yang ada. Anda juga boleh memutuskan untuk belum menjalani tindakan apa pun.",
+    "performedBy": "Dokter",
+    "downtime": null,
+    "sessions": null,
+    "intervalDays": null,
+    "heroAlt": "Dokter dan pasien duduk berhadapan di meja kayu dengan buku catatan dan cermin kecil",
+    "publishPrice": false
+  },
+  "laser-toning": {
+    "code": "SVC-LASER-TONE",
+    "publicSlug": "laser-toning",
+    "purpose": "Flek cokelat dan warna kulit yang tidak merata dapat dirawat dengan laser berenergi rendah. Dokter menggerakkan alatnya di wajah beberapa kali. Selama tindakan, Anda memakai pelindung mata. Perawatan berjalan bertahap dalam beberapa kunjungan, dan hasilnya berbeda pada tiap orang.",
+    "performedBy": "Dokter",
+    "downtime": "Rasa hangat atau kemerahan dapat muncul beberapa jam. Selama 2 hari, hindari air panas, sauna, dan olahraga berat.",
+    "sessions": null,
+    "intervalDays": 14,
+    "heroAlt": "Alat laser putih didekatkan ke pipi pasien laki-laki yang memakai pelindung mata",
+    "publishPrice": false
+  },
+  "chemical-peeling": {
+    "code": "SVC-PEEL-BRIGHT",
+    "publicSlug": "chemical-peeling",
+    "purpose": "Cairan peeling dari asam buah membantu merawat warna kulit yang tidak merata dan permukaan yang kasar. Cairan dioleskan ke wajah, lalu lapisan luar kulit mengelupas sedikit demi sedikit dalam beberapa hari berikutnya. Biasanya perlu beberapa kunjungan.",
+    "performedBy": "Dokter, atau perawat dengan pengawasan dokter",
+    "downtime": "Selama 3 sampai 7 hari, kulit dapat memerah dan mengelupas. Jangan menarik kulit dengan tangan, dan hindari matahari langsung selama 2 minggu.",
+    "sessions": 4,
+    "intervalDays": 14,
+    "heroAlt": "Tangan bersarung mencelupkan kuas ke mangkuk kaca berisi cairan bening di meja kayu",
+    "publishPrice": false
+  },
+  "acne-calming-facial": {
+    "code": "SVC-FAC-ACNE",
+    "publicSlug": "acne-calming-facial",
+    "purpose": "Kulit berminyak dengan jerawat aktif dibersihkan pelan. Komedo diangkat dengan hati-hati, dan jerawat yang meradang tidak dipencet. Masker dingin membantu menenangkan kulit. Bila jerawat parah atau nyeri, dokter memeriksa kulit Anda dulu.",
+    "performedBy": "Perawat atau terapis",
+    "downtime": "Kulit mungkin tampak merah selama beberapa jam. Jangan memencet atau menggosok wajah sepanjang hari itu.",
+    "sessions": null,
+    "intervalDays": null,
+    "heroAlt": "Masker gel bening dioleskan dengan spatula ke wajah pasien laki-laki yang berbaring",
+    "publishPrice": true
+  },
+  "radiofrequency": {
+    "code": "SVC-RF-LIFT",
+    "publicSlug": "radiofrequency",
+    "purpose": "Perawatan ini untuk kulit pipi dan rahang yang mulai kendur. Alat bulat digerakkan perlahan dengan gel bening agar gelombang radio menghangatkan lapisan kulit yang lebih dalam. Beri tahu kami bila terasa terlalu panas. Perubahan muncul bertahap dan berbeda pada tiap orang.",
+    "performedBy": "Dokter, perawat, atau terapis",
+    "downtime": "Wajah dapat memerah beberapa jam setelah tindakan. Jangan menggosok kulit wajah pada hari itu.",
+    "sessions": null,
+    "intervalDays": null,
+    "heroAlt": "Alat bulat ditempelkan di garis rahang pasien perempuan yang berbaring dengan mata terpejam",
+    "publishPrice": false
+  },
+  "pico-laser": {
+    "code": "SVC-LASER-PICO",
+    "publicSlug": "pico-laser",
+    "purpose": "Denyut cahaya laser yang sangat singkat membantu merawat bekas jerawat, noda gelap, dan permukaan kulit yang tidak rata. Dokter memeriksa kulit Anda lebih dulu, lalu menutup mata dengan pelindung sebelum mulai. Biasanya perlu beberapa kunjungan.",
+    "performedBy": "Dokter",
+    "downtime": "Kulit bisa merah atau hangat beberapa jam. Pakai tabir surya tiap hari dan hindari matahari langsung 2 minggu. Bila melepuh, jangan dipecah dan kabari kami hari itu juga.",
+    "sessions": 3,
+    "intervalDays": null,
+    "heroAlt": "Ruang tindakan dengan tempat tidur, alat laser putih, dan kacamata pelindung di rak kayu",
+    "publishPrice": false
+  },
+  "salicylic-peeling": {
+    "code": "SVC-PEEL-ACNE",
+    "publicSlug": "salicylic-peeling",
+    "purpose": "Bila jerawat ringan dan komedo sering muncul lagi pada kulit berminyak, perawatan ini dapat membantu. Cairan peeling berisi asam salisilat dioleskan ke wajah dan bekerja di dalam pori. Beri tahu dokter lebih dulu bila Anda alergi aspirin.",
+    "performedBy": "Dokter, atau perawat dengan pengawasan dokter",
+    "downtime": "Kemerahan dan pengelupasan dapat berlangsung 3 sampai 7 hari. Hindari riasan wajah selama 1 hari, dan pakai pelembap serta tabir surya.",
+    "sessions": null,
+    "intervalDays": 14,
+    "heroAlt": "Kapas, botol tanpa label, dan handuk merah muda terlipat di rak kayu dekat jendela",
+    "publishPrice": false
+  }
+}
