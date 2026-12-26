@@ -164,15 +164,17 @@ const open = async (id: string) => (await db.query(`select settled_at is null as
 describe("one case per kind", () => {
   beforeAll(async () => {
     clinic = { t: randomUUID(), b: randomUUID() }; other = { t: randomUUID(), b: randomUUID() };
-    await db.query(`do $$ declare r record; begin
-      for r in select conrelid::regclass::text t, quote_ident(conname) c from pg_constraint where connamespace = 'public'::regnamespace and contype in ('f') and conparentid = 0 loop execute format('alter table %s drop constraint if exists %s', r.t, r.c); end loop;
-      for r in select conrelid::regclass::text t, quote_ident(conname) c from pg_constraint where connamespace = 'public'::regnamespace and contype = 'c' and conrelid <> 0 and conislocal loop execute format('alter table %s drop constraint if exists %s cascade', r.t, r.c); end loop;
+    // Committed every 100: one transaction holds a lock per table, constraint and index it touches, more than the shared lock table of a default PostgreSQL (CI) has.
+    await db.query(`set synchronous_commit = off`);
+    await db.query(`do $$ declare r record; n int := 0; begin
+      for r in select conrelid::regclass::text t, quote_ident(conname) c from pg_constraint where connamespace = 'public'::regnamespace and contype in ('f') and conparentid = 0 loop execute format('alter table %s drop constraint if exists %s', r.t, r.c); n := n + 1; if n % 100 = 0 then commit; end if; end loop;
+      for r in select conrelid::regclass::text t, quote_ident(conname) c from pg_constraint where connamespace = 'public'::regnamespace and contype = 'c' and conrelid <> 0 and conislocal loop execute format('alter table %s drop constraint if exists %s cascade', r.t, r.c); n := n + 1; if n % 100 = 0 then commit; end if; end loop;
       for r in select a.attrelid::regclass::text t, quote_ident(a.attname) c from pg_attribute a join pg_class k on k.oid = a.attrelid where k.relnamespace = 'public'::regnamespace and k.relkind = 'r' and a.attnum > 0 and a.attnotnull and not a.attisdropped
-                 and a.attidentity = '' and not exists (select 1 from pg_index i where i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey)) loop execute format('alter table %s alter column %s drop not null', r.t, r.c); end loop;
+                 and a.attidentity = '' and not exists (select 1 from pg_index i where i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey)) loop execute format('alter table %s alter column %s drop not null', r.t, r.c); n := n + 1; if n % 100 = 0 then commit; end if; end loop;
       for r in select tgrelid::regclass::text t, quote_ident(tgname) c from pg_trigger where not tgisinternal and tgfoid in ('notices_recheck'::regproc, 'notices_recheck_money'::regproc, 'site_text_tell'::regproc, 'automation_proposed_tell'::regproc)
-        loop execute format('alter table %s enable always trigger %s', r.t, r.c); end loop;
+        loop execute format('alter table %s enable always trigger %s', r.t, r.c); n := n + 1; if n % 100 = 0 then commit; end if; end loop;
       for r in select tgrelid::regclass::text t, quote_ident(tgname) c from pg_trigger where not tgisinternal and tgenabled in ('A', 'R') and tgfoid not in ('notices_recheck'::regproc, 'notices_recheck_money'::regproc, 'site_text_tell'::regproc, 'automation_proposed_tell'::regproc)
-        loop execute format('alter table %s disable trigger %s', r.t, r.c); end loop;
+        loop execute format('alter table %s disable trigger %s', r.t, r.c); n := n + 1; if n % 100 = 0 then commit; end if; end loop;
     end $$`);
     await db.query(`set session_replication_role = replica`);
   }, 240_000);
