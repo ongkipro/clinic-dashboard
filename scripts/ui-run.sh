@@ -12,14 +12,17 @@
 # 2. the runner holds that database's harness lifetime lock (pg_advisory_lock(hashtext(db)) on the admin database, the
 #    one sweepStaleDatabases checks) so a parallel harness run never sweeps it;
 # 3. .next/standalone (built by --build or an earlier `pnpm run build`) serves on a free port with app, booking and
-#    vendor hosts; 4. the spec runs as `node <spec> $OUT` with RUN_UI=1, the URLs, SEED and the seed's specEnv;
+#    vendor hosts, and clinics on <slug>.klinik.localhost (CLINIC_BASE); 4. the spec runs as `node <spec> $OUT` with RUN_UI=1, the URLs, SEED and the seed's specEnv;
 # 5. the server stops, the database and its harness roles are dropped. Extra VAR=value args go to the seed, server and spec.
-# Outside services (HYG-AUDIT-99): the caller's OBJECT_STORE_*, WHATSAPP_*, ALERT_WEBHOOK_* and TURNSTILE_* variables are dropped
+# Outside services (HYG-AUDIT-99): the caller's OBJECT_STORE_*, AUDIT_COPY_BUCKET, WHATSAPP_*, ALERT_WEBHOOK_*, TURNSTILE_* and CF_SAAS_* variables are dropped
 # before anything starts, so the seed, the server and the spec reach only the mock adapters, and so are its database URLs (the run
 # brings its own); the server starts from an allow-list (env -i). An explicit VAR=value argument still passes (a deliberate run,
 # e.g. the booking spec's G-07 test site key).
+# A spec whose header says `// Seed: none: ... ui:run ...` shows the galleries under /dev: `next dev` on a free port, no database, no build.
+# A header `// Breaks: table|function <name>` gives the spec an ERROR_HOOK for its error state (scripts/ui-break.mjs).
+# A header `// Server: tests/ui/support/<x>.mjs` loads that file into the app server before it starts (whatsapp-on.mjs: sending on, Meta played there).
 # Needs: TEST_DATABASE_URL (a loopback superuser URL, as for `pnpm test`), PLAYWRIGHT_CORE (a playwright-core
-# package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>/.
+# package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>-<random>/.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -36,17 +39,36 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$SPEC" ] || { echo "no spec: $SPEC"; exit 2; }
 # Every variable that points the app at an outside service (tests/platform/ui-run-env.test.ts lists those src reads).
-OUTSIDE_ENV='^(OBJECT_STORE_|WHATSAPP_|ALERT_WEBHOOK_|TURNSTILE_)'
+OUTSIDE_ENV='^(OBJECT_STORE_|AUDIT_COPY_BUCKET|WHATSAPP_|ALERT_WEBHOOK_|TURNSTILE_|CF_SAAS_)'
 for v in $(compgen -e); do if [[ $v =~ $OUTSIDE_ENV ]]; then unset "$v"; fi; done
 # The run brings its own databases (seed.json): a caller's database URL could name a shared database for a seed's app code.
-unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL EXECUTOR_DATABASE_URL
+unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL OPERATOR_DATABASE_URL EXECUTOR_DATABASE_URL
 [ -n "$SEED" ] || SEED=$(sed -n 's#^// Seed: \(tests/ui/seeds/[a-z0-9-]*\.seed\.ts\).*#\1#p' "$SPEC" | head -1)
-[ -n "$SEED" ] && [ -f "$SEED" ] || { echo "no seed for $SPEC (add a '// Seed: tests/ui/seeds/<x>.seed.ts' header line or pass --seed)"; exit 2; }
+# "// Seed: none": the spec shows the component galleries under /dev, which a production build refuses: `next dev`, no database.
+GALLERY=""; [ -n "$SEED" ] || ! grep -q '^// Seed: none: .*ui:run ' "$SPEC" || GALLERY=1
+[ -n "$GALLERY" ] || { [ -n "$SEED" ] && [ -f "$SEED" ]; } || { echo "no seed for $SPEC (add a '// Seed: tests/ui/seeds/<x>.seed.ts' header line or pass --seed)"; exit 2; }
 : "${PLAYWRIGHT_CORE:?set PLAYWRIGHT_CORE to a playwright-core package directory}"
-: "${TEST_DATABASE_URL:?set TEST_DATABASE_URL to the loopback test PostgreSQL admin URL (as for pnpm test)}"
-ADMIN_URL=$TEST_DATABASE_URL
+[ -n "$GALLERY" ] || : "${TEST_DATABASE_URL:?set TEST_DATABASE_URL to the loopback test PostgreSQL admin URL (as for pnpm test)}"
+ADMIN_URL=${TEST_DATABASE_URL:-}
 NAME=$(basename "$SPEC"); NAME=${NAME%%.*}
-OUT=${UI_RUN_OUT:-$ROOT/coverage/ui-runs}/$NAME-$(date +%s); mkdir -p "$OUT"
+RUNS=${UI_RUN_OUT:-$ROOT/coverage/ui-runs}; mkdir -p "$RUNS"
+OUT=$(mktemp -d "$RUNS/$NAME-$(date +%s)-XXXXXX") # its own folder: two runs of one spec can start in the same second
+
+if [ -n "$GALLERY" ]; then
+  PORT=$(node -e 'const s = require("node:net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')
+  # `next dev` writes to .next/dev, beside a build in .next. One runs per tree: a developer's own `next dev` there makes this one refuse to start.
+  env -i PATH="$PATH" HOME="$HOME" NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next dev -p "$PORT" > "$OUT/server.log" 2>&1 &
+  SRV=$!
+  trap 'for c in $(pgrep -P "$SRV"); do kill "$c" 2>/dev/null; done; kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null || true' EXIT
+  BASE="http://localhost:$PORT"
+  # The first request builds a page: both are asked here, so that no spec waits for a compiler.
+  for u in galeri templat; do for _ in $(seq 1 90); do curl -sf -o /dev/null "$BASE/dev/$u" && break; sleep 1; done; curl -sf -o /dev/null "$BASE/dev/$u" || { echo "/dev/$u did not come up ($OUT/server.log)"; tail -30 "$OUT/server.log"; exit 1; }; done
+  RC=0
+  env RUN_UI=1 BASE_URL="$BASE" "${EXTRA[@]}" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/ui/support/ts-ext-hook.mjs --experimental-strip-types "$SPEC" "$OUT" > "$OUT/spec.log" 2>&1 || RC=$?
+  node scripts/ui-judge.mjs "$OUT" "$RC" || { [ "$RC" != 0 ] || RC=1; }
+  echo "evidence: $OUT"
+  exit "$RC"
+fi
 
 if [ -n "$BUILD" ] || [ ! -f .next/standalone/server.js ]; then
   pnpm run build > "$OUT/build.log" 2>&1 || { echo "BUILD FAILED ($OUT/build.log)"; tail -20 "$OUT/build.log"; exit 1; }
@@ -75,7 +97,8 @@ cleanup() {
   stop "$SEEDPID"; stop "$SRV"; stop "$HOLD"
   # Drop the run's database and its harness roles under its lifetime lock and the shared DDL lock (tests/rls/harness.ts
   # DDL_LOCK_KEY, HYG-006: a drop never overlaps a CREATE DATABASE). A run interrupted before the seed named its database
-  # (SWEEP=1) drops, like sweepStaleDatabases, only rls_<hex> databases whose lifetime lock is free: never one in use.
+  # (SWEEP=1) drops, like sweepStaleDatabases, only rls_<hex> databases whose lifetime lock no session of the server has
+  # (pg_locks: a run with another admin URL takes its lock in another database): never one in use.
   if [ -n "$DB" ] || [ -n "$SWEEP" ]; then
     ADMIN_URL=$ADMIN_URL node --input-type=module -e 'import pg from "pg"; const only = process.argv[1] ?? "";
       const c = new pg.Client({ connectionString: process.env.ADMIN_URL }); await c.connect();
@@ -92,7 +115,10 @@ cleanup() {
           let busy = 0;
           for (const { d } of (await c.query("select datname d from pg_database where datname ~ $1", ["^rls_[0-9a-f]{12}$"])).rows) {
             if (!(await c.query("select pg_try_advisory_lock(hashtext($1)) ok", [d])).rows[0].ok) { busy++; continue; }
-            try { await drop(d); } finally { await c.query("select pg_advisory_unlock(hashtext($1))", [d]); }
+            try {
+              if ((await c.query("select 1 from pg_locks where locktype = $2 and objsubid = 1 and pid <> pg_backend_pid() and ((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint", [d, "advisory"])).rowCount) { busy++; continue; }
+              await drop(d);
+            } finally { await c.query("select pg_advisory_unlock(hashtext($1))", [d]); }
           }
           if (busy === 0) break; // the rest belong to live runs (or to this seed, still stopping): retry a few times, never force
           await new Promise((r) => setTimeout(r, 1000));
@@ -111,15 +137,15 @@ PRIV=$(mktemp -d); chmod 700 "$PRIV"
 r() { openssl rand -base64 48 | tr -d '\n'; }
 ( umask 077; printf '1:%s\ncurrent=1\n' "$(openssl rand -base64 32)" > "$PRIV/kek" )
 # HOSTNAME=localhost (loopback), not 127.0.0.1: Next turns a loopback IP into "localhost" in the URL the proxy sees but not in
-# its router, so a proxy rewrite (the SITE_HOST pages, HYG-AUDIT-93) would leave as an external request to the app host (with
-# SITE_HOST set the startup check fails that pair: every request answers 500). The server runs with --dns-result-order=ipv4first so "localhost" binds 127.0.0.1,
+# its router, so a proxy rewrite (the clinics and the SITE_HOST pages) would leave as an external request to the app host (the
+# startup check refuses a loopback IP: every request answers 500). The server runs with --dns-result-order=ipv4first so "localhost" binds 127.0.0.1,
 # the address the free-port check probed, on a dual-stack runner too.
 export HOSTNAME=localhost NEXT_TELEMETRY_DISABLED=1 ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER=x-real-ip KEK_FILE=$PRIV/kek
 AFTERCARE_OTP_SECRET=$(r); IMPORT_HMAC_SECRET=$(r); PIXEL_CONSENT_SECRET=$(r); PUBLIC_BOOKING_HMAC_SECRET=$(r); SECRET=$(r)
 export AFTERCARE_OTP_SECRET IMPORT_HMAC_SECRET PIXEL_CONSENT_SECRET PUBLIC_BOOKING_HMAC_SECRET
 
 PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
-BASE="http://localhost:$PORT"; BOOK="http://booking.localhost:$PORT"; VBASE="http://vendor.localhost:$PORT"; SBASE="http://site.localhost:$PORT"
+BASE="http://localhost:$PORT"; BOOK="http://booking.localhost:$PORT"; VBASE="http://vendor.localhost:$PORT"; SBASE="http://site.localhost:$PORT"; CLINICS="klinik.localhost:$PORT"
 
 
 SWEEP=1 # until the seed names its database
@@ -161,10 +187,13 @@ mapfile -t SPECENV < <(node -e 'for (const [k, v] of Object.entries(require(proc
 # The server starts from an allow-list: these system variables, the harness's own and the run's VAR=value arguments. Nothing
 # else of the caller's environment (a database URL, PG*, a provider key) reaches it.
 SYS=(PATH="$PATH"); for v in LANG LC_ALL TZ TMPDIR; do if [ -n "${!v:-}" ]; then SYS+=("$v=${!v}"); fi; done
-( cd .next/standalone && exec env -i "${SYS[@]}" NODE_ENV=production PORT="$PORT" HOSTNAME="$HOSTNAME" NEXT_TELEMETRY_DISABLED=1 \
+WITH=$(sed -n 's#^// Server: \(tests/ui/support/[a-z0-9-]*\.mjs\).*#\1#p' "$SPEC" | head -1)
+PRELOAD=(); [ -z "$WITH" ] || PRELOAD=(NODE_OPTIONS="--import=$ROOT/$WITH")
+( cd .next/standalone && exec env -i "${SYS[@]}" "${PRELOAD[@]}" NODE_ENV=production PORT="$PORT" HOSTNAME="$HOSTNAME" NEXT_TELEMETRY_DISABLED=1 \
     ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER="$TRUSTED_IP_HEADER" KEK_FILE="$KEK_FILE" AFTERCARE_OTP_SECRET="$AFTERCARE_OTP_SECRET" \
     IMPORT_HMAC_SECRET="$IMPORT_HMAC_SECRET" PIXEL_CONSENT_SECRET="$PIXEL_CONSENT_SECRET" PUBLIC_BOOKING_HMAC_SECRET="$PUBLIC_BOOKING_HMAC_SECRET" \
     APP_HOST="localhost:$PORT" BOOKING_HOST="booking.localhost:$PORT" VENDOR_HOST="vendor.localhost:$PORT" SITE_HOST="site.localhost:$PORT" \
+    CLINIC_SITE_DOMAIN="$CLINICS" CLINIC_CNAME_TARGET=cname.klinik.localhost SITE_DOMAIN_ADAPTER=mock SITE_PROBE_SECRET="$(r)" \
     APP_URL="$BASE" VENDOR_URL="$VBASE" \
     DEPLOY_ENV=local AUTH_DATABASE_URL="$AUTH" APP_DATABASE_URL="$APPDB" BETTER_AUTH_SECRET="$SECRET" "${DBENV[@]}" "${EXTRA[@]}" \
     node --dns-result-order=ipv4first server.js > "$OUT/server.log" 2>&1 ) &
@@ -172,9 +201,13 @@ SRV=$!
 for _ in $(seq 1 120); do curl -sf -o /dev/null "$BASE/masuk" && break; sleep 0.5; done
 curl -sf -o /dev/null "$BASE/masuk" || { echo "server did not come up ($OUT/server.log)"; tail -30 "$OUT/server.log"; exit 1; }
 
+# The error state of a spec that names what may fail (`// Breaks: table approvals`): scripts/ui-break.mjs, on this run's database alone.
+BREAKS=$(sed -n 's#^// Breaks: \(\(table\|function\) [a-z0-9_]*\).*#\1#p' "$SPEC" | head -1)
+HOOK=(); [ -z "$BREAKS" ] || HOOK=(ADMIN_URL="$ADMIN_URL" ERROR_HOOK="node '$ROOT/scripts/ui-break.mjs' $DB $BREAKS '$OUT/break.json'")
+
 set +e
 env NODE_ENV=production RUN_UI=1 BOOKING_OTP_DB_URL="$(node -e 'const u = new URL(process.argv[1]); u.pathname = "/" + process.argv[2]; console.log(u.toString())' "$ADMIN_URL" "$DB")" BASE_URL="$BASE" BOOKING_BASE="$BOOK" VENDOR_URL="$VBASE" \
-  SITE_BASE="$SBASE" SEED="$OUT/seed.json" "${SPECENV[@]}" "${EXTRA[@]}" \
+  SITE_BASE="$SBASE" CLINIC_BASE="$CLINICS" SEED="$OUT/seed.json" "${HOOK[@]}" "${SPECENV[@]}" "${EXTRA[@]}" \
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/ui/support/ts-ext-hook.mjs --experimental-strip-types "$SPEC" "$OUT" > "$OUT/spec.log" 2>&1
 RC=$?
 set -e

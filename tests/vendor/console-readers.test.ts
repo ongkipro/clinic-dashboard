@@ -6,20 +6,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_GROUP_ROLE, OPERATOR_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { aboutText } from "../../src/modules/vendor/console/about";
 import { csvCell, exportVendorActionsCsv, formatVendorActionsCsv } from "../../src/modules/vendor/console/audit.export";
 import {
   isFeatureFlagOn,
   listFeatureFlags,
   listLegalTemplates,
   listVendorActions,
-  readIntegrations,
   readVendorProfile,
   saveLegalTemplate,
 } from "../../src/modules/vendor/console/console";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
+import { call } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 const IP = "203.0.113.42";
+// The page Integrasi is folded away (AU-growth-vendor-31); the reader stays in the database for the image before this one, so its refusals stay tested.
+type Integration = { tenantId: string; whatsapp: { quality: string | null; limit: number | null; branches: unknown[]; codes: unknown[] }; payments: { rejected24h: number; codes: unknown[] } };
+const readIntegrations = (db: pg.Pool, c: { token: string; ip: string }, tenant: string | null) =>
+  call<{ rows: Integration[] }>(db, `select vendor_console_integrations($1, $2, $3::uuid) as r`, [c.token, c.ip, tenant], { tenant });
 let h: Harness;
 let ownerPool: pg.Pool;
 let consoleDb: pg.Pool;
@@ -182,7 +187,7 @@ describe("T-129 + HYG-024 (0140): Audit list, masked IP, RATE-5 parallel export 
     expect(csvCell("  +cmd")).toBe("'  +cmd");
     expect(csvCell("\t-2")).toBe("'\t-2");
     expect(csvCell("\r@foo")).toBe(`"'\r@foo"`);
-    expect(formatVendorActionsCsv([])).toBe("id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n");
+    expect(formatVendorActionsCsv([])).toBe("id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip,about\r\n");
 
     // Reversed date range rejected at SQL boundary
     expect(
@@ -218,6 +223,56 @@ describe("T-129 + HYG-024 (0140): Audit list, masked IP, RATE-5 parallel export 
   });
 });
 
+describe("AU-growth-vendor-15 (0609): what a row is about, and filters that search the whole log", () => {
+  it("names the member, bill, notice, step and key; an Owner's invitation names nobody; an unknown object and the clinic itself say nothing", async () => {
+    const tn = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
+    await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Tentang', 'emkm')`, [tn]);
+    const staff = (await h.admin.query(`select id, display_name from vendor_staff where account_id = $1`, [SUP])).rows[0];
+    const plant = async (sql: string, args: unknown[]) => {
+      await h.admin.query("begin");
+      await h.admin.query("set local session_replication_role = replica");
+      const id = (await h.admin.query(sql, args)).rows[0].id as string;
+      await h.admin.query("commit");
+      return id;
+    };
+    const invite = await plant(`insert into tenant_owner_invitations (tenant_id, email, display_name, requested_by, state)
+      values ($1, 'pemilik.rahasia@klinik-sintetis.test', 'Pemilik Rahasia', $2, 'pending') returning id`, [tn, staff.id]);
+    const item = await plant(`insert into onboarding_checklist_items (tenant_id, item, status) values ($1, 'catalog', 'open') on conflict do nothing returning id`, [tn]);
+    const log = (object: string | null, outcome: string, role = "platform_owner", age = "0 days", action = "tenant_review") =>
+      h.admin.query(`insert into vendor_actions (at, staff_id, acting_role, action, tenant_id, object_id, outcome, client_ip) values (now() - $6::interval, $1, $2, $5, $3, $4, $7, '203.0.113.9')`, [staff.id, role, tn, object, action, age, outcome]);
+    for (const o of [staff.id, invite, item, tn, "0193a000-0000-7000-8000-0000000000fe", null]) await log(o, "success");
+    const tok = await session(AUD);
+    const read = async (o: Parameters<typeof listVendorActions>[2]) => {
+      const r = await listVendorActions(consoleDb, { token: tok, ip: IP }, { tenantId: tn, ...o });
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.data;
+    };
+    const about = (await read({})).rows.map((r) => aboutText(r.about)).filter(Boolean).sort();
+    expect(about).toEqual([`Anggota tim: ${staff.display_name}`, "Langkah persiapan: Katalog layanan", "Undangan Owner"]);
+    expect(JSON.stringify(await read({}))).not.toMatch(/Rahasia|rahasia/);
+
+    // A refusal of last month behind more page views than one page holds is found by the filter at once.
+    await log(null, "denied", "support", "31 days");
+    for (let i = 0; i < 60; i++) await log(null, "success", "support", "1 day", "health_read");
+    const lost = await read({ limit: 50, outcome: "denied" });
+    expect(lost.rows.map((r) => [r.outcome, r.actorRole])).toEqual([["denied", "support"]]);
+    expect((await read({ limit: 200, role: "support" })).rows).toHaveLength(61);
+    expect((await read({ limit: 200, staffId: staff.id, role: "vendor_finance" })).rows).toEqual([]);
+    expect((await read({ limit: 200, staffId: "0193a000-0000-7000-8000-0000000000fd" })).rows).toEqual([]);
+    expect(lost.people).toContainEqual({ id: staff.id, name: staff.display_name, left: false });
+
+    // The CSV follows the same filters and says the same words.
+    const fresh = await session(PO);
+    const csv = await exportVendorActionsCsv(consoleDb, { token: fresh, ip: IP }, { tenantId: tn, role: "platform_owner" });
+    if (!csv.ok) throw new Error(JSON.stringify(csv));
+    expect(csv.data.count).toBe(6);
+    expect(csv.data.csv).toContain(`,Anggota tim: ${staff.display_name}\r\n`);
+    // the helper is for no login role
+    await expect(consoleDb.query(`select vendor_action_about($1)`, [staff.id])).rejects.toMatchObject({ code: "42501" });
+    await expect(appDb.query(`select vendor_console_actions_list($1, $2)`, [tok, IP])).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
 describe("T-129 + HYG-024 (0140): Profil Vendor, Feature Flags (ADR-7) & Templat Global", () => {
   it("reads vendor_profile + 0133 go-live blockers for platform_owner only", async () => {
     const poTok = await session(PO);
@@ -234,14 +289,15 @@ describe("T-129 + HYG-024 (0140): Profil Vendor, Feature Flags (ADR-7) & Templat
     expect(profLog.rowCount).toBe(1);
   });
 
-  it("ships empty read-only Release 1 feature flag catalogue and isolates feature_flag_on(key) per tenant", async () => {
+  it("lists the catalogue to the platform owner only and isolates feature_flag_on(key) per tenant", async () => {
     const poTok = await session(PO);
     const finTok = await session(FIN);
     expect(await listFeatureFlags(consoleDb, { token: finTok, ip: IP })).toMatchObject({ ok: false, reason: "role_not_held" });
     const flags = await listFeatureFlags(consoleDb, { token: poTok, ip: IP });
     if (!flags.ok) throw new Error(JSON.stringify(flags));
-    expect(flags.data.writesOpen).toBe(false);
-    expect(flags.data.catalogue).toEqual([]);
+    expect(flags.data.writesOpen).toBe(true);
+    expect(flags.data.catalogue.map((f) => f.key)).toEqual(["public_api", "site_custom_design"]); // 0429
+    expect(flags.data.assignments).toEqual([]);
 
     // Tenant isolation test on feature_flag_on(key): enable for tA only, verify tA=true, tB=false, unbound=false
     const tA = await clinic("PT Flag Satu");
@@ -320,6 +376,13 @@ describe("T-129 + HYG-024 (0140): Profil Vendor, Feature Flags (ADR-7) & Templat
     const active = list.data.rows.filter((x) => x.kind === "kebijakan-privasi" && x.isActive);
     expect(active).toHaveLength(1);
     expect(list.data.rows.filter((x) => x.kind === "kebijakan-privasi")).toHaveLength(2);
+
+    // 0614: KlinikMu's agreement has a place of its own; nobody has approved a text, so no clinic is offered one
+    const agreement = "Perjanjian Pengolahan Data antara {{klinik.nama}} dan {{vendor.nama}}.";
+    expect(await saveLegalTemplate(consoleDb, { token: onbTok, ip: IP }, { kind: "perjanjian-pengolahan-data", body: agreement, activate: true })).toMatchObject({ ok: false, reason: "role_not_held" });
+    expect(await saveLegalTemplate(consoleDb, { token: poTok, ip: IP }, { kind: "perjanjian-pengolahan-data", body: agreement, activate: true })).toMatchObject({ ok: true, data: { version: 1, isActive: true } });
+    const withAgreement = await listLegalTemplates(consoleDb, { token: poTok, ip: IP });
+    expect(withAgreement.ok && withAgreement.data.rows.find((x) => x.kind === "perjanjian-pengolahan-data")).toMatchObject({ isActive: true, offered: false });
 
     // Durable success audit rows written for flags_read and templates_read
     const readLogs = (

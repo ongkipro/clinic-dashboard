@@ -164,6 +164,9 @@ describe("T-089 scenario PR-27 (Embedded Signup → numbers → the cap → veri
     const vault = (await h.admin.query(`select encrypted_token, dek_ref, token_kind, granted_scopes, revoked_at from token_vault where tenant_id = $1`, [A.tenantId])).rows;
     expect(vault).toHaveLength(1);
     expect(vault[0].encrypted_token).not.toContain(fixtureToken("code-unverified"));
+    // TD-20: a connected account does not go through the sign-up a second time, and its token stays
+    await expect(as(OWN, (db) => completeWabaSignup(db, wabaId, "code-unverified"))).rejects.toMatchObject({ code: "ERR_VERSION_CONFLICT" });
+    expect((await h.admin.query(`select encrypted_token, revoked_at from token_vault where tenant_id = $1`, [A.tenantId])).rows).toEqual([{ encrypted_token: vault[0].encrypted_token, revoked_at: null }]);
     expect(vault[0].dek_ref).toBe("dek:v1");
     const keys = (await h.admin.query(`select version, wrapped from tenant_data_keys where tenant_id = $1`, [A.tenantId])).rows;
     expect(decryptField(RING, { tenantId: A.tenantId, current: { tenantId: A.tenantId, ...keys[0] }, byVersion: () => ({ tenantId: A.tenantId, ...keys[0] }) },

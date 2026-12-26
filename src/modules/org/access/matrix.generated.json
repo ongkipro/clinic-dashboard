@@ -10,6 +10,9 @@
   "admin_pusat": "limited",
   "manager": "limited",
   "facility_head": "limited",
+  "fo_cashier": "limited",
+  "central_cs": "limited",
+  "bc": "limited",
   "pharmacist": "limited"
  },
  "Patient identity": {
@@ -44,6 +47,24 @@
   "admin_pusat": "full",
   "manager": "full"
  },
+ "Staff attendance": {
+  "owner": "full",
+  "admin_pusat": "full",
+  "manager": "full",
+  "facility_head": "limited",
+  "records_officer": "limited",
+  "fo_cashier": "limited",
+  "central_cs": "limited",
+  "bc": "limited",
+  "doctor": "limited",
+  "nurse": "limited",
+  "therapist": "limited",
+  "pharmacist": "limited",
+  "finance": "limited",
+  "marketing": "limited",
+  "purchasing": "limited",
+  "auditor": "limited"
+ },
  "Intake / observasi kulit": {
   "bc": "full",
   "doctor": "full"
@@ -65,6 +86,7 @@
   "nurse": "limited"
  },
  "Complaint tasks": {
+  "owner": "limited",
   "manager": "limited",
   "facility_head": "full",
   "fo_cashier": "limited",
@@ -78,6 +100,24 @@
   "doctor": "full",
   "nurse": "full",
   "therapist": "full"
+ },
+ "Incident report (own reports; facility head, owner and auditor read the register)": {
+  "owner": "full",
+  "admin_pusat": "full",
+  "manager": "full",
+  "facility_head": "full",
+  "records_officer": "full",
+  "fo_cashier": "full",
+  "central_cs": "full",
+  "bc": "full",
+  "doctor": "full",
+  "nurse": "full",
+  "therapist": "full",
+  "pharmacist": "full",
+  "finance": "full",
+  "marketing": "full",
+  "purchasing": "full",
+  "auditor": "limited"
  },
  "Prescribe / dispense": {
   "doctor": "limited",
@@ -131,6 +171,43 @@
   "therapist": "limited",
   "pharmacist": "limited"
  },
+ "Staff pay sheet": {
+  "owner": "full",
+  "admin_pusat": "limited",
+  "manager": "limited",
+  "facility_head": "limited",
+  "records_officer": "limited",
+  "fo_cashier": "limited",
+  "central_cs": "limited",
+  "bc": "limited",
+  "doctor": "limited",
+  "nurse": "limited",
+  "therapist": "limited",
+  "pharmacist": "limited",
+  "finance": "limited",
+  "marketing": "limited",
+  "purchasing": "limited",
+  "auditor": "limited"
+ },
+ "Halaman Pasien: link and requests (0507)": {
+  "manager": "full",
+  "fo_cashier": "full",
+  "central_cs": "full",
+  "bc": "limited"
+ },
+ "Cek Kondisi Online: answers, photos (0518)": {
+  "manager": "limited",
+  "facility_head": "full",
+  "records_officer": "limited",
+  "fo_cashier": "limited",
+  "doctor": "full",
+  "nurse": "full"
+ },
+ "Thank-you voucher for bringing a friend (0528)": {
+  "owner": "full",
+  "manager": "full",
+  "central_cs": "limited"
+ },
  "WhatsApp inbox": {
   "owner": "limited",
   "manager": "full",
@@ -180,6 +257,7 @@
  "Public site & promos": {
   "owner": "full",
   "admin_pusat": "full",
+  "facility_head": "limited",
   "marketing": "full",
   "auditor": "limited"
  },

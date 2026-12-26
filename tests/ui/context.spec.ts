@@ -32,7 +32,7 @@ async function run() {
     await page.getByLabel("Kata sandi").fill("kuda-laut berenang 2026"); // synthetic
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
-    const activeLine = async () => (await page.locator("main [data-slot=active-context]").innerText()).trim();
+    const activeLine = async () => (await page.locator("main:visible [data-slot=active-context]").innerText()).trim();
     const shellLine = async () => (await page.locator("[data-slot=shell-header] [data-slot=active-context]").innerText()).trim();
 
     for (const path of ["/saya/cabang", "/saya/peran", "/saya/klinik"]) {
@@ -40,18 +40,18 @@ async function run() {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}${path}`);
-          await page.locator("main [data-slot=active-context]").waitFor();
+          await page.locator("main:visible [data-slot=active-context]").waitFor();
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           (report.layout as Record<string, unknown>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
             return {
-              overflowX: document.documentElement.scrollWidth - innerWidth,
+              overflowX: document.documentElement.scrollWidth - document.documentElement.offsetWidth,
               options: document.querySelectorAll("main form li").length,
               current: [...document.querySelectorAll('main form button[aria-current="true"]')].map((e) => e.textContent?.trim()),
             };
           });
           Object.assign((report.layout as Record<string, object>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
           // Scrolled to the end, the last option is fully above the tab bar (compact).
-          const last = page.locator("main form li").last();
+          const last = page.locator("main:visible form li").last();
           await last.scrollIntoViewIfNeeded();
           await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
           const covered = await page.evaluate(() => {
@@ -68,6 +68,8 @@ async function run() {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE}/saya`); // the switch ends on the page before Ganti Cabang, once that page has noted itself (last-page.ts)
+    await page.waitForFunction(() => sessionStorage.getItem("shell.page")?.endsWith(" /saya"));
     await page.goto(`${BASE}/saya/cabang`);
     flow.push(["start", await activeLine()]);
     await page.getByRole("button", { name: /^Cabang Senopati/ }).click();
@@ -75,9 +77,18 @@ async function run() {
     await page.goto(`${BASE}/saya/cabang`);
     flow.push(["after Ganti Cabang", await activeLine()]);
     flow.push(["shell shows branch", (await page.locator("[data-slot=shell-header]").innerText()).includes("Cabang Senopati")]);
+    // The switcher in the header posts the same switch as Ganti Cabang, and marks the branch in use.
+    const branches = page.getByRole("button", { name: /^Ganti cabang/ });
+    await branches.focus();
+    await page.keyboard.press("Enter");
+    flow.push(["header switcher marks the branch in use", (await page.locator('[role=menuitem][aria-current="true"]').innerText()).includes("Cabang Senopati")]);
+    await page.getByRole("menuitem", { name: /Cabang Kemang/ }).click();
+    await page.getByRole("button", { name: /^Ganti cabang\. Cabang aktif: .*Cabang Kemang$/ }).waitFor();
+    flow.push(["header switcher changes the branch", (await branches.innerText()).includes("Cabang Kemang")]);
+    flow.push(["header switcher stays on the page it was used on", page.url() === `${BASE}/saya/cabang`]);
     await page.goto(`${BASE}/saya/peran`);
     await page.getByRole("button", { name: /^Terapis/ }).click();
-    await page.waitForURL(`${BASE}/saya`);
+    await page.waitForURL(`${BASE}/ruang`); // a role begins on its own first page (modules/org/context/actions.ts)
     await page.goto(`${BASE}/saya/peran`);
     flow.push(["after Ganti Peran", await activeLine()]);
     flow.push(["shell line", await shellLine()]);
@@ -88,8 +99,9 @@ async function run() {
     await page.goto(`${BASE}/saya/klinik`);
     flow.push(["after Ganti Klinik", await activeLine()]);
     await page.goto(`${BASE}/saya/peran`);
-    await page.locator("main [data-slot=active-context]").waitFor();
-    flow.push(["single role in the new clinic", await page.getByText("Anda hanya memiliki satu peran.").isVisible()]);
+    // With one role the list says it alone: no "Aktif" line under the title.
+    await page.getByText("Anda hanya memiliki satu peran.").waitFor();
+    flow.push(["single role in the new clinic", (await page.locator("main:visible [data-slot=active-context]").count()) === 0]);
     // A forged selection cookie is replaced by a valid context, never trusted.
     await ctx.addCookies([{ name: "clinic_context", value: JSON.stringify({ t: "00000000-0000-7000-8000-000000000000", r: "owner", b: null }), url: BASE }]);
     await page.goto(`${BASE}/saya/cabang`);

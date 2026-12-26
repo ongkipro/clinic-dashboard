@@ -9,6 +9,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -64,14 +65,16 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
@@ -97,7 +100,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -106,7 +109,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -142,7 +145,7 @@ try {
   await signIn(d, seed.people.doc.email, true);
   await d.goto(`${BASE}/persetujuan-tindakan`);
   await d.getByRole("heading", { name: "Persetujuan Tindakan", level: 1 }).waitFor();
-  await d.locator("main:visible ul").first().waitFor();
+  await d.getByRole("link", { name: /Sari Perlu/ }).first().waitFor(); await loaded(d);
   const list = await main(d);
   flow.push(["list: three patients with their consent state", /Sari Perlu[\s\S]*Belum ada persetujuan/.test(list) && /Rina Berubah[\s\S]*Perlu persetujuan ulang/.test(list) && list.includes("Dewi Remaja")]);
   await layouts(d, "/persetujuan-tindakan", "daftar");
@@ -162,6 +165,13 @@ try {
   flow.push(["review: the examining doctor clears the contraindication", true]);
   await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.sari}`);
   await d.getByRole("form", { name: "Tanda tangan persetujuan" }).waitFor();
+  // 0271: with the old text a missing explanation only warns; a doctor with STR and SIP confirms it over the text shown.
+  flow.push(["explain: says nobody confirmed yet, the signature stays open", (await d.getByRole("region", { name: "Penjelasan dokter" }).first().innerText()).includes("Belum ada dokter yang mengonfirmasi")]);
+  const explain = d.getByRole("button", { name: "Saya Sudah Menjelaskan" });
+  if (await explain.count()) {
+    await explain.first().click();
+    await d.getByText(/^Dijelaskan oleh /).first().waitFor();
+  }
   const box = await draw(d);
   flow.push(["pad: at least 320 × 160 CSS px", box.width >= 320 && box.height >= 160]);
   await d.getByRole("button", { name: "Ulangi" }).click();
@@ -222,6 +232,28 @@ try {
   await d.getByRole("heading", { name: "Rina Berubah", level: 1 }).waitFor();
   flow.push(["withdrawal: the version shows withdrawn with its reason", /Versi 2 · Ditarik[\s\S]*Ditarik: Pasien ingin berpikir dulu/.test(await main(d))]);
   await d.screenshot({ path: `${OUT}/riwayat-1440.png`, fullPage: true });
+  // GAPS N05: Rina refuses the treatment in writing, on its own page; the document shows the signed text and the signature; she changes her mind.
+  await d.getByRole("link", { name: "Pasien Menolak" }).first().click();
+  await d.getByRole("form", { name: "Pasien menolak tindakan" }).waitFor();
+  const menolak = d.getByRole("form", { name: "Pasien menolak tindakan" });
+  for (const box of await menolak.getByRole("checkbox").all()) await box.check();
+  await menolak.getByLabel("Alasan pasien").fill("Ingin menunda dulu");
+  await draw(d);
+  await menolak.getByRole("button", { name: "Simpan Penolakan" }).click();
+  await d.getByText(/^Penolakan tercatat\. Tindakan/).waitFor();
+  await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.rina}`);
+  await d.getByRole("heading", { name: "Rina Berubah", level: 1 }).waitFor();
+  const no = await main(d);
+  flow.push(["refusal: the plan is refused, version 3 keeps the reason, no signature is asked", no.includes("Ditolak pasien") && /Versi 3 · Menolak[\s\S]*Ingin menunda dulu/.test(no) && !no.includes("Tanda Tangani")]);
+  await d.getByRole("link", { name: /Lihat dokumen dan tanda tangan versi 3/ }).click();
+  await d.getByRole("article", { name: "Penolakan Tindakan" }).waitFor();
+  flow.push(["document: the signed text with its signature", /Alasan: Ingin menunda dulu/.test(await main(d)) && (await d.getByRole("img", { name: "Tanda tangan pasien" }).count()) === 1]);
+  await d.goto(`${BASE}/persetujuan-tindakan/${seed.visits.rina}`);
+  await d.getByRole("button", { name: "Pasien Berubah Pikiran" }).click();
+  await d.getByLabel("Keterangan pasien").fill("Setuju setelah dijelaskan ulang");
+  await d.getByRole("form", { name: "Akhiri penolakan" }).getByRole("button", { name: "Pasien Berubah Pikiran" }).click();
+  await d.getByText(/^Penolakan berakhir\. Minta/).waitFor();
+  flow.push(["end of the refusal: a consent is asked again", (await main(d)).includes("Tanda Tangani")]);
   await dCtx.close();
 
   // Nurse: Dewi (16) — a guardian signs.
@@ -233,6 +265,7 @@ try {
   await nn.goto(`${BASE}/persetujuan-tindakan/${seed.visits.dewi}`);
   await nn.getByRole("heading", { name: "Dewi Remaja", level: 1 }).waitFor();
   const g = await main(nn);
+  flow.push(["minor: the notice stands on the page", (await nn.getByRole("region", { name: "Pasien di bawah 18 tahun" }).count()) === 1]);
   flow.push(["minor: only the guardian may sign", g.includes("wali yang menandatangani") && (await nn.getByRole("radio", { name: "Pasien" }).count()) === 0]);
   await nn.setViewportSize({ width: 390, height: 900 });
   await nn.goto(`${BASE}/persetujuan-tindakan/${seed.visits.dewi}`);
@@ -253,7 +286,7 @@ try {
   f.on("console", onConsole);
   await signIn(f, seed.people.fo.email, false);
   await f.goto(`${BASE}/persetujuan-tindakan/${seed.visits.sari}`);
-  await f.locator("main").first().waitFor();
+  await f.locator("main:visible").first().waitFor();
   flow.push(["FO: the page answers the permission state", !(await main(f)).includes("PERSETUJUAN TINDAKAN KEDOKTERAN")]);
   await fCtx.close();
 } catch (e) {

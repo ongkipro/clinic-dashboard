@@ -2,8 +2,9 @@
 // HYG-AUDIT-69 (src/auth/link-token.ts): the browser side of a one-time link. useLinkToken reads `#<token>`, removes it from the
 // address bar and history entry with history.replaceState before anything else runs, and keeps it in this tab's sessionStorage for
 // at most LINK_KEEP_SECONDS so a reload (or the G-30 sign-in detour) still finds it; the token is never rendered into the page.
-// The forms drop it when they submit (forgetLinkToken) and put it back only after an answer that leaves the link usable.
-import { useEffect, useState } from "react";
+// The forms drop it when they submit and put it back only while the link is still usable (sendLink).
+import { unstable_rethrow } from "next/navigation";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { LINK_KEEP_SECONDS, LINK_TOKEN } from "./link-token";
 
 const key = (base: string) => `link-token:${base}`;
@@ -21,6 +22,29 @@ export function forgetLinkToken(base: string): void {
     sessionStorage.removeItem(key(base));
   } catch {
     // nothing stored
+  }
+}
+
+/** Sends a one-time link: out of the tab while the answer is on its way, back in it when the answer leaves the link usable, and also when the
+ *  page is left before any answer (no connection, a reload): a link nobody used must not read as "tidak berlaku lagi" afterwards.
+ *  `lost`: the answer to show when the server gave none. */
+export async function sendLink<T>(base: string, token: string, send: () => Promise<T>, usable: (answer: T) => boolean, lost?: T): Promise<T> {
+  const back = () => {
+    if (!kept(base)) keepLinkToken(base, token); // a second link pasted meanwhile stays
+  };
+  forgetLinkToken(base);
+  addEventListener("pagehide", back);
+  try {
+    const answer = await send();
+    if (usable(answer)) back();
+    return answer;
+  } catch (e) {
+    unstable_rethrow(e); // the redirect after a success: the link is used
+    back();
+    if (lost === undefined) throw e;
+    return lost;
+  } finally {
+    removeEventListener("pagehide", back);
   }
 }
 
@@ -46,6 +70,18 @@ export function readLinkToken(base: string): string | null {
   }
   keepLinkToken(base, hash);
   return hash;
+}
+
+/** False once the form is gone: a second link pasted while the first one was on its way. Its late answer then signs nobody in and moves no page. */
+export function useStillHere(): RefObject<boolean> {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
 }
 
 // undefined while the fragment is not read yet (the first render, also on the server); null when there is no usable token.

@@ -1,7 +1,7 @@
 // HYG-AUDIT-61: in-repo seed for tests/ui/pemeriksaan.spec.ts (pnpm ui:run; not part of pnpm test).
 // HYG-AUDIT-55 / W16 (0169, Permenkes 24/2022 Pasal 30(6)) copy of fixb.seed.test.ts plus "Laila Rekam Lama": a visit 3 days ago whose
 // examination dr. Ayu (people.doc) signed through record_sign (test step-up seam; the second factor flag set only around the
-// signing, so the spec still enrols TOTP at sign-in), then the signature moved 50 h into the past through the harness admin
+// signing, so the spec still enrols TOTP at sign-in), then the signature moved to the day of its visit, three days ago, through the harness admin
 // connection around examinations_guard, exactly as tests/clinical/records.test.ts age() does. visits.lama, patients.lama and
 // specEnv LAMA_VISIT / LAMA_PATIENT name it.
 // W4 fix lane B browser seed (synthetic; run by scripts/ui-run.sh): pemeriksaan-allergy.seed.test.ts plus
@@ -48,7 +48,7 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Klinik Pemeriksaan Sintetis', 'emkm')`, [t]);
   const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'KMG', 'Cabang Kemang', 'Asia/Jakarta') returning id`, [t])).rows[0].id as string;
   const people: Record<string, { email: string; staffId: string; acc: string; role: string }> = {};
-  for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["bc", "bc", "Nadia (BC)"], ["doc", "doctor", "dr. Ayu"], ["doc2", "doctor", "dr. Bima"], ["nur", "nurse", "Rani (Perawat)"], ["ph", "pharmacist", "apt. Sari"], ["fo", "fo_cashier", "Rina Kasir"]] as const) {
+  for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["fh", "facility_head", "dr. Kepala"], ["bc", "bc", "Nadia (BC)"], ["doc", "doctor", "dr. Ayu"], ["doc2", "doctor", "dr. Bima"], ["nur", "nurse", "Rani (Perawat)"], ["ph", "pharmacist", "apt. Sari"], ["fo", "fo_cashier", "Rina Kasir"]] as const) {
     const email = `${key}.t052@klinik-sintetis.test`;
     const u = await auth.createStaffAccount({ email, name, password });
     const { staffId } = await createMembership(ownerPool, { tenantId: t, accountId: u.id, displayName: name });
@@ -58,6 +58,14 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   }
   const as = async <R>(key: string, fn: (db: pg.PoolClient) => Promise<R>) =>
     withTenantContext(appPool, await resolveContext(appPool, people[key].acc, { tenantId: t, actingRole: people[key].role, activeBranchId: people[key].role === "owner" ? undefined : b }), fn);
+  // Rule 110 (0219): dr. Ayu holds a valid STR and SIP, so she may take over an examination of dr. Bima.
+  for (const kind of ["str", "sip"]) {
+    const id = (await h.admin.query(
+      `insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+       values ($1, $2, $3, $4, 'Penerbit Sintetis', 'dokter', $5, '2024-01-01', $6, $2) returning id`,
+      [t, people.doc.staffId, kind, `${kind.toUpperCase()}-T052`, kind === "sip" ? b : null, kind === "sip" ? "2099-12-31" : null])).rows[0].id as string;
+    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, people.own.staffId]);
+  }
   const k = () => crypto.randomUUID();
   const prod = async (code: string, name: string, price: number) => {
     const v = await as("own", (db) => publish(db, { kind: "product", code }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: price }, "Produk"));
@@ -66,6 +74,12 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   };
   const serum = await prod("SRM-1", "Serum Cerah", 250_000);
   const toner = await prod("TNR-1", "Toner Lembut", 100_000);
+  // A treatment for the room: products of a plan are the pharmacy's and hold no room back (0473).
+  const facial = await as("own", (db) => publish(db, { kind: "service", code: "FAC-1" }, {
+    name: "Facial Hidrasi", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 250_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,
+    indications: "Kulit kering", consent_template: "Templat persetujuan Facial Hidrasi.", delegation: "Dokter", aftercare_text: "Hindari matahari", eligibility: [{ role: "doctor", mode: "performs" }],
+  } as never, "Layanan baru"));
+  if (facial.approvalId) await as("fh", (db) => db.query(`select approval_decide($1, true, null)`, [facial.approvalId]));
   let n = 0;
   const patient = async (name: string) => (await h.admin.query(
     `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
@@ -88,6 +102,7 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   const { planId } = await as("doc", (db) => createPlan(db, k(), x1, "Program Jerawat", "Akne vulgaris"));
   await as("doc", (db) => addPlanItem(db, k(), x1, planId, { stage: 1, catalog_version_id: serum, qty: 2 }));
   await as("doc", (db) => addPlanItem(db, k(), x1, planId, { stage: 2, catalog_version_id: toner, qty: 1 }));
+  await as("doc", (db) => addPlanItem(db, k(), x1, planId, { stage: 2, catalog_version_id: facial.versionId, qty: 1 }));
   await close(v1);
   const v2 = await visit(sari, 14);
   await intake(v2, "Kontrol jerawat", [{ kind: "medication", value: "Doksisiklin" }]);
@@ -114,7 +129,8 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   }
   const miraToday = await visit(mira);
   await as("bc", (db) => openIntake(db, k(), miraToday));
-  // HYG-AUDIT-55: a record signed more than 2x24 h ago by people.doc.
+  // HYG-AUDIT-55: a record signed more than 2x24 h ago by people.doc, on the day of its visit (rule 112, 0219: one signed later has no
+  // correction window at all): the visit of three days ago, signed ten minutes after it began.
   const laila = await patient("Laila Rekam Lama");
   const lama = await visit(laila, 3);
   await intake(lama, "Kontrol bekas jerawat", [{ kind: "note", value: "Tidak ada keluhan baru" }]);
@@ -129,7 +145,7 @@ it("seeds the T-052 browser check", { timeout: 300_000 }, async () => {
   await close(lama);
   await h.admin.query(`alter table examinations disable trigger examinations_guard`);
   try {
-    await h.admin.query(`update examinations set signed_at = signed_at - interval '50 hours' where id = $1`, [xl]);
+    await h.admin.query(`update examinations e set signed_at = v.checked_in_at + interval '10 minutes', signed_late = false from visits v where e.id = $1 and v.id = $2`, [xl, lama]);
   } finally {
     await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
   }

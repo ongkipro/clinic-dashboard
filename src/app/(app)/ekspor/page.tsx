@@ -10,7 +10,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { OWNER_ONLY, projectEkspor } from "./model";
 import { EksporView } from "./view";
 
-export const metadata: Metadata = { title: "Ekspor Data Klinik — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ekspor Data Klinik" };
 
 async function Body() {
   const rc = await requestContext();
@@ -20,7 +20,7 @@ async function Body() {
   }
   const { context } = rc.active;
   if (context.actingRole !== "owner") {
-    return <EksporView model={{ kind: "blocked", ...OWNER_ONLY }} />;
+    return <EksporView model={{ kind: "blocked", ...OWNER_ONLY }} role={context.actingRole} />;
   }
   const ctx = renderedContext(context);
   let model: ReturnType<typeof projectEkspor> = { kind: "error" };
@@ -35,7 +35,7 @@ async function Body() {
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList label="Memuat riwayat ekspor data" />}>
         <Body />
       </Suspense>

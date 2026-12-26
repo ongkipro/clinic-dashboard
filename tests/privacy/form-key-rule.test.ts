@@ -10,7 +10,7 @@ const logDsr = vi.hoisted(() => vi.fn());
 const publish = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("../../src/auth/instance", () => ({ getAuth: vi.fn(async () => ({ stepUp: async () => ({ at: 1 }), freshStepUp: async () => ({ at: 1 }) })) }));
 vi.mock("../../src/modules/org/context/store", () => ({
@@ -21,7 +21,7 @@ vi.mock("../../src/modules/org/context/store", () => ({
   appPool: vi.fn(async () => ({})),
 }));
 vi.mock("../../src/modules/org/context/context", () => ({ STALE_CONTEXT: "stale", staleContext: () => false }));
-vi.mock("../../src/db/rls/context", () => ({ withTenantContext: vi.fn(async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({})) }));
+vi.mock("../../src/db/rls/context", async (orig) => ({ ...(await orig<object>()), withTenantContext: vi.fn(async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({})) }));
 vi.mock("../../src/modules/export/tenant.export", () => ({ requestTenantExport: exportCmd }));
 vi.mock("../../src/modules/privacy/requests", async (orig) => ({ ...(await orig<typeof import("../../src/modules/privacy/requests")>()), logDsr }));
 vi.mock("../../src/app/(app)/privasi/publish", () => ({ publishConsentTextKeyed: publish }));
@@ -90,7 +90,7 @@ describe("/privasi/permintaan Catat Permintaan key rule", () => {
 
     logDsr.mockRejectedValueOnce(new CommandError("ERR_IDEMPOTENCY_CONFLICT"));
     const s4 = await logDsrAction({ n: 3 }, form(key, fields));
-    expect(s4.n).toBe(4);
+    expect(s4.n).toBe(3); // the key was used with other values, so the first sending may be stored: kept (kasir/retry.ts)
     expect(s4.ok).toBeUndefined();
   });
 
@@ -122,6 +122,15 @@ describe("/privasi Terbitkan Versi Baru key rule", () => {
     expect(publish.mock.calls[1][1]).toBe(key);
     expect(s2.n).toBe(6);
     expect(s2.ok).toMatch(/Versi 2 sudah diterbitkan sebelumnya/);
+
+    // The question said "versi 2"; somebody else's text became version 2 first, so this one (version 3) is undone and stays in the field.
+    publish.mockResolvedValueOnce({ id: "t2", version: 3, replayed: false });
+    const late = await publishTextAction(s2, form(crypto.randomUUID(), { ...fields, latest: "1" }));
+    expect(late.ok).toBeUndefined();
+    expect(late.error).toContain("Orang lain baru saja menerbitkan");
+    expect(late.values?.body).toBe(fields.body);
+    publish.mockResolvedValueOnce({ id: "t2", version: 3, replayed: false });
+    expect((await publishTextAction(s2, form(crypto.randomUUID(), { ...fields, latest: "2" }))).ok).toBe("Versi 3 diterbitkan.");
 
     publish.mockRejectedValueOnce(new CommandError("ERR_FORBIDDEN"));
     const s3 = await publishTextAction(s2, form(crypto.randomUUID(), fields));

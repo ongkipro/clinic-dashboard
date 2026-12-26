@@ -1,0 +1,30 @@
+{
+  "larasati": {
+    "publicSlug": "dr-larasati-kusuma",
+    "displayName": "dr. Larasati Kusuma",
+    "title": null,
+    "scheduleSummary": "Setiap hari. Kemang 08.00 sampai 14.30, Menteng 15.00 sampai 20.30.",
+    "focusAreas": [
+      "Jerawat aktif",
+      "Bekas jerawat",
+      "Kulit berminyak dan pori",
+      "Peeling wajah"
+    ],
+    "showPhoto": true,
+    "showTitleAndSip": true
+  },
+  "maya": {
+    "publicSlug": "dr-maya-paramitha",
+    "displayName": "dr. Maya Paramitha",
+    "title": null,
+    "scheduleSummary": "Setiap hari. Menteng 08.00 sampai 14.30, Kemang 15.00 sampai 20.30.",
+    "focusAreas": [
+      "Flek dan warna kulit tidak merata",
+      "Laser wajah",
+      "Garis halus",
+      "Kulit yang mulai kendur"
+    ],
+    "showPhoto": true,
+    "showTitleAndSip": true
+  }
+}

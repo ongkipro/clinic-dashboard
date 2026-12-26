@@ -1,13 +1,9 @@
 "use client";
 import { SecurityPanel, type SessionView } from "../../(auth)/security-panel";
+import { pageSession, sendJson } from "../_lib/step-up";
 
 async function endSession(id: string): Promise<boolean> {
-  const r = await fetch("/vendor/api/console/session-end", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId: id }),
-  }).catch(() => null);
+  const r = await sendJson("session-end", { sessionId: id }, pageSession()).catch(() => null);
   return Boolean(r?.ok);
 }
 

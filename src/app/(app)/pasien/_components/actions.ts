@@ -6,29 +6,30 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { CLINIC_CLOSED, SENT_BEFORE } from "../../../../lib/refusal-text";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { deleteSegment, type Filters, type Row, saveSegment, searchPatients } from "../../../../modules/patients/search/search";
+import { nAfter } from "../../kasir/retry";
 
 export type SearchState = { error?: string; rows?: Row[]; more?: boolean; filters?: Filters; q?: string; n?: number; searched?: boolean };
-export type SegmentState = { error?: string; ok?: string; n?: number };
+export type SegmentState = { error?: string; ok?: string; name?: string; n?: number }; // name: what was typed, after a refusal
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Peran Anda tidak dapat mencari pasien.",
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mencari pasien.",
   ERR_NOT_FOUND: "Segmen tidak ditemukan. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Periksa kata pencarian atau filter.",
+  ERR_INVALID_INPUT: "Kata pencarian atau filter belum bisa dipakai. Periksa lagi.",
   ERR_RATE_LIMITED: "Terlalu banyak pencarian. Coba lagi sebentar.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  segment: "Beri nama segmen (2–60 huruf) dan pilih minimal satu filter.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
+  ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
+  segment: "Beri nama segmen, 2 sampai 60 huruf, dan pilih minimal satu filter.",
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Never logs the query: only the error's name.
-const message = (e: unknown) => {
+const message = (e: unknown, say?: string) => {
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
-  console.error("daftar-pasien: action failed", { error: e instanceof Error ? e.name : "unknown" });
-  return "Pencarian belum berhasil. Coba lagi.";
+  return unsure("daftar-pasien", e, say);
 };
 function filtersOf(f: FormData): Filters {
   const out: Filters = {};
@@ -36,6 +37,7 @@ function filtersOf(f: FormData): Filters {
   const last = str(f, "last_visit");
   if (last === "30d" || last === "90d" || last === "never") out.last_visit = last;
   if (f.get("visiting_now") === "on") out.visiting_now = true;
+  if (f.get("has_guardian") === "on") out.has_guardian = true;
   return out;
 }
 async function ctxOr<S extends { n?: number; error?: string }>(prev: S, f: FormData) {
@@ -61,23 +63,23 @@ export async function searchAction(prev: SearchState, f: FormData): Promise<Sear
     // "Muat lagi" appends to the rows already shown.
     return { rows: after ? [...(prev.rows ?? []), ...page.rows] : page.rows, more: page.more, q, filters, n, searched: true };
   } catch (e) {
-    return { error: message(e), q, filters, n };
+    return { error: message(e, "Pencarian belum berhasil. Coba lagi."), q, filters, n };
   }
 }
 
 export async function saveSegmentAction(prev: SegmentState, f: FormData): Promise<SegmentState> {
   const c = await ctxOr(prev, f);
-  if ("stop" in c) return c.stop!;
+  if ("stop" in c) return { ...c.stop!, n: prev.n ?? 0 }; // before the database: the form keeps its key (HYG-AUDIT-95)
   const key = str(f, "key");
   const name = str(f, "name");
   const filters = filtersOf(f);
   const n = (prev.n ?? 0) + 1;
-  if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT, n };
-  if (name.length < 2 || name.length > 60 || Object.keys(filters).length === 0) return { error: COPY.segment, n };
+  if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT, name, n };
+  if (name.length < 2 || name.length > 60 || Object.keys(filters).length === 0) return { error: COPY.segment, name, n: prev.n ?? 0 };
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => saveSegment(db, key, name, filters));
   } catch (e) {
-    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), n };
+    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), name, n: nAfter(prev, e) };
   }
   revalidatePath("/pasien");
   return { ok: "Segmen disimpan.", n };
@@ -85,15 +87,15 @@ export async function saveSegmentAction(prev: SegmentState, f: FormData): Promis
 
 export async function deleteSegmentAction(prev: SegmentState, f: FormData): Promise<SegmentState> {
   const c = await ctxOr(prev, f);
-  if ("stop" in c) return c.stop!;
+  if ("stop" in c) return { ...c.stop!, n: prev.n ?? 0 }; // before the database: the form keeps its key (HYG-AUDIT-95)
   const key = str(f, "key");
   const id = str(f, "id");
   const n = (prev.n ?? 0) + 1;
-  if (!UUID.test(key) || !UUID.test(id)) return { error: COPY.ERR_NOT_FOUND, n };
+  if (!UUID.test(key) || !UUID.test(id)) return { error: COPY.ERR_NOT_FOUND, n: UUID.test(key) ? prev.n ?? 0 : n };
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => deleteSegment(db, key, id));
   } catch (e) {
-    return { error: message(e), n };
+    return { error: message(e), n: nAfter(prev, e) };
   }
   revalidatePath("/pasien");
   return { ok: "Segmen dihapus.", n };

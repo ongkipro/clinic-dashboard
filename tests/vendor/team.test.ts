@@ -13,7 +13,7 @@ import { createMembership } from "../../src/modules/org/identity";
 import { hashToken } from "../../src/modules/org/staff/staff";
 import { bootstrapVendor, createVendorStaff, updateVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import {
-  acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, listTeam, lookupMemberInvite, setMemberState,
+  acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, listTeam, lookupMemberInvite, renewMemberInvite, setMemberState,
 } from "../../src/modules/vendor/team/team";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { PASSPHRASE } from "../auth/helpers";
@@ -88,7 +88,7 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     expect(r.ok).toBe(true);
     const token = (r as { data: { token: string } }).data.token;
     expect((await h.admin.query(`select token_hash, roles, email from vendor_staff_invitations where email = $1`, [e])).rows[0]).toEqual({ token_hash: hashToken(token), roles: ["onboarding", "support"], email: e });
-    expect(await lookupMemberInvite(consoleDb, token)).toEqual({ email: e, name: "Sari Onboarding", roles: ["onboarding", "support"] });
+    expect(await lookupMemberInvite(consoleDb, token)).toEqual({ email: e, name: "Sari Onboarding", roles: ["onboarding", "support"], invitedBy: expect.any(String), expiresAt: expect.any(Date) });
     const a = await acceptMemberWithNewAccount(consoleDb, auth, token, PASSPHRASE);
     expect(a.ok).toBe(true);
     const staff = (await h.admin.query(`select s.state, array_agg(x.role order by x.role) roles, u.two_factor_enabled from vendor_staff s join auth_user u on u.id = s.account_id
@@ -172,6 +172,15 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     await account(false, e6);
     await expect(acceptMemberWithNewAccount(consoleDb, auth, t6, PASSPHRASE)).rejects.toThrow(/account for this email exists/);
     expect(await lastAction()).toMatchObject({ action: "vendor_staff_invite_accept", outcome: "denied", reason_code: "account_exists" });
+    // Kirim Ulang: the old link is dead, the new one names the same person, who invites and until when; a second press finds nothing.
+    const e7 = email();
+    const old = ((await inviteMember(consoleDb, as(poTok), e7, "Orang Tujuh", ["support"])) as { data: { token: string } }).data.token;
+    const openId = (await h.admin.query(`select id from vendor_staff_invitations where email = $1 and state = 'pending'`, [e7])).rows[0].id;
+    expect(await renewMemberInvite(consoleDb, as(finTok), openId)).toMatchObject({ ok: false });
+    const again = (await renewMemberInvite(consoleDb, as(poTok), openId)) as { ok: true; data: { token: string } };
+    expect(await lookupMemberInvite(consoleDb, old)).toBeNull();
+    expect(await lookupMemberInvite(consoleDb, again.data.token)).toMatchObject({ email: e7, name: "Orang Tujuh", roles: ["support"], invitedBy: expect.any(String), expiresAt: expect.any(Date) });
+    expect(await renewMemberInvite(consoleDb, as(poTok), openId)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
     // Already vendor staff / an unapproved clinic membership (IAM-10): direct accept with that account.
     const e4 = email();
     const t4 = ((await inviteMember(consoleDb, as(poTok), e4, "Orang Empat", ["support"])) as { data: { token: string } }).data.token;
@@ -305,30 +314,59 @@ describe("history and privileges", () => {
                                        where n.nspname = 'public' and has_function_privilege('clinic_vendor', p.oid, 'EXECUTE')
                                          and not has_function_privilege('public', p.oid, 'EXECUTE') order by 1`)).rows.map((r) => r.f);
     expect(fns).toEqual([
+      "platform_recovery_lookup_vendor(text)",
+      "platform_recovery_use_vendor(text, uuid)",
       // HYG-008b: the console logs an authority re-check refusal in its own transaction.
       "vendor_authority_refused(text, text, text, text, uuid, uuid, text)",
       // T-103 (Panel 2 2026-11-17, exact): the support note and the four billing console entry points.
       "vendor_billing_attempt_note(text, text, uuid, text, text)",
+      // 0400: a platform owner confirms that a member still needs the access.
+      "vendor_console_access_review(text, text, uuid, text[])",
       // T-129 + HYG-024 (0140): vendor console readers, rate-limited audit export, and legal template writer.
-      "vendor_console_actions_export(text, text, uuid, timestamp with time zone, timestamp with time zone)",
-      "vendor_console_actions_list(text, text, uuid, timestamp with time zone, timestamp with time zone, integer)",
+      "vendor_console_actions_export(text, text, uuid, timestamp with time zone, timestamp with time zone, text, text, uuid)", // role, result, person: 0609
+      "vendor_console_actions_list(text, text, uuid, timestamp with time zone, timestamp with time zone, integer, boolean, text, text, uuid)",
+      "vendor_console_api_human(text, text, uuid, text[], integer)", // 0431
+      "vendor_console_api_human_seen(text, text, uuid, text[], integer, timestamp with time zone)",
+      "vendor_console_api_list(text, text)",
+      "vendor_console_api_withdraw(text, text, uuid, text)",
+      "vendor_console_bill_paper(text, text, uuid, uuid)", // 0604: one bill as a paper
       "vendor_console_billing(text, text, uuid)",
       "vendor_console_billing_cancel(text, text, uuid)",
       "vendor_console_billing_decide(text, text, uuid, boolean, text)",
       "vendor_console_billing_issue(text, text, uuid)",
       "vendor_console_billing_request(text, text, uuid, text, jsonb, text)",
+      // 0331 (DECIDED-q-vendor V2-V5): billing values, bank transfers, tax invoice numbers and PPh 23 slips.
+      "vendor_console_billing_settings(text, text)",
       "vendor_console_checklist(text, text, uuid)",
       "vendor_console_checklist_set(text, text, uuid, uuid, text, text, text, uuid)",
+      "vendor_console_checklist_set_seen(text, text, uuid, uuid, text, text, text, uuid, timestamp with time zone)",
+      "vendor_console_clinic_contact_set(text, text, uuid, text, text, text, text, timestamp with time zone)",
+      "vendor_console_clinic_name_cancel(text, text, uuid)", "vendor_console_clinic_name_change(text, text, uuid, text, text, text)", // 0554
+      "vendor_console_clinic_name_decide(text, text, uuid, boolean, text)", "vendor_console_clinic_names(text, text, uuid)",
+      "vendor_console_clinic_note_add(text, text, uuid, text, text)",
+      "vendor_console_clinic_note_withdraw(text, text, uuid)",
+      "vendor_console_closure_request(text, text, uuid, text, text, text, date)",
+      "vendor_console_decision_cancel(text, text, uuid)",
+      "vendor_console_decision_decide(text, text, uuid, boolean, text)",
+      "vendor_console_decision_request(text, text, text, jsonb, text, text, date, date, text)",
       // HYG-AUDIT-94 (0185): Pengajuan Demo (platform_owner, onboarding): the list, one application, and its state change or note.
       "vendor_console_demo_application(text, text, uuid)",
-      "vendor_console_demo_application_set(text, text, uuid, text, text, text)",
-      "vendor_console_demo_applications(text, text, text)",
+      "vendor_console_demo_application_add(text, text, text, text, text, text, text, text, text, text, text, text, text, date, date, text)",
+      "vendor_console_demo_application_clear(text, text, uuid, text)",
+      "vendor_console_demo_application_follow(text, text, uuid, date, uuid, date, uuid)",
+      "vendor_console_demo_application_join(text, text, uuid, uuid)",
+      "vendor_console_demo_application_set(text, text, uuid, text, text, text)", "vendor_console_demo_application_told(text, text, uuid, text, text, text)",
+      "vendor_console_demo_applications(text, text, text)", "vendor_console_demo_tenant_create(text, text, uuid, text, text, text, text, text, text, text)",
       // HYG-AUDIT-2 (0146): vendor-level evidence (A-19).
+      "vendor_console_domain_list(text, text)",
+      "vendor_console_domain_step(text, text, uuid, text, text, text)",
       "vendor_console_evidence_decide(text, text, text, text, text, text)",
       "vendor_console_evidence_submit(text, text, text, text, date)",
+      "vendor_console_flag_set(text, text, uuid, text, boolean, text, text)", // 0429
       "vendor_console_flags(text, text)",
       // T-118 (Panel 2 pre-approved): the Kesehatan Platform reader (platform_owner, support; read-only).
       "vendor_console_health(text, text)",
+      "vendor_console_home(text, text)",
       "vendor_console_integrations(text, text, uuid)",
       "vendor_console_ip_allowed(text)",
       // HYG-AUDIT-2 (0146): DEC-042 console IP enforcement switch (A-01).
@@ -341,15 +379,33 @@ describe("history and privileges", () => {
       "vendor_console_lifecycle_list(text, text, uuid)",
       "vendor_console_lifecycle_request(text, text, uuid, text, text)",
       "vendor_console_me(text, text)",
+      // 0399: Gangguan & Pengumuman.
+      "vendor_console_notice(text, text, uuid)",
+      "vendor_console_notice_incident(text, text, uuid, integer, boolean, timestamp with time zone, timestamp with time zone, text, text)",
+      "vendor_console_notice_save(text, text, uuid, text, integer, text, text, text, text, uuid[], text[], timestamp with time zone, timestamp with time zone)",
+      "vendor_console_notice_update(text, text, uuid, integer, text, text, timestamp with time zone)",
+      "vendor_console_notices(text, text)",
       "vendor_console_onboarding_access(text, text, uuid, text)",
-      "vendor_console_onboarding_invite(text, text, uuid, text, text, text[], uuid[])",
+      "vendor_console_onboarding_facts(text, text, uuid)",
+      // 0241: vendor_console_onboarding_invite is closed; the clinic invites its own staff (owner question 35; tests/vendor/onboarding.test.ts).
       "vendor_console_owner_invite(text, text, uuid, text, text)",
       "vendor_console_owner_invite_approve(text, text, uuid, text)",
       "vendor_console_owner_invite_cancel(text, text, uuid)",
+      // 0644: vendor_console_owner_invite_copy (0613) is closed; the link is the approver's alone (DEC-033; tests/vendor/tenants.test.ts).
       "vendor_console_profile(text, text)",
       // HYG-AUDIT-2 (0146): Profil Vendor writers (G-28).
       "vendor_console_profile_save(text, text, jsonb, jsonb, text)",
+      // 0415: Pemulihan Akses (two people; tests/auth/platform-recovery.test.ts).
+      "vendor_console_recovery_ask(text, text, uuid, uuid, uuid, uuid, text, text, boolean, text)",
+      "vendor_console_recovery_close(text, text, uuid, boolean)",
+      "vendor_console_recovery_decide(text, text, uuid, boolean, text, text)",
+      "vendor_console_recovery_list(text, text, uuid)",
       "vendor_console_residency_opinion_set(text, text, text, date, text, text, text)",
+      "vendor_console_shell(text, text)",
+      "vendor_console_site_design_list(text, text)", // 0429
+      "vendor_console_site_design_step(text, text, uuid, text, text, integer, text, text)",
+      "vendor_console_slip_decide(text, text, uuid, boolean, text)",
+      "vendor_console_slip_file(text, text, uuid)",
       "vendor_console_staff_invite(text, text, text, text, text[], text)",
       "vendor_console_staff_invite_cancel(text, text, uuid)",
       "vendor_console_staff_list(text, text)",
@@ -361,15 +417,22 @@ describe("history and privileges", () => {
       "vendor_console_support_list(text, text, uuid)",
       "vendor_console_support_open(text, text, uuid, text, text[], integer)",
       "vendor_console_support_ticket(text, text, uuid, integer, bigint)",
+      "vendor_console_tax_invoice_record(text, text, uuid, text, date)",
       "vendor_console_template_save(text, text, text, text, boolean)",
       "vendor_console_templates_list(text, text)",
       "vendor_console_tenant_advance(text, text, uuid, text, text)",
       "vendor_console_tenant_create(text, text, text, text, text, text, text, text, text)",
       "vendor_console_tenant_detail(text, text, uuid)",
       "vendor_console_tenants(text, text)",
+      "vendor_console_transfer_decide(text, text, uuid, boolean, text)",
+      "vendor_console_transfer_record(text, text, uuid, text, date, integer, text, text)",
+      "vendor_console_waba_open(text, text, uuid, text, text, text)",
+      "vendor_console_waba_save(text, text, uuid, text, text, jsonb)",
+      "vendor_console_waba_view(text, text, uuid)",
       // HYG-AUDIT-62 round 3 (0176, SEC-16): the console account's own password change, logged only with a fresh replacement
       // session and a fresh password update, once per session (tests/vendor/password-audit.test.ts).
       "vendor_password_changed_log(text, text)",
+      "vendor_staff_invitation_card(text)", // 0421: who invites and until when, open link only
       "vendor_staff_invite_accept(text, uuid)",
       "vendor_staff_invite_lookup(text)",
       "vendor_staff_invite_refused(text, text)",

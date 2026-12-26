@@ -1,7 +1,7 @@
 // Audit service (SEC-5, DATA-60, PR-51). `record` appends through audit_append() inside
 // the caller's bound tenant transaction, so attribution comes from the server-side
 // context; `list` is the Log Audit read API (UX-31); `verifyChain` reports the first
-// broken row; `dailyCopy` writes the previous day's rows to write-once storage.
+// broken row; `dailyCopy` checks every clinic's chain and writes the new rows to write-once storage (src/workers/audit.ts runs it once a day).
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { AUDIT_ACTIONS, AUDIT_OUTCOMES } from "./schema";
@@ -126,13 +126,13 @@ export async function verifyChain(db: pg.ClientBase, tenantId: string): Promise<
   return rows[0].broken === null ? null : Number(rows[0].broken);
 }
 
-// Daily write-once copy (SEC-5). A job running as the migration owner (not the app's
-// database role) copies, per tenant, every row after the last copied seq — by seq, never
+// Daily write-once copy (SEC-5). A job on the clinic_executor login (not the app's
+// database role) copies, per tenant, every row after the last copied seq, by seq and never
 // by time, so a row committed late is copied next run. Each run writes one object per
 // tenant: canonical rows (exactly what was hashed) plus a manifest with the anchor
-// (last seq, last hash). The store is create-only (If-None-Match: *) on a bucket with
+// (last seq, last hash; both also in the key). The store is create-only (If-None-Match: *) on a bucket with
 // Object Lock (DEC-013), so neither the app nor a database administrator can rewrite a
-// copy. A DBA who re-chains rows in the database is caught by checkAgainstCopies(): the
+// copy. A DBA who re-chains rows in the database is caught by the anchors: the
 // row at an anchored seq no longer has the anchored hash.
 export type WormStore = {
   // Must refuse to overwrite an existing key (create-only).
@@ -144,7 +144,7 @@ export type WormStore = {
 export class AuditChainBrokenError extends Error {
   constructor(
     readonly broken: { tenantId: string; brokenSeq: number }[],
-    readonly failedCopies: { tenantId: string; error: string }[] = [],
+    readonly failedCopies: { tenantId: string; error: unknown }[] = [],
   ) {
     super(`audit chain broken for ${broken.length} tenant(s), copy failed for ${failedCopies.length}`);
   }
@@ -152,83 +152,52 @@ export class AuditChainBrokenError extends Error {
 
 export type CopyResult = { tenantId: string; key: string; fromSeq: number; toSeq: number; sha256: string };
 
-// Copies every tenant (a broken tenant does not stop the others), then raises if any
-// chain is broken or any anchored row was rewritten, so the job's failure is the alert.
-export async function dailyCopy(owner: pg.ClientBase, store: WormStore, runId: string): Promise<CopyResult[]> {
+const COPY_ROWS = 50_000; // records in one object
+
+// Checks every clinic's chain (audit_check, 0459: the chain itself, and the hashes the copies hold: they catch deletion, edits and a chain made anew by a
+// DBA), keeps the outcome for Kesehatan Sistem and, with a store, copies what is new. A clinic's broken chain or failed copy does not stop the others;
+// all are named in one AuditChainBrokenError at the end. `due`: only the clinics whose check or copy of today is not done (the worker's daily job).
+export async function dailyCopy(db: Pick<pg.Pool | pg.ClientBase, "query">, store: WormStore | null, runId: string, due = false): Promise<CopyResult[]> {
   if (!/^[0-9]{8}T[0-9]{6}Z$/.test(runId)) throw new TypeError("runId must look like 20261103T000000Z");
-  const broken = new Map<string, number>();
-  for (const r of (await owner.query<{ tenant_id: string; broken_seq: string }>(
-    `select tenant_id, broken_seq from audit_verify_all()`,
-  )).rows) {
-    broken.set(r.tenant_id, Number(r.broken_seq));
-  }
-  for (const r of await checkAgainstCopies(owner, store)) {
-    if (!broken.has(r.tenantId) || broken.get(r.tenantId)! > r.brokenSeq) broken.set(r.tenantId, r.brokenSeq);
-  }
-
-  const tenants = (await owner.query<{ tenant_id: string }>(
-    `select distinct tenant_id from audit_events order by tenant_id`,
-  )).rows.map((r) => r.tenant_id);
+  const tenants = (await (due
+    ? db.query<{ tenant_id: string }>(`select tenant_id from audit_check_due($1)`, [store !== null])
+    : db.query<{ tenant_id: string }>(`select id as tenant_id from tenants order by id`))).rows.map((r) => r.tenant_id);
   const out: CopyResult[] = [];
-  const failed: { tenantId: string; error: string }[] = [];
+  const broken: { tenantId: string; brokenSeq: number }[] = [];
+  const failed: { tenantId: string; error: unknown }[] = [];
   for (const tenantId of tenants) {
-    // lazy: anchors() is read per tenant here and in checkAgainstCopies; cache the
-    // manifest index once the store holds many objects.
-    const done = (await store.anchors(tenantId)).at(-1)?.seq ?? 0;
-    const { rows } = await owner.query<{ row: Record<string, string> }>(
-      `select audit_export(e) as row from audit_events e where tenant_id = $1 and seq > $2 order by seq`,
-      [tenantId, done],
-    );
-    if (rows.length === 0) continue;
-    const last = rows[rows.length - 1].row;
-    const manifest = {
-      tenantId,
-      fromSeq: done + 1,
-      toSeq: Number(last.seq),
-      anchorHash: last.hash,
-      chainBrokenAt: broken.get(tenantId) ?? null,
-    };
-    const body = Buffer.from(
-      [JSON.stringify({ manifest }), ...rows.map((r) => JSON.stringify(r.row))].join("\n") + "\n",
-      "utf8",
-    );
-    const sha256 = createHash("sha256").update(body).digest("hex");
-    const key = `audit/${tenantId}/${runId}-${manifest.fromSeq}-${manifest.toSeq}.ndjson`;
+    let anchors: { seq: number; hash: string }[] = [];
+    let readable = store !== null;
     try {
-      await store.put(key, body, sha256);
-      out.push({ tenantId, key, fromSeq: manifest.fromSeq, toSeq: manifest.toSeq, sha256 });
+      if (store) anchors = await store.anchors(tenantId);
     } catch (e) {
-      failed.push({ tenantId, error: String(e).slice(0, 200) }); // keep copying the others
+      readable = false; // the chain itself is still checked; nothing is copied without knowing what was
+      failed.push({ tenantId, error: e });
     }
-  }
-  if (broken.size || failed.length) {
-    throw new AuditChainBrokenError(
-      [...broken].map(([tenantId, brokenSeq]) => ({ tenantId, brokenSeq })),
-      failed,
-    );
-  }
-  return out;
-}
-
-// Every anchor in the write-once store must still match the database: the row at that
-// seq exists with that hash. Catches deletion, edits and full re-chaining by a DBA.
-export async function checkAgainstCopies(
-  owner: pg.ClientBase,
-  store: WormStore,
-): Promise<{ tenantId: string; brokenSeq: number }[]> {
-  const tenants = (await owner.query<{ id: string }>(`select id from tenants order by id`)).rows.map((r) => r.id);
-  const out: { tenantId: string; brokenSeq: number }[] = [];
-  for (const tenantId of tenants) {
-    for (const a of await store.anchors(tenantId)) {
-      const { rows } = await owner.query<{ hash: string }>(
-        `select hash from audit_events where tenant_id = $1 and seq = $2`,
-        [tenantId, a.seq],
-      );
-      if (rows[0]?.hash !== a.hash) {
-        out.push({ tenantId, brokenSeq: a.seq });
-        break;
+    const r = await db.query<{ seq: string | null }>(`select audit_check($1, $2::jsonb) as seq`, [tenantId, JSON.stringify(anchors.map(({ seq, hash }) => ({ seq, hash })))]);
+    const brokenSeq = r.rows[0].seq === null ? null : Number(r.rows[0].seq);
+    if (brokenSeq !== null) broken.push({ tenantId, brokenSeq });
+    if (!store || !readable) continue;
+    try {
+      let done = anchors.at(-1)?.seq ?? 0;
+      for (;;) {
+        const { rows } = await db.query<{ row: Record<string, string> }>(`select audit_copy_rows($1, $2, $3) as row`, [tenantId, done, COPY_ROWS]);
+        if (!rows.length) break;
+        const last = rows[rows.length - 1].row;
+        const manifest = { tenantId, fromSeq: done + 1, toSeq: Number(last.seq), anchorHash: last.hash, chainBrokenAt: brokenSeq };
+        const body = Buffer.from([JSON.stringify({ manifest }), ...rows.map((x) => JSON.stringify(x.row))].join("\n") + "\n", "utf8");
+        const sha256 = createHash("sha256").update(body).digest("hex");
+        const key = `audit/${tenantId}/${runId}-${manifest.fromSeq}-${manifest.toSeq}-${last.hash}.ndjson`;
+        await store.put(key, body, sha256);
+        out.push({ tenantId, key, fromSeq: manifest.fromSeq, toSeq: manifest.toSeq, sha256 });
+        done = manifest.toSeq;
+        if (rows.length < COPY_ROWS) break;
       }
+      await db.query(`select audit_copy_done($1, $2)`, [tenantId, done]);
+    } catch (e) {
+      failed.push({ tenantId, error: e }); // keep copying the others
     }
   }
+  if (broken.length || failed.length) throw new AuditChainBrokenError(broken, failed);
   return out;
 }

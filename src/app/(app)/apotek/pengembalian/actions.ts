@@ -1,0 +1,64 @@
+"use server";
+// Pengembalian Bahan decision (PR-17, DEC-072 (5); PLAN rank 25): the pharmacist receives a returned material into a depot or discards it. It
+// refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (per return: rotated after a known answer,
+// kept after an unknown outcome and after a refusal before the database call) and lets the database decide authority and what may go back.
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { withTenantContext } from "../../../../db/rls/context";
+import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { CLINIC_CLOSED, SENT_BEFORE } from "../../../../lib/refusal-text";
+import { unsure } from "../../../../lib/unsure";
+import { decideReturn } from "../../../../modules/inventory/materials/materials";
+import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
+import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { known } from "../../kasir/retry";
+
+// One state for the whole list: `id` is the return the answer is about, `n` counts the known answers per return.
+export type DecideState = { id?: string; error?: string; ok?: string; n?: Record<string, number> };
+
+const COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Hanya apoteker cabang ini yang memutuskan pengembalian.",
+  ERR_NOT_FOUND: "Pengembalian atau depot tidak ditemukan di cabang ini. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Pengembalian ini sudah diputuskan. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Bahan ini tidak dapat kembali ke stok. Pilih Buang.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
+  ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
+  ERR_STOCK_INSUFFICIENT: "Kemasan utuh batch ini di ruang tidak cukup, artinya vial sudah dibuka. Pilih Buang.",
+  ERR_STOCK_UNFIT: "Batch ini kedaluwarsa, ditahan, atau ditarik. Tidak dapat kembali ke stok.",
+};
+const REASON: Record<string, string> = {
+  own_return: "Anda yang menyerahkan bahan ini, jadi apoteker lain yang memutuskan.",
+  "destination depot": "Pilih depot yang aktif, selain depot ruang asalnya.",
+  cold_unconfirmed: "Bahan ini disimpan dingin. Centang bahwa suhunya terjaga selama di ruang, atau pilih Buang.", // 0217 (STOCK-10)
+};
+const message = (e: unknown) => {
+  if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
+  if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
+  return unsure("apotek/pengembalian", e, "Keputusan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.");
+};
+
+export async function decideAction(p: DecideState, f: FormData): Promise<DecideState> {
+  const id = str(f, "return");
+  const outcome = str(f, "outcome");
+  const depot = str(f, "depot");
+  const stay = (s: DecideState): DecideState => ({ ...s, id, n: p.n });
+  const next = (s: DecideState): DecideState => ({ ...s, id, n: { ...p.n, [id]: (p.n?.[id] ?? 0) + 1 } });
+  if (!UUID.test(id)) return stay({ error: COPY.ERR_NOT_FOUND });
+  if (outcome !== "usable" && outcome !== "waste") return stay({ error: "Pilih Terima ke Stok atau Buang." });
+  if (outcome === "usable" && !UUID.test(depot)) return stay({ error: "Pilih depot penerima." });
+  const key = str(f, "key");
+  if (!UUID.test(key)) return next({ error: "Periksa kembali isian." });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return stay({ error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay({ error: STALE_CONTEXT });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => decideReturn(db, key, id, outcome, outcome === "usable" ? depot : null, str(f, "cold") === "on"));
+  } catch (e) {
+    return known(e) ? next({ error: message(e) }) : stay({ error: message(e) });
+  }
+  revalidatePath("/apotek", "layout");
+  return next({ ok: outcome === "usable" ? "Bahan diterima ke stok." : "Bahan dicatat dibuang." });
+}

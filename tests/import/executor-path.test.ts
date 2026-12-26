@@ -205,6 +205,6 @@ describe("import executor path (C-28)", () => {
   // (the hidden key input remounts on n and on edits), which needs browser evidence for a behavioural check.
   it("HYG-AUDIT-5: the Owner form's key input is keyed on the answer count and the edit count", () => {
     const view = readFileSync("src/app/(app)/pasien/impor/view.tsx", "utf8");
-    expect(view).toMatch(/<StageKey key=\{`k\$\{stState\.n \?\? 0\}-\$\{edits\}`\} \/>/);
+    expect(view).toMatch(/<Key key=\{`k\$\{stState\.n \?\? 0\}-\$\{edits\}`\} \/>/);
   });
 });

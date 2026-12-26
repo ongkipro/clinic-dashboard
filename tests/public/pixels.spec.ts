@@ -24,6 +24,7 @@ import {
 } from "../../src/app/(public)/_pixel-policy";
 import { handlePixelConsentPost } from "../../src/app/api/v1/public/pixel-consent/handler";
 import { proxy } from "../../src/proxy";
+import { hostDb } from "./clinic-host";
 
 const SIGNING_KEY = "test-pixel-hmac-secret-32-bytes-minimum";
 const META_ONLY = { metaPixelId: "123456789012345", gaMeasurementId: null };
@@ -36,7 +37,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     expect(isPixelEligiblePath("/klinik-a/", "klinik-a")).toBe(true);
     expect(isPixelEligiblePath("/klinik-a/cabang/senopati", "klinik-a")).toBe(true);
     expect(eligibleSlugFromPath("/klinik-a/cabang/senopati")).toBe("klinik-a");
-    expect(redactedPublicPath("/klinik-a/cabang/senopati?keluhan=jerawat#top", "klinik-a")).toBe("/klinik-a/cabang/senopati");
+    expect(redactedPublicPath("/cabang/senopati?keluhan=jerawat#top", "klinik-a")).toBe("/cabang/senopati");
 
     for (const forbidden of [
       "/klinik-a/cabang",
@@ -62,7 +63,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
 
     // Loader script scrubs query/fragment, ABORTS on failure, never loads third-party JS SDKs,
     // and sends ONLY explicit allowlisted PageView/page_view beacons with empty referrer!
-    const script = buildPixelInitScript(BOTH_PIXELS, "/klinik-a/cabang/senopati");
+    const script = buildPixelInitScript(BOTH_PIXELS, "/cabang/senopati");
     expect(script).toContain("window.history.replaceState(null,'',p)");
     expect(script).toContain("catch(_e){return;}");
     expect(script).toContain("if(window.location.pathname!==p||window.location.search||window.location.hash){return;}");
@@ -153,9 +154,11 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     expect(verifyBannerPresentationToken(SIGNING_KEY, signed, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe(false);
     expect(verifyBannerPresentationToken(SIGNING_KEY, bannerTok, { slug: "klinik-a", config: META_ONLY, nowMs: now + 4000_000 })).toBe(false);
 
-    // Per-tenant cookie Path=/{slug}
-    expect(buildSetConsentCookieHeader("klinik-a", signed, true)).toContain("Path=/klinik-a;");
-    expect(buildClearConsentCookieHeader("klinik-a", true)).toContain("Path=/klinik-a;");
+    // One cookie per host, which no other host can plant: __Host- needs Secure, Path=/ and no Domain (DOM-8)
+    for (const header of [buildSetConsentCookieHeader(signed), buildClearConsentCookieHeader()]) {
+      expect(header).toMatch(/^__Host-cd_pub_consent=.*; Path=\/; .*; Secure$/);
+      expect(header).not.toContain("Domain");
+    }
 
     expect(safeTestStubOrigin({ DEPLOY_ENV: "production", PIXEL_TEST_STUB_ORIGIN: "http://127.0.0.1:4555" })).toBeNull();
     expect(safeTestStubOrigin({ DEPLOY_ENV: "local", PIXEL_TEST_STUB_ORIGIN: "https://evil.example" })).toBeNull();
@@ -232,7 +235,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       expect(res.csp).not.toContain("facebook");
     }
 
-    // Direct proxy() without APP_DATABASE_URL fails closed to strict 'self'-only CSP even with valid cookie!
+    // Direct proxy() without APP_DATABASE_URL answers 503 and nothing else, even with a valid cookie: no clinic by default (DOM-2)
     const prevEnv = {
       APP_HOST: process.env.APP_HOST,
       BOOKING_HOST: process.env.BOOKING_HOST,
@@ -249,14 +252,12 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       delete process.env.APP_DATABASE_URL;
 
       const rHomeNoDb = await proxy(
-        new NextRequest("http://booking.test.local/klinik-a", {
-          headers: { host: "booking.test.local", cookie: `${PIXEL_CONSENT_COOKIE}=${signedTerima}` },
+        new NextRequest("http://klinik-a.klinik.localhost:3000/", {
+          headers: { host: "klinik-a.klinik.localhost:3000", cookie: `${PIXEL_CONSENT_COOKIE}=${signedTerima}` },
         }),
       );
-      expect(rHomeNoDb.headers.get("cache-control")).toBe("private, no-store");
-      expect(rHomeNoDb.headers.get("cdn-cache-control")).toBe("no-store");
-      expect(rHomeNoDb.headers.get("vary")).toBe("Cookie");
-      expect(rHomeNoDb.headers.get("content-security-policy")).not.toContain("facebook");
+      expect(rHomeNoDb.status).toBe(503);
+      expect(rHomeNoDb.headers.get("cache-control")).toBe("no-store");
     } finally {
       for (const [k, v] of Object.entries(prevEnv)) {
         if (v === undefined) delete process.env[k];
@@ -265,96 +266,91 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     }
   });
 
-  it("Finding #4 & #5: POST enforces full Origin scheme+host equality (403 on http->https mismatch), Fetch Metadata, and per-tenant Path=/{slug} cookies", async () => {
+  it("Finding #4 & #5: POST enforces full Origin scheme+host equality (403 on http->https mismatch), Fetch Metadata, and __Host- cookies", async () => {
     const localEnv = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY };
-    const prodEnv = { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SIGNING_KEY };
+    const prodEnv = { NODE_ENV: "production", DEPLOY_ENV: "production", CLINIC_SITE_DOMAIN: "situs.test", PIXEL_CONSENT_SECRET: SIGNING_KEY };
 
     // Cross-origin host -> 403
     const cross = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "https://evil.example" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "https://evil.example" },
       }),
-      { env: localEnv },
+      { db: hostDb(["klinik-a"]) as never, env: localEnv },
     );
     expect(cross.status).toBe(403);
 
     // Finding #4: Same host but http:// origin hitting https:// endpoint -> 403!
     const schemeMismatch = await handlePixelConsentPost(
-      new NextRequest("https://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("https://klinik-a.situs.test/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.situs.test", origin: "http://klinik-a.situs.test" },
       }),
-      { env: prodEnv },
+      { db: hostDb(["klinik-a"]) as never, env: prodEnv },
     );
     expect(schemeMismatch.status).toBe(403);
 
     // Finding #4: Matching origin header but Sec-Fetch-Site: cross-site -> 403!
     const fetchSiteCross = await handlePixelConsentPost(
-      new NextRequest("https://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("https://klinik-a.situs.test/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "https://booking.test.local", "sec-fetch-site": "cross-site" },
+        headers: { host: "klinik-a.situs.test", origin: "https://klinik-a.situs.test", "sec-fetch-site": "cross-site" },
       }),
-      { env: prodEnv },
+      { db: hostDb(["klinik-a"]) as never, env: prodEnv },
     );
     expect(fetchSiteCross.status).toBe(403);
 
     // Origin: null with cross-site or absent Sec-Fetch-Site -> 403
     const nullMissing = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "null" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "null" },
       }),
-      { env: localEnv },
+      { db: hostDb(["klinik-a"]) as never, env: localEnv },
     );
     expect(nullMissing.status).toBe(403);
 
     // Same-origin HTML form POST under Referrer-Policy: no-referrer (Origin: null + Sec-Fetch-Site: same-origin) -> 303
     const fdSameSite = new FormData();
-    fdSameSite.set("slug", "klinik-a");
     fdSameSite.set("pilihan", "cabut");
     const nullSame = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "null", "sec-fetch-site": "same-origin" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "null", "sec-fetch-site": "same-origin" },
         body: fdSameSite,
       }),
-      { env: localEnv },
+      { db: hostDb(["klinik-a"]) as never, env: localEnv },
     );
     expect(nullSame.status).toBe(303);
 
-    // Finding #5: Withdrawal for klinik-a clears ONLY Path=/klinik-a (cannot touch klinik-b's Path=/klinik-b cookie!)
+    // Finding #5: a withdrawal clears the cookie of this host only (klinik-b has its own host); a foreign way back becomes the home
     const fd = new FormData();
-    fd.set("slug", "klinik-a");
     fd.set("pilihan", "cabut");
     fd.set("kembali", "/klinik-lain/cabang/senopati?keluhan=jerawat");
     const withdraw = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: fd,
       }),
-      { env: localEnv },
+      { db: hostDb(["klinik-a"]) as never, env: localEnv },
     );
     expect(withdraw.status).toBe(303);
-    expect(new URL(withdraw.headers.get("location")!).pathname).toBe("/klinik-a");
-    expect(new URL(withdraw.headers.get("location")!).search).toBe("");
-    expect(withdraw.headers.get("set-cookie")).toContain(`${PIXEL_CONSENT_COOKIE}=; Path=/klinik-a; Max-Age=0`);
-    expect(withdraw.headers.get("set-cookie")).not.toContain("Path=/;");
+    expect(withdraw.headers.get("location")).toBe("/");
+    expect(withdraw.headers.get("set-cookie")).toContain(`${PIXEL_CONSENT_COOKIE}=; Path=/; Max-Age=0`);
     expect(withdraw.headers.get("vary")).toBe("Cookie");
     expect(withdraw.headers.get("cdn-cache-control")).toBe("no-store");
 
     // Invalid choice -> 400
     const badFd = new FormData();
-    badFd.set("slug", "klinik-a");
     badFd.set("pilihan", "sembarang");
     const badRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: badFd,
       }),
-      { env: localEnv },
+      { db: hostDb(["klinik-a"]) as never, env: localEnv },
     );
     expect(badRes.status).toBe(400);
 
@@ -399,17 +395,16 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     };
     const staleToken = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: META_ONLY });
     const staleFd = new FormData();
-    staleFd.set("slug", "klinik-a");
     staleFd.set("pilihan", "terima");
-    staleFd.set("kembali", "/klinik-a");
+    staleFd.set("kembali", "/");
     staleFd.set("t", staleToken);
     const staleRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: staleFd,
       }),
-      { db: fakeDb as never, env: localEnv },
+      { db: hostDb(["klinik-a"], fakeDb.query) as never, env: localEnv },
     );
     expect(staleRes.status).toBe(303);
     // r4 Finding #2: rejecting a stale banner MUST NOT mutate/clear an existing cookie from another fresh tab!
@@ -418,21 +413,20 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     // Fresh presentation token matching ROTATED_META signs consent cookie cleanly!
     const freshToken = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: ROTATED_META });
     const freshFd = new FormData();
-    freshFd.set("slug", "klinik-a");
     freshFd.set("pilihan", "terima");
-    freshFd.set("kembali", "/klinik-a");
+    freshFd.set("kembali", "/");
     freshFd.set("t", freshToken);
     const freshRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: freshFd,
       }),
-      { db: fakeDb as never, env: localEnv },
+      { db: hostDb(["klinik-a"], fakeDb.query) as never, env: localEnv },
     );
     expect(freshRes.status).toBe(303);
     const freshSetCookie = freshRes.headers.get("set-cookie") ?? "";
-    expect(freshSetCookie).toContain("Path=/klinik-a;");
+    expect(freshSetCookie).toContain("Path=/;");
     expect(freshSetCookie).not.toContain("Max-Age=0");
     expect(
       verifyPixelConsentCookieForSite(SIGNING_KEY, freshSetCookie.split(";", 1)[0], { slug: "klinik-a", config: ROTATED_META }),
@@ -440,13 +434,13 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
 
     // r3 Finding #5 + r5 Finding #2: BETTER_AUTH_SECRET alone without PIXEL_CONSENT_SECRET refuses to sign AND emits no Set-Cookie!
     const authOnlyRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: freshFd,
       }),
       {
-        db: fakeDb as never,
+        db: hostDb(["klinik-a"], fakeDb.query) as never,
         env: { DEPLOY_ENV: "local", BETTER_AUTH_SECRET: "auth-only-secret-that-must-not-sign-pixels-32b" },
       },
     );
@@ -472,12 +466,12 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       },
     };
     const disabledRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: freshFd,
       }),
-      { db: disabledDb as never, env: localEnv },
+      { db: hostDb(["klinik-a"], disabledDb.query) as never, env: localEnv },
     );
     expect(disabledRes.status).toBe(303);
     expect(disabledRes.headers.get("set-cookie")).toBeNull();
@@ -486,12 +480,12 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       query: async () => ({ rows: [{ res: { state: "unpublished" } }] }),
     };
     const unpublishedRes = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest("http://klinik-a.klinik.localhost:3000/api/v1/public/pixel-consent", {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: "klinik-a.klinik.localhost:3000", origin: "http://klinik-a.klinik.localhost:3000" },
         body: freshFd,
       }),
-      { db: unpublishedDb as never, env: localEnv },
+      { db: hostDb(["klinik-a"], unpublishedDb.query) as never, env: localEnv },
     );
     expect(unpublishedRes.status).toBe(404);
     expect(unpublishedRes.headers.get("set-cookie")).toBeNull();

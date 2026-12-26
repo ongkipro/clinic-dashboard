@@ -14,12 +14,13 @@ import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { publish } from "../../src/modules/catalog/catalog";
 import { followupList } from "../../src/modules/crm/followups/followups";
 import { runReminderScan } from "../../src/modules/crm/reminders/reminders";
+import { patientWishes, setPatientWishes } from "../../src/modules/patients/contact/contact";
 import { inboundButton, inboundText } from "../../src/modules/messaging/inbox/fixtures";
-import { receiveMetaWebhook, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
+import { inboxThread, receiveMetaWebhook, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort, mockMetaAppSecret, signMeta } from "../../src/modules/messaging/inbox/mock";
 import { runOutboundDispatch } from "../../src/modules/messaging/outbound/outbound";
 import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
-import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modules/messaging/waba/waba";
+import { addWaNumber, completeWabaSignup, revokeWaba, startWabaSignup } from "../../src/modules/messaging/waba/waba";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -176,6 +177,9 @@ describe("T-095 Scenario PR-69 (reminder reply)", () => {
       payload: "KONFIRMASI", contextId: r.provider_message_id, at: Math.floor(wib(0, 11).getTime() / 1000) });
     expect(await deliver(ev)).toEqual({ status: 200, outcomes: ["processed"] });
     expect(await apState(apt)).toEqual({ state: "confirmed", state_changed_by: null });
+    // the chat still names the appointment the patient just confirmed (r-access)
+    const chat = (await h.admin.query(`select conversation_id c from messages where provider_message_id = $1`, [evId])).rows[0].c as string;
+    expect((await as(CS, (db) => inboxThread(db, chat))).patient?.next_appointment_at).not.toBeNull();
     const [after] = await rem(apt);
     expect(after.reply).toBe("confirm");
     expect(after.reply_message_id).toBe((await h.admin.query(`select id from messages where provider_message_id = $1`, [evId])).rows[0].id);
@@ -194,6 +198,24 @@ describe("T-095 Scenario PR-69 (reminder reply)", () => {
     // the handler's own answer for that second tap (the webhook keeps the message either way)
     expect(await handle(WA.pn, againId, "confirm", r.provider_message_id)).toBe("already_answered");
     expect((await h.admin.query(`select count(*)::int c from domain_events where type = 'AppointmentConfirmed' and aggregate_id = $1`, [apt])).rows[0].c).toBe(1);
+  });
+});
+
+describe("a clinic that connects WhatsApp again (r-access)", () => {
+  it("the reminder goes out with the template of the connected account, not with that of the revoked one", async () => {
+    const t = await tenant("PT Klinik Sambung Ulang");
+    const own = await person(t, "owner"); const doc = await person(t, "doctor", t.b1);
+    const v = (await as(own, (db) => publish(db, { kind: "service", code: "RM-SU" }, { name: "Facial", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 300_000, category: "facial",
+      prep_min: 0, treatment_min: 30, buffer_min: 0, indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan",
+      eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan baru"))).versionId;
+    const first = await connect(t, own, "code-unverified");
+    const old = (await h.admin.query(`select id from waba_accounts where tenant_id = $1 and meta_waba_id = $2`, [t.tenantId, first.metaWabaId])).rows[0].id as string;
+    await as(own, (db) => revokeWaba(db, old, "manual"));
+    await connect(t, own, "code-unverified-2");
+    const pt = await patient(t, "Pasien Sambung Ulang");
+    const apt = await appointment(t, pt.id, wib(50, 14, 30), doc, v);
+    await runReminderScan(worker, wib(49, 10, 0));
+    expect(await rem(apt)).toMatchObject([{ kind: "h1", o_state: "queued" }]);
   });
 });
 
@@ -263,6 +285,25 @@ describe("T-095 Ubah Jadwal, typed replies and timing", () => {
     expect(await handle(WA.pn, tapId, "confirm", c1.provider_message_id)).toBe("appointment_closed");
   });
 
+  it("a typed reply answers the open appointment, also when a newer reminder belongs to a cancelled one (r-access)", async () => {
+    const pt = await patient(A, "Pasien Dua Janji");
+    const open = await appointment(A, pt.id, wib(41, 9, 0), DOC, svc);
+    const gone = await appointment(A, pt.id, wib(41, 15, 0), DOC, svc);
+    for (const [apt, min] of [[open, 0], [gone, 5]] as const) {
+      await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal uji', state_changed_at = now(), state_changed_by = $2
+        where id = $1`, [apt === open ? gone : open, FO.staffId]));
+      expect((await runReminderScan(worker, wib(40, 10, min))).queued).toBe(1);
+      await runOutboundDispatch(worker, { port: mockInboxPort(), now: wib(40, 10, min + 1) });
+      await paused(["appointments"], () => h.admin.query(`update appointments set state = 'booked', state_reason = null, state_changed_at = null, state_changed_by = null where id = any($1)`, [[open, gone]]));
+    }
+    await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal uji', state_changed_at = now(), state_changed_by = $2
+      where id = $1`, [gone, FO.staffId]));
+    await deliver(inboundText({ wabaId: WA.metaWabaId, phoneNumberId: WA.pn }, { id: `wamid.RM${++seq}`, from: pt.phone, text: "konfirmasi", at: Math.floor(wib(40, 11).getTime() / 1000) }));
+    expect((await rem(open)).map((x) => x.reply)).toEqual(["confirm"]);
+    expect((await rem(gone)).map((x) => x.reply)).toEqual([null]);
+    expect((await apState(open)).state).toBe("confirmed");
+  });
+
   it("timing: quiet hours, the same-day clamp to 07:00, SET-18 per branch, cancelled appointments and late bookings", async () => {
     const pt = await patient(A, "Pasien Waktu Kirim");
     // an 08:00 appointment: 2 h before is 06:00 → clamped to 07:00; at 06:30 nothing (quiet hours), at 07:00 it is queued
@@ -284,6 +325,18 @@ describe("T-095 Ubah Jadwal, typed replies and timing", () => {
     const a3 = await appointment(A, pt3.id, wib(16, 10, 0), DOC, svc);
     expect(await runReminderScan(worker, wib(15, 21, 0))).toEqual({ queued: 0, refused: 0 });
     expect(await rem(a3)).toEqual([]);
+    // FF-6 (0545): who asked for a call, or for nothing, gets no message; who changes her mind gets the next one
+    const quiet = await patient(A, "Pasien Minta Ditelepon");
+    const a5 = await appointment(A, quiet.id, wib(18, 15, 0), DOC, svc);
+    const choose = async (reminder: "phone" | "none" | "whatsapp") => as(FO, async (db) => setPatientWishes(db, key(), quiet.id, A.b1, (await patientWishes(db, [quiet.id]))[quiet.id]?.id ?? null,
+      { staffId: null, closedRoom: false, noCalls: false, reminder, special: false, note: null }));
+    for (const c of ["phone", "none"] as const) {
+      await choose(c);
+      expect(await runReminderScan(worker, wib(17, 16, 0))).toEqual({ queued: 0, refused: 0 });
+    }
+    expect(await rem(a5)).toEqual([]);
+    await choose("whatsapp");
+    expect((await runReminderScan(worker, wib(17, 16, 5))).queued).toBe(1);
     // a cancelled appointment gets none
     const pt4 = await patient(A, "Pasien Batal");
     const a4 = await appointment(A, pt4.id, wib(19, 15, 0), DOC, svc);

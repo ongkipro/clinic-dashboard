@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     // PR-97 evidence files are up to 5 MB (multipart overhead included); every action
     // still validates its own input sizes.
     serverActions: { bodySizeLimit: "6mb" },
+    // A save, page or search that cannot reach the server waits and is sent again (src/components/shell/connection.tsx).
+    // It also sends again when only the answer was lost, so every command must stand a second sending: a key, a version or a unique name.
+    useOffline: true,
   },
   partialPrefetching: true,
   turbopack: {

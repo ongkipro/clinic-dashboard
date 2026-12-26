@@ -3,14 +3,16 @@
 // and shows its message (10 State Copy Patterns: short past tense on success).
 import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { useActionState, useState } from "react";
+import { MessageCircle, TriangleAlert, UserPlus } from "lucide-react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useAnnounce } from "../../../components/ui/announcer";
 import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
+import { FormNotice } from "../../../components/ui/form-notice";
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
@@ -21,106 +23,232 @@ import {
   cancelInviteAction,
   decideRoleRequestAction,
   dutyAction,
-  endMembershipAction,
   inviteAction,
+  inviteBackAction,
   removeRoleAction,
+  renewInviteAction,
   revokeSessionAction,
+  setPhoneAction,
 } from "../../../modules/org/staff/actions";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FormSelect } from "../../../components/ui/form-select";
+import { Key } from "../../../components/ui/form-key";
 import { ConfirmSubmit } from "../kasir/confirm";
-
-function Message({ state }: { state: ActionState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
+import { copyText } from "../../(auth)/copy-button";
+import { roleConflict } from "./roles";
 
 const field = "grid min-w-0 gap-1.5";
 const input = FIELD_INPUT;
 
-export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; label: string; branch: boolean }[]; branches: { id: string; name: string }[]; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(inviteAction, {});
-  const [copied, setCopied] = useState(false);
+// React resets a form after its action, so without this a refusal empties it: `typed` is the refused submission, given back as the
+// fields' defaults (the reset returns to those). A saved form starts empty. The server never gets `typed` back.
+export function useKept<S extends { error?: string }>(run: (p: S, f: FormData) => Promise<S>) {
+  return useActionState<{ answer: S; typed?: FormData }, FormData>(async (p, f) => {
+    const answer = await run(p.answer, f);
+    return { answer, typed: answer.error ? f : undefined };
+  }, { answer: {} as S });
+}
+export const typedText = (f: FormData | undefined, name: string) => { const v = f?.get(name); return typeof v === "string" ? v : ""; };
+
+// The answer stands at the top of a sheet that scrolls: a refusal without a field to go to (FormNotice focuses those) brings the top back.
+function useTopOn(answer: ActionState) {
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (answer.link || (answer.error && !answer.fields)) form.current?.scrollTo({ top: 0 });
+  }, [answer]);
+  return form;
+}
+
+// A new link, shown once, with the message the inviter sends to the person. Nothing is sent from here.
+function InviteLink({ link, message, phone, back }: { link: string; message?: string; phone?: string; back?: boolean }) {
+  const [copied, setCopied] = useState<"Tautan" | "Pesan" | "failed">();
+  const copy = async (what: "Tautan" | "Pesan", text: string) => setCopied((await copyText(text)) ? what : "failed");
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-sm text-muted-foreground">Kirim langsung ke orangnya, misalnya lewat WhatsApp.{" "}{back ? "Bisa dipakai mulai hari kerja pertamanya, sekali saja, dan berlaku 7 hari sejak hari itu." : "Hanya bisa dipakai sekali untuk email yang diundang dan berlaku 7 hari."}</p>
+      <input className={`${input} font-mono pointer-fine:text-[0.82rem]`} readOnly value={link} aria-label="Tautan undangan" onFocus={(e) => e.currentTarget.select()} />
+      <div className="flex flex-wrap gap-2">
+        {message && <Button type="button" autoFocus onClick={() => copy("Pesan", message)}>Salin Pesan</Button>}
+        <Button type="button" variant="outline" onClick={() => copy("Tautan", link)}>Salin Tautan</Button>
+        {phone && <WhatsAppLink phone={phone} />}
+      </div>
+      <p className="m-0 text-sm empty:hidden" role="status">{copied === "failed" ? "Tidak bisa disalin otomatis. Pilih teks tautan, lalu salin." : copied && `${copied} disalin.`}</p>
+    </div>
+  );
+}
+
+const GroupError = ({ id, children }: { id: string; children?: string }) => children
+  ? <p id={id} className={FIELD_ERROR}><TriangleAlert aria-hidden="true" className="absolute top-px left-0 size-3.5" />{children}</p> : null;
+
+type RoleChoice = { value: string; label: string; branch: boolean; hint?: string };
+// What a new or returning person will do, and where. before: the roles of somebody who comes back, chosen beforehand.
+function RolesAndBranches({ roles, branches, typed, before, wrong }: { wrong?: Record<string, string>; roles: RoleChoice[]; branches: { id: string; name: string }[]; typed?: FormData; before?: { roles: string[]; branchIds: string[] } }) {
+  const id = useId();
+  return (
+    <>
+      <fieldset aria-describedby={wrong?.roles && `${id}-r`} className="m-0 grid gap-1 border-0 p-0">
+        <legend className={`mb-1 ${FIELD_LABEL}`}>Peran</legend>
+        <GroupError id={`${id}-r`}>{wrong?.roles}</GroupError>
+        {roles.map((r) => (
+          <label key={r.value} className="flex min-h-[var(--target)] items-start gap-3 py-1">
+            <input type="checkbox" name="roles" value={r.value} aria-invalid={wrong?.roles ? true : undefined} defaultChecked={typed?.getAll("roles").includes(r.value) ?? before?.roles.includes(r.value) ?? false} className="mt-0.5 size-5 shrink-0" />
+            <span className="grid min-w-0">
+              {r.label}
+              {r.hint && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.hint}</span>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset aria-describedby={wrong?.branches && `${id}-b`} className="m-0 grid gap-1 border-0 p-0">
+        <legend className={`mb-1 ${FIELD_LABEL}`}>Cabang (untuk peran cabang)</legend>
+        <GroupError id={`${id}-b`}>{wrong?.branches}</GroupError>
+        {branches.map((b) => (
+          <label key={b.id} className="flex min-h-[var(--target)] items-center gap-3">
+            <input type="checkbox" name="branches" value={b.id} aria-invalid={wrong?.branches ? true : undefined} defaultChecked={typed?.getAll("branches").includes(b.id) ?? (branches.length === 1 || !!before?.branchIds.includes(b.id))} className="size-5" />
+            {b.name}
+          </label>
+        ))}
+      </fieldset>
+    </>
+  );
+}
+
+export function InviteSheet({ roles, branches, ctx }: { roles: RoleChoice[]; branches: { id: string; name: string }[]; ctx: RenderedContext }) {
+  const [{ answer: state, typed }, action] = useKept<ActionState>(inviteAction);
+  const top = useTopOn(state);
+  const [done, setDone] = useState<ActionState>(); // the invitation whose link was sent: the empty form is back for the next person
+  const sent = state.link && state !== done ? state.link : undefined;
+  const wrong = state.fields;
   return (
     <Drawer>
       <DrawerTrigger asChild>
-        <Button>Undang</Button>
+        <Button><UserPlus aria-hidden="true" />Undang</Button>
       </DrawerTrigger>
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>Undang Staf</DrawerTitle>
           <DrawerDescription>Staf membuat kata sandinya sendiri dari tautan undangan.</DrawerDescription>
         </DrawerHeader>
-        <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form ref={top} action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
           <ContextFields ctx={ctx} />
-          <label className={field}>
-            <span className="font-semibold">Nama</span>
-            <FormInput lock="letters" name="name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap staf" autoComplete="off" />
-          </label>
-          <label className={field}>
-            <span className="font-semibold">Email</span>
-            <input className={input} name="email" type="email" required placeholder="Contoh: staf@klinik.id" autoComplete="off" />
-          </label>
-          <fieldset className="m-0 grid gap-1 border-0 p-0">
-            <legend className="mb-1 font-semibold">Peran</legend>
-            {roles.map((r) => (
-              <label key={r.value} className="flex min-h-[var(--target)] items-center gap-3">
-                <input type="checkbox" name="roles" value={r.value} className="size-5" />
-                {r.label}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="m-0 grid gap-1 border-0 p-0">
-            <legend className="mb-1 font-semibold">Cabang (untuk peran cabang)</legend>
-            {branches.map((b) => (
-              <label key={b.id} className="flex min-h-[var(--target)] items-center gap-3">
-                <input type="checkbox" name="branches" value={b.id} className="size-5" />
-                {b.name}
-              </label>
-            ))}
-          </fieldset>
-          <Message state={state} />
-          {state.link && (
-            <div className="grid gap-2">
-              <p className="m-0 text-[0.94rem] text-[var(--label-2)]">
-                Kirim tautan ini langsung ke orangnya (misalnya lewat WhatsApp). Tautan hanya bisa dipakai sekali untuk email yang diundang dan berlaku 7 hari.
-              </p>
-              <input className={`${input} font-mono text-[0.82rem]`} readOnly value={state.link} aria-label="Tautan undangan" />
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(state.link!);
-                  setCopied(true);
-                }}
-              >
-                {copied ? "Tautan disalin" : "Salin Tautan"}
-              </Button>
-            </div>
-          )}
-          <DrawerFooter className="px-0">
-            <Button type="submit" size="lg" aria-disabled={pending}>
-              {pending ? "Menyimpan…" : "Buat Undangan"}
-            </Button>
-            <DrawerClose asChild>
-              <Button variant="plain" type="button">Tutup</Button>
-            </DrawerClose>
-          </DrawerFooter>
+          {state !== done && <FormNotice answer={state} />}
+          {sent ? <InviteLink key={sent} link={sent} message={state.message} phone={state.phone} back={state.back} /> : <>
+            <Field label="Nama" error={wrong?.name}>
+              {(c) => <FormInput {...c} lock="letters" name="name" defaultValue={typedText(typed, "name")} required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap staf" autoComplete="off" />}
+            </Field>
+            <Field label="Email" error={wrong?.email}>
+              {(c) => <input {...c} className={input} name="email" type="email" defaultValue={typedText(typed, "email")} required placeholder="Contoh: staf@klinik.id" autoComplete="off" />}
+            </Field>
+            <Field label="Nomor HP, WhatsApp (opsional)" error={wrong?.phone}>
+              {(c) => <FormInput {...c} lock="phone" name="phone" type="tel" inputMode="tel" defaultValue={typedText(typed, "phone")} maxLength={20} placeholder="Contoh: 081234567890" autoComplete="off" />}
+            </Field>
+            <RolesAndBranches roles={roles} branches={branches} typed={typed} wrong={wrong} />
+          </>}
+          <SheetButtons save={sent ? undefined : "Buat Undangan"}>
+            {sent && <Button type="button" variant="outline" onClick={() => setDone(state)}>Undang Orang Lain</Button>}
+          </SheetButtons>
         </form>
       </DrawerContent>
     </Drawer>
   );
 }
 
+// Terima Kembali on the record of somebody who left (0575). `sent`: an invitation is open; the page keeps the sheet, because the link is shown here once. Name and e-mail come from the record; roles and branches start at those of before.
+export function ReturnSheet({ staffId, name, roles, branches, before, phone, today, last, sent, ctx }: {
+  staffId: string; name: string; roles: RoleChoice[]; branches: { id: string; name: string }[]; before: { roles: string[]; branchIds: string[] }; phone: string | null; today: string; last: string; sent: boolean; ctx: RenderedContext;
+}) {
+  const [{ answer: state, typed }, action] = useKept<ActionState>(inviteBackAction);
+  const top = useTopOn(state);
+  return (
+    <Drawer>
+      {!sent && (
+        <DrawerTrigger asChild>
+          <Button><UserPlus aria-hidden="true" />Terima Kembali</Button>
+        </DrawerTrigger>
+      )}
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>Terima Kembali {name}</DrawerTitle>
+          <DrawerDescription>{name} masuk dengan akunnya yang lama. Izin, riwayat, dan pekerjaannya yang dulu tetap tersimpan di halaman ini.</DrawerDescription>
+        </DrawerHeader>
+        <form ref={top} action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+          <input type="hidden" name="staff" value={staffId} />
+          <ContextFields ctx={ctx} />
+          <FormNotice answer={state} />
+          {!state.link && <><RolesAndBranches roles={roles} branches={branches} typed={typed} before={before} wrong={state.fields} />
+          <Field label="Hari kerja pertama" error={state.fields?.start_on} help="Undangannya baru bisa diterima mulai hari itu.">
+            {(c) => <FormDatePicker {...c} name="start_on" defaultValue={typedText(typed, "start_on") || today} min={today} max={last} required />}
+          </Field>
+          <Field label="Nomor HP, WhatsApp (opsional)" error={state.fields?.phone}>
+            {(c) => <FormInput {...c} lock="phone" name="phone" type="tel" inputMode="tel" defaultValue={typed ? typedText(typed, "phone") : phone ?? ""} maxLength={20} placeholder="Contoh: 081234567890" autoComplete="off" />}
+          </Field></>}
+          {state.link && <InviteLink key={state.link} link={state.link} message={state.message} phone={state.phone} back={state.back} />}
+          <SheetButtons save={state.link ? undefined : "Buat Undangan"} />
+        </form>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+/** The chat of a colleague; nothing is written or sent from here. */
+export const WhatsAppLink = ({ phone, name }: { phone: string; name?: string }) => (
+  <Button asChild variant="outline">
+    <a href={`https://wa.me/${phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="no-underline"><MessageCircle aria-hidden="true" />Buka WhatsApp{name && <span className="sr-only"> {name}</span>}</a>
+  </Button>
+);
+
+// The phone of a colleague on their record: the number with its chat, and one field to change it.
+export function PhoneForm({ staffId, phone, ctx }: { staffId: string; phone: string | null; ctx: RenderedContext }) {
+  const [state, action] = useActionState<ActionState, FormData>(setPhoneAction, {});
+  return (
+    <FormSheet label={phone ? "Ubah Nomor HP" : "Tambah Nomor HP"} button={phone ? "Ubah" : undefined} note="Dilihat Owner, Admin Pusat, dan manajer cabangnya." answer={state}>
+      {(key) => (
+        <form action={action} onReset={(e) => e.preventDefault()} className="grid min-w-0 gap-4">
+          <input type="hidden" name="staff" value={staffId} />
+          <ContextFields ctx={ctx} />
+          {key}
+          <label className={field}>
+            <span className={FIELD_LABEL}>Nomor HP, WhatsApp</span>
+            <FormInput lock="phone" name="phone" type="tel" inputMode="tel" defaultValue={phone ?? ""} maxLength={20} placeholder="Contoh: 081234567890" autoComplete="off" />
+          </label>
+          {phone && <p className="m-0 text-xs text-muted-foreground">Kosongkan bila nomornya tidak dipakai lagi.</p>}
+          {state.error && <FormNotice answer={state} />}
+          <SheetButtons save="Simpan" />
+        </form>
+      )}
+    </FormSheet>
+  );
+}
+
 // HYG-AUDIT-49 (2): the one-click destructive controls ask first (kasir ConfirmSubmit: the first press asks, "Ya, …" posts, Batal goes
 // back). The answer's n remounts the control, which closes the question.
-// m3: these session commands are keyed. Key is minted per mount and remounted when n moves (every known answer); an unknown outcome keeps
-// n, so a retry re-sends the same key and the action replays instead of running twice.
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
+
+// One waiting or lapsed invitation: a new link for a lost one, or withdraw it. After a new link the old row has nothing left to do.
+export function InviteRowActions({ id, name, open, ctx }: { id: string; name: string; open: boolean; ctx: RenderedContext }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(renewInviteAction, {});
+  if (state.link) {
+    return (
+      <div className="grid gap-2">
+        <FormNotice answer={state} />
+        <InviteLink link={state.link} message={state.message} phone={state.phone} back={state.back} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      <form action={action} className="grid gap-1" aria-label={`Kirim ulang undangan ${name}`}>
+        <input type="hidden" name="id" value={id} />
+        <ContextFields ctx={ctx} />
+        <ConfirmSubmit label={open ? "Kirim Ulang" : "Undang Lagi"} variant="outline" pending={pending}
+          ask={open ? `Buat tautan baru untuk ${name}? Tautan yang lama tidak berlaku lagi.` : `Buat undangan baru untuk ${name} dengan peran dan cabang yang sama?`} />
+        <FormNotice answer={state} />
+      </form>
+      {open && <CancelInvite id={id} name={name} ctx={ctx} />}
+    </div>
+  );
 }
 
 export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx: RenderedContext }) {
@@ -130,14 +258,15 @@ export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx:
       <input type="hidden" name="id" value={id} />
       <ContextFields ctx={ctx} />
       <Key key={`k${state.n ?? 0}`} />
-      <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="plain" pending={pending}
+      <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="ghost" pending={pending}
         ask={`Batalkan undangan untuk ${name}? Tautannya tidak bisa dipakai lagi; untuk mengundang lagi perlu undangan baru.`} />
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
 
-export function RevokeSession({ staffId, sessionId, label, ask, ctx }: { staffId: string; sessionId?: string; label: string; ask: string; ctx: RenderedContext }) {
+// quiet: in a list of people, where a row must not be loud.
+export function RevokeSession({ staffId, sessionId, label, ask, quiet = false, ctx }: { staffId: string; sessionId?: string; label: string; ask: string; quiet?: boolean; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(revokeSessionAction, {});
   return (
     <form action={action} className="grid gap-1">
@@ -145,59 +274,66 @@ export function RevokeSession({ staffId, sessionId, label, ask, ctx }: { staffId
       <ContextFields ctx={ctx} />
       <input type="hidden" name="session" value={sessionId ?? ""} />
       <Key key={`k${state.n ?? 0}`} />
-      <ConfirmSubmit key={state.n ?? 0} label={label} pending={pending} ask={ask} />
-      <Message state={state} />
+      <ConfirmSubmit key={state.n ?? 0} label={label} variant={quiet ? "ghost" : "destructive"} pending={pending} ask={ask} />
+      <FormNotice answer={state} />
     </form>
   );
 }
 
-// UI-5 destructive confirm (audit E2-12): the first click only asks; removing a role also ends that role's sessions.
-export function RemoveRole({ staffId, role, label, ctx }: { staffId: string; role: string; label: string; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(removeRoleAction, {});
+// HYG-AUDIT-117: both controls below leave the page with their success, which names the appointments left in the person's name, so it is
+// said in the page's live region (Announcement on /staf/[id]); only a refusal shows beside the control.
+function useSaidAbove(run: (p: ActionState, f: FormData) => Promise<ActionState>) {
+  const announce = useAnnounce();
+  return useActionState<ActionState, FormData>(async (p, f) => {
+    const r = await run(p, f);
+    if (r.ok) announce(r.ok);
+    return r;
+  }, {});
+}
+
+// UI-5 destructive confirm (audit E2-12): the first click only asks; removing a role also ends that role's sessions. A role held at more than one
+// branch can also be taken away at one of them. `left`: what would stay in this person's name, by the choice made (ACCESS-26); it informs only.
+export function RemoveRole({ staffId, role, label, branches, left, ctx }: {
+  staffId: string; role: string; label: string; branches: { id: string; name: string }[]; left: { branchId: string | null; lines: string[] }[]; ctx: RenderedContext;
+}) {
+  const [state, action, pending] = useSaidAbove(removeRoleAction);
   const [confirm, setConfirm] = useState(false);
+  const [branch, setBranch] = useState("");
+  const [seen, setSeen] = useState(state.n);
+  if (state.ok && seen !== state.n) { setSeen(state.n); setConfirm(false); setBranch(""); } // one branch gone: the role and this control stay
+  const lines = left.find((x) => (x.branchId ?? "") === branch)?.lines ?? [];
+  const at = branches.find((b) => b.id === branch)?.name;
   return (
-    <form action={action} className="grid gap-2">
+    <form action={action} className="grid min-w-0 gap-2">
       <input type="hidden" name="staff" value={staffId} />
       <ContextFields ctx={ctx} />
       <input type="hidden" name="role" value={role} />
+      <Key key={`k${state.n ?? 0}`} />
       {confirm ? (
         <>
-          <p className="m-0">{`Cabut peran ${label}? Staf ini keluar dari sesi dengan peran itu.`}</p>
+          {branches.length > 1 && (
+            <label className={field}>
+              <span className={FIELD_LABEL}>Dicabut di</span>
+              <FormSelect name="branch" value={branch} onValueChange={setBranch} options={[{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
+            </label>
+          )}
+          <p className="m-0">{at ? `Cabut peran ${label} di ${at}? Staf ini keluar dari sesi dengan peran itu.` : `Cabut peran ${label}? Staf ini keluar dari sesi dengan peran itu.`}</p>
+          {lines.length > 0 && (
+            <div data-slot="left-work" className="grid gap-1 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm text-warning [overflow-wrap:anywhere]">
+              <p className="m-0 font-medium">Yang perlu dibagi ke rekan lain:</p>
+              <ul className="m-0 grid list-disc gap-0.5 pl-5">{lines.map((x) => <li key={x}>{x}</li>)}</ul>
+              <p className="m-0">Tidak ada yang dibatalkan. Manajer cabang mendapat pemberitahuan.</p>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Batal</Button>
-            <Button type="submit" variant="destructive" aria-disabled={pending}>Cabut Peran</Button>
+            <Button type="button" variant="outline" onClick={() => setConfirm(false)}>Batal</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pending}>{at ? "Cabut Cabang" : "Cabut Peran"}</Button>
           </div>
         </>
       ) : (
-        <Button type="button" variant="plain" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
+        <Button type="button" variant="ghost" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
       )}
-      <Message state={state} />
-    </form>
-  );
-}
-
-export function EndMembership({ staffId, ctx }: { staffId: string; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(endMembershipAction, {});
-  const [confirm, setConfirm] = useState(false);
-  return (
-    <form action={action} className="grid gap-2">
-      <input type="hidden" name="staff" value={staffId} />
-      <ContextFields ctx={ctx} />
-      {confirm ? (
-        <>
-          <p className="m-0">Akhiri keanggotaan? Semua sesi staf ini dicabut dan riwayatnya tetap tersimpan.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Batal</Button>
-            <Button type="submit" variant="destructive" aria-disabled={pending}>Akhiri Keanggotaan</Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="m-0 text-sm text-[var(--label-2)]">Akses dicabut; riwayat klinis dan komisi tetap tersimpan.</p>
-          <Button type="button" variant="outline" onClick={() => setConfirm(true)} className="justify-self-start text-destructive">Akhiri Keanggotaan</Button>
-        </>
-      )}
-      <Message state={state} />
+      {state.error && <FormNotice answer={state} />}
     </form>
   );
 }
@@ -213,12 +349,12 @@ export function DutyToggle({ staffId, name, duty, assigned, label, ctx }: { staf
       <input type="hidden" name="assign" value={assigned ? "0" : "1"} />
       <Key key={`k${state.n ?? 0}`} />
       {assigned ? (
-        <ConfirmSubmit key={state.n ?? 0} label={`Akhiri ${label}`} variant="plain" pending={pending}
+        <ConfirmSubmit key={state.n ?? 0} label={`Akhiri ${label}`} variant="ghost" pending={pending}
           ask={`Akhiri tugas ${label} untuk ${name}? Semua sesi ${name} ikut dicabut; ia perlu masuk lagi.`} />
       ) : (
-        <Button type="submit" variant="secondary" aria-disabled={pending}>{`Tugaskan ${label}`}</Button>
+        <Button type="submit" variant="outline" className="justify-self-start" aria-disabled={pending}>{`Tugaskan ${label}`}</Button>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -232,16 +368,17 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
   branches: { id: string; name: string }[];
   ctx: RenderedContext;
 }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(assignRoleAction, {});
+  const [{ answer: state, typed }, action] = useKept<ActionState>(assignRoleAction);
   const [role, setRole] = useState("");
   const pick = roles.find((r) => r.value === role);
   const have = held.find((h) => h.role === role);
   const asks = roles.some((r) => r.request);
   const request = Boolean(pick?.request && !have);
+  const labelOf = (v: string) => roles.find((r) => r.value === v)?.label ?? v;
   return (
     <Drawer>
       <DrawerTrigger asChild>
-        <Button variant="secondary" className="justify-self-start">Ubah Peran</Button>
+        <Button variant="outline" className="justify-self-start">Ubah Peran</Button>
       </DrawerTrigger>
       <DrawerContent>
         <DrawerHeader>
@@ -256,7 +393,7 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <label className={field}>
-            <span className="font-semibold">Peran</span>
+            <span className={FIELD_LABEL}>Peran</span>
             <FormSelect
               name="role"
               value={role}
@@ -266,39 +403,32 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
               options={roles.map((r) => ({
                 value: r.value,
                 label: r.label,
-                hint: held.some((h) => h.role === r.value) ? "Sudah dimiliki" : r.request ? "Perlu persetujuan Owner" : undefined,
+                hint: held.some((h) => h.role === r.value) ? "Sudah dimiliki" : roleConflict(held, r.value) ? `Tidak bisa bersama peran ${labelOf(roleConflict(held, r.value)!)}` : r.request ? "Perlu persetujuan Owner" : undefined,
               }))}
             />
           </label>
           {request && (
-            <p className="m-0 text-sm text-[var(--label-2)]">
-              Admin Pusat tidak menetapkan peran ini sendiri (IAM-11). Permintaan masuk ke Owner di Staf › Permintaan Peran; peran aktif setelah Owner menyetujui.
+            <p className="m-0 text-sm text-muted-foreground">
+              Admin Pusat tidak menetapkan peran ini sendiri. Permintaan masuk ke Owner di Staf › Permintaan Peran; peran aktif setelah Owner menyetujui.
             </p>
           )}
           {pick?.branch && (
             <fieldset className="m-0 grid gap-1 border-0 p-0">
-              <legend className="mb-1 font-semibold">Cabang</legend>
-              {request && <p className="m-0 text-sm text-[var(--label-2)]">Permintaan belum menyimpan cabang: setelah menyetujui, Owner yang menetapkan cabangnya lewat Ubah Peran.</p>}
+              <legend className={`mb-1 ${FIELD_LABEL}`}>Cabang</legend>
+              {request && <p className="m-0 text-sm text-muted-foreground">Cabangnya dipilih Owner lewat Ubah Peran, setelah permintaan ini disetujui.</p>}
               {branches.map((b) => {
                 const on = have?.branchIds.includes(b.id) ?? false;
                 return (
                   <label key={b.id} className="flex min-h-[var(--target)] items-center gap-3">
-                    <input type="checkbox" name="branches" value={b.id} className="size-5" defaultChecked={on} disabled={on} />
+                    <input type="checkbox" name="branches" value={b.id} className="size-5" defaultChecked={on || (typed?.getAll("branches").includes(b.id) ?? false)} disabled={on} />
                     {b.name}{on ? " (sudah)" : ""}
                   </label>
                 );
               })}
             </fieldset>
           )}
-          <Message state={state} />
-          <DrawerFooter className="px-0">
-            <Button type="submit" size="lg" aria-disabled={pending}>
-              {pending ? "Menyimpan…" : have ? "Tambah Cabang" : request ? "Ajukan ke Owner" : "Tambah Peran"}
-            </Button>
-            <DrawerClose asChild>
-              <Button variant="plain" type="button">Tutup</Button>
-            </DrawerClose>
-          </DrawerFooter>
+          <FormNotice answer={state} />
+          <SheetButtons save={have ? "Tambah Cabang" : request ? "Ajukan ke Owner" : "Tambah Peran"} />
         </form>
       </DrawerContent>
     </Drawer>
@@ -314,11 +444,11 @@ export function DecideRoleRequest({ id, ctx }: { id: string; ctx: RenderedContex
       <ContextFields ctx={ctx} />
       {!state.ok && (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" name="answer" value="setujui" aria-disabled={pending}>Setujui</Button>
-          <Button type="submit" name="answer" value="tolak" variant="plain" aria-disabled={pending}>Tolak</Button>
+          <Button type="submit" name="answer" value="setujui" variant="outline" aria-disabled={pending}>Setujui</Button>
+          <Button type="submit" name="answer" value="tolak" variant="ghost" aria-disabled={pending}>Tolak</Button>
         </div>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

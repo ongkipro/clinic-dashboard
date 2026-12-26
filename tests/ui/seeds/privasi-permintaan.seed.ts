@@ -2,7 +2,7 @@
 // HYG-AUDIT-49 wave 11 browser seed (synthetic) for tests/ui/privasi-permintaan.spec.ts (T-121); the original T-121 seed no longer
 // exists (only its seed.json shape survives in /data/tmp/clinic-dashboard/t121-ui/out-*/). Fixture shapes follow
 // tests/privacy/requests.test.ts (setupTenant, seedPatient, seedSignedExamAndCorrection): one live tenant, one branch; an Owner and an
-// Admin Pusat without the data_protection duty sign in with a password (2FA enrolled by the spec); an FO, a records officer and a doctor
+// Admin Pusat without the data_protection duty and one with it sign in with a password (2FA enrolled by the spec); an FO, a records officer and a doctor
 // (no login) own the rows; one patient with a signed examination carrying the clinical sentinel and a requested (unconfirmed) record
 // copy. Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
@@ -40,6 +40,8 @@ it("seeds the T-121 Permintaan browser check", { timeout: 300_000 }, async () =>
   };
   const owner = await add("owner", true, false);
   const apPlain = await add("admin_pusat", true, false);
+  const officer = await add("admin_pusat", true, false);
+  await h.admin.query(`insert into staff_duties (tenant_id, staff_id, duty, assigned_by) values ($1, $2, 'data_protection', $3)`, [tenantId, officer.staffId, owner.staffId]);
   const fo = await add("fo_cashier", false, true);
   const ro = await add("records_officer", false, true);
   const doc = await add("doctor", false, true);
@@ -55,14 +57,14 @@ it("seeds the T-121 Permintaan browser check", { timeout: 300_000 }, async () =>
   await h.admin.query(`update examinations set state = 'signed', signed_at = clock_timestamp(), signed_by = $2, signed_as = 'doctor', content_hash = repeat('a', 64) where id = $1`, [examId, doc.staffId]);
   await h.admin.query(`insert into record_versions (tenant_id, branch_id, examination_id, version, kind, content, content_hash, created_by, created_as)
      values ($1, $2, $3, 1, 'original', '{"s":"SENTINEL_KLINIS_UI"}'::jsonb, repeat('a', 64), $4, 'doctor')`, [tenantId, branchId, examId, doc.staffId]);
-  const unconfirmedCopyId = (await h.admin.query(`insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at)
-     values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour') returning id`,
+  const unconfirmedCopyId = (await h.admin.query(`insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at, needs_check)
+     values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour', false) returning id`,
     [tenantId, branchId, patient.id, ro.staffId])).rows[0].id as string;
   // First received two hours ago, in WIB, as the datetime-local field takes it.
   const receivedWib = new Date(Date.now() + 7 * 3600_000 - 2 * 3600_000).toISOString().slice(0, 16);
   await ownerPool.end();
   writeFileSync(`${process.env.UI_OUT}/seed.json`, JSON.stringify({
-    password, people: { owner: { email: owner.email }, apPlain: { email: apPlain.email } }, patient: { id: patient.id, mrn: patient.mrn, name },
+    password, people: { owner: { email: owner.email }, apPlain: { email: apPlain.email }, officer: { email: officer.email } }, patient: { id: patient.id, mrn: patient.mrn, name },
     unconfirmedCopyId, receivedWib, tenantId, authUrl, appUrl, db: h.dbName,
   }));
   await pool.end();

@@ -142,7 +142,7 @@ describe("scenario PR-24: PKP switch", () => {
     await as(OWN, (db) => setBranchPrice(db, { itemId: gift, branchId: A.b1, price: 90_000, effectiveFrom: null, reason: "Harga cabang" }));
     // Invoice 2 on the date: VAT computed and snapshotted per line (VAT-inclusive prices; exempt / non-object none).
     const { invoiceId: i2 } = await as(FO, (db) => openInvoice(db, key(), null));
-    const r2 = await as(FO, (db) => issueInvoice(db, key(), i2, [{ itemId: facial, quantity: 1 }, { itemId: serum, quantity: 2, discount: 111_000 }, { itemId: consult, quantity: 1 }, { itemId: gift, quantity: 1 }]));
+    const r2 = await as(FO, (db) => issueInvoice(db, key(), i2, [{ itemId: facial, quantity: 1 }, { itemId: serum, quantity: 2, discount: 111_000, why: { reason: "setia" } }, { itemId: consult, quantity: 1 }, { itemId: gift, quantity: 1 }]));
     expect(r2.is_pkp_at_issue).toBe(true);
     expect(await lines(i2)).toEqual([
       { p: 333_000, q: 1, d: 0, t: 333_000, c: "taxable_service", b: 300_000, v: 33_000 },
@@ -153,7 +153,7 @@ describe("scenario PR-24: PKP switch", () => {
     // A price that is not a multiple of 111 rounds half up in the database exactly as policy.ts does: 100,001 →
     // 90,091 + 9,910 (100,001 × 100 / 111 = 90,090.99…).
     const { invoiceId: i3 } = await as(FO, (db) => openInvoice(db, key(), null));
-    await as(FO, (db) => issueInvoice(db, key(), i3, [{ itemId: facial, quantity: 1, discount: 232_999 }]));
+    await as(FO, (db) => issueInvoice(db, key(), i3, [{ itemId: facial, quantity: 1, discount: 232_999, why: { reason: "setia" } }]));
     expect(await lines(i3)).toEqual([{ p: 333_000, q: 1, d: 232_999, t: 100_001, c: "taxable_service", b: 90_091, v: 9_910 }]);
     // Invoice 1 is unchanged.
     expect(await lines(i1)).toEqual(before);
@@ -301,7 +301,7 @@ describe("authority, tenants, guards", () => {
     expect(await code(as(FO, (db) => issueInvoice(db, key(), invoiceId, [{ itemId: crypto.randomUUID(), quantity: 1 }])))).toBe("ERR_NOT_FOUND");
     for (const l of [{ itemId: consult, quantity: 0 }, { itemId: consult, quantity: 10001 }, { itemId: consult, quantity: 1.5 }])
       expect(await code(as(FO, (db) => issueInvoice(db, key(), invoiceId, [l]))), JSON.stringify(l)).toBe("ERR_INVALID_INPUT");
-    expect(await why(as(FO, (db) => issueInvoice(db, key(), invoiceId, [{ itemId: consult, quantity: 2, discount: 300_001 }])))).toBe("ERR_INVALID_INPUT:discount");
+    expect(await why(as(FO, (db) => issueInvoice(db, key(), invoiceId, [{ itemId: consult, quantity: 2, discount: 300_001, why: { reason: "setia" } }])))).toBe("ERR_INVALID_INPUT:discount");
     expect(await code(as(FO, (db) => issueInvoice(db, key(), invoiceId, [])))).toBe("ERR_INVALID_INPUT");
     const k = key();
     const r1 = await as(FO, (db) => issueInvoice(db, k, invoiceId, [{ itemId: consult, quantity: 1 }]));

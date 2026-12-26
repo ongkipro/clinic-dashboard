@@ -3,7 +3,7 @@
 // (migration 0058). Rooms and devices are deactivated, never deleted, and keep their branch; their
 // (tenant, branch, id) key lets later tables require a resource of the same branch (TD-30).
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, pgTable, smallint, text, time, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, jsonb, pgTable, smallint, text, time, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { catalogItems, DEVICE_TYPES, ROOM_KINDS } from "../../catalog/schema";
 import { branches, staff, tenants } from "../schema";
 
@@ -113,5 +113,26 @@ export const branchServices = pgTable(
     foreignKey({ columns: [t.tenantId, t.itemId], foreignColumns: [catalogItems.tenantId, catalogItems.id] }).onDelete("restrict"),
     unique("branch_services_tenant_id_id_key").on(t.tenantId, t.id),
     unique("branch_services_item_key").on(t.tenantId, t.branchId, t.itemId),
+  ],
+);
+
+// 0588: what one change of a branch made different ([{ key, before, after }]), beside its audit event. Append-only; read through branch_history.
+export const branchChanges = pgTable(
+  "branch_changes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    auditEventId: uuid("audit_event_id").notNull(),
+    section: text("section").notNull(),
+    changes: jsonb("changes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ name: "branch_changes_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    unique("branch_changes_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("branch_changes_event_key").on(t.tenantId, t.auditEventId),
+    index("branch_changes_branch_idx").on(t.tenantId, t.branchId, t.createdAt.desc()),
+    check("branch_changes_check", sql`${t.section} in ('profile','hours','closures','rooms','devices','services') and jsonb_typeof(${t.changes}) = 'array' and jsonb_array_length(${t.changes}) > 0`),
   ],
 );

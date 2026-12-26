@@ -6,13 +6,14 @@
 // never unpublished clinical text (DEC-047 (2)) and sees pending recipes only in Persetujuan.
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
-import { catalogItem, commercialCatalog, type CommercialRow, itemVersions, openReview, serviceRows, type ServiceRows, unpublishedItems, type UnpublishedRow, type VersionRow } from "../../../modules/catalog/catalog";
+import { catalogItem, commercialCatalog, type CommercialRow, itemVersions, openReview, type RecipeItem, recipeItems, serviceRows, type ServiceRows, unpublishedItems, type UnpublishedRow, type VersionRow } from "../../../modules/catalog/catalog";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { priceBranches, priceRows, summarise } from "../../../modules/catalog/prices/prices";
 import { listStaff } from "../../../modules/org/staff/staff";
 import { type AdminServiceWebRow, getSiteAdminView } from "../../../modules/public-site/db";
 import { settingValue } from "../../../modules/settings/settings";
+import { clinicIsPkp } from "../../../modules/tax/start";
 import type { BranchPrices } from "../katalog/harga-cabang/summary";
 
 export const READERS = ["owner", "admin_pusat", "manager", "facility_head", "pharmacist"] as const;
@@ -23,13 +24,14 @@ export const SITE_EDITORS = ["owner", "admin_pusat", "facility_head"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Base = { canEdit: boolean; role: string; staffId: string; ctx: RenderedContext };
-export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[] } & Base);
+export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[] } & Base);
 export type Version = VersionRow & { rows: ServiceRows };
 export type DetailData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "not-found" }
   | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: Version[]; openReview: string | null; staffNames: Record<string, string>; prices: BranchPrices | null;
+      offeredAt: string[]; // the branches whose list of services holds this one (branch_services); booking refuses it elsewhere
       // Situs tab (audit E2-07): undefined = this role does not read the site; null = no web field yet.
       web: AdminServiceWebRow["webField"] | undefined } & Base);
 export type StaffOption = { id: string; name: string; roles: string[] };
@@ -37,9 +39,9 @@ export type StaffOption = { id: string; name: string; roles: string[] };
 async function context() {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
-  if (rc.kind === "blocked") return { kind: "forbidden" as const };
+  if (rc.kind === "blocked") return { kind: "forbidden" as const, role: undefined };
   const c = rc.active.context;
-  if (!(READERS as readonly string[]).includes(c.actingRole)) return { kind: "forbidden" as const };
+  if (!(READERS as readonly string[]).includes(c.actingRole)) return { kind: "forbidden" as const, role: c.actingRole as string };
   const base: Base = { canEdit: (EDITORS as readonly string[]).includes(c.actingRole), role: c.actingRole, staffId: c.staffId, ctx: renderedContext(c) };
   return { kind: "ok" as const, c, base };
 }
@@ -78,7 +80,7 @@ async function webField(db: Parameters<typeof getSiteAdminView>[0], id: string):
   }
 }
 
-export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[]; keptStaffIds?: string[] }> {
+export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { stock?: RecipeItem[]; staff?: StaffOption[]; keptStaffIds?: string[]; pkp?: boolean }> {
   if (!UUID.test(id)) return { kind: "not-found" };
   const x = await context();
   if (x.kind !== "ok") return x;
@@ -96,14 +98,16 @@ export async function loadService(id: string, opts: { staff?: boolean } = {}): P
       for (const r of (await db.query(`select id, display_name from staff where id = any($1::uuid[])`, [[...named]])).rows) staffNames[r.id] = r.display_name;
     }
     return {
-      kind: "ok" as const, item, commercial, versions, staffNames,
+      kind: "ok" as const, item, commercial, versions, staffNames, ...(opts.staff ? { pkp: await clinicIsPkp(db) } : {}),
       openReview: pending ? await openReview(db, pending) : null,
       // T-035: branch prices once the service has an active version (plan r1 P2-2).
       prices: commercial ? await (async () => {
         const branches = await priceBranches(db);
         return { branches, summary: summarise(await priceRows(db, id), branches.map((b) => b.id), commercial.normalPrice) };
       })() : null,
+      offeredAt: (await db.query<{ name: string }>(`select b.name from branch_services s join branches b on b.id = s.branch_id where s.item_id = $1 order by b.name`, [id])).rows.map((r) => r.name),
       staff: opts.staff && x.base.canEdit ? await clinicalStaff(db) : undefined,
+      stock: opts.staff && x.base.canEdit ? await recipeItems(db) : undefined,
       // Review W4-fixA L2: for a manager, the hidden (other-branch) named rows of the carry-forward version that a save keeps
       // (catalog_eligibility_kept, the rule catalog_publish applies); the rest are dropped and the save goes to review.
       keptStaffIds: opts.staff && x.c.actingRole === "manager" && versions.length
@@ -117,13 +121,16 @@ export async function loadService(id: string, opts: { staff?: boolean } = {}): P
 }
 
 export type Durations = { persiapan: number; tindakan: number; jeda: number };
-export async function loadNew(): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; staff: StaffOption[]; durations: Durations } & Base)> {
+export async function loadNew(): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | ({ kind: "ok"; staff: StaffOption[]; stock: RecipeItem[]; durations: Durations; controls: number; pkp: boolean } & Base)> {
   const x = await context();
   if (x.kind !== "ok") return x;
-  if (!x.base.canEdit) return { kind: "forbidden" };
+  if (!x.base.canEdit) return { kind: "forbidden", role: x.base.role };
   // SET-4 (audit E2-15): the tenant's default durations pre-fill a new service.
-  const { staff, durations } = await withTenantContext(await appPool(), x.c, async (db) => ({
-    staff: await clinicalStaff(db), durations: await settingValue<Durations>(db, "SET-4"),
+  // LEDGER-21 (P01): a clinic registered for VAT, also from a later date, chooses the tax category itself.
+  const { staff, stock, durations, controls, pkp } = await withTenantContext(await appPool(), x.c, async (db) => ({
+    staff: await clinicalStaff(db), stock: await recipeItems(db), durations: await settingValue<Durations>(db, "SET-4"),
+    controls: (await settingValue<{ jumlah: number }>(db, "SET-7")).jumlah, // rulebook 25: a new service starts with the clinic's number
+    pkp: await clinicIsPkp(db),
   }));
-  return { kind: "ok", staff, durations, ...x.base };
+  return { kind: "ok", staff, stock, durations, controls, pkp, ...x.base };
 }

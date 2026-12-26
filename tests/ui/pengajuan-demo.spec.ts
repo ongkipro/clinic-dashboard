@@ -38,7 +38,7 @@ type Page = Locator & {
 type Context = { newPage(): Promise<Page>; cookies(): Promise<unknown[]>; close(): Promise<void> };
 
 const SITE_API = "/api/v1/site/ajukan-demo"; // src/lib/hosts.ts SITE_API (the spec runs as plain node, without the app's modules)
-const VERSION = "2026-12-15"; // src/app/klinikmu/_site.ts SITE_PRIVACY_VERSION
+const VERSION = "2026-12-25"; // src/app/klinikmu/_site.ts SITE_PRIVACY_VERSION
 const APPLICANT = {
   nama: "Ani Browser Sintetis", klinik: "Klinik Cantik Sintetis Browser", kota: "Kota Sintetis", email: "ani.browser@klinik-sintetis.test",
   sistem: "Lembar kerja", catatan: "Ingin melihat jadwal dan kasir untuk dua cabang.",
@@ -116,7 +116,7 @@ async function run() {
   };
   async function measure(page: Page, key: string, scope?: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => ({
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest("[role=region]")).slice(0, 3)
         .map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}`),
     }));
@@ -147,8 +147,9 @@ async function run() {
   let current: Page | null = null;
   // The one deliberate refusal (a wrong WhatsApp number) answers 400, which Chrome logs; nothing else may.
   let expect400 = false;
+  let lost = false; // the answer is cut off on purpose
   const siteConsole = (m: { type(): string; text(): string }) => {
-    if (m.type() === "error" && !(expect400 && m.text().includes("status of 400"))) errors.push(`site: ${m.text().slice(0, 200)}`);
+    if (m.type() === "error" && !(expect400 && m.text().includes("status of 400")) && !(lost && m.text().includes("net::ERR_FAILED"))) errors.push(`site: ${m.text().slice(0, 200)}`);
   };
   const vendorConsole = (m: { type(): string; text(): string }) => {
     const t = m.text();
@@ -165,9 +166,11 @@ async function run() {
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
     secrets.set(email, secret);
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
+    await page.waitForURL(`${VENDOR}/vendor`);
   }
   const openVendor = async (email: string) => {
     const c = (await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": "203.0.113.10" } })) as Context;
@@ -177,8 +180,8 @@ async function run() {
     p.on("pageerror", (e) => errors.push(`vendor pageerror: ${e.message}`));
     await p.addInitScript(watchCsp);
     await signIn(p, email);
-    const nav = p.getByRole("navigation", { name: "Konsol Vendor" });
-    await nav.getByRole("link", { name: "Tenant" }).first().waitFor();
+    const nav = p.getByRole("navigation", { name: "Konsol Pengelola" });
+    await nav.getByRole("link", { name: "Klinik" }).first().waitFor();
     return { c, p, nav };
   };
 
@@ -191,6 +194,7 @@ async function run() {
     await po.p.waitForURL(`${VENDOR}/vendor/pengajuan-demo`);
     await po.p.getByRole("heading", { name: "Pengajuan Demo", exact: true }).waitFor();
     flow.push(["the empty state before any application", (await po.p.locator("main:visible").innerText()).includes("Belum ada pengajuan demo.")]);
+    flow.push(["the empty state opens the public form", (await po.p.getByRole("link", { name: "Lihat Formulir Ajukan Demo" }).getAttribute("href")) === `${SITE}/ajukan-demo`]);
     await po.p.setViewportSize({ width: 390, height: 900 });
     await measure(po.p, "vendor-empty-390", undefined, "vendor-empty-390");
     await po.p.setViewportSize({ width: 1440, height: 900 });
@@ -305,12 +309,25 @@ async function run() {
     flow.push(["a wrong WhatsApp number: the message names the field", (await site.locator("#pengajuan-galat").innerText()).includes("Nomor WhatsApp belum benar")]);
     flow.push(["the refused field takes focus, is marked and points at the message",
       refusedField.id === "pengajuan-whatsapp" && refusedField.invalid === "true" && refusedField.by.split(" ").includes("pengajuan-galat")]);
+    // The message stands inside the refused field's own block (label, field, message, help), so it is in view with the field that has focus.
+    flow.push(["the message stands at the refused field", await site.evaluate(() => {
+      const block = document.getElementById("pengajuan-whatsapp")?.parentElement;
+      return !!block && block.tagName !== "FORM" && block.querySelector(":scope > #pengajuan-galat") !== null;
+    })]);
     flow.push(["what was typed is kept", (await site.getByLabel("Nama klinik").inputValue()) === APPLICANT.klinik && (await site.getByLabel("Catatan").inputValue()) === APPLICANT.catatan]);
     await measure(site, "form-refused-1440", "body");
     await site.setViewportSize({ width: 390, height: 900 });
     await measure(site, "form-refused-390", "body", "form-refused-390");
     await site.setViewportSize({ width: 1440, height: 900 });
     await site.getByLabel("Nomor WhatsApp").fill("0812 3456 7890");
+    // The application arrives but its answer is lost: the page says so, keeps the form, and sending again stores nothing twice (0438; "8 accepted" below).
+    lost = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (site as any).route("**/api/v1/site/ajukan-demo", async (r: any) => { await r.fetch(); await r.abort(); }, { times: 1 });
+    await site.getByRole("button", { name: "Kirim Pengajuan" }).click();
+    await site.getByText("Koneksi terputus, jadi belum pasti pengajuan Anda sampai.").waitFor();
+    flow.push(["a lost answer: said so, what was typed is kept", (await site.getByLabel("Nama klinik").inputValue()) === APPLICANT.klinik]);
+    lost = false;
     await site.getByRole("button", { name: "Kirim Pengajuan" }).click();
     await site.waitForURL(`${SITE}/ajukan-demo?terkirim=1`);
     await site.getByRole("heading", { name: "Terima kasih, pengajuan Anda sudah kami terima", exact: true }).waitFor();
@@ -339,7 +356,7 @@ async function run() {
     const lead = await po.p.locator("main:visible").innerText();
     flow.push(["the list counts every application", lead.includes("8 pengajuan")]);
     flow.push(["newest first", (await po.p.locator("main:visible table tbody tr").first().innerText()).includes(APPLICANT.klinik)]);
-    flow.push(["the list shows no contact detail but the name", !lead.includes("+6281234567890") && !lead.includes(APPLICANT.email) && lead.includes(APPLICANT.nama)]);
+    flow.push(["the list shows no contact detail but the name", !/\+62|81234567890|812-3456/.test(lead) && !lead.includes(APPLICANT.email) && lead.includes(APPLICANT.nama)]);
     await po.p.getByRole("link", { name: /^Baru/ }).click();
     await po.p.waitForURL(/status=baru$/);
     flow.push(["filter Baru", (await po.p.locator("main:visible").innerText()).includes("8 pengajuan · Baru")
@@ -352,27 +369,28 @@ async function run() {
     await po.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();
     flow.push(["an unknown status is not found", true]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo/00000000-0000-7000-8000-000000000000`);
-    await po.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();
-    flow.push(["an unknown application is not found", true]);
+    await po.p.getByRole("heading", { name: "Pengajuan tidak ditemukan" }).waitFor();
+    flow.push(["an unknown application is not found, with the way back to the list",
+      (await po.p.locator("main:visible").getByRole("link", { name: "Buka Pengajuan Demo" }).getAttribute("href")) === "/vendor/pengajuan-demo"]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo`);
     await po.p.getByRole("link", { name: APPLICANT.klinik }).first().click();
     await po.p.waitForURL(/\/vendor\/pengajuan-demo\/[0-9a-f-]{36}$/);
     const detailUrl = po.p.url();
     await po.p.getByRole("heading", { name: APPLICANT.klinik, exact: true }).waitFor();
     const detail = await po.p.locator("main:visible").innerText();
-    flow.push(["detail: contact, clinic and consent", [APPLICANT.nama, "Owner", "+6281234567890", APPLICANT.email, APPLICANT.kota, "2–3 cabang", APPLICANT.sistem,
-      APPLICANT.catatan, VERSION, "Formulir Ajukan Demo di situs KlinikMu", "Belum ada perubahan status atau catatan."].every((v) => detail.includes(v))]);
-    const wa = po.p.locator("main:visible").getByRole("link", { name: "+6281234567890" });
+    flow.push(["detail: contact, clinic and consent", [APPLICANT.nama, "Owner", "+62 812-3456-7890", APPLICANT.email, APPLICANT.kota, "2–3 cabang", APPLICANT.sistem,
+      APPLICANT.catatan, "25 Desember 2026", "Formulir Ajukan Demo di situs KlinikMu", "Belum ada perubahan status atau catatan."].every((v) => detail.includes(v))]);
+    const wa = po.p.locator("main:visible").getByRole("link", { name: "+62 812-3456-7890" });
     flow.push(["detail: WhatsApp opens wa.me in a new tab without the referrer", (await wa.getAttribute("href")) === "https://wa.me/6281234567890"
       && (await wa.getAttribute("target")) === "_blank" && (await wa.getAttribute("rel")) === "noopener noreferrer"]);
     flow.push(["detail: email is a mailto link", (await po.p.locator("main:visible").getByRole("link", { name: APPLICANT.email }).getAttribute("href")) === `mailto:${APPLICANT.email}`]);
     flow.push(["detail: never the IP hash", !(await po.p.content()).includes(mine?.ip_hash ?? "none")]);
-    await po.p.getByRole("button", { name: "Simpan" }).click();
+    await po.p.getByRole("button", { name: "Simpan", exact: true }).click();
     flow.push(["Ubah Status: the same state without a note is stopped before sending",
       (await po.p.locator("main:visible [role=alert]").innerText()).includes("Pilih status lain, atau tulis catatan tindak lanjut.")]);
     await po.p.getByLabel("Status", { exact: true }).selectOption("dihubungi");
     await po.p.getByLabel("Catatan", { exact: true }).fill("Sudah dihubungi lewat WhatsApp untuk jadwal demo.");
-    await po.p.getByRole("button", { name: "Simpan" }).click();
+    await po.p.getByRole("button", { name: "Simpan", exact: true }).click();
     await po.p.getByText("Baru → Dihubungi").first().waitFor({ timeout: 15_000 });
     const after = await po.p.locator("main:visible").innerText();
     flow.push(["Ubah Status: the history names the change, the person and the note",
@@ -395,6 +413,24 @@ async function run() {
     await onb.p.goto(detailUrl);
     await onb.p.getByRole("heading", { name: APPLICANT.klinik, exact: true }).waitFor();
     flow.push(["onboarding: reads the detail and its history", (await onb.p.locator("main:visible").innerText()).includes("Baru → Dihubungi")]);
+
+    // 6. The application becomes a clinic: what the applicant wrote stands in the form, the two are linked, and it cannot be used twice.
+    await onb.p.getByRole("link", { name: "Tambah Klinik dari Pengajuan Ini" }).click();
+    await onb.p.getByRole("heading", { name: "Tambah Klinik", exact: true }).waitFor();
+    const fromDemo = onb.p.url();
+    flow.push(["Tambah Klinik from the application: name, email and first branch need no second typing", (await onb.p.getByLabel("Nama lengkap").inputValue()) === APPLICANT.nama
+      && (await onb.p.getByLabel("Email").inputValue()) === APPLICANT.email && (await onb.p.getByLabel("Nama cabang").inputValue()) === `Cabang ${APPLICANT.kota}`]);
+    await onb.p.getByLabel("Nama badan usaha").fill("PT Klinik Dari Pengajuan Sintetis");
+    await onb.p.getByLabel("Kode cabang").fill("PST");
+    await onb.p.getByRole("button", { name: "Tambah Klinik", exact: true }).click();
+    await onb.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
+    const clinicUrl = onb.p.url();
+    await onb.p.getByRole("heading", { name: "PT Klinik Dari Pengajuan Sintetis", exact: true }).waitFor();
+    await onb.p.goto(detailUrl);
+    flow.push(["the application leads to its clinic", clinicUrl.endsWith((await onb.p.getByRole("link", { name: "Buka Kliniknya" }).getAttribute("href")) ?? "none")]);
+    await onb.p.goto(fromDemo);
+    await onb.p.getByText("Pengajuan demo ini tidak bisa dipakai lagi").waitFor();
+    flow.push(["a used application opens an empty form", (await onb.p.getByLabel("Nama lengkap").inputValue()) === ""]);
     await onb.c.close();
     const sup = await openVendor(seed.vendor.sup);
     flow.push(["support: no Pengajuan Demo in the menu", (await sup.p.getByRole("link", { name: "Pengajuan Demo" }).count()) === 0]);
@@ -402,7 +438,7 @@ async function run() {
       await sup.p.goto(url);
       const denied = await sup.p.getByText("Anda tidak memiliki akses ke Pengajuan Demo.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
       const html = await sup.p.content();
-      flow.push([`support by URL (${what}): the permission state, no applicant data`, denied && !html.includes(APPLICANT.klinik) && !html.includes(APPLICANT.nama) && !html.includes("+6281234567890")]);
+      flow.push([`support by URL (${what}): the permission state, no applicant data`, denied && !html.includes(APPLICANT.klinik) && !html.includes(APPLICANT.nama) && !html.includes("6281234567890")]);
     }
     await sup.c.close();
     flow.push([`no CSP violation${csp.length ? ` (${csp.slice(0, 3).join("; ")})` : ""}`, csp.length === 0]);

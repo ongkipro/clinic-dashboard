@@ -5,7 +5,8 @@
 import type pg from "pg";
 import { withAuthorityRecheck } from "../authority";
 import type { ConsoleCall } from "../tenants/tenants";
-import type { ConsoleAnswer, VendorActionRow } from "./console";
+import { aboutText } from "./about";
+import type { ActionFilter, ConsoleAnswer, VendorActionRow } from "./console";
 
 const FORMULA_LEAD = /^[\t\r\n]|^\s*[=+\-@]/;
 
@@ -19,7 +20,7 @@ export function csvCell(raw: string | null | undefined): string {
 }
 
 export function formatVendorActionsCsv(rows: readonly VendorActionRow[]): string {
-  const header = "id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip";
+  const header = "id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip,about";
   const lines = rows.map((r) =>
     [
       csvCell(r.id),
@@ -32,6 +33,7 @@ export function formatVendorActionsCsv(rows: readonly VendorActionRow[]): string
       csvCell(r.outcome),
       csvCell(r.reasonCode),
       csvCell(r.clientIp),
+      csvCell(aboutText(r.about)),
     ].join(","),
   );
   return `${[header, ...lines].join("\r\n")}\r\n`;
@@ -40,7 +42,7 @@ export function formatVendorActionsCsv(rows: readonly VendorActionRow[]): string
 export async function exportVendorActionsCsv(
   db: pg.Pool | pg.ClientBase,
   c: ConsoleCall,
-  opts: { tenantId?: string | null; from?: string | null; to?: string | null } = {},
+  opts: { tenantId?: string | null; from?: string | null; to?: string | null } & ActionFilter = {},
 ): Promise<ConsoleAnswer<{ count: number; csv: string; rows: VendorActionRow[] }>> {
   const tenant = opts.tenantId ?? null;
   return withAuthorityRecheck(db, c, "vendor_console_actions_export", { tenant }, async () => {
@@ -48,8 +50,8 @@ export async function exportVendorActionsCsv(
       | { ok: true; count: number; rows: VendorActionRow[] }
       | { ok: false; code: string; reason: string; count?: number; max?: number };
     const r = await db.query<{ r: Raw }>(
-      `select vendor_console_actions_export($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz) as r`,
-      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null],
+      `select vendor_console_actions_export($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz, $6, $7, $8::uuid) as r`,
+      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null, opts.role ?? null, opts.outcome ?? null, opts.staffId ?? null],
     );
     const out = r.rows[0].r;
     if (!out.ok) {

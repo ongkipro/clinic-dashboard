@@ -100,9 +100,9 @@ describe("scenario PR-73: credential expiry alerts", () => {
       { recipient_role: "facility_head", recipient_staff_id: null, branch_id: A.b1 },
     ]);
     // Both see it through their own inbox (notification_visible); the other branch's facility head does not.
-    expect((await as(DOC, (db) => notifications(db))).filter((x) => x.subjectId === s)).toHaveLength(1);
-    expect((await as(FH, (db) => notifications(db))).filter((x) => x.subjectId === s)).toHaveLength(1);
-    expect((await as(FH2, (db) => notifications(db))).filter((x) => x.subjectId === s)).toHaveLength(0);
+    expect((await as(DOC, (db) => notifications(db))).filter((x) => x.subjectId === s && x.type === "credential_expiry")).toHaveLength(1);
+    expect((await as(FH, (db) => notifications(db))).filter((x) => x.subjectId === s && x.type === "credential_expiry")).toHaveLength(1);
+    expect((await as(FH2, (db) => notifications(db))).filter((x) => x.subjectId === s && x.type === "credential_expiry")).toHaveLength(0);
     // The next run, and a run the next day, send nothing more (30 already sent; 7 not reached).
     await runCredentialAlerts(app, today());
     await runCredentialAlerts(app, plus(today(), 1));
@@ -384,8 +384,43 @@ describe("validity: expired or invalid credentials remain blocked", () => {
   });
 });
 
+describe("competence certificate of a therapist (CW-1; 0447)", () => {
+  const cert = (expiresOn: string | null = null): CredentialInput => ({ kind: "sertifikat", number: `SER-${++n}`, issuer: "Lembaga Sertifikasi Profesi", profession: "terapis", validFrom: "2024-01-01", expiresOn });
+  const notValid = async (on: string) => (await as(MGR, (db) => db.query(`select booking_permits_not_valid($1, $2::date) as r`, [A.b1, on]))).rows[0].r as string[];
+  const lapsed = async (on: string) => (await as(MGR, (db) => db.query(`select booking_permits_expired($1, $2::date) as r`, [A.b1, on]))).rows[0].r as string[];
+
+  it("recorded without a branch, for a therapist only, checked and reminded like every credential", async () => {
+    const TH = await person(A, "therapist", A.b1);
+    expect(await code(as(OWN, (db) => recordCredential(db, key(), NUR.staffId, cert())))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(OWN, (db) => recordCredential(db, key(), TH.staffId, { ...cert(), branchId: A.b1 })))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(OWN, (db) => recordCredential(db, key(), TH.staffId, { ...cert(), profession: "perawat" })))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(OWN, (db) => recordCredential(db, key(), TH.staffId, { ...str("dokter"), profession: "terapis" })))).toBe("ERR_INVALID_INPUT");
+    expect(await notValid(today())).toContain(TH.staffId);
+    const { credentialId: c } = await as(OWN, (db) => recordCredential(db, key(), TH.staffId, cert(plus(today(), 30))));
+    expect(await notValid(today())).toContain(TH.staffId); // recorded is not checked
+    expect(await code(as(OWN, (db) => decideCredential(db, key(), c, true)))).toBe("ERR_FORBIDDEN"); // the facility head of the branch does
+    await as(FH, (db) => decideCredential(db, key(), c, true));
+    // no warning at the booking desk while it is in force, a clear one after it has ended
+    expect(await notValid(today())).not.toContain(TH.staffId);
+    expect(await lapsed(plus(today(), 31))).toContain(TH.staffId);
+    // it never stands in for STR and permit: supervision, consent and SATUSEHAT ask credential_valid
+    expect(await as(FH, (db) => credentialValid(db, TH.staffId, A.b1))).toBe(false);
+    await runCredentialAlerts(app, today());
+    expect(await alerts(c)).toEqual([30]);
+    expect((await notes(c)).map((x) => x.recipient_role ?? x.recipient_staff_id)).toEqual([TH.staffId, "facility_head"]);
+  });
+
+  it("completeSet: enough at a branch of therapist work only", () => {
+    const c = { kind: "sertifikat", state: "verified", validFrom: "2024-01-01", expiresOn: null, superseded: false, profession: "terapis", branchId: null } as never;
+    expect(completeSet([c], today(), ["b1"])).toBe(false);
+    expect(completeSet([c], today(), ["b1"], ["b1"])).toBe(true);
+    expect(completeSet([c], today(), ["b1", "b2"], ["b1"])).toBe(false);
+    expect(completeSet([{ ...(c as object), state: "pending" } as never], today(), ["b1"], ["b1"])).toBe(false);
+  });
+});
+
 describe("lifecycle, guards and the record", () => {
-  it("never deleted, recorded fields never change, no truncate; alerts append-only; triggers always enabled", async () => {
+  it("never deleted, recorded fields never change, no truncate; alerts append-only; the guards are always enabled", async () => {
     const g = await person(A, "doctor", A.b1);
     const { credentialId } = await as(OWN, (db) => recordCredential(db, key(), g.staffId, str()));
     await expect(h.admin.query(`delete from staff_credentials where id = $1`, [credentialId])).rejects.toThrow(/never deleted/);
@@ -397,7 +432,8 @@ describe("lifecycle, guards and the record", () => {
     await expect(h.admin.query(`truncate credential_alerts`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid in ('staff_credentials'::regclass, 'credential_alerts'::regclass) and not tgisinternal order by 1`)).rows;
     expect(trig.map((t) => `${t.tgname}:${t.tgenabled}`)).toEqual([
-      "credential_alerts_guard:A", "credential_alerts_no_truncate:A", "staff_credentials_guard:A", "staff_credentials_no_truncate:A"]);
+      "credential_alerts_guard:A", "credential_alerts_no_truncate:A",
+      "staff_credentials_checked:O", "staff_credentials_guard:A", "staff_credentials_no_truncate:A", "staff_credentials_notices:O", "staff_credentials_waiting:O"]); // O: they only raise or end a notice (0576, 0578), no rule
   });
 
   it("an existing alert row cannot be changed or deleted", async () => {
@@ -497,9 +533,9 @@ describe("readers and scope (plan r1 P2-1)", () => {
 
 describe("list status (UX-3 Kredensial segment)", () => {
   it("worst first: none, ended, expired, pending, expiring within 60 days, verified; lifetime STR never expires", () => {
-    const base = { staffId: "s", number: "n", issuer: "i", profession: "dokter" as const, scope: null, branchId: null, validFrom: "2024-01-01",
+    const base = { staffId: "s", number: "n", issuer: "i", profession: "dokter" as const, scope: null, branchId: null as string | null, validFrom: "2024-01-01",
       evidenceNote: null, replaces: null, recordedBy: "r", recordedAt: new Date(), decidedBy: null, decidedAt: null, decisionReason: null,
-      endedBy: null, endedAt: null, endReason: null, superseded: false, replaced: false };
+      endedBy: null, endedAt: null, endReason: null, superseded: false, replaced: false, selfChecked: false };
     const c = (o: Partial<typeof base> & { id: string; kind: "str" | "sip"; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; expiresOn: string | null }) => ({ ...base, ...o });
     const t = "2026-11-09";
     expect(credentialStatus([], t)).toEqual({ kind: "none" });
@@ -516,13 +552,16 @@ describe("list status (UX-3 Kredensial segment)", () => {
     expect(credentialStatus([c({ id: "2", kind: "sip", state: "verified", expiresOn: "2026-11-08", superseded: true })], t)).toEqual({ kind: "none" });
     // The blocked notice needs a complete set (review r1 P1-3): an STR and a permit of one profession, verified, in force.
     const strV = c({ id: "s", kind: "str", state: "verified", expiresOn: null });
-    const sipV = c({ id: "p", kind: "sip", state: "verified", expiresOn: "2027-12-09" });
-    expect(completeSet([strV], t)).toBe(false);
-    expect(completeSet([sipV], t)).toBe(false);
-    expect(completeSet([strV, sipV], t)).toBe(true);
-    expect(completeSet([strV, { ...sipV, profession: "perawat" as never }], t)).toBe(false);
-    expect(completeSet([strV, { ...sipV, expiresOn: "2026-11-08" }], t)).toBe(false);
-    expect(completeSet([strV, { ...sipV, state: "pending" }], t)).toBe(false);
+    const sipV = c({ id: "p", kind: "sip", state: "verified", expiresOn: "2027-12-09", branchId: "b1" });
+    expect(completeSet([strV], t, ["b1"])).toBe(false);
+    expect(completeSet([sipV], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, sipV], t, ["b1"])).toBe(true);
+    expect(completeSet([strV, { ...sipV, profession: "perawat" as never }], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, { ...sipV, expiresOn: "2026-11-08" }], t, ["b1"])).toBe(false);
+    expect(completeSet([strV, { ...sipV, state: "pending" }], t, ["b1"])).toBe(false);
+    // one permit, one branch: working at two asks for two, as credential_valid does
+    expect(completeSet([strV, sipV], t, ["b1", "b2"])).toBe(false);
+    expect(completeSet([strV, sipV, { ...sipV, id: "p2", branchId: "b2" }], t, ["b1", "b2"])).toBe(true);
   });
 
   it("credentialValid treats anything but true as invalid (a missing or null row is never valid)", async () => {

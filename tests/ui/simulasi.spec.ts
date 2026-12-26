@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -57,14 +58,16 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // Text squeezed to a sliver: a block narrower than four characters of its own font that breaks onto more than
       // three lines (one letter per line at 200 %); visually hidden text (sr-only) is not laid out for reading.
       squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
@@ -75,7 +78,7 @@ async function measure(page: Page, key: string, shot?: string) {
         return !e.classList.contains("sr-only") && cs.display !== "inline" && r.width > 0 && r.width < 4 * em && r.height > 3 * lh && (e.textContent ?? "").trim().length > 4;
       }).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}:${(e.textContent || "").trim().slice(0, 30)}`),
       // when the page scrolls sideways, name what sticks out anywhere in the document (no tolerance)
-      overflowBy: document.documentElement.scrollWidth > innerWidth
+      overflowBy: document.documentElement.scrollWidth > document.documentElement.offsetWidth
         ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth).slice(0, 4).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 50)}@${e.getBoundingClientRect().right.toFixed(1)}`)
         : [],
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
@@ -89,7 +92,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -99,7 +102,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -124,7 +127,7 @@ try {
   await mgr.p.goto(`${BASE}/simulasi`);
   await mgr.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor();
   const s0 = await main(mgr.p);
-  flow.push(["Simulasi: the SIMULASI banner and 'simulasi pembayaran belum diaktifkan'", /SIMULASI — mode simulasi: pembayaran tiruan/.test(s0) && /Simulasi pembayaran belum diaktifkan/.test(s0)]);
+  flow.push(["Simulasi: the SIMULASI banner and 'simulasi pembayaran belum diaktifkan'", /SIMULASI\. Pembayaran di sini tiruan/.test(s0) && /Simulasi pembayaran belum diaktifkan/.test(s0)]);
   await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).click();
   await mgr.p.getByText(/Belum ada tagihan QRIS, VA, atau Link/).first().waitFor();
   flow.push(["the manager enables the payment simulation", (await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).count()) === 0]);
@@ -135,14 +138,12 @@ try {
   await fo.p.goto(`${BASE}/kasir/kunjungan/${seed.visit}`);
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
   await fo.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  // The issue answer shows "Lanjut ke Pembayaran"; when the revalidated page lands first (a slower runner, HYG-AUDIT-70) the
-  // visit already reads "Kunjungan ini sudah ditagih." with the invoice link. Both open the same tagihan.
-  await fo.p.getByRole("link", { name: /^Lanjut ke Pembayaran$|^INV-KMG-/ }).first().click();
+  // N01: issuing a visit's bill opens that bill (one path to the payment).
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan offers Pembayaran Online with SIMULASI; the tender sheet points QRIS/VA/Link there",
-    /Pembayaran Online/.test(t0) && /SIMULASI — tidak ada uang sungguhan/.test(t0) && /QRIS, VA, dan Link: gunakan Pembayaran Online di bawah/.test(t0)]);
+    /Pembayaran Online/.test(t0) && /Simulasi: tidak ada uang sungguhan/.test(t0) && /QRIS Online, VA, Link: gunakan Pembayaran Online di bawah/.test(t0)]);
   await layouts(fo.p, inv, "tagihan-port");
   const pf = fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" });
   await pf.getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
@@ -157,7 +158,7 @@ try {
   // Simulasi: the charge listed; Lunas sends a signed webhook → applied; Kirim Ulang Webhook → duplicate, ignored.
   await fo.p.goto(`${BASE}/simulasi`);
   await fo.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor();
-  flow.push(["Simulasi lists the pending QRIS charge with the gateway state and its tagihan", /QRIS Rp333\.000[\s\S]*Menunggu[\s\S]*gateway: pending[\s\S]*Buka INV-KMG-/.test(await main(fo.p))]);
+  flow.push(["Simulasi lists the pending QRIS charge with the gateway state and its tagihan", /QRIS Rp333\.000[\s\S]*Menunggu[\s\S]*status di gateway tiruan: Menunggu[\s\S]*Buka INV-KMG-/.test(await main(fo.p))]);
   await layouts(fo.p, "/simulasi", "simulasi");
   await fo.p.getByRole("group", { name: /^Simulasi QRIS/ }).getByRole("button", { name: "Lunas" }).click();
   await ok(fo.p, "Webhook diterima dan diterapkan.");
@@ -170,10 +171,10 @@ try {
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const t1 = await main(fo.p);
   flow.push(["one receipt marked SIMULASI; the remaining amount unchanged (simulated money never counts)",
-    (t1.match(/SIMULASI · QRIS Rp333\.000/g) ?? []).length === 1 && /Sisa Rp333\.000/.test(t1)]);
+    (t1.match(/Simulasi · QRIS Online Rp333\.000/g) ?? []).length === 1 && /Sisa\s+Rp333\.000/.test(t1)]);
   await fo.p.getByRole("link", { name: /^KW-KMG-/ }).first().click();
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
-  flow.push(["the struk begins with SIMULASI and names QRIS", /^SIMULASI[\s\S]*QRIS Rp333\.000/.test((await fo.p.locator("main pre").innerText()).trim())]);
+  flow.push(["the struk begins with SIMULASI and names QRIS", /^SIMULASI[\s\S]*QRIS Rp333\.000/.test((await fo.p.locator("main:visible pre").innerText()).trim())]);
   await layouts(fo.p, fo.p.url().replace(BASE, ""), "struk-simulasi");
 
   // A second charge (the line still owes real money): Kedaluwarsa closes it; a third is cancelled from the Kasir.
@@ -184,7 +185,8 @@ try {
   await fo.p.getByRole("group", { name: /^Simulasi QRIS/ }).first().getByRole("button", { name: "Kedaluwarsa" }).click();
   await ok(fo.p, "Webhook diterima dan diterapkan.");
   await fo.p.goto(`${BASE}/simulasi`);
-  flow.push(["Kedaluwarsa closes the charge (gateway and clinic)", /Kedaluwarsa[\s\S]*gateway: expired/.test(await main(fo.p))]);
+  await fo.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor(); await loaded(fo.p);
+  flow.push(["Kedaluwarsa closes the charge (gateway and clinic)", /Kedaluwarsa[\s\S]*status di gateway tiruan: Kedaluwarsa/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}${inv}`);
   await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByRole("button", { name: "Batalkan" }).click();

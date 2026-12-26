@@ -7,6 +7,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import {
   getPublicBookingCatalog,
+  getPublicBookingConfirmation,
   getPublicBookingSlots,
   requestPublicBookingOtp,
   sha256Hex,
@@ -27,7 +28,7 @@ function nextMondayDateStr(): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function ensureBookableSeed(env: IsolationEnv, tenantId: string, branchId: string) {
+export async function ensureBookableSeed(env: IsolationEnv, tenantId: string, branchId: string) {
   const site = await ensurePublishedSiteSeed(env, tenantId, branchId);
   // Pick a Monday within the SET-16 30-day window that has no branch_closures from earlier isolation cases
   let slotDate = nextMondayDateStr();
@@ -271,6 +272,16 @@ export default defineCases(
         },
         LOCAL_ENV,
       );
+      // 0205: once B's booking stands, its confirmation (treatment, branch) is answered on B's own slug only.
+      const own = env.actor.tenantId === env.victim.tenantId;
+      const commandKey = `iso-verify-cmd-${seq}-${env.actor.tenantId}`;
+      if (!own) {
+        await verifyPublicBookingOtpAndBook(env.app, { slug: v.slug, intentToken: victimToken, otpCode: "654321", commandKey }, LOCAL_ENV);
+        const control = await getPublicBookingConfirmation(env.app, { slug: v.slug, intentToken: victimToken, commandKey });
+        if (control.state !== "found") throw new Error("control: B's own confirmation is not readable on B's slug");
+      }
+      const named = await getPublicBookingConfirmation(env.app, { slug: a.slug, intentToken: victimToken, commandKey });
+      if ((named.state === "found") !== own) throw new Error(`public_booking_confirmation answered ${named.state} on ${own ? "B's own" : "A's"} slug`);
       if (res.state !== "confirmed" && res.state !== "held") {
         return { status: 404, body: asJson(res) };
       }

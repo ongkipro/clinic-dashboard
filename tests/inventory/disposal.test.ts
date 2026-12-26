@@ -9,15 +9,18 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
+import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { publish } from "../../src/modules/catalog/catalog";
-import { receiveCosted } from "../../src/modules/inventory/costing/costing";
 import { setItemClass } from "../../src/modules/inventory/materials/materials";
+import { setProfile } from "../../src/modules/inventory/groups";
 import { disposalView, disposeBatch, disposeVial, holdBatch, receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { createDepot, openVialIn, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
+import { receiveFromSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 import { wibDay } from "../support/dates";
 
 process.env.DEPLOY_ENV = "local";
@@ -49,6 +52,11 @@ const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof Co
 const reason = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e as { reason?: string }).reason ?? (e as Error).message);
 const key = () => crypto.randomUUID();
 const qtyOf = async (batch: string) => Number((await h.admin.query(`select quantity from stock_batches where id = $1`, [batch])).rows[0].quantity);
+// Whether the manager's queue lists it, and what its detail says about who decides.
+const managerSees = (id: string) => as(MGR, async (db) => {
+  const d = await inboxDetail(db, { staffId: MGR.staffId, role: "manager" }, id);
+  return [(await listInbox(db, "manager")).rows.some((x) => x.id === id), d?.blocked, d?.approverRoles];
+});
 const wastes = async (batch: string) =>
   (await h.admin.query(`select m.quantity::text q, m.source_kind, mv.value from stock_movements m join stock_movement_values mv on mv.tenant_id = m.tenant_id and mv.movement_id = m.id
                          where m.batch_id = $1 and m.kind = 'waste' order by m.seq`, [batch])).rows;
@@ -57,8 +65,18 @@ let A: T; let B: T;
 let OWN: P; let MGR: P; let PH: P; let PH2: P; let PHB2: P; let PU: P; let NUR: P; let BPH: P; let BNUR: P;
 let gauze: string; let laser: string;
 
-const costed = (itemId: string, batchNo: string, quantity: string, unitCost: number) =>
-  as(PH, (db) => receiveCosted(db, key(), null, { itemId, batchNo, expiry: wibDay(200), quantity, reason: "stok_awal", unitCost })).then((r) => r.batchId);
+// A supplier receipt: opening stock is closed for an item once it moved (0217).
+const suppliers = new Map<string, Promise<string>>();
+const supplierOf = (tenantId: string) => {
+  if (!suppliers.has(tenantId)) suppliers.set(tenantId, person({ tenantId, b1: "", b2: "" } as T, "purchasing").then((p) => as(p, (db) => saveSupplier(db, key(), null, { name: "PT Pemasok Musnah" }))).then((x) => x.supplierId));
+  return suppliers.get(tenantId)!;
+};
+const bought = async (who: P, itemId: string, batchNo: string, quantity: string, unitCost: number) => {
+  const supplierId = await supplierOf(who.tenantId);
+  const { receiptId } = await as(who, (db) => receiveFromSupplier(db, key(), null, { supplierId, itemId, batchNo, expiry: wibDay(200), quantity, unitCost, reason: "penerimaan" }));
+  return (await h.admin.query(`select batch_id from supplier_receipts where id = $1`, [receiptId])).rows[0].batch_id as string;
+};
+const costed = (itemId: string, batchNo: string, quantity: string, unitCost: number) => bought(PH, itemId, batchNo, quantity, unitCost);
 // An expired batch: the clock cannot move, so the fixture rewrites the expiry with the batch guard off (as tests/inventory/depots).
 async function expire(batch: string) {
   await h.admin.query(`alter table stock_batches disable trigger stock_batches_guard`);
@@ -147,6 +165,13 @@ describe("Pemusnahan (E2-04)", () => {
     expect((await h.admin.query(`select type, subject_kind, amount_rupiah::int a from approvals where id = $1`, [ap])).rows[0]).toEqual({ type: "disposal", subject_kind: "stock_disposal", a: 500 });
     expect(await code(as(PH, (db) => decideApproval(db, ap, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
     expect(await code(as(MGR, (db) => decideApproval(db, ap, true)))).toBe("ERR_FORBIDDEN"); // the manager was the witness
+    expect(await managerSees(ap)).toEqual([false, "not-approver", ["owner"]]); // so it is not offered to them either (0196)
+    // 0196: item, batch, quantity, what remains; the owner opens Pemusnahan, the manager the item
+    const shown = await as(OWN, (db) => shownSubject(db, "owner", ap));
+    expect(shown?.facts.map((f) => f.label)).toEqual(expect.arrayContaining(["Item", "Batch", "Jumlah dimusnahkan", "Sebab", "Saksi"]));
+    expect([shown?.facts.find((f) => f.label === "Batch")?.value, shown?.changes[0]]).toEqual([expect.stringContaining("KAS-Q"), { label: "Sisa stok batch ini", before: expect.stringMatching(/^5 /), after: expect.stringMatching(/^0 /) }]);
+    expect(shown?.link?.href).toBe(`/stok/pemusnahan?cabang=${A.b1}`);
+    expect((await as(MGR, (db) => shownSubject(db, "manager", ap)))?.link?.href).toBe(`/stok/item/${gauze}`);
     expect(await as(OWN, (db) => decideApproval(db, ap, true))).toBe("approved");
     expect((await h.admin.query(`select state from stock_disposals where id = $1`, [r.id])).rows[0].state).toBe("posted");
     expect(await qtyOf(b)).toBe(0);
@@ -160,6 +185,8 @@ describe("Pemusnahan (E2-04)", () => {
     expect([r.state, r.level]).toEqual(["pending_approval", "owner"]);
     const ap = (await h.admin.query(`select approval_id from stock_disposals where id = $1`, [r.id])).rows[0].approval_id as string;
     expect(await code(as(MGR, (db) => decideApproval(db, ap, true)))).toBe("ERR_FORBIDDEN");
+    expect(await managerSees(ap)).toEqual([false, "not-approver", ["owner"]]); // 0196: not in the manager's queue; the detail names the Owner
+    expect((await as(OWN, (db) => listInbox(db, "owner"))).rows.map((x) => x.id)).toContain(ap);
     expect((await h.admin.query(`select state from approvals where id = $1`, [ap])).rows[0].state).toBe("pending"); // failed closed
     expect(await as(OWN, (db) => decideApproval(db, ap, false, "Periksa ulang"))).toBe("rejected");
     expect((await h.admin.query(`select state from stock_disposals where id = $1`, [r.id])).rows[0].state).toBe("rejected");
@@ -243,7 +270,7 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
   let vialItem: string; let room: string; let gudang2: string; let n2 = 0;
   let WIT: P; let MGRB2: P;
   const openRoomVial = async (unitCost: number) => {
-    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: vialItem, batchNo: `VB-${++n2}`, expiry: wibDay(200), quantity: "300", reason: "stok_awal", unitCost }))).batchId;
+    const b = await bought(PHB2, vialItem, `VB-${++n2}`, "300", unitCost);
     await as(PHB2, (db) => transferBetweenDepots(db, key(), { fromDepotId: gudang2, toDepotId: room, lines: [{ batchId: b, quantity: "200" }] }));
     const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, room))).vialId;
     return { b, vial };
@@ -265,6 +292,19 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
     vialItem = (await as(PHB2, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))).itemId;
     room = (await as(PHB2, (db) => createDepot(db, key(), { branchId: null, name: "Ruang Tindakan V", kind: "ruang" }))).depotId;
     gudang2 = (await h.admin.query(`select id from depots where tenant_id = $1 and branch_id = $2 and is_default`, [A.tenantId, A.b2])).rows[0].id as string;
+  });
+
+  it("0314: a vial held only for a missing number is not destroyed once the number is known", async () => {
+    const { b, vial } = await openRoomVial(10_000);
+    await as(PHB2, (db) => setProfile(db, key(), vialItem, { group: "prescription", noPackNumber: true }));
+    const save = (registrationNo: string | null) => as(PHB2, (db) => saveItem(db, key(), vialItem, { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true, registrationNo } as never));
+    const d = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Tanpa nomor izin" } as never)) as unknown as { id: string };
+    await save("DKL1234567890A1");
+    expect(await reason(as(MGRB2, async (db) => decideApproval(db, await approvalOf(d.id), true)))).toBe("the batch is fit again");
+    expect([await vialRow(vial), await wasteRows(b)]).toEqual([{ state: "open", r: "100" }, []]);
+    await as(MGRB2, async (db) => decideApproval(db, await approvalOf(d.id), false, "Nomornya sudah ada"));
+    await as(PHB2, (db) => setProfile(db, key(), vialItem, { group: "prescription", noPackNumber: false }));
+    await save(null);
   });
 
   it("a lapsed vial over the per-event threshold waits for a second approval; nothing moves; the key replays; approval posts it once", async () => {
@@ -363,7 +403,7 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
   it("owner tier: from SET-43 musnah_owner only the owner approves; the owner cannot witness it; a witness never approves; two approves post once", async () => {
     const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "MSN-VIAL2" }, { name: "Filler Vial", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
     const hi = (await as(PHB2, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))).itemId;
-    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: hi, batchNo: "FV-1", expiry: wibDay(200), quantity: "300", reason: "stok_awal", unitCost: 200_000 }))).batchId;
+    const b = await bought(PHB2, hi, "FV-1", "300", 200_000);
     const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, gudang2))).vialId; // 100 U × Rp200.000 = Rp20.000.000
     expect(await reason(as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: OWN.staffId, reason: "Nilai tinggi" })))).toBe("the witness cannot approve this disposal");
     const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: MGRB2.staffId, reason: "Nilai tinggi, terkontaminasi" }));
@@ -426,7 +466,7 @@ describe("Buang Sisa Vial lighter tier (DEC-157)", () => {
   const vialOf = async (unitCost: number | null, lapsed = true, s = S1) => {
     const r = { itemId: await itemFor(unitCost), batchNo: `LV-${++m}`, expiry: wibDay(200), quantity: "100", reason: "stok_awal" as const };
     const b = unitCost === null ? (await as(s.ph, (db) => receiveStock(db, key(), null, r))).batchId
-      : (await as(s.ph, (db) => receiveCosted(db, key(), null, { ...r, unitCost }))).batchId;
+      : await bought(s.ph, r.itemId, r.batchNo, "100", unitCost);
     const vial = (await as(s.ph, (db) => openVialIn(db, key(), b, s.depot))).vialId;
     if (lapsed) {
       await h.admin.query(`alter table opened_vials disable trigger opened_vials_guard`);
@@ -545,7 +585,7 @@ describe("Buang Sisa Vial lighter tier (DEC-157)", () => {
     const cat = (await as(OWNC, (db) => publish(db, { kind: "material", code: "LV-KAS" }, { name: "Kasa Sisa", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
     const kasa = (await as(S2.ph, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
     for (let i = 0; i < 5; i++) { // five expired batches of Rp900.000: each posted at once by stock_dispose (4.5 jt < 5 jt)
-      const b = (await as(S2.ph, (db) => receiveCosted(db, key(), null, { itemId: kasa, batchNo: `KS-${i}`, expiry: wibDay(200), quantity: "100", reason: "stok_awal", unitCost: 9_000 }))).batchId;
+      const b = await bought(S2.ph, kasa, `KS-${i}`, "100", 9_000);
       await expire(b);
       const r = await as(S2.ph, (db) => disposeBatch(db, key(), { batchId: b, quantity: "100", witnessId: S2.wit.staffId, reason: "Kedaluwarsa, berita acara" }));
       expect([r.state, r.level]).toEqual(["posted", "none"]);

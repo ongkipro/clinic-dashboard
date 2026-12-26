@@ -3,6 +3,9 @@
 import { redirect } from "next/navigation";
 import { TINDAK_LANJUT_HREF } from "./target";
 
+// Only a redirect: there is no shell to paint, so Next does not check this segment for an instant one.
+export const instant = false;
+
 export default function TindakLanjutPage() {
   redirect(TINDAK_LANJUT_HREF);
 }

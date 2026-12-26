@@ -18,7 +18,7 @@ export const noData: Metric = { kind: "unavailable", reason: "no_data" };
 export const UNAVAILABLE_COPY: Record<Unavailable, string> = {
   reader_pending: "Belum tersedia",
   no_data: "Belum ada data",
-  invalid: "Data tidak valid",
+  invalid: "Data belum bisa dibaca",
   forbidden: "Tidak tersedia untuk peran ini",
   incomplete: "Belum lengkap",
   period_unsupported: "Hanya per bulan penuh",
@@ -44,7 +44,7 @@ const nf = new Intl.NumberFormat("id-ID");
 const pf = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const sf = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const rupiah = (n: number) => `${n < 0 ? "−" : ""}Rp${nf.format(Math.abs(n))}`;
-export const percent = (num: number, den: number) => `${pf.format((num * 100) / den)}%`;
+export const percent = (num: number, den: number) => `${pf.format((num * 100) / den).replace("-", "−")}%`;
 export function minutes(seconds: number): string {
   const m = Math.floor(seconds / 60), s = seconds % 60;
   return s === 0 ? `${nf.format(m)} menit` : `${nf.format(m)} menit ${s} detik`;

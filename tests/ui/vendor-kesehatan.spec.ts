@@ -1,4 +1,4 @@
-// T-118 browser evidence — Konsol Vendor › Kesehatan Platform (UX-45, PR-62, 19 §3) on the vendor host at 390 / 820 / 1180 / 1440 and 200 %
+// T-118 browser evidence — Konsol Vendor › Kesehatan Sistem (UX-45, PR-62, 19 §3) on the vendor host at 390 / 820 / 1180 / 1440 and 200 %
 // text. Platform owner and support see the page (nav row present); vendor finance does not (nav row absent, direct URL → permission state).
 // The seed (slice 2, after the migration) gives tenant A a queued WhatsApp message older than 15 minutes, queued SATUSEHAT work and a free-
 // text error code, with sentinel patient names and message bodies in the source rows: the page shows counts, ages, "lainnya" and the
@@ -58,7 +58,7 @@ async function cspOf(page: Page, where: string) {
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest("[role=region]")).slice(0, 3)
         .map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}`),
     };
@@ -91,9 +91,11 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
   secrets.set(email, secret);
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${VENDOR}/vendor/tenant`);
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
+  await page.waitForURL(`${VENDOR}/vendor`);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 403") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -113,52 +115,58 @@ try {
   // platform owner
   const po = await open(seed.vendor.po);
   // W12: the shell (636c23a2) renders the nav list twice (sidebar + compact <details> menu); count in the sidebar nav after it renders
-  const sideNav = po.p.getByRole("navigation", { name: "Konsol Vendor" });
-  await sideNav.getByRole("link", { name: "Tenant" }).first().waitFor();
-  flow.push(["the sidebar lists Kesehatan Platform for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
-  await po.p.getByRole("link", { name: "Kesehatan Platform" }).click();
-  await po.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
+  const sideNav = po.p.getByRole("navigation", { name: "Konsol Pengelola" });
+  await sideNav.getByRole("link", { name: "Klinik" }).first().waitFor();
+  flow.push(["the sidebar lists Kesehatan Sistem for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 1]);
+  await po.p.getByRole("link", { name: "Kesehatan Sistem" }).first().click();
+  await po.p.getByRole("heading", { name: "Kesehatan Sistem" }).waitFor();
   const main = await po.p.locator("main:visible").innerText();
   // GAP-04: the seed beats the worker and records a backup, so those two cards show values; uptime and the app error rate stay unmeasured
   flow.push(["uptime and error rate read Belum terpantau; worker heartbeat and backup age show values (GAP-04)",
-    (main.match(/Belum terpantau/g) ?? []).length >= 2 && !/Proses worker belum berjalan/.test(main) && !/Catatan backup belum tersedia/.test(main)
-      && (await po.p.locator('main:visible [data-metric="worker_heartbeat"]').count()) === 1 && /Antrean event \d+/.test(main)
-      && (await po.p.locator('main:visible [data-metric="backup_age"]').count()) === 1 && /Umur backup\s*\d+ jam/.test(main)]);
-  flow.push(["the seeded clinic shows counts, an age over 15 minutes as Lewat ambang, and lainnya for a free-text code",
-    main.includes(seed.tenantName) && /Lewat ambang/.test(main) && /lainnya/.test(main)]);
+    (await po.p.locator('main:visible section[aria-labelledby="belum-terpantau"] [data-metric="uptime"]').count()) === 1
+      && (await po.p.locator('main:visible section[aria-labelledby="belum-terpantau"] [data-metric="error_rate"]').count()) === 1
+      && !/Belum ada tanda proses berjalan/.test(main) && !/Catatan cadangan belum tersedia/.test(main)
+      && (await po.p.locator('main:visible [data-metric="worker_heartbeat"]').count()) === 1 && /Pekerjaan menunggu \d+/.test(main)
+      && (await po.p.locator('main:visible [data-metric="backup_age"]').count()) === 1 && /Umur cadangan data\s*\d+ jam/.test(main)]);
+  flow.push(["the seeded clinic shows counts, an age over 15 minutes as Lewat batas, and lainnya for a free-text code",
+    main.includes(seed.tenantName) && /Lewat batas/.test(main) && /lainnya/.test(main)]);
   flow.push(["no sentinel (patient name, message body, payload, error body) in the page", !leak(await po.p.content())]);
   // r2 (review 1d2a370d #2): the quiet clinic's outbox row names its current dead letter and says its 24-hour failures are not measured,
   // in the wide table and in the narrow card (both rendered; one is hidden by CSS per width)
   const deadRow = await po.p.locator('main:visible tr[data-provider="outbox"]', { hasText: "PT Klinik Tenang Sintetis" }).innerText();
-  const deadCard = await po.p.locator("main:visible li", { hasText: "PT Klinik Tenang Sintetis" }).filter({ hasText: "Antrean event" }) /* W12: the card now titles the provider, the clinic below (636c23a2) */.evaluate((e: Element) => e.textContent ?? "");
-  flow.push(["outbox dead letter: '1 habis percobaan (surat mati)' and 'Tidak diukur' for 24-hour failures, in the table and the card",
-    /1 habis percobaan \(surat mati\)/.test(deadRow) && /Tidak diukur/.test(deadRow) && /habis percobaan/.test(deadCard) && /Gagal 24 jamTidak diukur/.test(deadCard)]);
+  const deadCard = await po.p.locator('main:visible ul[aria-label="Kesehatan tiap layanan"] > li', { hasText: "PT Klinik Tenang Sintetis" }).filter({ hasText: "Pekerjaan latar" }) /* W12: the card now titles the provider, the clinic below (636c23a2) */.evaluate((e: Element) => e.textContent ?? "");
+  flow.push(["outbox dead letter: '1 proses sistem gagal dan berhenti dicoba' and 'Tidak diukur' for 24-hour failures, in the table and the card",
+    /1 proses sistem gagal dan berhenti dicoba/.test(deadRow) && /Tidak diukur/.test(deadRow) && /1 proses sistem gagal dan berhenti dicoba/.test(deadCard) && /Gagal 24 jamTidak diukur/.test(deadCard)]);
   await po.p.getByRole("link", { name: "SATUSEHAT" }).first().click();
   await po.p.waitForURL(/penyedia=satusehat/);
   flow.push(["the provider filter keeps SATUSEHAT rows only", !/WhatsApp keluar/.test(await po.p.locator("main:visible table:visible").innerText())]);
   await po.p.getByRole("link", { name: "Hanya yang perlu dicek" }).click();
   await po.p.waitForURL(/perlu=1/);
   flow.push(["the attention filter keeps the alerted clinic", (await po.p.locator("main:visible").innerText()).includes(seed.tenantName)]);
-  await layouts(po.p, "/vendor/kesehatan", "Kesehatan Platform", "kesehatan-po");
+  await layouts(po.p, "/vendor/kesehatan", "Kesehatan Sistem", "kesehatan-po");
   await po.c.close();
   // support
   const sup = await open(seed.vendor.sup);
-  const supNav = sup.p.getByRole("navigation", { name: "Konsol Vendor" }); // W12: count in the sidebar nav (see the platform owner above)
-  await supNav.getByRole("link", { name: "Tenant" }).first().waitFor();
-  flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
+  const supNav = sup.p.getByRole("navigation", { name: "Konsol Pengelola" }); // W12: count in the sidebar nav (see the platform owner above)
+  await supNav.getByRole("link", { name: "Klinik" }).first().waitFor();
+  flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 1]);
   await sup.p.goto(`${VENDOR}/vendor/kesehatan`);
-  await sup.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
+  await sup.p.getByRole("heading", { name: "Kesehatan Sistem" }).waitFor();
   flow.push(["support: no sentinel", !leak(await sup.p.content())]);
   await sup.c.close();
   // vendor finance: absent from the nav, the URL shows the permission state
   const fin = await open(seed.vendor.fin);
-  flow.push(["vendor finance has no Kesehatan Platform link (NAV-1: absent)", (await fin.p.getByRole("link", { name: "Kesehatan Platform" }).count()) === 0]);
+  flow.push(["vendor finance has no Kesehatan Sistem link (NAV-1: absent)", (await fin.p.getByRole("link", { name: "Kesehatan Sistem" }).count()) === 0]);
   await fin.p.goto(`${VENDOR}/vendor/kesehatan`);
-  const denied = await fin.p.getByText("Anda tidak memiliki akses ke Kesehatan Platform.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  const denied = await fin.p.getByText("Anda tidak memiliki akses ke Kesehatan Sistem.").first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  // The search in the shell knows the clinics that Klinik lists for every role, so a clinic's name stands in the page's data; the page itself
+  // names no clinic, and nothing of its health (error codes, table, figures) reaches the browser.
+  const finMain = await fin.p.locator("main:visible").innerText();
   const finHtml = await fin.p.content();
+  const finLeak = finMain.includes(seed.tenantName) || /invalid_bundle|rejected_signature|health\.probe|percobaan habis|data-provider/.test(finHtml) || leak(finHtml);
   flow.push(["vendor finance by URL: the permission state", denied]);
-  flow.push(["vendor finance by URL: no clinic data", !finHtml.includes(seed.tenantName)]);
-  if (!denied || finHtml.includes(seed.tenantName)) {
+  flow.push(["vendor finance by URL: no clinic data", !finLeak]);
+  if (!denied || finLeak) {
     report.finance = { url: await fin.p.evaluate(() => location.href), main: (await fin.p.locator("main:visible").innerText().catch((e: unknown) => String(e))).slice(0, 400),
       tenantAt: finHtml.includes(seed.tenantName) ? finHtml.slice(Math.max(0, finHtml.indexOf(seed.tenantName) - 200), finHtml.indexOf(seed.tenantName) + 60) : null };
   }

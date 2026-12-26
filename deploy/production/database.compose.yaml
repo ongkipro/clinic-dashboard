@@ -11,6 +11,8 @@
 services:
   postgres:
     build: ops/pgbackrest
+    # A refused row never reaches the server log: without this PostgreSQL writes the whole row (a patient's name, birth date) as DETAIL.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     # tini is the image's PID 1 (HYG-005); no `init: true` here.
     stop_grace_period: 60s
     environment:

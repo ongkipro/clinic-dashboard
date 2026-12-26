@@ -1,0 +1,128 @@
+/* The rows of a FormSection (form-page.tsx), as Volum's settings card: a hairline above every row; label and help at the left, the field at
+   the right once the card itself has 36rem (large text keeps them under each other). A <Field> (ui/field.tsx) that is a direct child is
+   laid out here, so a form gets the look without changing its fields. */
+.rows {
+  container-type: inline-size;
+}
+.list > :not([type="hidden"]) {
+  border-top: 1px solid var(--border);
+  padding: 16px;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+@container (min-width: 36rem) {
+  .list > :not([type="hidden"]) {
+    padding: 20px 24px;
+  }
+  .row,
+  .list > [data-slot="field"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: 24px;
+  }
+  .list > [data-slot="field"] {
+    grid-template-rows: auto 1fr;
+    row-gap: 4px;
+  }
+  .list > [data-slot="field"] > * {
+    grid-column: 2;
+  }
+  .list > [data-slot="field"] > label {
+    grid-area: 1 / 1;
+  }
+  .list > [data-slot="field"] > label + * {
+    grid-row: 1 / span 2;
+    align-self: start; /* a long help text never stretches the field */
+  }
+  /* the help of a Field (its id ends in -h) goes under the label; the error stays under the control */
+  .list > [data-slot="field"] > p[id$="-h"] {
+    grid-area: 2 / 1;
+  }
+}
+/* From here one column of rows leaves room at the right instead of drawing a longer field (ADAPTIVE.md 4.5) … */
+@container (min-width: 65em) {
+  .row,
+  .list > [data-slot="field"] {
+    grid-template-columns: minmax(0, 20em) minmax(0, 40em);
+  }
+}
+/* … and from here two rows stand beside each other, read from left to right; what is no row (a table, a notice) keeps the whole width. */
+@container (min-width: 76em) {
+  .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-x: clip;
+  }
+  .list > :not(.row, [data-slot="field"]),
+  .list > :has(textarea, table) {
+    grid-column: 1 / -1;
+  }
+  .row,
+  .list > [data-slot="field"] {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+  /* over the whole row the label keeps the width it has in half of it, and the text stays readable */
+  .list > .row:has(textarea, table),
+  .list > [data-slot="field"]:has(textarea, table) {
+    grid-template-columns: calc(50% / 3 - 16px) minmax(0, 64em);
+  }
+  /* a card with one row that is no field (a link to another page, a value) has no empty half */
+  .list > .row:only-child:not(:has(input:not([type="hidden"]))) {
+    grid-column: 1 / -1;
+  }
+  /* the hairline over a row that stands alone goes on over the empty half */
+  .list > :is(.row, [data-slot="field"])::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 100%;
+    width: 100%;
+    border-top: 1px solid var(--border);
+  }
+}
+/* `stacked`: label over field. One, two or three fields beside each other by the card's own width, 21 to 38em each. */
+.stack {
+  container-type: inline-size;
+  padding: 0 16px 16px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.fields > :not([data-slot="field"]),
+.fields > :has(textarea) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 700px) {
+  .stack {
+    padding: 0 24px 24px;
+  }
+}
+@container (min-width: 44em) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 84em) {
+  .fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* A side without a field in it stays in view, where the window is high enough for it. */
+@container page (min-width: 78em) {
+  .side:not(:has(input:not([type="hidden"]), textarea, select, [role="combobox"])) {
+    align-self: start;
+  }
+  @media (min-height: 40rem) {
+    .side:not(:has(input:not([type="hidden"]), textarea, select, [role="combobox"])) {
+      position: sticky;
+      top: calc(72px + var(--notice, 0px));
+    }
+  }
+}

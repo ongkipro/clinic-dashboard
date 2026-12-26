@@ -10,7 +10,7 @@ import { accessLog, call, CAPABILITY_LABEL, duties, endMembership, permissionMat
 import { activeContext, ContextSwitchError, switchContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { AccountExistsError, createAuth } from "../../src/auth/server";
-import { acceptInvite, acceptWithNewAccount, adminMayTouch, cancelInvite, invite, listInvitations, listStaff, lookupInvite, manageableSessions } from "../../src/modules/org/staff/staff";
+import { acceptInvite, acceptWithNewAccount, adminMayTouch, cancelInvite, invitationCard, invite, listInvitations, listStaff, lookupInvite, manageableSessions, renewInvite } from "../../src/modules/org/staff/staff";
 import { BASE_URL, Client, PASSPHRASE } from "../auth/helpers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -301,6 +301,33 @@ describe("Undangan (UX-3)", () => {
     expect(await code(acceptInvite(app, c.token, cAcc))).toBe("ERR_NOT_FOUND");
   });
 
+  it("Kirim Ulang ends the old link and names the same person again; the card tells who invites and until when to the holder of an open link only", async () => {
+    const own = await person(A, ["owner"]);
+    const ap = await person(A, ["admin_pusat"]);
+    const other = await person(B, ["owner"]);
+    const a = await as(own, (db) => invite(db, { email: "r.renew@klinik-sintetis.test", name: "R Renew", roles: ["nurse"], branchIds: [A.b1] }));
+    expect(await invitationCard(app, a.token)).toMatchObject({ invitedBy: expect.any(String), branches: [expect.any(String)], expiresAt: expect.any(Date) });
+    expect(await code(as(other, (db) => renewInvite(db, a.invitationId)))).toBe("ERR_NOT_FOUND"); // another clinic
+    const n = await as(own, (db) => renewInvite(db, a.invitationId));
+    expect(n).toMatchObject({ email: "r.renew@klinik-sintetis.test", name: "R Renew", roles: ["nurse"] });
+    expect([await lookupInvite(app, a.token), await invitationCard(app, a.token)]).toEqual([null, null]);
+    expect(await lookupInvite(app, n.token)).toMatchObject({ displayName: "R Renew", roles: ["nurse"] });
+    expect(await code(as(own, (db) => renewInvite(db, a.invitationId)))).toBe("ERR_NOT_FOUND"); // a second press
+    // A lapsed one is invited again; Admin Pusat never renews what only the Owner may send, and the refusal leaves the old link as it was.
+    await h.admin.query(`update staff_invitations set invited_at = now() - interval '9 days', expires_at = now() - interval '1 day' where email = 'r.renew@klinik-sintetis.test'`);
+    const lapsed = (await as(own, listInvitations)).find((i) => i.email === "r.renew@klinik-sintetis.test" && i.state === "expired")!;
+    expect(await code(as(own, (db) => renewInvite(db, lapsed.id)))).toBe("ok");
+    // Replaced by a newer invitation with another role, which was withdrawn: an old page brings back neither the person nor the old role.
+    const old = await as(own, (db) => invite(db, { email: "r.old@klinik-sintetis.test", name: "R Old", roles: ["nurse"], branchIds: [A.b1] }));
+    await h.admin.query(`update staff_invitations set invited_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = $1`, [old.invitationId]);
+    const newer = await as(own, (db) => invite(db, { email: "r.old@klinik-sintetis.test", name: "R Old", roles: ["bc"], branchIds: [A.b1] }));
+    await as(own, (db) => cancelInvite(db, newer.invitationId));
+    expect(await code(as(own, (db) => renewInvite(db, old.invitationId)))).toBe("ERR_NOT_FOUND");
+    const fin = await as(own, (db) => invite(db, { email: "r.fin@klinik-sintetis.test", name: "R Fin", roles: ["finance"], branchIds: [] }));
+    expect(await code(as(ap, (db) => renewInvite(db, fin.invitationId)))).toBe("ERR_NOT_FOUND");
+    expect(await invitationCard(app, fin.token)).toMatchObject({ branches: [] });
+  });
+
   it("Admin Pusat invites Level 3 roles only; a branch role needs a branch; one pending invitation per email; members are not re-invited", async () => {
     const ap = await person(A, ["admin_pusat"]);
     expect(await code(as(ap, (db) => invite(db, { email: "x.fin@klinik-sintetis.test", name: "X Fin", roles: ["finance"], branchIds: [] })))).toBe("ERR_FORBIDDEN");
@@ -392,6 +419,20 @@ describe("Undangan (UX-3)", () => {
     expect((await as(own, listInvitations)).find((i) => i.id === i3.invitationId)!.state).toBe("cancelled");
     const log = await as(own, (db) => accessLog(db));
     expect(log.filter((l) => l.reason === "invitation_cancelled").map((l) => l.objectId)).toEqual(expect.arrayContaining([i1.invitationId, i3.invitationId]));
+  });
+
+  it("an open invitation dies when the clinic is closed, already when its link is opened (0441)", async () => {
+    const t = await tenant("PT Tutup Sintetis");
+    const own = await person(t, ["owner"]);
+    const inv = await as(own, (db) => invite(db, { email: "tutup@klinik-sintetis.test", name: "Tutup", roles: ["bc"], branchIds: [t.b1] }));
+    const acc = (await h.admin.query(`insert into auth_user (name, email) values ('X', 'tutup@klinik-sintetis.test') returning id`)).rows[0].id as string;
+    const state = (s: string) => h.admin.query(`update tenants_registry set lifecycle_state = $2 where id = $1`, [t.tenantId, s]);
+    await state("exit"); // still at work while its data is being handed over
+    expect((await lookupInvite(app, inv.token))?.displayName).toBe("Tutup");
+    await state("closed");
+    expect(await lookupInvite(app, inv.token)).toBeNull();
+    expect(await code(acceptInvite(app, inv.token, acc))).toBe("ERR_NOT_FOUND");
+    expect((await h.admin.query(`select count(*)::int n from memberships where account_id = $1`, [acc])).rows[0].n).toBe(0);
   });
 
   it("two accepts of one link at once create one membership", async () => {

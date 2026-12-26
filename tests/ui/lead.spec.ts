@@ -1,8 +1,9 @@
 // T-092 browser evidence (Lead & Pipeline, UX-18, PR-29) at 390/820/1180/1440 and 200 % text: the Kemang BC sees Kemang's open leads,
 // takes Rina (Ambil), marks her contacted, then cannot mark her booked without an appointment ("Belum ada janji temu"); Citra arrived with an
-// unpaid invoice: "Belum ada pembayaran untuk konversi" and Tandai Bayar refused (Scenario PR-29); Dewi paid: converts (Bayar); Eka lost with
-// a reason, then reopened; Tambah Lead; the Hilang filter empty (filtered-empty, the segment bar stays); Tindak Lanjut is an honest blocked
-// state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked and adds a campaign (Kampanye); the auditor reads
+// unpaid invoice: "Pasien ini belum membayar" and Tandai Bayar refused (Scenario PR-29); Dewi paid: converts (Bayar); Eka lost with
+// a reason, then reopened; Tambah Lead; the Hilang filter empty (filtered-empty, the filter row stays); Tindak Lanjut is an honest blocked
+// state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked, reaches Tindak Lanjut with one tap on a phone and adds a
+// campaign (Kampanye); the auditor reads
 // masked without forms; the owner reads names without forms.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/lead.spec.ts out-dir
 // Seed: tests/ui/seeds/lead.seed.ts — run: pnpm ui:run tests/ui/lead.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -10,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -41,7 +43,7 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>; getAttribute(n: string): Promise<string | null>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>;
 };
 type Page = {
@@ -62,8 +64,10 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
@@ -72,7 +76,7 @@ async function measure(page: Page, key: string, shot?: string) {
     const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     const box = (e: Element) => (["checkbox", "radio"].includes((e as HTMLInputElement).type) && (e.closest("label") ?? e.closest("li")) ? (e.closest("label") ?? e.closest("li"))! : e);
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       smallest: ctl.map((e) => [Math.round(box(e).getBoundingClientRect().height), `${box(e).tagName}.${(box(e).getAttribute("type") ?? "")}:${(box(e).textContent ?? "").trim().slice(0, 30)}`] as const)
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
       squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
@@ -82,7 +86,7 @@ async function measure(page: Page, key: string, shot?: string) {
         const lh = parseFloat(cs.lineHeight) || em * 1.2;
         return !e.classList.contains("sr-only") && cs.display !== "inline" && r.width > 0 && r.width < 4 * em && r.height > 3 * lh && (e.textContent ?? "").trim().length > 4;
       }).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}:${(e.textContent || "").trim().slice(0, 30)}`),
-      overflowBy: document.documentElement.scrollWidth > innerWidth
+      overflowBy: document.documentElement.scrollWidth > document.documentElement.offsetWidth
         ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth).slice(0, 4).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 50)}@${e.getBoundingClientRect().right.toFixed(1)}`)
         : [],
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
@@ -96,7 +100,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -106,7 +110,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -130,7 +134,7 @@ try {
   // Kemang BC: the list, Ambil, the next steps and their facts (Scenario PR-29), lost and reopen, Tambah Lead, filters.
   const bc = await open("bc", "203.0.113.241");
   await bc.p.goto(`${BASE}/lead`);
-  await bc.p.getByRole("list", { name: "Lead" }).waitFor();
+  await bc.p.getByRole("table", { name: "Daftar lead" }).waitFor(); // no lead is open: the list has the page, as a table
   const l0 = await main(bc.p);
   flow.push(["the Kemang BC sees Kemang's open leads with stage, source, campaign and the response SLA",
     /Rina Sintetis/.test(l0) && /Budi Sintetis/.test(l0) && /Citra Pasien Sintetis/.test(l0) && /Dewi Pasien Sintetis/.test(l0) && /Eka Sintetis/.test(l0)
@@ -148,7 +152,7 @@ try {
   // does the step after it (HYG-AUDIT-70: the old spec reloaded and then looked for a result list that a reload clears).
   const search = async () => {
     await bc.p.getByLabel("Cari pasien", { exact: true }).fill("Rina Pasien");
-    await bc.p.getByRole("button", { name: "Cari", exact: true }).click();
+    await bc.p.getByRole("search", { name: "Cari pasien untuk lead" }).getByRole("button", { name: "Cari", exact: true }).click();
     await bc.p.getByRole("list", { name: "Hasil pencarian pasien" }).waitFor();
   };
   await search();
@@ -165,11 +169,11 @@ try {
   await bc.p.goto(`${BASE}/lead/${L.citra}`);
   await stageForm(bc.p).waitFor();
   const c0 = await main(bc.p);
-  flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Belum ada pembayaran untuk konversi", /Datang/.test(c0) && /Belum ada pembayaran untuk konversi/.test(c0)
-    && /Citra Pasien Sintetis/.test(c0) && /No\. RM RM-/.test(c0)]);
+  flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Pasien ini belum membayar", /Datang/.test(c0) && /Pasien ini belum membayar, jadi lead belum bisa ditandai bayar/.test(c0)
+    && /Citra Pasien Sintetis/.test(c0) && /No\. RM\s*RM-/.test(c0)]);
   await layouts(bc.p, `/lead/${L.citra}`, "detail-unpaid");
   await stageForm(bc.p).getByRole("button", { name: "Tandai Bayar" }).click();
-  await bc.p.getByRole("alert").filter({ hasText: "Belum ada pembayaran untuk konversi" }).first().waitFor();
+  await bc.p.getByRole("alert").filter({ hasText: "Pasien ini belum membayar" }).first().waitFor();
   await bc.p.reload();
   await stageForm(bc.p).waitFor();
   flow.push(["Scenario PR-29: Tandai Bayar refused; the lead stays Datang", /Datang/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);
@@ -184,7 +188,8 @@ try {
   await bc.p.locator("summary", { hasText: "Tandai Hilang…" }).click();
   const lf = bc.p.getByRole("form", { name: "Tandai hilang" });
   await pickOption(lf.getByLabel("Alasan hilang"), "lainnya");
-  flow.push(["Lainnya asks for a note", (await lf.getByLabel("Catatan").count()) === 1]);
+  await lf.getByLabel("Catatan", { exact: true }).waitFor();
+  flow.push(["Lainnya asks for a note", (await lf.getByLabel("Catatan", { exact: true }).count()) === 1]);
   await pickOption(lf.getByLabel("Alasan hilang"), "harga");
   await lf.getByRole("button", { name: "Tandai Hilang" }).click();
   await bc.p.getByText("Lead ditandai hilang.").first().waitFor();
@@ -195,8 +200,14 @@ try {
   flow.push(["Buka Kembali returns the lead to Baru", /Baru/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);
   await bc.p.goto(`${BASE}/lead?tahap=lost`);
   await bc.p.getByText("Tidak ada lead untuk filter ini.").first().waitFor();
-  flow.push(["Hilang with none: filtered-empty with a clear link; the segment bar stays", (await bc.p.getByRole("link", { name: "Hapus Filter" }).count()) >= 1
-    && (await bc.p.getByRole("navigation", { name: "Bagian Lead" }).count()) === 1]);
+  // The stages are one menu: its button names the open one, and in the menu that row is the current one.
+  await bc.p.locator("main:visible").getByRole("button", { name: "Tahap: Hilang", exact: true }).click();
+  const lost = await bc.p.getByRole("menuitem", { name: /^Hilang/ }).getAttribute("aria-current");
+  await bc.p.keyboard.press("Escape");
+  await bc.p.getByRole("menu").waitFor({ state: "hidden" });
+  flow.push(["Hilang with none: filtered-empty with a clear link; the filter row stays, with no second bar", (await bc.p.getByRole("link", { name: "Hapus Filter" }).count()) >= 1
+    && lost === "true"
+    && (await bc.p.getByLabel("Penanganan", { exact: true }).count()) === 1 && (await bc.p.getByRole("navigation", { name: "Bagian Lead" }).count()) === 0]);
   await bc.p.goto(`${BASE}/lead`);
   await bc.p.getByRole("button", { name: "Tambah Lead" }).click();
   const nf = bc.p.getByRole("form", { name: "Tambah lead" });
@@ -207,7 +218,7 @@ try {
   await bc.p.getByText("Lead disimpan.").first().waitFor();
   const f1 = await main(bc.p);
   flow.push(["Tambah Lead: the new lead opens, assigned to the BC who added it", /Fajar Sintetis/.test(f1) && /TikTok/.test(f1) && /Ditangani Anda/.test(f1)
-    // the Kontak card groups the number for reading ("+62 813-0000-0199"), so compare it without the spacing (HYG-AUDIT-70)
+    // the page head groups the number for reading ("+62 813-0000-0199"), so compare it without the spacing (HYG-AUDIT-70)
     && f1.replace(/[\s-]/g, "").includes("+6281300000199")]);
   await layouts(bc.p, "/lead?segmen=tindak-lanjut", "tindak-lanjut");
   const fu = await main(bc.p);
@@ -218,7 +229,7 @@ try {
   // Bintaro manager: none of Kemang's leads.
   const mg = await open("mgr2", "203.0.113.242", true);
   await mg.p.goto(`${BASE}/lead?tahap=all`);
-  await mg.p.getByRole("heading", { level: 1 }).waitFor();
+  await mg.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mg.p);
   const m0 = await main(mg.p);
   flow.push(["the Bintaro manager sees none of Kemang's leads", !/Rina Sintetis|Citra|Dewi|Fajar/.test(m0) && /Tidak ada lead untuk filter ini/.test(m0)]);
   await mg.c.close();
@@ -226,12 +237,20 @@ try {
   // Marketing: masked leads; Kampanye.
   const mk = await open("mk", "203.0.113.243");
   await mk.p.goto(`${BASE}/lead`);
-  await mk.p.getByRole("list", { name: "Lead" }).waitFor();
+  await mk.p.getByRole("table", { name: "Daftar lead" }).waitFor();
   const k0 = await main(mk.p);
   flow.push(["marketing reads masked (no names without marketing consent), no forms", /Kontak tersembunyi/.test(k0) && !/Rina Sintetis|Citra Pasien|Fajar/.test(k0)
     && /Mode baca/.test(k0) && (await mk.p.getByRole("form").count()) === 0]);
+  await mk.p.setViewportSize({ width: 390, height: 844 });
+  await mk.p.goto(`${BASE}/lead`);
+  await mk.p.getByRole("list", { name: "Daftar lead" }).waitFor();
+  await mk.p.locator("main:visible").getByRole("link", { name: "Tindak Lanjut", exact: true }).click(); // one tap: no menu first
+  await mk.p.waitForURL(/segmen=tindak-lanjut/);
+  await mk.p.getByRole("heading", { level: 1, name: "Tindak Lanjut" }).waitFor();
+  flow.push(["marketing on a phone: Tindak Lanjut is one tap from Lead, and links back", (await mk.p.locator("main:visible").getByRole("link", { name: "Lead & Pipeline" }).count()) === 1]);
+  await mk.p.setViewportSize({ width: 1440, height: 900 });
   await mk.p.goto(`${BASE}/lead?segmen=kampanye`);
-  await mk.p.getByRole("list", { name: "Kampanye" }).waitFor();
+  await mk.p.getByRole("table", { name: "Kampanye" }).waitFor();
   await mk.p.getByRole("button", { name: "Tambah Kampanye" }).click();
   const cf = mk.p.getByRole("form", { name: "Tambah kampanye" });
   await cf.getByLabel("Nama").fill("Promo Desember");
@@ -240,22 +259,22 @@ try {
   await cf.getByRole("button", { name: "Simpan" }).click();
   await mk.p.getByText("Kampanye disimpan.").first().waitFor();
   await mk.p.reload();
-  await mk.p.getByRole("list", { name: "Kampanye" }).waitFor();
+  await mk.p.getByRole("table", { name: "Kampanye" }).waitFor();
   const k1 = await main(mk.p);
-  flow.push(["marketing adds a campaign; Kampanye lists both with their lead counts", /Promo Desember/.test(k1) && /promo-des · TikTok · 0 lead/.test(k1) && /glow-nov · Instagram · 2 lead/.test(k1)]);
+  flow.push(["marketing adds a campaign; Kampanye lists both with their lead counts", /Promo Desember/.test(k1) && /promo-des\s+TikTok\s+0/.test(k1) && /glow-nov\s+Instagram\s+2/.test(k1)]);
   await layouts(mk.p, "/lead?segmen=kampanye", "kampanye");
   await mk.c.close();
 
   // Auditor: masked, no forms; owner: names, no forms.
   const au = await open("au", "203.0.113.244", true);
   await au.p.goto(`${BASE}/lead/${L.citra}`);
-  await au.p.getByRole("heading", { level: 1 }).waitFor();
+  await au.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(au.p);
   const a0 = await main(au.p);
-  flow.push(["the auditor reads masked: no name, the MRN tail only, no forms", /Kontak tersembunyi/.test(a0) && !/Citra/.test(a0) && /No\. RM \*\*\*/.test(a0) && (await au.p.getByRole("form").count()) === 0]);
+  flow.push(["the auditor reads masked: no name, the MRN tail only, no forms", /Kontak tersembunyi/.test(a0) && !/Citra/.test(a0) && /No\. RM\s*\*\*\*/.test(a0) && (await au.p.getByRole("form").count()) === 0]);
   await au.c.close();
   const own = await open("own", "203.0.113.245", true);
   await own.p.goto(`${BASE}/lead`);
-  await own.p.getByRole("list", { name: "Lead" }).waitFor();
+  await own.p.getByRole("table", { name: "Daftar lead" }).waitFor();
   const o0 = await main(own.p);
   // the observed page text and screen are kept as evidence (run 2's cause was inferred only)
   writeFileSync(`${OUT}/owner-list.txt`, o0);

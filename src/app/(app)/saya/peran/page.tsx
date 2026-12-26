@@ -5,12 +5,12 @@ import { PageTitle } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { SwitchBody } from "../switch-page";
 
-export const metadata: Metadata = { title: "Ganti Peran — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Ganti Peran" };
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
-      <PageTitle title="Ganti Peran" />
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title="Ganti Peran" subtitle="Menu dan data mengikuti peran yang dipilih." />
       <Suspense fallback={<LoadingList rows={3} />}>
         <SwitchBody kind="role" />
       </Suspense>

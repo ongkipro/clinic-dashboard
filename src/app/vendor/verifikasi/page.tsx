@@ -1,17 +1,26 @@
 import type { Metadata } from "next";
-import { AuthHeader } from "../../(auth)/auth-header";
+import Link from "next/link";
+import { EntryFrame } from "../../(auth)/entry-frame";
+import { needsChallenge } from "../../(auth)/step-guard";
 import { VerifyForm } from "../../(auth)/verifikasi/verify-form";
-import s from "../../(auth)/auth.module.css";
+import { DeretKlinikScene } from "../_lib/scene";
 
 export const metadata: Metadata = { title: "Verifikasi" };
 
-export default function VendorVerifikasiPage() {
+export default async function VendorVerifikasiPage() {
+  await needsChallenge("/vendor/masuk");
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <AuthHeader surface="vendor" title="Verifikasi" lead="Masukkan kode dari aplikasi autentikator untuk melanjutkan." />
-        <VerifyForm base="/vendor/api/auth" home="/vendor/tenant" signIn="/vendor/masuk" />
-      </div>
-    </main>
+    <EntryFrame
+      surface="vendor"
+      scene={<DeretKlinikScene className="block h-auto w-full" />}
+      footer={
+        <>
+          <p><Link href="/vendor/masuk" prefetch={false}>Masuk dengan akun lain</Link></p>
+          <p><Link href="/vendor/masuk/bantuan" prefetch={false}>Tidak bisa masuk?</Link></p>
+        </>
+      }
+    >
+      <VerifyForm base="/vendor/api/auth" home="/vendor" signIn="/vendor/masuk" renew="/vendor/masuk/autentikator-baru" />
+    </EntryFrame>
   );
 }

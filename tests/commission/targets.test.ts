@@ -29,6 +29,7 @@ import { changeSetting } from "../../src/modules/settings/settings";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -60,15 +61,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, branch: string) {
   for (const [kind, b] of [["str", null], ["sip", branch]] as const) {
     const id = (await h.admin.query(
@@ -191,7 +183,7 @@ describe("scenario PR-47: a BC target of Rp50,000,000 and Target Saya", () => {
     // a refund this month reduces this month's attainment
     const r = await sale({ name: "Pasien Refund" });
     await pay(r);
-    await as(FO, (db) => requestRefund(db, key(), r.line, { amount: 4_000_000, reason: "Sebagian dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), r.line, { amount: 4_000_000, reason: "Sebagian dikembalikan" }));
     expect((await as(BC, (db) => myTarget(db, month(0)))).closing_value_actual).toBe(before + 6_000_000);
     // a written-off receivable's line is excluded (BILL-23), the collected part included before the write-off
     // (a receivable comes from a performed addition released unpaid: the initial bill is paid first, the start gate needs it)

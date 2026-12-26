@@ -11,6 +11,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -64,8 +65,10 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
@@ -74,7 +77,7 @@ async function measure(page: Page, key: string, shot?: string) {
     const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     const box = (e: Element) => (["checkbox", "radio"].includes((e as HTMLInputElement).type) && (e.closest("label") ?? e.closest("li")) ? (e.closest("label") ?? e.closest("li"))! : e);
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       smallest: ctl.map((e) => [Math.round(box(e).getBoundingClientRect().height), `${box(e).tagName}.${(box(e).getAttribute("type") ?? "")}:${(box(e).textContent ?? "").trim().slice(0, 30)}`] as const)
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
       squeezed: [...document.querySelectorAll("main dd, main dt, main p, main span")].filter((e) => {
@@ -96,7 +99,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -105,7 +108,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -167,7 +170,7 @@ try {
     await own.p.getByText("Instruksi pembayaran dibuat").first().waitFor();
     const after = await list(own.p).locator(":scope > li").filter({ hasText: cur.number }).innerText();
     flow.push(["keyboard Bayar (arrow keys, Tab, Enter): success notice; the VA instruction and the total incl. the channel fee; no second Bayar",
-      focused === "Bayar" && /Nomor VA:/.test(after) && /Total dibayar[\s\S]*biaya channel/.test(after)
+      focused === "Bayar" && /Nomor VA:/.test(after) && /Total dibayar[\s\S]*tanpa biaya tambahan/.test(after)
         && (await list(own.p).locator(":scope > li").filter({ hasText: cur.number }).getByRole("button", { name: "Bayar" }).count()) === 0 && !leak(await own.p.content())]);
     await layouts(own.p, "/saya/tagihan-server", "owner-paying");
     // review r1 P1: QRIS — the instruction is a scannable code. An independent decoder (jsQR, outside the app; QR_DECODER_DIR) reads the
@@ -187,7 +190,7 @@ try {
     const decoded = jsQR(new Uint8ClampedArray(img.data), img.width, img.height)?.data ?? "";
     const qText = await qItem().innerText();
     flow.push(["QRIS: the code renders and decodes (independent decoder) to the provider payload; amount, channel fee and expiry visible", /^000201/.test(decoded)
-      && decoded === (await qItem().locator("pre").textContent())?.trim() && /Total dibayar[\s\S]*biaya channel[\s\S]*bayar sebelum/.test(qText) && !leak(await own.p.content())]);
+      && decoded === (await qItem().locator("pre").textContent())?.trim() && /Total dibayar[\s\S]*tanpa biaya tambahan[\s\S]*Bayar sebelum/.test(qText) && !leak(await own.p.content())]);
     await own.p.setViewportSize({ width: 390, height: 900 });
     await own.p.screenshot({ path: `${OUT}/owner-qris-390.png`, fullPage: true });
     await own.p.setViewportSize({ width: 1440, height: 900 });
@@ -203,20 +206,20 @@ try {
     }
     const mgr = await open("mgr", "203.0.113.34");
     await mgr.p.goto(`${BASE}/saya/tagihan-server`);
-    await mgr.p.getByRole("heading", { level: 1 }).waitFor();
+    await mgr.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mgr.p);
     flow.push(["a manager has no access (permission state)", /Anda tidak memiliki akses ke tagihan server/.test(await main(mgr.p)) && (await mgr.p.getByRole("form").count()) === 0]);
     await layouts(mgr.p, "/saya/tagihan-server", "tanpa-akses");
     await mgr.c.close();
     const ob = await open("ownb", "203.0.113.35");
     await ob.p.goto(`${BASE}/saya/tagihan-server`);
-    await ob.p.getByRole("heading", { level: 1 }).waitFor();
-    flow.push(["a clinic without invoices sees the empty state", /Belum ada tagihan biaya server dari vendor/.test(await main(ob.p))]);
+    await ob.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(ob.p);
+    flow.push(["a clinic without invoices sees the empty state", /Belum ada tagihan biaya server/.test(await main(ob.p))]);
     await ob.c.close();
   } else {
     const fin = await open("fin", "203.0.113.36");
     await fin.p.goto(`${BASE}/saya/tagihan-server`);
     await list(fin.p).waitFor();
-    flow.push(["blocked: the fee bearer undecided → \"Pembayaran belum tersedia\" and no Bayar anywhere", /Pembayaran belum tersedia/.test(await main(fin.p))
+    flow.push(["blocked: the fee bearer undecided and no approved account → \"Hubungi KlinikMu\" and no Bayar anywhere", /Hubungi KlinikMu untuk cara membayar/.test(await main(fin.p))
       && (await fin.p.getByRole("button", { name: "Bayar" }).count()) === 0]);
     await layouts(fin.p, "/saya/tagihan-server", "finance-blocked");
     flow.push(["nothing secret on the blocked page", !leak(await fin.p.content())]);

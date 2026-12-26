@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stage = vi.hoisted(() => vi.fn());
+const page = vi.hoisted(() => ({ stale: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -16,7 +17,7 @@ vi.mock("../../src/modules/org/context/store", () => ({
   })),
   appPool: vi.fn(async () => ({})),
 }));
-vi.mock("../../src/modules/org/context/context", () => ({ STALE_CONTEXT: "stale", staleContext: () => false }));
+vi.mock("../../src/modules/org/context/context", () => ({ STALE_CONTEXT: "stale", staleContext: () => page.stale }));
 vi.mock("../../src/db/rls/context", () => ({
   withTenantContext: vi.fn(async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) =>
     fn({ query: async () => ({ rows: [{ id: "00000000-0000-7000-8000-0000000000cc", code: "jkt" }] }) })),
@@ -33,12 +34,13 @@ vi.mock("../../src/modules/import", async (orig) => ({
   stageForApproval: stage,
 }));
 
+const { executorPool, ExecutorUnavailableError } = await import("../../src/app/(app)/pasien/impor/executor");
 const { stageImportBatchAction } = await import("../../src/app/(app)/pasien/impor/actions");
 
 const form = (key: string) => {
   const f = new FormData();
   f.set("key", key);
-  f.set("payload_json", JSON.stringify({ cutoverDate: "2026-11-25", patients: [] }));
+  f.set("cutover", "2026-11-25");
   return f;
 };
 const ok = { batchId: randomUUID(), state: "validated", validationRevision: 1, rowCount: 1, validatedManifestSha256: "a".repeat(64) };
@@ -60,7 +62,7 @@ describe("stageImportBatchAction key rule (HYG-AUDIT-5 F3)", () => {
     const s2 = await stageImportBatchAction(s1, form(key));
     expect(stage.mock.calls[1][1].commandKey).toBe(key.toLowerCase());
     expect(s2.n).toBe(5);
-    expect(s2.ok).toMatch(/sudah tersimpan sebelumnya; tidak ada batch baru/);
+    expect(s2.ok).toMatch(/sudah tersimpan sebelumnya, jadi tidak ada batch baru/);
 
     // A fresh stage is a known answer too.
     stage.mockResolvedValueOnce(ok);
@@ -72,6 +74,31 @@ describe("stageImportBatchAction key rule (HYG-AUDIT-5 F3)", () => {
     expect(s4.n).toBe(7);
     expect(s4.ok).toBeUndefined();
     expect(s4.error).toMatch(/berbeda dari batch yang sudah tersimpan/);
+  });
+
+  it("takes the CSV files only: a posted JSON payload is not read (owner question 20)", async () => {
+    stage.mockResolvedValue(ok);
+    const f = form(randomUUID());
+    f.set("payload_json", JSON.stringify({ patients: [{ externalId: "X1" }] }));
+    f.set("sheet_patients", "kode_pasien,nama,tanggal_lahir,jenis_kelamin,kode_cabang\nA1,Satu Contoh,1990-05-17,perempuan,JKT\n");
+    await stageImportBatchAction({}, f);
+    expect(stage.mock.calls[0][1].input).toMatchObject({ cutoverDate: "2026-11-25", patients: [{ externalId: "A1" }], packages: [] });
+    stage.mockClear();
+    f.set("sheet_patients", "nama\nSatu Contoh\n");
+    expect((await stageImportBatchAction({}, f)).error).toMatch(/belum bisa dibaca/);
+    expect(stage).not.toHaveBeenCalled();
+  });
+
+  it("a refusal before staging keeps n: after an unknown outcome the key is the one to keep (HYG-AUDIT-96)", async () => {
+    page.stale = true;
+    expect(await stageImportBatchAction({ n: 4 }, form(randomUUID()))).toMatchObject({ n: 4, error: "stale" });
+    page.stale = false;
+    const f = form(randomUUID());
+    f.set("sheet_patients", "nama\nSatu Contoh\n");
+    expect(await stageImportBatchAction({ n: 4 }, f)).toMatchObject({ n: 4, error: expect.stringMatching(/belum bisa dibaca/) });
+    vi.mocked(executorPool).mockRejectedValueOnce(new ExecutorUnavailableError());
+    expect(await stageImportBatchAction({ n: 4 }, form(randomUUID()))).toMatchObject({ n: 4, error: expect.stringMatching(/belum disiapkan/) });
+    expect(stage).not.toHaveBeenCalled();
   });
 
   it("refuses a form without a valid key before staging anything", async () => {

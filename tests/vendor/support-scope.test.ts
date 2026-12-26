@@ -16,6 +16,7 @@ import { onboardingAccess } from "../../src/modules/vendor/onboarding/onboarding
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { decideScope, sessionLog, sessionsForOwner, type SessionEvent, type SessionLog } from "../../src/modules/vendor/support/scope";
 import { endSessionAsOwner, extendSession, openSession, SupportBindError, withSupportSession } from "../../src/modules/vendor/support/support";
+import { readApproved, viewable } from "../../src/modules/vendor/support/view";
 import { advanceTenant } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -162,6 +163,35 @@ describe("scenarios PR-60", () => {
     expect((await h.admin.query(`select staff_id from audit_events where object_id = $1 and reason_code = 'support_scope_approved'`, [s.id])).rows[0].staff_id).toBe(a.ownerStaff);
   });
 
+  it("ACCESS-23 (0226): a session cannot ask for a record, photo, consent or chat, and one approved before reads nothing of it", async () => {
+    const a = await clinic();
+    const count = async () => (await h.admin.query(`select count(*)::int c from support_sessions where tenant_id = $1`, [a.tenantId])).rows[0].c;
+    const had = await count();
+    for (const t of ["examinations", "record_versions", "clinical_media", "consents", "conversations", "messages", "prescriptions"]) {
+      expect(await code(open(supTok, a, [`public.${t}`])), t).not.toBe("ok");
+      expect(await code(open(supTok, a, ["public.branches", `public.${t}`])), t).not.toBe("ok");
+    }
+    expect(await count()).toBe(had);
+    // A session approved while the table was still readable stops at once when the class becomes 'never'.
+    await h.admin.query(`insert into ${CLINICAL} (tenant_id, note) values ($1, 'catatan klinis sintetis')`, [a.tenantId]);
+    const s = await open(supTok, a, ["public.branches", CLINICAL], 30);
+    await asOwner(a, (db) => decideScope(db, s.id, true));
+    expect(await read(supTok, s.id, `select note from ${CLINICAL}`)).toHaveLength(1);
+    const setClass = async (c: string) => {
+      await h.admin.query(`alter table support_object_kinds disable trigger support_object_kinds_immutable`);
+      await h.admin.query(`update support_object_kinds set support_class = $1 where table_name = '${CLINICAL}'`, [c]);
+      await h.admin.query(`alter table support_object_kinds enable trigger support_object_kinds_immutable`);
+    };
+    await setClass("never");
+    try {
+      expect(await read(supTok, s.id, `select note from ${CLINICAL}`)).toEqual([]);
+      expect(await read(supTok, s.id, `select id from branches`)).toHaveLength(1);
+      expect((await asOwner(a, (db) => sessionsForOwner(db))).find((x) => x.id === s.id)?.scope).toContainEqual({ table: CLINICAL, class: "never" });
+    } finally {
+      await setClass("clinical");
+    }
+  });
+
   it("expired grant: an onboarding grant created 31 days ago, tenant not live — the catalog is denied", async () => {
     // A tenant in provisioning moved to onboarding through the console (the grant comes from the
     // lifecycle); the processor agreement is approved by its Owner first (TEN-12).
@@ -242,10 +272,11 @@ describe("the Owner's decision (TEN-14)", () => {
       values ($1, $2, 'Memeriksa data staf atas permintaan', '{public.staff}', 30, 'pending_approval') returning id`, [d.tenantId, dual])).rows[0].id;
     expect(await asOwner(d, (db) => decideScope(db, sd, true))).toMatchObject({ ok: false, reason: "approver_is_requester" });
     expect(await asOwner(d, (db) => decideScope(db, sd, false))).toEqual({ ok: true, decision: "rejected" });
-    // Closed tenant.
+    // Closed tenant: a request that began before the closure (after it the account opens nothing, 0458).
+    const cx = await resolveContext(app, a.ownerAcc, { tenantId: a.tenantId, actingRole: "owner" });
     await h.admin.query(`update tenants_registry set lifecycle_state = 'closed' where id = $1`, [a.tenantId]);
-    expect((await asOwner(a, (db) => sessionsForOwner(db))).find((r) => r.id === s1.id)).toMatchObject({ state: "pending_approval", needs_approval: false });
-    expect(await asOwner(a, (db) => decideScope(db, s1.id, true))).toMatchObject({ ok: false, reason: "tenant_closed" });
+    expect((await withTenantContext(app, cx, (db) => sessionsForOwner(db))).find((r) => r.id === s1.id)).toMatchObject({ state: "pending_approval", needs_approval: false });
+    expect(await withTenantContext(app, cx, (db) => decideScope(db, s1.id, true))).toMatchObject({ ok: false, reason: "tenant_closed" });
     expect((await chain(a.tenantId, s1.id)).map((r) => r.reason_code)).toEqual(["awaiting_owner", "support_scope_tenant_closed"]);
   });
 
@@ -402,5 +433,50 @@ describe("read listing grouped by session (TEN-14)", () => {
     await expect(app.query(`select support_read_row_exists('public.branches', $1, $1)`, [crypto.randomUUID()])).rejects.toMatchObject({ code: "42501" });
     await expect(consoleDb.query(`select support_session_owner_decide($1, true)`, [crypto.randomUUID()])).rejects.toMatchObject({ code: "42501" });
     await expect(opDb.query(`select support_sessions_for_owner()`)).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("the data page of a session (VW-5)", () => {
+  const show = (tok: string, id: string, scope: string[]) => readApproved(consoleDb, opDb, as(tok), id, scope);
+
+  it("every view runs under the login of a session and answers for its columns", async () => {
+    const a = await clinic();
+    const all = (await h.admin.query(`select table_name t from support_object_kinds where support_class <> 'never' order by 1`)).rows.map((r) => r.t as string).filter(viewable);
+    expect(all).toContain("public.waba_accounts");
+    const s = await open(supTok, a, all);
+    if (s.state === "pending_approval") await asOwner(a, (db) => decideScope(db, s.id, true));
+    const got = await show(supTok, s.id, all);
+    expect(got.map((v) => v.table)).toEqual(all);
+    for (const v of got) for (const r of v.rows) expect(Object.keys(r).sort(), v.table).toEqual(v.columns.map(([k]) => k).sort());
+    expect(got.find((v) => v.table === "public.branches")!.rows).toMatchObject([{ nama: "Cabang Satu", kode: "B1", zona: "Asia/Jakarta" }]);
+  });
+
+  it("shows only what was approved, of this clinic only; a name of another kind stays closed; the clinic sees the opening and the rows", async () => {
+    const a = await clinic();
+    const other = await clinic();
+    await h.admin.query(`insert into branch_hours (tenant_id, branch_id, weekday, opens, closes) values ($1, $2, 1, '09:00', '17:00'), ($3, $4, 2, '10:00', '18:00')`, [a.tenantId, a.branchId, other.tenantId, other.branchId]);
+    const scope = ["public.branch_hours"];
+    const s = await open(supTok, a, scope);
+    expect(await show(supTok, s.id, scope)).toEqual([expect.objectContaining({ table: "public.branch_hours", more: false, rows: [{ cabang: `Cabang ${a.branchId.slice(-4)}`, hari: 1, buka: "09:00", tutup: "17:00" }] })]);
+    // asked for more than was approved: row security answers with nothing
+    expect((await show(supTok, s.id, ["public.branches", ...scope])).map((v) => v.rows.length)).toEqual([0, 1]);
+    const log = await asOwner(a, (db) => sessionLog(db, s.id));
+    expect(readsOf(log).map((r) => r.object_kind)).toEqual(["public.branch_hours"]);
+    expect(log.events.length).toBeGreaterThan(1); // the openings stand beside the row
+    expect((await asOwner(other, (db) => sessionsForOwner(db)))).toEqual([]);
+  });
+
+  it("refused before the approval, after the end, for another person and without a session (TEN-17)", async () => {
+    const a = await clinic();
+    const scope = ["public.branches", "public.staff"];
+    const s = await open(supTok, a, scope);
+    expect(await code(show(supTok, s.id, scope))).toBe("awaiting_owner");
+    await asOwner(a, (db) => decideScope(db, s.id, true));
+    expect((await show(supTok, s.id, scope)).map((v) => v.table)).toEqual(["public.branches"]); // staff has no view: the page names it
+    expect(await code(show(sup2Tok, s.id, scope))).toBe("not_opener");
+    expect(await code(show(supTok, crypto.randomUUID(), scope))).not.toBe("ok");
+    expect(await code(show("bukan-sesi", s.id, scope))).not.toBe("ok");
+    await asOwner(a, (db) => endSessionAsOwner(db, s.id));
+    expect(await code(show(supTok, s.id, scope))).toBe("not_active");
   });
 });

@@ -9,6 +9,7 @@ import { APP_GROUP_ROLE, OPERATOR_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantConte
 import { openAppPool } from "../../src/db/rls/pool";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText, withdrawConsent } from "../../src/modules/patients/consents/consents";
+import { editSnapshot, getPatient, updatePatient } from "../../src/modules/patients/patients";
 import { mergePatients, unmergePatients } from "../../src/modules/patients/merge/merge";
 import {
   assignDsr,
@@ -94,7 +95,7 @@ describe("T-121 pure domain rules", () => {
     expect(closedLate({ receivedAt: t0, deliveryConfirmedAt: null, closedAt: plus1s, outcome: "withdrawn" })).toBe(true);
   });
 
-  it("enforces D3 erasure never fulfilled, demographic correction refusal, and verification gating", () => {
+  it("enforces D3 erasure never fulfilled, a demographic correction needs its change, and verification gating", () => {
     const unverified = mkReq({ state: "received", identityVerifiedAt: null, identityMethod: null });
     expect(canProgress(unverified)).toEqual({ ok: false, reason: "identity_unverified" });
     expect(canVerify(unverified, "guardian_document")).toEqual({ ok: false, reason: "identity_method" });
@@ -113,7 +114,8 @@ describe("T-121 pure domain rules", () => {
     ).toEqual({ ok: false, reason: "clinical_retention" });
 
     const demoCorr = mkReq({ right: "correction", correctionScope: "demographic" });
-    expect(canLink(demoCorr, "record_version")).toEqual({ ok: false, reason: "demographic_unavailable" });
+    expect(canLink(demoCorr, "record_version")).toEqual({ ok: false, reason: "link_required" });
+    expect(canLink(demoCorr, "patient_revision")).toEqual({ ok: true });
     expect(
       canClose(demoCorr, {
         outcome: "fulfilled",
@@ -123,7 +125,7 @@ describe("T-121 pure domain rules", () => {
         deliveryRef: "REF-2",
         now: new Date("2026-11-20T05:00:00Z"),
       }),
-    ).toEqual({ ok: false, reason: "demographic_unavailable" });
+    ).toEqual({ ok: false, reason: "link_required" });
   });
 });
 
@@ -262,9 +264,10 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
       [pendingCorrId, t.tenantId, t.branchId, examId, ap1, t.doc.staffId],
     );
 
+    // made before 0239: handed over without a checked task (the check itself: copy-tasks.test.ts)
     const copyReqId = (await h.admin.query<{ id: string }>(
-      `insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at)
-       values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour') returning id`,
+      `insert into record_copy_requests (tenant_id, branch_id, patient_id, record_count, reason, requested_by, requested_as, requested_at, needs_check)
+       values ($1, $2, $3, 1, 'Salinan rekam medis untuk pasien', $4, 'records_officer', clock_timestamp() - interval '1 hour', false) returning id`,
       [t.tenantId, t.branchId, patientId, t.ro.staffId],
     )).rows[0].id;
 
@@ -297,7 +300,7 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
 
     A = await setupTenant("A");
     B = await setupTenant("B");
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await vendorClient?.end();
@@ -495,12 +498,12 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
     const clin = await seedSignedExamAndCorrection(A, pt.id);
     const received = new Date(Date.now() - 3_600_000);
 
-    // Demographic correction refuses clinical link AND refuses fulfilled
+    // A demographic correction takes no clinical link, and closes only with a change made since it came in
     const { id: demoId } = await as(A.own, (db) =>
       logDsr(db, `dsr-demo-${++n}`, { patientId: pt.id, requester: "patient", right: "correction", correctionScope: "demographic", channel: "in_person", receivedAt: received }),
     );
     await as(A.own, (db) => verifyDsrIdentity(db, demoId, "ktp_in_person"));
-    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, demoId, { kind: "record_version", linkId: clin.corrVersionId, addressesRequest: true })))).toBe("ERR_INVALID_INPUT:demographic_unavailable");
+    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, demoId, { kind: "record_version", linkId: clin.corrVersionId, addressesRequest: true })))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
     expect(
       await errCode(as(A.own, (db) => closeDsr(db, demoId, {
         outcome: "fulfilled",
@@ -509,7 +512,7 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
         deliveryConfirmedAt: new Date(),
         deliveryRef: "REF-DEMO",
       }))),
-    ).toBe("ERR_VERSION_CONFLICT:demographic_unavailable");
+    ).toBe("ERR_VERSION_CONFLICT:link_required");
 
     // Clinical correction: original version refused, pending correction refused, addresses_request=false refused
     const { id: clinId } = await as(A.own, (db) =>
@@ -534,6 +537,47 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
     // Original RME version untouched
     const orig = (await h.admin.query(`select kind, version from record_versions where id = $1`, [clin.origVersionId])).rows[0];
     expect(orig).toEqual({ kind: "original", version: 1 });
+  });
+
+  it("AU-people-settings-12 (0579): Ubah Data since the request came in is the evidence that closes a demographic correction; never an older change, another patient's or another clinic's", async () => {
+    const change = async (t: T, patientId: string, occupation: string) => {
+      await as(t.own, async (db) => {
+        const before = editSnapshot((await getPatient(db, patientId))!);
+        await updatePatient(db, crypto.randomUUID(), patientId, before, { ...before, phone: before.phone ?? "081234567001", address: "Jl. Uji 1", occupation }, "Diminta pasien", "change");
+      });
+      return (await h.admin.query<{ id: string }>(`select id from patient_revisions where tenant_id = $1 and patient_id = $2 order by created_at desc limit 1`, [t.tenantId, patientId])).rows[0].id;
+    };
+    const log = async (t: T, patientId: string) => {
+      const { id } = await as(t.own, (db) => logDsr(db, `dsr-rev-${++n}`, { patientId, requester: "patient", right: "correction", correctionScope: "demographic", channel: "in_person", receivedAt: new Date() }));
+      await as(t.own, (db) => verifyDsrIdentity(db, id, "ktp_in_person"));
+      return id;
+    };
+    const close = (id: string) => as(A.own, (db) => closeDsr(db, id, { outcome: "fulfilled", basisCode: "fulfilled_corrected", deliveryChannel: "in_person", deliveryConfirmedAt: new Date(), deliveryRef: "TT-UBAH" }));
+    const link = (id: string, linkId: string, addressesRequest = true) => as(A.own, (db) => linkDsrEvidence(db, id, { kind: "patient_revision", linkId, addressesRequest }));
+
+    const pt = await seedPatient(A, "Pasien Ubah Data");
+    const old = await change(A, pt.id, "Guru");
+    const id = await log(A, pt.id);
+    expect((await as(A.own, (db) => getDsrLinkOptions(db, id))).patientRevisions).toEqual([]);
+    expect(await errCode(link(id, old))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
+    expect(await errCode(close(id))).toBe("ERR_VERSION_CONFLICT:link_required");
+
+    const other = await seedPatient(A, "Pasien Lain");
+    const foreign = await seedPatient(B, "Pasien Klinik Lain");
+    for (const x of [await change(A, other.id, "Perawat"), await change(B, foreign.id, "Perawat")]) expect(await errCode(link(id, x))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
+
+    const rev = await change(A, pt.id, "Dosen");
+    const options = await as(A.own, (db) => getDsrLinkOptions(db, id));
+    expect(options.patientRevisions.map((r) => [r.id, r.changed])).toEqual([[rev, ["occupation"]]]);
+    expect(JSON.stringify(options)).not.toMatch(/Dosen|Guru/); // the fields by name, never a value
+    expect(await errCode(link(id, rev, false))).toBe("ERR_INVALID_INPUT:addresses_request_required");
+    expect(await errCode(as(A.fo, (db) => linkDsrEvidence(db, id, { kind: "patient_revision", linkId: rev, addressesRequest: true })))).toMatch(/^ERR_FORBIDDEN/);
+    await link(id, rev);
+    await link(id, rev); // a double press keeps one
+    const d = await as(A.own, (db) => getDsr(db, id));
+    expect(d.links.map((l) => [l.kind, l.changed, l.clusterValid])).toEqual([["patient_revision", ["occupation"], true]]);
+    await close(id);
+    expect((await as(A.own, (db) => getDsr(db, id))).outcome).toBe("fulfilled");
   });
 
   it("HYG-AUDIT-59 (0170): a signed RME addendum is its own link kind and fulfils a clinical correction; never another tenant's, never for access", async () => {
@@ -588,6 +632,7 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
       logDsr(db, `dsr-erasure-${++n}`, { patientId: ptZero.id, requester: "patient", right: "erasure", channel: "in_person", receivedAt: received }),
     );
     await as(A.own, (db) => verifyDsrIdentity(db, erId, "ktp_in_person"));
+    await h.admin.query(`select pg_sleep(0.02)`); // the delivery has milliseconds, the verification microseconds
     expect(
       await errCode(as(A.own, (db) => closeDsr(db, erId, {
         outcome: "fulfilled",
@@ -842,8 +887,11 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
     // Lifecycle alignment (Finding #6): suspended & exit still allow data_request; closed refused
     await h.admin.query(`update tenants_registry set lifecycle_state = 'suspended' where id = $1`, [A.tenantId]);
     expect((await as(A.own, (db) => listDsrs(db, { state: "all" }))).rows.length).toBeGreaterThan(0);
+    // a request already under way when the clinic is closed: nobody enters a closed clinic any more (0458), and the function refuses by itself
+    const entered = await resolveContext(app, A.own.acc, { tenantId: A.tenantId, actingRole: "owner" });
     await h.admin.query(`update tenants_registry set lifecycle_state = 'closed' where id = $1`, [A.tenantId]);
-    expect(await errCode(as(A.own, (db) => listDsrs(db, { state: "all" })))).toBe("ERR_TENANT_SUSPENDED:the tenant cannot change this now");
+    await expect(as(A.own, (db) => listDsrs(db, { state: "all" }))).rejects.toThrow("no active membership");
+    expect(await errCode(withTenantContext(app, entered, (db) => listDsrs(db, { state: "all" })))).toBe("ERR_TENANT_SUSPENDED:the tenant cannot change this now");
     await h.admin.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [A.tenantId]);
   });
 

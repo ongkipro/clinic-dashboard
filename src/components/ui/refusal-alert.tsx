@@ -4,16 +4,31 @@
 // may then say nothing the second time. Every useActionState answer is a new state object, so the node is keyed on that object: each
 // new answer, an identical one included, inserts the alert again; a re-render with the same state (typing, a toggle, pending) keeps it.
 // The count is adjusted while rendering (React's "storing information from previous renders"), never written to a ref.
-// Without children it renders the error as the forms did; with children, a <div role="alert"> around them (the error and its details).
+// It looks like the refusal of FormNotice: a red line alone is read as a hint. With children, they (the error and its details) stand in the box.
+// FormNotice (form-notice.tsx) keys its panels with the same count.
+import { OctagonAlert } from "lucide-react";
 import { useState } from "react";
+import { cn } from "cn";
+import { NOTICE_REFUSED } from "./form-styles";
 
-export function RefusalAlert({ state, className = "m-0 text-[var(--danger)] [overflow-wrap:anywhere]", children }: {
-  state: { error?: string }; className?: string; children?: React.ReactNode;
-}) {
+/** The number of answers seen: it moves on with every new state object (an identical answer included), never on a re-render. */
+export function useAnswerCount(state: object): number {
   const [seen, setSeen] = useState({ state, n: 0 });
   if (seen.state !== state) setSeen({ state, n: seen.n + 1 });
+  return seen.n;
+}
+
+export function RefusalAlert({ state, className, children }: {
+  state: { error?: string }; className?: string; children?: React.ReactNode;
+}) {
+  const n = useAnswerCount(state);
   if (!state.error) return null;
-  return children === undefined
-    ? <p key={seen.n} role="alert" className={className}>{state.error}</p>
-    : <div key={seen.n} role="alert" className={className}>{children}</div>;
+  const Tag = children === undefined ? "span" : "div"; // no <div> in a <p>
+  const Box = children === undefined ? "p" : "div";
+  return (
+    <Box key={n} role="alert" className={cn(NOTICE_REFUSED, className)}>
+      <OctagonAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <Tag className="min-w-0 [overflow-wrap:anywhere]">{children ?? state.error}</Tag>
+    </Box>
+  );
 }

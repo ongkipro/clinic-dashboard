@@ -5,41 +5,44 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
+import { CLINIC_CLOSED, SENT_BEFORE } from "../../../../lib/refusal-text";
+import { unsure } from "../../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { setPackageSharing } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { nAfter } from "../../kasir/retry";
 
 export type SharingState = { error?: string; ok?: string; n?: number };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner yang dapat mengubah berbagi keluarga.",
   ERR_NOT_FOUND: "Paket tidak ditemukan. Muat ulang halaman.",
-  ERR_INVALID_INPUT: "Tulis alasan 3–500 huruf.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah ini.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Tulis alasan, 3 sampai 500 huruf.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
+  ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
 };
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 export async function sharingAction(prev: SharingState, f: FormData): Promise<SharingState> {
-  const n = (prev.n ?? 0) + 1;
+  // Refused before the database: the key may be the one of an unclear sending, so it stays; only a malformed key draws a new one (HYG-AUDIT-96).
+  const stay = prev.n ?? 0, n = stay + 1;
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
-  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n: stay };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n: stay };
   const item = str(f, "item");
   const key = str(f, "key");
   const reason = str(f, "reason");
   const enabled = str(f, "enabled") === "1";
-  if (!UUID.test(item) || !UUID.test(key)) return { error: COPY.ERR_NOT_FOUND, n };
-  if (reason.length < 3 || reason.length > 500) return { error: COPY.ERR_INVALID_INPUT, n };
+  if (!UUID.test(key)) return { error: COPY.ERR_NOT_FOUND, n };
+  if (!UUID.test(item)) return { error: COPY.ERR_NOT_FOUND, n: stay };
+  if (reason.length < 3 || reason.length > 500) return { error: COPY.ERR_INVALID_INPUT, n: stay };
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => setPackageSharing(db, key, item, enabled, reason));
   } catch (e) {
-    if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", n };
-    if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, n };
-    console.error("templat-paket: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", n };
+    if (e instanceof GoLiveBlockedError) return { error: "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.", n };
+    if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, n: nAfter(prev, e) };
+    return { error: unsure("templat-paket", e), n: nAfter(prev, e) };
   }
   revalidatePath("/layanan/paket");
   return { ok: enabled ? "Paket ini sekarang boleh dibagi ke keluarga." : "Berbagi keluarga dimatikan untuk penjualan berikutnya.", n };

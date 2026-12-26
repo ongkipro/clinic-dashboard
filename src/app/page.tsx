@@ -2,17 +2,21 @@
 // context and sends staff straight to their role's landing page (or to /masuk,
 // /aktifkan-2fa, /terkunci when a session gate applies). Keeps a static Suspense shell
 // so cacheComponents builds cleanly and renders no tenant data.
+// An account without a usable role or branch has no landing page: it gets (auth)/no-role.tsx.
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadShell } from "../components/shell/data";
 import { landingFor } from "../components/shell/nav";
-import { SignOut } from "../components/shell/shell";
-import { BlockedState, LoadingList } from "../components/ui/states";
+import { LoadingList } from "../components/ui/states";
+import { FIRST_MINUTE_COOKIE } from "../lib/first-minute";
+import { APP_ICONS } from "../lib/icons";
+import { NoRole } from "./(auth)/no-role";
 
 export const instant = false;
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { robots: { index: false, follow: false }, ...APP_ICONS };
 
 async function HomeGate() {
   await connection();
@@ -25,17 +29,9 @@ async function HomeGate() {
   }
   const data = await loadShell();
   if (data.kind === "redirect") redirect(data.to);
-  if (data.kind === "blocked") {
-    return (
-      <main className="mx-auto grid w-full max-w-[560px] gap-4 p-4">
-        <BlockedState
-          reason="Akun Anda belum punya peran atau cabang aktif"
-          unblock="Owner atau Admin Pusat klinik Anda dapat menambahkannya"
-        />
-        <SignOut className="mt-3 inline-flex min-h-[var(--target)] items-center rounded-full px-5 font-semibold text-[var(--danger)]" />
-      </main>
-    );
-  }
+  if (data.kind === "blocked") return <NoRole />;
+  // The first minute after an invitation: a new Owner has Persiapan klinik on Ringkasan, every other role Mulai di Sini.
+  if (data.context.role !== "owner" && (await cookies()).get(FIRST_MINUTE_COOKIE)?.value === "1") redirect("/saya/mulai");
   redirect(landingFor(data.context.role).href);
 }
 

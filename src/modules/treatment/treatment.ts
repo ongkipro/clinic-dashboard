@@ -4,36 +4,16 @@
 // mapped outside it (a refusal rolls the attempt back whole). Results hold ids only; readers return names and the
 // treatment names, no clinical text.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { CommandError, type Json } from "../../lib/command";
 import type { MaterialRequest } from "../inventory/materials/materials";
-import { assertProductionGoLive } from "../vendor/profile/profile";
 import type { EXECUTION_OUTCOMES, EXECUTION_STAGES, EXECUTION_STATES } from "./schema";
+import { refusals } from "../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT",
   "ERR_START_BLOCKED", "ERR_STOCK_UNFIT", "ERR_STOCK_INSUFFICIENT"]);
 
-export class TreatmentError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new TreatmentError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class TreatmentError extends CommandError {}
+export const { call, command } = refusals(TreatmentError, KNOWN);
 
 export type ExecutionState = (typeof EXECUTION_STATES)[number];
 export type Stage = (typeof EXECUTION_STAGES)[number];
@@ -83,7 +63,7 @@ export async function finishTreatment(db: pg.ClientBase, key: string, executionI
 export type Steps = Record<"intake" | "doctor" | "selection" | "consent" | "payment" | "preparation" | "treatment" | "dispensing", string>;
 export type ExecutionBrief = { id: string; state: ExecutionState; stage: Stage; stage_started_at: string; paused_at: string | null; outcome: Outcome | null };
 export type RoomVisit = { visit_id: string; checked_in_at: string; closed: boolean; patient_name: string; patient_mrn: string; blocker: string | null; steps: Steps;
-  room: { id: string; name: string } | null; items: { plan_item_id: string; name: string; stage: number; execution: ExecutionBrief | null }[] };
+  room: { id: string; name: string } | null; taken_by: string | null; mine: boolean; items: { plan_item_id: string; name: string; stage: number; execution: ExecutionBrief | null }[] };
 export type RoomList = { now: string; today: string; branch_name: string; visits: RoomVisit[] };
 export type Execution = ExecutionBrief & { visit_id: string; plan_item_id: string; room_id: string | null; material_request_id: string | null; performer_staff_id: string;
   assisting_staff_id: string | null; supervisor_staff_id: string | null; started_at: string; finished_at: string | null; counted: boolean | null; stop_reason: string | null };
@@ -91,8 +71,9 @@ export type TreatmentView = {
   now: string;
   visit: { id: string; closed: boolean; blocker: string | null; steps: Steps };
   patient: { id: string; name: string; mrn: string; birth_date: string };
-  items: { plan_item_id: string; name: string; stage: number; qty: number; blockers: string[];
+  items: { plan_item_id: string; name: string; kind: "service" | "product"; stage: number; qty: number; /** how many of qty this visit gives (0641) */ today?: number; blockers: string[];
     performers: { staff_id: string; name: string; mode: "performs" | "supervised"; credential_ok: boolean }[]; execution: Execution | null }[];
+  assigned: { room_id: string | null; staff_id: string | null } | null; // 0238: set for a waiting patient
   supervisors: { staff_id: string; name: string }[];
   assistants: { staff_id: string; name: string }[];
   rooms: { id: string; name: string }[];
@@ -104,4 +85,9 @@ export type TreatmentView = {
 };
 const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
 export const roomList = (db: pg.ClientBase) => read<RoomList>(db, `select treatment_room_list() as r`, []);
+// Today's open visits with a treatment not started yet: what each still waits for before it can start (0198 treatment_waits; the blocker codes of
+// treatment_get). An empty list: it can start.
+export type Waits = Map<string, string[]>;
+export const treatmentWaits = async (db: pg.ClientBase): Promise<Waits> =>
+  new Map((await read<{ visit_id: string; waits: string[] }[]>(db, `select treatment_waits() as r`, [])).map((x) => [x.visit_id, x.waits]));
 export const getTreatment = (db: pg.ClientBase, visitId: string) => read<TreatmentView>(db, `select treatment_get($1) as r`, [visitId]);

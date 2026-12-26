@@ -3,7 +3,7 @@
 import type { StatusTone } from "../../../components/ui/status-badge";
 
 export const PURPOSE: Record<string, string> = {
-  care_notice: "Layanan & rekam medis", procedure: "Tindakan", clinical_photo: "Foto klinis (internal)", marketing_wa: "Pesan promo WhatsApp", publication: "Publikasi foto/testimoni",
+  care_notice: "Layanan & rekam medis", procedure: "Tindakan", clinical_photo: "Foto klinis (internal)", marketing_wa: "Pesan promo WhatsApp", publication: "Publikasi foto",
 };
 export const CHANNEL: Record<string, string> = { in_person: "langsung di klinik", paper: "formulir kertas", whatsapp: "WhatsApp", phone: "telepon" };
 export const BREACH_STATE: Record<string, { label: string; tone: StatusTone }> = {

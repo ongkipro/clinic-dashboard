@@ -120,6 +120,7 @@ export const satusehatOutbox = pgTable(
     unique("satusehat_outbox_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("satusehat_outbox_one_lease").on(t.tenantId, t.visitId).where(sql`${t.state} = 'leased'`),
     uniqueIndex("satusehat_outbox_one_revision").on(t.tenantId, t.visitId, t.revision).where(sql`${t.kind} = 'revision'`),
+    index("satusehat_outbox_visit_idx").on(t.tenantId, t.visitId), // 0364
     index("satusehat_outbox_due_idx").on(t.state, t.nextAt),
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "satusehat_outbox_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),

@@ -51,7 +51,7 @@ function build19(src) {
 function build02(src) {
   const vendorMatch = /^Scenario: PR-87 vendor console tree\n(?:  .+\n)+/m.exec(src);
   if (!vendorMatch) throw new Error("Could not locate Scenario: PR-87 vendor console tree in 02-PRD.md");
-  const appStart = src.indexOf("## Appendix A — KPI Dictionary (K1–K27)");
+  const appStart = src.indexOf("## Appendix A — KPI Dictionary (K1–K29)");
   if (appStart === -1) throw new Error("Could not locate Appendix A in 02-PRD.md");
   const nextSection = src.indexOf("\n## ", appStart + 10);
   const appendix = src.slice(appStart, nextSection === -1 ? src.length : nextSection).trimEnd();

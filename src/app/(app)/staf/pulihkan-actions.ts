@@ -8,9 +8,12 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "../../../auth/instance";
-import { cancelRecovery, issueRecovery, newRecoveryToken, RECOVERY_MINUTES, recoveryPath } from "../../../auth/recovery";
+import { askHelp, cancelRecovery, issueRecovery, newRecoveryToken, RECOVERY_MINUTES, recoveryPath } from "../../../auth/recovery";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError, runCommand } from "../../../lib/command";
+import { str, UUID } from "../../../lib/form";
+import { CLINIC_CLOSED, SENT_BEFORE } from "../../../lib/refusal-text";
+import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { known, nAfter } from "../kasir/retry";
@@ -19,19 +22,18 @@ export type RecoveryState = { error?: string; ok?: string; link?: string; n?: nu
 
 const MESSAGES: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Owner yang dapat memulihkan akses staf, dan tidak untuk akunnya sendiri.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
   ERR_NOT_FOUND: "Staf tidak ditemukan atau keanggotaannya sudah berakhir.",
   ERR_VERSION_CONFLICT: "Masih ada tautan pemulihan yang berlaku untuk staf ini. Batalkan dulu untuk membuat yang baru.",
   ERR_INVALID_INPUT: "Periksa kembali isian pemulihan akses.",
-  ERR_RECOVERY_OWNER: "Akun Owner dipulihkan lewat vendor (Pemilik Platform), bukan dari halaman ini.",
-  ERR_RECOVERY_SHARED_ACCOUNT: "Akun ini juga dipakai di klinik lain atau di konsol vendor. Pemulihannya lewat vendor.",
+  ERR_RECOVERY_OWNER: "Akun Owner dipulihkan lewat KlinikMu (Pemilik Platform), bukan dari halaman ini.",
+  ERR_RECOVERY_SHARED_ACCOUNT: "Akun ini juga dipakai di klinik lain atau di konsol KlinikMu. Pemulihannya lewat KlinikMu.",
   ERR_STEP_UP_REQUIRED: "Masukkan kode autentikator 6 digit yang masih berlaku untuk verifikasi ulang.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
 };
 const UNKNOWN = "Perubahan belum pasti tersimpan. Coba lagi, atau muat ulang untuk melihat keadaannya.";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 async function keyed<T extends { [k: string]: string }>(
   p: RecoveryState, f: FormData, command: string, body: { [k: string]: string }, work: (db: pg.ClientBase) => Promise<T>,
@@ -52,8 +54,7 @@ async function keyed<T extends { [k: string]: string }>(
     return { result: out.result, replayed: out.replayed };
   } catch (e) {
     if (known(e)) return next({ error: MESSAGES[(e as CommandError).code] ?? MESSAGES.ERR_FORBIDDEN });
-    if (!(e instanceof CommandError)) console.error("staf: recovery action failed", { command, error: e instanceof Error ? e.name : "unknown" });
-    return { state: { error: e instanceof CommandError ? MESSAGES[e.code] : UNKNOWN, n: nAfter(p, e) } };
+    return { state: { error: e instanceof CommandError ? MESSAGES[e.code] : unsure(`staf ${command}`, e, UNKNOWN), n: nAfter(p, e) } };
   }
 }
 
@@ -63,7 +64,7 @@ export async function issueRecoveryAction(p: RecoveryState, f: FormData): Promis
   const note = str(f, "note");
   if (!UUID.test(staffId)) return next({ error: MESSAGES.ERR_NOT_FOUND });
   if (f.get("identity_checked") !== "ya") return next({ error: "Centang dulu bahwa Anda sudah memeriksa identitas orangnya secara langsung." });
-  if (note.length < 10 || note.length > 300) return next({ error: "Tulis catatan pemeriksaan identitas (10–300 karakter)." });
+  if (note.length < 10 || note.length > 300) return next({ error: "Tulis catatan pemeriksaan identitas (10 sampai 300 huruf)." });
   const code = str(f, "totp_code").replace(/\s/g, "");
   const token = newRecoveryToken();
   let proof: unknown = null;
@@ -85,6 +86,19 @@ export async function issueRecoveryAction(p: RecoveryState, f: FormData): Promis
     ok: `Tautan pemulihan dibuat. Berlaku ${RECOVERY_MINUTES} menit, sekali pakai, dan hanya tampil sekarang.`,
     link: `${process.env.APP_URL ?? ""}${recoveryPath(token)}`,
   });
+}
+
+// Minta Bantuan KlinikMu (0415): opens nothing. KlinikMu checks the person first, and two people there decide.
+export async function askHelpAction(p: RecoveryState, f: FormData): Promise<RecoveryState> {
+  const next = (s: RecoveryState): RecoveryState => ({ ...s, n: (p.n ?? 0) + 1 });
+  const staffId = str(f, "staff");
+  const note = str(f, "note");
+  if (!UUID.test(staffId)) return next({ error: MESSAGES.ERR_NOT_FOUND });
+  if (note.length < 10 || note.length > 300) return next({ error: "Tulis apa yang terjadi (10 sampai 300 huruf)." });
+  const r = await keyed<{ request: string }>(p, f, "account_recovery_help_ask", { staff: staffId, note }, async (db) => ({ request: await askHelp(db, staffId, note) }));
+  if ("state" in r) return r.state.error === MESSAGES.ERR_VERSION_CONFLICT ? { ...r.state, error: "Permintaan untuk akun ini sudah ada dan sedang diperiksa KlinikMu." } : r.state;
+  revalidatePath(`/staf/${staffId}`);
+  return next({ ok: "Permintaan dikirim ke KlinikMu." });
 }
 
 export async function cancelRecoveryAction(p: RecoveryState, f: FormData): Promise<RecoveryState> {

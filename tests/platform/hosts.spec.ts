@@ -25,6 +25,10 @@ async function freePort(): Promise<number> {
   });
 }
 const HOSTS = { app: "app.test", booking: "booking.test", vendor: "vendor.test" };
+const NO_CLINIC = "10.1.2.3"; // an address is never a clinic's own domain, so the database is not asked (this server has none)
+const CLINICS = "klinik.test"; // the clinics' own hosts are <slug>.klinik.test (DOM-1)
+// Verifikasi opens only for a sign-in that still owes its code (src/app/(auth)/step-guard.ts looks for this cookie).
+const OWES_CODE = { cookie: "better-auth.two_factor=x; __Host-vendor.two_factor=x" };
 let server: ChildProcess;
 let serverStderr = "";
 
@@ -89,10 +93,11 @@ beforeAll(async () => {
       NEXT_TELEMETRY_DISABLED: "1",
       NODE_ENV: "production",
       PORT: String(PORT),
-      HOSTNAME: "127.0.0.1",
+      HOSTNAME: "0.0.0.0",
       APP_HOST: HOSTS.app,
       BOOKING_HOST: HOSTS.booking,
       VENDOR_HOST: HOSTS.vendor,
+      CLINIC_SITE_DOMAIN: CLINICS,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -117,7 +122,7 @@ beforeAll(async () => {
   }
   const state = server.exitCode !== null || server.signalCode !== null ? `exited (code ${server.exitCode}, signal ${server.signalCode})` : "still running, not answering";
   throw new Error(`next start did not come up on 127.0.0.1:${PORT} after ${Date.now() - started} ms: ${state}\n--- server output ---\n${output}`);
-}, 180_000);
+}, 600_000); // a whole production build beside other tests: 163 s on one CI runner, over 180 s on another (runs 52005660550, 52006842434)
 
 afterAll(async () => {
   if (server && server.exitCode === null) {
@@ -160,8 +165,15 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
     }
   });
 
+  it("a dotted or unknown root file is refused on the app host, never the /{slug} error page (HYG-AUDIT-97)", async () => {
+    for (const path of ["/ads.txt", "/.env", "/wp_login", "/a.b/perawatan", "/favicon.ico"]) {
+      const r = await fetchRaw(HOSTS.app, path);
+      expect([r.status, r.headers["x-host-policy"]], path).toEqual([404, "refused"]);
+    }
+  });
+
   it("vendor routes are refused on every non-vendor host", async () => {
-    for (const host of [HOSTS.app, HOSTS.booking, "unknown.test"]) {
+    for (const host of [HOSTS.app, HOSTS.booking, NO_CLINIC]) {
       for (const path of ["/vendor", "/vendor/tenant", "/api/v1/vendor/tenants"]) {
         expect(await get(host, path), `${host}${path}`).toEqual({ status: 404, refused: true });
       }
@@ -189,7 +201,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
   it("vendor pages carry a strict CSP with a per-response nonce, and every script carries it (SEC-21)", async () => {
     const seen = new Set<string>();
     for (const path of ["/vendor/masuk", "/vendor/verifikasi", "/vendor/aktifkan-2fa", "/vendor/tidak-ada/sama-sekali"]) {
-      const r = await fetchRaw(HOSTS.vendor, path);
+      const r = await fetchRaw(HOSTS.vendor, path, { headers: OWES_CODE });
       // An unknown vendor path renders the vendor not-found inside the request-rendered
       // layout (streaming has started, so Next keeps 200 and adds noindex; docs not-found).
       expect(r.status, path).toBe(200);
@@ -231,7 +243,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
   it("app-host pages carry a strict nonce CSP and security headers, and every script carries the nonce (SEC-4)", async () => {
     const seen = new Set<string>();
     for (const path of ["/", "/masuk", "/verifikasi", "/aktifkan-2fa", "/saya"]) {
-      const r = await fetchRaw(HOSTS.app, path);
+      const r = await fetchRaw(HOSTS.app, path, { headers: OWES_CODE });
       expect(r.status, path).toBe(200);
       const csp = String(r.headers["content-security-policy"] ?? "");
       const nonce = /script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
@@ -267,7 +279,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
   });
 
   it("/api/health, /api/health/db, /api/health/worker and /api/health/backup serve APP_HOST only and fail closed without DB", async () => {
-    for (const host of [HOSTS.booking, HOSTS.vendor, "unknown.test"]) {
+    for (const host of [HOSTS.booking, HOSTS.vendor, NO_CLINIC]) {
       for (const path of ["/api/health", "/api/health/db", "/api/health/worker", "/api/health/backup"]) {
         expect(await get(host, path), `${host}${path}`).toEqual({ status: 404, refused: true });
       }
@@ -283,9 +295,28 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
     expect(String(dbRes.headers["cache-control"] ?? "")).toContain("no-store");
   });
 
-  it("unknown hosts are refused for every path", async () => {
+  it("unknown hosts are refused for every path; a name that could be a clinic's own domain fails closed while the database does not answer", async () => {
     for (const path of ["/", "/saya", "/klinik-a"]) {
-      expect(await get("unknown.test", path), path).toEqual({ status: 404, refused: true });
+      expect(await get(NO_CLINIC, path), path).toEqual({ status: 404, refused: true });
+    }
+    for (const path of ["/", "/saya", "/vendor", "/api/v1/vendor/tenants", "/api/health", "/masuk"]) {
+      expect((await get("unknown.test", path)).status, path).toBe(503);
+    }
+  });
+
+  it("an address of two or more words that no page answers to: the proxy's 404 document, without a script (the CSP refuses one that has no nonce)", async () => {
+    for (const [host, path] of [[HOSTS.app, "/saya/alamat-salah"], [HOSTS.app, "/pasien/a/b/c/d"], [HOSTS.app, "/api/v1/alamat-salah"]] as const) {
+      const r = await fetchRaw(host, path, { headers: { accept: "text/html" } });
+      expect(r.status, path).toBe(404);
+      expect(r.body, path).toContain("Halaman tidak ditemukan");
+      expect(r.body, path).not.toContain("<script");
+      expect(r.body, path).not.toContain("alamat-salah");
+      const csp = String(r.headers["content-security-policy"] ?? "");
+      expect(csp, path).toMatch(/script-src 'self' 'nonce-/);
+      expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+      expect(String(r.headers["cache-control"])).toContain("no-store");
+      const other = await fetchRaw(host, path, { headers: { accept: "application/json" } });
+      expect([other.status, other.body], path).toEqual([404, ""]);
     }
   });
 
@@ -312,8 +343,8 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
 });
 
 // HYG-AUDIT-93 (DEC-219): the site rewrite over HTTP with production's HOSTNAME (Dockerfile and both compose files: 0.0.0.0),
-// and the startup refusal for SITE_HOST with a loopback IP, which Next would rename so every site rewrite left the server.
-// Each case starts its own server from the same standalone copy; the suite's server above keeps 127.0.0.1 and no SITE_HOST.
+// and the startup refusal of a loopback IP, which Next would rename so every rewrite (site and clinic pages) left the server.
+// Each case starts its own server from the same standalone copy; the suite's server above has no SITE_HOST.
 // DEPLOY_ENV is removed, so robots.txt also proves that an unset DEPLOY_ENV keeps the site out of search engines.
 describe("the site host over HTTP (HYG-AUDIT-93)", { timeout: 90_000 }, () => {
   const SITE = "site.test";
@@ -321,7 +352,7 @@ describe("the site host over HTTP (HYG-AUDIT-93)", { timeout: 90_000 }, () => {
     const port = await freePort();
     const env: NodeJS.ProcessEnv = {
       ...process.env, NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production", PORT: String(port), HOSTNAME: hostname,
-      APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, SITE_HOST: SITE,
+      APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, SITE_HOST: SITE, CLINIC_SITE_DOMAIN: CLINICS,
     };
     delete env.DEPLOY_ENV;
     const proc = spawn(process.execPath, [join(SERVE, "server.js")], { cwd: SERVE, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -378,14 +409,14 @@ describe("the site host over HTTP (HYG-AUDIT-93)", { timeout: 90_000 }, () => {
 
   // Next 16.4 does not end the process when register() throws: it logs the error and keeps its prepare promise rejected, so
   // every request on every host answers 500 and the health check never passes (first written expecting exit 1).
-  it("HOSTNAME=127.0.0.1 with SITE_HOST: the startup check fails, so every request answers 500, the health check included (src/instrumentation.ts)", async () => {
+  it("HOSTNAME=127.0.0.1: the startup check fails, so every request answers 500, the health check included (src/instrumentation.ts)", async () => {
     const s = await startSite("127.0.0.1");
     try {
       expect((await firstAnswer(s))?.status, s.output()).toBe(500);
       for (const [host, path] of [[HOSTS.app, "/api/health"], [HOSTS.app, "/api/health/db"], [HOSTS.app, "/masuk"], [SITE, "/keamanan"]] as const) {
         expect((await fetchRaw(host, path, { port: s.port })).status, `${host}${path}`).toBe(500);
       }
-      expect(s.output()).toContain("HOSTNAME=127.0.0.1 with SITE_HOST set");
+      expect(s.output()).toContain("HOSTNAME=127.0.0.1: serve on 0.0.0.0 or localhost");
     } finally {
       await s.stop();
     }

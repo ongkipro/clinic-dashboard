@@ -6,21 +6,14 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { enableAction, simulateAction, type SimFormState } from "./actions";
+import { FormNotice } from "../../../components/ui/form-notice";
 
-function Notice({ s }: { s: SimFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 export function EnableForm({ ctx }: { ctx: RenderedContext }) {
   const [s, act, pending] = useActionState<SimFormState, FormData>(enableAction, {});
   return (
     <form action={act} key={`e${s.n ?? 0}`} aria-label="Aktifkan simulasi pembayaran" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Aktifkan Simulasi Pembayaran</Button>
     </form>
   );
@@ -29,7 +22,7 @@ const LABEL = { paid: "Lunas", expired: "Kedaluwarsa", failed: "Gagal", resend: 
 export function SimActions({ ctx, charge, open, sent, label }: { ctx: RenderedContext; charge: string; open: boolean; sent: boolean; label: string }) {
   const [s, act, pending] = useActionState<SimFormState, FormData>(simulateAction, {});
   const actions = [...(open ? (["paid", "expired", "failed"] as const) : []), ...(sent ? (["resend"] as const) : [])];
-  if (!actions.length) return <Notice s={s} />;
+  if (!actions.length) return <FormNotice answer={s} />;
   return (
     <div className="grid min-w-0 gap-2">
       <div role="group" aria-label={`Simulasi ${label}`} className="flex min-w-0 flex-wrap gap-2">
@@ -40,7 +33,7 @@ export function SimActions({ ctx, charge, open, sent, label }: { ctx: RenderedCo
           </form>
         ))}
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }

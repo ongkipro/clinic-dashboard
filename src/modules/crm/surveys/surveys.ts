@@ -1,18 +1,16 @@
 // Satisfaction surveys (PR-78; T-098, migration 0113, DEC-110). One survey per closed visit, a score 1–5 and nothing else (no free text:
 // no clinical content). A score of 2 or less opens the visit branch manager's "Skor survei rendah" follow-up in the same transaction and is
-// never review-eligible; a score of 4 or more is review-eligible (no review request is sent in T-098). The database decides who records
+// shows nothing else: no score decides who is asked for a review (0243, rulebook 189; review_eligible is false for new surveys). The database decides who records
 // and who reads (and the identity each reader sees); the readers give K26 (average score and % ≤ 2 by visit branch).
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
+import { withResidencyTx } from "../../public-site/booking/db";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { pageUrl } from "../patient-page/page";
 
-export class SurveyError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class SurveyError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):?\s*(.*)$/;
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_GATE_CLOSED"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -49,3 +47,23 @@ export type SurveySummary = { branch_id: string; total: number; low_count: numbe
 export const surveySummary = (db: pg.ClientBase, r: SurveyRange = {}) =>
   call(async () => (await db.query(`select survey_summary($1, $2::date, $3::date) r`, [r.branchId ?? null, r.from ?? null, r.to ?? null])).rows[0].r as
     SurveySummary[]);
+
+// The question on the receipt (0597, AU-growth-vendor-10): the patient answers by the link or QR, without a code and without her name on the page.
+export const SURVEY_TOKEN = /^[0-9a-f]{32}$/;
+/** The address for a receipt; null: nothing to ask (no visit, answered, over, cancelled) or no booking host here. */
+export async function surveyUrl(db: pg.ClientBase, receiptId: string, env: Partial<Record<string, string>> = process.env): Promise<string | null> {
+  if (!pageUrl("/", env)) return null;
+  const token = await call(async () => (await db.query<{ r: string | null }>(`select survey_link($1) r`, [receiptId])).rows[0].r);
+  return token && pageUrl(`/aftercare/nilai/${token}`, env);
+}
+export type SurveyPage = { state: "not_found" } | { state: "over" | "early" | "open" | "answered"; clinic_name: string; branch_name: string; accent: string | null; site_slug: string | null; contact: string | null };
+export async function surveyPage(db: pg.Pool, token: string): Promise<SurveyPage> {
+  if (!SURVEY_TOKEN.test(token)) return { state: "not_found" };
+  return (await db.query<{ r: SurveyPage }>(`select survey_page($1) r`, [token])).rows[0].r;
+}
+/** Her answer; the state after it. A second answer changes nothing and reads "answered". */
+export async function answerSurvey(db: pg.Pool, token: string, score: SurveyScore): Promise<SurveyPage["state"]> {
+  if (!SURVEY_TOKEN.test(token)) return "not_found";
+  const env = process.env;
+  return call(() => withResidencyTx(db, env, async (c) => (await c.query<{ r: SurveyPage }>(`select survey_page($1, $2) r`, [token, score])).rows[0].r.state));
+}

@@ -9,7 +9,7 @@ import { TENDER } from "../../kasir/tutup/labels";
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
 export type Count = { state: "value"; n: number } | { state: "unavailable"; reason: string };
 
-export type TenderMethod = "cash" | "qris" | "qris_manual" | "edc" | "transfer" | "va" | "payment_link" | "balance";
+export type TenderMethod = "cash" | "qris" | "qris_manual" | "edc" | "transfer" | "va" | "payment_link" | "balance" | "paylater" | "voucher";
 export type TenderRow = { method: TenderMethod; payments: number; received: Amount; paidOut: Amount; href: string };
 // The per-tender expectation as one block: the shift reader answers every tender together, so when it cannot be read there is no row to show — never a row of Rp0.
 export type TenderBlock = { state: "value"; rows: TenderRow[] } | { state: "unavailable"; reason: string };
@@ -22,7 +22,7 @@ export type ShiftSummaryData = {
   sales: Amount & { href?: string }; // K23 sales side (K3 of invoices issued in the shift)
   arrivals: { count: Count; href: string }; // visits checked in today
   noShows: { count: Count; href: string };
-  openVisits: { count: Count; href: string };
+  openVisits: { count: Count; older?: number; href: string }; // of today; older: still open since an earlier day
   unpaid: { count: Count; total: Amount; href: string }; // issued bills still owing at the branch (the shift reader's open_tagihan); tap → Kasir ▸ Tagihan Terbuka
   others: { label: string; href: string }[]; // the branch's other open shifts (owner/manager), each opening its own summary
 };
@@ -31,11 +31,11 @@ export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "rea
 export type ShiftSummaryProps = { branch: string; day: string; zone: string; state: ScreenState<ShiftSummaryData>; as?: "main" | "section" };
 
 // Display order: drawer cash first, then the other real tenders, balance last.
-export const TENDER_ORDER: TenderMethod[] = ["cash", "qris", "qris_manual", "edc", "transfer", "va", "payment_link", "balance"];
+export const TENDER_ORDER: TenderMethod[] = ["cash", "qris", "qris_manual", "edc", "transfer", "va", "payment_link", "paylater", "voucher", "balance"];
 export const tenderLabel = (m: TenderMethod) => TENDER[m] ?? m;
 export const SHIFT_STATE: Record<ShiftState, string> = { open: "Terbuka", pending_approval: "Menunggu persetujuan", recount: "Hitung ulang", closed: "Selesai" };
 export const UNAVAILABLE = "Belum tersedia";
-export const BAD_VALUE = "Nilai dari pembacaan tidak valid";
+export const BAD_VALUE = "Data belum bisa dibaca";
 export const NOT_RECONCILED = "Total per metode tidak cocok dengan ringkasan kasir";
 
 const nf = new Intl.NumberFormat("id-ID");

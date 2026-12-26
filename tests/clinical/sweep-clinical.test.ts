@@ -67,7 +67,7 @@ async function person(t: T, role: Role, branch?: string, also: string[] = []): P
 }
 const ctxOf = async (p: P): Promise<ActingContext> => resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, await ctxOf(p), fn);
-const actAs = async (p: P) => { io.rc = { kind: "ok", active: { context: await ctxOf(p) } }; };
+const actAs = async (p: P) => { io.rc = { kind: "ok", active: { context: await ctxOf(p), roles: [p.role] } }; };
 async function visit(t: T, branch = t.b1): Promise<string> {
   const pid = (await h.admin.query(
     `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
@@ -133,7 +133,7 @@ describe("Kirim ke Kasir on the exam sheet (visit without a BC)", () => {
     expect(before.kind === "ok" && before.selection).toBe("not_started");
     const k = key();
     const r = await exam.sendToKasirAction({ n: 3 }, await kasirForm(DOC, s.v, s.itemId, k, "2"));
-    expect(r).toMatchObject({ ok: expect.stringContaining("Siap ditagih"), n: 4 });
+    expect(r).toMatchObject({ ok: expect.stringContaining("dikirim ke Kasir"), n: 4 });
     expect(await selections(s.v)).toEqual([{ confirmed_as: "doctor", guiding_bc_staff_id: null, closing_bc_staff_id: null }]);
     expect((await h.admin.query(`select quantity::text q from selection_items where visit_id = $1`, [s.v])).rows).toEqual([{ q: "2" }]);
     // The same key again (a retry after an unknown outcome): the stored answer, not a second selection.
@@ -163,6 +163,19 @@ describe("Kirim ke Kasir on the exam sheet (visit without a BC)", () => {
     expect(r.ok).toBeUndefined();
     expect(await selections(s.v)).toEqual([]);
     expect((await h.admin.query(`select selection from visits where id = $1`, [s.v])).rows[0].selection).toBe("not_started");
+  });
+});
+
+describe("the records officer reads records, not the work of the doctor (A4 F06, 07 and 19:151)", () => {
+  it("no queue of today and no prices in the plan; the unsigned records stay; the facility head sees both", async () => {
+    const s = await signedWithPlan(DOC, A);
+    const page = async (p: P) => { await actAs(p); const q = await sheet.loadQueue(); const one = await sheet.loadSheet(s.v); if (q.kind !== "ok" || one.kind !== "ok") throw new Error("not read"); return { q, items: one.sheet.plans.flatMap((x) => x.items) }; };
+    const ro = await page(RO); const fh = await page(FH);
+    expect(ro.q.queue.visits).toEqual([]);
+    expect(ro.q.unsigned).not.toBeNull();
+    expect(ro.items.map((i) => [i.id, i.unit_price, i.line_total])).toEqual([[s.itemId, null, null]]);
+    expect(fh.q.queue.visits.map((v) => v.id)).toContain(s.v);
+    expect(fh.items[0].unit_price).toBeGreaterThan(0);
   });
 });
 
@@ -249,7 +262,7 @@ describe("late record correction in Persetujuan shows the correction", () => {
     });
     expect(await audited(s.examId, "records_officer")).toBe(1);
     // 0169: approving is refused (no version is written); rejecting closes it; the record stays at version 1.
-    expect(await why(as(FH, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    expect(await why(as(FH, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
     await as(FH, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam, gunakan adendum"));
     await actAs(FH);
     const done = await persetujuan.loadDetail(s.approval);
@@ -274,12 +287,12 @@ describe("late record correction in Persetujuan shows the correction", () => {
     expect(d.detail.blocked).toBeNull();
     expect(d.correction).toEqual({ kind: "unavailable" });
     expect(await audited(s.examId, "records_officer")).toBe(0);
-    // approval_decide itself admits them (a branch they hold); the 0156 trigger refuses (raw message: the approvals module
-    // keeps only the code).
+    // approval_decide itself admits them (a branch they hold); the 0156 trigger refuses (the raw message, then the reason
+    // the approvals module passes on).
     const raw = (approve: boolean) => as(RO12, (db) => db.query(`select approval_decide($1, $2, $3)`, [s.approval, approve, approve ? null : "Tidak jelas"])).then(() => "ok", (e: Error) => e.message);
     expect(await raw(true)).toBe("ERR_FORBIDDEN: the approver cannot read the record here");
     expect(await raw(false)).toBe("ERR_FORBIDDEN: the approver cannot read the record here");
-    expect(await why(as(RO12, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_FORBIDDEN:");
+    expect(await why(as(RO12, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_FORBIDDEN:the approver cannot read the record here");
     expect((await h.admin.query(`select state from approvals where id = $1`, [s.approval])).rows[0].state).toBe("pending");
     expect((await h.admin.query(`select count(*)::int c from record_versions where examination_id = $1`, [s.examId])).rows[0].c).toBe(1);
     // The same person acting at branch 1 reads it and decides.
@@ -287,7 +300,7 @@ describe("late record correction in Persetujuan shows the correction", () => {
     await actAs(at1);
     const d1 = await persetujuan.loadDetail(s.approval);
     expect(d1.kind === "ok" && d1.correction?.kind).toBe("ok");
-    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
     expect(await why(as(at1, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam")))).toBe("ok");
   });
 
@@ -309,9 +322,14 @@ describe("late record correction in Persetujuan shows the correction", () => {
   it("correctionRows lists only the changed keys, in the sheet's order", () => {
     expect(correctionRows({ subjective: "a", vitals: { nadi: 80 }, template_key: null, template_values: {} },
       { vitals: { nadi: 90, suhu_c10: 365 }, template_key: "jerawat", template_values: { derajat: "ringan" } })).toEqual([
-      { label: "Templat", before: "—", after: "Jerawat" },
-      { label: "Isian templat", before: "—", after: "Derajat ringan" },
+      { label: "Templat", before: "Belum diisi", after: "Jerawat" },
+      { label: "Isian templat", before: "Belum diisi", after: "Derajat ringan" },
       { label: "Tanda vital", before: "Nadi 80 x/menit", after: "Nadi 90 x/menit · Suhu 36,5 °C" },
+    ]);
+    // a second template comes with its figure, without a new key (0612)
+    expect(correctionRows({ template_key: "jerawat", template_values: { derajat: "ringan" } }, { template_values: { derajat: "ringan", kerutan: "2" } })).toEqual([
+      { label: "Templat", before: "Jerawat", after: "Jerawat, Penuaan" },
+      { label: "Isian templat", before: "Derajat ringan", after: "Derajat ringan, Kerutan (1–5) 2" },
     ]);
   });
 });

@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { hashToken } from "../../org/staff/staff";
+import type { ClinicStage, HealthReason } from "./health";
 import { type RefusalSubject, withAuthorityRecheck } from "../authority";
 
 export type ConsoleCall = { token: string; ip: string };
@@ -30,10 +31,11 @@ export type NewTenant = {
   timezone: "Asia/Jakarta" | "Asia/Makassar" | "Asia/Jayapura"; ownerName: string; ownerEmail: string;
 };
 
-export function createTenant(db: pg.Pool, c: ConsoleCall, t: NewTenant) {
+// `demo`: the application it comes of; clinic and link are one step, and an application makes one clinic (0439).
+export function createTenant(db: pg.Pool, c: ConsoleCall, t: NewTenant, demo: string | null = null) {
   return call<{ tenant_id: string; branch_id: string; invitation_id: string }>(db,
-    `select vendor_console_tenant_create($1, $2, $3, $4, $5, $6, $7, $8, $9) as r`,
-    [c.token, c.ip, t.legalName, t.sak, t.branchCode, t.branchName, t.timezone, t.ownerName, t.ownerEmail], { tenant: null });
+    demo ? `select vendor_console_demo_tenant_create($1, $2, $10, $3, $4, $5, $6, $7, $8, $9) as r` : `select vendor_console_tenant_create($1, $2, $3, $4, $5, $6, $7, $8, $9) as r`,
+    [c.token, c.ip, t.legalName, t.sak, t.branchCode, t.branchName, t.timezone, t.ownerName, t.ownerEmail, ...(demo ? [demo] : [])], { tenant: null });
 }
 
 export function requestOwnerInvite(db: pg.Pool, c: ConsoleCall, tenantId: string | null, name: string, email: string) {
@@ -66,8 +68,34 @@ export type TenantDetail = {
   has_owner: boolean; processor_agreement: boolean; invitations: Invitation[];
   history: { from: string; to: string; reason: string; at: string }[];
   me: string; my_roles: string[];
+  // 0402: what the first card of the record needs. bill, contact, notes and exit.open_bills are null for a role that may not read them.
+  created_at: string; go_live_at: string | null; health: "ok" | "warning" | "alert"; health_reasons: HealthReason[]; used_days_7: number; stage: ClinicStage | null;
+  exit: ExitFacts | null;
+  last_support: { state: "pending_approval" | "active" | "expired" | "ended"; requested_at: string; ends_at: string | null; ended_at: string | null } | null;
+  bill: { open: number; total: number; due_date: string | null } | null;
+  demo: string | null; // 0458: the demo application it comes of; null for a role that may not open it
+  contact: ClinicContact | null;
+  notes: ClinicNote[] | null;
 };
+export type ExitFacts = {
+  since: string; closed_at: string | null; days: number; export_running: boolean; open_bills: number | null;
+  export: { completed_at: string; files: number | null; has_checksum: boolean; downloads: number; available: boolean } | null;
+};
+export type ClinicContact = { name: string; position: string; whatsapp: string | null; email: string | null; updated_at: string; updated_by: string | null };
+export type ClinicNote = { id: string; at: string; by: string; body: string | null; withdrawn_at: string | null; mine: boolean };
 
 export function tenantDetail(db: pg.Pool, c: ConsoleCall, tenantId: string) {
   return call<TenantDetail>(db, `select vendor_console_tenant_detail($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
+}
+
+// 0402: whom to call at the clinic, and what was agreed (never patient data; the auditor reads neither).
+export function setClinicContact(db: pg.Pool, c: ConsoleCall, tenantId: string | null, i: { name: string; position: string; whatsapp: string; email: string }, seen: string | null) {
+  // `seen`: updated_at of the contact the form showed; one saved by someone else since is refused as stale_contact (0436).
+  return call<object>(db, `select vendor_console_clinic_contact_set($1, $2, $3, $4, $5, $6, $7, $8) as r`, [c.token, c.ip, tenantId, i.name, i.position, i.whatsapp, i.email, seen], { tenant: tenantId });
+}
+export function addClinicNote(db: pg.Pool, c: ConsoleCall, tenantId: string | null, key: string, body: string) {
+  return call<{ id: string }>(db, `select vendor_console_clinic_note_add($1, $2, $3, $4, $5) as r`, [c.token, c.ip, tenantId, key, body], { tenant: tenantId });
+}
+export function withdrawClinicNote(db: pg.Pool, c: ConsoleCall, noteId: string | null) {
+  return call<object>(db, `select vendor_console_clinic_note_withdraw($1, $2, $3) as r`, [c.token, c.ip, noteId], { object: noteId });
 }

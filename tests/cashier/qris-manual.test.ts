@@ -191,7 +191,7 @@ describe("HYG-AUDIT-35 manual QRIS tender", () => {
     const i2 = await tagihan(FO2, serumA, 1);
     await as(FO2, (db) => receivePayment(db, key(), i2, [{ method: "cash", amount: 100_000, cashTendered: 100_000 }]));
     expect((await paymentsOf(i1))[0].shift_id).toBe(shiftId);
-    const live = await as(FO2, (db) => getShift(db, shiftId));
+    const live = await as(OWN, (db) => getShift(db, shiftId)); // the cashier of an open shift is not told the cash (0197)
     expect(live.expected).toEqual([
       { method: "cash", payments: 1, received: 100_000, paid_out: 0, expected: 150_000 },
       { method: "qris_manual", payments: 1, received: 200_000, paid_out: 0, expected: 200_000 },

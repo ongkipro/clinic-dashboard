@@ -4,25 +4,7 @@
 import type pg from "pg";
 import { type ConsoleRefusal, withAuthorityRecheck } from "../authority";
 import type { ConsoleCall } from "../tenants/tenants";
-
-export type CodeCount = { code: string; count: number };
-
-export type WabaQuality = "unknown" | "green" | "yellow" | "red";
-export type IntegrationBranchRow = { branchId: string | null; code: string | null; name: string | null; state: string; quality: WabaQuality };
-
-export type IntegrationTenantRow = {
-  tenantId: string;
-  legalName: string | null;
-  state: string;
-  whatsapp: {
-    accountsCount: number; activeAccounts: number; failed24h: number; codes: CodeCount[];
-    // HYG-AUDIT-12 (0152): worst quality of the non-revoked numbers (null without a number), the WABA's messaging limit (null without
-    // a WABA), and one row per non-revoked number with its branch (null branch = brand-wide). Never a phone number or Meta id.
-    quality: WabaQuality | null; limit: number | null; branches: IntegrationBranchRow[];
-  };
-  satusehat: { queued: number; failed24h: number; codes: CodeCount[] };
-  payments: { rejected24h: number; codes: CodeCount[] };
-};
+import type { ActionAbout } from "./about";
 
 export type VendorActionRow = {
   id: string;
@@ -35,7 +17,10 @@ export type VendorActionRow = {
   outcome: "success" | "denied";
   reasonCode: string | null;
   clientIp: string | null;
+  about?: ActionAbout | null; // 0609
 };
+// role, result and person are searched in the database (0609), so a filter finds what is older than the rows of this page.
+export type ActionFilter = { role?: string | null; outcome?: "success" | "denied" | null; staffId?: string | null };
 
 export type VendorProfileView = {
   legalName: string;
@@ -80,7 +65,7 @@ export type ProfileRead = {
   allowlist: AllowlistRange[];
 };
 
-export type LegalTemplateKind = "kebijakan-privasi" | "syarat-ketentuan" | "kebijakan-pembatalan";
+export type LegalTemplateKind = "kebijakan-privasi" | "syarat-ketentuan" | "kebijakan-pembatalan" | "perjanjian-pengolahan-data";
 export type LegalTemplateRow = {
   id: string;
   kind: LegalTemplateKind;
@@ -89,10 +74,11 @@ export type LegalTemplateRow = {
   isActive: boolean;
   updatedAt: string;
   body: string;
+  offered: boolean; // 0614: the agreement clinics can take now, approved for exactly this text
 };
 
 export type FeatureFlagCatalogueRow = { key: string; label: string; description: string; tenderRef: string };
-export type FeatureFlagAssignmentRow = { tenantId: string; flagKey: string; enabled: boolean; decisionRef: string; updatedAt: string };
+export type FeatureFlagAssignmentRow = { tenantId: string; clinic: string | null; flagKey: string; enabled: boolean; decisionRef: string; reason: string | null; updatedAt: string };
 
 type RawResult<T> = ({ ok: true } & T) | { ok: false; code: string; reason: string; count?: number; max?: number };
 export type ConsoleAnswer<T> = { ok: true; data: T } | { ok: false; code: string; reason: string; count?: number; max?: number } | ConsoleRefusal;
@@ -102,30 +88,16 @@ function wrap<T>(raw: RawResult<T>): ConsoleAnswer<T> {
   return { ok: false, code: raw.code, reason: raw.reason, ...(raw.count !== undefined ? { count: raw.count, max: raw.max } : {}) };
 }
 
-export async function readIntegrations(
-  db: pg.Pool | pg.ClientBase,
-  c: ConsoleCall,
-  tenantId: string | null = null,
-): Promise<ConsoleAnswer<{ at: string; rows: IntegrationTenantRow[] }>> {
-  return withAuthorityRecheck(db, c, "vendor_console_integrations", { tenant: tenantId }, async () => {
-    const r = await db.query<{ r: RawResult<{ at: string; rows: IntegrationTenantRow[] }> }>(
-      `select vendor_console_integrations($1, $2, $3::uuid) as r`,
-      [c.token, c.ip, tenantId],
-    );
-    return wrap(r.rows[0].r);
-  });
-}
-
 export async function listVendorActions(
   db: pg.Pool | pg.ClientBase,
   c: ConsoleCall,
-  opts: { tenantId?: string | null; from?: string | null; to?: string | null; limit?: number } = {},
-): Promise<ConsoleAnswer<{ rows: VendorActionRow[] }>> {
+  opts: { tenantId?: string | null; from?: string | null; to?: string | null; limit?: number; changesOnly?: boolean } & ActionFilter = {},
+): Promise<ConsoleAnswer<{ rows: VendorActionRow[]; people: { id: string; name: string; left: boolean }[] }>> {
   const tenant = opts.tenantId ?? null;
   return withAuthorityRecheck(db, c, "vendor_console_actions_list", { tenant }, async () => {
-    const r = await db.query<{ r: RawResult<{ rows: VendorActionRow[] }> }>(
-      `select vendor_console_actions_list($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz, $6::int) as r`,
-      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null, opts.limit ?? 100],
+    const r = await db.query<{ r: RawResult<{ rows: VendorActionRow[]; people: { id: string; name: string; left: boolean }[] }> }>(
+      `select vendor_console_actions_list($1, $2, $3::uuid, $4::timestamptz, $5::timestamptz, $6::int, $7::boolean, $8, $9, $10::uuid) as r`,
+      [c.token, c.ip, tenant, opts.from ?? null, opts.to ?? null, opts.limit ?? 100, opts.changesOnly ?? false, opts.role ?? null, opts.outcome ?? null, opts.staffId ?? null],
     );
     return wrap(r.rows[0].r);
   });
@@ -147,10 +119,10 @@ export async function readVendorProfile(
 export async function listFeatureFlags(
   db: pg.Pool | pg.ClientBase,
   c: ConsoleCall,
-): Promise<ConsoleAnswer<{ writesOpen: boolean; catalogue: FeatureFlagCatalogueRow[]; assignments: FeatureFlagAssignmentRow[] }>> {
+): Promise<ConsoleAnswer<{ writesOpen: boolean; catalogue: FeatureFlagCatalogueRow[]; assignments: FeatureFlagAssignmentRow[]; clinics: { id: string; name: string; state: string; branch_code?: string | null }[] }>> {
   return withAuthorityRecheck(db, c, "vendor_console_flags", { tenant: null }, async () => {
     const r = await db.query<{
-      r: RawResult<{ writesOpen: boolean; catalogue: FeatureFlagCatalogueRow[]; assignments: FeatureFlagAssignmentRow[] }>;
+      r: RawResult<{ writesOpen: boolean; catalogue: FeatureFlagCatalogueRow[]; assignments: FeatureFlagAssignmentRow[]; clinics: { id: string; name: string; state: string; branch_code?: string | null }[] }>;
     }>(`select vendor_console_flags($1, $2) as r`, [c.token, c.ip]);
     return wrap(r.rows[0].r);
   });

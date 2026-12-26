@@ -4,7 +4,7 @@
 import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { kekRing } from "../../../lib/keys/runtime";
 import { deployEnv } from "../../vendor/profile/profile";
-import { RECORDED_TEMPLATES } from "./fixtures";
+import { MOCK_PHOTO, RECORDED_TEMPLATES } from "./fixtures";
 import type { InboxPort } from "./port";
 
 export const META_SIGNATURE_HEADER = "x-hub-signature-256";
@@ -51,6 +51,10 @@ export function mockInboxPort(): InboxPort & { sent: { kind: string; to: string 
     async fetchTemplates() {
       guard();
       return RECORDED_TEMPLATES.map((t) => ({ ...t }));
+    },
+    async fetchMedia() {
+      guard();
+      return MOCK_PHOTO;
     },
   };
 }

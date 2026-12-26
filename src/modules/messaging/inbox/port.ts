@@ -1,5 +1,5 @@
-// The Meta messaging port for the Pesan inbox (PR-28, TD-25; T-090, DEC-102). Only the mock adapter exists (mock.ts; DEC-082: no live Meta
-// call). The app calls it, then records the result through the inbox definers; the port never reaches SQL.
+// The Meta messaging port for the Pesan inbox (PR-28, TD-25; T-090, DEC-102). Two adapters: the mock (mock.ts) and the Cloud API
+// (../cloud/cloud.ts), which is used only once WHATSAPP_* is complete (DEC-082: no live Meta call in tests or local runs). The app calls it, then records the result through the inbox definers; the port never reaches SQL.
 export type TemplateCategory = "utility" | "marketing" | "authentication";
 
 export type SendInput =
@@ -10,7 +10,27 @@ export type SendInput =
 
 export type RemoteTemplate = { name: string; language: string; category: TemplateCategory; status: "pending" | "approved" | "rejected"; body: string; paramCount: number };
 
+// What a failed send means for the message: `refused` (Meta, or a check before the call, said no: final), `not_sent` (it surely never left, or Meta
+// asked to wait: it may be tried again) or `unknown` (no readable answer: it may have been sent, so it is never sent again). An adapter's error
+// carries it as `outcome`; an error without one counts as refused.
+export type SendFailure = "refused" | "not_sent" | "unknown";
+export const sendFailureOf = (e: unknown): SendFailure => {
+  const o = (e as { outcome?: unknown } | null)?.outcome;
+  return o === "not_sent" || o === "unknown" ? o : "refused";
+};
+
+// Why a photo could not be fetched: `expired` (Meta no longer has it: 7 days for a photo a patient sent), `too_large`, or `unavailable` (no readable
+// answer: it may be asked again).
+export class MediaFetchError extends Error {
+  override name = "MediaFetchError";
+  constructor(readonly why: "expired" | "too_large" | "unavailable") {
+    super(`whatsapp media ${why}`);
+  }
+}
+
 export interface InboxPort {
+  // The bytes behind Meta's media id, at most `maxBytes`; else MediaFetchError. Asking twice is harmless.
+  fetchMedia(i: { mediaId: string; phoneNumberId: string; accessToken: string; maxBytes: number }): Promise<Buffer>;
   sendMessage(i: SendInput): Promise<{ providerMessageId: string }>;
   fetchTemplates(i: { metaWabaId: string; accessToken: string }): Promise<RemoteTemplate[]>;
 }

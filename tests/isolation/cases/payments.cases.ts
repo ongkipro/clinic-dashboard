@@ -3,15 +3,15 @@
 // caller's own FO/cashier and manager: B's charges are absent from the lists or not found; every write on B's charge
 // is refused; a webhook carrying B's order reference but signed with the caller's port is dropped (tenant mismatch).
 // As B's staff (positive control) everything succeeds. Synthetic data (MIG-2); no network.
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice } from "../../../src/modules/cashier/kasir/kasir";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { mockSecret, sign } from "../../../src/modules/payments/mock";
 import { createCharge, enableMockPort, receiveMockWebhook, simulasiList, simulate } from "../../../src/modules/payments/payments";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 5)]]) });
@@ -34,12 +34,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 type Seed = { charge: string; orderRef: string; invoice: string; amount: number };

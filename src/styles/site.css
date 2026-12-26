@@ -1,0 +1,94 @@
+/* The public clinic site (CLINIC-SITE.md 4): the tokens of its three moods and nothing else. SiteRoot (src/site-designs/_root.tsx) sets data-mood and the
+   clinic's --tint on one wrapper; parts and designs read --site-* and never ask which mood it is (only Cover arranges itself by mood).
+   No web font: ui-serif is the reader's own. Every ground is pale enough for --label-2 and --tint-ink. */
+[data-mood] {
+  --site-width: 1120px;
+  --site-head: var(--font-sans);
+  --site-head-weight: 600;
+  --site-head-track: -0.015em;
+  --site-h1: clamp(2.125rem, 1.6rem + 2.4vw, 3.25rem);
+  --site-h2: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
+  --site-h3: 1.125rem;
+  --site-r-card: 14px;
+  --site-r-photo: 18px;
+  --site-r-button: 1.75rem; /* a full pill on one line, no ball when large text takes three */
+  --site-gap: clamp(3.5rem, 7vw, 6rem); /* between two sections */
+  --site-ground: var(--bg-grouped); /* cover and every second section */
+  --site-card: #FFFFFF;
+  --site-card-line: 1px solid var(--separator);
+  --site-card-top: var(--site-card-line);
+  --site-card-shadow: none;
+  --site-card-pad: min(1.5rem, 8vw);
+}
+/* On the public site and on the pages behind a patient link (data-patient) every pale fill is a tint of the clinic's own colour; tokens.css keeps the staff app's cool frame under any accent. */
+:is([data-mood], [data-patient])[style*="--tint:"] {
+  --bg-grouped: color-mix(in oklab, var(--tint) 5%, #FFFFFF);
+  --surface-2: color-mix(in oklab, var(--tint) 7%, #FFFFFF);
+  --tint-soft: color-mix(in oklab, var(--tint) 11%, #FFFFFF);
+  --tint-select-hover: color-mix(in oklab, var(--tint) 16%, #FFFFFF);
+  --tint-select-active: color-mix(in oklab, var(--tint) 20%, #FFFFFF);
+  --sidebar-hover: color-mix(in oklab, var(--tint) 6%, #FFFFFF);
+  --pressed: color-mix(in oklab, var(--tint) 13%, #FFFFFF);
+  --separator: color-mix(in oklab, var(--tint) 14%, #E6E6E6);
+}
+[data-mood="hangat"] {
+  --site-head: ui-serif, Georgia, "Noto Serif", serif;
+  --site-head-weight: 500;
+  --site-head-track: -0.005em;
+  --site-h1: clamp(2.25rem, 1.6rem + 2.9vw, 3.625rem);
+  --site-h2: clamp(1.625rem, 1.35rem + 1.1vw, 2.25rem);
+  --site-h3: 1.25rem;
+  --site-r-card: 24px;
+  --site-r-photo: 28px;
+  --site-gap: clamp(4rem, 8vw, 7rem);
+  --site-ground: #FAF6F1;
+  --site-card-line: 1px solid transparent;
+  --site-card-top: 1px solid transparent; /* the shadow draws the edge; the line stays for forced colours */
+  --site-card-shadow: 0 1px 2px rgb(74 52 30 / 0.06), 0 8px 28px rgb(74 52 30 / 0.07);
+  --site-card-pad: min(1.75rem, 8vw);
+}
+[data-mood="tegas"] {
+  --site-head-weight: 800;
+  --site-head-track: -0.02em;
+  --site-h1: clamp(2.25rem, 1.5rem + 3.4vw, 4rem);
+  --site-h2: clamp(1.625rem, 1.3rem + 1.4vw, 2.5rem);
+  --site-r-card: 0px;
+  --site-r-photo: 0px;
+  --site-r-button: 8px;
+  --site-gap: clamp(3rem, 6vw, 5rem);
+  --site-ground: #F4F5F7;
+  --site-card: transparent; /* no box: a strong rule above, the text below */
+  --site-card-line: 0 solid;
+  --site-card-top: 3px solid var(--label);
+  --site-card-pad: 1rem 0 1.25rem;
+}
+@layer base {
+  [data-mood] { overflow-wrap: break-word; } /* a long word at 200 % text breaks instead of pushing the page sideways */
+  [data-mood] :is(h1, h2, h3) {
+    margin: 0;
+    font-family: var(--site-head);
+    font-weight: var(--site-head-weight);
+    letter-spacing: var(--site-head-track);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  /* The share of the width keeps whole words on a phone with 200 % text; at normal size it never binds. */
+  [data-mood] h1 { font-size: min(var(--site-h1), 12vw); line-height: 1.08; }
+  [data-mood] h1.site-long { font-size: min(calc(var(--site-h1) * 0.8), 9.5vw); line-height: 1.14; }
+  [data-mood] h2 { font-size: var(--site-h2); line-height: 1.15; }
+  [data-mood] h3 { font-size: var(--site-h3); line-height: 1.3; }
+}
+@layer components {
+  .site-card {
+    border: var(--site-card-line);
+    border-top: var(--site-card-top);
+    border-radius: var(--site-r-card);
+    background: var(--site-card);
+    box-shadow: var(--site-card-shadow);
+  }
+  @media (hover: hover) {
+    a.site-card:hover {
+      border-color: var(--tint);
+    }
+  }
+}

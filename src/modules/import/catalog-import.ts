@@ -9,8 +9,9 @@
 //   master), so an import never sends a clinical or recipe change to review and never clears a field.
 import type pg from "pg";
 import { runCommand, type Json } from "../../lib/command";
-import { commercialCatalog, itemVersions, publish, unpublishedItems, type CatalogFields } from "../catalog/catalog";
+import { commercialCatalog, publish, unpublishedItems, versionsOf, type CatalogFields, type VersionRow } from "../catalog/catalog";
 import { priceRows, setBranchPrice, summarise } from "../catalog/prices/prices";
+import { clinicIsPkp, NOT_REVIEWED } from "../tax/start";
 import { ImportRowError, rowError } from "./row-error";
 import { CATALOG_REQUIRED, parseRupiah, parseSheet, type SheetIssue } from "./sheet";
 
@@ -93,6 +94,8 @@ export async function planCatalogImport(db: pg.ClientBase, items: CatalogImportI
   const unpublished = new Map((await unpublishedItems(db)).map((r) => [r.code.toUpperCase(), r]));
   const anyPrices = items.some((i) => i.prices.length > 0);
   const overrides = anyPrices ? await priceRows(db) : [];
+  // LEDGER-21: a new service without a tax category starts as Tambah Layanan does (taxable, not reviewed); a PKP clinic must fill it in.
+  const startsTaxable = !(await clinicIsPkp(db));
   const rows: CatalogPlanRow[] = [];
   for (const i of items) {
     const cur = active.get(i.code);
@@ -100,7 +103,7 @@ export async function planCatalogImport(db: pg.ClientBase, items: CatalogImportI
     if (!cur && unpublished.has(i.code)) { bad("no_active_version"); continue; }
     if (cur && cur.kind !== i.kind) { bad("kind_mismatch"); continue; }
     if (cur?.pendingReview) { bad("review_pending"); continue; }
-    if (!cur && (!i.taxCategory || !i.taxBasis)) { bad("missing_tax"); continue; }
+    if (!cur && (!i.taxCategory || !i.taxBasis) && !(i.kind === "service" && startsTaxable && !i.taxCategory && !i.taxBasis)) { bad("missing_tax"); continue; }
     const changed = cur && (cur.name !== i.name || cur.normalPrice !== i.normalPrice
       || (i.taxCategory !== null && cur.taxCategory !== i.taxCategory) || (i.taxBasis !== null && cur.taxBasis !== i.taxBasis));
     const prices: CatalogPlanRow["prices"] = [];
@@ -138,8 +141,7 @@ const ITEM_REASON = "Impor katalog dari spreadsheet";
 const PRICE_REASON = "Impor harga cabang dari spreadsheet";
 
 // The new version's fields: the file's name, tax and normal price over everything else of the active version.
-async function updateFields(db: pg.ClientBase, itemId: string, i: CatalogImportItem): Promise<{ fields: CatalogFields; version: number }> {
-  const all = await itemVersions(db, itemId);
+function updateFields(all: VersionRow[], i: CatalogImportItem): { fields: CatalogFields; version: number } {
   const a = all.find((v) => v.state === "active");
   if (!a) throw new ImportRowError("ERR_VERSION_CONFLICT", i.rowNo);
   const fields: CatalogFields = {
@@ -167,16 +169,21 @@ export async function applyCatalogImport(db: pg.ClientBase, key: string, items: 
       throw new ImportRowError("ERR_VERSION_CONFLICT", 0, "plan_changed");
     }
     const byCode = new Map(items.map((i) => [i.code, i]));
+    // Every version of the items to update, read once before the first write (2,000 rows were 2,000 reads under the clinic's lock). An item somebody
+    // else changes after this read is refused below (m4), never overwritten.
+    const versions = new Map<string, VersionRow[]>();
+    const updates = planned.plan.rows.filter((r) => r.action === "update").map((r) => r.itemId!);
+    if (updates.length > 0) for (const v of await versionsOf(c, updates)) versions.set(v.itemId, [...(versions.get(v.itemId) ?? []), v]);
     for (const r of planned.plan.rows) {
       const i = byCode.get(r.code)!;
       let itemId = r.itemId;
       try {
         if (r.action === "create") {
-          const p = await publish(c, { kind: r.kind, code: r.code }, { name: i.name, tax_category: i.taxCategory!, tax_basis: i.taxBasis!, normal_price: i.normalPrice }, ITEM_REASON);
+          const p = await publish(c, { kind: r.kind, code: r.code }, { name: i.name, tax_category: i.taxCategory ?? "taxable_service", tax_basis: i.taxBasis ?? NOT_REVIEWED, normal_price: i.normalPrice }, ITEM_REASON);
           if (p.state !== "active") throw new ImportRowError("ERR_VERSION_CONFLICT", r.rowNo); // review m5: never counted as done while in review
           itemId = p.itemId;
         } else if (r.action === "update") {
-          const { fields, version } = await updateFields(c, itemId!, i);
+          const { fields, version } = updateFields(versions.get(itemId!) ?? [], i);
           const p = await publish(c, { itemId: itemId! }, fields, ITEM_REASON);
           // Review m4: catalog_publish locks the item only after the active version was read; a version committed in between
           // makes this one skip a number, so the import refuses instead of overwriting that edit. Review m5: active only.

@@ -1,13 +1,16 @@
-// KlinikMu Beranda on SITE_HOST / (HYG-AUDIT-93, RES2 §3.3.3 sections 1–9, DEC-219). Every claim matches shipped code:
-// liabilities until performance (0121/0123 sub-ledgers), stock out once at consume or hand-over (0079), commission from paid
-// amounts and counted treatments with a monthly batch (0102), Ringkasan Owner per branch and consolidated, TOTP roles
-// (src/auth/policy.ts), append-only chained audit, support sessions (0092), tenant export (PR-52), imports (0141, 0177).
-// Gated out (DEC-219): Indonesian hosting, Permenkes or PSE claims, WhatsApp integration, client counts, testimonials, a price.
+// KlinikMu Beranda on SITE_HOST / (HYG-AUDIT-93, DEC-219). The clinic itself is the picture and the way in: six rooms, each leads to its area.
+// Every claim matches shipped code: liabilities until performance (0121/0123 sub-ledgers), stock out once at consume or hand-over (0079),
+// commission from paid amounts and finished treatments with a monthly batch (0102), Ringkasan Owner per branch and consolidated, support
+// sessions (0092), tenant export (PR-52), imports with a dry run (0141, 0177), no double reservation (0061).
+// Gated out (DEC-219): hosting location, Permenkes or PSE claims, WhatsApp, client counts, testimonials, a price.
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { safeJsonLd } from "../(public)/[slug]/_shared";
-import { CARD, LINKS, PRIMARY, SECONDARY, SiteShell, siteIdentity } from "./_shell";
-import { siteMeta, siteOrigin } from "./_site";
+import ringkasanHp from "./gambar/ringkasan-hp.webp";
+import ringkasan from "./gambar/ringkasan.webp";
+import { House } from "./_house";
+import { Band, BODY, Closing, Exhibit, H2, H3, Ld, MoreLink, Pick, Shot } from "./_parts";
+import { SiteShell, siteIdentity } from "./_shell";
+import { LINKS, MEASURE, PRIMARY, SECONDARY, siteMeta, siteOrigin } from "./_site";
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
@@ -18,80 +21,44 @@ export async function generateMetadata(): Promise<Metadata> {
   );
 }
 
-const PAIRS = [
-  {
-    problem: "Uang paket dan saldo tercampur dengan pendapatan",
-    answer:
-      "Pembayaran paket, saldo dan DP dicatat sebagai titipan pasien, dan baru menjadi pendapatan saat tindakan dilakukan atau produk diserahkan.",
-  },
-  {
-    problem: "Stok terpotong dua kali, atau sebelum bahan dipakai",
-    answer:
-      "Stok berkurang sekali, saat bahan dipakai untuk tindakan atau produk diserahkan ke pasien. Rekomendasi dan pilihan perawatan tidak mengubah stok.",
-  },
-  {
-    problem: "Komisi dihitung manual dari rekap yang berbeda-beda",
-    answer:
-      "Komisi dihitung dari pembayaran yang benar-benar masuk dan tindakan yang benar-benar dikerjakan, lalu disetujui per bulan.",
-  },
-  {
-    problem: "Owner menunggu rekap dari tiap cabang",
-    answer: "Ringkasan Owner menampilkan angka tiap cabang dan gabungannya langsung dari transaksi, tanpa rekap manual.",
-  },
+const OWNER = [
+  { title: "Uang paket tidak tercampur", text: "Pembayaran di muka dicatat sebagai titipan pasien. Uang itu menjadi pendapatan saat tindakannya dilakukan.", href: LINKS.kasir, link: "Kasir dan paket" },
+  { title: "Komisi punya dasar hitung", text: "Dihitung dari pembayaran yang diterima dan tindakan yang selesai, lalu disetujui per bulan.", href: LINKS.komisi, link: "Komisi dan keuangan" },
+  { title: "Stok berkurang satu kali", text: "Stok berkurang saat bahan dipakai atau produk diserahkan. Memilih layanan saja belum mengubah stok.", href: LINKS.stok, link: "Stok dan apotek" },
 ];
 
-const ROLES = [
-  { role: "Resepsionis", line: "Jadwal, reservasi, antrean, check-in dan check-out pasien; layar terkunci sendiri setelah 2 menit tidak dipakai." },
-  {
-    role: "Dokter & Perawat",
-    line: "Rekam medis elektronik dengan riwayat kunjungan, foto klinis dan rencana perawatan. Catatan yang sudah ditandatangani tidak bisa diubah; koreksi dicatat tanpa menghapus aslinya.",
-  },
-  { role: "Kasir", line: "Tagihan memakai harga yang berlaku di cabang; tunai, EDC, transfer, QRIS dan saldo pasien bisa digabung dalam satu pembayaran." },
-  { role: "Owner & Keuangan", line: "Ringkasan per cabang, piutang dan kewajiban layanan, rekonsiliasi, serta pratinjau jurnal dan buku besar." },
-  { role: "Marketing", line: "Lead dan tahapannya, tugas tindak lanjut, survei kepuasan, sumber pasien dan kode promo." },
+// One made-up visit. `fills` is the line its person adds to the sheet; everything above it was there before.
+const VISIT = [
+  { step: "Janji", who: "Resepsionis", title: "Janji dibuat satu kali", text: "Resepsionis memilih layanan, petugas, ruang, dan jam. Jam yang bentrok ditolak.", fills: "Laser dan facial, 10.00, dr. Maya" },
+  { step: "Datang", who: "Resepsionis", title: "Kedatangan cukup ditandai", text: "Nama, layanan, dan petugasnya sudah ada dari janji. Resepsionis hanya menandai bahwa pasien datang.", fills: "Datang 09.52, antrean nomor 4" },
+  { step: "Periksa", who: "Dokter", title: "Dokter mulai dari lembar yang sudah terisi", text: "Identitas, riwayat, dan peringatan alergi pasien sudah ada. Dokter menambahkan hasil pemeriksaan dan tanda tangannya.", fills: "Laser sesi ketiga, sudah diperiksa" },
+  { step: "Bayar", who: "Kasir", title: "Kasir tidak mengetik ulang layanan", text: "Tagihan berisi layanan yang dipilih pasien. Sesi laser memakai paketnya, dan facial dibayar hari itu.", fills: "Facial lunas, laser dari paket" },
+  { step: "Tindakan", who: "Perawat", title: "Perawat melihat siapa yang sudah siap", text: "Pemeriksaan, persetujuan, dan pembayaran terlihat di satu tempat. Perawat mencatat hasil serta bahan dan batch yang dipakai.", fills: "Selesai 11.10, satu ampul serum" },
+  { step: "Laporan", who: "Owner", title: "Laporan ikut berubah hari itu juga", text: "Layanan selesai, sisa paket, komisi, dan stok sudah berubah karena kunjungan ini. Tidak ada rekap yang dikumpulkan malam hari.", fills: "Pendapatan, komisi, dan stok berubah" },
 ];
 
-const SECURITY = [
-  "Verifikasi dua langkah wajib untuk Owner, dokter, keuangan dan peran penting lainnya.",
-  "Log audit yang tidak bisa diubah atau dihapus lewat aplikasi, dirantai per klinik.",
-  "Lewat aplikasi, tim KlinikMu hanya bisa membuka data pribadi atau klinis dalam sesi dukungan yang disetujui Owner, dan setiap catatan yang dibaca tercatat.",
-  "Owner membuat ekspor data klinik sendiri, tanpa menunggu tim kami.",
-];
+function VisitSheet({ at }: { at: number }) {
+  return (
+    <Exhibit name="Satu catatan kunjungan">
+      <p className="m-0 text-[1.375rem] font-bold tracking-tight">Kunjungan Ibu Ratna</p>
+      <ol className="m-0 mt-3 list-none p-0">
+        {VISIT.map((v, i) => (
+          <li key={v.step} className={`grid min-h-[3.75rem] grid-cols-1 content-center gap-x-4 border-t border-[var(--border)] px-1 py-2 text-[1.0625rem] @min-[18em]:px-3 leading-snug @min-[26em]:grid-cols-[7.5em_minmax(0,1fr)] @min-[26em]:items-center ${i === at ? "bg-[var(--tint-soft)] text-[var(--tint-ink)]" : ""}`}>
+            <span className={i === at ? "font-semibold" : "text-[var(--label-2)]"}>{v.who}</span>
+            {i <= at ? <span className="font-semibold">{v.fills}</span> : <span className="text-[var(--label-2)]">Belum diisi</span>}
+          </li>
+        ))}
+      </ol>
+    </Exhibit>
+  );
+}
 
-const STEPS = [
-  { title: "Ajukan demo", text: "Isi formulir singkat tentang klinik Anda. Tim kami menghubungi Anda untuk menjadwalkan demo." },
-  { title: "Demo dengan data contoh", text: "Kami tunjukkan alur klinik Anda di klinik contoh, tanpa data pasien asli." },
-  { title: "Penawaran dan kontrak", text: "Termasuk perjanjian pengolahan data dan NDA, ditandatangani sebelum data pasien asli masuk." },
-  { title: "Persiapan", text: "Data cabang, katalog layanan, staf dan pengaturan kasir, lalu impor pasien, paket, saldo dan stok awal." },
-  { title: "Mulai dipakai", text: "Setelah persiapan tiap cabang selesai dan klinik menyetujui SOP serta penunjukan penanggung jawabnya." },
+const ASKED = [
+  { q: "Berapa biayanya?", a: "Biayanya per bulan. Besarnya mengikuti jumlah cabang, data lama yang dipindahkan, pelatihan, dan permintaan khusus. Angkanya Anda terima dalam penawaran setelah demo.", href: LINKS.biaya, link: "Yang memengaruhi biaya" },
+  { q: "Bagaimana dengan data lama kami?", a: "Data pasien, paket, saldo, katalog, dan stok awal diuji coba dulu. Anda melihat hasilnya sebelum data benar-benar masuk.", href: LINKS.mulai, link: "Langkah pindah sistem" },
+  { q: "Siapa yang bisa membuka data pasien?", a: "Setiap staf membuka data sesuai perannya. Untuk tim KlinikMu, rekam medis, foto, dan chat pasien tetap tertutup di aplikasi.", href: LINKS.keamanan, link: "Rincian keamanan" },
+  { q: "Bagaimana kalau kami berhenti?", a: "Owner membuat ekspor data klinik sendiri, dalam format yang bisa dibuka tanpa KlinikMu.", href: LINKS.tanya, link: "Tanya jawab lengkap" },
 ];
-
-const FAQ = [
-  {
-    q: "Apakah tim KlinikMu bisa melihat data pasien?",
-    a: "Tidak secara bebas. Lewat aplikasi, data pribadi dan data klinis hanya bisa dibuka dalam sesi dukungan yang disetujui Owner. Sesi berlaku paling lama 2 jam dan bisa diperpanjang sekali dengan alasan. Setiap catatan yang dibaca tercatat dan bisa dilihat Owner.",
-  },
-  {
-    q: "Apakah data klinik kami terpisah dari klinik lain?",
-    a: "Ya. Data setiap klinik dipisah di tingkat basis data, dan setiap halaman serta endpoint yang memuat data klinik diuji agar tidak bisa membaca data klinik lain.",
-  },
-  {
-    q: "Bisakah pindah dari sistem lama?",
-    a: "Bisa. Katalog dengan harga dan stok awal diimpor dari file CSV; data pasien, paket, saldo, piutang dan DP diimpor dari data yang disiapkan tim KlinikMu. Setiap impor menampilkan laporan uji coba sebelum data benar-benar masuk.",
-  },
-  {
-    q: "Bagaimana jika kami berhenti?",
-    a: "Owner membuat ekspor data klinik sendiri: rekam medis dalam format FHIR dan PDF, data keuangan dan CRM dalam CSV, lengkap dengan manifest checksum. Ekspor tetap bisa dibuat selama masa keluar dari layanan.",
-  },
-  {
-    q: "Apakah bisa untuk beberapa cabang?",
-    a: "Bisa. KlinikMu dirancang untuk 1–5 cabang dalam satu badan usaha: stok, jadwal dan harga per cabang, dengan ringkasan per cabang dan gabungan.",
-  },
-];
-
-const H2 = "m-0 text-[1.5rem] font-bold leading-tight tracking-tight min-[700px]:text-[1.75rem]";
-const H3 = "m-0 text-[1.0625rem] font-semibold leading-snug";
-const BODY = "m-0 mt-2 leading-relaxed text-[var(--label-2)]";
 
 export default async function KlinikMuHome() {
   await connection();
@@ -120,131 +87,91 @@ export default async function KlinikMuHome() {
     name: "KlinikMu",
     inLanguage: "id-ID",
   };
-  const ld = safeJsonLd({ "@context": "https://schema.org", "@graph": [org, site] });
 
   return (
-    <SiteShell active="home" identity={identity}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />
+    <SiteShell active="/" identity={identity} wide>
+      <Ld data={[org, site]} />
 
-      <section aria-labelledby="h-hero" className="py-4 min-[700px]:py-8">
-        <h1 id="h-hero" className="m-0 max-w-[22ch] text-[2rem] font-bold leading-[1.15] tracking-tight min-[700px]:text-[2.75rem]">
-          Sistem klinik kecantikan untuk 1–5 cabang
-        </h1>
-        <p className="m-0 mt-4 max-w-[62ch] text-[1.125rem] leading-relaxed text-[var(--label-2)]">
-          Reservasi, rekam medis elektronik, kasir, paket dan saldo, stok, komisi, serta laporan owner dalam satu sistem berbahasa
-          Indonesia.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <a href={LINKS.demo} className={PRIMARY}>
-            Ajukan Demo
-          </a>
-          <a href="#fitur" className={SECONDARY}>
-            Lihat cara kerjanya
-          </a>
-        </div>
-      </section>
-
-      <section id="fitur" aria-labelledby="h-fitur" className="mt-14 scroll-mt-4">
-        <h2 id="h-fitur" className={H2}>
-          Dari masalah harian ke cara kerja KlinikMu
-        </h2>
-        <ul className="m-0 mt-5 grid list-none grid-cols-1 gap-3 p-0 min-[700px]:grid-cols-2">
-          {PAIRS.map((p) => (
-            <li key={p.problem} className={CARD}>
-              <h3 className={H3}>{p.problem}</h3>
-              <p className={BODY}>{p.answer}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="h-peran" className="mt-14">
-        <h2 id="h-peran" className={H2}>
-          Untuk setiap peran di klinik
-        </h2>
-        <ul className="m-0 mt-5 grid list-none grid-cols-1 gap-3 p-0 min-[700px]:grid-cols-2 min-[1000px]:grid-cols-3">
-          {ROLES.map((r) => (
-            <li key={r.role} className={CARD}>
-              <h3 className={H3}>{r.role}</h3>
-              <p className={BODY}>{r.line}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="h-keamanan" className="mt-14">
-        <h2 id="h-keamanan" className={H2}>
-          Keamanan dan kendali akses
-        </h2>
-        <ul className="m-0 mt-5 grid list-disc grid-cols-1 gap-2 pl-5 leading-relaxed text-[var(--label-2)]">
-          {SECURITY.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
-        <div className="mt-5">
-          <a href={LINKS.keamanan} className={SECONDARY}>
-            Lihat rincian keamanan
-          </a>
-        </div>
-      </section>
-
-      <section id="cara-mulai" aria-labelledby="h-mulai" className="mt-14 scroll-mt-4">
-        <h2 id="h-mulai" className={H2}>
-          Cara mulai
-        </h2>
-        <ol className="m-0 mt-5 grid list-none grid-cols-1 gap-3 p-0">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className={`${CARD} flex flex-col gap-3 min-[700px]:flex-row min-[700px]:gap-4`}>
-              <span
-                aria-hidden="true"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--tint-soft)] font-semibold text-[var(--tint)] tabular-nums"
-              >
-                {i + 1}
-              </span>
-              <div className="min-w-0">
-                <h3 className={H3}>
-                  <span className="sr-only">Langkah {i + 1}: </span>
-                  {s.title}
-                </h3>
-                <p className={BODY}>{s.text}</p>
+      <section aria-labelledby="h-hero" className="bg-[image:var(--glow)] pt-10 min-[700px]:pt-16">
+        <div className={`${MEASURE} @container`}>
+          <div className="grid grid-cols-1 gap-x-14 gap-y-5 @min-[56em]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] @min-[56em]:items-end">
+            <h1 id="h-hero" className="m-0 text-[clamp(1.75rem,8.6vw,2.375rem)] font-bold leading-[1.08] tracking-tight text-balance min-[700px]:text-[3.375rem]">
+              Satu sistem untuk setiap ruang di klinik kecantikan Anda
+            </h1>
+            <div className="min-w-0">
+              <p className={`${BODY} text-[1.125rem]`}>
+                Janji pasien, rekam medis, kasir, stok, komisi, dan laporan owner memakai catatan yang sama. Untuk klinik dengan 1 sampai 5 cabang.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <a href={LINKS.demo} className={PRIMARY}>Ajukan Demo</a>
+                <a href={LINKS.fitur} className={SECONDARY}>Lihat semua fitur</a>
               </div>
-            </li>
-          ))}
-        </ol>
+            </div>
+          </div>
+          <div className="mt-10 min-[700px]:mt-14">
+            <House />
+          </div>
+        </div>
       </section>
 
-      <section id="biaya" aria-labelledby="h-biaya" className="mt-14 scroll-mt-4">
-        <h2 id="h-biaya" className={H2}>
-          Biaya
-        </h2>
-        <p className="m-0 mt-3 text-[1.125rem] leading-relaxed">Biaya sesuai penawaran untuk klinik Anda.</p>
-      </section>
-
-      <section id="tanya-jawab" aria-labelledby="h-tanya" className="mt-14 scroll-mt-4">
-        <h2 id="h-tanya" className={H2}>
-          Tanya jawab
-        </h2>
-        <div className="mt-5 grid grid-cols-1 gap-3">
-          {FAQ.map((f) => (
-            <div key={f.q} className={CARD}>
-              <h3 className={H3}>{f.q}</h3>
-              <p className={BODY}>{f.a}</p>
+      <Band labelledBy="h-owner">
+        <div className="grid grid-cols-1 gap-10 @min-[56em]:grid-cols-2 @min-[56em]:items-center @min-[56em]:gap-14">
+          <div className="min-w-0">
+            <h2 id="h-owner" className={H2}>Keadaan klinik terbaca tanpa menunggu rekap</h2>
+            <p className={`${BODY} mt-4 max-w-[60ch]`}>Owner membuka satu halaman untuk melihat uang masuk, layanan selesai, piutang, dan hal yang perlu diputuskan. Pilih hari, minggu, atau bulan, untuk satu cabang atau gabungan.</p>
+          </div>
+          <Shot pic={ringkasan} phone={ringkasanHp} name="Ringkasan Owner untuk satu bulan" alt="Ringkasan Owner: tiga persetujuan menunggu, uang masuk, layanan selesai, kunjungan pasien, rata-rata per tagihan, piutang, dan kewajiban prabayar" />
+        </div>
+        <dl className="m-0 mt-12 grid grid-cols-1 gap-x-10 gap-y-8 border-t border-[var(--border)] pt-10 @min-[50em]:grid-cols-3">
+          {OWNER.map((o) => (
+            <div key={o.title} className="min-w-0">
+              <dt className={H3}>{o.title}</dt>
+              <dd className={`${BODY} mt-2`}>{o.text}</dd>
+              <dd className="m-0 mt-1"><MoreLink href={o.href}>{o.link}</MoreLink></dd>
             </div>
           ))}
-        </div>
-      </section>
+        </dl>
+      </Band>
 
-      <section aria-labelledby="h-penutup" className="mt-14 rounded-[var(--radius-sheet)] bg-[var(--bg-grouped)] px-5 py-8 min-[700px]:px-8">
-        <h2 id="h-penutup" className={H2}>
-          Lihat KlinikMu di alur klinik Anda
-        </h2>
-        <p className={`${BODY} max-w-[60ch]`}>Ajukan demo, lalu tim kami menghubungi Anda untuk menjadwalkannya.</p>
-        <div className="mt-5">
-          <a href={LINKS.demo} className={PRIMARY}>
-            Ajukan Demo
-          </a>
+      <Band ground="pale" labelledBy="h-kunjungan">
+        <h2 id="h-kunjungan" className={`${H2} max-w-[22ch]`}>Satu kunjungan, tidak ada yang diketik dua kali</h2>
+        <p className={`${BODY} mb-8 mt-4 max-w-[60ch]`}>Setiap orang mengisi satu bagian di lembar yang sama. Pilih langkahnya, dan lihat apa yang sudah ada saat orang itu mulai.</p>
+        <Pick
+          id="kunjungan"
+          legend="Langkah kunjungan"
+          start={2}
+          options={VISIT.map((v, i) => ({
+            label: `${i + 1}. ${v.step}`,
+            view: (
+              <div className="grid grid-cols-1 gap-8 @min-[56em]:grid-cols-2 @min-[56em]:gap-14">
+                <div className="min-w-0 @min-[56em]:pt-8">
+                  <h3 className="m-0 text-[1.625rem] font-bold leading-tight tracking-tight">{v.title}</h3>
+                  <p className={`${BODY} mt-3 max-w-[58ch] text-[1.1875rem]`}>{v.text}</p>
+                  <div className="mt-3"><MoreLink href={LINKS.fitur}>Lihat layar di setiap langkah</MoreLink></div>
+                </div>
+                <VisitSheet at={i} />
+              </div>
+            ),
+          }))}
+        />
+      </Band>
+
+      <Band labelledBy="h-tanya">
+        <div className="grid grid-cols-1 gap-8 @min-[60em]:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] @min-[60em]:gap-16">
+          <h2 id="h-tanya" className={H2}>Yang biasanya ditanyakan owner lebih dulu</h2>
+          <div className="min-w-0 divide-y divide-[var(--border)]">
+            {ASKED.map((a) => (
+              <div key={a.q} className="py-6 first:pt-0 last:pb-0">
+                <h3 className={H3}>{a.q}</h3>
+                <p className={`${BODY} mt-2 max-w-[62ch]`}>{a.a}</p>
+                <MoreLink href={a.href}>{a.link}</MoreLink>
+              </div>
+            ))}
+          </div>
         </div>
-      </section>
+      </Band>
+
+      <Closing title="Lihat KlinikMu dengan alur klinik Anda" text="Ceritakan klinik Anda lewat formulir singkat. Tim kami menghubungi Anda untuk mengatur jadwal, dan demo memakai data contoh." />
     </SiteShell>
   );
 }

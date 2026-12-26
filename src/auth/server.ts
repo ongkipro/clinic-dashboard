@@ -13,10 +13,11 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { TWO_FACTOR_ERROR_CODES, twoFactor } from "better-auth/plugins/two-factor";
-import { and, count, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import { boundSession, type SessionBinding } from "../db/rls/context";
+import { PRODUCT } from "../lib/product";
 import type { IdleSource } from "./idle";
 import * as schema from "./schema";
 import {
@@ -25,6 +26,7 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   hasIdleLock,
+  lockLimitMs,
   PASSIVE_COOKIE,
   passwordProblem,
   requiresTotp,
@@ -34,6 +36,7 @@ import {
   sessionGate,
   sessionIdleMs,
 } from "./policy";
+import { logFailure } from "../lib/log";
 
 // SEC-21: the clinic app and the vendor console are two surfaces of one account store.
 // Each surface signs its own sessions in (auth_session.surface) and accepts only those,
@@ -103,8 +106,10 @@ const ENROL_PATHS = new Set(["/two-factor/enable", "/two-factor/verify-totp"]);
 // Code checks that the plugin counts per account only at sign-in; from an open session (a
 // step-up, or completing enrolment) this file counts them (HYG-007, DEC-041 (1)).
 const CODE_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
-// Endpoints that change the second factor: they need the password and a current code.
+// Endpoints that change the second factor: they need the password and a current code, or one unused recovery code.
 const POSSESSION_PATHS = new Set(["/two-factor/disable", "/two-factor/generate-backup-codes"]);
+// The plugin's recovery code: ten letters and digits, a hyphen in the middle.
+const RECOVERY_CODE = /^[0-9A-Za-z]{5}-[0-9A-Za-z]{5}$/;
 // A successful call proves the second factor for the session it creates or continues.
 const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
 
@@ -230,7 +235,7 @@ export function createAuth(config: AuthConfig) {
     const idleMs = await config.idle(accountId, at()).then(
       (ms) => (Number.isFinite(ms) && ms > 0 ? ms : sessionIdleMs(undefined)),
       (e: unknown) => {
-        console.error("auth: SET-35 idle cutoff unreadable; the default applies", e instanceof Error ? e.message : e);
+        logFailure("auth: SET-35 idle cutoff unreadable; the default applies", e);
         return undefined;
       },
     );
@@ -373,7 +378,7 @@ export function createAuth(config: AuthConfig) {
     APIError.from("UNAUTHORIZED", { code: "SESSION_WRONG_SURFACE", message: "Sesi tidak berlaku di sini. Masuk kembali." });
 
   const auth = betterAuth({
-    appName: "Clinic Dashboard",
+    appName: PRODUCT,
     baseURL: config.baseURL,
     secret: config.secret,
     telemetry: { enabled: false },
@@ -463,7 +468,7 @@ export function createAuth(config: AuthConfig) {
     },
     plugins: [
       twoFactor({
-        issuer: "Clinic Dashboard",
+        issuer: PRODUCT,
         // No email/SMS OTP: the second factor is an authenticator app (IAM-1).
         accountLockout: { enabled: true, maxFailedAttempts: TWO_FACTOR_MAX_FAILURES, durationSeconds: TWO_FACTOR_LOCK_MS / 1000 },
         // Backup codes are stored encrypted (the library default, pinned; tests assert no
@@ -570,13 +575,25 @@ export function createAuth(config: AuthConfig) {
         // Turning the authenticator off (to replace it, or for a role that does not require
         // it) and making new backup codes (DEC-041 (1)) need the password and a current code:
         // possession of the device, not only of the session. A wrong code keeps the RATE-2
-        // claim above and counts once as a second-factor failure (the nested verify-totp).
+        // claim above and counts once as a second-factor failure (the nested verify call).
+        // For a lost phone one unused recovery code stands in for the six digits (NIST SP 800-63B-4: a recovery code plus a bound
+        // factor, here the password). The plugin checks it, uses it up and counts it in the same five tries. The password is looked
+        // at first, so a mistyped one does not cost a code. A step-up (stepUp) never takes a recovery code.
         // Roles that require TOTP are sent straight back to enrolment by the session gate (PR-3).
         if (POSSESSION_PATHS.has(ctx.path)) {
           try {
-            const code = String((ctx.body as { code?: unknown } | undefined)?.code ?? "").replace(/\s/g, "");
-            if (!/^[0-9]{6}$/.test(code)) throw APIError.from("UNAUTHORIZED", { code: "INVALID_CODE", message: "Invalid code" });
-            await auth.api.verifyTOTP({ headers: ctx.headers ?? new Headers(), body: { code } });
+            const body = (ctx.body ?? {}) as { code?: unknown; password?: unknown };
+            const code = String(body.code ?? "").replace(/\s/g, "");
+            const headers = ctx.headers ?? new Headers();
+            if (/^[0-9]{6}$/.test(code)) await auth.api.verifyTOTP({ headers, body: { code } });
+            else if (RECOVERY_CODE.test(code)) {
+              const owner = (await sessionRow(headers))?.s.user.id;
+              const known = owner ? (await ctx.context.internalAdapter.findAccounts(owner)).find((a) => a.providerId === "credential")?.password : undefined;
+              if (!known || typeof body.password !== "string" || !(await ctx.context.password.verify({ hash: known, password: body.password }))) {
+                throw APIError.from("BAD_REQUEST", { code: "INVALID_PASSWORD", message: "Invalid password" });
+              }
+              await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+            } else throw APIError.from("UNAUTHORIZED", { code: "INVALID_CODE", message: "Invalid code" });
           } catch (e) {
             if (claimed) await settleFailed(claimed.email, claimed.id);
             throw e;
@@ -590,14 +607,19 @@ export function createAuth(config: AuthConfig) {
         // enrolment) or continued (step-up).
         if (SECOND_FACTOR_PATHS.has(ctx.path) && !failed && !(returned instanceof Error)) {
           const id = ctx.context.newSession?.session.id ?? (await sessionRow(ctx.headers))?.row.id;
-          if (id) await db.update(schema.authSession).set({ secondFactorAt: now() }).where(eq(schema.authSession.id, id));
+          // The console's writes need an authenticator code at most 10 minutes old (vendor_guard). A recovery code opens the console, but
+          // it is none: its time counts as already too old, also where this clock runs up to the minute ahead that vendor_guard allows, and it
+          // never renews an open session (DEC-041 (1)).
+          const old = vendor && ctx.path === "/two-factor/verify-backup-code";
+          const at = old ? new Date(now().getTime() - STEP_UP_MAX_AGE_MS - 61_000) : now();
+          if (id) await db.update(schema.authSession).set({ secondFactorAt: at }).where(old ? and(eq(schema.authSession.id, id), isNull(schema.authSession.secondFactorAt)) : eq(schema.authSession.id, id));
         }
         // HYG-AUDIT-62 (m2): the password change goes to the Log Audit (ids and codes only).
         const replacement = ctx.context.newSession;
         if (ctx.path === "/change-password" && replacement && config.onPasswordChanged && !failed && !(returned instanceof Error)) {
           const e = { accountId: replacement.user.id, sessionId: replacement.session.id, token: replacement.session.token, headers: ctx.headers ?? new Headers() };
           await config.onPasswordChanged(e).catch((e: unknown) => {
-            console.error("auth: password change not audited", e instanceof Error ? e.message : e);
+            logFailure("auth: password change not audited", e);
           });
         }
         // HYG-007: a counted code check that succeeded clears that account's budget.
@@ -646,7 +668,7 @@ export function createAuth(config: AuthConfig) {
     } catch (e) {
       // Never leave a user without a credential: it would block this email for good.
       await discardNewAccount(user.id).catch((cleanup) =>
-        console.error("auth: could not remove a user whose credential failed to link", { userId: user.id, cleanup }),
+        logFailure("auth: could not remove a user whose credential failed to link", cleanup, { user: user.id }),
       );
       throw e;
     }
@@ -657,7 +679,7 @@ export function createAuth(config: AuthConfig) {
   // lock server-side, so a locked front-desk session cannot be used from another tab.
   async function checkSession(headers: Headers, opts: { activity?: boolean } = {}): Promise<
     | { gate: "anonymous" }
-    | { gate: SessionGate; userId: string; sessionId: string; token: string; binding: SessionBinding }
+    | { gate: SessionGate; userId: string; sessionId: string; token: string; binding: SessionBinding; locksAfterMs: number }
   > {
     // A session of the other surface is refused by the before hook (SEC-21): anonymous here.
     const s = await auth.api.getSession({ headers, query: { disableCookieCache: true } }).catch((e: unknown) => {
@@ -681,12 +703,21 @@ export function createAuth(config: AuthConfig) {
     if (gate === "locked" && !row.lockedAt) {
       await db.update(schema.authSession).set({ lockedAt: t }).where(eq(schema.authSession.id, row.id));
     }
-    // A background refresh (PASSIVE_COOKIE) is gated and locked like any request but is not user activity.
+    // A background refresh (PASSIVE_COOKIE) is gated and locked like any request but is not user activity. A report of
+    // real input (activity: true, /api/v1/activity) counts even when it is sent while such a refresh holds the cookie.
     const passive = (headers.get("cookie") ?? "").split(";").some((p) => p.trim().split("=")[0] === PASSIVE_COOKIE);
-    if (gate === "ok" && opts.activity !== false && !passive) {
+    if (gate === "ok" && opts.activity !== false && (opts.activity === true || !passive)) {
       await db.update(schema.authSession).set({ lastActiveAt: t }).where(eq(schema.authSession.id, row.id));
     }
-    return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id) };
+    return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id), locksAfterMs: lockLimitMs(who.roles, who.idleMs) };
+  }
+
+  // The page covered itself (components/shell/activity.tsx): the session is locked too, so a reload or another address
+  // does not show the page again. Only ever stricter; unlock() below is the one way back.
+  async function lock(headers: Headers): Promise<void> {
+    const s = await checkSession(headers, { activity: false });
+    if (s.gate !== "ok") return;
+    await db.update(schema.authSession).set({ lockedAt: now() }).where(and(eq(schema.authSession.id, s.sessionId), isNull(schema.authSession.lockedAt)));
   }
 
   // IAM-7: unlock by password re-check. Counts toward RATE-2 like a sign-in, with the
@@ -973,7 +1004,7 @@ export function createAuth(config: AuthConfig) {
       await c.query("commit");
     } catch (e) {
       await c.query("rollback").catch(() => {});
-      if (consumed) console.error("auth: recovery commit failed", { accountId, error: e instanceof Error ? e.name : "unknown" });
+      if (consumed) logFailure("auth: recovery commit failed", e, { accountId });
       // lock_timeout / statement_timeout: the same link in use by another request, or the clinic side too slow; nothing committed here.
       if (["55P03", "57014"].includes((e as { code?: string }).code ?? "")) return "gone";
       throw e;
@@ -983,12 +1014,12 @@ export function createAuth(config: AuthConfig) {
     // The reset has committed: a failed sweep is logged (ids only) and the answer stays "ok"; the hook already refused every session
     // the old credentials tried to create while the reset held the credential row (review Nit-R2-1).
     await config.pool.query(`delete from auth_session where user_id = $1`, [accountId]).catch((e: unknown) => {
-      console.error("auth: recovery session sweep failed", { accountId, error: e instanceof Error ? e.name : "unknown" });
+      logFailure("auth: recovery session sweep failed", e, { accountId });
     });
     return "ok";
   }
 
-  return { auth, createStaffAccount, discardNewAccount, checkSession, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp, recoverAccount };
+  return { auth, createStaffAccount, discardNewAccount, checkSession, lock, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp, recoverAccount };
 }
 
 export class AccountExistsError extends Error {

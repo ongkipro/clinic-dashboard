@@ -155,9 +155,15 @@ export function validate(s: Spec, v: Value, label = "Nilai", path = ""): Invalid
 // ("36.5", "1e3", "0x1F", "") comes back as the raw text, which the validator refuses.
 export function parseWhole(x: string | null, thousands: boolean): number | string {
   const t = (x ?? "").trim();
-  if (/^-?\d+$/.test(t)) return Number(t);
-  if (thousands && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, ""));
-  return t;
+  if (!/^-?\d+$/.test(t) && !(thousands && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t))) return t;
+  const n = Number(t.replace(/\./g, ""));
+  return Number.isSafeInteger(n) ? n : t; // more digits than a number holds: refused, never read as a neighbouring amount
+}
+
+/** Rupiah as typed: "Rp1.500.000", "1.500.000" or "1500000". Anything else is NaN: "150.00" and "150000.00" are refused, never read as another amount. */
+export function rupiahOf(x: string): number {
+  const v = parseWhole(x.trim().replace(/^Rp\s*/i, ""), true);
+  return typeof v === "number" ? v : NaN;
 }
 
 export function fromForm(s: Spec, get: (n: string) => string | null, all: (n: string) => string[], name: string): Value {

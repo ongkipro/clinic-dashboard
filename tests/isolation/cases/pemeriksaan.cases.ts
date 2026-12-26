@@ -8,19 +8,21 @@
 // correcting that signed record, adding a signed addendum to it (HYG-AUDIT-55) and signing B's draft. HYG-AUDIT-8 / W4 fix A (Resep, D-06): B's doctor also drafts a prescription with
 // one line on B's visit; the sheet route reads it (getPrescription, and the sheet's own prescriptions lookup), and the actions add
 // creating a Resep on B's visit, adding to and removing from B's draft, and signing it. Synthetic data on a local database (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
   addPlanItem, closePlan, createPlan, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact,
 } from "../../../src/modules/clinical/exam/exam";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { unsignedExams } from "../../../src/modules/clinical/exam/unsigned";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
 import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { changePreset, fillPrescription, rxPresets, savePreset } from "../../../src/modules/pharmacy/presets";
+import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, setPrescriptionItemUse, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -43,12 +45,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asDoctor = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "doctor", fn);
 
 let runs = 0;
@@ -89,7 +86,7 @@ async function victim(env: IsolationEnv) {
   // Resep (HYG-AUDIT-8): B's examining doctor drafts a prescription with one line on B's visit.
   const signa = `Signa rahasia ${t.slice(0, 8)} ${runs}`;
   const { prescriptionId: rx } = await doc((db) => createPrescription(db, crypto.randomUUID(), visit));
-  const { itemId: rxLine } = await doc((db) => addPrescriptionItem(db, crypto.randomUUID(), rx, { catalogVersionId: version!, quantity: "1", signa }));
+  const { itemId: rxLine } = await doc((db) => addPrescriptionItem(db, crypto.randomUUID(), rx, { catalogVersionId: version!, quantity: "1", externalUse: false, signa }));
   // A second patient (one open visit per patient) whose examination B's doctor signed: the record the correction targets.
   const patient2 = (await env.owner.query(
     `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
@@ -140,8 +137,13 @@ export default defineCases(
     expect: "not-found",
     marker,
     async run(env) {
-      await victim(env);
-      return asDoctor(env, (db) => examQueue(db as never, env.victim.branchId).then(ok, notFound));
+      // The page's second list (0198): B's draft on a visit now closed, on the branch the caller asks for.
+      const v = await victim(env);
+      await env.owner.query(`update visits set closed_at = clock_timestamp(), closed_by = checked_in_by where id = $1`, [v.visit]);
+      const unsigned = await asDoctor(env, (db) => unsignedExams(db as never, env.victim.branchId).then(ok, notFound));
+      const queue = await asDoctor(env, (db) => examQueue(db as never, env.victim.branchId).then(ok, notFound));
+      if (unsigned.status === 404 && queue.status === 404) return { status: 404, body: null };
+      return { status: 200, body: { unsigned: unsigned.body, queue: queue.body } };
     },
   },
   {
@@ -188,7 +190,8 @@ export default defineCases(
         addendum: await outcome(asDoctor(env, (db) => addRecordAddendum(db as never, k(), v.signed, "Adendum uji isolasi", "Uji isolasi", stepUpForTests()))),
         // Resep (createRxAction, addRxItemAction, removeRxItemAction, signRxAction): add a line, remove the seeded one, sign.
         rxCreate: await outcome(asDoctor(env, (db) => createPrescription(db as never, k(), v.visit))),
-        rxAdd: await outcome(asDoctor(env, (db) => addPrescriptionItem(db as never, k(), v.rx, { catalogVersionId: v.version, quantity: "2", signa: "Uji isolasi 1x sehari" }))),
+        rxAdd: await outcome(asDoctor(env, (db) => addPrescriptionItem(db as never, k(), v.rx, { catalogVersionId: v.version, quantity: "2", externalUse: false, signa: "Uji isolasi 1x sehari" }))),
+        rxUse: await outcome(asDoctor(env, (db) => setPrescriptionItemUse(db as never, k(), v.rx, v.rxLine, true))),
         rxRemove: await outcome(asDoctor(env, (db) => removePrescriptionItem(db as never, k(), v.rx, v.rxLine))),
         rxSign: await outcome(asDoctor(env, (db) => signPrescription(db as never, k(), v.rx, stepUpForTests()))),
         // Last: signing locks the draft the attempts above write to.
@@ -198,6 +201,24 @@ export default defineCases(
       const options = await asDoctor(env, (db) => planOptions(db as never, v.visit).then((x) => x.plans.map((p) => p.title), () => null));
       const record = await asDoctor(env, (db) => getRecord(db as never, v.signed).then((x) => x.current.assessment, () => null));
       return { attempts, body: { ...attempts, read, options, record } };
+    },
+  },
+  // Paket Resep (CW-9): B's draft filled from B's package, kept as one, and the package shared.
+  {
+    kind: "action", id: "app/(app)/pemeriksaan/preset-actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const k = () => crypto.randomUUID();
+      const { presetId } = await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => savePreset(db, k(), v.rx, `Paket ${v.rx}`, true));
+      env.victimSecret(presetId);
+      const attempts = {
+        fill: await outcome(asDoctor(env, (db) => fillPrescription(db as never, k(), v.rx, { preset: presetId }))),
+        save: await outcome(asDoctor(env, (db) => savePreset(db as never, k(), v.rx, `Uji ${v.rx}`, false))),
+        share: await outcome(asDoctor(env, (db) => changePreset(db as never, k(), presetId, "unshare"))),
+      };
+      const read = await asDoctor(env, (db) => rxPresets(db as never, v.visit).then((x) => x.presets.map((q) => q.name), () => null));
+      return { attempts, body: { ...attempts, read, name: await asDoctor(env, (db) => examSheet(db as never, v.visit).then((x) => x.patient.name, () => null)) } };
     },
   },
 );

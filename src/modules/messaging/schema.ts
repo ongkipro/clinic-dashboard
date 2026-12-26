@@ -5,7 +5,7 @@
 // 2 before Meta business verification and 20 after (W-07), display names `Brand – Branch` (W-08). `waba_routes` (a platform table) maps a Meta
 // phone number id to its tenant for the webhook intake (T-090).
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
 import { patients } from "../patients/schema";
 
@@ -17,6 +17,7 @@ export const VERIFICATION_STATUSES = ["unverified", "pending", "verified"] as co
 export const TOKEN_KINDS = ["business_integration_system_user", "system_user", "bsp_api_key"] as const;
 export const DISPLAY_NAME_STATUSES = ["none", "pending_review", "approved", "declined"] as const;
 export const QUALITY_RATINGS = ["unknown", "green", "yellow", "red"] as const;
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
 const KEY = (c: unknown) => sql`${c} ~ '^[A-Za-z0-9_.:-]{8,128}$'`;
 const CIPHER = (c: unknown) => sql`${c} ~ '^v1\\.[1-9][0-9]{0,8}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$'`;
@@ -38,7 +39,11 @@ export const wabaAccounts = pgTable(
     qualityRating: text("quality_rating", { enum: QUALITY_RATINGS }).notNull().default("unknown"),
     portfolioMessagingLimit: integer("portfolio_messaging_limit").notNull().default(250),
     appSubscribed: boolean("app_subscribed").notNull().default(false),
-    startedBy: uuid("started_by").notNull(),
+    // what Meta blocks for now (0451): 'start' = no new conversation, 'all' = nothing is sent; 'infinity' = until Meta ends it
+    restriction: text("restriction", { enum: ["start", "all"] }),
+    restrictedUntil: timestamp("restricted_until", { withTimezone: true }),
+    endNote: text("end_note"), // why the KlinikMu team ended the link (0466)
+    startedBy: uuid("started_by"), // null = the KlinikMu team (started_as 'vendor'); the person stands in vendor_actions
     startedAs: text("started_as").notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
@@ -50,6 +55,8 @@ export const wabaAccounts = pgTable(
     foreignKey({ name: "waba_accounts_started_by_fk", columns: [t.tenantId, t.startedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("waba_accounts_tenant_id_id_key").on(t.tenantId, t.id),
     unique("waba_accounts_command_key").on(t.tenantId, t.commandKey),
+    check("waba_accounts_end_note_check", sql`${t.endNote} is null or length(${t.endNote}) between 3 and 300`),
+    check("waba_accounts_restriction_check", sql`(${t.restriction} is null) = (${t.restrictedUntil} is null) and (${t.restriction} is null or ${t.restriction} in ('start','all'))`),
     uniqueIndex("waba_accounts_one_live").on(t.tenantId).where(sql`${t.state} <> 'revoked'`),
     uniqueIndex("waba_accounts_meta_id").on(t.metaWabaId).where(sql`${t.metaWabaId} is not null and ${t.state} <> 'revoked'`),
     check("waba_accounts_check", sql`${KEY(t.commandKey)} and ${t.state} in (${inList(WABA_STATES)})
@@ -58,7 +65,7 @@ export const wabaAccounts = pgTable(
       and (${t.bspProvider} is null or length(btrim(${t.bspProvider})) between 2 and 60)
       and (${t.metaWabaId} is null or ${t.metaWabaId} ~ '^[0-9]{5,32}$') and (${t.metaBusinessId} is null or ${t.metaBusinessId} ~ '^[0-9]{5,32}$')
       and ${t.businessVerificationStatus} in (${inList(VERIFICATION_STATUSES)}) and ${t.qualityRating} in (${inList(QUALITY_RATINGS)})
-      and ${t.portfolioMessagingLimit} between 0 and 100000000 and ${t.startedAs} in ('owner','admin_pusat')
+      and ${t.portfolioMessagingLimit} between 0 and 100000000 and ${t.startedAs} in ('owner','admin_pusat','vendor') and ((${t.startedAs} = 'vendor') = (${t.startedBy} is null))
       and ((${t.state} = 'revoked') = (${t.revokedAt} is not null))
       and (${t.state} in ('not_connected','signup_started') or ${t.metaWabaId} is not null)`),
   ],
@@ -109,7 +116,7 @@ export const waNumbers = pgTable(
     historySyncEnabled: boolean("history_sync_enabled").notNull().default(false),
     registrationPinEnc: text("registration_pin_enc").notNull(),
     pinDekRef: text("pin_dek_ref").notNull(),
-    addedBy: uuid("added_by").notNull(),
+    addedBy: uuid("added_by"), // null = the KlinikMu team, as waba_accounts.started_by
     addedAs: text("added_as").notNull(),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     registeredAt: timestamp("registered_at", { withTimezone: true }),
@@ -132,7 +139,7 @@ export const waNumbers = pgTable(
       and ${t.displayNameStatus} in (${inList(DISPLAY_NAME_STATUSES)}) and ${t.qualityRating} in (${inList(QUALITY_RATINGS)})
       and ${t.phoneNumber} ~ '^\\+[1-9][0-9]{7,14}$' and ${t.phoneNumberId} ~ '^[0-9]{5,32}$' and length(btrim(${t.displayName})) between 3 and 120
       and (not ${t.historySyncEnabled} or ${t.isCoexistence}) and ${CIPHER(t.registrationPinEnc)} and ${DEK(t.pinDekRef)}
-      and ${t.addedAs} in ('owner','admin_pusat') and ((${t.state} = 'revoked') = (${t.revokedAt} is not null))
+      and ${t.addedAs} in ('owner','admin_pusat','vendor') and ((${t.addedAs} = 'vendor') = (${t.addedBy} is null)) and ((${t.state} = 'revoked') = (${t.revokedAt} is not null))
       and ((${t.state} = 'number_pending_registration') = (${t.registeredAt} is null))`),
   ],
 );
@@ -165,9 +172,9 @@ export const wabaRoutes = pgTable(
 
 // ── T-090 (PR-28, TD-22, TD-24, TD-25 part, W-05, W-10, DATA-38; migration 0105, plan Argon 92626f3c REVISE adopted / 3688a6e2 APPROVE) ──
 // The Pesan inbox: raw webhook receipts (platform until routed), conversations per number and contact, messages (bodies sealed with the tenant
-// DEK, `message.body`; never a plaintext column, W-10), and the tenant's WhatsApp templates. Media storage (TD-23) waits for the object-storage adapter (ARCH-9); the cost input (OBS-5) is the template category on messages and outbound_messages (DEC-106).
-export const RECEIPT_KINDS = ["message", "status", "unknown"] as const;
-export const RECEIPT_STATES = ["received", "processed", "held_out_of_order", "duplicate", "rejected_signature", "dropped_unknown_route"] as const;
+// DEK, `message.body`; never a plaintext column, W-10), and the tenant's WhatsApp templates. The cost input (OBS-5) is the template category on messages and outbound_messages (DEC-106).
+export const RECEIPT_KINDS = ["message", "status", "preference", "account", "unknown"] as const;
+export const RECEIPT_STATES = ["received", "processed", "held_out_of_order", "duplicate", "rejected_signature", "dropped_unknown_route", "refused_event"] as const;
 export const CONVERSATION_STATES = ["open", "closed"] as const;
 export const MESSAGE_DIRECTIONS = ["in", "out"] as const;
 export const MESSAGE_KINDS = ["text", "template", "media"] as const;
@@ -198,17 +205,19 @@ export const metaWebhookReceipts = pgTable(
     errorCode: text("error_code"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    clearingId: uuid("clearing_id"), // contact_clearings (0228): payload and message ids are gone
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     uniqueIndex("meta_webhook_receipts_verified_key").on(t.providerEventId, t.kind)
       .where(sql`${t.signatureOk} and ${t.state} in ('received','processed','held_out_of_order')`),
+    index("meta_webhook_receipts_account").on(t.targetMessageId, t.statusAt).where(sql`${t.kind} = 'account'`),
     check("meta_webhook_receipts_check", sql`length(${t.providerEventId}) between 1 and 200 and ${SHA(t.bodySha256)}
       and ${t.state} in (${inList(RECEIPT_STATES)}) and ${t.kind} in (${inList(RECEIPT_KINDS)})
       and (${t.signatureOk} or ${t.state} = 'rejected_signature')
       and ((${t.rawPayloadEnc} is null) = (${t.payloadDekRef} is null))
       and (${t.rawPayloadEnc} is null or (${t.tenantId} is not null and ${CIPHER(t.rawPayloadEnc)} and ${DEK(t.payloadDekRef)}))
-      and (${t.state} not in ('rejected_signature','dropped_unknown_route') or ${t.rawPayloadEnc} is null)
+      and (${t.state} not in ('rejected_signature','dropped_unknown_route','refused_event') or ${t.rawPayloadEnc} is null)
       and (${t.observedStatus} is null or ${t.observedStatus} in ('sent','delivered','read','failed'))
       and (${t.errorCode} is null or ${t.errorCode} ~ '^[a-z][a-z_]{1,60}$')`),
   ],
@@ -224,9 +233,10 @@ export const conversations = pgTable(
     wabaId: uuid("waba_id").notNull(),
     waNumberId: uuid("wa_number_id").notNull(),
     branchId: uuid("branch_id"),
-    contactWaId: text("contact_wa_id").notNull(),
+    contactWaId: text("contact_wa_id"), // null only in a cleared chat (0228)
     contactNameEnc: text("contact_name_enc"),
     contactNameDekRef: text("contact_name_dek_ref"),
+    clearingId: uuid("clearing_id"),
     patientId: uuid("patient_id"),
     assigneeStaffId: uuid("assignee_staff_id"),
     assignedAt: timestamp("assigned_at", { withTimezone: true }),
@@ -236,12 +246,17 @@ export const conversations = pgTable(
     windowExpiresAt: timestamp("window_expires_at", { withTimezone: true }),
     lastOutboundAt: timestamp("last_outbound_at", { withTimezone: true }),
     firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }), // the last Tandai Selesai (0202): a later message starts a new wait
+    answeredOutsideAt: timestamp("answered_outside_at", { withTimezone: true }), // answered from the clinic's own WhatsApp (0592), not a message
+    answeredOutsideBy: uuid("answered_outside_by"),
+    stopRequestedAt: timestamp("stop_requested_at", { withTimezone: true }), // the last BERHENTI / STOP the person wrote (0243)
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
     unique("conversations_tenant_id_id_key").on(t.tenantId, t.id),
     unique("conversations_contact_key").on(t.tenantId, t.waNumberId, t.contactWaId),
+    index("conversations_stop_idx").on(t.tenantId).where(sql`${t.stopRequestedAt} is not null`),
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.wabaId], foreignColumns: [wabaAccounts.tenantId, wabaAccounts.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.waNumberId], foreignColumns: [waNumbers.tenantId, waNumbers.id] }).onDelete("restrict"),
@@ -254,6 +269,9 @@ export const conversations = pgTable(
       and (${t.lastInboundAt} is null or ${t.windowExpiresAt} = ${t.lastInboundAt} + interval '24 hours')
       and ((${t.assigneeStaffId} is null) = (${t.assignedAt} is null))
       and cardinality(${t.labels}) <= 10`),
+    foreignKey({ name: "conversations_answered_outside_by_fk", columns: [t.tenantId, t.answeredOutsideBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("conversations_answered_outside_check", sql`(${t.answeredOutsideAt} is null) = (${t.answeredOutsideBy} is null)`),
+    check("conversations_contact_check", sql`(${t.contactWaId} is null) = (${t.clearingId} is not null)`),
   ],
 );
 
@@ -290,7 +308,7 @@ export const waTemplates = pgTable(
 );
 
 // A message: inbound or outbound (staff through the port, or a Coexistence echo from the Business app, TD-24). The body is sealed
-// (`message.body`); a media message keeps Meta's opaque media id (never a URL, TD-23) until the object-storage adapter stores the object (DEC-106). Statuses advance only.
+// (`message.body`); a media message keeps Meta's opaque media id (never a URL, TD-23); an opened photo is kept in message_media (0468). Statuses advance only.
 export const messages = pgTable(
   "messages",
   {
@@ -306,6 +324,7 @@ export const messages = pgTable(
     templateCategory: text("template_category", { enum: TEMPLATE_CATEGORIES }),
     mediaMetaId: text("media_meta_id"),
     mediaMimeType: text("media_mime_type"),
+    clearingId: uuid("clearing_id"), // contact_clearings (0228): content, media id and provider id are gone
     providerMessageId: text("provider_message_id"),
     status: text("status", { enum: MESSAGE_STATUSES }).notNull(),
     providerAt: timestamp("provider_at", { withTimezone: true }),
@@ -322,6 +341,7 @@ export const messages = pgTable(
     unique("messages_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("messages_provider_id").on(t.providerMessageId).where(sql`${t.providerMessageId} is not null`),
     uniqueIndex("messages_command_key").on(t.tenantId, t.commandKey).where(sql`${t.commandKey} is not null`),
+    index("messages_conversation_idx").on(t.tenantId, t.conversationId), // inbox_list: since when each chat waits (0202)
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [conversations.tenantId, conversations.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.templateId], foreignColumns: [waTemplates.tenantId, waTemplates.id] }).onDelete("restrict"),
@@ -330,13 +350,39 @@ export const messages = pgTable(
       and ${t.status} in (${inList(MESSAGE_STATUSES)}) and ${t.sentVia} in (${inList(SENT_VIA)})
       and ((${t.bodyEnc} is null) = (${t.bodyDekRef} is null)) and (${t.bodyEnc} is null or (${CIPHER(t.bodyEnc)} and ${DEK(t.bodyDekRef)}))
       and ((${t.kind} = 'template') = (${t.templateId} is not null)) and ((${t.templateId} is null) = (${t.templateCategory} is null))
-      and ((${t.kind} = 'media') = (${t.mediaMetaId} is not null)) and (${t.mediaMetaId} is null or ${t.mediaMetaId} !~* '^https?://')
-      and (${t.kind} <> 'text' or ${t.bodyEnc} is not null)
+      and (${t.clearingId} is not null or (${t.kind} = 'media') = (${t.mediaMetaId} is not null)) and (${t.mediaMetaId} is null or ${t.mediaMetaId} !~* '^https?://')
+      and (${t.clearingId} is not null or ${t.kind} <> 'text' or ${t.bodyEnc} is not null)
       and ((${t.direction} = 'in') = (${t.status} = 'received')) and (${t.direction} = 'out' or ${t.sentVia} = 'cloud_api')
       and (${t.direction} = 'in' or ${t.sentVia} = 'business_app' or ${t.kind} = 'template' or ${t.authorStaffId} is not null)
       and ((${t.authorStaffId} is null) = (${t.authorAs} is null))
-      and (${t.status} in ('received','queued') or ${t.providerMessageId} is not null)
+      and (${t.status} in ('received','queued','failed') or ${t.providerMessageId} is not null)
       and (${t.commandKey} is null or ${KEY(t.commandKey)})`),
+  ],
+);
+
+// The photo behind a media message (VW-4, migration 0468), sealed for this message (inbox/media.ts); it goes away when the chat is cleared.
+export const messageMedia = pgTable(
+  "message_media",
+  {
+    id: uuid("id").notNull().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sealed: bytea("sealed").notNull(),
+    storedBy: uuid("stored_by").notNull(),
+    storedAs: text("stored_as").notNull(),
+    storedAt: timestamp("stored_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.messageId] }),
+    unique("message_media_tenant_id_id_key").on(t.tenantId, t.id),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "message_media_message_fk", columns: [t.tenantId, t.messageId], foreignColumns: [messages.tenantId, messages.id] }).onDelete("restrict"),
+    foreignKey({ name: "message_media_stored_by_fk", columns: [t.tenantId, t.storedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("message_media_check", sql`${t.contentType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} between 1 and 5242880
+      and octet_length(${t.sealed}) = ${t.sizeBytes} + 96 and substring(${t.sealed} from 1 for 4) = '\\x4b4d4f31'::bytea
+      and ${t.storedAs} in ('owner','central_cs','manager','fo_cashier','bc')`),
   ],
 );
 
@@ -348,8 +394,9 @@ export const OUTBOUND_PURPOSES = ["care_reminder", "aftercare", "promo", "bill"]
 export const OUTBOUND_CATEGORIES = ["utility", "marketing"] as const;
 export const OUTBOUND_STATES = ["queued", "sending", "sent", "skipped", "failed"] as const;
 export const OUTBOUND_SOURCES = ["visit", "invoice", "appointment", "followup", "consultation_control", "campaign", "promo_code", "patient"] as const;
-export const OUTBOUND_SKIP_REASONS = ["consent_withdrawn", "patient_merged", "number_not_sending", "template_withdrawn", "campaign_locked", "cap_horizon_exceeded"] as const;
-export const OUTBOUND_DEFER_REASONS = ["budget_reached", "tenant_suspended", "cap_reached"] as const;
+export const OUTBOUND_SKIP_REASONS = ["consent_withdrawn", "patient_merged", "number_not_sending", "template_withdrawn", "campaign_locked", "cap_horizon_exceeded",
+  "appointment_closed", "patient_stopped", "too_late", "bill_settled"] as const;
+export const OUTBOUND_DEFER_REASONS = ["budget_reached", "tenant_suspended", "cap_reached", "send_retry"] as const;
 const PURPOSE_SOURCE = sql.raw(
   "(('bill','visit'), ('care_reminder','appointment'), ('care_reminder','followup'), ('care_reminder','consultation_control'), " +
     "('aftercare','visit'), ('promo','campaign'), ('promo','promo_code'), ('promo','patient'))",
@@ -414,5 +461,58 @@ export const outboundMessages = pgTable(
       and ((${t.state} in ('sent','skipped','failed')) = (${t.decidedAt} is not null))
       and (${t.skipReason} is null or ${t.skipReason} in (${inList(OUTBOUND_SKIP_REASONS)}))
       and (${t.deferredReason} is null or ${t.deferredReason} in (${inList(OUTBOUND_DEFER_REASONS)}))`),
+  ],
+);
+
+// The clinic's own quick replies (VF-1, migration 0482): branch null = every branch; archived, never deleted.
+export const quickReplies = pgTable(
+  "quick_replies",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    savedBy: uuid("saved_by").notNull(),
+    savedAs: text("saved_as").notNull(),
+    commandKey: text("command_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("quick_replies_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("quick_replies_command_key").on(t.tenantId, t.commandKey),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "quick_replies_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "quick_replies_saved_by_fk", columns: [t.tenantId, t.savedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("quick_replies_check", sql`length(btrim(${t.title})) between 2 and 40 and length(btrim(${t.body})) between 2 and 1000 and ${t.version} > 0
+      and ${t.savedAs} in ('owner','admin_pusat','central_cs','manager') and ${KEY(t.commandKey)}`),
+  ],
+);
+
+// A note for the colleagues on a chat (VF-1, migration 0482): sealed like a message text, no way to the sender, gone when the chat is cleared.
+export const conversationNotes = pgTable(
+  "conversation_notes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    bodyEnc: text("body_enc").notNull(),
+    bodyDekRef: text("body_dek_ref").notNull(),
+    authorStaffId: uuid("author_staff_id").notNull(),
+    authorAs: text("author_as").notNull(),
+    commandKey: text("command_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("conversation_notes_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("conversation_notes_command_key").on(t.tenantId, t.commandKey),
+    index("conversation_notes_conversation_idx").on(t.tenantId, t.conversationId, t.createdAt),
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "conversation_notes_conversation_fk", columns: [t.tenantId, t.conversationId], foreignColumns: [conversations.tenantId, conversations.id] }).onDelete("restrict"),
+    foreignKey({ name: "conversation_notes_author_fk", columns: [t.tenantId, t.authorStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("conversation_notes_check", sql`${CIPHER(t.bodyEnc)} and ${DEK(t.bodyDekRef)} and ${t.authorAs} in ('central_cs','manager','fo_cashier','bc') and ${KEY(t.commandKey)}`),
   ],
 );

@@ -1,12 +1,17 @@
-// Public aftercare OTP request & verification handler (PR-70, ARCH-3, DEC-117 Rows 1/7).
+// Public aftercare OTP request & verification handler (PR-70, ARCH-3, DEC-117 Rows 1/7), and the commands of the Halaman Pasien (VF-3, 0507): each checks
+// the session of its own link again in the database.
 // Separated from route.ts so Next.js route exports remain strictly HTTP methods while tests
 // exercise the real handler with injected pool/env/port.
 import type pg from "pg";
 import { NextResponse, type NextRequest } from "next/server";
 import { isSameBookingOrigin } from "../../../../../lib/public-origin";
-import { sendAftercareOtp, TOKEN, verifyAftercareOtp } from "../../../../../modules/crm/aftercare/aftercare";
+import { sendAftercareOtp, sessionCookie, TOKEN, verifyAftercareOtp } from "../../../../../modules/crm/aftercare/aftercare";
+import { configuredInboxPort } from "../../../../../modules/messaging/cloud/cloud";
 import type { InboxPort } from "../../../../../modules/messaging/inbox/port";
-import { SESSION_COOKIE, type OtpState } from "../../../../(public)/aftercare/[token]/labels";
+import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, PatientPageError, sendAnswers, type Answers, type Ask } from "../../../../../modules/crm/patient-page/page";
+import { logFailure } from "../../../../../lib/log";
+import type { OtpState, PageAnswer } from "../../../../(public)/aftercare/[token]/labels";
+import { FORM_MAX, limitedBody } from "../../../../../lib/limited-body";
 
 const SEC_HEADERS = {
   "cache-control": "private, no-store",
@@ -16,25 +21,66 @@ const SEC_HEADERS = {
 } as const;
 
 const SEND_COPY: Record<string, { error: string; blocked?: boolean }> = {
-  not_found: { error: "Tautan ini tidak dikenali. Hubungi klinik untuk panduan perawatan Anda.", blocked: true },
-  link_expired: { error: "Tautan ini sudah kedaluwarsa. Hubungi klinik untuk panduan perawatan Anda.", blocked: true },
+  not_found: { error: "Tautan ini tidak dikenali. Minta tautan baru ke klinik.", blocked: true },
+  link_expired: { error: "Tautan ini sudah kedaluwarsa. Minta tautan baru ke klinik.", blocked: true },
+  ended: { error: "Tautan ini sudah tidak berlaku. Minta tautan baru ke klinik.", blocked: true },
   otp_locked: { error: "Terlalu banyak percobaan. Coba lagi dalam 15 menit atau hubungi klinik.", blocked: true },
   rate_limited: { error: "Kode sudah dikirim beberapa kali. Tunggu beberapa menit, lalu coba lagi." },
-  number_not_sending: { error: "Kode tidak dapat dikirim saat ini. Hubungi klinik untuk panduan perawatan Anda.", blocked: true },
+  number_not_sending: { error: "Kode tidak dapat dikirim saat ini. Minta kode baru ke klinik.", blocked: true },
   send_failed: { error: "Kode belum terkirim. Coba Lagi." },
 };
 
 const VERIFY_COPY: Record<string, { error: string; blocked?: boolean }> = {
   not_found: SEND_COPY.not_found,
   link_expired: SEND_COPY.link_expired,
+  ended: SEND_COPY.ended,
   otp_locked: SEND_COPY.otp_locked,
-  otp_expired: { error: "Kode sudah kedaluwarsa. Kirim kode baru." },
+  otp_expired: { error: "Kode sudah kedaluwarsa atau sudah dipakai. Minta kode baru." },
   otp_invalid: { error: "Kode salah." },
 };
 
+// What a refusal says on the page. A reason that is not here falls to its code.
+const REFUSED: Record<string, string> = {
+  session: "Halaman ini sudah tertutup. Buka lagi dengan kode baru.",
+  not_scheduled: "Jadwal ini sudah berubah. Lihat keadaan terbarunya di halaman ini.",
+  ask_deposit: "Jadwal ini memakai DP, jadi klinik yang mengubahnya. Kirim permintaan ke klinik.",
+  ask_late: "Batas mengubah sendiri sudah lewat. Kirim permintaan ke klinik.",
+  slot_taken: "Jam itu baru saja terisi. Pilih jam lain.",
+  patient_overlap: "Anda sudah punya jadwal lain di jam itu. Pilih jam lain.",
+  service_gone: "Layanan ini sedang tidak dibuka. Kirim permintaan ke klinik.",
+  start: "Jam itu tidak bisa dipilih. Pilih jam lain.",
+  asked_already: "Permintaan untuk jadwal ini sudah terkirim. Klinik akan menghubungi Anda.",
+  too_many: "Sudah ada beberapa pesan Anda yang menunggu. Untuk hal mendesak, telepon klinik.",
+  sent_before: "Yang Anda kirim tadi sudah masuk, tetapi perubahan ini belum. Periksa isiannya, lalu kirim sekali lagi.",
+  no_appointment: "Pertanyaan ini diisi saat ada jadwal berikutnya.",
+  note: "Tulis dulu pesan Anda, paling sedikit 3 huruf.",
+  wish_on: "Tanggal itu tidak bisa dipilih.",
+};
+const refusal = (e: PatientPageError) =>
+  REFUSED[e.reason ?? ""] ?? (e.code === "ERR_NOT_FOUND" ? "Jadwal ini tidak ditemukan. Muat ulang halaman." : e.code === "ERR_INVALID_INPUT" ? "Isian belum lengkap. Periksa lagi." : "Klinik sedang tidak menerima perubahan lewat halaman ini. Hubungi klinik.");
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const text = (x: unknown) => (typeof x === "string" ? x.trim() : "");
+/** The command a request asks for; null: not one of these, or not in its form. */
+function command(db: pg.Pool, who: { token: string; session: string | null }, action: string, b: Record<string, unknown>): null | (() => Promise<Partial<PageAnswer>>) {
+  const id = text(b.appointment), key = text(b.key);
+  const mine = ID.test(id), keyed = ID.test(key);
+  if (action === "confirm" && mine) return async () => { await confirmVisit(db, who, id); return {}; };
+  if (action === "cancel" && mine) return async () => { await cancelVisit(db, who, id); return {}; };
+  if (action === "slots" && mine && DAY.test(text(b.date)) && !Number.isNaN(Date.parse(text(b.date)))) return async () => ({ slots: await freeTimes(db, who, id, text(b.date)) });
+  if (action === "move" && mine && !Number.isNaN(Date.parse(text(b.start)))) return async () => { await moveVisit(db, who, id, text(b.start)); return {}; };
+  if (action === "ask" && keyed && ["pindah", "batal", "tanya", "keluhan"].includes(text(b.kind))) {
+    const ask = { kind: text(b.kind) as Ask["kind"], ...(mine ? { appointment_id: id } : {}), ...(DAY.test(text(b.date)) ? { wish_on: text(b.date) } : {}), ...(["pagi", "siang", "sore"].includes(text(b.part)) ? { wish_part: text(b.part) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
+    return async () => { await askClinic(db, who, key, ask); return {}; };
+  }
+  if (action === "answers" && keyed && b.answers && typeof b.answers === "object" && !Array.isArray(b.answers)) return async () => { await sendAnswers(db, who, key, b.answers as Answers); return {}; };
+  return null;
+}
+
 export async function handleAftercarePost(
   request: NextRequest,
-  db: pg.Pool | pg.ClientBase,
+  db: pg.Pool,
   opts: { env?: Record<string, string | undefined>; port?: InboxPort } = {},
 ): Promise<NextResponse> {
   const env = opts.env ?? process.env;
@@ -48,7 +94,9 @@ export async function handleAftercarePost(
       headers: SEC_HEADERS,
     });
   }
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const sent = await limitedBody(request, FORM_MAX);
+  if (!sent) return new NextResponse(null, { status: 413, headers: SEC_HEADERS });
+  const body = (await sent.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ step: "send", error: "Permintaan tidak valid." } satisfies OtpState, {
       status: 400,
@@ -61,10 +109,13 @@ export async function handleAftercarePost(
     return NextResponse.json({ step: "send", ...SEND_COPY.not_found } satisfies OtpState, { headers: SEC_HEADERS });
   }
 
+  // path "/": the page and this address both read it; the host serves nothing else that does
+  const cookie = { httpOnly: true, sameSite: "lax", path: "/", secure: env.APP_URL?.startsWith("https://") ?? env.NODE_ENV === "production" } as const;
+
   if (action === "send") {
     const name = (env.TRUSTED_IP_HEADER ?? "x-real-ip").toLowerCase();
     const ip = (/^[a-z0-9-]{1,64}$/.test(name) ? request.headers.get(name) : null) ?? "unknown";
-    const r = await sendAftercareOtp(db, token, ip, { port: opts.port });
+    const r = await sendAftercareOtp(db, token, ip, { port: opts.port ?? configuredInboxPort() });
     const out: OtpState = r.ok ? { step: "code", message: "Kode verifikasi dikirim." } : { step: "send", ...SEND_COPY[r.reason] };
     return NextResponse.json(out, { headers: SEC_HEADERS });
   }
@@ -88,14 +139,27 @@ export async function handleAftercarePost(
     const res = NextResponse.json({ step: "done", message: "Identitas terverifikasi." } satisfies OtpState, {
       headers: SEC_HEADERS,
     });
-    res.cookies.set(SESSION_COOKIE, r.sessionToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/aftercare",
-      secure: env.APP_URL?.startsWith("https://") ?? env.NODE_ENV === "production",
-      maxAge: 30 * 60,
-    });
+    res.cookies.set(sessionCookie(token), r.sessionToken, { ...cookie, maxAge: r.seconds });
     return res;
+  }
+
+  if (action === "leave") {
+    await leavePage(db, { token, session: request.cookies.get(sessionCookie(token))?.value ?? null }).catch((e) => { if (!(e instanceof PatientPageError)) logFailure("patient_page: leave failed", e); });
+    const res = NextResponse.json({ ok: true } satisfies PageAnswer, { headers: SEC_HEADERS });
+    res.cookies.set(sessionCookie(token), "", { ...cookie, maxAge: 0 });
+    return res;
+  }
+  const run = command(db, { token, session: request.cookies.get(sessionCookie(token))?.value ?? null }, action, body);
+  if (run) {
+    try {
+      return NextResponse.json({ ok: true, ...(await run()) } satisfies PageAnswer, { headers: SEC_HEADERS });
+    } catch (e) {
+      if (!(e instanceof PatientPageError)) {
+        logFailure("patient_page: command failed", e);
+        return NextResponse.json({ ok: false, unsure: true, error: "Belum pasti tersimpan. Coba lagi sebentar lagi." } satisfies PageAnswer, { status: 500, headers: SEC_HEADERS });
+      }
+      return NextResponse.json({ ok: false, error: refusal(e), again: e.code === "ERR_FORBIDDEN" || e.code === "ERR_VERSION_CONFLICT" } satisfies PageAnswer, { headers: SEC_HEADERS });
+    }
   }
 
   return NextResponse.json({ step: "send", error: "Aksi tidak dikenali." } satisfies OtpState, {

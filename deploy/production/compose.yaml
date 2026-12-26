@@ -4,7 +4,7 @@
 # Deploying it is an owner decision: RELEASE.md, production-gate and every owner gate first; real patient data needs ARCH-10.
 #
 # Coolify: Docker Compose build pack, base directory "/", compose file "/deploy/production/compose.yaml", auto-deploy off.
-# Domains: none in Coolify. app.klinikmu.com, vendor.klinikmu.com and klinikmu.id are Traefik labels on "app" (edge rules, README.md "Edge").
+# Domains: none in Coolify. app.klinikmu.com, vendor.klinikmu.com, klinikmu.id and the optional SITE_HOST are Traefik labels on "app" (edge rules, README.md "Edge").
 # Variables and host preparation: deploy/production/README.md. `${NAME:?}` = required: Coolify and compose refuse to start without it.
 #
 # Order: migrate (migrations, login roles, platform_environment = production; exits 0) -> app and worker.
@@ -55,15 +55,27 @@ services:
       APP_HOST: app.klinikmu.com
       BOOKING_HOST: klinikmu.id
       VENDOR_HOST: vendor.klinikmu.com
+      # KlinikMu's own site (DEC-219), optional: unset = no site. Set it only after README.md "Edge" step 7: its router below admits
+      # Cloudflare with the origin-pull certificate only, which is what makes the site's per-address quota trustworthy.
+      SITE_HOST: ${SITE_HOST:-}
+      # Clinics' public sites (spec/08-DOMAIN-ROUTING.md): <slug>.CLINIC_SITE_DOMAIN; own domains point to CLINIC_CNAME_TARGET. The app refuses to start
+      # without the first. SITE_DOMAIN_ADAPTER=off: no own domains until the owner opens them (README.md "Edge" step 8).
+      CLINIC_SITE_DOMAIN: klinikmu.id
+      CLINIC_CNAME_TARGET: cname.klinikmu.id
+      SITE_DOMAIN_ADAPTER: ${SITE_DOMAIN_ADAPTER:-off}
+      SITE_PROBE_SECRET: ${SERVICE_BASE64_64_SITEPROBE}
       APP_URL: https://app.klinikmu.com
       VENDOR_URL: https://vendor.klinikmu.com
-      # Read only by the booking-host routes (public booking OTP, aftercare). klinikmu.id is the one proxied production host (H-02c);
-      # the header is trustworthy only once the booking router accepts Cloudflare ranges with Authenticated Origin Pulls (TSK-083).
+      # Read by the booking-host routes (public booking OTP, aftercare) and the site's Ajukan Demo endpoint. klinikmu.id and SITE_HOST
+      # and the clinics' addresses are the proxied production hosts (H-02c, HYG-AUDIT-100); the header is trustworthy only because their routers accept
+      # Cloudflare's ranges with Authenticated Origin Pulls alone (TSK-083).
       # app. and vendor. are DNS-only: the vendor console reads x-real-ip in production whatever this says (src/app/vendor/_lib/server.ts).
       TRUSTED_IP_HEADER: cf-connecting-ip
       APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       AUTH_DATABASE_URL: postgres://clinic_auth_login:${AUTH_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${VENDOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      # Read-only login of a running support session (VW-5); row security admits only the clinic and the data the session was approved for.
+      OPERATOR_DATABASE_URL: postgres://clinic_operator_login:${OPERATOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       # Impor Pasien stage/apply (DEC-133, HYG-AUDIT-77): the clinic_executor-only login roles.sh creates.
       EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${EXECUTOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
@@ -93,6 +105,12 @@ services:
       OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
       OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
       OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      # WhatsApp Cloud API (deploy/whatsapp.md): all five or none, the same in app and worker. Unset = nothing is sent; a partial set stops the process.
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_OTP_PHONE_NUMBER_ID: ${WHATSAPP_OTP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_ACCESS_TOKEN: ${WHATSAPP_OTP_ACCESS_TOKEN:-}
       RESIDENCY_LOGS_PROVIDER: ${RESIDENCY_LOGS_PROVIDER:?}
       RESIDENCY_LOGS_REGION: ${RESIDENCY_LOGS_REGION:?}
       RESIDENCY_LOGS_COUNTRY: ${RESIDENCY_LOGS_COUNTRY:?}
@@ -122,6 +140,10 @@ services:
     # the host-only vendor-allow file, both in /data/coolify/proxy/dynamic. Traefik forwards to the app's address on `klinikmu-edge`
     # (traefik.docker.network; Coolify also joins the proxy to this resource's own <uuid> network, which is not used for routing).
     # klinikmu.id has no certresolver: it is served the Cloudflare Origin CA certificate the dynamic file loads (README.md "Edge").
+    # klinikmu-clinics takes every other name (subdomains and own domains of clinics) behind the TLS option `default`; which of them is a clinic, the app
+    # decides from its table (src/proxy.ts). Its low priority leaves the named hosts to their own routers.
+    # klinikmu-site (HYG-AUDIT-100) is the same for SITE_HOST. Its rule needs Coolify's "Escape special characters in labels?" off;
+    # escaped, or with SITE_HOST unset (site.invalid never resolves), that router alone matches nothing and the others are unaffected.
     labels:
       - traefik.enable=true
       - traefik.docker.network=klinikmu-edge
@@ -129,6 +151,7 @@ services:
       - traefik.http.routers.klinikmu-app.rule=Host(`app.klinikmu.com`)
       - traefik.http.routers.klinikmu-app.entrypoints=https
       - traefik.http.routers.klinikmu-app.tls.certresolver=letsencrypt
+      - traefik.http.routers.klinikmu-app.tls.options=staff@file
       - traefik.http.routers.klinikmu-app.priority=1000
       - traefik.http.routers.klinikmu-app.middlewares=app-ratelimit@file
       - traefik.http.routers.klinikmu-app.service=klinikmu-app
@@ -140,6 +163,7 @@ services:
       - traefik.http.routers.klinikmu-vendor.rule=Host(`vendor.klinikmu.com`)
       - traefik.http.routers.klinikmu-vendor.entrypoints=https
       - traefik.http.routers.klinikmu-vendor.tls.certresolver=letsencrypt
+      - traefik.http.routers.klinikmu-vendor.tls.options=staff@file
       - traefik.http.routers.klinikmu-vendor.priority=1000
       - traefik.http.routers.klinikmu-vendor.middlewares=vendor-allow@file,vendor-ratelimit@file
       - traefik.http.routers.klinikmu-vendor.service=klinikmu-app
@@ -155,6 +179,19 @@ services:
       - traefik.http.routers.klinikmu-booking.priority=1000
       - traefik.http.routers.klinikmu-booking.middlewares=cloudflare-only@file,booking-ratelimit@file
       - traefik.http.routers.klinikmu-booking.service=klinikmu-app
+      - traefik.http.routers.klinikmu-site.rule=Host(`${SITE_HOST:-site.invalid}`)
+      - traefik.http.routers.klinikmu-site.entrypoints=https
+      - traefik.http.routers.klinikmu-site.tls=true
+      - traefik.http.routers.klinikmu-site.tls.options=booking-aop@file
+      - traefik.http.routers.klinikmu-site.priority=1000
+      - traefik.http.routers.klinikmu-site.middlewares=cloudflare-only@file,booking-ratelimit@file
+      - traefik.http.routers.klinikmu-site.service=klinikmu-app
+      - traefik.http.routers.klinikmu-clinics.rule=PathPrefix(`/`)
+      - traefik.http.routers.klinikmu-clinics.entrypoints=https
+      - traefik.http.routers.klinikmu-clinics.tls=true
+      - traefik.http.routers.klinikmu-clinics.priority=10
+      - traefik.http.routers.klinikmu-clinics.middlewares=cloudflare-only@file,booking-ratelimit@file
+      - traefik.http.routers.klinikmu-clinics.service=klinikmu-app
     networks: [default, klinikmu-production, klinikmu-edge]
     depends_on:
       migrate:
@@ -194,6 +231,14 @@ services:
       EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${EXECUTOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
+      # Addresses of the clinics: the same values as `app` (the worker checks own domains and writes links).
+      CLINIC_SITE_DOMAIN: klinikmu.id
+      CLINIC_CNAME_TARGET: cname.klinikmu.id
+      SITE_DOMAIN_ADAPTER: ${SITE_DOMAIN_ADAPTER:-off}
+      SITE_PROBE_SECRET: ${SERVICE_BASE64_64_SITEPROBE}
+      # Only for SITE_DOMAIN_ADAPTER=cloudflare, and only here: the app never holds this token (spec/08-DOMAIN-ROUTING.md, runbook step 16).
+      CF_SAAS_ZONE_ID: ${CF_SAAS_ZONE_ID:-}
+      CF_SAAS_TOKEN: ${CF_SAAS_TOKEN:-}
       # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
       # PostgreSQL; a partial set stops the process. Production: the Biznet Gio clinical bucket, never the backup bucket's key.
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
@@ -202,6 +247,14 @@ services:
       OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
       OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
       OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      # Write-once copies of the audit log (deploy/object-storage.md): a bucket of its own with Object Lock, worker only. Unset = no copies.
+      AUDIT_COPY_BUCKET: ${AUDIT_COPY_BUCKET:-}
+      # WhatsApp Cloud API (deploy/whatsapp.md): all five or none, the same in app and worker. Unset = nothing is sent; a partial set stops the process.
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_OTP_PHONE_NUMBER_ID: ${WHATSAPP_OTP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_ACCESS_TOKEN: ${WHATSAPP_OTP_ACCESS_TOKEN:-}
       NEXT_TELEMETRY_DISABLED: "1"
     volumes:
       - /data/klinikmu/production/kek:/run/secrets/kek:ro

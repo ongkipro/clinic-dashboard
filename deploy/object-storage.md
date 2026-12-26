@@ -19,6 +19,12 @@ of the missing variables (never their values). A configured store also needs `KE
 | `OBJECT_STORE_SECRET_ACCESS_KEY` | — | Coolify secret; never in the repository, a log or a ticket |
 | `OBJECT_STORE_PATH_STYLE` | `true` / `false` | `true`: `https://endpoint/bucket/key` (Biznet Gio, MinIO); `false`: `https://bucket.endpoint/key` (R2, AWS) |
 
+Optional, `worker` only: `AUDIT_COPY_BUCKET`, a second private bucket at the same provider for the daily write-once copies of the audit log
+(SEC-5, `src/workers/audit.ts`). The key above then also needs `PutObject` and `ListBucket` there, never `DeleteObject`. Switch Object Lock on for this
+bucket (retention as long as the audit log is kept); the bucket of media and exports cannot have it, because expired exports are deleted. A copy is written
+with `If-None-Match: *`; confirm with the provider that it answers 412 for an existing key. Unset = the chain is checked every day and nothing is copied. The
+name of `OBJECT_STORE_BUCKET`, or a name without the six variables, stops the worker.
+
 Code: `src/lib/object-store/` (SigV4 over `fetch`, no SDK), adapters in `src/modules/clinical/media/store.ts` and
 `src/modules/export/store.ts`, migration `0168_object_store.sql`.
 
@@ -28,6 +34,7 @@ Code: `src/lib/object-store/` (SigV4 over `fetch`, no SDK), adapters in `src/mod
 tenants/<tenant-uuid>/clinical-media/<sha256>                         photos, thumbnails, documents (content-addressed)
 tenants/<tenant-uuid>/public-media/<sha256>                          public site hero photo and logo (HYG-AUDIT-10, 0173; no patient data)
 exports/tenants/<tenant-uuid>/<export-uuid>/g<generation>/<path>      tenant export files (PR-52, 24 h TTL)
+audit/<tenant-uuid>/<run>-<from>-<to>-<hash>.ndjson                   audit log copies, only in AUDIT_COPY_BUCKET
 ```
 
 - Every object is encrypted in the app before upload (AES-256-GCM, a fresh data key per object wrapped by the KEK ring from
@@ -106,8 +113,17 @@ S3-compatible TLS endpoint: full and diff backups, `check`, and a restore from r
 
 `archive-push-queue-max`: WAL is archived to every repository, so while the bucket is unreachable `pg_wal` grows on the database
 disk until PostgreSQL stops for every clinic. With the limit, pgBackRest drops the queued WAL once it passes the size and reports
-success, keeping the database up; the price is a gap in point-in-time recovery until the next full backup (the probe shows
-`wal_archive_failing` meanwhile, and the drop is logged). Recommended: set it (availability over a recovery-point gap during an
+success, keeping the database up; the price is a permanent gap in the archived WAL: no restore from the off-server copy gets past it
+until a new repo2 backup (full, diff or incr) has finished. The probe shows `wal_archive_failing` while archiving fails and
+`wal_gap_possible` from then until such a backup is recorded, so after any bucket outage run `backup.sh diff` at once
+(OBSERVABILITY.md, backup-stale). When the database restarts uncleanly (OOM kill, power loss), PostgreSQL's crash recovery empties
+`pg_stat_archiver`, so an earlier failure is forgotten; the probe then shows `wal_gap_possible` because those statistics were reset
+after the last backup. So also run
+`backup.sh diff` after every unclean database restart. The drop is logged (`dropped WAL file`). WAL written faster than it is
+archived (a large import, a table rewrite) can pass the limit with the bucket healthy: it is dropped the same way. pgBackRest reports
+success for it, so the image's archive command (`ops/pgbackrest/pgbackrest-archive-push.sh`) reads that log line and fails once for each
+dropped file: PostgreSQL counts the failure and the probe shows `wal_gap_possible` until a backup is recorded. This needs the image built
+from this version. Still set the limit well above the WAL of the largest import. Recommended: set it (availability over a recovery-point gap during an
 outage) and alert on disk use above 80 %; without it, the bucket outage becomes a database outage. The stanza name comes from
 `PGBACKREST_STANZA` (`klinikmu` in `deploy/production/database.compose.yaml`); the image archives WAL to every repository.
 

@@ -16,11 +16,13 @@ import { currentText, grantConsent, publishConsentText } from "../../../src/modu
 import { loadProfile, withdrawFromProfile } from "../../../src/modules/patients/profile";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { bindResidencyContext } from "../../../src/modules/platform/residency";
+import { patientProgress } from "../../../src/modules/clinical/progress/progress";
+import { patientRoutine, saveRoutine, saveRoutineCheck } from "../../../src/modules/clinical/routine/routine";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
-type Role = "fo_cashier" | "owner" | "records_officer";
+type Role = "bc" | "doctor" | "fo_cashier" | "owner" | "records_officer";
 const accounts = new Map<string, string>();
 async function accountOf(env: IsolationEnv, tenantId: string, role: Role): Promise<string> {
   const k = `${tenantId}:${role}`;
@@ -96,13 +98,79 @@ export default defineCases(
   },
   {
     kind: "route",
+    id: "/pasien/[id]/rencana", // CF-4: the plan sheet; patient_plans finds no patient of another clinic
+    expect: "not-found",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimPatient(env);
+      const { patientPlans } = await import("../../../src/modules/clinical/plans/plans");
+      return as(env, env.actor.tenantId, (db) => patientPlans(db, v.id)).then((d) => ({ status: 200, body: { name: d.patient.name } }), () => ({ status: 404, body: null }));
+    },
+  },
+  {
+    kind: "route",
+    id: "/pasien/[id]/rutinitas", // CF-7: patient_routine finds no patient of another clinic
+    expect: "not-found",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimPatient(env);
+      return as(env, env.actor.tenantId, (db) => patientRoutine(db, v.id), "doctor").then((d) => ({ status: 200, body: { name: d.patient.name } }), () => ({ status: 404, body: null }));
+    },
+  },
+  {
+    kind: "route",
+    id: "/pasien/[id]/perkembangan", // CF-8: patient_progress finds no patient of another clinic
+    expect: "not-found",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimPatient(env);
+      return as(env, env.actor.tenantId, (db) => patientProgress(db, v.id), "doctor").then((d) => ({ status: 200, body: { name: d.patient.name } }), () => ({ status: 404, body: null }));
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/pasien/[id]/rutinitas-actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimPatient(env);
+      const line = { id: crypto.randomUUID(), name: "Pelembap iso", morning: true, evening: false, use: "Tipis", every: "daily" };
+      const visit = (await env.owner.query(`select id from visits where patient_id = $1`, [v.id])).rows[0].id as string;
+      // the routine asked about is B's own: as A nothing of it is found
+      const save = await outcome(as(env, env.actor.tenantId, (db) => saveRoutine(db, crypto.randomUUID(), v.id, 0, [line]), "doctor"));
+      if (save !== "done") await as(env, env.victim.tenantId, (db) => saveRoutine(db, crypto.randomUUID(), v.id, 0, [line]), "doctor");
+      const check = await outcome(as(env, env.actor.tenantId, (db) => saveRoutineCheck(db, crypto.randomUUID(), visit, 1, { [line.id]: "yes" }), "bc"));
+      const read = await as(env, env.actor.tenantId, (db) => patientRoutine(db, v.id), "doctor").then((d) => d.patient.name, () => null);
+      return { attempts: { save, check }, body: { save, check, read } };
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/pasien/[id]/hubungan-actions", // FF-6 (0545): Catatan Layanan and Catat Kontak on B's patient, and what the profile reads of them
+    marker: (env) => latest.get(env.victim.tenantId)?.id ?? "",
+    async run(env) {
+      const v = await victimPatient(env), branch = env.actor.tenantId === env.victim.tenantId ? env.victim.branchId : env.actor.branchId;
+      const c = await import("../../../src/modules/patients/contact/contact");
+      const wish = { staffId: null, closedRoom: true, noCalls: false, reminder: "phone" as const, special: false, note: null };
+      const wishes = await outcome(as(env, env.actor.tenantId, (db) => c.setPatientWishes(db, crypto.randomUUID(), v.id, branch, null, wish)));
+      const contact = await outcome(as(env, env.actor.tenantId, (db) => c.addContact(db, crypto.randomUUID(), v.id, branch, { channel: "phone", result: "dijawab", nextOn: null, note: null })));
+      const about = await as(env, env.actor.tenantId, (db) => c.aboutPatients(db, [v.id]));
+      const history = await as(env, env.actor.tenantId, (db) => c.patientHistory(db, v.id)).then((r) => r.length, () => null);
+      return { attempts: { wishes, contact }, body: { wishes, contact, about, history } };
+    },
+  },
+  {
+    kind: "route",
     id: "/pasien/[id]",
     expect: "not-found",
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
       const v = await victimPatient(env);
       const p = await as(env, env.actor.tenantId, (db) => loadProfile(db, "fo_cashier", v.id));
-      return p ? { status: 200, body: { name: p.patient.fullName, consents: p.consents.map((c) => c.id) } } : { status: 404, body: null };
+      // Riwayat Akses (0580): the owner of another clinic finds no patient
+      const { patientAccessLog } = await import("../../../src/modules/audit/access-check");
+      const log = await outcome(as(env, env.actor.tenantId, (db) => patientAccessLog(db, v.id), "owner"));
+      if (!p && log !== "ERR_NOT_FOUND") throw new Error(`access log: ${log}`);
+      return p ? { status: 200, body: { name: p.patient.fullName, log, consents: p.consents.map((c) => c.id) } } : { status: 404, body: null };
     },
   },
   {
@@ -124,7 +192,14 @@ export default defineCases(
         const bidx = randomBytes(32).toString("base64url"); // 43 chars, a fresh index every run
         return (await db.query(`select patient_identity_correct($1, 'v1.1.AAAA.BBBB.CCCC', $2, 'Uji isolasi', 'complete') as r`, [v.id, bidx])).rows[0].r;
       }).then(() => "done", (e) => (e?.code === "P0002" ? "ERR_NOT_FOUND" : Promise.reject(e)));
-      return { attempts: { grant, withdraw, update, complete }, body: { grant, withdraw, update, complete, returned } };
+      const { notePlanChoice } = await import("../../../src/modules/clinical/plans/plans");
+      const { createPlan, openExam } = await import("../../../src/modules/clinical/exam/exam");
+      const visit = (await env.owner.query(`select id from visits where patient_id = $1`, [v.id])).rows[0].id as string;
+      const { examId } = await as(env, env.victim.tenantId, (db) => openExam(db, crypto.randomUUID(), visit), "doctor");
+      const { planId } = await as(env, env.victim.tenantId, (db) => createPlan(db, crypto.randomUUID(), examId, "Program Rahasia", "Kondisi rahasia"), "doctor");
+      const until = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+      const plan = await outcome(as(env, env.actor.tenantId, (db) => notePlanChoice(db, crypto.randomUUID(), v.id, planId, { kind: "think", until_on: until })));
+      return { attempts: { grant, withdraw, update, complete, plan }, body: { grant, withdraw, update, complete, plan, returned } };
     },
   },
 );

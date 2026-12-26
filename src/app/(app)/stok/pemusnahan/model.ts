@@ -3,9 +3,8 @@
 import type { Watch } from "../../../../modules/inventory/stock";
 
 type WatchBatch = Watch["batches"][number];
-// Unfit (expired, recalled, quarantined, temperature excursion) with stock left; near-expiry fit batches are "segera" (not yet disposable).
-export const candidates = (w: Watch) => w.batches.filter((b) => b.unfit !== null && b.quantity > 0);
-export const soon = (w: Watch) => w.batches.filter((b) => b.unfit === null && b.quantity > 0 && b.days_left <= w.near_expiry_days);
+// Unfit (expired, recalled, quarantined, temperature excursion) with stock left. What only expires soon stands on Batch & Kedaluwarsa.
+export const candidates = <T extends WatchBatch>(w: { batches: T[] }) => w.batches.filter((b) => b.unfit !== null && b.quantity > 0);
 
 export type Thresholds = { musnah_kedua_kejadian: number; musnah_kedua_bulan: number; musnah_owner: number };
 export type Approval = "satu" | "kedua" | "owner";
@@ -16,11 +15,6 @@ export function approvalFor(value: number, monthBefore: number, t: Thresholds): 
   if (value >= t.musnah_kedua_kejadian || monthBefore + value >= t.musnah_kedua_bulan) return "kedua";
   return "satu";
 }
-export const APPROVAL_LABEL: Record<Approval, string> = {
-  satu: "Satu penyetuju (Manajer atau Owner), selain pengaju",
-  kedua: "Dua penyetuju berbeda",
-  owner: "Owner",
-};
 export const daysLabel = (b: WatchBatch) => (b.days_left < 0 ? `lewat ${-b.days_left} hari` : b.days_left === 0 ? "hari ini" : `${b.days_left} hari lagi`);
 export const DISPOSAL_STATE: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   posted: { label: "Dimusnahkan", tone: "success" },

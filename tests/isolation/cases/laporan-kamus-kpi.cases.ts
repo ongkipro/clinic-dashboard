@@ -60,7 +60,7 @@ export default defineCases({
     const tenants = await asOwner(env, env.actor.tenantId, async (db) =>
       ((await (db as { query(sql: string): Promise<{ rows: { legal_name: string }[] }> }).query(`select legal_name from tenants order by legal_name`)).rows.map((r) => r.legal_name)));
     // the page body for the CALLER: the same view and dictionary the route renders (it takes no tenant input at all)
-    const html = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok" } }));
+    const html = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner" } }));
     const sha = createHash("sha256").update(html).digest("hex");
     if (firstMarkup === null) firstMarkup = sha;
     else if (firstMarkup !== sha) throw new Error("isolation case: the static dictionary rendered differently for two tenants — it must not depend on a tenant");

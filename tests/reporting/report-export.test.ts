@@ -104,13 +104,13 @@ describe("Laporan › Unduh (HYG-AUDIT-22)", () => {
       ["\n=1", `"'\n=1"`], ["\r\n=1", `"'\r\n=1"`], ["\t=1", `"'\t=1"`], [" =1", `"' =1"`], ["  +62", `"'  +62"`], ["Klinik =A", `"Klinik =A"`]] as const) {
       expect(csvCell(v)).toBe(out);
     }
-    expect(reportCsv({ title: "=X", period: { label: "p", chips: [] }, kpis: [], clearHref: "/" })).toContain(`"Laporan","'=X"`);
+    expect(reportCsv({ title: "=X", period: { label: "p", from: "2026-10-01", to: "2026-10-31" }, filter: { path: "/", from: "2026-10-01", to: "2026-10-31", max: "2026-10-31", branchId: null }, kpis: [], clearHref: "/" })).toContain(`"Laporan","'=X"`);
   });
 
   it("another role is refused before any read and writes no audit row; a role outside the report's page is refused too", async () => {
     const before = (await exports(A.t)).length;
     expect(await as(MGR, (db) => exportIn(db, "penjualan", "manager", {}))).toEqual({ kind: "forbidden" });
-    expect(await as(FIN, (db) => exportIn(db, "perawatan", "finance", {}))).toEqual({ kind: "forbidden" }); // finance cannot open Laporan Perawatan
+    expect(await as(FIN, (db) => exportIn(db, "operasional", "finance", {}))).toEqual({ kind: "forbidden" }); // finance cannot open Laporan Operasional
     const mgrPage = await as(MGR, (db) => reportIn(db, "penjualan", "manager", {}));
     expect(mgrPage.kind === "ok" && mgrPage.props.exportHref).toBeFalsy();
     expect((await exports(A.t)).length).toBe(before);

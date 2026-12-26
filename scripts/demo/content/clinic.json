@@ -1,0 +1,372 @@
+{
+  "targets": {
+    "kemang": 125000000,
+    "menteng": 80000000
+  },
+  "receipt": {
+    "kind": "receipt",
+    "name": "Struk dengan salam penutup",
+    "paper": "80mm",
+    "body": "{{klinik.nama}}\n{{cabang.nama}} · {{cabang.alamat}}\nNPWP {{klinik.npwp}}\n{{klinik.alamat_pajak}}\n\nStruk {{struk.nomor}}\n{{tanggal}}\nPasien {{pasien.nama}} · {{pasien.no_rm}}\nKasir {{kasir.nama}}\n\n{{struk.baris}}\n\nSubtotal {{struk.subtotal}}\nDiskon {{struk.diskon}}\nTotal tagihan {{struk.total_tagihan}}\n{{struk.ppn}}\n\nTotal dibayar {{struk.total}}\n{{struk.metode_bayar}}\n\nTerima kasih atas kunjungan Anda.\nAda pertanyaan tentang tagihan ini? Sebutkan nomor struk ke front office cabang.\nSimpan struk ini sebagai bukti pembayaran."
+  },
+  "leads": [
+    {
+      "name": "Ester Nainggolan",
+      "source": "website",
+      "branch": "menteng",
+      "stage": "contacted",
+      "result": "minta_dihubungi_lagi",
+      "nextInDays": 0,
+      "note": "Minta ditelepon sekitar pukul 14.00 untuk memastikan waktu datang."
+    },
+    {
+      "name": "Lina Mulyani",
+      "source": "phone",
+      "branch": "kemang",
+      "stage": "contacted",
+      "result": "minta_dihubungi_lagi",
+      "nextInDays": 4,
+      "note": "Masih mencocokkan waktu dengan adiknya, minta ditelepon lagi."
+    },
+    {
+      "name": "Stefani Halim",
+      "source": "instagram",
+      "branch": "menteng",
+      "stage": "new",
+      "result": null,
+      "nextInDays": null,
+      "note": null
+    },
+    {
+      "name": "Bagus Prasetyo",
+      "source": "tiktok",
+      "branch": "kemang",
+      "stage": "new",
+      "result": null,
+      "nextInDays": null,
+      "note": null
+    },
+    {
+      "name": "Rahma Yuliani",
+      "source": "whatsapp",
+      "branch": "kemang",
+      "stage": "new",
+      "result": null,
+      "nextInDays": null,
+      "note": null
+    },
+    {
+      "name": "Nabila Syam",
+      "source": "referral",
+      "branch": "menteng",
+      "stage": "new",
+      "result": null,
+      "nextInDays": null,
+      "note": null
+    }
+  ],
+  "talks": [
+    {
+      "topic": "Jam buka hari Minggu",
+      "name": "Dina Kartika",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "halo, mau tanya apakah klinik buka di hari Minggu?"
+        },
+        {
+          "from": "clinic",
+          "text": "Halo Kak Dina. Kedua cabang kami di Kemang dan Menteng buka setiap hari pukul 08.00 sampai 21.00, termasuk hari Minggu."
+        },
+        {
+          "from": "patient",
+          "text": "baik, terima kasih informasinya. kalau saya ingin datang hari Minggu sore sekitar jam 16.00, apakah perlu buat jadwal dulu?"
+        },
+        {
+          "from": "clinic",
+          "text": "Kami sarankan membuat jadwal lebih dulu. Silakan beri tahu cabang pilihan dan jam yang Kak Dina inginkan di chat ini."
+        }
+      ]
+    },
+    {
+      "topic": "Alamat dan patokan lokasi",
+      "name": "Bagas Wijaya",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "selamat siang, boleh minta alamat lengkap klinik dan patokannya? saya baru pertama kali datang ke sana."
+        },
+        {
+          "from": "clinic",
+          "text": "Selamat siang Kak Bagas. Alamat kami Jl. Kemang Teduh No. 18, Jakarta Selatan. Patokannya bangunan putih dua lantai dengan pagar kayu di depan."
+        },
+        {
+          "from": "patient",
+          "text": "apakah papan nama kliniknya terlihat jelas dari jalan utama?"
+        },
+        {
+          "from": "clinic",
+          "text": "Ya Kak, papan nama ada di pagar depan dan terlihat dari jalan. Bila bingung arahnya, kirim pesan saja ke sini."
+        }
+      ]
+    },
+    {
+      "topic": "Ubah jadwal janji",
+      "name": "Tari Wibisono",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "halo, saya Tari. jadwal tindakan saya yg hari Kamis mau dipindah ke hari Sabtu, apakah bisa?"
+        },
+        {
+          "from": "clinic",
+          "text": "Halo Kak Tari. Bisa kami bantu pindahkan. Untuk hari Sabtu, Kakak mau di cabang mana dan sekitar jam berapa?"
+        },
+        {
+          "from": "patient",
+          "text": "di cabang Kemang ya. bsk saya masih ada agenda kerja, jadi maunya Sabtu jam 13.00 atau 14.00. apakah ada jadwal yg kosong?"
+        }
+      ]
+    },
+    {
+      "topic": "Parkir mobil",
+      "name": "Dimas Permana",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "permisi, kalau saya membawa mobil ke cabang Menteng apakah tersedia tempat parkir?"
+        },
+        {
+          "from": "clinic",
+          "text": "Halo Kak Dimas. Ada beberapa tempat parkir mobil di depan cabang. Bila penuh, beri tahu front office, nanti dibantu petugas kami."
+        },
+        {
+          "from": "patient",
+          "text": "baik, apakah perlu melapor dulu sebelum memarkir mobil?"
+        },
+        {
+          "from": "clinic",
+          "text": "Tidak perlu, Kak. Silakan langsung parkir bila masih ada tempat di depan."
+        }
+      ]
+    },
+    {
+      "topic": "Bukti pembayaran transfer",
+      "name": "Rika Handayani",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "selamat pagi, saya baru saja mengirim foto bukti transfer untuk tindakan hari Jumat atas nama Rika Handayani."
+        },
+        {
+          "from": "clinic",
+          "text": "Selamat pagi Kak Rika. Bukti transfernya kami teruskan ke kasir untuk diperiksa dulu. Setelah selesai diperiksa, kami kabari di sini."
+        },
+        {
+          "from": "patient",
+          "text": "baik, saya tunggu kabarnya ya. apakah saya perlu mengirim ulang jika belum ada balasan?"
+        },
+        {
+          "from": "clinic",
+          "text": "Tidak perlu dikirim ulang, Kak. Kami hubungi lagi setelah kasir selesai memeriksa."
+        }
+      ]
+    },
+    {
+      "topic": "Pertanyaan kulit setelah kunjungan",
+      "name": "Mira Anggraini",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "halo, saya Mira yang kemarin tindakan di Kemang. hari ini kulit wajah rasanya kurang nyaman, perawatan di rumahnya perlu berhenti dulu tidak ya?"
+        },
+        {
+          "from": "clinic",
+          "text": "Halo Kak Mira. Untuk pertanyaan ini dokter perlu melihat langsung, jadi kami tidak menjawabnya lewat chat. Kami bisa buatkan janji dengan dokter. Boleh kami telepon sekarang?"
+        },
+        {
+          "from": "patient",
+          "text": "boleh, silakan telepon sekarang ya. kalau bisa saya mau ketemu dokter hari ini."
+        }
+      ]
+    },
+    {
+      "topic": "Janji berurutan bersama ibu",
+      "name": "Putri Rahmawati",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "halo, saya ingin datang bersama ibu saya untuk tindakan. apakah bisa membuat dua jadwal yg berurutan?"
+        },
+        {
+          "from": "clinic",
+          "text": "Halo Kak Putri. Bisa kami bantu atur dua jadwal berurutan. Rencananya di cabang mana dan hari apa?"
+        },
+        {
+          "from": "patient",
+          "text": "rencananya di cabang Menteng. kalau untuk bsk pagi apakah masih ada dua waktu yg berurutan?"
+        },
+        {
+          "from": "clinic",
+          "text": "Baik Kak, kami lihat jadwal cabang Menteng untuk besok pagi. Kira-kira mau mulai jam berapa?"
+        },
+        {
+          "from": "patient",
+          "text": "sekitar jam 09.00 sampai 11.00 ya. tolong kabari kalau ada yg kosong."
+        }
+      ]
+    },
+    {
+      "topic": "Kunjungan lintas cabang",
+      "name": "Ayu Permatasari",
+      "messages": [
+        {
+          "from": "patient",
+          "text": "selamat sore, kunjungan pertama saya kemarin di cabang Kemang. untuk kunjungan berikutnya apakah saya bisa datang ke cabang Menteng?"
+        },
+        {
+          "from": "clinic",
+          "text": "Selamat sore Kak Ayu. Bisa, Kak. Kedua cabang memakai catatan pasien yang sama."
+        },
+        {
+          "from": "patient",
+          "text": "bagus kalau begitu. apakah saya perlu mendaftar ulang dari awal saat datang ke Menteng?"
+        },
+        {
+          "from": "clinic",
+          "text": "Tidak perlu mendaftar ulang, Kak. Cukup buat janji di cabang Menteng, lalu sebutkan nama lengkap di front office saat datang."
+        }
+      ]
+    }
+  ],
+  "photoPatients": [
+    {
+      "name": "Novi Andriani",
+      "file": "novi",
+      "goal": { "hope": "Jerawat di dagu tenang dan bekasnya memudar, tanpa harus sering izin kerja.", "budget_month": 1500000 },
+      "angles": [
+        "depan",
+        "serong"
+      ],
+      "chips": [
+        "jerawat_aktif",
+        "berminyak"
+      ],
+      "exam": true,
+      "course": [
+        {
+          "complaint": "Jerawat di dagu dan rahang muncul lagi, kadang terasa nyeri.",
+          "subjective": "Biasa meradang saat kurang tidur. Ada kebiasaan menopang dagu saat duduk lama di depan layar.",
+          "objective": "Beberapa papul kemerahan meradang di dagu dan garis rahang, tanpa nodul dan tanpa luka.",
+          "assessment": "Radang jerawat ringan di dagu dan garis rahang, masih aktif.",
+          "plan_note": "Cuci wajah dengan lembut, pakai tabir surya tiap pagi, hindari memencet bintik. Nanti kulit dilihat lagi pada kunjungan berikutnya."
+        },
+        {
+          "complaint": "Dagu terasa lebih ramai lagi, ada bintik baru yang agak sakit saat disentuh.",
+          "subjective": "Sedang sering lembur dan memakai masker lama saat di jalan. Kulit rahang terasa agak gatal dan hangat.",
+          "objective": "Papul merah di dagu dan garis rahang lebih banyak dari sebelumnya, sedikit bengkak, tanpa nodul maupun luka.",
+          "assessment": "Kambuh ringan setelah kurang tidur dan gesekan masker, belum ada nodul.",
+          "plan_note": "Bersihkan wajah lembut sepulang beraktivitas, ganti masker lebih sering, jangan digaruk. Kondisinya diperiksa lagi pada jadwal berikutnya."
+        },
+        {
+          "complaint": "Area dagu dan rahang sudah lebih tenang, rasa nyeri berkurang.",
+          "subjective": "Tidur mulai teratur lagi dan sekarang rutin mengganti sarung bantal. Tidak lagi terasa gatal saat berkeringat.",
+          "objective": "Papul di dagu berkurang, sebagian masih merah muda, garis rahang lebih rata, tanpa luka.",
+          "assessment": "Peradangan mereda, kulit dagu dan rahang lebih tenang daripada kunjungan pertama.",
+          "plan_note": "Teruskan perawatan di rumah, tetap pakai tabir surya, kurangi menyentuh area dagu. Kulitnya dicek lagi pada janji berikutnya."
+        },
+        {
+          "complaint": "Keluhan di dagu berkurang lagi, masih ada beberapa bintik kecil.",
+          "subjective": "Sudah jarang memegang wajah saat sibuk di rumah. Wajah terasa lebih nyaman, kadang masih nyeri bila tersentuh.",
+          "objective": "Beberapa papul kecil di dagu, lebih pucat dan lebih datar, garis rahang tenang, tanpa luka.",
+          "assessment": "Membaik perlahan dibanding kunjungan lalu, radang ringan di dagu belum tuntas seluruhnya.",
+          "plan_note": "Jaga kulit tetap bersih sebelum tidur dan jangan menyentuh bintik kecil. Nanti perkembangannya dilihat lagi di jadwal berikutnya."
+        }
+      ]
+    },
+    {
+      "name": "Ilma Nurfadila",
+      "file": "ilma",
+      "angles": [
+        "depan",
+        "serong"
+      ],
+      "chips": [
+        "flek"
+      ],
+      "exam": false,
+      "course": [
+        {
+          "complaint": "Flek kecokelatan di kedua pipi makin terlihat sejak beberapa bulan ini.",
+          "subjective": "Kulit tidak gatal atau perih. Sering beraktivitas di luar rumah saat siang hari tanpa topi.",
+          "objective": "Beberapa bercak kecokelatan berbatas tegas di kedua pipi, warna cukup pekat, tanpa luka.",
+          "assessment": "Flek kecokelatan di pipi akibat paparan matahari, kulit tenang tanpa iritasi.",
+          "plan_note": "Cuci wajah dengan lembut dan pakai tabir surya setiap pagi. Jangan menggosok pipi, nanti kulit dilihat lagi pada jadwal berikutnya."
+        },
+        {
+          "complaint": "Bercak di pipi terlihat sedikit lebih gelap.",
+          "subjective": "Sempat kepanasan saat menghadiri acara keluarga di lapangan terbuka. Waktu itu lupa mengulang tabir surya.",
+          "objective": "Jumlah bercak di kedua pipi masih sama, warna cokelatnya agak lebih gelap dan kering ringan tanpa luka.",
+          "assessment": "Warna flek sedikit menggelap lagi setelah banyak terkena panas matahari.",
+          "plan_note": "Ulangi tabir surya saat beraktivitas di luar dan jangan menggaruk kulit pipi. Teruskan perawatan di rumah, nanti dicek lagi pada janji berikutnya."
+        },
+        {
+          "complaint": "Datang sesuai jadwal, noda di kedua pipi terasa mulai lebih ringan dibanding sebelumnya.",
+          "subjective": "Belakangan selalu memakai topi saat belanja ke pasar pagi dan tidak lagi menggosok pipi dengan handuk kasar.",
+          "objective": "Tepi bercak di kedua pipi mulai samar, warna cokelat lebih muda dan jumlahnya agak berkurang, tanpa luka.",
+          "assessment": "Perbaikan mulai kelihatan, warna bercak di pipi lebih tenang dibanding kunjungan pertama.",
+          "plan_note": "Pertahankan cuci muka lembut dan tetap lindungi pipi dari matahari. Kulit diperiksa lagi pada kunjungan berikutnya untuk melihat perubahannya."
+        },
+        {
+          "complaint": "Noda di pipi mulai lebih tipis dibanding kontrol lalu, meski belum hilang semua.",
+          "subjective": "Sudah terbiasa berteduh saat menunggu kendaraan di pinggir jalan siang hari. Kulit pipi terasa nyaman.",
+          "objective": "Sebagian bercak di kedua pipi menipis dengan warna cokelat muda, masih ada beberapa titik agak gelap, tanpa luka.",
+          "assessment": "Bercak pipi kembali memudar sedikit dibanding kunjungan lalu, tetapi belum hilang seluruhnya.",
+          "plan_note": "Teruskan perawatan di rumah secara teratur, pakai tabir surya tiap hari, jangan mengelupas kulit pipi. Perkembangannya dilihat lagi pada kunjungan selanjutnya."
+        }
+      ]
+    },
+    {
+      "name": "Joko Santosa",
+      "file": "joko",
+      "angles": [
+        "depan"
+      ],
+      "chips": [
+        "bekas_jerawat",
+        "kombinasi"
+      ],
+      "exam": false,
+      "course": [
+        {
+          "complaint": "Noda bekas jerawat kecokelatan di kedua pipi belum juga pudar sejak beberapa bulan lalu.",
+          "subjective": "Jerawat baru sudah lama tidak muncul. Di rumah biasa cuci wajah pakai air hangat dan sering gosok pipi dengan handuk.",
+          "objective": "Beberapa bercak cokelat datar tersebar di pipi kanan dan kiri, tanpa jerawat aktif dan tanpa luka.",
+          "assessment": "Bekas jerawat kecokelatan datar di kedua pipi, warna menetap tanpa radang aktif.",
+          "plan_note": "Cuci wajah lembut dan rutin pakai tabir surya tiap pagi. Hindari menggaruk pipi, nanti kulit dilihat lagi pada kunjungan berikutnya."
+        },
+        {
+          "complaint": "Bekas di pipi rasanya agak lebih gelap minggu ini karena sering kena panas matahari.",
+          "subjective": "Minggu lalu banyak agenda luar ruangan saat siang dan lupa mengulang tabir surya. Kulit tidak terasa perih.",
+          "objective": "Terlihat beberapa bercak cokelat datar di kedua pipi sedikit lebih gelap, tanpa jerawat baru dan tidak ada luka.",
+          "assessment": "Warna bekas jerawat sedikit menggelap sementara akibat paparan matahari.",
+          "plan_note": "Ulangi pemakaian tabir surya saat aktivitas luar ruangan dan jangan memencet pipi. Warna kulit diperiksa lagi pada jadwal berikutnya."
+        },
+        {
+          "complaint": "Warna noda di pipi mulai terlihat lebih samar dibanding kunjungan lalu.",
+          "subjective": "Sekarang selalu pakai topi saat jalan siang dan lebih telaten membersihkan wajah malam hari.",
+          "objective": "Beberapa bercak cokelat muda datar di pipi kiri dan kanan, warnanya lebih tipis, kulit tenang tanpa luka.",
+          "assessment": "Noda bekas jerawat memudar perlahan, lebih tenang dibanding kunjungan pertama.",
+          "plan_note": "Teruskan perawatan di rumah secara lembut dan hindari menyentuh pipi dengan tangan kotor. Nanti perubahannya dicek lagi saat janji berikutnya."
+        },
+        {
+          "complaint": "Bekas di pipi sudah lebih samar, cuma beberapa titik kecokelatan masih kelihatan saat kena cahaya.",
+          "subjective": "Tidur belakangan cukup teratur dan kebiasaan menyentuh pipi saat bekerja di depan layar mulai berkurang.",
+          "objective": "Masih ada beberapa bercak cokelat pucat yang datar di kedua pipi, tepinya samar, tidak ada luka.",
+          "assessment": "Membaik bertahap, bekas cokelat muda di kedua pipi masih ada.",
+          "plan_note": "Pertahankan cuci wajah perlahan, lindungi dari terik matahari, dan jangan menggaruk kulit. Kondisi pipi dilihat lagi saat janji selanjutnya."
+        }
+      ]
+    }
+  ]
+}

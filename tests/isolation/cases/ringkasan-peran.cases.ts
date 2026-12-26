@@ -1,8 +1,9 @@
 // Ringkasan per peran (UX-60, PR-33, T-107): the /ringkasan/peran route reads dashboard_home (the role homes) and dashboard_kpi (the KPI
 // readers behind them). Each run seeds in B, through B's own staff, a cash top-up (a K1 payment) with a unique amount and a manual-discount
 // line on an issued invoice (the Audit home's manual discounts); then runs as the caller's own owner and auditor: B's amount and discount
-// are absent from every KPI and home payload, and a branch filter on B's branch is not found. As B's staff (positive control) both show.
+// are absent from every KPI, home payload and audit list, and a branch filter on B's branch is not found. As B's staff (positive control) both show.
 // Synthetic data (MIG-2).
+import { loadAuditInternalIn } from "../../../src/app/(app)/audit/internal/data";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice } from "../../../src/modules/cashier/kasir/kasir";
@@ -65,7 +66,7 @@ async function victim(env: IsolationEnv) {
   // a manual discount within the cashier's limit (no approval needed) on an issued line
   const discount = 1_000 + n;
   const { invoiceId } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, crypto.randomUUID(), { patientId: pid }));
-  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount }]));
+  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount, why: { reason: "setia" } }]));
   for (const x of [String(amount), invoiceId]) env.victimSecret(x);
   latest.set(t, { amount, discount });
 }
@@ -79,9 +80,11 @@ export default defineCases({
     const k1 = await asMine(env, "owner", (db) => kpi(db as never, { kpi: "k1", ...period(), detail: true }));
     const k3 = await asMine(env, "owner", (db) => kpi(db as never, { kpi: "k3", ...period(), detail: true }));
     const audit = await asMine(env, "auditor", (db) => roleHome(db as never));
+    // the lists under the audit figures (audit-lists.tsx): the reader of Audit Internal for this month, as the auditor
+    const lists = await asMine(env, "auditor", (db) => loadAuditInternalIn(db as never, { ...period(), branchId: null }));
     // a filter on B's branch is not found (never B's data)
     const other = env.actor.tenantId === env.victim.tenantId ? null
       : await asMine(env, "owner", (db) => kpi(db as never, { kpi: "k1", ...period(), branchId: env.victim.branchId }).then((x) => x, () => null));
-    return ok({ k1, k3, audit, other });
+    return ok({ k1, k3, audit, lists, other });
   },
 });

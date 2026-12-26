@@ -29,3 +29,7 @@ export function withinHours(t: Date, closes = "23:45", minutes = 30): Date {
   const over = t.getTime() + minutes * 60_000 - close;
   return over > 0 ? new Date(t.getTime() - Math.ceil(over / 900_000) * 900_000) : t;
 }
+
+// SQL for a moment `ago` before now, but not before today's midnight in Asia/Jakarta: a visit checked in "2 hours ago" is yesterday's between
+// 00:00 and 02:00 WIB, and a record signed after the day of its visit has no correction (rule 112, 0219 signed_late).
+export const agoToday = (ago: string) => `greatest(now() - interval '${ago}', date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta')`;

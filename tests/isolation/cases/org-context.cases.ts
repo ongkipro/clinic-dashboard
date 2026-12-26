@@ -51,7 +51,7 @@ const page = (id: string) =>
   });
 
 // What the root redirect ("/") and Saya hub ("/saya") compute via loadShell() -> shellFor().
-const shellPage = (id: "/" | "/saya") =>
+const shellPage = (id: "/" | "/saya" | "/saya/mulai") =>
   ({
     kind: "route" as const,
     id,
@@ -79,6 +79,7 @@ export default defineCases(
   page("/saya/cabang"),
   page("/saya/peran"),
   page("/saya/klinik"),
+  shellPage("/saya/mulai"), // the caller's own role, clinic and branch, and fixed text (saya/mulai/steps.ts)
   {
     kind: "action",
     id: "modules/org/context/actions",

@@ -1,8 +1,9 @@
 // Kampanye & Segmen (UX-19; T-100): copy and codes.
 import type { SegmentRules } from "../../../modules/crm/campaigns/campaigns";
 
-export const STATE: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {
-  draft: { label: "Draf", tone: "neutral" }, scheduled: { label: "Terjadwal", tone: "warning" },
+export { CHANNEL } from "../lead/labels";
+export const STATE: Record<string, { label: string; tone: "draft" | "neutral" | "success" | "warning" | "danger" }> = {
+  draft: { label: "Draf", tone: "draft" }, scheduled: { label: "Terjadwal", tone: "warning" },
   queued: { label: "Masuk antrean", tone: "success" }, cancelled: { label: "Dibatalkan", tone: "neutral" },
 };
 export const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -11,7 +12,7 @@ export const SKIP: Record<string, string> = {
   no_consent: "tanpa persetujuan pemasaran", patient_phone_required: "nomor telepon belum ada",
   number_not_sending: "nomor WhatsApp klinik belum dapat mengirim", template_not_usable: "templat belum disetujui",
 };
-export const day = (d: string | null) => d ? new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)) : "—";
+export const day = (d: string | null) => d ? new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)) : "-";
 // A rule set in words (no patient data).
 export function rulesText(r: SegmentRules, branches: { id: string; name: string }[]) {
   const t: string[] = [];
@@ -33,7 +34,7 @@ export function sentNotice(qs: unknown, xs: unknown): string {
   const q = typeof qs === "string" && COUNT.test(qs) ? Number(qs) : null;
   const x = typeof xs === "string" && COUNT.test(xs) ? Number(xs) : null;
   if (q === null || x === null) return "Kampanye diproses. Lihat jumlah antrean di daftar kampanye.";
-  if (q === 0) return `Tidak ada pesan yang masuk antrean: ${x} pasien dikecualikan saat pengiriman.`;
-  if (x === 0) return `${q} pesan masuk antrean pengiriman.`;
-  return `${q} pesan masuk antrean pengiriman; ${x} pasien dikecualikan saat pengiriman.`;
+  if (q === 0) return `Tidak ada pesan yang masuk antrean: ${x} pasien dilewati.`;
+  if (x === 0) return `${q} pesan masuk antrean.`;
+  return `${q} pesan masuk antrean; ${x} pasien dilewati.`;
 }

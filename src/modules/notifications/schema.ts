@@ -18,6 +18,8 @@ export const notificationTypes = pgTable(
     // Raised by a staff action (e.g. a clinical request); otherwise only by service contexts
     // (outbox consumers turning domain events into alerts).
     raisableByStaff: boolean("raisable_by_staff").notNull().default(false),
+    // 0578: only tells something. Read per person, never counted in the bell. Every other kind says in notice_done (0578) or in its own trigger when its step is done.
+    news: boolean("news").notNull().default(false),
   },
   (t) => [
     check("notification_types_key_check", sql`${t.key} ~ '^[a-z][a-z_]{2,40}$'`),
@@ -47,6 +49,8 @@ export const notifications = pgTable(
     // even roles that may not read the staff list (T-029 readers).
     acknowledgedName: text("acknowledged_name"),
     acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    settledAt: timestamp("settled_at", { withTimezone: true }), // 0288: the step it asked for is done (triggers on the subject), so it left the bell by itself
+    readBy: uuid("read_by").array().notNull().default(sql`'{}'`), // 0578: who read a piece of news; it stays for the others
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -59,6 +63,9 @@ export const notifications = pgTable(
     // consumer never raises a second alert): partial unique index in migration 0024,
     // NULLS NOT DISTINCT over the recipient columns, only where a source event is set.
     index("notifications_open_idx").on(t.tenantId, t.recipientRole, t.branchId).where(sql`${t.acknowledgedAt} is null`),
+    index("notifications_waiting_idx").on(t.tenantId, t.recipientRole, t.branchId).where(sql`${t.acknowledgedAt} is null and ${t.settledAt} is null`),
+    index("notifications_subject_open_idx").on(t.tenantId, t.subjectId).where(sql`${t.acknowledgedAt} is null`),
+    index("notifications_type_open_idx").on(t.tenantId, t.type).where(sql`${t.acknowledgedAt} is null and ${t.settledAt} is null`),
     check("notifications_recipient_check", sql`(${t.recipientRole} is null) <> (${t.recipientStaffId} is null)`),
     check("notifications_subject_kind_check", sql`${t.subjectKind} ~ '^[a-z][a-z_]{1,40}$'`),
     check(

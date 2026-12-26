@@ -5,20 +5,28 @@ import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import s from "./auth.module.css";
 
-export function PasswordInput({ placeholder, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "className">) {
+export function PasswordInput({ placeholder, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "className"> & { ref?: React.Ref<HTMLInputElement> }) {
   const [show, setShow] = useState(false);
+  // Follows the keys only, not the focus: a line that went away as the button is pressed would move the button from under the pointer.
+  const [caps, setCaps] = useState(false);
+  const look = (e: React.KeyboardEvent) => setCaps(e.getModifierState("CapsLock"));
   return (
-    <div className={s.inputWrap}>
-      <input {...rest} type={show ? "text" : "password"} placeholder={placeholder} className={`${s.input} ${s.inputWithAction}`} />
-      <button
-        type="button"
-        className={s.eyeBtn}
-        onClick={() => setShow((v) => !v)}
-        aria-label={show ? "Sembunyikan karakter" : "Tampilkan karakter"}
-        aria-pressed={show}
-      >
-        {show ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-      </button>
-    </div>
+    <>
+      <div className={s.inputWrap}>
+        <input {...rest} type={show ? "text" : "password"} placeholder={placeholder} className={`${s.input} ${s.inputWithAction}`} onKeyDown={look} onKeyUp={look} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <button
+          type="button"
+          className={s.eyeBtn}
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? "Sembunyikan karakter" : "Tampilkan karakter"}
+          aria-pressed={show}
+        >
+          {show ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+        </button>
+      </div>
+      <p className={caps ? s.caps : s.srOnly} role="status">
+        {caps && "Caps Lock menyala. Kata sandi membedakan huruf besar dan kecil."}
+      </p>
+    </>
   );
 }

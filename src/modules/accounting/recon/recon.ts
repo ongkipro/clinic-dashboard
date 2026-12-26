@@ -7,7 +7,8 @@
 // - placement is the fact's BUSINESS date and branch (Appendix A attribution: K1 branch where paid, K2 executing branch); the ledger
 //   side is compared on its business date too, so a late fact booked into a later open period (PR-26, `ledger_booked_date`) is a
 //   TIMING item, explained with its booked period, not a difference;
-// - a fact without a posting is "queued" when its domain event still waits for the ledger consumer, otherwise "missing";
+// - a fact without a posting is "queued" when its domain event still waits for the ledger consumer, "stuck" when that event failed too often and is never
+//   tried again (0626: a difference that needs help), otherwise "missing";
 // - a posting without a fact, a different amount, or another business day or branch (placement) is a difference;
 // - inter-branch clearing must net to zero across branches per day (S11: package sold at A, session counted at B); a per-branch
 //   clearing balance is expected and never a difference by itself. The net is judged on the tenant-wide total the reader supplies
@@ -15,33 +16,37 @@
 // - postings of one reference without a fact are netted per metric, reference, business day and branch (an original and its
 //   reversal cancel only inside that bucket); a nonzero bucket lists each entry with its own attribution (R3 7adf39f6 F2);
 // - every derived rupiah (sums, totals, differences) is checked: an unsafe intermediate is refused, never rounded (R3 7adf39f6 F3);
-// - handed products without an exact invoice-line link (T-105 G-Q4 "selisih penyerahan produk") are not valued on either side, so
-//   they are reported as exceptions and keep the report from claiming a clean K2;
+// - handed products without an exact invoice-line link (T-105 G-Q4 "selisih penyerahan produk") are reported as exceptions and keep the report from
+//   claiming a clean K2; one billed by hand on the same visit is also a "missing" sale until finance names its line (0639); so are treatments given that no bill paid;
 // - a metric whose input could not be read is unavailable for that row, never Rp0 and never "cocok".
 // The metrics are the operational KPIs of PR-34 (Appendix A K1, K2) and patient receivables. Output VAT is not a KPI and is not
 // reconciled here (Sol decision, option A): its owners are the VAT sub-ledger (UX-22 ▸ Kewajiban, PR-25) and Coretax (▸ Pajak, PR-98).
 
 export const METRICS = ["k1", "k2", "receivables"] as const;
 export type Metric = (typeof METRICS)[number];
-export const METRIC_LABEL: Record<Metric, string> = { k1: "Uang masuk (K1)", k2: "Layanan selesai (K2)", receivables: "Piutang" };
+export const METRIC_LABEL: Record<Metric, string> = { k1: "Uang masuk", k2: "Layanan selesai", receivables: "Piutang" };
 
 export type Ref = { kind: string; id: string; label: string }; // label: receipt / invoice / document number shown to finance
 export type Fact = { metric: Metric; ref: Ref; day: string; branchId: string; amount: number };
 export type Posting = { metric: Metric; ref: Ref; entryId: string; businessDay: string; period: string; originalPeriod: string; branchId: string; amount: number };
-export type PendingEvent = { eventId: string; event: string; ref: Ref };
+export type PendingEvent = { eventId: string; event: string; ref: Ref; stuck?: boolean };
 export type Clearing = { day: string; branchId: string; amount: number }; // inter-branch clearing net movement (debit − credit)
 export type ClearingNet = { day: string; amount: number }; // the tenant-wide clearing net of a day (all branches, whatever is selected)
 export type HandoverException = { branchId: string; fractional: number; unlinked: number };
+export type UnbilledTreatments = { branchId: string; treatments: number; days: string[] }; // given in the period, and no bill paid them (0622)
+// refunds paid before 0633 that covered a unit given and one not given, posted whole out of revenue: `amount` too much, and it still stands as a liability
+export type UnsplitRefunds = { branchId: string; refunds: number; amount: number; days: string[] };
 export type Unavailable = { metric: Metric; branchId: string | null; reason: string }; // null branch = every branch
 
 export type ReconInput = {
   from: string; to: string;
   branches: { id: string; name: string }[];
   facts: Fact[]; postings: Posting[]; pending: PendingEvent[]; clearing: Clearing[]; clearingNet: ClearingNet[];
-  handover: HandoverException[]; unavailable: Unavailable[];
+  handover: HandoverException[]; unbilled: UnbilledTreatments[]; unsplit: UnsplitRefunds[]; unavailable: Unavailable[];
+  stuck?: number; // postings up to the last day that are never tried again, those of no metric here (an expense) included
 };
 
-export type ItemKind = "missing" | "queued" | "orphan" | "amount" | "placement" | "timing";
+export type ItemKind = "missing" | "stuck" | "queued" | "orphan" | "amount" | "placement" | "timing";
 export type Item = {
   kind: ItemKind; metric: Metric; ref: Ref; day: string; branchId: string;
   fact: number | null; ledger: number | null; difference: number; // fact − ledger at this day and branch (0 for timing)
@@ -53,8 +58,8 @@ export type Row = { day: string; branchId: string; cells: Cell[]; status: CellSt
 export type ClearingCheck = { day: string; net: number; byBranch: { branchId: string; amount: number }[] };
 export type Verdict = "bersih" | "ada_selisih" | "menunggu_posting" | "ada_pengecualian" | "tidak_lengkap";
 export type ReconReport = {
-  from: string; to: string; rows: Row[]; items: Item[]; clearing: ClearingCheck[]; exceptions: HandoverException[];
-  unavailable: Unavailable[]; verdict: Verdict;
+  from: string; to: string; rows: Row[]; items: Item[]; clearing: ClearingCheck[]; exceptions: HandoverException[]; unbilled: UnbilledTreatments[]; unsplit: UnsplitRefunds[];
+  unavailable: Unavailable[]; stuck: number; verdict: Verdict;
 };
 
 const key = (r: Ref) => `${r.kind}:${r.id}`;
@@ -114,7 +119,7 @@ export function reconcile(x: ReconInput): ReconReport {
       if (ps.length === 0) {
         const ev = pending.get(k);
         for (const f of byPlace.values()) {
-          items.push({ kind: ev ? "queued" : "missing", metric, ref: f.ref, day: f.day, branchId: f.branchId, fact: f.amount, ledger: null, difference: f.amount, eventId: ev?.eventId });
+          items.push({ kind: ev ? (ev.stuck ? "stuck" : "queued") : "missing", metric, ref: f.ref, day: f.day, branchId: f.branchId, fact: f.amount, ledger: null, difference: f.amount, eventId: ev?.eventId });
         }
         continue;
       }
@@ -184,9 +189,9 @@ export function reconcile(x: ReconInput): ReconReport {
   const verdict: Verdict = x.unavailable.length > 0 ? "tidak_lengkap"
     : items.some((i) => i.kind !== "timing" && i.kind !== "queued") || clearing.some((c) => c.net !== 0) ? "ada_selisih"
     : items.some((i) => i.kind === "queued") ? "menunggu_posting"
-    : exceptions.length > 0 ? "ada_pengecualian" : "bersih";
+    : exceptions.length > 0 || x.unbilled.length > 0 || x.unsplit.length > 0 || (x.stuck ?? 0) > 0 ? "ada_pengecualian" : "bersih";
   items.splice(0, items.length, ...items.filter((i) => !unavailableFor(i.metric, i.branchId)));
-  const order: Record<ItemKind, number> = { missing: 0, amount: 1, placement: 2, orphan: 3, queued: 4, timing: 5 };
+  const order: Record<ItemKind, number> = { stuck: 0, missing: 1, amount: 2, placement: 3, orphan: 4, queued: 5, timing: 6 };
   items.sort((a, b) => order[a.kind] - order[b.kind] || a.day.localeCompare(b.day) || (Math.abs(b.difference) > Math.abs(a.difference) ? 1 : Math.abs(b.difference) < Math.abs(a.difference) ? -1 : 0) || key(a.ref).localeCompare(key(b.ref)));
-  return { from: x.from, to: x.to, rows, items, clearing, exceptions, unavailable: x.unavailable, verdict };
+  return { from: x.from, to: x.to, rows, items, clearing, exceptions, unbilled: x.unbilled, unsplit: x.unsplit, unavailable: x.unavailable, stuck: x.stuck ?? 0, verdict };
 }

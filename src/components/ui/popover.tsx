@@ -3,6 +3,8 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Popover as PopoverPrimitive } from "radix-ui"
+import { closeFocus } from "./close-focus"
+import "./layer-press"
 
 function Popover({
   ...props
@@ -17,9 +19,11 @@ function PopoverTrigger({
 }
 
 function PopoverContent({
+  onCloseAutoFocus,
   className,
   align = "start",
-  sideOffset = 6,
+  sideOffset = 4,
+  collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -28,8 +32,11 @@ function PopoverContent({
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
+        onCloseAutoFocus={closeFocus(onCloseAutoFocus)}
+        collisionPadding={collisionPadding}
         className={cn(
-          "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 rounded-xl bg-popover p-2.5 text-sm text-popover-foreground shadow-lg ring-1 ring-black/[0.08] outline-hidden duration-150",
+          // never higher than the room beside its button (a low laptop, a tablet with the keyboard open): then it scrolls by itself
+          "overlay-menu z-50 flex max-h-(--radix-popover-content-available-height) w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md outline-hidden",
           className
         )}
         {...props}

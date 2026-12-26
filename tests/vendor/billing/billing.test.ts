@@ -8,13 +8,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { APP_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { CommandError } from "../../../src/lib/command";
-import { applyFeeChange, applyWaiver, bayar, finish, issue, recover, reminders, runAdvice, tenantView } from "../../../src/modules/vendor/billing/billing";
+import { applyApprovedRequests, applyFeeChange, applyWaiver, bayar, finish, recover, runAdvice, tenantView } from "../../../src/modules/vendor/billing/billing";
 import { adviceDelivered, adviceExpired, advicePending, adviceRc02WithSettledFields, adviceSettled, createRc07, createVaOk, EXPIRED_STATUS,
   SETTLED_STATUS, SOURCE, timeout } from "../../../src/modules/vendor/billing/fixtures";
 import { mockAutolarisPort } from "../../../src/modules/vendor/billing/mock";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { bootstrapVendor, createVendorStaff, decideVendorRequest, requestVendorAction, type VendorCaller, VendorStaffError } from "../../../src/modules/vendor/staff/staff";
+import { parseWorkerConfig, runWorkerCycle } from "../../../src/workers/runner";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
+import { issue, reminders } from "./issue";
 
 let h: Harness;
 let app: pg.Pool;
@@ -72,7 +74,7 @@ const outstanding = async (inv: string) => (await h.admin.query(`select vendor_i
 const pay = async (c: Clinic, port: ReturnType<typeof mockAutolarisPort>, inv: string, o: { key?: string; channel?: string; now?: Date } = {}) =>
   bayar(app, exec, await ctx(c, "ownerAcc", "owner"), port, { key: o.key ?? crypto.randomUUID(), invoiceId: inv, channel: o.channel ?? "VABNI", payer: PAYER, now: o.now });
 // policy / rule fixtures (the database owner stands in for the owner-gated steps that have no writer in T-103)
-async function policy(p: { bearer?: "tenant" | "vendor" | null; tax?: string | null }) {
+async function policy(p: { bearer?: "vendor" | null; tax?: string | null }) {
   await h.admin.query(`alter table vendor_billing_policy disable trigger vendor_billing_policy_guard`);
   try {
     if (p.bearer !== undefined) await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = $1, fee_bearer_ref = $2`, [p.bearer, p.bearer ? "UJI-Q16" : null]);
@@ -119,7 +121,7 @@ beforeAll(async () => {
   await bootstrapVendor(op, PO, "Pemilik Platform", "203.0.113.0/24", "Kantor vendor");
   await createVendorStaff(op, caller(PO), PO2, "Pemilik Platform Kedua", ["platform_owner"]);
   await createVendorStaff(op, caller(PO), FIN, "Keuangan Vendor", ["vendor_finance"]);
-  await policy({ bearer: "tenant", tax: "SURAT-KONSULTAN-PAJAK-UJI" });
+  await policy({ bearer: "vendor", tax: "SURAT-KONSULTAN-PAJAK-UJI" });
   await vendorTax("non_pkp");
 });
 afterEach(() => expect(fetchSpy).not.toHaveBeenCalled());
@@ -136,7 +138,7 @@ afterAll(async () => {
 describe("T-103 Scenarios PR-61", () => {
   it("prorated first month: go-live 21 Nov, 30 days, Rp1,000,000 → Rp333,333; paid only after AutoLaris reports a verified settled status", async () => {
     const c = await clinic("2026-11-21");
-    expect(await issue(exec, WIB("2026-11-21"))).toBe(1);
+    expect(await issue(owner, WIB("2026-11-21"))).toBe(1);
     const [inv] = await invoices(c.tenantId);
     expect(inv).toMatchObject({ kind: "first", period: "2026-11", amount_rupiah: 333_333, vat_rupiah: 0, total_rupiah: 333_333, fee_source: "default",
       fee_amount: 1_000_000, proration: { days: 10, days_in_month: 30 }, state: "issued", number: expect.stringMatching(/^VND-202611-\d{4}$/) });
@@ -175,7 +177,7 @@ describe("T-103 Scenarios PR-61", () => {
 
   it("expired attempt: Advice proves expiry → Bayar again creates a new attempt with a new reff_id; the expired one stays recorded", async () => {
     const c = await clinic("2026-10-05");
-    await issue(exec, WIB("2026-10-05"));
+    await issue(owner, WIB("2026-10-05"));
     const [inv] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     const t0 = WIB("2026-10-06");
@@ -194,7 +196,7 @@ describe("T-103 Scenarios PR-61", () => {
 
   it("provider error: rc ≠ 00 → the attempt is failed, no transaction id stored, the invoice stays issued", async () => {
     const c = await clinic("2026-09-01");
-    await issue(exec, WIB("2026-09-01"));
+    await issue(owner, WIB("2026-09-01"));
     const [inv] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     port.next("create", createRc07());
@@ -208,7 +210,7 @@ describe("T-103 Scenarios PR-61", () => {
 
   it("waiver needs two people: the requester approving is refused; a different platform owner's approval creates a waiver document", async () => {
     const c = await clinic("2026-08-03");
-    await issue(exec, WIB("2026-08-03"));
+    await issue(owner, WIB("2026-08-03"));
     const [inv] = await invoices(c.tenantId);
     const out = await outstanding(inv.id);
     // vendor finance requests; the same person cannot approve (IAM-10)
@@ -223,7 +225,7 @@ describe("T-103 Scenarios PR-61", () => {
     expect(await code(applyWaiver(exec, req, c.tenantId))).toMatch(/already_consumed/);
     // a stale / altered amount (above the outstanding when applied) is refused and leaves the request unconsumed
     const c2 = await clinic("2026-08-03");
-    await issue(exec, WIB("2026-08-03"));
+    await issue(owner, WIB("2026-08-03"));
     const [inv2] = await invoices(c2.tenantId);
     const big = await requestVendorAction(op, caller(FIN), c2.tenantId, { kind: "invoice_waiver", invoiceId: inv2.id, amountRupiah: (await outstanding(inv2.id)) + 1 },
       "Pembebasan dengan nominal melebihi tagihan");
@@ -237,7 +239,7 @@ describe("T-103 Scenarios PR-61", () => {
 describe("T-103 Q-13 and the success envelope", () => {
   it("non-00 envelopes (incl. settled-looking fields) and shipping vocabulary never settle; the confirmed rule needs rc 00", async () => {
     const c = await clinic("2026-07-10");
-    await issue(exec, WIB("2026-07-10"));
+    await issue(owner, WIB("2026-07-10"));
     const [inv] = await invoices(c.tenantId);
     await confirmRule("settled", SETTLED_STATUS);
     const port = mockAutolarisPort();
@@ -257,7 +259,7 @@ describe("T-103 Q-13 and the success envelope", () => {
 
   it("an Advice amount different from the attempt stays unpaid and is audited", async () => {
     const c = await clinic("2026-06-10");
-    await issue(exec, WIB("2026-06-10"));
+    await issue(owner, WIB("2026-06-10"));
     const [inv] = await invoices(c.tenantId);
     await confirmRule("settled", SETTLED_STATUS);
     const port = mockAutolarisPort();
@@ -276,7 +278,7 @@ describe("T-103 Q-13 and the success envelope", () => {
 describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () => {
   it("the reff_id is committed before the provider call; a timeout leaves the attempt unknown, no second create, a new Bayar refused", async () => {
     const c = await clinic("2026-05-04");
-    await issue(exec, WIB("2026-05-04"));
+    await issue(owner, WIB("2026-05-04"));
     const [inv] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     let seen: unknown[] = [];
@@ -296,7 +298,7 @@ describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () 
   it("review r1 P1: a create answered with HTTP 5xx (or any non-2xx, even with rc 00) is unknown, never failed: no replacement, no second create", async () => {
     for (const x of [{ http: 500, body: { rc: "00", ket: "x" } }, { http: 502, body: null }, { http: 404, body: { rc: "01", ket: "x" } }, { http: 200, body: { ket: "tanpa rc" } }]) {
       const c = await clinic("2026-05-11");
-      await issue(exec, WIB("2026-05-11"));
+      await issue(owner, WIB("2026-05-11"));
       const [inv] = await invoices(c.tenantId);
       const port = mockAutolarisPort();
       port.next("create", x);
@@ -310,11 +312,11 @@ describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () 
 
   it("review r1 P2: identifiers grow without truncation — invoice sequence 10000 and attempt sequence 100 stay unique", async () => {
     const c = await clinic("2026-05-18");
-    await issue(exec, WIB("2026-05-18"));
+    await issue(owner, WIB("2026-05-18"));
     const [inv] = await invoices(c.tenantId);
     // the internal number continues past 9999 untruncated: the platform sequence is set to 9999 (fixture), the next issue is 10000
     await h.admin.query(`select setval('vendor_invoice_number_seq', 9999)`);
-    await issue(exec, WIB("2026-06-01"));
+    await issue(owner, WIB("2026-06-01"));
     const june = (await h.admin.query(`select number from vendor_invoices where tenant_id = $1 and period = '2026-06'`, [c.tenantId])).rows.map((r) => r.number as string);
     expect(june).toHaveLength(1);
     expect(june[0]).toMatch(/^VND-202606-1\d{4,}$/);
@@ -335,7 +337,7 @@ describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () 
 
   it("a replayed key returns the same attempt without a provider call; two Bayar at once give one attempt", async () => {
     const c = await clinic("2026-04-06");
-    await issue(exec, WIB("2026-04-06"));
+    await issue(owner, WIB("2026-04-06"));
     const [inv] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     const key = crypto.randomUUID();
@@ -344,16 +346,30 @@ describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () 
     expect(r2).toMatchObject({ attemptId: r1.attemptId, replayed: true });
     expect(port.count("create")).toBe(1);
     const c2 = await clinic("2026-04-06");
-    await issue(exec, WIB("2026-04-06"));
+    await issue(owner, WIB("2026-04-06"));
     const [inv2] = await invoices(c2.tenantId);
     const both = await Promise.all([pay(c2, port, inv2.id, { now: WIB("2026-04-07") }), pay(c2, port, inv2.id, { now: WIB("2026-04-07") })].map((p) => code(p)));
     expect(both.sort()).toEqual(["ERR_VERSION_CONFLICT:attempt_open", "ok"]);
     expect((await attempts(inv2.id)).length).toBe(1);
   });
 
+  it("one key is one bill: with another bill it is refused, not answered with the first attempt", async () => {
+    const c = await clinic("2026-03-02");
+    await issue(owner, WIB("2026-03-02"));
+    await issue(owner, WIB("2026-04-02"));
+    const [one, two] = await invoices(c.tenantId);
+    const cx = await ctx(c, "ownerAcc", "owner"), key = crypto.randomUUID();
+    const begin = (id: string, channel = "VABNI") => withTenantContext(app, cx, (db) => db.query(`select vendor_billing_bayar_begin($1, $2, $3, array['VABNI','QRIS'], now()) r`, [key, id, channel])).then((x) => x.rows[0].r);
+    const first = await begin(one.id);
+    expect(await begin(one.id)).toMatchObject({ attempt_id: first.attempt_id, replayed: true });
+    await expect(begin(two.id)).rejects.toThrow(/ERR_IDEMPOTENCY_CONFLICT/);
+    expect(await attempts(two.id)).toEqual([]);
+    await recover(exec, later(new Date(), 3)); // recovery looks at every clinic: leave nothing open for the next case
+  });
+
   it("crash before the call: recovery → unknown (no create); crash after the provider created it: a late answer learns the id once and Advice reconciles", async () => {
     const c = await clinic("2026-03-02");
-    await issue(exec, WIB("2026-03-02"));
+    await issue(owner, WIB("2026-03-02"));
     const [inv] = await invoices(c.tenantId);
     const t0 = new Date(); // recovery compares creating_since (the database clock) — the whole case runs on the real clock
     // begin committed, then the process stops: no provider call happened
@@ -380,7 +396,7 @@ describe("T-103 attempts: reff_id first, fence, recovery, one open attempt", () 
 describe("T-103 settlement allocation, credits and late settlements", () => {
   it("expired observation → replacement attempt → late settlement of the old attempt (real worker selection) → paid once; the replacement's settlement becomes a credit", async () => {
     const c = await clinic("2026-02-03");
-    await issue(exec, WIB("2026-02-03"));
+    await issue(owner, WIB("2026-02-03"));
     const [inv] = await invoices(c.tenantId);
     const amount = await outstanding(inv.id);
     await confirmRule("expired", EXPIRED_STATUS);
@@ -414,7 +430,7 @@ describe("T-103 settlement allocation, credits and late settlements", () => {
     await confirmRule("settled", SETTLED_STATUS);
     for (const full of [false, true]) {
       const c = await clinic("2026-01-02");
-      await issue(exec, WIB("2026-01-02"));
+      await issue(owner, WIB("2026-01-02"));
       const [inv] = await invoices(c.tenantId);
       const port = mockAutolarisPort();
       const t0 = WIB("2026-01-03");
@@ -438,7 +454,7 @@ describe("T-103 settlement allocation, credits and late settlements", () => {
   it("a credit is allocated to the next invoice once (partial carry-forward); parallel issuers never spend it twice", async () => {
     await confirmRule("settled", SETTLED_STATUS);
     const c = await clinic("2025-11-21");
-    await issue(exec, WIB("2025-11-21"));
+    await issue(owner, WIB("2025-11-21"));
     const [nov] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     const t0 = WIB("2025-11-22");
@@ -450,7 +466,7 @@ describe("T-103 settlement allocation, credits and late settlements", () => {
     await h.admin.query(`insert into vendor_credit_notes (tenant_id, source_invoice_id, kind, amount_rupiah, remaining_rupiah, reason, created_by)
       values ($1, $2, 'exit_remainder', 1200000, 1200000, 'Fixture saldo kredit', 'uji')`, [c.tenantId, nov.id]);
     // December and January are issued by two parallel issuers: the 1,200,000 credit covers December (1,000,000) and 200,000 of January
-    await Promise.all([issue(exec, WIB("2026-01-01")), issue(exec, WIB("2026-01-01"))]);
+    await Promise.all([issue(owner, WIB("2026-01-01")), issue(owner, WIB("2026-01-01"))]);
     const inv = await invoices(c.tenantId);
     expect(inv.map((x) => [x.period, x.state])).toEqual([["2025-11", "paid"], ["2025-12", "credited"], ["2026-01", "issued"]]);
     expect(await outstanding(inv[2].id)).toBe(800_000);
@@ -463,10 +479,10 @@ describe("T-103 settlement allocation, credits and late settlements", () => {
 describe("T-103 issuance: monthly, suspended, exit, fee versions, fail-closed VAT", () => {
   it("monthly invoices on the 1st due the 10th; a suspended month is billed; idempotent re-runs", async () => {
     const c = await clinic("2025-09-15");
-    expect(await issue(exec, WIB("2025-11-03"))).toBe(3);
-    expect(await issue(exec, WIB("2025-11-03"))).toBe(0);
+    expect(await issue(owner, WIB("2025-11-03"))).toBe(3);
+    expect(await issue(owner, WIB("2025-11-03"))).toBe(0);
     await h.admin.query(`update tenants_registry set lifecycle_state = 'suspended' where id = $1`, [c.tenantId]).catch(() => undefined);
-    expect(await issue(exec, WIB("2025-12-01"))).toBe(1);
+    expect(await issue(owner, WIB("2025-12-01"))).toBe(1);
     const inv = await invoices(c.tenantId);
     expect(inv.map((x) => [x.period, x.kind, x.amount_rupiah])).toEqual([["2025-09", "first", 533_333], ["2025-10", "monthly", 1_000_000],
       ["2025-11", "monthly", 1_000_000], ["2025-12", "monthly", 1_000_000]]);
@@ -480,18 +496,18 @@ describe("T-103 issuance: monthly, suspended, exit, fee versions, fail-closed VA
   it("exit inside the go-live month: 21 Nov go-live (Rp333,333), exit 25 Nov → credit Rp166,666 from the monthly fee, capped", async () => {
     const c = await clinic("2024-11-21");
     await lifecycleEvent(c.tenantId, "live", "exit", WIB("2024-11-25"));
-    await issue(exec, WIB("2024-12-05"));
+    await issue(owner, WIB("2024-12-05"));
     const inv = await invoices(c.tenantId);
     expect(inv.map((x) => x.period)).toEqual(["2024-11"]);
     expect((await h.admin.query(`select kind, amount_rupiah from vendor_credit_notes where tenant_id = $1`, [c.tenantId])).rows).toEqual([{ kind: "exit_remainder", amount_rupiah: 166_666 }]);
     expect(await outstanding(inv[0].id)).toBe(333_333 - 166_666);
-    await issue(exec, WIB("2024-12-06"));
+    await issue(owner, WIB("2024-12-06"));
     expect((await h.admin.query(`select count(*)::int n from vendor_credit_notes where tenant_id = $1`, [c.tenantId])).rows[0].n).toBe(1);
   });
 
   it("an approved fee change applies from its month (never on an already issued period); requester ≠ approver", async () => {
     const c = await clinic("2024-01-10");
-    await issue(exec, WIB("2024-02-01"));
+    await issue(owner, WIB("2024-02-01"));
     const now = new Date();
     const month = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date(now.getFullYear(), now.getMonth() + d, 15)).slice(0, 7);
     const req = await requestVendorAction(op, caller(FIN), c.tenantId, { kind: "server_fee_change", amountRupiah: 1_500_000, effectiveMonth: month(2) }, "Penyesuaian biaya server sesuai kontrak");
@@ -515,32 +531,32 @@ describe("T-103 issuance: monthly, suspended, exit, fee versions, fail-closed VA
   it("VAT: unknown vendor tax status or no treatment reference → no invoice and a review item; PKP and evidenced non-PKP fixtures compute", async () => {
     await vendorTax("unknown");
     const c = await clinic("2023-11-21");
-    expect(await issue(exec, WIB("2023-11-21"))).toBe(0);
+    expect(await issue(owner, WIB("2023-11-21"))).toBe(0);
     expect(await invoices(c.tenantId)).toEqual([]);
     expect((await h.admin.query(`select kind, period from vendor_billing_reviews where tenant_id = $1`, [c.tenantId])).rows).toEqual([{ kind: "tax_status_unknown", period: "2023-11" }]);
     await vendorTax("pkp");
     await policy({ tax: null });
-    expect(await issue(exec, WIB("2023-11-21"))).toBe(0);
+    expect(await issue(owner, WIB("2023-11-21"))).toBe(0);
     await policy({ tax: "SURAT-KONSULTAN-PAJAK-UJI" });
-    expect(await issue(exec, WIB("2023-11-21"))).toBeGreaterThanOrEqual(1);
+    expect(await issue(owner, WIB("2023-11-21"))).toBeGreaterThanOrEqual(1);
     const [inv] = await invoices(c.tenantId);
-    // PKP (synthetic, pending BILL-33): DPP = floor(333,333 × 11/12) = 305,555; VAT = floor(305,555 × 12%) = 36,666
-    expect(inv).toMatchObject({ amount_rupiah: 333_333, vat_rupiah: 36_666, total_rupiah: 369_999, tax_basis: { status: "pkp", dpp: 305_555 } });
+    // PKP (synthetic, pending BILL-33): DPP = round(333,333 × 11/12) = 305,555; VAT = round(305,555 × 12%) = 36,667 (PER-11/PJ/2025 Pasal 129)
+    expect(inv).toMatchObject({ amount_rupiah: 333_333, vat_rupiah: 36_667, total_rupiah: 370_000, tax_basis: { status: "pkp", dpp: 305_555 } });
     await vendorTax("non_pkp");
   });
 });
 
 describe("T-103 fail-closed Bayar gate, reminders, roles", () => {
-  it("Bayar is refused while the channel-fee bearer is undecided (Q-16) and for the unsupported vendor-bears option; COD and unknown channels refused", async () => {
+  it("Bayar is refused while the channel-fee bearer is undecided (Q-16) and can never be the clinic; COD and unknown channels refused", async () => {
     const c = await clinic("2023-06-05");
-    await issue(exec, WIB("2023-06-05"));
+    await issue(owner, WIB("2023-06-05"));
     const [inv] = await invoices(c.tenantId);
     const port = mockAutolarisPort();
     await policy({ bearer: null });
     expect(await code(pay(c, port, inv.id))).toBe("ERR_VERSION_CONFLICT:fee_policy_pending");
+    // the clinic can never be made to carry the channel cost (0331; PBI 23/6/PBI/2021 Pasal 52)
+    expect(await code(h.admin.query(`update vendor_billing_policy set channel_fee_bearer = 'tenant', fee_bearer_ref = 'UJI-Q16'`))).toBe("raw:23514");
     await policy({ bearer: "vendor" });
-    expect(await code(pay(c, port, inv.id))).toBe("ERR_VERSION_CONFLICT:fee_policy_unsupported");
-    await policy({ bearer: "tenant" });
     expect(await code(pay(c, port, inv.id, { channel: "COD" }))).toBe("ERR_INVALID_INPUT:channel_unavailable");
     // the database refuses COD even when the server passes it as offered (defence in depth: COD is never a server-fee channel)
     expect(await code(withTenantContext(app, await ctx(c, "ownerAcc", "owner"), (db) =>
@@ -550,15 +566,14 @@ describe("T-103 fail-closed Bayar gate, reminders, roles", () => {
     expect((await view(c)).payment_available).toBe(true);
   });
 
-  it("reminders at the due date, +7 and +14 to owner and finance, once each", async () => {
+  it("reminders at the due date, +7 and +14 to owner and finance, once each; one per bill per run, the latest stage", async () => {
     const c = await clinic("2023-03-01");
-    await issue(exec, WIB("2023-03-01"));
+    await issue(owner, WIB("2023-03-01"));
     await reminders(exec, WIB("2023-03-11"));
     await reminders(exec, WIB("2023-03-11"));
     await reminders(exec, WIB("2023-03-25"));
     const k = (await h.admin.query(`select r.kind from vendor_reminders r join vendor_invoices i on i.id = r.invoice_id where i.tenant_id = $1 order by r.kind`, [c.tenantId])).rows.map((r) => r.kind);
-    expect(k.filter((x) => ["due", "plus7", "plus14"].includes(x)).sort()).toEqual(["due", "plus14", "plus7"].filter((x) => k.includes(x)).sort());
-    expect(k).toContain("due");
+    expect(k).toEqual(["due", "plus14"]); // the run on +14 skips the stage nobody was reminded of on time
     expect((await h.admin.query(`select recipient_role from notifications where tenant_id = $1 and type = 'vendor_invoice_reminder' order by recipient_role`, [c.tenantId])).rows.length)
       .toBe(k.length * 2);
     // UX-43: the console lists the reminders sent (kind and time only)
@@ -577,7 +592,7 @@ describe("T-103 fail-closed Bayar gate, reminders, roles", () => {
 
   it("roles: owner / finance pay; Admin Pusat / auditor read; a manager is refused; another tenant's invoice is not found", async () => {
     const c = await clinic("2023-01-09");
-    await issue(exec, WIB("2023-01-09"));
+    await issue(owner, WIB("2023-01-09"));
     const [inv] = await invoices(c.tenantId);
     for (const [who, role] of [["apAcc", "admin_pusat"], ["audAcc", "auditor"]] as const) {
       const v = await view(c, who, role);
@@ -587,12 +602,137 @@ describe("T-103 fail-closed Bayar gate, reminders, roles", () => {
     }
     expect(await code(view(c, "mgrAcc", "manager"))).toMatch(/raw:42501|ERR_FORBIDDEN/);
     const other = await clinic("2023-01-09");
-    await issue(exec, WIB("2023-01-09"));
+    await issue(owner, WIB("2023-01-09"));
     expect(await code(pay(other, mockAutolarisPort(), inv.id))).toBe("ERR_NOT_FOUND:");
     expect((await view(other)).invoices.map((x) => x.id)).not.toContain(inv.id);
     // the clinic login reads no billing table directly
     for (const t of ["vendor_invoices", "vendor_payment_attempts", "vendor_credit_notes", "autolaris_settlement_rules", "vendor_billing_policy"]) {
       expect(await code(withTenantContext(app, await ctx(c, "ownerAcc", "owner"), (db) => db.query(`select 1 from ${t} limit 1`))), t).toBe("raw:42501");
     }
+  });
+});
+
+// GAPS N14 (0208): an approval was stored and nothing applied it.
+describe("the worker applies approved fee changes and waivers", () => {
+  const month = (d: number) => {
+    const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + d, 1)).toISOString().slice(0, 7);
+  };
+  const ask = async (c: Clinic, p: Parameters<typeof requestVendorAction>[3], approve = true) => {
+    const id = await requestVendorAction(op, caller(FIN), c.tenantId, p, "Permintaan uji penerapan otomatis");
+    if (approve) await decideVendorRequest(op, caller(PO), id, true);
+    return id;
+  };
+  const fee = (amountRupiah: number, effectiveMonth: string) => ({ kind: "server_fee_change", amountRupiah, effectiveMonth }) as const;
+  const consumed = async (id: string) => (await h.admin.query(`select consumed_at is not null c from vendor_requests where id = $1`, [id])).rows[0].c as boolean;
+  const versions = async (c: Clinic) => (await h.admin.query(`select amount_rupiah a, effective_month m from server_fee_versions where tenant_id = $1 order by effective_month`, [c.tenantId])).rows;
+  const notes = async (c: Clinic) => (await h.admin.query(`select kind, amount_rupiah a from vendor_credit_notes where tenant_id = $1`, [c.tenantId])).rows;
+  const cfg = parseWorkerConfig({ WORKER_ID: "n14-billing", WORKER_HEARTBEAT_FILE: "" });
+  const cycle = async () =>
+    (await runWorkerCycle(app, cfg, { tick: 0, lastMaintenanceAt: 0, lastDailyAt: Date.now() }, exec)).errors.filter((e) => e.job === "vendor.billing_apply");
+
+  it("a fee applies from its month and once, also when the job runs twice; what is not approved, or can no longer be applied, changes nothing", async () => {
+    const [c, other] = [await clinic(`${month(-1)}-01`), await clinic(`${month(-1)}-01`)];
+    const day = (d: number) => WIB(`${month(d)}-01`);
+    await issue(owner, day(0));
+    const before = await invoices(c.tenantId);
+    const req = await ask(c, fee(1_500_000, month(2)));
+    const twin = await ask(c, fee(1_700_000, month(2))); // the same month again: the first approval stands
+    const rejected = await ask(c, fee(9_000_000, month(3)), false);
+    await decideVendorRequest(op, caller(PO), rejected, false, "Tidak disetujui untuk uji");
+    const pending = await ask(c, fee(9_000_000, month(3)), false);
+    const gone = await ask(other, fee(1_800_000, month(2)));
+    await h.admin.query(`alter table vendor_requests disable trigger user`);
+    await h.admin.query(`update vendor_requests set requested_at = requested_at - interval '31 days', decided_at = decided_at - interval '31 days' where id = $1`, [gone]); // approval too old
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_guard`);
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_no_truncate`);
+    await h.admin.query(`alter table vendor_requests enable always trigger vendor_requests_lifecycle_seq`);
+
+    expect(await cycle()).toEqual([]);
+    expect(await cycle()).toEqual([]);
+    expect(await versions(c)).toEqual([{ a: 1_500_000, m: month(2) }]);
+    expect(await versions(other)).toEqual([]);
+    expect([await consumed(req), await consumed(twin), await consumed(pending), await consumed(rejected), await consumed(gone)]).toEqual([true, false, false, false, false]);
+    expect(await invoices(c.tenantId)).toEqual(before); // no invoice was issued or changed by the job
+    // the month before keeps the old fee, the month itself has the new one
+    await issue(owner, day(1));
+    await issue(owner, day(2));
+    const byPeriod = new Map((await invoices(c.tenantId)).map((i) => [i.period, i.fee_amount]));
+    expect([byPeriod.get(month(0)), byPeriod.get(month(1)), byPeriod.get(month(2))]).toEqual([1_000_000, 1_000_000, 1_500_000]);
+    expect((await invoices(other.tenantId)).map((i) => i.fee_amount)).not.toContain(1_500_000);
+  });
+
+  it("a waiver is credited once with two workers at once; one clinic's error leaves the other clinic's work and reaches the heartbeat", async () => {
+    const [a, b] = [await clinic("2022-03-01"), await clinic("2022-03-01")];
+    await issue(owner, WIB("2022-03-01"));
+    const [ia, ib] = [(await invoices(a.tenantId))[0], (await invoices(b.tenantId))[0]];
+    const ra = await ask(a, { kind: "invoice_waiver", invoiceId: ia.id, amountRupiah: await outstanding(ia.id) });
+    const rb = await ask(b, { kind: "invoice_waiver", invoiceId: ib.id, amountRupiah: 100_000 });
+    const stale = await ask(b, { kind: "invoice_waiver", invoiceId: ib.id, amountRupiah: (await outstanding(ib.id)) + 1 }); // more than is open: never applied
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await h.admin.query(`create function n14_fault() returns trigger language plpgsql as $f$ begin
+      if new.tenant_id = '${a.tenantId}' then raise exception 'x' using errcode = 'P0001'; end if; return new; end $f$`);
+    await h.admin.query(`create trigger n14_fault before insert on vendor_credit_notes for each row execute function n14_fault()`);
+    try {
+      expect(await cycle()).toEqual([{ phase: "maintenance", job: "vendor.billing_apply", code: "tenant_failed" }]);
+      expect(quiet).toHaveBeenCalledWith("billing: apply failed", { request: ra, code: "P0001" });
+    } finally {
+      quiet.mockRestore();
+      await h.admin.query(`drop trigger n14_fault on vendor_credit_notes`);
+      await h.admin.query(`drop function n14_fault()`);
+    }
+    expect([await notes(a), await consumed(ra)]).toEqual([[], false]); // rolled back with its consumption
+    expect([await notes(b), await consumed(rb), await consumed(stale)]).toEqual([[{ kind: "credit", a: 100_000 }], true, false]);
+
+    // both workers listed A's request; the second gets the lock after the first applied it
+    const lock = await owner.connect();
+    try {
+      await lock.query("begin");
+      await lock.query(`select pg_advisory_xact_lock(hashtextextended('vendor_billing:' || $1::text, 0))`, [a.tenantId]);
+      const both = [applyApprovedRequests(exec), applyApprovedRequests(exec)];
+      await vi.waitFor(async () => expect((await h.admin.query(`select count(*)::int c from pg_locks l join pg_database d on d.oid = l.database
+        where d.datname = current_database() and l.locktype = 'advisory' and not l.granted`)).rows[0].c).toBe(2), { timeout: 10_000, interval: 20 });
+      await lock.query("commit");
+      const r = await Promise.all(both);
+      expect([r[0].applied + r[1].applied, r[0].refused + r[1].refused]).toEqual([1, 1]);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
+    expect(await notes(a)).toEqual([{ kind: "waiver", a: ia.total_rupiah }]);
+    expect((await invoices(a.tenantId))[0].state).toBe("waived");
+    expect((await invoices(b.tenantId))[0].state).toBe("issued");
+    expect(await cycle()).toEqual([]);
+    expect(await notes(b)).toHaveLength(1);
+  });
+
+  it("issue, Advice, recover and reminders stay off (DEC-114): a cycle writes none of their rows", async () => {
+    const c = await clinic("2022-01-01");
+    const count = async () => (await h.admin.query(`select (select count(*)::int from vendor_invoices) i, (select count(*)::int from vendor_advice_observations) a,
+      (select count(*)::int from vendor_reminders) r, (select count(*)::int from vendor_payment_attempts) p`)).rows[0];
+    const before = await count();
+    await cycle();
+    expect(await count()).toEqual(before);
+    expect(await invoices(c.tenantId)).toEqual([]);
+  });
+
+  it("the list is for the executor login on an unbound connection, one clinic per call", async () => {
+    const [c, other] = [await clinic("2022-01-01"), await clinic("2022-01-01")];
+    const req = await ask(c, fee(1_250_000, month(4)));
+    const due = async (t: string) => (await exec.query(`select id from vendor_billing_apply_due($1)`, [t])).rows.map((r) => r.id);
+    expect([await due(c.tenantId), await due(other.tenantId), await due(crypto.randomUUID())]).toEqual([[req], [], []]);
+    expect(await code(applyFeeChange(exec, req, other.tenantId))).toMatch(/not_found/); // another clinic's id
+    expect(await code(app.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId]))).toBe("raw:42501");
+    expect(await code(withTenantContext(app, await ctx(c, "ownerAcc", "owner"), (db) => db.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId])))).toBe("raw:42501");
+    const bound = await exec.connect();
+    try {
+      await bound.query("begin");
+      await bound.query(`select set_config('app.tenant_id', $1, true)`, [other.tenantId]);
+      expect(await code(bound.query(`select * from vendor_billing_apply_due($1)`, [c.tenantId]))).toBe("raw:42501");
+    } finally {
+      await bound.query("rollback");
+      bound.release();
+    }
+    expect(await consumed(req)).toBe(false);
   });
 });

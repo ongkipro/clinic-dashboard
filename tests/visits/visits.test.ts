@@ -14,7 +14,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { cancelAppointment } from "../../src/modules/scheduling/appointments/appointments";
-import { BLOCKER_COPY, checkIn, closeBlocker, closeVisit, today, trackStates, unpaid } from "../../src/modules/visits/visits";
+import { BLOCKER_COPY, checkIn, closeBlocker, closeVisit, today, trackStates, TREATMENT_FIRST, unpaid, type Visit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -323,5 +323,18 @@ describe("HYG-AUDIT-2 (0144): visit_close stores the untouched steps as not_need
     expect((await h.admin.query(`select selection, closed_at from visits where id = $1`, [held])).rows[0]).toEqual({ selection: "not_started", closed_at: null });
     // Cross-tenant: another tenant's front office cannot close the visit (not found), and nothing changes.
     expect(await code(as(BFO, (db) => closeVisit(db, key(), held)))).toBe("ERR_NOT_FOUND");
+  });
+});
+
+describe("C15 (0344): the treatment first, then the products", () => {
+  const v = (over: Partial<Visit> = {}) => ({ closedAt: null, intake: "done", doctor: "done", selection: "done", consent: "done", payment: "done", preparation: "done", treatment: "not_started", dispensing: "in_progress", blocker: null, ...over }) as Visit;
+  it("a treatment that still waits comes before an open hand-over; a product alone, a finished treatment and a closed visit read as before", () => {
+    const both = trackStates(v(), true);
+    expect(both).toMatchObject({ states: { Tindakan: "berjalan" }, blocker: TREATMENT_FIRST });
+    expect(trackStates(v(), false).blocker).toBe(BLOCKER_COPY.pending_dispensing); // products only
+    expect(trackStates(v({ dispensing: "not_started" }), true).blocker).not.toBe(TREATMENT_FIRST); // a treatment only
+    expect(trackStates(v({ treatment: "done" }), true).blocker).toBe(BLOCKER_COPY.pending_dispensing);
+    expect(trackStates(v({ payment: "in_progress" }), true).blocker).toBe(BLOCKER_COPY.unpaid_bill); // the bill stays first
+    expect(trackStates(v({ blocker: "Menunggu wali pasien" }), true).blocker).toBe("Menunggu wali pasien");
   });
 });

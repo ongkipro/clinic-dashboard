@@ -6,6 +6,7 @@
 import type { Pool, PoolClient } from "pg";
 import { NextResponse, type NextRequest } from "next/server";
 import { resolvePublicDoctorPhoto } from "../../../../../../../modules/public-site/doctors/db";
+import { requestClinic } from "../../../../../../../modules/public-site/hosts";
 
 type Db = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -23,7 +24,7 @@ const NO_STORE_HEADERS = {
 export async function handleDoctorPhotoGet(
   request: NextRequest,
   params: { slug: string; doctor: string },
-  deps?: { db?: Db },
+  deps?: { db?: Db; env?: Partial<Record<string, string>> },
 ): Promise<NextResponse> {
   const slug = params.slug.trim().toLowerCase();
   const doctor = params.doctor.trim().toLowerCase();
@@ -32,6 +33,8 @@ export async function handleDoctorPhotoGet(
     return new NextResponse(null, { status: 404, headers: NO_STORE_HEADERS });
   }
   const db = deps?.db ?? (await (await import("../../../../../../../modules/org/context/store")).appPool());
+  const clinic = await requestClinic(request, db, { write: false, env: deps?.env });
+  if (typeof clinic === "number" || clinic.slug !== slug) return new NextResponse(null, { status: clinic === 503 ? 503 : 404, headers: NO_STORE_HEADERS });
   const photo = await resolvePublicDoctorPhoto(slug, doctor, version, db);
   if (photo.state !== "found") {
     return new NextResponse(null, { status: 404, headers: NO_STORE_HEADERS });

@@ -1,6 +1,7 @@
 "use client";
 // Two-step submit for an irreversible money write (HYG-AUDIT-39 W7; the VoidForm open → confirm pattern, inside an already filled form):
-// the first press only asks, naming the amount, month or destination read from the form as filled; "Ya, …" submits; Batal goes back.
+// the first press only asks, naming the amount, month or destination read from the form as filled; "Ya, …" submits; Batal goes back
+// (Kembali beside "Ya, Batalkan …", so two buttons never both say cancel).
 // The form's remount after an answer (key n) closes the question again, and so does the form's reset after an answer that keeps n
 // (HYG-AUDIT-95: a refusal before the database call keeps the key, so the form no longer remounts); focus returns to the first button.
 // - Step 1 is the form's default (submit) button whose activation is cancelled, so Enter in a field opens the question instead of
@@ -12,6 +13,7 @@
 //   in that refusal (HYG-AUDIT-42 REVIEW-W8 m2: an empty Pendampingan selection).
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import "../../../components/ui/layer-press";
 
 type Variant = ComponentProps<typeof Button>["variant"];
 export function ConfirmSubmit({ label, ask, pending, variant = "destructive", name, value, ariaLabel }: {
@@ -45,9 +47,10 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
   }, [q]);
   if (q === null) {
     return (
-      <Button ref={first} type="submit" variant={variant} className="justify-self-start" aria-label={ariaLabel}
+      <Button ref={first} type="submit" variant={variant} className="justify-self-start [td_&]:justify-self-auto [td_&]:whitespace-nowrap" aria-label={ariaLabel}
         onClick={(e) => {
           const f = e.currentTarget.form;
+          if (f && !f.noValidate && !f.checkValidity()) return; // the browser points at the empty field; no question about figures nobody typed
           const now = typeof ask === "string" ? ask : ask(f ? new FormData(f) : new FormData());
           if (now === null) return;
           e.preventDefault();
@@ -58,7 +61,9 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
     );
   }
   return (
-    <div ref={box} className="grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3">
+    // overlay-fade with a role: layer-press.ts sees the question arrive, so the second half of a double press never lands on "Ya"
+    // In a table the question asks for 16rem at most, however long its sentence: the other columns keep their width.
+    <div ref={box} role="group" aria-label="Konfirmasi" className="overlay-fade text-left [td_&]:w-0 [td_&]:min-w-[max(100%,16rem)] grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3">
       <p role="alert" className="m-0 font-medium text-foreground [overflow-wrap:anywhere]">{q}</p>
       <div className="flex min-w-0 flex-wrap gap-2">
         {/* Pickers (line combobox, month calendar, segmented method) set hidden inputs without input/change events, so the question
@@ -71,7 +76,7 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
             if (now !== q) { e.preventDefault(); setQ(now); }
           }}>{`Ya, ${label}`}</Button>
         {/* Focus lands on the safe choice when the question opens (the pressed button is gone). */}
-        <Button type="button" variant="outline" autoFocus onClick={() => { back.current = true; setQ(null); }}>Batal</Button>
+        <Button type="button" variant="outline" autoFocus onClick={() => { back.current = true; setQ(null); }}>{label.startsWith("Batalkan") ? "Kembali" : "Batal"}</Button>
       </div>
     </div>
   );

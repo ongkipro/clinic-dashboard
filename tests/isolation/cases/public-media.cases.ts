@@ -7,11 +7,11 @@ import { handlePublicMediaGet } from "../../../src/app/(public)/media/public/[sl
 import { putSiteMedia } from "../../../src/modules/public-site/media";
 import { defineCases, type IsolationEnv } from "../case";
 import { asSitusOwner, ensurePublishedSiteSeed } from "./situs.cases";
+import { pngOf } from "../../support/whole-png";
 
 const marker = (tenantId: string) => `MEDIA-HERO-${tenantId.replace(/-/g, "").slice(-10).toUpperCase()}`;
-// A PNG header the server sniff accepts, then the tenant's marker.
-const heroOf = (tenantId: string) =>
-  Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d4948445200000002000000010806000000", "hex"), Buffer.from(marker(tenantId))]);
+// A whole PNG that carries the tenant's marker.
+const heroOf = (tenantId: string) => pngOf(2, 1, undefined, marker(tenantId));
 const done = new Set<string>();
 
 async function publishedHero(env: IsolationEnv, tenantId: string, branchId: string) {

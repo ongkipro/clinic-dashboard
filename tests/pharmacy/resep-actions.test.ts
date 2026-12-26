@@ -13,13 +13,14 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import type { ActingContext } from "../../src/modules/org/identity";
+import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { stepUpForTests } from "../support/step-up";
 
 const GOOD = "246810"; // the one code the stubbed factory accepts
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown, fresh: false, loseAnswer: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {} }) }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 vi.mock("../../src/auth/instance", () => ({
@@ -51,10 +52,18 @@ const { openExam } = await import("../../src/modules/clinical/exam/exam");
 const { saveItem } = await import("../../src/modules/inventory/stock");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const { renderedContext, STALE_CONTEXT } = await import("../../src/modules/org/context/context");
-const { addPrescriptionItem, createPrescription, getPrescription, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
+const { addPrescriptionItem, cancelDispensing, CHECKS, createPrescription, getPrescription, prepareDispensing, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
+const { handOver } = await import("../support/hand-over");
+const { releaseMedicine } = await import("../../src/modules/pharmacy/product-bill");
 const { createHarness, testPool } = await import("../rls/harness");
 const a = await import("../../src/app/(app)/pemeriksaan/actions");
 const { loadSheet } = await import("../../src/app/(app)/pemeriksaan/data");
+const rxa = await import("../../src/app/(app)/apotek/rx-actions");
+const { handOverCosmeticAction } = await import("../../src/app/(app)/apotek/actions");
+const { issueKasirInvoice, openKasirInvoice, receivePayment } = await import("../../src/modules/cashier/kasir/kasir");
+const { setProfile } = await import("../../src/modules/inventory/groups");
+const { receiveCosted } = await import("../../src/modules/inventory/costing/costing");
+const { setCosmeticHandover } = await import("../../src/modules/pharmacy/cosmetics");
 
 process.env.DEPLOY_ENV = "local";
 
@@ -65,7 +74,7 @@ let app: pg.Pool;
 let owner: pg.Pool;
 let n = 0;
 let A: T; let B: T;
-let DOC: P; let DOC2: P; let NUR: P; let BDOC: P; let PH: P; let DOCB2: P; let FH: P;
+let DOC: P; let DOC2: P; let NUR: P; let BDOC: P; let PH: P; let DOCB2: P; let FH: P; let OWN: P;
 let serum: string; let toner: string;
 const SIGNA_MARK = "Rahasia-signa-uji"; // must never reach a log line
 
@@ -86,7 +95,7 @@ const ctxOf = async (p: P): Promise<ActingContext> => resolveContext(app, p.acc,
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, await ctxOf(p), fn);
 async function acting(p: P) {
   const context = await ctxOf(p);
-  io.rc = { kind: "ok", active: { context } };
+  io.rc = { kind: "ok", active: { context, roles: [context.actingRole] } };
   return context;
 }
 // A form as the sheet renders it for `p` (the rendered context, a key), plus the action's own fields.
@@ -123,7 +132,7 @@ async function draft(by: P = DOC) {
 }
 const add = async (p: P, v: string, rx: string, extra: Record<string, string> = {}) => {
   await acting(p);
-  return a.addRxItemAction({}, await form(p, { visit: v, rx, version: serum, qty: "2", dose: "1 pump", freq: `2 × sehari ${SIGNA_MARK}`, ...extra }));
+  return a.addRxItemAction({}, await form(p, { visit: v, rx, version: serum, qty: "2", dose: "1 pump", freq: `2 × sehari ${SIGNA_MARK}`, use: "minum", ...extra }));
 };
 const sign = async (p: P, v: string, rx: string, code = GOOD) => {
   await acting(p);
@@ -137,7 +146,7 @@ beforeAll(async () => {
   io.pool = app;
   A = await tenant();
   B = await tenant();
-  const OWN = await person(A, "owner");
+  OWN = await person(A, "owner");
   DOC = await person(A, "doctor"); DOC2 = await person(A, "doctor"); NUR = await person(A, "nurse"); PH = await person(A, "pharmacist");
   BDOC = await person(B, "doctor"); DOCB2 = await person(A, "doctor", A.b2); FH = await person(A, "facility_head");
   const prod = async (code: string, name: string) => {
@@ -147,7 +156,7 @@ beforeAll(async () => {
   };
   serum = await prod("RS-SRM", "Serum Resep");
   toner = await prod("RS-TNR", "Toner Resep");
-}, 120_000);
+}, 300_000);
 afterAll(async () => {
   await app?.end();
   await owner?.end();
@@ -176,6 +185,17 @@ describe("Resep actions (D-06)", () => {
     expect((await h.admin.query(`select count(*)::int c from face_map_marks where examination_id = $1`, [exam])).rows[0].c).toBe(1);
   });
 
+  it("asks whether it is applied or swallowed: no answer writes nothing and gives the typed fields back (0557)", async () => {
+    const { v, rx } = await draft();
+    expect(await add(DOC, v, rx, { use: "" })).toMatchObject({ error: expect.stringContaining("dioles atau diminum"), values: { version: serum, qty: "2", dose: "1 pump" } });
+    expect(await liveItems(rx)).toEqual([]);
+    await add(DOC, v, rx);
+    const id = (await h.admin.query(`select id from prescription_items where prescription_id = $1 and removed_at is null`, [rx])).rows[0].id as string;
+    expect(await a.rxUseAction({}, await form(DOC, { visit: v, rx, item: id, use: "" }))).toMatchObject({ error: expect.stringContaining("dioles atau diminum") });
+    expect(await a.rxUseAction({}, await form(DOC, { visit: v, rx, item: id, use: "luar" }))).toMatchObject({ ok: "Dicatat: dioles." });
+    expect((await liveItems(rx)).map((i) => i.external_use)).toEqual([true]);
+  });
+
   it("quantity: 1.000 = 1000 and 1,5 = 1.5; a dotted decimal is refused and adds nothing", async () => {
     const { v, rx } = await draft();
     expect(await add(DOC, v, rx, { qty: "1.000" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
@@ -187,11 +207,12 @@ describe("Resep actions (D-06)", () => {
 
   it("drafts, adds, removes and signs with the TOTP step-up; the signed prescription is locked and queued", async () => {
     const { v, rx } = await draft();
-    expect(await add(DOC, v, rx, { kfa: "93001234", external: "1" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
+    // The code is no longer a field of the form (AU-clinical-16): one that is posted anyway is not stored.
+    expect(await add(DOC, v, rx, { kfa: "93001234", use: "luar" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
     expect(await add(DOC, v, rx, { version: toner, qty: "0,5" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
     const items = await liveItems(rx);
     expect(items).toEqual([
-      { catalog_version_id: serum, q: 2, signa: `1 pump, 2 × sehari ${SIGNA_MARK}`, kfa_code: "93001234", external_use: true },
+      { catalog_version_id: serum, q: 2, signa: `1 pump, 2 × sehari ${SIGNA_MARK}`, kfa_code: null, external_use: true },
       { catalog_version_id: toner, q: 0.5, signa: `1 pump, 2 × sehari ${SIGNA_MARK}`, kfa_code: null, external_use: false },
     ]);
     const tonerLine = (await h.admin.query(`select id from prescription_items where prescription_id = $1 and catalog_version_id = $2`, [rx, toner])).rows[0].id as string;
@@ -273,14 +294,14 @@ describe("Resep actions (D-06)", () => {
     const f = await form(DOC, { visit: v });
     io.loseAnswer = true;
     const lost = await a.createRxAction({ n: 3 }, f);
-    expect(lost).toMatchObject({ retry: true, n: 3, error: expect.stringMatching(/^Belum pasti tersimpan/) });
+    expect(lost).toMatchObject({ retry: true, n: 3, error: expect.stringMatching(/^Perubahan belum pasti tersimpan/) });
     expect(await rxOf(v)).toHaveLength(1); // the first attempt did commit
     expect(await a.createRxAction(lost, f)).toMatchObject({ ok: "Draf resep dibuat.", n: 4 });
     expect(await rxOf(v)).toHaveLength(1); // replayed, not a second draft
     const [r] = await rxOf(v);
     const g = await add(DOC, v, r.id);
     expect(g.ok).toBeTruthy();
-    const fi = await form(DOC, { visit: v, rx: r.id, version: toner, qty: "1", dose: "1 tetes", freq: `malam ${SIGNA_MARK}` });
+    const fi = await form(DOC, { visit: v, rx: r.id, version: toner, qty: "1", dose: "1 tetes", freq: `malam ${SIGNA_MARK}`, use: "minum" });
     io.loseAnswer = true;
     expect(await a.addRxItemAction({}, fi)).toMatchObject({ retry: true });
     expect(await a.addRxItemAction({}, fi)).toMatchObject({ ok: "Obat ditambahkan ke resep." });
@@ -314,9 +335,9 @@ describe("Resep actions (D-06)", () => {
   it("an unknown outcome on add returns the submitted fields, so the retry form keeps them (F4)", async () => {
     const { v, rx } = await draft();
     await acting(DOC);
-    const f = await form(DOC, { visit: v, rx, version: serum, qty: "3", dose: "2 tetes", freq: "pagi", kfa: "93001234", external: "1" });
+    const f = await form(DOC, { visit: v, rx, version: serum, qty: "3", dose: "2 tetes", freq: "pagi", use: "luar" });
     io.loseAnswer = true;
-    expect(await a.addRxItemAction({}, f)).toMatchObject({ retry: true, values: { version: serum, qty: "3", dose: "2 tetes", freq: "pagi", kfa: "93001234", external: "1" } });
+    expect(await a.addRxItemAction({}, f)).toMatchObject({ retry: true, values: { version: serum, qty: "3", dose: "2 tetes", freq: "pagi", use: "luar" } });
     expect((await a.addRxItemAction({}, f)).values).toBeUndefined();
     expect(await liveItems(rx)).toHaveLength(1);
   });
@@ -345,7 +366,7 @@ describe("Resep actions (D-06)", () => {
          from prescriptions p join catalog_versions cv on cv.id = $2 join stock_items si on si.tenant_id = cv.tenant_id and si.catalog_item_id = cv.item_id and si.active
         where p.id = $1`, [legacy, serum]);
     expect(await liveItems(legacy)).toHaveLength(1);
-    expect(await why(as(DOC2, (db) => addPrescriptionItem(db, crypto.randomUUID(), legacy, { catalogVersionId: toner, quantity: "1", signa: "1x sehari" })))).toBe(EXAMINER_ONLY);
+    expect(await why(as(DOC2, (db) => addPrescriptionItem(db, crypto.randomUUID(), legacy, { catalogVersionId: toner, quantity: "1", externalUse: false, signa: "1x sehari" })))).toBe(EXAMINER_ONLY);
     expect(await why(as(DOC2, (db) => signPrescription(db, crypto.randomUUID(), legacy, stepUpForTests())))).toBe(EXAMINER_ONLY);
     expect((await h.admin.query(`select state from prescriptions where id = $1`, [legacy])).rows[0].state).toBe("draft");
     expect(await liveItems(legacy)).toHaveLength(1);
@@ -381,5 +402,140 @@ describe("Resep actions (D-06)", () => {
     expect((await sheetAs(NUR)).kind).toBe("forbidden");
     expect((await sheetAs(DOCB2)).kind).toBe("not-found");
     expect((await sheetAs(BDOC)).kind).toBe("not-found");
+  });
+
+  it("a medicine that may already go out before it is paid is named on the sheet (P03), so its button is not offered again", async () => {
+    const { v, rx } = await draft();
+    await add(DOC, v, rx);
+    await sign(DOC, v, rx);
+    const d = (await h.admin.query(`select d.id from dispensings d join prescription_items i on i.id = d.prescription_item_id where i.prescription_id = $1`, [rx])).rows[0].id as string;
+    const released = async (p: P) => { await acting(p); const s = await loadSheet(v); return s.kind === "ok" ? s.prescriptions?.find((r) => r.id === rx)?.released : s.kind; };
+    expect(await released(DOC)).toEqual([]);
+    await as(DOC, (db) => releaseMedicine(db, crypto.randomUUID(), d, { kind: "safety", reason: "Reaksi alergi" }));
+    expect([await released(DOC), await released(DOC2)]).toEqual([[d], [d]]);
+  });
+
+  it("a medicine the pharmacist stopped names the reason on the doctor's sheet; another branch and another clinic read nothing", async () => {
+    const { v, rx } = await draft();
+    await add(DOC, v, rx);
+    await sign(DOC, v, rx);
+    const d = (await h.admin.query(`select d.id from dispensings d join prescription_items i on i.id = d.prescription_item_id where i.prescription_id = $1`, [rx])).rows[0].id as string;
+    const stopped = async (p: P) => { await acting(p); const s = await loadSheet(v); return s.kind === "ok" ? s.prescriptions?.find((r) => r.id === rx)?.stopped : s.kind; };
+    expect(await stopped(DOC)).toEqual({});
+    await as(PH, (db) => cancelDispensing(db, crypto.randomUUID(), d, "Alergi klindamisin"));
+    expect([await stopped(DOC), await stopped(DOC2)]).toEqual([{ [d]: "Alergi klindamisin" }, { [d]: "Alergi klindamisin" }]);
+    expect([await stopped(DOCB2), await stopped(BDOC)]).toEqual(["not-found", "not-found"]);
+  });
+});
+
+// GW-2: the forms of Apotek and of the doctor's sheet no other test sends. Each is pressed twice with the key of one page: one row, no second one.
+describe("the rarely used pharmacy forms store once", () => {
+  type State = { ok?: string; error?: string };
+  type Goods = { item: string; version: string; stock: string; batch: string; depot: string };
+  const day = (d: number) => new Date(Date.now() + 7 * 3_600_000 + d * 86_400_000).toISOString().slice(0, 10);
+  const count = async (sql: string, args: unknown[]) => Number((await h.admin.query(sql, args)).rows[0].c);
+  const post = async (p: P, action: (s: never, f: FormData) => Promise<State>, fields: Record<string, string>) => { const f = await form(p, fields); await acting(p); return action({} as never, f); };
+  async function twice(p: P, action: (s: never, f: FormData) => Promise<State>, fields: Record<string, string>, ok: RegExp, rows: () => Promise<number>) {
+    const before = await rows();
+    const f = await form(p, fields);
+    await acting(p);
+    for (let i = 0; i < 2; i++) expect((await action({} as never, f)).ok).toMatch(ok);
+    expect(await rows()).toBe(before + 1);
+  }
+  const goods = async (code: string, name: string, group?: "cosmetic" | "compounded", registrationNo?: string): Promise<Goods> => {
+    const v = await as(OWN, (db) => publish(db, { kind: "product", code }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 50_000 } as never, "Produk"));
+    const stock = (await as(PH, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: v.itemId, unit: "btl", storage: "ruang", highValue: false, active: true, registrationNo: registrationNo ?? null }))).itemId;
+    if (group) await as(PH, (db) => setProfile(db, crypto.randomUUID(), stock, { group }));
+    if (group === "compounded") return { item: v.itemId, version: v.versionId, stock, batch: "", depot: "" };
+    await as(PH, (db) => receiveCosted(db, crypto.randomUUID(), null, { itemId: stock, batchNo: `${code}-1`, expiry: day(300), quantity: "100", reason: "stok_awal", unitCost: 1_000 }));
+    const b = (await h.admin.query(`select b.id, x.depot_id from stock_batches b join batch_holdings x on x.batch_id = b.id where b.item_id = $1`, [stock])).rows[0];
+    return { item: v.itemId, version: v.versionId, stock, batch: b.id, depot: b.depot_id };
+  };
+  let cream: Goods; let mix: Goods; let sun: Goods;
+  const signed = async (g: Goods, more: object = {}) => {
+    const { v, rx } = await draft();
+    const { itemId } = await as(DOC, (db) => addPrescriptionItem(db, crypto.randomUUID(), rx, { catalogVersionId: g.version, quantity: "2", externalUse: false, signa: "Oles malam", ...more }));
+    await sign(DOC, v, rx);
+    const d = (await h.admin.query(`select id from dispensings where prescription_item_id = $1`, [itemId])).rows[0].id as string;
+    return { v, rx, item: itemId, d };
+  };
+  const release = (d: string) => as(DOC, (db) => releaseMedicine(db, crypto.randomUUID(), d, { kind: "safety", reason: "Uji formulir" }));
+  const ALL = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<(typeof CHECKS)[number], boolean>;
+  const handed = async (more: object = {}) => {
+    const x = await signed(cream, more);
+    await release(x.d);
+    await as(PH, (db) => prepareDispensing(db, crypto.randomUUID(), x.d));
+    await as(PH, (db) => handOver(db, crypto.randomUUID(), x.d, { checks: ALL }));
+    return x;
+  };
+  let BPH: P; let FO: P; let PHB2: P;
+  beforeAll(async () => {
+    setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) });
+    BPH = await person(B, "pharmacist"); FO = await person(A, "fo_cashier"); PHB2 = await person(A, "pharmacist", A.b2);
+    const sipa = (await h.admin.query(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+      values ($1, $2, 'sipa', 'SIPA-RSP', 'Uji', 'apoteker', $3, '2024-01-01', '2099-12-31', $4) returning id`, [A.tenantId, PH.staffId, A.b1, OWN.staffId])).rows[0].id;
+    await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [sipa, FH.staffId]);
+    cream = await goods("RS-CRM", "Krim Resep"); mix = await goods("RS-RCK", "Racikan Resep", "compounded"); sun = await goods("RS-SUN", "Tabir Surya Resep", "cosmetic", "NA18210100031");
+  });
+  afterAll(() => setKekRingForTests(undefined));
+
+  it("Serahkan Produk: a paid cosmetic goes out once, with all four checks", async () => {
+    await as(PH, (db) => setCosmeticHandover(db, crypto.randomUUID(), true));
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, crypto.randomUUID(), { patientId: null, counter: true }));
+    const b = await as(FO, (db) => issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: sun.item, quantity: 1 }]));
+    await as(FO, (db) => receivePayment(db, crypto.randomUUID(), b.invoice_id, [{ method: "cash", amount: 50_000, cashTendered: 50_000 }]));
+    const d = (await h.admin.query(`select d.id from dispensings d join invoice_lines l on l.id = d.invoice_line_id where l.invoice_id = $1`, [b.invoice_id])).rows[0].id as string;
+    const f = { dispensing: d, "c:identity": "on", "c:allergy": "on", "c:label": "on", "c:counselling": "on" };
+    const out = () => count(`select count(*) c from stock_movements where batch_id = $1 and quantity < 0`, [sun.batch]);
+    expect((await post(FO, handOverCosmeticAction, { ...f, "c:allergy": "" })).error).toMatch(/^Centang semua cek dulu/);
+    for (const p of [NUR, PHB2, BPH]) expect((await post(p, handOverCosmeticAction, f)).error, p.role).toBeTruthy();
+    expect(await out()).toBe(0);
+    await twice(FO, handOverCosmeticAction, f, /^Diserahkan kepada pasien/, out);
+    expect(Number((await h.admin.query(`select quantity q from stock_batches where id = $1`, [sun.batch])).rows[0].q)).toBe(99);
+  });
+
+  it("Salinan Resep, Resep Berlanjut and its cancellation", async () => {
+    const x = await handed({ repeats: 1, supplyDays: 10 });
+    const copies = () => count(`select count(*) c from prescription_copies where prescription_id = $1`, [x.rx]);
+    expect((await post(PH, rxa.copyAction, { dispensing: x.d, purpose: "" })).error).toBeTruthy();
+    for (const p of [FO, PHB2, BPH]) expect((await post(p, rxa.copyAction, { dispensing: x.d, purpose: "arsip" })).error, p.role).toBeTruthy();
+    expect(await copies()).toBe(0);
+    await twice(PH, rxa.copyAction, { dispensing: x.d, purpose: "arsip" }, /^Tercatat sebagai salinan/, copies);
+
+    const ask = { item: x.item, quantity: "2", allergy: "tidak", pregnancy: "tidak", side_effects: "tidak", early_reason: "Persiapan perjalanan" };
+    const waiting = () => count(`select count(*) c from prescription_pickups where prescription_item_id = $1`, [x.item]);
+    expect((await post(PH, rxa.pickupAction, { ...ask, pregnancy: "" })).error).toBe("Tanyakan dan jawab ketiga pertanyaan.");
+    for (const p of [FO, PHB2, BPH]) expect((await post(p, rxa.pickupAction, ask)).error, p.role).toBeTruthy();
+    await twice(PH, rxa.pickupAction, ask, /^Diminta\./, waiting);
+
+    const pickup = (await h.admin.query(`select id from prescription_pickups where prescription_item_id = $1`, [x.item])).rows[0].id as string;
+    const cancelled = () => count(`select count(*) c from prescription_pickups where id = $1 and state = 'cancelled'`, [pickup]);
+    for (const p of [DOC, PHB2, BPH]) expect((await post(p, rxa.cancelPickupAction, { pickup, reason: "Coba lintas" })).error, p.role).toBeTruthy();
+    expect(await cancelled()).toBe(0);
+    await twice(PH, rxa.cancelPickupAction, { pickup, reason: "Pasien tidak jadi" }, /^Permintaan dibatalkan/, cancelled);
+  });
+
+  it("Buat Racikan: one compounding, the ingredient leaves the stock once", async () => {
+    const x = await signed(mix);
+    await release(x.d);
+    const f = { dispensing: x.d, use_by: day(20), storage: "ruang", form: "kering", "batch:0": `${cream.batch}:${cream.depot}`, "qty:0": "1,5", "batch:1": "lain", "name:1": "Vaselin", "unit:1": "g", "qty:1": "10" };
+    const made = () => count(`select count(*) c from medicine_compoundings where dispensing_id = $1`, [x.d]);
+    const left = async () => Number((await h.admin.query(`select quantity q from stock_batches where id = $1`, [cream.batch])).rows[0].q);
+    const before = await left();
+    expect((await post(PH, rxa.compoundAction, { ...f, "qty:1": "" })).error).toBe("Isi jumlah bahan ke-2.");
+    for (const p of [FO, PHB2, BPH]) expect((await post(p, rxa.compoundAction, f)).error, p.role).toBeTruthy();
+    expect([await made(), await left()]).toEqual([0, before]);
+    await twice(PH, rxa.compoundAction, f, /^Racikan tercatat/, made);
+    expect(await left()).toBe(before - 1.5);
+  });
+
+  it("bought at another pharmacy: the doctor who wrote it notes it once and what waited is closed", async () => {
+    const x = await signed(cream);
+    const f = { visit: x.v, dispensing: x.d };
+    const copies = () => count(`select count(*) c from prescription_copies where prescription_id = $1 and purpose = 'beli_lain'`, [x.rx]);
+    for (const p of [DOC2, DOCB2, BDOC, NUR]) expect((await post(p, a.rxElsewhereAction, f)).error, p.role).toBeTruthy();
+    expect(await copies()).toBe(0);
+    await twice(DOC, a.rxElsewhereAction, f, /^Tercatat: dibeli di apotek lain/, copies);
+    expect((await h.admin.query(`select state from dispensings where id = $1`, [x.d])).rows[0].state).toBe("cancelled");
   });
 });

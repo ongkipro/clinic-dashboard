@@ -7,15 +7,16 @@ import { receiveMockWebhook } from "../../../../../../modules/payments/payments"
 import { workerPool } from "../../../../../../modules/payments/worker-pool";
 import { MAX_BODY_BYTES, SIGNATURE_HEADER } from "../../../../../../modules/payments/mock";
 import { deployEnv } from "../../../../../../modules/vendor/profile/profile";
+import { limitedBody } from "../../../../../../lib/limited-body";
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
 export async function POST(req: Request) {
   // G-31: unreachable in production; answer before reading the body or opening a pooled connection.
   if (deployEnv() === "production") return new Response(null, { status: 404, headers: HEADERS });
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) return new Response(null, { status: 413, headers: HEADERS });
-  const raw = await req.text();
+  const sent = await limitedBody(req, MAX_BODY_BYTES);
+  if (!sent) return new Response(null, { status: 413, headers: HEADERS });
+  const raw = await sent.text();
   const a = await receiveMockWebhook(await workerPool(), raw, req.headers.get(SIGNATURE_HEADER));
   return new Response(null, { status: a.status, headers: HEADERS });
 }

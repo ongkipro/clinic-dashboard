@@ -15,8 +15,8 @@
 // approved again; expiry or revocation closes it. Gates are evaluated server-side on every
 // gated action (assertFeatureGate locks the evidence it read until the action commits).
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { staff, tenants } from "../org/schema";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { branches, staff, tenants } from "../org/schema";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
@@ -42,6 +42,26 @@ export const complianceObligations = pgTable(
     check("compliance_obligations_scope_check", sql`${t.scope} in ('vendor','tenant')`),
     check("compliance_obligations_area_check", sql`${t.area} in ('legal','tax','accounting','clinical','privacy','operations')`),
     check("compliance_obligations_valid_check", sql`${t.validMonths} is null or ${t.validMonths} between 1 and 120`),
+  ],
+);
+
+// The app's own researched proposal per obligation and version (0326): what a named person of the clinic reads and signs where the clinic has no
+// adviser's paper. Written by migrations only; a change is a new version.
+export type ProposalBody = { rule: string[]; effect: string[]; duties: string[]; sources: string[]; confidence: string; change: string };
+export const complianceProposals = pgTable(
+  "compliance_proposals",
+  {
+    obligationKey: text("obligation_key").notNull().references(() => complianceObligations.key, { onDelete: "restrict" }),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    researchedOn: date("researched_on", { mode: "string" }).notNull(),
+    body: jsonb("body").$type<ProposalBody>().notNull(),
+  },
+  (t) => [
+    unique("compliance_proposals_key").on(t.obligationKey, t.version),
+    check("compliance_proposals_check", sql`${t.version} between 1 and 999 and length(btrim(${t.title})) between 3 and 160 and jsonb_typeof(${t.body}) = 'object'
+      and jsonb_typeof(${t.body} -> 'rule') = 'array' and jsonb_typeof(${t.body} -> 'sources') = 'array' and jsonb_typeof(${t.body} -> 'effect') = 'array'
+      and jsonb_typeof(${t.body} -> 'duties') = 'array' and jsonb_typeof(${t.body} -> 'confidence') = 'string' and jsonb_typeof(${t.body} -> 'change') = 'string'`),
   ],
 );
 
@@ -115,12 +135,14 @@ export const evidenceFiles = pgTable(
     // lazy: the file bytes live in the database (≤ 5 MB, a few documents per tenant) until
     // the object-storage adapter exists (ARCH-9); then this column becomes a storage key.
     content: bytea("content").notNull(),
-    expertName: text("expert_name").notNull(), // who wrote it (consultant, accountant, lawyer)
+    expertName: text("expert_name").notNull(), // who wrote it (consultant, accountant, lawyer); of a proposal: who signed it
     documentDate: date("document_date", { mode: "string" }).notNull(),
     uploadedBy: uuid("uploaded_by").notNull(),
     uploadedAs: text("uploaded_as").notNull(),
     uploadedName: text("uploaded_name").notNull(),
     uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+    proposalVersion: integer("proposal_version"), // 0326: the signed text of compliance_proposals, not an uploaded file
+    signerPosition: text("signer_position"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId, t.itemId], foreignColumns: [evidenceItems.tenantId, evidenceItems.id] }).onDelete("restrict"),
@@ -131,7 +153,8 @@ export const evidenceFiles = pgTable(
     check("evidence_files_sha_check", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check("evidence_files_checksum_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex')`),
     check("evidence_files_size_check", sql`${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})`),
-    check("evidence_files_media_check", sql`${t.mediaType} in ('application/pdf','image/png','image/jpeg')`),
+    check("evidence_files_media_check", sql`${t.mediaType} in ('application/pdf','image/png','image/jpeg') and num_nonnulls(${t.proposalVersion}, ${t.signerPosition}) = 0
+      or ${t.mediaType} = 'text/plain' and ${t.proposalVersion} is not null and length(btrim(${t.signerPosition})) between 2 and 120`),
     check("evidence_files_name_check", sql`length(${t.fileName}) between 1 and 200 and ${t.fileName} !~ '[/\\\\]'`),
     check("evidence_files_expert_check", sql`length(btrim(${t.expertName})) between 2 and 120`),
   ],
@@ -165,3 +188,83 @@ export const evidenceApprovals = pgTable(
     index("evidence_approvals_item_idx").on(t.itemId, t.seq),
   ],
 );
+
+// Dated papers per branch (owner answer Q22; 0213): the standard certificate, the accreditation, the medical waste contract and the report of a
+// change of doctor or responsible person. A reminder only: nothing reads these rows to lock a feature. Every record is a new row and the newest
+// of a branch and kind is the current one. Written and read through definer functions only (branch_paper_*, src/modules/compliance/papers.ts).
+export const PAPER_KINDS = ["sertifikat_standar", "akreditasi", "kontrak_limbah", "laporan_penanggung_jawab"] as const;
+
+export const branchPapers = pgTable(
+  "branch_papers",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    kind: text("kind", { enum: PAPER_KINDS }).notNull(),
+    number: text("number"),
+    issuer: text("issuer").notNull(), // who issued it, or the other party of the contract
+    documentDate: date("document_date", { mode: "string" }).notNull(),
+    validUntil: date("valid_until", { mode: "string" }), // as printed on the paper; the app assumes no fixed period
+    note: text("note"),
+    fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    content: bytea("content").notNull(), // lazy: as evidence_files.content
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    title: text("title"), // 0387: the name of an SOP, a contract or another paper
+    private: boolean("private").notNull().default(false), // 0387: a contract for Owner and Admin Pusat only
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_papers_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_papers_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("branch_papers_tenant_id_id_key").on(t.tenantId, t.id),
+    index("branch_papers_current_idx").on(t.tenantId, t.branchId, t.kind, t.recordedAt),
+    check("branch_papers_kind_check", sql`${t.kind} in ('sertifikat_standar','akreditasi','kontrak_limbah','laporan_penanggung_jawab','sop','perjanjian','lain')
+      and (${t.kind} not in ('akreditasi','kontrak_limbah') or ${t.validUntil} is not null)`),
+    check("branch_papers_title_check", sql`(${t.kind} in ('sop','perjanjian','lain')) = (${t.title} is not null)
+      and (${t.title} is null or length(btrim(${t.title})) between 2 and 120) and (not ${t.private} or ${t.kind} = 'perjanjian')`),
+    check("branch_papers_text_check", sql`(${t.number} is null or length(btrim(${t.number})) between 2 and 80) and length(btrim(${t.issuer})) between 2 and 120
+      and (${t.note} is null or length(btrim(${t.note})) between 1 and 300) and (${t.validUntil} is null or ${t.validUntil} >= ${t.documentDate})`),
+    check("branch_papers_file_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex') and ${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})
+      and ${t.mediaType} in ('application/pdf','image/png','image/jpeg') and length(${t.fileName}) between 1 and 200 and ${t.fileName} !~ '[/\\\\]'`),
+  ],
+);
+
+// One row per reminder sent (60, 30, 7 days before valid_until); read by no app role.
+export const branchPaperAlerts = pgTable(
+  "branch_paper_alerts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    paperId: uuid("paper_id").notNull(),
+    threshold: integer("threshold").notNull(),
+    alertedOn: date("alerted_on", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_paper_alerts_paper_fk", columns: [t.tenantId, t.paperId], foreignColumns: [branchPapers.tenantId, branchPapers.id] }).onDelete("restrict"),
+    unique("branch_paper_alerts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("branch_paper_alerts_once_key").on(t.tenantId, t.paperId, t.threshold),
+    check("branch_paper_alerts_threshold_check", sql`${t.threshold} in (60, 30, 7)`),
+  ],
+);
+
+// Who started or stopped practising at a branch, and who became its responsible person, as the daily scan saw it (0387). Written by the scan only.
+export const branchPracticeChanges = pgTable("branch_practice_changes", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  staffId: uuid("staff_id").notNull(),
+  part: text("part", { enum: ["doctor", "responsible"] }).notNull(),
+  change: text("change", { enum: ["start", "stop"] }).notNull(),
+  toReport: boolean("to_report").notNull(), // false: seen for the first time, or while the clinic is still being set up
+  noticedAt: timestamp("noticed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  unique("branch_practice_changes_tenant_id_id_key").on(t.tenantId, t.id),
+  index("branch_practice_changes_last_idx").on(t.tenantId, t.branchId, t.part, t.staffId, t.noticedAt.desc()),
+]);

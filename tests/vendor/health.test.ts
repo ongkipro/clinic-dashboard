@@ -1,4 +1,4 @@
-// T-118 (PR-62, UX-45, OBS-2–OBS-4; R3) — Konsol Vendor › Kesehatan Platform.
+// T-118 (PR-62, UX-45, OBS-2–OBS-4; R3) — Konsol Vendor › Kesehatan Sistem.
 // Slice 1 (now, no database): the allowlist projection of the reader's JSON, error-code sanitising, the OBS-4 thresholds, the Option A
 // "Belum terpantau" sources, filters and every page state, and the rendered view (Scenario PR-62's "no patient name or message text"
 // against a reader that leaks sentinels). Slice 2 (drizzle/0127_vendor_health.sql): the reader on PostgreSQL as clinic_vendor — Scenario
@@ -6,17 +6,23 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VENDOR_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import {
-  duration, failureRate, filterHref, HEALTH_ROLES, NOT_MEASURED, OBS4, parseFilter, projectHealth, PROVIDERS, resolveView, safeCode, statusOf,
+  duration, filterHref, HEALTH_ROLES, NOT_MEASURED, parseFilter, projectHealth, PROVIDERS, resolveView, safeCode, statusOf,
   visible, type ProviderRow,
 } from "../../src/app/vendor/kesehatan/model";
 import { HealthView } from "../../src/app/vendor/kesehatan/view";
 import { evaluateBackup, evaluateWorker, projectOps, thresholdsFrom } from "../../src/lib/observability/ops";
+
+// The page's own reader (data.ts) on the test database: only the console's process-wide pool is replaced.
+const console_ = vi.hoisted(() => ({ pool: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("../../src/app/vendor/_lib/server", () => ({ vendorPool: async () => console_.pool }));
+const { readHealth } = await import("../../src/app/vendor/kesehatan/data");
 
 const A = "0193a000-0000-7000-8000-00000000000a";
 const B = "0193a000-0000-7000-8000-00000000000b";
@@ -29,6 +35,10 @@ const raw = (over: Record<string, unknown> = {}) => ({
   at: "2026-11-19T03:00:00Z",
   tenants: [
     { id: A, name: "PT Klinik Sintetis A", state: "live", patient_name: SENTINEL.patient,
+      // what the database says needs a look (vendor_tenant_health_reasons); a malformed reason vanishes
+      reasons: [
+        { code: "whatsapp_waiting", tone: "alert", count: 7, oldest_seconds: 1_200, body: SENTINEL.body }, { code: "satusehat_failing", tone: "alert", count: 3, oldest_seconds: null },
+        { code: "payment_rejected", tone: "warning", count: 1, oldest_seconds: null }, { code: SENTINEL.error, tone: "alert", count: 1 }, { code: "export_failed", tone: "merah", count: 1 }],
       providers: {
         outbox: { open: 3, oldest_seconds: 120, failed_1h: 0, failed_24h: 0, codes: [], last_activity: null },
         whatsapp: { open: 7, oldest_seconds: 1_200, failed_1h: 1, failed_24h: 4, contact_wa_id: SENTINEL.phone, body: SENTINEL.body,
@@ -46,7 +56,7 @@ const raw = (over: Record<string, unknown> = {}) => ({
 });
 const ok = (r: unknown) => resolveView({ allowed: true, read: { ok: true, raw: r }, filter: parseFilter({}) });
 const html = (r: unknown, f = {}) => renderToStaticMarkup(HealthView({ state: resolveView({ allowed: true, read: { ok: true, raw: r }, filter: parseFilter(f) }) }));
-const row = (p: Partial<ProviderRow>): ProviderRow => ({ provider: "whatsapp", open: { kind: "count", value: 0 }, oldestSeconds: null, failed1h: { kind: "count", value: 0 },
+const row = (p: Partial<ProviderRow>): ProviderRow => ({ provider: "whatsapp", reasons: [], open: { kind: "count", value: 0 }, oldestSeconds: null, failed1h: { kind: "count", value: 0 },
   failed24h: { kind: "count", value: 0 }, attempts1h: { kind: "none" }, deadLetter: { kind: "none" }, codes: [], lastActivity: null, ...p });
 
 describe("allowlist projection (PR-60, PR-62)", () => {
@@ -59,8 +69,8 @@ describe("allowlist projection (PR-60, PR-62)", () => {
     const walk = (x: unknown) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { keys.add(k); walk(v); } };
     walk(p.health);
     expect([...keys].sort()).toEqual([
-      "at", "attempts1h", "code", "codes", "count", "deadLetter", "failed1h", "failed24h", "id", "kind", "lastActivity", "name", "notMeasured", "oldestSeconds", "open", "ops",
-      "platform", "provider", "providers", "state", "tenants", "unrouted", "value", "walArchivedAt", "walFailedAt", "walReadable",
+      "at", "attempts1h", "code", "codes", "count", "deadLetter", "failed1h", "failed24h", "id", "kind", "lastActivity", "name", "notMeasured", "oldestSeconds", "oldest_seconds", "open", "ops",
+      "platform", "provider", "providers", "reasons", "state", "tenants", "tone", "unrouted", "value", "walArchivedAt", "walFailedAt", "walReadable",
     ]);
   });
   it("every tenant has every provider in order; a missing provider is 'none', never 0", () => {
@@ -90,26 +100,35 @@ describe("error codes: strict pattern or 'lainnya'", () => {
   });
 });
 
-describe("OBS-4 thresholds", () => {
-  it("backlog older than 15 minutes is an alert; exactly 15 minutes is not", () => {
-    expect(OBS4.backlogSeconds).toBe(900);
-    expect(statusOf(row({ oldestSeconds: 901 })).tone).toBe("alert");
-    expect(statusOf(row({ oldestSeconds: 900 })).tone).toBe("ok");
-  });
-  it("SATUSEHAT failures over 5 % per hour is an alert (other providers: the rate is not an OBS-4 alert)", () => {
-    const s = row({ provider: "satusehat", failed1h: { kind: "count", value: 3 }, attempts1h: { kind: "count", value: 20 } }); // 15 %
-    expect(failureRate(s)).toBeCloseTo(0.15);
-    expect(statusOf(s)).toEqual({ tone: "alert", reasons: ["Gagal 15% dalam 1 jam (> 5%)"] });
-    expect(statusOf({ ...s, failed1h: { kind: "count", value: 1 } }).tone).toBe("ok"); // 5 % exactly is not over
-    expect(statusOf({ ...s, provider: "whatsapp" }).tone).toBe("ok");
-    expect(failureRate(row({ provider: "satusehat", attempts1h: { kind: "count", value: 0 } }))).toBeNull();
-  });
-  it("failures in 24 h without an alert is a warning; no data is 'none'", () => {
-    expect(statusOf(row({ failed24h: { kind: "count", value: 2 } })).tone).toBe("warning");
+describe("status of a row: the database's reasons (0606), never a second rule in the page", () => {
+  const why = (code: string, tone: "alert" | "warning" | "info", count = 2) => ({ code, tone, count, oldest_seconds: null });
+  it("the worst reason gives the tone, every reason gives its words; not connected is no fault", () => {
+    expect(statusOf(row({ reasons: [why("whatsapp_failed", "warning"), why("whatsapp_waiting", "alert")] }))).toEqual({ tone: "alert", reasons: [
+      { code: "whatsapp_failed", text: "2 pesan WhatsApp gagal dalam 24 jam" }, { code: "whatsapp_waiting", text: "2 pesan WhatsApp belum terkirim" }] });
+    expect(statusOf(row({ reasons: [why("whatsapp_failed", "warning")] })).tone).toBe("warning");
+    expect(statusOf(row({ reasons: [why("whatsapp_not_connected", "info")], open: { kind: "count", value: 2 }, oldestSeconds: 90_000 })).tone).toBe("off");
+    // figures without a reason are no alarm of the page's own
+    expect(statusOf(row({ oldestSeconds: 901, open: { kind: "count", value: 1 } })).tone).toBe("ok");
     expect(statusOf(row({ open: { kind: "none" }, failed24h: { kind: "none" } })).tone).toBe("none");
-    // r2 #2: a current dead letter (outbox) is actionable whatever its age; an outbox with no dead letter and no 24-hour metric is ok, not "none"
-    expect(statusOf(row({ provider: "outbox", deadLetter: { kind: "count", value: 2 }, failed24h: { kind: "none" } }))).toEqual({ tone: "warning", reasons: ["2 habis percobaan (surat mati)"] });
-    expect(statusOf(row({ provider: "outbox", deadLetter: { kind: "count", value: 0 }, failed24h: { kind: "none" } })).tone).toBe("ok");
+  });
+  it("each reason stands at its service; the audit log and the export stand at the clinic", () => {
+    const p = projectHealth(raw({ tenants: [{ id: A, name: "X", state: "live", providers: {}, reasons: [why("meta_waiting", "alert"), why("events_failed", "warning"), why("audit_broken", "alert")] }] }));
+    if (p.kind !== "ok") throw new Error("invalid");
+    expect(p.health.tenants[0].providers.filter((x) => x.reasons.length > 0).map((x) => [x.provider, x.reasons[0].code]))
+      .toEqual([["outbox", "events_failed"], ["meta_webhook", "meta_waiting"], ["clinic", "audit_broken"]]);
+  });
+  it("nothing ever ran, nothing waits, nothing failed is 'idle' (neutral), never a green Normal; a service that ran and is quiet is ok", () => {
+    const ran = "2026-11-19T02:58:00Z";
+    for (const provider of ["whatsapp", "satusehat", "payment_webhook", "meta_webhook"] as const) {
+      expect(statusOf(row({ provider })), provider).toEqual({ tone: "idle", reasons: [] });
+      expect(statusOf(row({ provider, lastActivity: ran })), provider).toEqual({ tone: "ok", reasons: [] });
+    }
+    expect(statusOf(row({ provider: "payment_webhook", open: { kind: "none" }, failed1h: { kind: "count", value: 0 } })).tone).toBe("idle"); // it has no queue
+    expect(statusOf(row({ open: { kind: "count", value: 1 }, oldestSeconds: 60 })).tone).toBe("ok"); // waiting, within the limit
+    // the outbox reader has no last activity: the worker's heartbeat is the evidence
+    const quiet = row({ provider: "outbox", deadLetter: { kind: "count", value: 0 }, failed1h: { kind: "none" }, failed24h: { kind: "none" } });
+    expect(statusOf(quiet, false).tone).toBe("idle");
+    expect(statusOf(quiet, true).tone).toBe("ok");
   });
   it("durations in Indonesian", () => {
     expect([duration(45), duration(1_200), duration(3_900), duration(200_000)]).toEqual(["45 detik", "20 menit", "1 jam 5 menit", "2 hari"]);
@@ -117,7 +136,7 @@ describe("OBS-4 thresholds", () => {
 });
 
 describe("Option A: the sources without data are 'Belum terpantau', never a number", () => {
-  it("the four keys are always reported, even if the reader omits them; unknown keys are dropped", () => {
+  it("both keys are always reported, even if the reader omits them; unknown keys are dropped", () => {
     const p = projectHealth(raw({ not_measured: [] }));
     if (p.kind !== "ok") throw new Error("invalid");
     expect(p.health.notMeasured).toEqual([...NOT_MEASURED]);
@@ -125,9 +144,14 @@ describe("Option A: the sources without data are 'Belum terpantau', never a numb
   it("renders Belum terpantau with the reason; no 0 % / 100 % uptime and no fake backup age", () => {
     const h = html(raw());
     for (const k of NOT_MEASURED) expect(h).toMatch(new RegExp(`data-metric="${k}" data-state="not_measured"`));
-    expect(h.match(/Belum terpantau/g)!.length).toBeGreaterThanOrEqual(5); // 4 sources + WAL unreadable
-    expect(h).toContain("Proses worker belum berjalan");
-    expect(h).not.toMatch(/100%|0%\s*<\/|uptime 0/i);
+    expect(h).toMatch(/data-metric="wal_archive" data-state="not_measured"/);
+    // one card at the end, after the clinic rows: heading, then the three sources with their reason
+    const end = h.slice(h.indexOf("Belum terpantau</h2>"));
+    expect(end).not.toBe(h);
+    expect(h.indexOf("Belum terpantau</h2>")).toBeGreaterThan(h.lastIndexOf("data-provider="));
+    expect(end.match(/data-state="not_measured"/g)).toHaveLength(3);
+    expect(h.match(/data-state="not_measured"/g)).toHaveLength(3);
+    expect(h.replace(/ class="[^"]*"/g, "")).not.toMatch(/100%|0%\s*<\/|uptime 0/i); // the page, not a utility class such as calc(100%-2rem)
   });
 });
 
@@ -141,33 +165,53 @@ describe("GAP-04: worker heartbeat and backup age from ops_health_snapshot", () 
   const t = thresholdsFrom({ OPS_BACKUP_MAX_AGE_HOURS: "26" });
   const ops = { snapshot: snap, worker: evaluateWorker(snap, t), backup: evaluateBackup(snap, t) };
   const view = (o: typeof ops | null) => renderToStaticMarkup(HealthView({ state: resolveView({ allowed: true, read: { ok: true, raw: raw() }, filter: parseFilter({}), ops: o }) }));
-  it("measured sources leave the not-measured list and render their values; the stale beat reads Lewat ambang with its reason", () => {
+  const tile = (h: string, id: string) => h.split("<section").find((x) => x.includes(`data-metric="${id}"`)) ?? "";
+  it("measured sources leave the not-measured list and render their values; the stale beat reads Lewat batas with its reason", () => {
     const p = projectHealth(raw(), ops);
     if (p.kind !== "ok") throw new Error("invalid");
     expect(p.health.notMeasured).toEqual(["uptime", "error_rate"]);
     const h = view(ops);
-    expect(h).toMatch(/data-metric="worker_heartbeat" data-state="degraded"/);
-    expect(h).toContain("Detak terakhir lewat batas");
-    expect(h).toContain("Antrean event 4");
-    expect(h).toMatch(/data-metric="backup_age" data-state="ok"/);
+    expect(tile(h, "worker_heartbeat")).toContain("Lewat batas");
+    expect(h).toContain("Tanda terakhir lewat batas");
+    expect(h).toContain("Pekerjaan menunggu 4");
+    expect(tile(h, "backup_age")).toContain("Dalam batas.");
+    expect(tile(h, "backup_age")).not.toContain("Perlu dicek");
     expect(h).toContain("4 jam 0 menit");
-    expect(h).not.toContain("Proses worker belum berjalan");
+    // the late beat is red at the top as well (console-17); the backup is in time and is not
+    expect(h).toMatch(/data-server.*data-watch="worker"/);
+    expect(h).toContain("Proses latar belakang berhenti, tanda terakhir");
+    expect(h).not.toContain('data-watch="backup"');
   });
-  it("no snapshot, a worker never seen or no backup record stays Belum terpantau", () => {
-    expect(view(null)).toContain("Proses worker belum berjalan");
+  it("a possible WAL gap after a bucket outage degrades the backup tile and is named (HYG-AUDIT-119)", () => {
+    const gap = projectOps({ at: "2026-12-05T03:00:00Z", worker: {}, outbox: {}, backup: { last_at: "2026-12-04T23:00:00Z", age_seconds: 4 * 3600,
+      wal_readable: true, wal_archived_at: "2026-12-05T02:00:00Z", wal_failed_at: "2026-12-05T01:30:00Z" } })!;
+    const h = view({ snapshot: gap, worker: evaluateWorker(gap, t), backup: evaluateBackup(gap, t) });
+    expect(tile(h, "backup_age")).toContain("Perlu dicek");
+    expect(h).toContain("Arsip database mungkin tidak lengkap, perlu cadangan baru");
+  });
+  it("console-17: no snapshot, a worker never seen or no backup is red before every clinic, never 'Belum terpantau'; both in time shows no such part", () => {
     const empty = projectOps({ at: "2026-12-05T03:00:00Z", worker: { workers: 0 }, outbox: {}, backup: {} })!;
-    const p = projectHealth(raw(), { snapshot: empty, worker: evaluateWorker(empty, t), backup: evaluateBackup(empty, t) });
-    if (p.kind !== "ok") throw new Error("invalid");
-    expect(p.health.notMeasured).toEqual([...NOT_MEASURED]);
+    for (const h of [view(null), view({ snapshot: empty, worker: evaluateWorker(empty, t), backup: evaluateBackup(empty, t) })]) {
+      expect(h).toContain("Server KlinikMu perlu ditangani");
+      expect(h).toContain("Proses latar belakang belum pernah berjalan");
+      expect(h).toContain("Belum ada cadangan data");
+      expect(h.indexOf("data-server")).toBeLessThan(h.indexOf("data-provider="));
+      expect(h.slice(h.indexOf("Belum terpantau</h2>"))).not.toMatch(/Cadangan|worker/i);
+    }
+    const good = projectOps({ at: "2026-12-05T03:00:00Z", worker: { workers: 1, last_beat_at: "2026-12-05T02:59:30Z", beat_age_seconds: 30, ok: true, tick: 9, error_count: 0 },
+      outbox: { pending: 0, dead_letter: 0 }, backup: { last_at: "2026-12-04T23:00:00Z", age_seconds: 4 * 3600, wal_readable: false } })!;
+    expect(view({ snapshot: good, worker: evaluateWorker(good, t), backup: evaluateBackup(good, t) })).not.toContain("data-server");
   });
 });
 
 describe("Scenario PR-62 (rendered): counts and ages are shown, no patient name or message text", () => {
   const h = html(raw());
-  it("shows counts, ages, codes and the OBS-4 status", () => {
+  it("shows counts, ages, codes, the status, and what to do (AU-growth-vendor-20)", () => {
     expect(h).toContain("PT Klinik Sintetis A");
     expect(h).toMatch(/data-provider="whatsapp" data-tone="alert"/); // 20 minutes > 15
     expect(h).toContain("20 menit");
+    expect(h).toContain("7 pesan WhatsApp belum terkirim, paling lama 20 menit");
+    expect(h).toContain("Pasien belum menerima pengingat atau kabar.");
     expect(h).toContain("token_unavailable (3)");
     expect(h).toContain("lainnya (1)");
     expect(h).toContain("3 / 20"); // SATUSEHAT failed / attempts in 1 h
@@ -194,6 +238,8 @@ describe("filters, roles and states", () => {
     if (p.kind !== "ok") throw new Error("invalid");
     expect(visible(p.health, { provider: "satusehat", attention: false }).every((t) => t.providers.length === 1)).toBe(true);
     expect(visible(p.health, { provider: null, attention: true }).map((t) => t.id)).toEqual([A]); // B has no data
+    // only the rows that need a look, not the clinic's quiet ones
+    expect(visible(p.health, { provider: null, attention: true })[0].providers.map((x) => x.provider)).toEqual(["whatsapp", "satusehat", "payment_webhook"]);
   });
   it("G-02: the rendered table and cards follow the provider filter; the freshness line is shown", () => {
     const x = html(raw(), { penyedia: "satusehat" });
@@ -202,9 +248,14 @@ describe("filters, roles and states", () => {
     expect(x).not.toMatch(/data-provider="(whatsapp|outbox|payment_webhook|meta_webhook)"/);
     expect(x).toContain("Diperbarui 19 Nov 2026");
   });
+  it("the figure counts the clinics that need a look and links to them, until that filter is on; no strip says it again (S-vendor-10)", () => {
+    expect(html(raw())).toMatch(/data-metric="clinics".*?data-kpi="value"[^>]*>1<.*?<a [^>]*href="\/vendor\/kesehatan\?perlu=1"/);
+    expect(html(raw())).not.toContain("1 klinik perlu dicek");
+    expect(html(raw(), { perlu: "1" })).not.toMatch(/<a [^>]*aria-label="Klinik perlu dicek/);
+  });
   it("permission, error, empty, filtered-empty, ok — one at a time", () => {
     const r = (s: Parameters<typeof HealthView>[0]["state"]) => renderToStaticMarkup(HealthView({ state: s }));
-    expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Platform.");
+    expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Sistem.");
     const err = resolveView({ allowed: true, read: { ok: false }, filter: parseFilter({}) });
     expect(err).toEqual({ kind: "error" });
     expect(r(err)).toMatch(/role="alert".*Data kesehatan belum dapat dimuat\..*Coba Lagi/);
@@ -227,11 +278,14 @@ const HCAPS = { open: 0, oldest_seconds: 0, failed_1h: 0, failed_24h: 0, attempt
 const ALLOWED_KEYS: Record<string, readonly string[]> = {
   root: ["ok", "at", "tenants", "platform", "not_measured", "ops"],
   // GAP-04 (0180): the guarded reader's ops_health_snapshot — counts, ages and instants only
-  ops: ["at", "worker", "outbox", "backup"],
+  ops: ["at", "worker", "outbox", "backup", "audit"],
   ops_worker: ["workers", "last_beat_at", "beat_age_seconds", "ok", "tick", "error_count", "failing_seconds"],
   ops_outbox: ["pending", "oldest_pending_seconds", "dead_letter"],
   ops_backup: ["last_at", "age_seconds", "wal_readable", "wal_archived_at", "wal_failed_at"],
-  tenant: ["id", "name", "state", "providers"],
+  // 0459: the daily check of the audit chain and its copy; counts, ages and instants
+  ops_audit: ["clinics", "broken", "checked_at", "check_age_seconds", "copied_at", "copy_age_seconds"],
+  tenant: ["id", "name", "state", "reasons", "providers"],
+  reason: ["code", "tone", "count", "oldest_seconds"], // 0606
   providers: [...PROVIDERS],
   provider: Object.keys(HCAPS),
   code: ["code", "count"],
@@ -248,9 +302,10 @@ function keyViolations(r: Record<string, unknown>): string[] {
   check(r.platform, "platform", "$.platform");
   const ops = (r.ops ?? {}) as Record<string, unknown>;
   check(ops, "ops", "$.ops");
-  for (const k of ["worker", "outbox", "backup"]) check(ops[k], `ops_${k}`, `$.ops.${k}`);
+  for (const k of ["worker", "outbox", "backup", "audit"]) check(ops[k], `ops_${k}`, `$.ops.${k}`);
   for (const [i, t] of ((r.tenants as Record<string, unknown>[] | undefined) ?? []).entries()) {
     check(t, "tenant", `$.tenants[${i}]`);
+    for (const [j, w] of ((t.reasons as unknown[] | undefined) ?? []).entries()) check(w, "reason", `$.tenants[${i}].reasons[${j}]`);
     const ps = (t.providers ?? {}) as Record<string, Record<string, unknown>>;
     check(ps, "providers", `$.tenants[${i}].providers`);
     for (const [p, v] of Object.entries(ps)) {
@@ -302,14 +357,29 @@ describe("vendor_console_health on PostgreSQL", () => {
       await createVendorStaff(c, caller, FIN, "Keuangan Vendor", ["vendor_finance"]);
       await createVendorStaff(c, caller, ONB, "Sari Onboarding", ["onboarding"]);
       await createVendorStaff(c, caller, AUD, "Auditor Vendor", ["vendor_auditor"]);
+      // Every service counts as connected here; a clinic without the connection is in clinic-follow-up.test.ts.
+      await h.admin.query(`create or replace function public.vendor_service_connected(p_tenant uuid, p_service text) returns boolean language sql stable set search_path = pg_catalog, pg_temp as $$ select true $$`);
     } finally {
       c.release();
     }
-  }, 120_000);
+  }, 300_000);
   afterAll(async () => {
     await vendor?.end();
     await op?.end();
     await h?.close();
+  });
+
+  it("the page's reader adds the archiver's statistics reset to the guarded answer, and nothing to a refusal", async () => {
+    console_.pool = vendor;
+    const r = await readHealth({ token: await session(PO), ip: IP });
+    if (!r.ok) throw new Error("refused");
+    const reset = (await h.admin.query(`select stats_reset from pg_stat_archiver`)).rows[0].stats_reset as Date;
+    const backup = (r.data.ops as Record<string, Record<string, unknown>>).backup;
+    expect(new Date(backup.wal_stats_reset_at as string).getTime()).toBe(reset.getTime());
+    const before = (await actions()).length;
+    expect(await readHealth({ token: "tidak-ada", ip: IP })).toEqual({ ok: false, code: "ERR_FORBIDDEN", reason: "no_session" });
+    expect(await readHealth({ token: await session(FIN), ip: IP })).toMatchObject({ ok: false, reason: "role_not_held" });
+    expect((await actions()).slice(before)).toHaveLength(1); // read once: one log row for the refused role
   });
 
   it("an empty database: no tenant, zero unrouted, WAL not readable, the four not_measured keys — never an error", async () => {
@@ -392,6 +462,14 @@ describe("vendor_console_health on PostgreSQL", () => {
     expect((await actions()).at(-1)).toEqual({ action: "health_read", outcome: "success", reason_code: "list" });
   });
 
+  it("OBS-4: events and SATUSEHAT that wait turn red after 15 minutes, not before", async () => {
+    // the fixture above: the oldest event waits 20 minutes, the oldest queued visit 10
+    const seen = async (shift: string) => ((await h.admin.query(`select vendor_tenant_health_reasons($1, now() + $2::interval) r`, [A.id, shift])).rows[0].r as { code: string; tone: string }[]).filter((x) => /_waiting$/.test(x.code)).map((x) => x.code);
+    expect(await seen("-7 minutes")).not.toContain("events_waiting");
+    expect(await seen("-2 minutes")).toContain("events_waiting");
+    expect(await seen("3 minutes")).not.toContain("satusehat_waiting");
+    expect(await seen("8 minutes")).toContain("satusehat_waiting");
+  });
   it("roles: platform_owner and support read; onboarding, vendor_finance, vendor_auditor refused and logged; no session not logged; TOTP > 12 h refused", async () => {
     expect((await read(await session(SUP))).ok).toBe(true);
     for (const acc of [FIN, ONB, AUD]) {
@@ -484,14 +562,14 @@ describe("vendor_console_health on PostgreSQL", () => {
     expect(await at(wita)).toMatchObject({ open: 1, oldest_seconds: 2400 });
     expect(await at(wit)).toMatchObject({ open: 1, oldest_seconds: 2400 });
     expect(await at(wib)).toMatchObject({ open: 0, oldest_seconds: null });
-    // the attention state follows: WITA / WIT alert (40 min > 15), the Jakarta control is normal
+    // the attention state follows: WITA / WIT alert (40 min > 15), the Jakarta control has nothing due and nothing sent yet
     const tone = async (t: { id: string }) => {
       const wa = await at(t);
-      const p = projectHealth({ at: NOW, tenants: [{ id: t.id, name: "x", state: "live", providers: { whatsapp: wa } }], platform: {}, not_measured: [] });
+      const p = projectHealth({ at: NOW, tenants: [{ id: t.id, name: "x", state: "live", reasons: (await h.admin.query(`select vendor_tenant_health_reasons($1, $2::timestamptz) r`, [t.id, NOW])).rows[0].r, providers: { whatsapp: wa } }], platform: {}, not_measured: [] });
       if (p.kind !== "ok") throw new Error("invalid");
       return statusOf(p.health.tenants[0].providers.find((x) => x.provider === "whatsapp")!).tone;
     };
-    expect([await tone(wita), await tone(wit), await tone(wib)]).toEqual(["alert", "alert", "ok"]);
+    expect([await tone(wita), await tone(wit), await tone(wib)]).toEqual(["alert", "alert", "idle"]);
     // the helper is internal: no application or vendor role executes it
     await expect(vendor.query(`select vendor_health_whatsapp($1, now())`, [wita.id])).rejects.toMatchObject({ code: "42501" });
     expect((await h.admin.query(`select p.prosecdef d, p.proconfig c from pg_proc p where p.oid = 'vendor_health_whatsapp(uuid,timestamptz)'::regprocedure`)).rows[0])
@@ -529,7 +607,7 @@ describe("vendor_console_health on PostgreSQL", () => {
     const markup = renderToStaticMarkup(HealthView({ state: resolveView({ allowed: true, read: { ok: true, raw: { ...r, tenants: [t] } }, filter: parseFilter({}) }) }));
     const outboxRow = markup.match(/<tr[^>]*data-provider="outbox"[^>]*>[\s\S]*?<\/tr>/)![0];
     expect(outboxRow).toMatch(/data-tone="alert"/);                   // still actionable (3 days open > 15 min) and the stock is named
-    expect(outboxRow).toContain("1 habis percobaan (surat mati)");
+    expect(outboxRow).toContain("1 proses sistem gagal dan berhenti dicoba");
     expect(outboxRow).toContain("Tidak diukur");                     // the 24-hour failure cell
     expect(outboxRow).not.toMatch(/gagal dalam 24 jam/);
     expect(markup).toMatch(/Gagal 24 jam<\/dt><dd>Tidak diukur<\/dd>/); // the narrow-layout card says the same

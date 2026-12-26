@@ -9,13 +9,19 @@ type PwLocator = {
   first(): PwLocator;
   nth(n: number): PwLocator;
   waitFor(opts?: { state?: string; timeout?: number }): Promise<void>;
+  filter(opts: { has?: PwLocator; visible?: boolean }): PwLocator;
   page(): PwPage;
 };
 
 type PwPage = {
+  waitForTimeout(ms: number): Promise<void>;
   locator(sel: string): PwLocator;
   getByRole(role: string, opts?: { name?: string | RegExp; exact?: boolean }): PwLocator;
+  getByText(text: string, opts?: { exact?: boolean }): PwLocator;
 };
+
+// A list that is on its way out: it still takes the next click, so a field pressed in that moment does not open.
+const CLOSING = ':is([data-slot="select-content"], [data-slot="popover-content"], [data-slot="picker-sheet"])[data-state="closed"]';
 
 export async function pickOption(locator: unknown, target: PickTarget): Promise<void> {
   const loc = locator as PwLocator;
@@ -45,19 +51,21 @@ export async function pickOption(locator: unknown, target: PickTarget): Promise<
   }
 
   // FormSelect / FormCombobox (desktop Radix popover or mobile Apple bottom sheet).
+  const closed = () => page.locator(CLOSING).first().waitFor({ state: "detached", timeout: 5000 });
+  await closed();
   await loc.click();
-  await page.locator('[role="option"]').first().waitFor({ state: "visible", timeout: 5000 });
+  const options = page.locator('[role="option"]').filter({ visible: true });
+  await options.first().waitFor({ state: "visible", timeout: 5000 });
 
   if (typeof target === "string" || "value" in target) {
     const val = typeof target === "string" ? target : target.value;
-    await page.locator(`[role="option"][data-option-value=${JSON.stringify(val)}]`).first().click();
-    return;
-  }
-  if ("label" in target) {
-    await page.getByRole("option", { name: target.label, exact: true }).first().click();
-    return;
-  }
-  await page.locator('[role="option"]').nth(target.index).click();
+    await page.locator(`[role="option"][data-option-value=${JSON.stringify(val)}]`).filter({ visible: true }).first().click();
+  } else if ("label" in target) {
+    // By the label itself: an option with a hint has both in its accessible name.
+    await options.filter({ has: page.getByText(target.label, { exact: true }) }).first().click();
+  } else await options.nth(target.index).click();
+  await closed();
+  await page.waitForTimeout(450); // a press at the same place this soon after a list closed is held back (src/components/ui/layer-press.ts)
 }
 
 // Reads the submitted value of a NativeSelect, FormSelect or FormCombobox (the hidden input next to the trigger).

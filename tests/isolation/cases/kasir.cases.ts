@@ -2,14 +2,14 @@
 // struk and its PDF) and the actions. Each run seeds in B a counter tagihan (issued, part paid, with a receipt) and an
 // open visit; then runs as the caller's own FO/cashier and owner: B's rows are absent from the lists or not found;
 // every write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
+import { billPrint } from "../../../src/app/(app)/kasir/bill-print";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { kasirAdditionQueue, releaseAddition } from "../../../src/modules/cashier/additions/additions";
 import { chargeConsultationFee } from "../../../src/modules/cashier/consultation/consultation";
 import { receiveDeposit, refundDepositForClinic } from "../../../src/modules/cashier/deposits/deposits";
 import {
-  cancelChargeOnce, getReceipt, issueKasirInvoice, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirPatientSaleOptions, kasirQueue, kasirSaleAttribution,
+  cancelChargeOnce, findInvoices, getReceipt, issueKasirInvoice, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirPatientSaleOptions, kasirQueue, kasirSaleAttribution,
   kasirVisitLines, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid,
 } from "../../../src/modules/cashier/kasir/kasir";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
@@ -25,11 +25,15 @@ import { mockWabaGraphPort } from "../../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../../src/modules/messaging/waba/waba";
 import { changeSetting } from "../../../src/modules/settings/settings";
 import { stepUpForTests } from "../../support/step-up";
+import { drawerHolds, openShift } from "../../../src/modules/cashier/shifts/shifts";
+import { addWaits, closeWait, freeStock, stockWaits } from "../../../src/modules/inventory/free";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { cancelCharge, createCharge, enableMockPort, pollCharge } from "../../../src/modules/payments/payments";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { png } from "../../support/png";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 5)]]) });
@@ -59,12 +63,7 @@ const staffIdOf = async (env: IsolationEnv, tenantId: string, branchId: string, 
   await member(env, tenantId, branchId, role);
   return staffOf.get(`${tenantId}:${role}`)!;
 };
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;
@@ -108,21 +107,17 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   latest.set(t, r);
   return r;
 }
+/** GF-1: B's patient waits for B's product. */
+const wait = async (env: IsolationEnv, v: Seed) => {
+  await as(env, env.victim.tenantId, env.victim.branchId, "fo_cashier", (db) => addWaits(db, crypto.randomUUID(), v.patient, [{ itemId: v.item, quantity: 1 }]));
+  return (await env.owner.query(`select id from stock_waits where tenant_id = $1 and patient_id = $2`, [env.victim.tenantId, v.patient])).rows[0].id as string;
+};
 // ── HYG-AUDIT-2 (R3 cashier): state for the newly wired Kasir writers and the 0148 readers, seeded in B only for the action case ──
 // A consultation service with a booking DP (Terima DP, Tagih Konsultasi), a product for the addition plan, a credentialed doctor,
 // and B's WhatsApp with the bill template (Kirim Tagihan WhatsApp; mock Graph port, never a live call).
 const BILL_TEMPLATES = [...RECORDED_TEMPLATES,
   { name: "tagihan_kunjungan", language: "id", category: "utility" as const, status: "approved" as const,
     body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Rincian: {{5}}", paramCount: 5 }];
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 let waSeq = 0;
 // The tenant's live WABA: reuse another case file's (aftercare/pesan keep state on it); connect one only when none is live.
 async function waba(env: IsolationEnv, t: string, b: string) {
@@ -258,8 +253,26 @@ const route = (id: string, expect: "filtered" | "not-found", m: (env: IsolationE
 export default defineCases(
   route("/kasir", "filtered", marker, (env) => asMine(env, "fo_cashier", (db) => kasirQueue(db as never, null).then(ok))),
   route("/kasir/terbuka", "filtered", idMarker("number"), (env) => asMine(env, "owner", (db) => kasirQueue(db as never, null).then(ok))),
-  route("/kasir/jual-cepat", "filtered", idMarker("item"), (env) => asMine(env, "fo_cashier", (db) => kasirCounterItems(db as never, null, null).then(ok))),
+  // with it the products' free stock and the patients who wait for goods (GF-1)
+  route("/kasir/jual-cepat", "filtered", idMarker("item"), async (env, v) => {
+    await wait(env, v);
+    return asMine(env, "fo_cashier", async (db) => ok({ items: await kasirCounterItems(db as never, null, null), stock: await freeStock(db as never, null, [v.item]), waits: await stockWaits(db as never) }));
+  }),
+  {
+    // Tambah Produk (MW-12): the search behind the bill of a visit reads the products and the free stock of the caller's branch only
+    kind: "action",
+    id: "app/(app)/kasir/product-add-action",
+    marker: idMarker("item"),
+    async run(env) {
+      const v = await victim(env);
+      const items = await asMine(env, "fo_cashier", (db) => kasirCounterItems(db as never, null, null));
+      const elsewhere = await outcome(asMine(env, "fo_cashier", (db) => kasirCounterItems(db as never, env.victim.branchId, null)));
+      return { attempts: { elsewhere }, body: { items, elsewhere, stock: await asMine(env, "fo_cashier", (db) => freeStock(db as never, null, [v.item])) } };
+    },
+  },
   route("/kasir/[invoiceId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => kasirInvoice(db as never, v.invoice).then(ok, notFound))),
+  // Cetak Tagihan (N01): the page prints what billPrint reads; an audit row is written only for the caller's own bill.
+  route("/kasir/[invoiceId]/cetak", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => billPrint(db as never, v.invoice, "00000000-0000-7000-8000-000000000000").then(ok, notFound))),
   route("/kasir/kunjungan/[visitId]", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => kasirVisitLines(db as never, v.visit).then(ok, notFound))),
   // The built-in receipt body names no patient (BILL-19 commercial facts only): its number is the marker.
   route("/kasir/struk/[receiptId]", "not-found", idMarker("receiptNumber"), (env, v) => asMine(env, "owner", (db) => getReceipt(db as never, v.receipt).then(ok, notFound))),
@@ -275,6 +288,8 @@ export default defineCases(
       await feeAndDp(env, true);
       try {
       const x = await extras(env, v);
+      const waitId = await wait(env, v);
+      await outcome(asMine(env, "manager", (db) => openShift(db as never, k(), { openingFloat: 10_000_000 }))); // cash paid back leaves the drawer of who gives it (0556); kept open between runs
       const pollKey = k();
       const cancelKey = k();
       const attempts = {
@@ -286,6 +301,9 @@ export default defineCases(
         // E1-07: Cek Status and Batalkan with the form's key on B's pending charge
         pollOnce: await outcome(asMine(env, "fo_cashier", (db) => pollChargeOnce(db as never, pollKey, x.charge))),
         cancelOnce: await outcome(asMine(env, "fo_cashier", (db) => cancelChargeOnce(db as never, cancelKey, x.charge))),
+        // GF-1: Kabari Saat Ada for B's patient, and B's own wait
+        waitAdd: await outcome(asMine(env, "fo_cashier", (db) => addWaits(db as never, k(), v.patient, [{ itemId: v.item, quantity: 1 }]))),
+        waitClose: await outcome(asMine(env, "fo_cashier", (db) => closeWait(db as never, k(), waitId, "dropped"))),
         // the newly wired writers on B's addition, tagihan, visits, appointment and deposit
         release: await outcome(asMine(env, "fo_cashier", (db) => releaseAddition(db as never, k(), x.addition, x.collector))),
         attribute: await outcome(asMine(env, "fo_cashier", (db) => attributeSale(db as never, k(), x.billInvoice, { closingBcId: x.bc }))),
@@ -323,4 +341,14 @@ export default defineCases(
       }
     },
   },
+  // Cari tagihan (AU-money-2): B's bill by its number, by the patient's name and by the patient; and whether the caller's drawer at B's branch holds money
+  { kind: "action", id: "app/(app)/kasir/bill-search-action", marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const ask = (role: CaseRole, by: Parameters<typeof findInvoices>[1]) => asMine(env, role, (db) => findInvoices(db as never, by));
+      const found = [await ask("fo_cashier", { query: v.number }), await ask("fo_cashier", { query: v.name }), await ask("owner", { query: v.receiptNumber }), await ask("owner", { patientId: v.patient })];
+      const seen = (x: unknown[]) => (x.length ? "done" : "not_seen");
+      return { attempts: { number: seen(found[0]), name: seen(found[1]), receipt: seen(found[2]), patient: seen(found[3]),
+        drawer: await outcome(asMine(env, "fo_cashier", (db) => drawerHolds(db as never, env.victim.branchId, 1))) }, body: found };
+    } },
 );

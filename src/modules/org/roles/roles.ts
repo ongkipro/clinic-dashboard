@@ -45,6 +45,16 @@ export async function withdrawOwnerGrant(db: pg.ClientBase, requestId: string): 
   await db.query(`select role_owner_grant_withdraw($1)`, [requestId]);
 }
 
+// Owner grants that still wait for the person's answer, oldest first (Pengguna & Akses, Owner; RLS scopes role_requests to the tenant). An
+// unanswered grant lapses after 14 days (role_owner_confirm), so an older one is not listed.
+export async function waitingOwnerGrants(db: pg.ClientBase): Promise<{ requestId: string; staffName: string; at: Date }[]> {
+  const { rows } = await db.query(
+    `select r.id, s.display_name, r.decided_at from role_requests r join staff s on s.tenant_id = r.tenant_id and s.id = r.staff_id
+      where r.state = 'awaiting_confirmation' and r.role = 'owner' and r.decided_at > now() - interval '14 days' order by r.decided_at, r.id`,
+  );
+  return rows.map((r) => ({ requestId: r.id, staffName: r.display_name, at: r.decided_at }));
+}
+
 // Owner grants waiting for the acting staff member (newest first).
 export async function myOwnerGrants(db: pg.ClientBase): Promise<{ requestId: string; grantedBy: string; at: Date }[]> {
   const { rows } = await db.query<{ request_id: string; granted_by: string; granted_at: Date }>(`select * from role_owner_grants_mine()`);

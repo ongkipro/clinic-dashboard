@@ -27,13 +27,16 @@ import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/com
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
-import { CHECKS, type Check, confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
+import { CHECKS, type Check, confirmSelection, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../support/hand-over";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
+import { queuedBeforeGate } from "../support/product-gate";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -66,12 +69,6 @@ const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.message}`));
 const wib = (ms = 0) => new Date(Date.now() + ms).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const today = () => wib();
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, name = "Pasien PPN Rahasia"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -186,7 +183,7 @@ const perform = async (v: string, item: string, outcome: "completed" | "medical_
 };
 const bill = async (pid: string, v: string, item: string, qty = 1, discount?: number) => {
   const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: v }));
-  await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: item, ...(discount ? { discount } : {}) }]));
+  await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: taxable.itemId, quantity: qty, planItemId: item, ...(discount ? { discount, why: { reason: "setia" as const } } : {}) }]));
   return invoiceId as string;
 };
 const lineOf = async (inv: string) => (await h.admin.query(
@@ -424,6 +421,7 @@ describe("HYG-023: no-ops and the stated limit", () => {
     await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ catalogVersionId: serum.versionId, quantity: "1" }] }));
     const d = (await h.admin.query(`select id, invoice_line_id from dispensings where visit_id = $1`, [v])).rows[0];
     expect(d.invoice_line_id).toBeNull();
+    await queuedBeforeGate(h.admin, d.id); // only a row from before 0232 leaves before its bill
     await as(PH, (db) => prepareDispensing(db, key(), d.id));
     const all = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean>;
     await as(PH, (db) => handOver(db, key(), d.id, { checks: all })); // the visit has no invoice yet: payment not_started

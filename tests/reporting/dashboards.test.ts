@@ -26,6 +26,7 @@ import { receiveCosted } from "../../src/modules/inventory/costing/costing";
 import { getCount, recordCount, saveItem, setLevel, startCount, submitCount } from "../../src/modules/inventory/stock";
 import { runPackageExpiryScan } from "../../src/modules/packages/expiry";
 import { closeVisit } from "../../src/modules/visits/visits";
+import { emptyReaders, expectReadersUnchanged } from "../accounting/reader-rewrite";
 import { attributeSale, createRule, decideRuleVersion } from "../../src/modules/commission/commission";
 import { listTargets, myTarget, setStaffTarget } from "../../src/modules/commission/targets/targets";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -43,13 +44,16 @@ import { SIGNATURE_HEADER } from "../../src/modules/payments/mock";
 import { createCharge, enableMockPort, receiveMockWebhook, simulate } from "../../src/modules/payments/payments";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { kpi, roleHome } from "../../src/modules/reporting/dashboards/dashboards";
+import { kpi, kpiWeeks, roleHome } from "../../src/modules/reporting/dashboards/dashboards";
+import { rollforward } from "../../src/modules/accounting/subledgers/subledgers";
 import { CommandError } from "../../src/lib/command";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RoleHomeView } from "../../src/app/(app)/ringkasan/peran/role-home-view";
 import type { K14Extra, MarketingHome } from "../../src/modules/reporting/dashboards/dashboards";
 import { stepUpForTests } from "../support/step-up";
+import { explain } from "../inventory/explain";
+import { png } from "../support/png";
 
 // ── facts (synthetic; money facts from the signed scenarios) ───────────────────────────────────────────────────────────────────────
 type Branch = "A" | "B";
@@ -418,12 +422,6 @@ async function person(t: T, role: Role, ...branches: string[]): Promise<P> {
 }
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -521,7 +519,7 @@ describe("T-107 slice 2: settled K1 and S11 attribution on facts persisted by th
     await receiveMockWebhook(worker, w.rawBody, w.headers[SIGNATURE_HEADER], "local");
     // a cash refund exception (owner-approved) of an undelivered line
     const line = (await h.admin.query(`select id from invoice_lines where invoice_id = $1`, [inv2])).rows[0].id;
-    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 400_000, reason: "Tidak jadi tindakan", destination: "cash" }));
+    const r = await as(FO, (db) => requestRefund(db, key(), line, { amount: 400_000, reason: "Tidak jadi tindakan", destination: "cash", cause: "clinic" }));
     if (r.approval_id) await as(OWN, (db) => decideApproval(db, r.approval_id!, true));
     if ((await h.admin.query(`select state from refunds where id = $1`, [r.refund_id])).rows[0].state !== "paid") await as(FO, (db) => payRefund(db, key(), r.refund_id, "cash"));
     const pays = (await h.admin.query(`select method, amount::bigint a, is_simulated sim, branch_id from payments where patient_id = $1 order by received_at, seq`, [pid])).rows
@@ -548,6 +546,24 @@ describe("T-107 slice 2: settled K1 and S11 attribution on facts persisted by th
     const r = await as(OWN, (db) => kpi(db, { kpi: "k1", ...p }));
     expect([r.total, r.by_dim]).toEqual([3_500_000, { cash: 3_900_000, cash_refund: -400_000 }]);
     expect(Object.keys(r.by_branch)).toEqual([A.b1]);
+  });
+
+  it("the weeks of the trend (0478): each week is what dashboard_kpi says for it, wherever the day falls in its week; a manager gets the own branch, FO is refused, another clinic gets none of it", async () => {
+    const today = (await period()).to;
+    const day = (n: number) => { const x = new Date(`${today}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1 + n); return x.toISOString().slice(0, 10); };
+    for (const who of [OWN, MGR]) for (const back of [0, 6, 7, 13, 30]) for (const k of ["k1", "k2"] as const) {
+      const weeks = await as(who, (db) => kpiWeeks(db, { kpi: k, from: day(-back), to: day(3) }));
+      expect(weeks.map((w) => w.from)).toEqual(Array.from({ length: Math.floor((back + 3) / 7) + 1 }, (_, i) => day(-back + 7 * i)));
+      expect(weeks.at(-1)!.to).toBe(day(3));
+      for (const w of weeks) {
+        const one = await as(who, (db) => kpi(db, { kpi: k, from: w.from, to: w.to }));
+        expect({ total: w.total, by_dim: w.by_dim, by_branch: w.by_branch }).toEqual({ total: one.total, by_dim: one.by_dim, by_branch: one.by_branch });
+      }
+    }
+    expect((await as(OWN, (db) => kpiWeeks(db, { kpi: "k1", from: day(-6), to: day(0) })))[0].total).toBe(3_500_000);
+    await expect(as(FO, (db) => kpiWeeks(db, { kpi: "k1", from: day(-6), to: day(0) }))).rejects.toSatisfy((e) => code(e) === "ERR_FORBIDDEN");
+    const other = await person(await tenant(), "owner");
+    for (const k of ["k1", "k2"] as const) expect(await as(other, (db) => kpiWeeks(db, { kpi: k, from: day(-6), to: day(0) }))).toEqual([{ from: day(-6), to: day(0), total: null, by_dim: {}, by_branch: {} }]);
   });
 
   it("K2 / K3 readers, PR-33a: the S11 session counts at the executing branch B (600,000); the sale at the selling branch A — package 3,000,000 + two 600,000 lines − the 400,000 refund = 3,800,000", async () => {
@@ -684,7 +700,7 @@ describe("T-107 slice 2: settled K1 and S11 attribution on facts persisted by th
       await ins("2026-10-10 10:00", "rescheduled", "2026-10-09 10:00", target); // → out
     });
     const r = await as(own, (db) => kpi(db, { kpi: "k12", ...P4 }));
-    expect([r.by_dim, r.extra]).toEqual([{ booked: 5, no_show: 1, late_cancel: 1 }, { booked: 5, failed: 2 }]);
+    expect([r.by_dim, r.extra]).toEqual([{ booked: 5, no_show: 1, late_cancel: 1 }, { booked: 5, failed: 2, clinic_cause: 0, doctor_decision: 0, since: "2026-12-24" }]); // 0235: no stored cause, the figure as before
   });
 
   it("K14 (decision 3 (a)): opening-hours leads only; median and both on-time shares (15 minutes literal, SET-20 configured 30)", async () => {
@@ -721,6 +737,9 @@ describe("T-107 slice 2: settled K1 and S11 attribution on facts persisted by th
           [t.tenantId, t.b1, doc.staffId, d, s, e, k, own.staffId]);
       await h.admin.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'leave', '2026-10-15', '2026-10-15', 'Cuti uji', $4)`,
         [t.tenantId, t.b1, doc.staffId, own.staffId]);
+      // a leave of the 14th that was cancelled again takes nothing off
+      await h.admin.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by, cancelled_at, cancelled_by, cancel_reason)
+        values ($1, $2, $3, 'leave', '2026-10-14', '2026-10-14', 'Cuti uji', $4, now(), $4, 'Batal uji')`, [t.tenantId, t.b1, doc.staffId, own.staffId]);
       // booked 10:00–11:00 (arrived) and 14:00–14:30 (cancelled → out)
       await h.admin.query(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as, state_changed_at, state_changed_by)
         values ($1, $2, $3, $4, $5, $6, $7, 'arrived', 'phone', $8, 'fo_cashier', $6, $8)`, [t.tenantId, t.b1, pid, svcV, doc.staffId, at("2026-10-14 10:00"), at("2026-10-14 11:00"), own.staffId]);
@@ -866,6 +885,27 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
     await billPaid(w, pid, null, [{ itemId: pv.itemId, quantity: 1 }], 1_200_000);
     const r = await k(w, "k5");
     expect([r.total, r.by_dim]).toEqual([1_500_000, { patient_balance: 300_000, package_liability: 1_200_000, packages_expiring_30: 1_200_000 }]);
+    // the same expiry slice from the roll-forward (0478), which Ringkasan Keuangan reads instead of K5
+    const slice = (o: object) => as(w.own, async (db) => (await rollforward(db, { ...PER(), ...o })).packages_expiring_30);
+    expect(await slice({})).toBe(1_200_000);
+    expect([await slice({ branchId: w.t.b1 }), await slice({ branchId: w.t.b2 })]).toEqual([1_200_000, 0]);
+    // 0622: a past period keeps what it said: a package extended or closed after it was about to expire then (one transaction, rolled back)
+    await h.admin.query("begin");
+    try {
+      await h.admin.query("set local session_replication_role = replica");
+      await h.admin.query(`select set_config('app.tenant_id', $1, true), set_config('app.staff_id', $2, true), set_config('app.roles', 'owner', true)`, [w.t.tenantId, w.own.staffId]);
+      const at = async (to: string) => (await h.admin.query(`select (subledger_rollforward($1, $2, null) ->> 'packages_expiring_30')::int a, coalesce((dashboard_kpi('k5', $1, $2, null, false) #>> '{by_dim,packages_expiring_30}')::int, 0) b`, [PER().from, to])).rows[0];
+      expect(await at(today())).toEqual({ a: 1_200_000, b: 1_200_000 });
+      await h.admin.query(`with x as (insert into package_extensions (tenant_id, branch_id, package_id, kind, days, lost_from, lost_until, old_end, new_end, reason, command_key, created_by, created_as, created_at)
+        select tenant_id, sold_branch_id, id, 'clinic', 60, current_date, current_date + 59, validity_end, validity_end + interval '60 days', 'Klinik tutup', gen_random_uuid()::text, created_by, 'owner', now() + interval '1 day' from packages where tenant_id = $1 returning package_id, new_end)
+        update packages p set validity_end = x.new_end from x where x.package_id = p.id`, [w.t.tenantId]);
+      expect(await at(today())).toEqual({ a: 1_200_000, b: 1_200_000 });
+      expect(await at(PER().to)).toEqual({ a: 0, b: 0 }); // the period that holds the extension reads the new end
+      await h.admin.query(`update packages set state = 'cancelled', closed_at = now() + interval '1 day', close_reason = 'Dibatalkan', paid_unused_moved = 0, remainder_cancelled = 0 where tenant_id = $1`, [w.t.tenantId]);
+      expect(await at(today())).toEqual({ a: 1_200_000, b: 1_200_000 });
+    } finally {
+      await h.admin.query("rollback");
+    }
     // drill-down: the money rows (not the expiry slice, a sub-view of the package rows) sum to the total
     expect(r.rows!.filter((x) => x.dim !== "packages_expiring_30" && x.dim !== "incomplete").reduce((a, x) => a + x.amount, 0)).toBe(r.total);
   });
@@ -920,6 +960,11 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
     const r = await k(w, "k7");
     expect([r.total, r.by_dim]).toEqual([1_000_000 - 30_000 - 100_000, { treatment: 1_000_000, material_cost: -30_000, performer_commission: -100_000, estimasi: 1 }]);
     expect(r.rows!.filter((x) => ["treatment", "material_cost", "product_cost", "performer_commission"].includes(x.dim)).reduce((a, x) => a + x.amount, 0)).toBe(r.total);
+    // a commission taken back later costs less: the correction (stored below zero) raises the contribution of its own day
+    await h.admin.query(`insert into commission_adjustments (tenant_id, branch_id, entitlement_id, staff_id, amount, cause, fact_kind, fact_id, after_payout)
+      select tenant_id, branch_id, id, staff_id, -20000, 'performer_correction', 'performer_correction', gen_random_uuid(), false from commission_entitlements where tenant_id = $1 limit 1`, [w.t.tenantId]);
+    const after = await k(w, "k7");
+    expect([after.total, after.by_dim!.performer_commission]).toEqual([r.total! + 20_000, -80_000]);
   });
 
   it("K8 Konsultasi jadi pembelian: two consultation visits, one buys a product (fee waived by purchase), one is charged the fee → 1 of 2", async () => {
@@ -950,6 +995,11 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
     const r = await k(w, "k8");
     expect([r.by_dim, r.total]).toEqual([{ consultation: 2, purchase: 1 }, null]);
     expect(new Set(r.rows!.map((x) => x.source_id))).toEqual(new Set([a.v, b.v]));
+    // a fee waived for another reason (a session of a package) is a consultation without a purchase
+    const c = await consult();
+    await h.admin.query(`insert into consultation_fees (tenant_id, branch_id, visit_id, patient_id, state, waiver, decided_by, decided_as, command_key)
+      select tenant_id, branch_id, $2::uuid, $3::uuid, 'waived', 'package_session', decided_by, decided_as, 'k8-package-' || $2::text from consultation_fees where visit_id = $1`, [a.v, c.v, c.pid]);
+    expect((await k(w, "k8")).by_dim).toEqual({ consultation: 3, purchase: 1 });
   });
 
   it("K11 Kunjungan kedua: three new patients this period; one returns (a second, closed visit) → 1 of 3; a merged duplicate's visit is the survivor's", async () => {
@@ -1041,6 +1091,7 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
     const lines = (await as(w.ph, (db) => getCount(db, countId))).lines;
     // `ok` counted 0.5 % below (under the SET-43 2 % threshold → applied, a variance line); `same` counted exactly (no variance)
     for (const l of lines) await as(w.ph, (db) => recordCount(db, key(), countId, l.id, l.item_id === ok ? "19.9" : String(l.system_qty)));
+    await as(w.ph, (db) => explain(db, countId));
     expect((await as(w.ph, (db) => submitCount(db, key(), countId, "Opname rutin"))).state).toBe("applied");
     const r = await k(w, "k18");
     expect(r.by_dim).toEqual({ below_min: 1, expiring: 1, variance: 1 });
@@ -1191,7 +1242,41 @@ describe("T-107 r3: review 3ba1bf52 findings", () => {
     await h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1`, [v]);
     const day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
     const r = await as(own, (db) => kpi(db, { kpi: "k4", from: day, to: day }));
-    expect([r.total, r.extra]).toEqual([null, { undated_cancellations: 0, complete: true }]); // 600,000 − 250,000 paid − 350,000 cancelled = 0
+    expect([r.total, r.extra]).toEqual([null, { undated_cancellations: 0, complete: true, since: "2026-12-24" }]); // 600,000 − 250,000 paid − 350,000 cancelled = 0
+  });
+
+  it("0252: items taken off a bill (Batalkan Item) count from their own day: K4 of October stays, the rest of a cancellation nobody dated is still said", async () => {
+    const w = await r3world();
+    const L = [await k4Line(w, 600_000), await k4Line(w, 400_000)];
+    const sales = async (from: string, to: string) => {
+      const sold = (await h.admin.query(`select coalesce(sum(case kind when 'invoice' then amount else -amount end), 0)::float8 s from report_sale_facts($1) where day between $2 and $3`, [w.t.tenantId, from, to])).rows[0].s;
+      return [Number((await as(w.own, (db) => kpi(db, { kpi: "k3", from, to }))).total), sold];
+    };
+    const [sold] = await sales("2026-10-01", "2026-10-31");
+    const off = (line: { inv: string; line: string }, amount: number, day: string) => h.admin.query(
+      `insert into invoice_line_take_offs (tenant_id, branch_id, invoice_id, invoice_line_id, quantity, cancelled_amount, moved_amount, covered_amount, cause, reason, command_key, taken_by, taken_as, taken_at)
+       values ($1, $2, $3, $4, 1, $5, 0, 0, 'patient', 'Pasien batal', $6, $7, 'fo_cashier', $8)`, [w.t.tenantId, w.t.b1, line.inv, line.line, amount, `off-${key()}`, w.own.staffId, at(day)]);
+    await seedRaw(["invoice_lines"], async () => {
+      await h.admin.query(`update invoice_lines set cancelled_amount = 500000 where id = $1`, [L[0].line]);
+      await off(L[0], 200_000, "2026-10-20 10:00");
+      await off(L[0], 300_000, "2026-10-31 23:59");
+      await h.admin.query(`update invoice_lines set cancelled_amount = 400000 where id = $1`, [L[1].line]);
+      await off(L[1], 400_000, "2026-11-01 00:00"); // midnight WIB: the next day
+    });
+    const oct = await k4(w.own);
+    expect([oct.total, oct.extra]).toEqual([500_000, { undated_cancellations: 0, complete: true }]);
+    // K3: what was taken off unpaid was never sold, in the month of the take-off; the same figure as Laporan
+    expect(await sales("2026-10-01", "2026-10-31")).toEqual([sold - 500_000, sold - 500_000]);
+    expect(await sales("2026-11-01", "2026-11-01")).toEqual([-400_000, -400_000]);
+    const nov = await as(w.own, (db) => kpi(db, { kpi: "k4", from: "2026-11-01", to: "2026-11-01" }));
+    expect([nov.total, nov.extra]).toEqual([100_000, { undated_cancellations: 0, complete: true }]);
+    await seedRaw(["invoice_lines"], async () => { await h.admin.query(`update invoice_lines set cancelled_amount = 550000 where id = $1`, [L[0].line]); });
+    expect((await k4(w.own)).extra).toEqual({ undated_cancellations: 1, complete: false });
+    // the last test of this file compares every fixture with the bodies before 0187, which know no take-off
+    await seedRaw(["invoice_lines", "invoice_line_take_offs"], async () => {
+      await h.admin.query(`delete from invoice_line_take_offs where tenant_id = $1`, [w.t.tenantId]);
+      await h.admin.query(`update invoice_lines set cancelled_amount = 0 where tenant_id = $1`, [w.t.tenantId]);
+    });
   });
 
   it("F2 guard: a closed-visit line with a cancellation no dated fact explains makes K4 incomplete — no total, no aging, only the count", async () => {
@@ -1432,7 +1517,7 @@ describe("T-107 r3: review 3ba1bf52 findings", () => {
     const text = (k14: K14Extra) => renderToStaticMarkup(createElement(RoleHomeView, { data: home(k14) })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const html = text(x);
     expect(html).not.toMatch(/≤ 30 menit/);
-    expect(html).toMatch(/Dijawab sesuai SLA saat lead masuk 2 SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2/);
+    expect(html).toMatch(/Dijawab dalam batas waktu yang berlaku saat lead masuk 2 Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2/);
     expect(html).toMatch(/Dijawab ≤ 15 menit 1 dari 4 lead/);
     // the empty state is kept
     expect(text({ leads: 0, answered: 0, median_minutes: null, within_15m: 0, within_sla: 0, sla_minutes: 30, sla_mix: [] } as K14Extra)).toMatch(/Belum ada lead pada jam buka di periode ini/);
@@ -1604,7 +1689,7 @@ describe("T-107 K19 reader parity: target_list / target_mine equal the D-07 clos
       const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pid }));
       await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, lines));
       await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: total, cashTendered: total }]));
-      await as(fo, (db) => attributeSale(db, key(), invoiceId, { closingBcId: bc1.staffId }));
+      await as(fo, (db) => attributeSale(db, key(), invoiceId, { closingBcId: bc1.staffId, reason: "BC lupa dipilih saat bayar" }));
       return invoiceId;
     };
     const s1 = await sale([{ itemId: serum.itemId, quantity: 1 }, { itemId: sun.itemId, quantity: 1 }], 555_000);
@@ -1624,7 +1709,7 @@ describe("T-107 K19 reader parity: target_list / target_mine equal the D-07 clos
     await as(doc, (db) => signRecord(db, key(), examId, STEP));
     const ch = await as(fo, (db) => chargeConsultationFee(db, key(), cv));
     await as(fo, (db) => receivePayment(db, key(), ch.invoice_id, [{ method: "cash", amount: ch.amount, cashTendered: ch.amount }]));
-    await as(fo, (db) => attributeSale(db, key(), ch.invoice_id, { closingBcId: bc1.staffId }));
+    await as(fo, (db) => attributeSale(db, key(), ch.invoice_id, { closingBcId: bc1.staffId, reason: "BC lupa dipilih saat bayar" }));
     return { w, own, bc1, bc3, rf };
     } };
     }, () => dbWibMonth());
@@ -1650,6 +1735,20 @@ describe("T-107 K19 reader parity: target_list / target_mine equal the D-07 clos
     const mine = await as(bc1, (db) => myTarget(db, period));
     expect([mine.closing_value_actual, mine.target?.closing_value_target, mine.attainment_bps]).toEqual([5_122_000, 6_000_000, 8_536]);
   });
+});
+
+// Last, so every fixture above is in place.
+describe("HYG-AUDIT-109 dashboard readers", () => {
+  it("HYG-AUDIT-109 (0187): the windowed readers return what the bodies they replace return, for every fixture tenant", async () => {
+    const r = await expectReadersUnchanged(h.admin);
+    expect(r.tenants).toBeGreaterThan(1);
+    // the rewritten K9, K10 and K11 arms are reached
+    expect(Math.min(r.k9, r.k10, r.k11)).toBeGreaterThan(0);
+    // the roll-forward also at noon, 23:00 and 01:00 WIB of its last day, so the answer does not turn on the hour of the run
+    expect(r.hours).toBeGreaterThan(0);
+    expect(r).toMatchObject({ refused: [], edits: expect.arrayContaining(["edge0", "edge2", "edge3", "edge4", "edge5", "zones0", "zones3", "zones4", "late0", "late1", "merged0", "merged1", "merged2"]) });
+    expect(emptyReaders(r, ["k12", "k13", "k14", "k17", "k17 of a branch", "k18", "leads"])).toEqual([]);
+  }, 600_000);
 });
 
 // one harness for the whole file: the slice 2–4 block opens it, the slice 5 block reuses it; closed once, after both

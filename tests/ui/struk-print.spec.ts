@@ -117,7 +117,7 @@ async function run() {
         const outside = sec ? [...sec.querySelectorAll<HTMLElement>("*")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > innerWidth + 0.5 || b.left < -0.5); }).length : -1;
         return {
           found: !!sec,
-          overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+          overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
           sectionOverflow: sec ? Math.max(0, sec.scrollWidth - sec.clientWidth) : -1,
           preOverflow: pre ? Math.max(0, pre.scrollWidth - pre.clientWidth) : -1,
           outside,

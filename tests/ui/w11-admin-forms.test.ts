@@ -33,6 +33,7 @@ vi.mock("../../src/app/(app)/pengaturan/cabang/actions", () => ({
 vi.mock("../../src/app/(app)/staf/target/actions", () => ({ setTargetAction: vi.fn() }));
 
 const staf = await import("../../src/app/(app)/staf/forms");
+const { Drawer } = await import("../../src/components/ui/drawer");
 const privasi = await import("../../src/app/(app)/privasi/forms");
 const { CancelScheduled } = await import("../../src/app/(app)/katalog/harga-cabang/forms");
 const { RemoveClosure } = await import("../../src/app/(app)/pengaturan/cabang/forms");
@@ -77,7 +78,8 @@ describe("staf and pengguna-akses ask first", () => {
 describe("privasi asks first", () => {
   it("Terbitkan Versi Baru names the purpose and the version it becomes (latest + 1; 1 for a purpose with none)", () => {
     answer.current = {};
-    render(privasi.PublishText, { ctx, latest: { care_notice: 3 } });
+    const Sheet = (p: object) => createElement(Drawer, { open: true }, createElement(privasi.PublishTextForm, p as never));
+    render(Sheet, { ctx, latest: { care_notice: 3 }, s: {}, act: () => undefined, pending: false, hidden: null }); // the content of PublishText's sheet
     const ask = only().ask as (f: FormData) => string;
     expect(ask(fd({ purpose: "care_notice", body: "x" }))).toMatch(/^Terbitkan Layanan & rekam medis versi 4\?/);
     expect(ask(fd({ purpose: "marketing_wa", body: "x" }))).toMatch(/^Terbitkan Pesan promo WhatsApp versi 1\?/);
@@ -86,6 +88,22 @@ describe("privasi asks first", () => {
     answer.current = {};
     render(privasi.BreachStep, { ctx, id: ID, state: "notified", label: "kebocoran 1 Des 2026" });
     expect(only()).toMatchObject({ label: "Tutup Kebocoran", ask: expect.stringMatching(/^Tutup kebocoran 1 Des 2026\?/) });
+  });
+});
+
+describe("a breach shows one next step (S-people-8)", () => {
+  const buttons = (state: string, more: object) => {
+    answer.current = {};
+    const html = render(privasi.BreachStep, { ctx, id: ID, state, label: "kebocoran 1 Des 2026", ...more });
+    return [...html.matchAll(/<(?:a|button)\b[^>]*?data-variant="([^"]+)"[^>]*>(.*?)<\/(?:a|button)>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, "")]).filter(([, t]) => t);
+  };
+  it("open: judge it; assessed: the letter first, Tandai Diberitahukan only once a notice is on record", () => {
+    expect(buttons("open", { urgent: true })).toEqual([["default", "Tandai Sudah Dinilai"]]);
+    expect(buttons("assessed", { urgent: true })).toEqual([["default", "Buat Surat"], ["outline", "Tambah Pemberitahuan"]]);
+    expect(buttons("assessed", { urgent: true, notices: 1 })).toEqual([["default", "Tandai Diberitahukan"], ["outline", "Tambah Pemberitahuan"]]);
+  });
+  it("a breach that is not the most urgent one has no filled button", () => {
+    for (const s of ["open", "assessed", "notified", "not_notifiable", "closed"]) expect(buttons(s, { notices: 1 }).filter(([v]) => v === "default"), s).toEqual([]);
   });
 });
 

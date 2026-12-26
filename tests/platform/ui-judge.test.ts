@@ -36,6 +36,12 @@ describe("ui-judge", () => {
     expect(judge({ ...clean, flow: [], error: "boom" })).toBe(1);
     expect(judge({ ...clean, flow: [] }, "1")).toBe(1);
   });
+  it("counts every console error but the machine's own network change", () => {
+    const changed = "owner 390 /jadwal: Failed to load resource: net::ERR_NETWORK_CHANGED";
+    expect(judge({ ...clean, flow: [], console: [changed] })).toBe(0);
+    expect(judge({ ...clean, flow: [["a", false]], console: [changed] })).toBe(1);
+    expect(judge({ ...clean, flow: [], console: [changed, "Failed to load resource: net::ERR_CONNECTION_REFUSED"] })).toBe(1);
+  });
   it("fails a bad layout and a missing report", () => {
     expect(judge({ ...clean, flow: [], layout: { "x-390": { overflowX: 12 } } })).toBe(1);
     const empty = mkdtempSync(join(tmpdir(), "ui-judge-"));

@@ -117,13 +117,14 @@ export function dayClose(i: { tenantId: string; lifecycleState: unknown; setting
 export type Amount = { kind: "money"; rupiah: number } | { kind: "unavailable" };
 export type Count = { kind: "count"; value: number } | { kind: "unavailable" };
 export type BranchFigures = { name: string; k1: Amount; k2: Amount };
-export type DigestFacts = { clinic: string; businessDate: string; branches: BranchFigures[]; exceptions: Record<ExceptionKey, Count> };
+export type DigestFacts = { clinic: string; businessDate: string; branches: BranchFigures[]; payouts: { sum: Amount; times: Count }; exceptions: Record<ExceptionKey, Count> };
 
 const money = (v: unknown): Amount => (typeof v === "number" && Number.isSafeInteger(v) ? { kind: "money", rupiah: v } : { kind: "unavailable" });
 const cnt = (v: unknown): Count => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? { kind: "count", value: v } : { kind: "unavailable" });
 const label = (v: unknown, max: number) => (typeof v === "string" && v.trim() !== "" ? v.trim().replace(/\s+/g, " ").slice(0, max) : null);
 
-// Allowlist projection of the reader result. Reads exactly: clinic, branches[].name/.k1_rupiah/.k2_rupiah, exceptions.<EXCEPTIONS key>.
+// Allowlist projection of the reader result. Reads exactly: clinic, branches[].name/.k1_rupiah/.k2_rupiah, payouts.count/.rupiah,
+// exceptions.<EXCEPTIONS key>.
 export function projectFacts(raw: unknown, businessDate: string): DigestFacts | null {
   if (!raw || typeof raw !== "object" || !DATE.test(businessDate)) return null;
   const r = raw as Record<string, unknown>;
@@ -138,7 +139,8 @@ export function projectFacts(raw: unknown, businessDate: string): DigestFacts | 
   }
   const ex = (r.exceptions && typeof r.exceptions === "object" ? r.exceptions : {}) as Record<string, unknown>;
   const exceptions = Object.fromEntries(EXCEPTIONS.map((e) => [e.key, cnt(ex[e.key])])) as Record<ExceptionKey, Count>;
-  return { clinic, businessDate, branches, exceptions };
+  const po = (r.payouts && typeof r.payouts === "object" ? r.payouts : {}) as Record<string, unknown>;
+  return { clinic, businessDate, branches, payouts: { sum: money(po.rupiah), times: cnt(po.count) }, exceptions };
 }
 
 const nf = new Intl.NumberFormat("id-ID");
@@ -236,10 +238,11 @@ export function composeDigest(item: Pick<QueueItem, "channel" | "businessDate">,
   const exTotal: Count = Object.values(exAll).some((c) => c.kind === "unavailable") ? { kind: "unavailable" }
     : { kind: "count", value: Object.values(exAll).reduce((s, c) => s + (c as { value: number }).value, 0) };
   const lines: Line[] = [
-    [`Ringkasan harian ${f.clinic} — ${day}`],
+    [`Ringkasan harian ${f.clinic} · ${day}`],
     [],
-    ["Uang masuk (K1): ", { money: k1 }],
-    ["Layanan selesai (K2): ", { money: k2 }],
+    ["Uang masuk: ", { money: k1 }],
+    ["Layanan selesai: ", { money: k2 }],
+    ["Uang dikembalikan ke pasien: ", { money: f.payouts.sum }, ...(f.payouts.times.kind === "count" ? [" (", { count: f.payouts.times }, " kali)"] : [])], // rulebook 2 and 8: every payout, on the day the money left
     ...(f.branches.length > 1 ? [[], ["Per cabang:"], ...f.branches.map((b): Line => [`• ${b.name}: uang masuk `, { money: b.k1 }, ", layanan selesai ", { money: b.k2 }])] : []),
     [],
     ["Perlu ditangani: ", { count: exTotal }],
@@ -250,7 +253,7 @@ export function composeDigest(item: Pick<QueueItem, "channel" | "businessDate">,
   ];
   const text = renderLines(lines);
   const params = [f.clinic, day, rupiah(k1), rupiah(k2), showCount(exTotal)];
-  const subject = `Ringkasan harian ${f.clinic} — ${day}`;
+  const subject = `Ringkasan harian ${f.clinic} · ${day}`;
   // the subject, then the body as rendered: a forbidden match is exempt only wholly inside one figure
   const { spans } = renderWithSpans(lines);
   const g = guard([subject]);

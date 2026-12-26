@@ -14,9 +14,10 @@ import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval, requestApproval } from "../../src/modules/approvals/approvals";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { GROUPS, SETTING_BY_KEY, SETTINGS, shown } from "../../src/modules/settings/registry";
-import { cancelDraft, changeSetting, decideDraft, groupRows, keepHeld, SettingBoundsError, settingValue } from "../../src/modules/settings/settings";
-import { accentWorstRatio, boundsText, fromForm, parseWhole, type Spec, validate, type Value } from "../../src/modules/settings/spec";
+import { accessFor, cancelDraft, changeSetting, decideDraft, groupRows, keepHeld, SettingBoundsError, settingValue } from "../../src/modules/settings/settings";
+import { accentWorstRatio, boundsText, fromForm, parseWhole, rupiahOf, type Spec, validate, type Value } from "../../src/modules/settings/spec";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 
 let h: Harness;
 let app: pg.Pool;
@@ -104,7 +105,7 @@ describe("scenario PR-38", () => {
 
   it("a setting outside the decided list does not exist; fixed rules cannot be changed", async () => {
     const own = await person(A, ["owner"]);
-    for (const key of ["SET-99", "idle_lock", "ppn_rate", "SET-50"]) {
+    for (const key of ["SET-99", "idle_lock", "ppn_rate", "SET-54"]) {
       expect(await code(set(own, key, 1)), key).toBe("ERR_SETTING_NOT_ALLOWED");
       expect(await code(as(own, (db) => db.query(`select setting_set($1, null, '1'::jsonb, now(), 'tidak ada', false)`, [key])))).toBe("raw:P0422");
     }
@@ -114,12 +115,12 @@ describe("scenario PR-38", () => {
 });
 
 describe("registry (19 §5)", () => {
-  it("every SET-1–SET-49 row exists with its default, bounds and changers; the database equals the registry", async () => {
+  it("every SET-1–SET-53 row exists with its default, bounds and changers; the database equals the registry", async () => {
     const keys = new Set(SETTINGS.map((s) => s.key.split(".")[0]));
-    expect([...Array(49)].map((_, i) => `SET-${i + 1}`).filter((k) => !keys.has(k))).toEqual([]);
+    expect([...Array(53)].map((_, i) => `SET-${i + 1}`).filter((k) => !keys.has(k))).toEqual([]);
     const spec19 = readFileSync("tests/contracts/19-navigation-catalogue.md", "utf8");
     const rows19 = [...spec19.matchAll(/^\| (SET-\d+) \| ([^|]+) \|/gm)].map((m) => [m[1], m[2].trim()]);
-    expect(rows19).toHaveLength(49);
+    expect(rows19).toHaveLength(53);
     for (const [key, group] of rows19) {
       const def = SETTINGS.find((s) => s.key === key)!;
       expect(GROUPS.find((g) => g.slug === def.group)!.label, key).toBe(group);
@@ -165,7 +166,7 @@ describe("registry (19 §5)", () => {
         if (sub.key !== "SET-48") for (const r of named) if (!(key === "SET-31" && ((sub.key === "SET-31" && r === "owner") || (sub.key === "SET-31.layanan" && r === "facility_head")))) expect(sub.changers.includes(r), `${sub.key}: ${r} changes directly`).toBe(true);
       }
     }
-    expect(Object.keys(changedBy)).toHaveLength(49);
+    expect(Object.keys(changedBy)).toHaveLength(53);
     // The owner (07 ●) changes every row except SET-48 (pharmacist proposes, facility head
     // approves). SET-30 names the owner itself (with the facility head, two people).
     expect(SETTINGS.filter((x) => !x.changers.includes("owner")).map((x) => x.key).sort()).toEqual(["SET-48"]);
@@ -189,9 +190,9 @@ describe("registry (19 §5)", () => {
       ["SET-21", 80, "10–90 % batas Meta"],
       ["SET-22", { kunjungan_kedua: 60, tidak_datang: 90 }, "Kunjungan kedua: 14–365 hari; Tidak datang: 14–365 hari"],
       ["SET-23", [30, 14, 7], "1–3 nilai, masing-masing 1–90 hari, menurun"],
-      ["SET-27", { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 30 }, "Hitung item nilai tinggi: Harian / Mingguan / Bulanan; Hitung item lain: Harian / Mingguan / Bulanan; Peringatan hampir kedaluwarsa: 7–180 hari"],
+      ["SET-27", { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 180 }, "Hitung item nilai tinggi: Harian / Mingguan / Bulanan; Hitung item lain: Harian / Mingguan / Bulanan; Peringatan hampir kedaluwarsa: 90–180 hari"],
       ["SET-29", ["depan", "serong_45", "samping"], "1–6 nilai, masing-masing Depan / Serong 45° / Samping / Atas / Bawah (dagu) / Close-up area"],
-      ["SET-31", { merah: 15, kuning: 120, hijau: 8 }, "Merah: 5–60 menit; Kuning: 30–240 menit; Hijau: 4–24 jam kerja"],
+      ["SET-31", { merah: 15, kuning: 120, hijau: 8 }, "Merah: 5–15 menit; Kuning: 30–240 menit; Hijau: 4–24 jam kerja"],
       ["SET-31.layanan", 8, "1–24 jam kerja"],
       ["SET-35", { batas_sesi: 15 }, "Batas waktu sesi: 5–60 menit"],
       ["SET-38", 20, "5–120 menit"],
@@ -199,10 +200,14 @@ describe("registry (19 §5)", () => {
       ["SET-47", 90, "30–365 hari"],
       ["SET-48", { masa: 30, masa_akut: 7, jeda: 75, sebagian: 4 }, "Masa berlaku: 3–90 hari; Masa berlaku resep akut: 3–90 hari; Jeda isi ulang: 50–95 % perkiraan hari pakai; Penyerahan sebagian: 1–4 kali"],
       ["SET-49", 90, "0–90 hari"],
-      ["SET-1", { nama: null, aksen: "#0A6E86" }, "Nama tampil: Nama PT, atau 2–60 karakter; Warna aksen: warna hex dengan kontras ≥ 4,5:1 (UI-2)"],
+      ["SET-50", 10, "0–120 menit"],
+      ["SET-52", { aktif: true, rupiah: 100_000, hari: 30 }, "Diusulkan otomatis: Aktif / Nonaktif; Nilai voucher: minimal Rp10.000; Masa berlaku: 7–365 hari"],
+      ["SET-53", { aktif: false }, "Boleh diunduh untuk publikasi: Aktif / Nonaktif"],
+      ["SET-51", { aktif: false, jam: 24 }, "Dibuka di Halaman Pasien: Aktif / Nonaktif; Dijawab dokter paling lama: 1–72 jam"],
+      ["SET-1", { nama: null, aksen: "#0A6E86" }, "Nama tampil: Nama di situs atau nama PT, atau 2–60 karakter; Warna aksen: warna hex dengan kontras ≥ 4,5:1 (UI-2)"],
       ["SET-6", null, "Belum diisi, atau minimal Rp1"],
       ["SET-9", { dp_minimum: null, cicilan: true }, "DP minimum: Kosong, atau 0–100 %; Cicilan: Diizinkan / Tidak diizinkan"],
-      ["SET-14", { metode: ["tunai", "qris", "edc", "transfer", "saldo"], provider: "mock", link_jam: 24 }, "Metode bayar: 1–5 nilai, masing-masing Tunai / QRIS / EDC / Transfer / Saldo; Provider: Mock (belum ada mitra); Masa berlaku link bayar: 1–72 jam"],
+      ["SET-14", { metode: ["tunai", "qris", "edc", "transfer", "saldo"], provider: "mock", link_jam: 24 }, "Metode bayar: 1–6 nilai, masing-masing Tunai / QRIS / EDC / Transfer / Saldo / Paylater; Penyedia pembayaran online: Belum ada (hanya simulasi); Masa berlaku link bayar: 1–72 jam"],
       ["SET-19", { aftercare: 1, kepuasan: 7, rencana: 14, belum_jadwal: 21, pengingat: 3, isi_ulang: 5, ulang_tahun: false, batas_harian: 2 }, "Aftercare (H+): Nonaktif, atau 0–60 hari; Tindak lanjut kepuasan (H+): Nonaktif, atau 0–60 hari; Tindak lanjut rencana (H+): Nonaktif, atau 0–60 hari; Belum ada jadwal (H+): Nonaktif, atau 0–60 hari; Pengingat janji (H-): Nonaktif, atau 0–60 hari; Isi ulang produk (H- perkiraan habis): Nonaktif, atau 0–60 hari; Ucapan ulang tahun: Aktif / Nonaktif; Batas pesan per pasien: 1–5 pesan/hari"],
       ["SET-25", { metrik: "closing_rencana", periode: "bulanan" }, "Metrik: Nilai closing/bulan + rencana terpilih penuh; Periode: Bulanan / Triwulan"],
       ["SET-37", { ringkasan: null, penerima: ["owner"] }, "Ringkasan harian pukul: Nonaktif, atau 17:00–23:00; Penerima laporan terjadwal: 1–4 nilai, masing-masing Owner / Admin Pusat / Keuangan / Manajer"],
@@ -228,11 +233,13 @@ describe("registry (19 §5)", () => {
     const ALL: Role[] = ["owner", "admin_pusat", "manager", "facility_head", "records_officer", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist", "pharmacist", "finance", "marketing", "purchasing", "auditor"];
     const people = new Map<Role, P>();
     for (const r of ALL) people.set(r, await person(A, [r], TENANT_WIDE.includes(r) ? undefined : A.b1));
+    // 0196 (FLOW-01): and, read-only, a row whose drafts the role approves: SET-48, the only one its approver does not change alone.
+    const decides = (r: Role, key: string) => key === "SET-48" && (r === "owner" || r === "facility_head");
     for (const r of ALL) {
       const p = people.get(r)!;
       for (const g of GROUPS) {
         const shown = (await as(p, (db) => groupRows(db, r, g.slug, TENANT_WIDE.includes(r) ? null : A.b1))).map((x) => x.def.key).sort();
-        const expected = SETTINGS.filter((x) => x.group === g.slug && !x.hidden && (x.changers.includes(r) || x.drafts.some((d) => d.by === r))).map((x) => x.key).sort();
+        const expected = SETTINGS.filter((x) => x.group === g.slug && !x.hidden && (x.changers.includes(r) || x.drafts.some((d) => d.by === r) || decides(r, x.key))).map((x) => x.key).sort();
         expect(shown, `${r} ${g.slug}`).toEqual(expected);
       }
       // One tenant row and one branch row per role outside its rights are refused by the database.
@@ -324,6 +331,9 @@ describe("registry (19 §5)", () => {
     expect(parseWhole("1.500.000", true)).toBe(1_500_000);
     expect(parseWhole("500.000", true)).toBe(500_000);
     for (const junk of ["1e3", "0x1F", "", "1,5", "1.5", "12.34"]) expect(typeof parseWhole(junk, true), junk).toBe("string");
+    // more digits than a number holds exactly: refused, not stored as the amount beside it
+    for (const many of ["9007199254740993", "9.007.199.254.740.993", "1" + "0".repeat(309)]) expect([typeof parseWhole(many, true), rupiahOf(many)], many).toEqual(["string", NaN]);
+    expect(rupiahOf("9.007.199.254.740.991")).toBe(Number.MAX_SAFE_INTEGER);
     const form = (fields: Record<string, string[]>) => [(k: string) => fields[k]?.[0] ?? null, (k: string) => fields[k] ?? []] as const;
     const s8 = (SETTING_BY_KEY.get("SET-8") as { spec: Spec }).spec;
     expect(validate(s8, fromForm(s8, ...form({ v: ["36.5"] }), "v"))?.message).toBe("Nilai harus 30–1095 hari.");
@@ -346,7 +356,7 @@ describe("registry (19 §5)", () => {
       ["SET-22", { kunjungan_kedua: 90, tidak_datang: 60 }, /Kunjungan kedua harus lebih kecil dari Tidak datang/],
       ["SET-43", { void: "owner", selisih_opname: 2, po_owner: 1, musnah_kedua_kejadian: 9, musnah_kedua_bulan: 50, musnah_owner: 5 }, /\(per kejadian\) tidak boleh melewati Pemusnahan: owner mulai/],
       ["SET-43", { void: "owner", selisih_opname: 2, po_owner: 1, musnah_kedua_kejadian: 9, musnah_kedua_bulan: 5, musnah_owner: 10 }, /\(per kejadian\) tidak boleh melewati Pemusnahan: persetujuan kedua mulai \(per bulan\)/],
-      ["SET-31", { merah: 40, kuning: 40, hijau: 8 }, /Merah harus lebih kecil dari Kuning/],
+      ["SET-31", { merah: 16, kuning: 40, hijau: 8 }, /Merah.*5–15/],
       ["SET-44", { k: "day", v: 29 }, /Tanggal.*1–28/],
       ["SET-40", { prefiks_loket: "a", prefiks_ruang: "B", suara: false, orientasi: "landscape" }, /1–3 huruf kapital/],
     ];
@@ -354,7 +364,7 @@ describe("registry (19 §5)", () => {
     // The passing side of the ordered pairs (equal allowed for ≤, strictly less for <).
     const s43 = (SETTING_BY_KEY.get("SET-43") as { spec: Spec }).spec;
     expect(validate(s43, { void: "owner", selisih_opname: 2, po_owner: 1, musnah_kedua_kejadian: 5, musnah_kedua_bulan: 5, musnah_owner: 5 })).toBeNull();
-    expect(validate((SETTING_BY_KEY.get("SET-31") as { spec: Spec }).spec, { merah: 29, kuning: 30, hijau: 8 })).toBeNull();
+    expect(validate((SETTING_BY_KEY.get("SET-31") as { spec: Spec }).spec, { merah: 15, kuning: 30, hijau: 8 })).toBeNull();
     // Accent input is upper-cased before validation; NBSP edges are whitespace on both sides.
     const s1 = (SETTING_BY_KEY.get("SET-1") as { spec: Spec }).spec;
     expect(fromForm(s1, ...form({ "v.aksen": ["#0a6e86"] }), "v")).toEqual({ nama: null, aksen: "#0A6E86" });
@@ -377,14 +387,42 @@ describe("registry (19 §5)", () => {
 });
 
 describe("DEC-138 (2) and (1): rows hidden until their feature exists; read-only rows; SET-35 without a signing method", () => {
-  it("SET-49 is absent from Pengaturan for every role; the value row stays seeded and readable", async () => {
-    expect(SETTINGS.filter((x) => x.hidden).map((x) => x.key).sort()).toEqual(["SET-49"]);
+  it("no row is hidden: SET-15 shows since P08 lets the front office release a late slot; SET-49 shows since P18 built the package extension", async () => {
+    expect(SETTINGS.filter((x) => x.hidden).map((x) => x.key).sort()).toEqual([]);
     const own = await person(A, ["owner"]);
     const uang = (await as(own, (db) => groupRows(db, "owner", "uang", null))).map((r) => r.def.key);
-    expect(uang).not.toContain("SET-49");
+    expect(uang).not.toContain("SET-15");
+    expect(uang).toContain("SET-49");
     expect(uang).toContain("SET-43");
-    // Still in setting_defs (no history is dropped) and read with its default.
     expect(await as(own, (db) => settingValue(db, "SET-49"))).toBe(90);
+  });
+
+  it("N13: a field nothing reads is not shown (SET-40 prefiks_ruang), SET-7 shows its number again (P21); a save keeps its stored value", async () => {
+    const own = await person(A, ["owner"]);
+    for (const [k, group, field, left] of [["SET-40", "antrean", "prefiks_ruang", ["prefiks_loket", "suara", "orientasi"]]] as const) {
+      const view = shown(SETTING_BY_KEY.get(k)!);
+      expect(view.kind === "value" && view.spec.t === "obj" && view.spec.f.map((f) => f.k), k).toEqual(left);
+      expect((await as(own, (db) => groupRows(db, "owner", group, null))).some((r) => r.def.key === k), k).toBe(true);
+      expect(JSON.stringify(view.kind === "value" && view.spec), k).not.toContain(field);
+    }
+    const seven = shown(SETTING_BY_KEY.get("SET-7")!);
+    expect(seven.kind === "value" && seven.spec.t === "obj" && seven.spec.f.map((f) => f.k)).toEqual(["jumlah", "hari"]);
+  });
+
+  it("P01: the unread field of SET-16 is not shown, SET-15 is again (P08); SET-48 shows all four again (P17); what is stored stays, also after a save", async () => {
+    const C = await tenant();
+    const own = await person(C, ["owner"]);
+    const b = C.b2;
+    await as(own, (db) => changeSetting(db, { key: "SET-15", branchId: b, value: 25, reason: "Nilai lama" }));
+    expect((await as(own, (db) => groupRows(db, "owner", "jadwal", b))).map((r) => r.def.key)).toContain("SET-15");
+    expect(await as(own, (db) => settingValue(db, "SET-15", b))).toBe(25);
+    for (const [k, left] of [["SET-16", ["horizon", "batas"]], ["SET-48", ["masa", "masa_akut", "jeda", "sebagian"]]] as const) {
+      const view = shown(SETTING_BY_KEY.get(k)!);
+      expect(view.kind === "value" && view.spec.t === "obj" && view.spec.f.map((f) => f.k), k).toEqual(left);
+    }
+    await as(own, (db) => changeSetting(db, { key: "SET-16", branchId: b, value: { horizon: 20, batas: 3, dp_pasien_baru: true }, reason: "Nilai lama" }));
+    expect(await as(own, (db) => keepHeld(db, "SET-16", b, { horizon: 21, batas: 3 }))).toEqual({ horizon: 21, batas: 3, dp_pasien_baru: true });
+    expect(await as(own, (db) => keepHeld(db, "SET-48", null, { masa: 45, masa_akut: 5, jeda: 80, sebagian: 3 }))).toEqual({ masa: 45, masa_akut: 5, jeda: 80, sebagian: 3 });
   });
 
   it("DEC-145 (2): SET-41 is back in Pengaturan with only cicilan_maks; a save keeps the stored mundur", async () => {
@@ -442,7 +480,7 @@ describe("who changes what (07, 19 §5 'Changed by')", () => {
     expect(await as(fo, (db) => groupRows(db, "fo_cashier", "jadwal", A.b1))).toEqual([]);
     const mgr = await person(A, ["manager"], A.b1);
     expect(await code(set(mgr, "SET-8", 400))).toBe("ERR_FORBIDDEN");
-    expect((await as(mgr, (db) => groupRows(db, "manager", "jadwal", A.b1))).map((r) => r.def.key).sort()).toEqual(["SET-15", "SET-38"]);
+    expect((await as(mgr, (db) => groupRows(db, "manager", "jadwal", A.b1))).map((r) => r.def.key).sort()).toEqual(["SET-15", "SET-38", "SET-50"]);
   });
 
   it("a branch role changes its own branch only; a branch value overrides the tenant value", async () => {
@@ -500,7 +538,11 @@ describe("who changes what (07, 19 §5 'Changed by')", () => {
     // A second draft while one waits is refused; the drafter cannot decide its own draft.
     expect(await code(as(ap, (db) => changeSetting(db, { key: "SET-7", branchId: null, value: { jumlah: 3, hari: 14 }, reason: "Usulan lain" })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     expect(await code(as(ap, (db) => decideDraft(db, d.approvalId!, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
+    // 0196: the approver sees the changed fields in the settings' own words, old → new, before and after the decision
+    const seen = await as(own, (db) => shownSubject(db, "owner", d.approvalId!));
+    expect([seen?.changes.map((c) => [c.before.split(" ")[0], c.after.split(" ")[0]]), seen?.link?.href]).toEqual([[["1", "2"], ["7", "14"]], "/pengaturan/uang"]);
     expect(await as(own, (db) => decideDraft(db, d.approvalId!, true))).toBe("approved");
+    expect((await as(own, (db) => shownSubject(db, "owner", d.approvalId!)))?.changes).toEqual(seen?.changes);
     expect(await as(own, (db) => settingValue(db, "SET-7"))).toEqual({ jumlah: 2, hari: 14 });
     // The version's own audit trail records the proposal and its application.
     expect((await h.admin.query(`select reason_code from audit_events where object_id = $1 order by seq`, [d.versionId])).rows.map((r) => r.reason_code)).toEqual(["setting_drafted", "setting_draft_applied"]);
@@ -527,7 +569,11 @@ describe("who changes what (07, 19 §5 'Changed by')", () => {
     const fh = await person(A, ["facility_head"], A.b1);
     const own = await person(A, ["owner"]);
     expect(await code(set(fh, "SET-48", { masa: 30, masa_akut: 7, jeda: 80, sebagian: 4 }))).toBe("ERR_FORBIDDEN");
+    // 0196 (FLOW-01): the approver opens the row from Persetujuan, read-only; a doctor sees no such row
+    expect((await as(fh, (db) => groupRows(db, "facility_head", "klinis", null))).find((r) => r.def.key === "SET-48")?.access).toEqual({ mode: "decide" });
+    expect(accessFor(SETTING_BY_KEY.get("SET-48")!, "doctor")).toBeNull();
     const d = await as(ph, (db) => changeSetting(db, { key: "SET-48", branchId: null, value: { masa: 30, masa_akut: 7, jeda: 80, sebagian: 4 }, reason: "Jeda isi ulang 80%" }));
+    expect(await as(fh, (db) => shownSubject(db, "facility_head", d.approvalId!))).toMatchObject({ changes: [{ label: "Jeda isi ulang" }], link: { href: "/pengaturan/klinis" } });
     expect(d.state).toBe("draft");
     expect(await code(as(own, (db) => decideDraft(db, d.approvalId!, true)))).toBe("ERR_FORBIDDEN");
     expect(await as(fh, (db) => decideDraft(db, d.approvalId!, true))).toBe("approved");

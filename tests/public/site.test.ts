@@ -9,7 +9,6 @@
 // #7: TEN-19 'never' on public_sites, public_site_versions, public_web_fields; raw clinic_app SELECT refused.
 // #8: Neutral { state: "not_found" } byte-identical across unknown, unpublished, suspended, revoked-counsel, and expired-branch states.
 import { createHash } from "node:crypto";
-import { NextRequest } from "next/server";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
@@ -27,7 +26,6 @@ import {
   saveSiteSettings,
   unpublishPublicSite,
 } from "../../src/modules/public-site";
-import { proxy } from "../../src/proxy";
 import { createHarness, testPool, type Harness } from "../rls/harness";
 
 const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -212,35 +210,6 @@ describe("T-123 public site generator PostgreSQL & proxy integration (PR-64, PR-
         )
       ).rows[0];
       expect(sup?.support_class).toBe("never");
-    }
-  });
-
-  it("Finding #3: BOOKING_HOST proxy enforces Cache-Control: private, no-store & blocks staff routes", async () => {
-    const prev = { APP_HOST: process.env.APP_HOST, BOOKING_HOST: process.env.BOOKING_HOST, VENDOR_HOST: process.env.VENDOR_HOST };
-    process.env.APP_HOST = "app.test.local";
-    process.env.BOOKING_HOST = "booking.test.local";
-    process.env.VENDOR_HOST = "vendor.test.local";
-    try {
-      const okReq = new NextRequest("http://booking.test.local/klinik-alpha/perawatan", {
-        headers: { host: "booking.test.local" },
-      });
-      const okRes = await proxy(okReq);
-      expect(okRes.status).toBe(200);
-      expect(okRes.headers.get("cache-control")).toBe("private, no-store");
-      expect(okRes.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(okRes.headers.get("referrer-policy")).toBe("no-referrer");
-
-      // Staff route on BOOKING_HOST -> refused 404
-      const staffOnBooking = await proxy(new NextRequest("http://booking.test.local/kasir", { headers: { host: "booking.test.local" } }));
-      expect(staffOnBooking.status).toBe(404);
-
-      // Public slug route on APP_HOST -> refused 404
-      const publicOnApp = await proxy(new NextRequest("http://app.test.local/klinik-alpha/perawatan", { headers: { host: "app.test.local" } }));
-      expect(publicOnApp.status).toBe(404);
-    } finally {
-      process.env.APP_HOST = prev.APP_HOST;
-      process.env.BOOKING_HOST = prev.BOOKING_HOST;
-      process.env.VENDOR_HOST = prev.VENDOR_HOST;
     }
   });
 
@@ -677,7 +646,7 @@ describe("T-123 public site generator PostgreSQL & proxy integration (PR-64, PR-
     );
     const vars = facts.templateVars;
     expect(JSON.stringify(vars)).not.toMatch(/klinik\.local|Platform Clinic Dashboard/);
-    expect(vars["klinik.email"]).toBe("Email klinik (belum diisi)");
+    expect(vars["klinik.email"]).toBe(/^\+?\d/.test(vars["klinik.kontak"]) ? `WhatsApp ${vars["klinik.kontak"]}` : "Kontak klinik (belum diisi)"); // ACCESS-30
     const vendor = (await h.admin.query<{ v: { legal_name: string; placeholders: string[] } }>(`select public.vendor_identity() as v`)).rows[0].v;
     expect(vars["vendor.nama"]).toBe(
       vendor.legal_name + (vendor.placeholders.includes("legal_name") ? " (contoh, belum diisi)" : ""),

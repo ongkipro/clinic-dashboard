@@ -1,4 +1,4 @@
-// Settings registry (PR-38, 19 §5, B-24, P-22): every SET-1–SET-49 row with its group,
+// Settings registry (PR-38, 19 §5, B-24, P-22): every SET-1–SET-53 row with its group,
 // scope, value spec and bounds, researched default and its source, who changes it directly
 // and who may only draft it for an approver (07 "Tenant/branch settings"). This file is
 // the single source: migration 0028 seeds `setting_defs` from it (tests/settings keep the
@@ -74,9 +74,9 @@ export const SETTINGS: SettingDef[] = [
   {
     key: "SET-1", group: "klinik", label: "Profil klinik (nama tampil, warna aksen)", scope: "tenant", changers: ["owner", "admin_pusat"], drafts: [],
     kind: "value",
-    spec: obj([["nama", "Nama tampil", O({ t: "text", min: 2, max: 60, hint: "2–60 karakter" }, "Nama PT")], ["aksen", "Warna aksen", { t: "accent" }]]),
+    spec: obj([["nama", "Nama tampil", O({ t: "text", min: 2, max: 60, hint: "2–60 karakter" }, "Nama di situs atau nama PT")], ["aksen", "Warna aksen", { t: "accent" }]]),
     default: { nama: null, aksen: "#0A6E86" }, source: { kind: "decision", ref: "D-16" },
-    note: "Logo diunggah di Situs Klinik (UI-8). Aksen diterima bila kontras ≥ 4,5:1 (UI-2).",
+    note: "Nama ini tampil di menu, struk, surat dan pesan untuk pasien. Nama PT tetap ada di bawahnya, dan di depan pada struk PKP. Logo diunggah di Situs Klinik (UI-8). Aksen diterima bila kontras ≥ 4,5:1 (UI-2).",
   },
   { key: "SET-2", group: "klinik", label: "Jam buka, hari libur, tutup khusus", scope: "branch", changers: ["admin_pusat", "manager"], drafts: [], kind: "ref", defaultText: "Dari onboarding", boundsText: "Rentang jam yang valid", href: "/pengaturan/cabang/jam", owner: "Jam Operasional & Libur" },
   { key: "SET-3", group: "klinik", label: "Zona waktu cabang", scope: "branch", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Kota cabang (WIB/WITA/WIT)", boundsText: "Zona Indonesia", href: "/pengaturan/cabang", owner: "Data Cabang" },
@@ -114,7 +114,7 @@ export const SETTINGS: SettingDef[] = [
     default: { dp_booking: false, batas_ubah: 24 }, source: { kind: "decision", ref: "CD-06" }, note: "Nilai per layanan diatur di Master Layanan.",
   },
   {
-    key: "SET-11", group: "uang", label: "Penyetuju refund tunai", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
+    key: "SET-11", group: "uang", label: "Penyetuju refund uang", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: { t: "enum", of: [{ v: "owner", l: "Owner" }, { v: "owner_manager", l: "Owner + Manajer" }] }, default: "owner", source: { kind: "decision", ref: "CD-08" },
   },
   {
@@ -124,15 +124,21 @@ export const SETTINGS: SettingDef[] = [
     default: { fo_persen: 0, manajer_persen: 10, manajer_rupiah: 500_000 }, source: { kind: "decision", ref: "CD-37" }, note: "Persen dan rupiah dihitung, yang lebih kecil berlaku. Owner tanpa batas.",
   },
   {
+    // VF-5 (0528): what Tindak Lanjut proposes once a friend's first paid visit is over; the limits of SET-12 hold when it is given.
+    key: "SET-52", group: "uang", label: "Voucher terima kasih mengajak teman", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
+    kind: "value", spec: obj([["aktif", "Diusulkan otomatis", { t: "bool" }], ["rupiah", "Nilai voucher", { t: "rupiah", min: 10_000 }], ["hari", "Masa berlaku", I(7, 365, "hari")]]),
+    default: { aktif: true, rupiah: 100_000, hari: 30 }, source: { kind: "decision", ref: "19 §5 SET-52" },
+  },
+  {
     key: "SET-13", group: "uang", label: "Ambang selisih kas untuk eskalasi ke owner", scope: "branch", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: { t: "rupiah", min: 0, max: 1_000_000 }, default: 50_000, source: P25, note: "Setiap selisih selalu perlu persetujuan manajer (BILL-18).",
   },
   {
-    key: "SET-14", group: "uang", label: "Metode bayar aktif, provider, masa berlaku link bayar", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
+    key: "SET-14", group: "uang", label: "Metode bayar aktif, penyedia pembayaran online, masa berlaku link bayar", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value",
     spec: obj([
-      ["metode", "Metode bayar", { t: "list", min: 1, max: 5, unique: true, of: { t: "enum", of: [{ v: "tunai", l: "Tunai" }, { v: "qris", l: "QRIS" }, { v: "edc", l: "EDC" }, { v: "transfer", l: "Transfer" }, { v: "saldo", l: "Saldo" }] } }],
-      ["provider", "Provider", { t: "enum", of: [{ v: "mock", l: "Mock (belum ada mitra)" }] }],
+      ["metode", "Metode bayar", { t: "list", min: 1, max: 6, unique: true, of: { t: "enum", of: [{ v: "tunai", l: "Tunai" }, { v: "qris", l: "QRIS" }, { v: "edc", l: "EDC" }, { v: "transfer", l: "Transfer" }, { v: "saldo", l: "Saldo" }, { v: "paylater", l: "Paylater" }] } }],
+      ["provider", "Penyedia pembayaran online", { t: "enum", of: [{ v: "mock", l: "Belum ada (hanya simulasi)" }] }],
       ["link_jam", "Masa berlaku link bayar", I(1, 72, "jam")],
     ]),
     default: { metode: ["tunai", "qris", "edc", "transfer", "saldo"], provider: "mock", link_jam: 24 }, source: { kind: "decision", ref: "CD-39, P-25" },
@@ -161,19 +167,20 @@ export const SETTINGS: SettingDef[] = [
   {
     key: "SET-49", group: "uang", label: "Perpanjangan paket oleh manajer", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: I(0, 90, "hari"), default: 90, source: { kind: "decision", ref: "19 §5 SET-49" }, note: "Paling banyak satu kali per paket; 0 = tidak diizinkan.",
-    hidden: "package extension by a manager: no extension command exists yet",
   },
 
   { key: "SET-39", group: "pajak", label: "Status PKP dan tanggal efektif; kategori pajak per item; pembulatan", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Non-PKP sampai ada bukti; pembulatan ke rupiah", boundsText: "PKP perlu catatan saran pajak (PR-24); tarif PPN tetap", href: "/kepatuhan", owner: "Register Kepatuhan" },
 
-  { key: "SET-15", group: "jadwal", label: "Lepas slot bila terlambat", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: O(I(5, 60, "menit")), default: null, source: { kind: "decision", ref: "CD-09, D-05" }, note: "Hanya melepas slot; sesi tidak pernah dipotong karena terlambat (BILL-24)." },
+  { key: "SET-15", group: "jadwal", label: "Lepas slot bila terlambat", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: O(I(5, 60, "menit")), default: null, source: { kind: "decision", ref: "CD-09, D-05" }, note: "From this time the front office may release the slot (0277, empty: 15 minutes); a session is never deducted for lateness (BILL-24)." },
   {
     key: "SET-16", group: "jadwal", label: "Booking online: horizon, batas H-, DP pasien baru", scope: "branch", changers: ["admin_pusat"], drafts: [],
     kind: "value", spec: obj([["horizon", "Horizon", I(1, 90, "hari")], ["batas", "Batas sebelum jadwal", I(0, 48, "jam")], ["dp_pasien_baru", "DP wajib pasien baru", { t: "bool" }]]),
     default: { horizon: 30, batas: 2, dp_pasien_baru: false }, source: P25, note: "Layanan yang bisa dibooking online ditandai di Master Layanan.",
+    held: { fields: ["dp_pasien_baru"], label: "Booking online: horizon, batas H-", why: "who pays a DP is chosen per service since P08 (0277, Master Layanan)" },
   },
   { key: "SET-17", group: "jadwal", label: "Tahan slot saat bayar DP", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "value", spec: I(5, 30, "menit"), default: 10, source: { kind: "research", ref: "§10.3" } },
   { key: "SET-38", group: "jadwal", label: "Peringatan pasien menunggu", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: I(5, 120, "menit"), default: 20, source: P25 },
+  { key: "SET-50", group: "jadwal", label: "Toleransi terlambat staf", scope: "branch", changers: ["admin_pusat", "manager"], drafts: [], kind: "value", spec: I(0, 120, "menit"), default: 10, source: { kind: "decision", ref: "PF-1 Kehadiran" }, note: "Datang lebih lambat dari jam mulai jadwal ditambah waktu ini tercatat terlambat." },
 
   {
     key: "SET-40", group: "antrean", label: "Prefiks nomor, panggilan suara, orientasi TV", scope: "branch", changers: ["manager"], drafts: [],
@@ -185,6 +192,7 @@ export const SETTINGS: SettingDef[] = [
       ["orientasi", "Orientasi TV", { t: "enum", of: [{ v: "landscape", l: "Mendatar" }, { v: "portrait", l: "Tegak" }] }],
     ]),
     default: { prefiks_loket: "A", prefiks_ruang: "B", suara: false, orientasi: "landscape" }, source: P25, note: "Layar antrean tidak pernah menampilkan nama pasien.",
+    held: { fields: ["prefiks_ruang"], label: "Prefiks nomor, panggilan suara, orientasi TV", why: "rooms have no queue numbers of their own yet" },
   },
 
   {
@@ -239,9 +247,9 @@ export const SETTINGS: SettingDef[] = [
     spec: obj([
       ["nilai_tinggi", "Hitung item nilai tinggi", { t: "enum", of: [{ v: "harian", l: "Harian" }, { v: "mingguan", l: "Mingguan" }, { v: "bulanan", l: "Bulanan" }] }],
       ["lainnya", "Hitung item lain", { t: "enum", of: [{ v: "harian", l: "Harian" }, { v: "mingguan", l: "Mingguan" }, { v: "bulanan", l: "Bulanan" }] }],
-      ["kedaluwarsa", "Peringatan hampir kedaluwarsa", I(7, 180, "hari")],
+      ["kedaluwarsa", "Peringatan hampir kedaluwarsa", I(90, 180, "hari")],
     ]),
-    default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 30 }, source: { kind: "decision", ref: "CD-22, K18" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
+    default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 180 }, source: { kind: "decision", ref: "CD-22, K18, STOCK-08" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
   },
 
   // DEC-138 (2): note templates are platform-managed in Release 1 (read-only row, no href).
@@ -255,7 +263,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "SET-30", group: "klinis", label: "Matriks delegasi", scope: "tenant", changers: ["facility_head", "owner"], drafts: [], note: "Penanggung jawab klinik dan owner, dua orang berbeda.", kind: "ref", defaultText: "Matriks bawaan RG-16 (CD-16)", boundsText: "Hanya lebih sempit dari tabel hukum; tidak pernah melewati cek kredensial", href: "/layanan", owner: "Master Layanan › Staf & Delegasi" },
   {
     key: "SET-31", group: "klinis", label: "Target respons keluhan klinis (triase)", scope: "tenant", changers: ["facility_head"], drafts: [],
-    kind: "value", spec: obj([["merah", "Merah", I(5, 60, "menit")], ["kuning", "Kuning", I(30, 240, "menit")], ["hijau", "Hijau", I(4, 24, "jam kerja")]], [["merah", "kuning"]]),
+    kind: "value", spec: obj([["merah", "Merah", I(5, 15, "menit")], ["kuning", "Kuning", I(30, 240, "menit")], ["hijau", "Hijau", I(4, 24, "jam kerja")]], [["merah", "kuning"]]),
     default: { merah: 15, kuning: 120, hijau: 8 }, source: { kind: "decision", ref: "CD-33" },
   },
   { key: "SET-31.layanan", group: "klinis", label: "Target respons keluhan layanan", scope: "tenant", changers: ["owner"], drafts: [], kind: "value", spec: I(1, 24, "jam kerja"), default: 8, source: { kind: "decision", ref: "CD-40" }, note: "Bagian layanan dari SET-31: 19 §5 memberi owner bagian ini (DEC-026)." },
@@ -268,8 +276,19 @@ export const SETTINGS: SettingDef[] = [
     spec: obj([["masa", "Masa berlaku", I(3, 90, "hari")], ["masa_akut", "Masa berlaku resep akut", I(3, 90, "hari")], ["jeda", "Jeda isi ulang", I(50, 95, "% perkiraan hari pakai")], ["sebagian", "Penyerahan sebagian", I(1, 4, "kali")]]),
     default: { masa: 30, masa_akut: 7, jeda: 75, sebagian: 4 }, source: { kind: "decision", ref: "19 §5 SET-48" }, note: "Apoteker mengusulkan, penanggung jawab klinik menyetujui.",
   },
+  {
+    // VF-4 (0518): off until the owner opens it; read by online_check_* (src/modules/clinical/online).
+    key: "SET-51", group: "klinis", label: "Cek Kondisi Online", scope: "tenant", changers: ["owner"], drafts: [],
+    kind: "value", spec: obj([["aktif", "Dibuka di Halaman Pasien", { t: "bool" }], ["jam", "Dijawab dokter paling lama", I(1, 72, "jam")]]),
+    default: { aktif: false, jam: 24 }, source: { kind: "decision", ref: "19 §5 SET-51" },
+  },
+  {
+    // CF-11 (0563): showing in the room works without it; read by result_take and result_picture_get (src/modules/clinical/results).
+    key: "SET-53", group: "klinis", label: "Unduh gambar Hasil Perawatan", scope: "tenant", changers: ["owner"], drafts: [],
+    kind: "value", spec: obj([["aktif", "Boleh diunduh untuk publikasi", { t: "bool" }]]), default: { aktif: false }, source: { kind: "decision", ref: "19 §5 SET-53" },
+  },
 
-  { key: "SET-32", group: "dokumen", label: "Templat struk, persetujuan, surat, halaman legal; ukuran kertas struk", scope: "tenant", changers: ["admin_pusat", "facility_head"], drafts: [], kind: "ref", defaultText: "Templat vendor (UX-54); 80 mm", boundsText: "Berversi; kolom legal dan klinis wajib tidak bisa dihapus; 58/80 mm/A4", href: "/templat/dokumen", owner: "Templat Dokumen" },
+  { key: "SET-32", group: "dokumen", label: "Templat struk, persetujuan, surat, halaman legal; ukuran kertas struk", scope: "tenant", changers: ["admin_pusat", "facility_head"], drafts: [], kind: "ref", defaultText: "Templat KlinikMu (UX-54); 80 mm", boundsText: "Berversi; kolom legal dan klinis wajib tidak bisa dihapus; 58/80 mm/A4", href: "/templat/dokumen", owner: "Templat Dokumen" },
   // DEC-138 (2): number formats are fixed per module (DEC-050 MRN, DEC-083 invoice/receipt, DEC-077 PO): a read-only info card.
   { key: "SET-33", group: "dokumen", label: "Format nomor RM, invoice, PO", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Tetap per modul: prefiks + tahun/bulan + urut", boundsText: "Tetap; urutan tanpa celah dan tidak dipakai ulang", owner: "Format tetap per modul" },
 
@@ -282,7 +301,7 @@ export const SETTINGS: SettingDef[] = [
     default: { batas_sesi: 15 }, source: P25, note: "Kunci layar FO/Kasir tetap 120 detik (IAM-7). Tanda tangan rekam medis memakai kode autentikator.",
   },
 
-  { key: "SET-45", group: "privasi", label: "Teks dan tujuan persetujuan (versi)", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Templat vendor per tujuan (PRIV-1)", boundsText: "Tujuan dari daftar tetap; masa simpan tetap menurut hukum", href: "/privasi", owner: "Privasi & Persetujuan" },
+  { key: "SET-45", group: "privasi", label: "Teks dan tujuan persetujuan (versi)", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Templat KlinikMu per tujuan (PRIV-1)", boundsText: "Tujuan dari daftar tetap; masa simpan tetap menurut hukum", href: "/privasi", owner: "Privasi & Persetujuan" },
 
   { key: "SET-36", group: "situs", label: "Bagian situs aktif, harga tampil per perawatan", scope: "tenant", changers: ["admin_pusat", "marketing"], drafts: [], kind: "ref", defaultText: "Semua bagian aktif; harga tidak tampil", boundsText: "Aktif/nonaktif", href: "/situs", owner: "Situs Klinik" },
 

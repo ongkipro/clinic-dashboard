@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/katalog.spec.ts out-dir
 
@@ -58,14 +59,16 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
     };
   });
@@ -77,7 +80,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -98,9 +101,12 @@ try {
   m.on("console", onConsole);
   await signIn(m, seed.people.mgr.email);
   await m.goto(`${BASE}/katalog`);
-  await m.getByRole("heading", { name: "Katalog & Harga" }).waitFor();
-  const list = await m.locator("main").innerText();
-  flow.push(["list shows the active items with prices and the add action for the Manager", list.includes("Facial Brightening") && list.includes("Rp500.000") && list.includes("Serum Vitamin C") && list.includes("Tambah Item")]);
+  await m.getByRole("heading", { name: "Produk & Bahan" }).waitFor(); await loaded(m);
+  const list = await m.locator("main:visible").innerText();
+  await m.goto(`${BASE}/layanan`); // services have their own list
+  await m.getByRole("heading", { level: 1 }).waitFor(); await loaded(m);
+  const services = await m.locator("main:visible").innerText();
+  flow.push(["the lists show the active items with prices and the add action for the Manager", services.includes("Facial Brightening") && services.includes("Rp500.000") && list.includes("Serum Vitamin C") && list.includes("Rp250.000") && list.includes("Tambah Item")]);
   await layouts(m, "/katalog", "list");
   await layouts(m, `/katalog/${seed.facial}`, "detail");
   // Price-only change: the button says Simpan; the new version is active at once.
@@ -108,11 +114,14 @@ try {
   await m.getByLabel("Harga normal (Rp)").waitFor();
   await m.getByLabel("Harga normal (Rp)").fill("275000");
   await m.getByLabel("Alasan perubahan").fill("Harga naik");
+  // A product shows its own fields only; the package and service ones are posted as stored (tests/catalog/katalog-hidden-fields.test.ts).
+  const form = m.getByRole("form", { name: "Ubah item katalog" });
+  flow.push(["a product's form has no package or service fields", (await form.getByLabel(/Masa berlaku paket|DP minimal|Boleh dicicil|Kontrol gratis|DP booking/).count()) === 0]);
   const simpan = await m.getByRole("button", { name: "Simpan" }).count();
   await m.getByRole("button", { name: "Simpan" }).click();
   await m.waitForURL(`${BASE}/katalog/${seed.product}`);
   await m.getByRole("heading", { name: "Serum Vitamin C" }).waitFor();
-  const prod = await m.locator("main").innerText();
+  const prod = await m.locator("main:visible").innerText();
   flow.push(["a price-only change saves with Simpan and is active at once", simpan === 1 && prod.includes("Rp275.000") && prod.includes("Versi 2") && !prod.includes("Menunggu review klinis")]);
   // PR-41: change the contraindications; the button turns into Minta Review.
   await m.goto(`${BASE}/katalog/${seed.facial}/ubah`);
@@ -135,10 +144,10 @@ try {
   await m.getByRole("button", { name: "Minta Review" }).click();
   await m.waitForURL(`${BASE}/katalog/${seed.facial}`);
   await m.getByRole("heading", { name: "Perubahan menunggu review klinis" }).waitFor();
-  const waiting = await m.locator("main").innerText();
-  const klinis = await m.locator("main section").filter({ has: m.getByRole("heading", { name: "Data klinis" }) }).innerText();
+  const waiting = await m.locator("main:visible").innerText();
+  const klinis = await m.locator("main:visible section").filter({ has: m.getByRole("heading", { name: "Data klinis" }) }).innerText();
   flow.push(["PR-41: the change waits for clinical review; the previous version stays active", reviewBtn === 1 && waiting.includes("Menunggu review klinis") && klinis.includes("Kulit luka terbuka") && !klinis.includes("hamil trimester pertama") && waiting.includes("hamil trimester pertama")]);
-  flow.push(["while the review waits there is no Ubah action (item lock)", (await m.locator("main").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
+  flow.push(["while the review waits there is no Ubah action (item lock)", (await m.locator("main:visible").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
   await m.screenshot({ path: `${OUT}/waiting-1440.png`, fullPage: true });
   await measure(m, "waiting-1440");
   await m.setViewportSize({ width: 390, height: 900 });
@@ -154,8 +163,8 @@ try {
   await f.setViewportSize({ width: 390, height: 900 });
   await f.goto(`${BASE}/katalog/${seed.facial}`);
   await f.getByRole("heading", { name: "Facial Brightening" }).waitFor();
-  const fo = await f.locator("main").innerText();
-  flow.push(["the cashier sees price and that a change waits, but no clinical content and no Ubah", fo.includes("Rp500.000") && fo.includes("menunggu review klinis") && !fo.includes("Kulit luka terbuka") && !fo.includes("Kontraindikasi") && (await f.locator("main").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
+  const fo = await f.locator("main:visible").innerText();
+  flow.push(["the cashier sees price and that a change waits, but no clinical content and no Ubah", fo.includes("Rp500.000") && fo.includes("menunggu review klinis") && !fo.includes("Kulit luka terbuka") && !fo.includes("Kontraindikasi") && (await f.locator("main:visible").getByRole("link", { name: "Ubah", exact: true }).count()) === 0]);
   await f.screenshot({ path: `${OUT}/cashier-390.png`, fullPage: true });
   await fCtx.close();
 
@@ -166,26 +175,25 @@ try {
   await signIn(fh, seed.people.fh.email);
   // From the inbox (review round 1): the decision page names the item and shows the proposed change.
   await fh.goto(`${BASE}/persetujuan`);
-  await fh.getByRole("heading", { name: "Persetujuan" }).waitFor();
+  await fh.getByRole("heading", { name: "Persetujuan" }).waitFor(); await loaded(fh);
   await fh.screenshot({ path: `${OUT}/inbox-1440.png`, fullPage: true });
-  // The row in the waiting list (the filter chip of the same name is a link too).
   // The row in the waiting list (the filter chip of the same name is a link too); the detail is opened
   // by the row's own URL so the decision page is one full document (no hidden previous page).
-  const rowLink = fh.getByRole("list", { name: "Permintaan menunggu" }).getByRole("link", { name: /Review klinis katalog/ }).first();
+  const rowLink = fh.getByRole("table", { name: "Permintaan menunggu" }).getByRole("link", { name: /Review klinis katalog/ }).first();
   const href = await rowLink.getAttribute("href");
   flow.push(["the inbox lists the review as a request row", typeof href === "string" && /^\/persetujuan\/[0-9a-f-]{36}$/.test(href)]);
   await fh.goto(`${BASE}${href}`);
   await fh.getByRole("heading", { name: "Perubahan klinis katalog" }).waitFor();
   const decisionPage = await fh.getByRole("main").innerText();
-  flow.push(["from the inbox, the review names the item and shows proposed vs active contraindications", decisionPage.includes("Facial Brightening · FAC-01 · versi 2") && decisionPage.includes("Kontraindikasi (berubah)") && decisionPage.includes("hamil trimester pertama — sekarang: Kulit luka terbuka")]);
+  flow.push(["from the inbox, the review names the item and shows proposed vs active contraindications", decisionPage.includes("Facial Brightening · FAC-01") && decisionPage.includes("Kontraindikasi (berubah)") && /Sebelum\s+Kulit luka terbuka[^\n]*\s+Sesudah\s+[^\n]*hamil trimester pertama/.test(decisionPage)]);
   await fh.screenshot({ path: `${OUT}/persetujuan-1440.png`, fullPage: true });
   await fh.getByRole("button", { name: "Setujui" }).first().click();
   // The detail re-renders as decided (revalidated), naming who decided (as tests/ui/persetujuan.spec.ts).
   await fh.getByText(/Disetujui oleh PJ Klinik Sintetis/).waitFor();
   await fh.goto(`${BASE}/katalog/${seed.facial}`);
   await fh.getByRole("heading", { name: "Data klinis" }).waitFor();
-  const approved = await fh.locator("main").innerText();
-  const klinis2 = await fh.locator("main section").filter({ has: fh.getByRole("heading", { name: "Data klinis" }) }).innerText();
+  const approved = await fh.locator("main:visible").innerText();
+  const klinis2 = await fh.locator("main:visible section").filter({ has: fh.getByRole("heading", { name: "Data klinis" }) }).innerText();
   flow.push(["the facility head approves in Persetujuan; the new version is active, the old one superseded", klinis2.includes("hamil trimester pertama") && approved.includes("Versi 2") && approved.includes("Versi lama") && !approved.includes("Perubahan menunggu review klinis")]);
   await fh.screenshot({ path: `${OUT}/approved-1440.png`, fullPage: true });
   await hCtx.close();

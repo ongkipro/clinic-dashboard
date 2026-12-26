@@ -13,6 +13,8 @@
 services:
   postgres:
     image: postgres:16.15-bookworm
+    # A refused row never reaches the server log: without this PostgreSQL writes the whole row (a patient's name, birth date) as DETAIL.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     init: true
     stop_grace_period: 60s
     environment:
@@ -77,6 +79,12 @@ services:
       APP_HOST: stg-app.klinikmu.com
       BOOKING_HOST: stg.klinikmu.id
       VENDOR_HOST: stg-vendor.klinikmu.com
+      # Clinics' public sites (spec/08-DOMAIN-ROUTING.md): a base of its own with a wildcard certificate, never a name under stg.klinikmu.id (Universal SSL
+      # ends at one level). Required: the app does not start without it. Own domains: off, or manual / cloudflare with a test domain.
+      CLINIC_SITE_DOMAIN: ${CLINIC_SITE_DOMAIN:?}
+      CLINIC_CNAME_TARGET: ${CLINIC_CNAME_TARGET:-}
+      SITE_DOMAIN_ADAPTER: ${SITE_DOMAIN_ADAPTER:-off}
+      SITE_PROBE_SECRET: ${SERVICE_BASE64_64_SITEPROBE}
       APP_URL: https://stg-app.klinikmu.com
       VENDOR_URL: https://stg-vendor.klinikmu.com
       # Every request reaches the app through Cloudflare and Traefik (OD-I9: all staging hosts proxied).
@@ -84,6 +92,7 @@ services:
       APP_DATABASE_URL: postgres://clinic_app_login:${SERVICE_PASSWORD_APPDB}@postgres:5432/clinic_dashboard
       AUTH_DATABASE_URL: postgres://clinic_auth_login:${SERVICE_PASSWORD_AUTHDB}@postgres:5432/clinic_dashboard
       VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${SERVICE_PASSWORD_VENDORDB}@postgres:5432/clinic_dashboard
+      OPERATOR_DATABASE_URL: postgres://clinic_operator_login:${SERVICE_PASSWORD_OPERATORDB}@postgres:5432/clinic_dashboard
       # Impor Pasien stage/apply (DEC-133, HYG-AUDIT-77): the clinic_executor-only login roles.sh creates.
       EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${SERVICE_PASSWORD_EXECUTORDB}@postgres:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
@@ -113,6 +122,12 @@ services:
       OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
       OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
       OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      # WhatsApp Cloud API (deploy/whatsapp.md): all five or none, the same in app and worker. Unset = nothing is sent; a partial set stops the process.
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_OTP_PHONE_NUMBER_ID: ${WHATSAPP_OTP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_ACCESS_TOKEN: ${WHATSAPP_OTP_ACCESS_TOKEN:-}
       RESIDENCY_LOGS_PROVIDER: ${RESIDENCY_LOGS_PROVIDER:-Biznet Gio}
       RESIDENCY_LOGS_REGION: ${RESIDENCY_LOGS_REGION:-Jakarta}
       RESIDENCY_LOGS_COUNTRY: ${RESIDENCY_LOGS_COUNTRY:-ID}
@@ -174,6 +189,14 @@ services:
       EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${SERVICE_PASSWORD_EXECUTORDB}@postgres:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
+      # Addresses of the clinics: the same values as `app`.
+      CLINIC_SITE_DOMAIN: ${CLINIC_SITE_DOMAIN:?}
+      CLINIC_CNAME_TARGET: ${CLINIC_CNAME_TARGET:-}
+      SITE_DOMAIN_ADAPTER: ${SITE_DOMAIN_ADAPTER:-off}
+      SITE_PROBE_SECRET: ${SERVICE_BASE64_64_SITEPROBE}
+      # Only for SITE_DOMAIN_ADAPTER=cloudflare, and only here: the app never holds this token (spec/08-DOMAIN-ROUTING.md, runbook step 16).
+      CF_SAAS_ZONE_ID: ${CF_SAAS_ZONE_ID:-}
+      CF_SAAS_TOKEN: ${CF_SAAS_TOKEN:-}
       # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
       # PostgreSQL; a partial set stops the process. Never a production bucket here (synthetic data only, MIG-2).
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
@@ -182,6 +205,14 @@ services:
       OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
       OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
       OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      # Write-once copies of the audit log (deploy/object-storage.md): a bucket of its own, worker only. Unset = no copies.
+      AUDIT_COPY_BUCKET: ${AUDIT_COPY_BUCKET:-}
+      # WhatsApp Cloud API (deploy/whatsapp.md): all five or none, the same in app and worker. Unset = nothing is sent; a partial set stops the process.
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_OTP_PHONE_NUMBER_ID: ${WHATSAPP_OTP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_ACCESS_TOKEN: ${WHATSAPP_OTP_ACCESS_TOKEN:-}
       NEXT_TELEMETRY_DISABLED: "1"
     volumes:
       - /data/klinikmu/staging/kek:/run/secrets/kek:ro

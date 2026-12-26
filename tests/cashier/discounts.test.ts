@@ -11,6 +11,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
 import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { publish } from "../../src/modules/catalog/catalog";
 import { issueKasirInvoice, kasirInvoice, KasirError, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { listManualDiscounts, withinDiscountLimit } from "../../src/modules/cashier/discounts/discounts";
@@ -22,6 +23,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { changeSetting } from "../../src/modules/settings/settings";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 import { wibDay } from "../support/dates";
 
 process.env.DEPLOY_ENV = "local";
@@ -131,7 +133,7 @@ async function issue(by: P, items: { item: string; qty?: number; discount?: numb
   const v = o.visit ? await visit(A, by.branch ?? A.b1, by, pid) : null;
   const br = by.branch ? {} : { branchId: A.b1 }; // tenant-wide roles name the branch
   const { invoiceId } = await as(by, (db) => openKasirInvoice(db, key(), v ? { patientId: v.patientId, visitId: v.visitId, ...br } : pid ? { patientId: pid, ...br } : { counter: true, ...br }));
-  const r = await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, items.map((x) => ({ itemId: x.item, quantity: x.qty ?? 1, ...(x.discount !== undefined ? { discount: x.discount } : {}) }))));
+  const r = await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, items.map((x) => ({ itemId: x.item, quantity: x.qty ?? 1, ...(x.discount !== undefined ? { discount: x.discount, why: { reason: "setia" } } : {}) }))));
   return { invoiceId, r, visitId: v?.visitId };
 }
 
@@ -143,6 +145,9 @@ describe("scenario PR-72: an over-limit manual discount waits for approval", () 
     expect([Number(l.discount), Number(l.line_total), l.discount_kind]).toEqual([0, 1_000_000, "manual"]);
     const ap = await approval(l.discount_approval_id);
     expect([ap.type, ap.subject_kind, ap.subject_id, Number(ap.amount_rupiah), ap.state, ap.requested_by]).toEqual(["manual_discount", "invoice_line", l.id, 150_000, "pending", FO.staffId]);
+    const number = (await h.admin.query(`select number from invoices where id = $1`, [invoiceId])).rows[0].number as string;
+    expect(number).toBeTruthy();
+    expect((await as(FO, (db) => ownRequests(db, { ids: [ap.id] }))).rows).toMatchObject([{ kind: "manual_discount", about: { invoice_id: invoiceId, invoice: number } }]); // 0200: which bill
     // 15 % is over the manager's own 10 % as well: the manager does not see it (capped); the owner does
     expect((await as(MGR, (db) => listInbox(db, "manager"))).rows.some((x) => x.id === ap.id)).toBe(false);
     expect((await as(OWN, (db) => listInbox(db, "owner"))).rows.some((x) => x.id === ap.id)).toBe(true);
@@ -150,6 +155,8 @@ describe("scenario PR-72: an over-limit manual discount waits for approval", () 
     // the line is not payable meanwhile; the invoice void waits for the decision
     expect(await why(as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_000_000, cashTendered: 1_000_000 }])))).toBe("ERR_VERSION_CONFLICT:discount_pending");
     expect(await why(as(FO, (db) => requestVoid(db, key(), invoiceId, "Salah input")))).toBe("ERR_VERSION_CONFLICT:discount_pending");
+    // 0196: old and new price of the line, and the tagihan
+    expect(await as(OWN, (db) => shownSubject(db, "owner", ap.id))).toMatchObject({ changes: [{ before: "Rp1.000.000", after: "Rp850.000" }], link: { href: `/kasir/${invoiceId}` } });
     // approved by the owner → discounted, payable, DiscountApproved
     await as(OWN, (db) => decideApproval(db, ap.id, true));
     const l2 = await line(invoiceId);
@@ -251,7 +258,7 @@ describe("payment, VAT, packages, guards", () => {
     await h.admin.query("alter table tenants enable always trigger tenants_tax_guard");
     const pid = await patient(C, C.b1);
     const { invoiceId } = await as(cfo, (db) => openKasirInvoice(db, key(), { patientId: pid }));
-    const r = await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: tx, quantity: 1, discount: 111_000 }]));
+    const r = await as(cfo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: tx, quantity: 1, discount: 111_000, why: { reason: "setia" } }]));
     expect([r.is_pkp_at_issue, r.discount_pending]).toEqual([true, 1]); // the default SET-12 (FO 0 %)
     const l0 = await line(invoiceId);
     expect([Number(l0.vat_base), Number(l0.vat_amount)]).toEqual([1_000_000, 110_000]);
@@ -275,7 +282,7 @@ describe("payment, VAT, packages, guards", () => {
     const dup = await patient(A, A.b1, "Pasien Ganda");
     const surv = await patient(A, A.b1, "Pasien Utama");
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: dup }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pkg, quantity: 1, discount: 200_000 }]));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: pkg, quantity: 1, discount: 200_000, why: { reason: "setia" } }]));
     await as(RO, (db) => mergePatients(db, key(), surv, dup, "Data ganda: pasien yang sama"));
     const apm = (await line(invoiceId)).discount_approval_id as string;
     await as(OWN, (db) => decideApproval(db, apm, true));
@@ -322,8 +329,8 @@ describe("roles, branches, tenants, replay; the TS twin", () => {
     const pid = await patient(A, A.b1);
     const { invoiceId: inv } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));
     const k = key();
-    await as(FO, (db) => issueKasirInvoice(db, k, inv, [{ itemId: serum, quantity: 1, discount: 300_000 }]));
-    await as(FO, (db) => issueKasirInvoice(db, k, inv, [{ itemId: serum, quantity: 1, discount: 300_000 }]));
+    await as(FO, (db) => issueKasirInvoice(db, k, inv, [{ itemId: serum, quantity: 1, discount: 300_000, why: { reason: "setia" } }]));
+    await as(FO, (db) => issueKasirInvoice(db, k, inv, [{ itemId: serum, quantity: 1, discount: 300_000, why: { reason: "setia" } }]));
     expect((await h.admin.query(`select count(*)::int c from approvals a join invoice_lines l on l.id = a.subject_id where l.invoice_id = $1`, [inv])).rows[0].c).toBe(1);
   });
 
@@ -335,7 +342,7 @@ describe("roles, branches, tenants, replay; the TS twin", () => {
     const iss = async (by: P, d: number) => {
       const pid = await patient(C, C.b1);
       const { invoiceId } = await as(by, (db) => openKasirInvoice(db, key(), { patientId: pid }));
-      await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: it2, quantity: 1, discount: d }]));
+      await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: it2, quantity: 1, discount: d, why: { reason: "setia" } }]));
       return (await line(invoiceId)) as { id: string; discount_approval_id: string | null };
     };
     const within = await iss(cmgr, 50_000); // within the manager limit

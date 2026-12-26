@@ -13,7 +13,9 @@ import { CommandError } from "../../src/lib/command";
 import type { KekRing } from "../../src/lib/keys/envelope";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { followupList } from "../../src/modules/crm/followups/followups";
-import { recordSurvey, surveyList, surveySummary } from "../../src/modules/crm/surveys/surveys";
+import { NextRequest } from "next/server";
+import { handleScorePost } from "../../src/app/api/v1/public/aftercare/nilai/handler";
+import { answerSurvey, recordSurvey, surveyList, surveyPage, surveySummary, surveyUrl } from "../../src/modules/crm/surveys/surveys";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -118,12 +120,12 @@ describe("T-098 Scenario PR-78 (low score)", () => {
 });
 
 describe("T-098 survey rules", () => {
-  it("score 5 eligible, 3 neither, 1 low; one survey per visit (same key replays, another key conflicts); open visit, bounds", async () => {
+  it("no score decides about a review (P27): 5 and 3 make nothing, 1 makes the task; one survey per visit (same key replays, another key conflicts); open visit, bounds", async () => {
     const pt = await patient(A, "Pasien Skor Lain");
     const v5 = await visit(A, pt, FO); const v3 = await visit(A, pt, FO); const v1 = await visit(A, pt, FO);
     const k5 = key();
     const s5 = await as(MGR1, (db) => recordSurvey(db, k5, { visitId: v5, score: 5 }));
-    expect(await survey(s5.surveyId)).toMatchObject({ score: 5, review_eligible: true, followup_id: null, recorded_as: "manager" });
+    expect(await survey(s5.surveyId)).toMatchObject({ score: 5, review_eligible: false, followup_id: null, recorded_as: "manager" });
     expect(await as(MGR1, (db) => recordSurvey(db, k5, { visitId: v5, score: 5 }))).toMatchObject({ surveyId: s5.surveyId, replayed: true });
     expect(await code(as(CS, (db) => recordSurvey(db, key(), { visitId: v5, score: 4 })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
     // the definer's own replay (granted to clinic_app; runCommand answers TS replays before reaching it): a direct second call with the
@@ -283,5 +285,84 @@ describe("T-098 readers, K26, guards, tenants", () => {
     const bv = await visit(B, bpt, bfo);
     expect(await code(as(CS, (db) => recordSurvey(db, key(), { visitId: bv, score: 2 })))).toBe("ERR_NOT_FOUND");
     void marketingText; void MGR1b; void AU;
+  });
+});
+
+// AU-growth-vendor-10 (0597): the question on the receipt. The word of the address belongs to one visit; the page names clinic and branch only.
+describe("the patient answers by the link on the receipt", () => {
+  async function receipt(t: T, visitId: string, by: P, patientId: string) {
+    const tables = ["invoices", "receipts"];
+    for (const x of tables) await h.admin.query(`alter table ${x} disable trigger user`);
+    try {
+      const inv = (await h.admin.query(`insert into invoices (tenant_id, branch_id, sold_branch_id, patient_id, visit_id, number, state, is_pkp_at_issue, issued_at, issued_by, issued_as, command_key, created_by, created_as)
+        values ($1, $2, $2, $3, $4, $5, 'issued', false, now(), $6, 'fo_cashier', $7, $6, 'fo_cashier') returning id`, [t.tenantId, t.b1, patientId, visitId, `N-${key().slice(0, 8)}`, by.staffId, key()])).rows[0].id as string;
+      return (await h.admin.query(`insert into receipts (tenant_id, branch_id, invoice_id, number, total, body, paper, command_key, issued_by, issued_as)
+        values ($1, $2, $3, $4, 100000, 'Struk sintetis', '80mm', $5, $6, 'fo_cashier') returning id`, [t.tenantId, t.b1, inv, `S-${key().slice(0, 8)}`, key(), by.staffId])).rows[0].id as string;
+    } finally {
+      for (const x of tables) await h.admin.query(`alter table ${x} enable trigger user`);
+    }
+  }
+  const ENV = { BOOKING_HOST: "booking.localhost:3000", DEPLOY_ENV: "local" };
+  const link = (p: P, r: string) => as(p, (db) => surveyUrl(db, r, ENV));
+  const tokenOf = (url: string | null) => url!.split("/").at(-1)!;
+  const post = async (body: unknown, origin = "http://booking.localhost:3000") => {
+    const res = await handleScorePost(new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare/nilai", {
+      method: "POST", headers: { host: ENV.BOOKING_HOST, origin, "sec-fetch-site": origin.includes("booking.") ? "same-origin" : "cross-site", "content-type": "application/json" }, body: JSON.stringify(body) }), app, ENV);
+    return { status: res.status, body: res.status === 403 ? null : await res.json() };
+  };
+
+  it("a low score makes the manager's task; a second press and a later entry of the manager change nothing; no name on the page", async () => {
+    const pt = await patient(A, "Pasien Tautan Struk"), v = await visit(A, pt, FO), r = await receipt(A, v, FO, pt);
+    const url = await link(FO, r);
+    expect(url).toMatch(/^https?:\/\/booking\.localhost:3000\/aftercare\/nilai\/[0-9a-f]{32}$/);
+    expect(await link(FO, r)).toBe(url); // printed again: the same address
+    const token = tokenOf(url), page = await surveyPage(app, token);
+    expect(page).toMatchObject({ state: "open", branch_name: "Kemang" });
+    expect(JSON.stringify(page)).not.toMatch(/Pasien Tautan|RM-|100000/);
+    const both = await Promise.all([post({ token, score: 2 }), post({ token, score: 5 })]);
+    expect(both.map((x) => x.body)).toEqual([{ ok: true }, { ok: true }]);
+    const rows = (await h.admin.query(`select score, recorded_by, recorded_as, followup_id, review_eligible from surveys where visit_id = $1`, [v])).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ recorded_by: null, recorded_as: "patient", review_eligible: false });
+    expect(rows[0].followup_id === null).toBe(rows[0].score === 5);
+    expect((await surveyPage(app, token)).state).toBe("answered");
+    expect(await link(FO, r)).toBeNull();
+    expect(await code(as(MGR1, (db) => recordSurvey(db, key(), { visitId: v, score: 4 })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+
+    const v2 = await visit(A, pt, FO), t2 = tokenOf(await link(FO, await receipt(A, v2, FO, pt)));
+    expect(await answerSurvey(app, t2, 1)).toBe("answered");
+    const fu = (await h.admin.query(`select f.rule_code, f.branch_id, f.state from surveys s join followups f on f.id = s.followup_id where s.visit_id = $1`, [v2])).rows;
+    expect(fu).toEqual([{ rule_code: "survey_low", branch_id: A.b1, state: "open" }]);
+    expect((await as(MGR1, (db) => surveyList(db))).rows.some((x) => x.score === 1 && x.patient_name === "Pasien Tautan Struk")).toBe(true);
+  });
+
+  it("before the treatment is over it waits; after 30 days, with a wrong word or a wrong score nothing is written", async () => {
+    const pt = await patient(A, "Pasien Terlalu Awal"), v = await visit(A, pt, FO, A.b1, true), token = tokenOf(await link(FO, await receipt(A, v, FO, pt)));
+    expect((await surveyPage(app, token)).state).toBe("early");
+    expect((await post({ token, score: 5 })).body.ok).toBe(false);
+    await h.admin.query(`alter table visits disable trigger visits_guard`);
+    await h.admin.query(`update visits set doctor = 'done', treatment = 'done' where id = $1`, [v]);
+    await h.admin.query(`alter table visits enable always trigger visits_guard`);
+    expect((await surveyPage(app, token)).state).toBe("open"); // she pays after the treatment and answers at the desk
+    for (const score of [0, 6, 2.5, "5", null]) expect((await post({ token, score })).status).toBe(400);
+    expect(await post({ token, score: 5 }, "http://jahat.localhost")).toMatchObject({ status: 403 });
+    expect((await post({ token: "f".repeat(32), score: 5 })).body.ok).toBe(false);
+    expect((await post({ token: "x", score: 5 })).body.ok).toBe(false);
+    await h.admin.query(`update survey_links set created_at = now() - interval '31 days', expires_at = now() - interval '1 day' where token = $1`, [token]);
+    expect((await surveyPage(app, token)).state).toBe("over");
+    expect((await post({ token, score: 5 })).body.ok).toBe(false);
+    expect((await h.admin.query(`select 1 from surveys where visit_id = $1`, [v])).rowCount).toBe(0);
+  });
+
+  it("only the cashier's readers of that branch and clinic get the link; nobody reads the table", async () => {
+    const pt = await patient(A, "Pasien Cabang Lain"), r = await receipt(A, await visit(A, pt, FO), FO, pt);
+    const other = await person(A, "fo_cashier", A.b2), foreign = await person(B, "fo_cashier"), bc = await person(A, "bc"), auditor = await person(A, "auditor");
+    expect(await link(other, r)).toBeNull();
+    expect(await link(foreign, r)).toBeNull();
+    expect(await link(auditor, r)).toBeNull();
+    expect(await code(link(bc, r))).toBe("ERR_FORBIDDEN");
+    expect((await h.admin.query(`select 1 from survey_links l join receipts x on x.id = $1 join invoices i on i.id = x.invoice_id and i.visit_id = l.visit_id`, [r])).rowCount).toBe(0);
+    expect(await as(FO, (db) => db.query(`select 1 from survey_links`)).then(() => "ok", (e) => e.code)).toBe("42501");
+    expect(await as(FO, (db) => surveyUrl(db, r, {}))).toBeNull(); // no booking host here
   });
 });

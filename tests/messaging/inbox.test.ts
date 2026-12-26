@@ -23,6 +23,7 @@ import { mockInboxPort, mockMetaAppSecret, signMeta } from "../../src/modules/me
 import {
   inboxList, inboxThread, metaVerifyChallenge, receiveMetaWebhook, saveTemplate, sendInboxMessage, syncTemplates, templateList, updateConversation,
 } from "../../src/modules/messaging/inbox/inbox";
+import { anyHour, openPromoGate } from "../crm/promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -207,7 +208,7 @@ describe("T-090 webhook intake (TD-22) and the replay fixtures", () => {
     const sendPort = { ...port, sendMessage: async () => ({ providerMessageId: fixedId }) };
     // the read status arrives BEFORE the message is recorded: held
     expect(await deliver(statusEvent(m, { id: fixedId, status: "read", to: from, at: t0 + 400 }))).toEqual({ status: 200, outcomes: ["held"] });
-    const sent = await as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Selamat pagi, ada yang bisa kami bantu?" }, { port: sendPort }));
+    const sent = await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "text", body: "Selamat pagi, ada yang bisa kami bantu?" }, { port: sendPort });
     expect(sent.status).toBe("sent");
     const msg = (await h.admin.query(`select status, read_at, delivered_at from messages where provider_message_id = $1`, [fixedId])).rows[0];
     expect(msg.status).toBe("read");
@@ -231,7 +232,7 @@ describe("T-090 webhook intake (TD-22) and the replay fixtures", () => {
     const bc = await convOf(B.tenantId, from);
     const bFixed = "wamid.BOUT" + String(Date.now());
     const bfo = await person(B, "fo_cashier", B.b1);
-    await as(bfo, (db) => sendInboxMessage(db, key(), bc.id, { kind: "text", body: "Balasan B" }, { port: { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: bFixed }) } }));
+    await sendInboxMessage((fn) => as(bfo, fn), key(), bc.id, { kind: "text", body: "Balasan B" }, { port: { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: bFixed }) } });
     // tenant A's number reports a status for B's message
     expect(await deliver(statusEvent({ wabaId: WA.metaWabaId, phoneNumberId: WA.pnBranch }, { id: bFixed, status: "read", to: from, at: nowSec() })))
       .toEqual({ status: 200, outcomes: ["dropped"] });
@@ -300,7 +301,7 @@ describe("HYG-AUDIT-31 prep: configured app secret — duplicate, late, out-of-o
     const outId = "wamid.CFGOUT" + String(Date.now());
     expect(await signed(statusEvent(m, { id: outId, status: "read", to: from, at: t0 + 400 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["held"] });
     const port = { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: outId }) };
-    expect((await as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Selamat pagi" }, { port }))).status).toBe("sent");
+    expect((await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "text", body: "Selamat pagi" }, { port })).status).toBe("sent");
     expect(await signed(statusEvent(m, { id: outId, status: "delivered", to: from, at: t0 + 350 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["processed"] });
     expect((await h.admin.query(`select status from messages where provider_message_id = $1`, [outId])).rows[0].status).toBe("read");
     const before = (await convOf(A.tenantId, from)).window_expires_at.getTime();
@@ -324,12 +325,12 @@ describe("T-090 scenario PR-28 (the 24 h window)", () => {
     await deliver(inboundText(m, { id: wamid(), from, text: "Kemarin", at: nowSec() - 25 * 3600 }));
     const c = await convOf(A.tenantId, from);
     const port = mockInboxPort();
-    expect(await why(as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Halo lagi" }, { port })))).toBe("ERR_VERSION_CONFLICT:window_closed");
-    expect(await why(as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "template", templateId: "00000000-0000-7000-8000-000000000000", params: [] }, { port }))))
+    expect(await why(sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "text", body: "Halo lagi" }, { port }))).toBe("ERR_VERSION_CONFLICT:window_closed");
+    expect(await why(sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "template", templateId: "00000000-0000-7000-8000-000000000000", params: [] }, { port })))
       .toBe("ERR_NOT_FOUND:template not found");
-    expect(await why(as(FO, async (db) => sendInboxMessage(db, key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "sapaan_baru"), params: [] }, { port }))))
+    expect(await why(sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "sapaan_baru"), params: [] }, { port })))
       .toBe("ERR_VERSION_CONFLICT:template_not_approved");
-    const ok = await as(FO, async (db) => sendInboxMessage(db, key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "pengingat_janji"), params: ["Rina", "Senin"] }, { port }));
+    const ok = await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "pengingat_janji"), params: ["Rina", "Senin"] }, { port });
     expect(ok.status).toBe("sent");
     expect(port.sent).toEqual([{ kind: "template", to: from }]);
     expect((await h.admin.query(`select template_category from messages where id = $1`, [ok.messageId])).rows[0].template_category).toBe("utility");
@@ -337,27 +338,30 @@ describe("T-090 scenario PR-28 (the 24 h window)", () => {
     const t = await as(FO, (db) => inboxThread(db, c.id));
     expect(t.conversation.window_open).toBe(false);
     expect(t.templates.map((x) => x.name).sort()).toEqual(["konfirmasi_booking", "pengingat_janji", "promo_bulan_ini"]);
-    // a marketing template to a matched patient without marketing consent is refused (17:174)
+    // a marketing template is refused while the legal gate is closed (P27; the rest of its rules: tests/crm/promo-rules.test.ts)
     const pid = (await h.admin.query(`insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation,
          education, marital_status, registered_branch_id, created_by, created_as)
        values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Pesan', '1990-01-01', 'female', 'nik', 'v1.1.aa.bb.cc', $3,
          'islam', 'Karyawan', 's1', 'kawin', $2, $4, 'fo_cashier') returning id`,
       [A.tenantId, A.b1, createHash("sha256").update(from).digest("base64url").slice(0, 43), FO.staffId])).rows[0].id as string;
-    await as(FO, (db) => updateConversation(db, c.id, { action: "match", patientId: pid }));
-    expect(await why(as(FO, async (db) => sendInboxMessage(db, key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "promo_bulan_ini"), params: ["Kemang"] }, { port }))))
-      .toBe("ERR_VERSION_CONFLICT:marketing_consent_required");
-    // with an active marketing_wa consent on the patient cluster, the marketing template goes out (review r1 P2-3)
+    await as(FO, (db) => updateConversation(db, c.id, { action: "match", patientId: pid, reason: "nomor_baru" }));
+    expect(await why(sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "promo_bulan_ini"), params: ["Kemang"] }, { port })))
+      .toBe("ERR_GATE_CLOSED:campaign_sending");
+    // with an active marketing_wa consent on the patient cluster and the gate open, the marketing template goes out (review r1 P2-3)
+    await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', $3)`, [A.tenantId, pid, `+${from}`]);
+    await openPromoGate(h.admin, A.tenantId, (fn) => as(OWN, fn));
+    await anyHour(h.admin);
     const textId = (await as(OWN, (db) => publishConsentText(db, { purpose: "marketing_wa", body: "Saya setuju menerima promosi via WhatsApp." }))).id;
     expect(await as(FO, (db) => grantConsent(db, key(), { patientId: pid, purpose: "marketing_wa", textId, channel: "in_person" }))).toMatchObject({ ok: true });
-    const promo = await as(FO, async (db) => sendInboxMessage(db, key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "promo_bulan_ini"), params: ["Kemang"] }, { port }));
+    const promo = await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "template", templateId: await tplId(A.tenantId, "promo_bulan_ini"), params: ["Kemang"] }, { port });
     expect(promo.status).toBe("sent");
     expect((await h.admin.query(`select template_category from messages where id = $1`, [promo.messageId])).rows[0].template_category).toBe("marketing");
     expect((await as(FO, (db) => inboxThread(db, c.id))).patient?.marketing_consent).toBe(true);
     // inside the window free-form goes; a replay returns the same message, no second port call
     await deliver(inboundText(m, { id: wamid(), from, text: "Masih buka?", at: nowSec() }));
     const k = key();
-    const first = await as(FO, (db) => sendInboxMessage(db, k, c.id, { kind: "text", body: "Masih, sampai jam 20.00" }, { port }));
-    const again = await as(FO, (db) => sendInboxMessage(db, k, c.id, { kind: "text", body: "Masih, sampai jam 20.00" }, { port }));
+    const first = await sendInboxMessage((fn) => as(FO, fn), k, c.id, { kind: "text", body: "Masih, sampai jam 20.00" }, { port });
+    const again = await sendInboxMessage((fn) => as(FO, fn), k, c.id, { kind: "text", body: "Masih, sampai jam 20.00" }, { port });
     expect(again).toMatchObject({ messageId: first.messageId, replayed: true });
     expect(port.sent).toHaveLength(3);
   });
@@ -403,6 +407,11 @@ describe("T-090 assignment, routing and roles", () => {
     expect((await as(fo2, (db) => inboxList(db))).conversations.map((x) => x.id)).toContain(bw.id);
     expect(await why(as(fo2, (db) => updateConversation(db, bw.id, { action: "route", branchId: t.b1 })))).toBe("ERR_NOT_FOUND:branch not found");
     expect(await as(fo2, (db) => updateConversation(db, bw.id, { action: "route", branchId: t.b2 }))).toMatchObject({ branch_id: t.b2, assignee_staff_id: fo2.staffId });
+    // taken by somebody of Kemang first, then routed to Bintaro: it does not stay with a person who cannot open it there (r-access)
+    await deliver(inboundText({ wabaId: w.metaWabaId, phoneNumberId: w.pnBrand }, { id: wamid(), from: "6281200000023", text: "D", at: nowSec() }));
+    const taken = await convOf(t.tenantId, "6281200000023");
+    await as(fo, (db) => updateConversation(db, taken.id, { action: "assign", staffId: fo.staffId }));
+    expect(await as(fo2, (db) => updateConversation(db, taken.id, { action: "route", branchId: t.b2 }))).toMatchObject({ branch_id: t.b2, assignee_staff_id: fo2.staffId });
     // now Kemang staff no longer see it; the owner reads but cannot write
     expect((await as(fo, (db) => inboxList(db))).conversations.map((x) => x.id)).not.toContain(bw.id);
     expect(await code(as(fo, (db) => inboxThread(db, bw.id)))).toBe("ERR_NOT_FOUND");
@@ -434,7 +443,7 @@ describe("T-090 assignment, routing and roles", () => {
     expect((await as(BOWN, (db) => inboxList(db))).conversations.map((x) => x.id)).not.toContain(c.id);
     expect(await code(as(BOWN, (db) => inboxThread(db, c.id)))).toBe("ERR_NOT_FOUND");
     const bfo = await person(B, "fo_cashier", B.b1);
-    expect(await code(as(bfo, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "x" })))).toBe("ERR_NOT_FOUND");
+    expect(await code(sendInboxMessage((fn) => as(bfo, fn), key(), c.id, { kind: "text", body: "x" }))).toBe("ERR_NOT_FOUND");
     expect(await code(as(bfo, (db) => updateConversation(db, c.id, { action: "close" })))).toBe("ERR_NOT_FOUND");
   });
 
@@ -446,7 +455,7 @@ describe("T-090 assignment, routing and roles", () => {
     await deliver(inboundText({ wabaId: w.metaWabaId, phoneNumberId: w.pnBranch }, { id: wamid(), from: "6281200000030", text: "Halo", at: nowSec() }));
     const c = await convOf(t.tenantId, "6281200000030");
     await as(o, (db) => revokeWaba(db, w.wabaId, "manual"));
-    expect(await why(as(fo, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Halo" }, { port: mockInboxPort() })))).toBe("ERR_VERSION_CONFLICT:number_not_sending");
+    expect(await why(sendInboxMessage((fn) => as(fo, fn), key(), c.id, { kind: "text", body: "Halo" }, { port: mockInboxPort() }))).toBe("ERR_VERSION_CONFLICT:number_not_sending");
   });
 });
 

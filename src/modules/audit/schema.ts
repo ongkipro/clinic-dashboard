@@ -4,7 +4,7 @@
 // Rows are chained per tenant (seq, prev_hash, hash) by audit_append(); clinic_app has
 // no direct INSERT/UPDATE/DELETE, and a trigger refuses UPDATE/DELETE for everyone.
 import { sql } from "drizzle-orm";
-import { bigint, check, foreignKey, index, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { authUser } from "../../auth/schema";
 import { branches, memberships, staff, tenants } from "../org/schema";
 
@@ -61,6 +61,8 @@ export const auditEvents = pgTable(
     unique("audit_events_tenant_id_id_key").on(t.tenantId, t.id),
     unique("audit_events_tenant_seq_key").on(t.tenantId, t.seq),
     index("audit_events_tenant_at_idx").on(t.tenantId, t.at),
+    // who opened the data of one patient (0580, patient_access_log)
+    index("audit_events_object_reads_idx").on(t.tenantId, t.objectId, t.at).where(sql`${t.outcome} = 'success' and ${t.action} in ('clinical_read','media_view','media_download','export')`),
     check("audit_events_action_check", sql`${t.action} in (${inList(AUDIT_ACTIONS)})`),
     check("audit_events_outcome_check", sql`${t.outcome} in (${inList(AUDIT_OUTCOMES)})`),
     check("audit_events_object_kind_check", sql`${t.objectKind} ~ '^[a-z][a-z_]{1,40}$'`),
@@ -78,5 +80,32 @@ export const auditEvents = pgTable(
       sql`num_nonnulls(${t.staffId}, ${t.vendorStaffId}, ${t.serviceIdentity}) >= 1`,
     ),
     check("audit_events_hash_check", sql`${t.hash} ~ '^[0-9a-f]{64}$' and ${t.prevHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+// The facility head's monthly look at who opened a record (0214, ACCESS-01): which log rows were shown, when and by whom. Append-only; read and
+// written through record_access_sample / record_access_check (access-check.ts) only.
+export const recordAccessChecks = pgTable(
+  "record_access_checks",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    month: date("month").notNull(),
+    seqs: bigint("seqs", { mode: "number" }).array().notNull(),
+    openings: integer("openings").notNull(),
+    note: text("note"),
+    checkedBy: uuid("checked_by").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "record_access_checks_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "record_access_checks_staff_fk", columns: [t.tenantId, t.checkedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("record_access_checks_tenant_id_id_key").on(t.tenantId, t.id),
+    index("record_access_checks_month").on(t.tenantId, t.branchId, t.month),
+    check("record_access_checks_check", sql`date_trunc('month', ${t.month}::timestamp) = ${t.month}::timestamp
+        and ${t.openings} >= cardinality(${t.seqs})
+        and (${t.note} is null or char_length(${t.note}) between 1 and 500)`),
   ],
 );

@@ -7,8 +7,9 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { publishConsentTextKeyed } from "../../../src/app/(app)/privasi/publish";
 import { CommandError } from "../../../src/lib/command";
-import { addNotice, assessBreach, noticeFile, overview, recordBreach, saveProcessor } from "../../../src/modules/privacy/privacy";
+import { addNotice, assessBreach, closeBreach, concludeBreach, noticeFile, overview, recordBreach, saveProcessor, setProcessorActive } from "../../../src/modules/privacy/privacy";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { leavesAlone } from "../as-staff";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -105,7 +106,22 @@ export default defineCases(
       // "done" only when the caller got B's record replayed; A publishing its own first version is "not_seen".
       const publish = await as(env, me, (db) => publishConsentTextKeyed(db, bKey, { purpose: "publication", body: bText })).then(
         (r) => (r.replayed ? "done" : ((published = r.id), "not_seen")), (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
-      return { attempts: { notice, edit, publish }, body: { notice, edit, processor: saved, published } };
+      // The breach's last two steps and the processor's switch: a second breach of B stands concluded, so that only the clinic can refuse its closing.
+      const ended = await as(env, env.victim.tenantId, async (db) => {
+        const { breachId } = await recordBreach(db, crypto.randomUUID(), { awareAt: new Date(Date.now() - 60_000), description: `${v.secret} selesai`, affectedCount: 1, dataCategories: "Nama" });
+        await assessBreach(db, crypto.randomUUID(), breachId);
+        await concludeBreach(db, crypto.randomUUID(), breachId, false, "Tidak ada data yang keluar");
+        return breachId;
+      });
+      env.victimSecret(ended);
+      const steps = await leavesAlone(env,
+        `select to_jsonb(b)::text as row from breaches b where b.tenant_id = $1 union all select to_jsonb(p)::text from processors p where p.tenant_id = $1 order by 1`,
+        [env.victim.tenantId], async () => ({
+          conclude: await outcome(as(env, me, (db) => concludeBreach(db, crypto.randomUUID(), v.breach, false, "Tidak ada data yang keluar"))),
+          close: await outcome(as(env, me, (db) => closeBreach(db, crypto.randomUUID(), ended))),
+          active: await outcome(as(env, me, (db) => setProcessorActive(db, crypto.randomUUID(), v.processor, false))),
+        }));
+      return { attempts: { notice, edit, publish, ...steps }, body: { notice, edit, processor: saved, published } };
     },
   },
 );

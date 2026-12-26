@@ -1,81 +1,123 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FormInput } from "../../../components/ui/form-input";
-import { callAuth } from "../client";
+import { callAuth, recoveryCode } from "../client";
+import { EntryHead } from "../entry-frame";
+import { goOn, type NextStep } from "../masuk/way";
 import s from "../auth.module.css";
+
+// Codes after which this sign-in is over: only the password starts a new one.
+const OVER = new Set(["INVALID_TWO_FACTOR_COOKIE", "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"]);
 
 // `signIn`: the sign-in screen of this surface. A pending second factor has no session yet,
 // so "Masuk dengan akun lain" is a plain link there (a new sign-in replaces the pending one).
-export function VerifyForm({ base, home = "/", signIn = "/masuk" }: { base?: string; home?: string; signIn?: string }) {
-  const [error, setError] = useState<string>();
+// The header stands here because its lead follows the kind of code that is asked for. `renew`: where a person goes who had to use a
+// recovery code, to install the new phone. `onDone`, `onOver` (the cover over an open page, which has a header of its own): the page stays.
+// `again`: the console asks for a fresh authenticator code; a recovery code is none (server.ts), so the way to a new authenticator stands there instead.
+export function VerifyForm({ base, home = "/", signIn = "/masuk", renew = "/masuk/autentikator-baru", next, onDone, onOver, again, headers, prefix = "" }: { base?: string; home?: string; signIn?: string; renew?: string; next?: NextStep; onDone?: () => void; onOver?: () => void; again?: boolean; headers?: Record<string, string>; prefix?: string }) {
+  const [error, setError] = useState<{ text: string; over: boolean }>();
   const [busy, setBusy] = useState(false);
   const [backup, setBackup] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const code = String(new FormData(event.currentTarget).get("code") ?? "").replace(/\s/g, "");
+    const typed = String(new FormData(event.currentTarget).get("code") ?? "");
     setBusy(true);
     setError(undefined);
-    const r = await callAuth(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp", { code }, base);
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
+    const r = await callAuth(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp", { code: backup ? recoveryCode(typed) : typed.replace(/\s/g, "") }, base, headers);
+    if (!r.ok) {
+      setBusy(false);
+      setError({ text: r.message, over: OVER.has(r.code ?? "") });
+      form.current?.reset();
+      form.current?.querySelector<HTMLInputElement>("[name=code]")?.focus();
+      return;
+    }
+    if (onDone) return onDone();
     // The session just changed: a full load, so no page cached by the client router under
     // the previous session (e.g. a redirect to enrolment) is reused.
-    window.location.replace(home);
+    if (backup) return window.location.replace(renew);
+    await goOn(next, home);
   }
 
   return (
-    <form method="post" className={s.group} onSubmit={onSubmit}>
-      {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
-      )}
-      <div className={s.field}>
-        <label className={s.label} htmlFor="code">
-          {backup ? "Kode cadangan" : "Kode 6 digit"}
-        </label>
-        {backup ? (
-          <input
-            key="backup"
-            className={s.input}
-            id="code"
-            name="code"
-            inputMode="text"
-            autoComplete="one-time-code"
-            placeholder="Masukkan kode cadangan"
-            required
-          />
-        ) : (
-          <FormInput
-            key="totp"
-            unstyled
-            lock="digits"
-            maxLength={6}
-            className={`${s.input} ${s.code}`}
-            id="code"
-            name="code"
-            autoComplete="one-time-code"
-            pattern="[0-9 ]{6,7}"
-            placeholder="6 digit"
-            required
-          />
+    <>
+      {!onDone && <EntryHead title="Verifikasi" lead={backup ? "Masukkan salah satu kode cadangan yang Anda simpan." : "Masukkan kode dari aplikasi autentikator untuk melanjutkan."} />}
+      <form ref={form} method="post" className={s.group} onSubmit={onSubmit}>
+        {error && (
+          <div className={s.error} role="alert">
+            <p className={s.errorText}>{error.text}</p>
+            {error.over &&
+              (onOver ? (
+                <button type="button" className={s.errorLink} onClick={onOver}>
+                  Masuk lagi
+                </button>
+              ) : (
+                <a className={s.errorLink} href={signIn}>
+                  Masuk lagi
+                </a>
+              ))}
+          </div>
         )}
-        <p className={s.help}>
-          {backup ? "Setiap kode cadangan hanya bisa dipakai sekali." : "Buka aplikasi autentikator di ponsel Anda."}
-        </p>
-      </div>
-      <button className={s.primary} type="submit" aria-disabled={busy}>
-        {busy ? "Memeriksa…" : "Verifikasi"}
-      </button>
-      <button className={s.secondary} type="button" onClick={() => setBackup(!backup)}>
-        {backup ? "Pakai kode autentikator" : "Pakai kode cadangan"}
-      </button>
-      {/* A full load (plain <a>), like every other session change on these screens. */}
-      <a className={s.secondary} href={signIn}>
-        Masuk dengan akun lain
-      </a>
-    </form>
+        <div className={s.field}>
+          <label className={s.label} htmlFor={`${prefix}code`}>
+            {backup ? "Kode cadangan" : "Kode 6 digit"}
+          </label>
+          {backup ? (
+            <input
+              key="backup"
+              className={s.input}
+              id={`${prefix}code`}
+              name="code"
+              inputMode="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="Contoh: aB3dE-7fGh2"
+              required
+              autoFocus
+            />
+          ) : (
+            <FormInput
+              key="totp"
+              unstyled
+              lock="digitCode"
+              maxLength={6}
+              className={`${s.input} ${s.code}`}
+              id={`${prefix}code`}
+              name="code"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              placeholder="6 digit"
+              required
+              autoFocus
+            />
+          )}
+          <p className={s.help}>
+            {backup ? "Setiap kode cadangan hanya bisa dipakai sekali." : "Buka aplikasi autentikator di ponsel Anda."}
+          </p>
+        </div>
+        <button className={s.primary} type="submit" aria-disabled={busy}>
+          {busy ? "Memeriksa…" : "Verifikasi"}
+        </button>
+        {again ? (
+          <a className={s.secondary} href={renew} target="_blank" rel="noopener">
+            Ponsel tidak ada? Pasang autentikator baru
+          </a>
+        ) : (
+          <button
+            className={s.secondary}
+            type="button"
+            onClick={() => {
+              setBackup(!backup);
+              setError(undefined);
+            }}
+          >
+            {backup ? "Pakai kode autentikator" : "Ponsel tidak ada? Pakai kode cadangan"}
+          </button>
+        )}
+      </form>
+    </>
   );
 }

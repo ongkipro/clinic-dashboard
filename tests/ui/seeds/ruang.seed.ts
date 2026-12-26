@@ -4,7 +4,7 @@ import { stepUpForTests } from "../../support/step-up";
 // T-064 browser check seed (synthetic; run by scripts/ui-run.sh). A live clinic, one branch: a nurse, a
 // doctor (credentialed; TOTP), a second doctor (credentialed), a facility head (verifier), a pharmacist, an owner and
 // FO. A facial service (doctor/nurse perform), a filler (nurse only assists) and a gel material in a treatment room
-// with its ruang depot. Visits today: (a) ready (signed exam, consent) with an issued gel request; (b) ready for the
+// with its ruang depot. Visits today: (a) ready (signed exam, consent, paid) with an issued gel request; (b) ready for the
 // stops, its facial with an issued gel request too (HYG-AUDIT-96: the patient stop is sent through a material deviation refusal);
 // (c) unsigned exam (blocked). Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { it } from "vitest";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { createAuth } from "../../../src/auth/server";
 import { openAppPool } from "../../../src/db/rls/pool";
+import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
@@ -20,18 +21,10 @@ import { signRecord } from "../../../src/modules/clinical/records/records";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { issueMaterials, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
+import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { createHarness, testPool } from "../../rls/harness";
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
+import { png } from "../../support/png";
 
 it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
   process.env.DEPLOY_ENV = "local";
@@ -103,6 +96,13 @@ it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
       await as("doc", (db) => signRecord(db, k(), examId, stepUpForTests()));
       const tx = await as("doc", (db) => consentText(db, v, planId));
       await as("doc", (db) => captureConsent(db, k(), { visitId: v, planId, signer: "patient", expectedHash: tx.content_hash, signature: png() }));
+      // A treatment starts once the patient's choice is billed and paid (ruang/record-text.ts withChoice).
+      await as("fo", (db) => confirmSelection(db, k(), v, { items: ids.map((planItemId) => ({ planItemId })) }));
+      const { invoiceId } = await as("fo", (db) => openKasirInvoice(db, k(), { patientId: pid, visitId: v }));
+      const lines = (await h.admin.query(`select item_id from catalog_versions where id = any($1)`, [items])).rows as { item_id: string }[];
+      await as("fo", (db) => issueKasirInvoice(db, k(), invoiceId, lines.map((l) => ({ itemId: l.item_id, quantity: 1 }))));
+      const amount = 500_000 * items.length;
+      await as("fo", (db) => receivePayment(db, k(), invoiceId, [{ method: "cash", amount, cashTendered: amount }]));
     }
     return { v, items: ids };
   };

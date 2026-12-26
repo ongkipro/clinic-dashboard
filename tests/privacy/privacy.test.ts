@@ -127,8 +127,10 @@ describe("scenario PR-92: the breach register", () => {
     const { breachId } = await as(APD, (db) => recordBreach(db, key(), { awareAt: new Date(Date.now() - 60_000), description: "Email salah kirim tanpa data pasien", affectedCount: null, dataCategories: "Nama staf" }));
     expect(await reason(as(APD, (db) => closeBreach(db, key(), breachId)))).toBe("ERR_VERSION_CONFLICT:not_concluded");
     expect(await reason(as(APD, (db) => concludeBreach(db, key(), breachId, false, "Tidak berisiko")))).toBe("ERR_VERSION_CONFLICT:not_assessed");
-    await as(APD, (db) => assessBreach(db, key(), breachId));
+    expect(await reason(as(APD, (db) => assessBreach(db, key(), breachId, "ya")))).toMatch(/^ERR_INVALID_INPUT/); // one line, 3 to 500 characters, or none (0579)
+    await as(APD, (db) => assessBreach(db, key(), breachId, "Risiko rendah, hanya nama staf"));
     expect(await reason(as(APD, (db) => assessBreach(db, key(), breachId)))).toBe("ERR_VERSION_CONFLICT:not_open");
+    expect((await as(OWN, (db) => overview(db))).breaches.find((x) => x.id === breachId)).toMatchObject({ assessment: "Risiko rendah, hanya nama staf" });
     expect(await reason(as(APD, (db) => concludeBreach(db, key(), breachId, false, "pendek")))).toBe("ERR_INVALID_INPUT:reason");
     expect(await reason(as(APD, (db) => concludeBreach(db, key(), breachId, true, "Alasan tidak boleh ada")))).toBe("ERR_INVALID_INPUT:reason");
     await as(APD, (db) => concludeBreach(db, key(), breachId, false, "Tidak ada data pribadi pasien yang terdampak"));
@@ -168,6 +170,19 @@ describe("scenario PR-92: the breach register", () => {
 });
 
 describe("processors", () => {
+  it("only the Owner and Admin Pusat with the data-protection duty keep the list: every other role is refused and nothing changes", async () => {
+    const p = { name: "Penyedia Uji", service: "Layanan", data_categories: "Data", location: "Jakarta", role: "processor" as const, cross_border: false };
+    const { processorId } = await as(OWN, (db) => saveProcessor(db, key(), null, p));
+    const row = async () => (await h.admin.query(`select to_jsonb(x) r from processors x where tenant_id = $1 order by id`, [A.tenantId])).rows;
+    const before = await row();
+    for (const who of [AP, MGR, FIN, FO]) {
+      expect(await code(as(who, (db) => saveProcessor(db, key(), null, p))), who.role).toBe("ERR_FORBIDDEN");
+      expect(await code(as(who, (db) => saveProcessor(db, key(), processorId, { ...p, name: "Diubah" }))), who.role).toBe("ERR_FORBIDDEN");
+      expect(await code(as(who, (db) => setProcessorActive(db, key(), processorId, false))), who.role).toBe("ERR_FORBIDDEN");
+    }
+    expect(await row()).toEqual(before);
+  });
+
   it("add, edit, end; cross-border needs a basis and a domestic one stores none; every change audited", async () => {
     const p = { name: "Vultr", service: "Server aplikasi dan basis data", data_categories: "Seluruh data klinik", location: "Singapura", role: "sub_processor" as const, cross_border: true, transfer_basis: "Perjanjian pemrosesan data dan klausul kontrak standar" };
     expect(await reason(as(OWN, (db) => saveProcessor(db, key(), null, { ...p, transfer_basis: null })))).toBe("ERR_INVALID_INPUT:processor");
@@ -225,6 +240,15 @@ describe("officers, lifecycle and tenancy", () => {
     expect(await err(h.admin.query(`update breach_notices set recipient = 'Diubah' where id = $1`, [noticeId]))).toMatch(/never changed/);
     expect(await err(h.admin.query(`delete from breach_notices where id = $1`, [noticeId]))).toMatch(/never changed/);
     expect(await err(h.admin.query(`truncate breaches cascade`))).not.toBe("ok");
+  });
+
+  it("the result of an assessment is stored once with it, optional, and shows in the register (0579)", async () => {
+    const { breachId } = await as(OWN, (db) => recordBreach(db, key(), { awareAt: new Date(Date.now() - 60_000), description: "Laptop hilang", affectedCount: 3, dataCategories: "Nama" }));
+    expect(await code(as(OWN, (db) => assessBreach(db, key(), breachId, "x")))).toBe("ERR_INVALID_INPUT");
+    const k = key();
+    for (let i = 0; i < 2; i++) await as(OWN, (db) => assessBreach(db, k, breachId, "  Risiko rendah, laptop terkunci  "));
+    expect((await as(OWN, (db) => overview(db))).breaches.find((b) => b.id === breachId)).toMatchObject({ state: "assessed", assessment: "Risiko rendah, laptop terkunci" });
+    await expect(h.admin.query(`update breaches set assessment = 'Diubah' where id = $1`, [breachId])).rejects.toThrow();
   });
 
   it("tenant B neither reads nor changes A's registers", async () => {

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { DiscountReason } from "./reasons";
 
 // Manual discount limits per role (PR-72, BILL-28, SET-12 / CD-37; T-080, migration 0096). The database decides at issue:
 // within the acting role's SET-12 limit the discount applies to the line at once; over it, the line is issued at full price
@@ -28,6 +29,7 @@ export type ManualDiscountRow = {
   state: "within_limit" | "pending" | "approved" | "rejected" | "cancelled";
   requester: { id: string; name: string; role: string; at: string };
   approver: { id: string; name: string; role: string; at: string } | null;
+  reason: DiscountReason | null; reason_text: string | null; // 0259; null: discounted before a reason was asked
 };
 export async function listManualDiscounts(db: pg.ClientBase, branchId?: string): Promise<ManualDiscountRow[]> {
   const r = await db.query<{ r: ManualDiscountRow[] }>(`select discount_manual_list($1::uuid) as r`, [branchId ?? null]);

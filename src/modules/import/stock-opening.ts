@@ -6,7 +6,7 @@
 //   Items are added (stock_item_save), then stock_opening_import receives every row through stock_receive_costed with reason
 //   stok_awal (Dr inventory / Cr opening balance equity). All rows or none; a refused row names its spreadsheet row.
 import type pg from "pg";
-import { runCommand, type Json } from "../../lib/command";
+import { lockClinic, runCommand, type Json } from "../../lib/command";
 import { itemOptions, listItems } from "../inventory/stock";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import { ImportRowError, rowError } from "./row-error";
@@ -115,6 +115,7 @@ export async function applyStockImport(db: pg.ClientBase, key: string, branchId:
   await assertProductionGoLive(db);
   const body = { branch_id: branchId, rows: rows as unknown as Json, expect: expect as unknown as Json };
   const out = await runCommand<StockImportResult>(db, { command: "stock_opening_import", key, body }, async (c) => {
+    await lockClinic(c); // the same sheet sent twice at once is planned one after the other
     const planned = await planStockImport(c, branchId, rows);
     if (!planned.ok) throw new ImportRowError("ERR_INVALID_INPUT", planned.issues[0].rowNo, planned.issues[0].code);
     const now = stockExpectation(planned.plan);

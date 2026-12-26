@@ -45,6 +45,9 @@ export const PASSIVE_COOKIE = "clinic_poll";
 // IAM-7 / CD-10: fixed rule (class F, not a setting).
 export const IDLE_LOCK_ROLES: ReadonlySet<Role> = new Set(["fo_cashier"]);
 export const IDLE_LOCK_MS = 120_000;
+// The clinic shell reports real input at most this often (src/components/shell/activity.tsx, HYG-AUDIT-120). It is also
+// how much earlier than the limit after the last input a session can lock, so it stays well under IDLE_LOCK_MS.
+export const ACTIVITY_REPORT_MS = 15_000;
 
 // PR-38 SET-35 `batas_sesi`: every other clinic role locks after this many idle minutes, per tenant (bounds 5–60,
 // default 15; the registry row). A value that is absent, unreadable or out of bounds is the default, never "no lock".
@@ -53,6 +56,10 @@ export function sessionIdleMs(minutes: unknown): number {
   const ok = typeof minutes === "number" && Number.isInteger(minutes) && minutes >= 5 && minutes <= 60;
   return (ok ? minutes : SESSION_IDLE_DEFAULT_MIN) * 60_000;
 }
+
+// The one limit of an account, as the gate below applies it: the page covers itself after the same time (components/shell/activity.tsx).
+export const lockLimitMs = (roles: readonly Role[], idleMs?: number): number =>
+  hasIdleLock(roles) ? IDLE_LOCK_MS : sessionIdleMs(typeof idleMs === "number" ? idleMs / 60_000 : undefined);
 
 // RATE-2: ≤ 5 failed password sign-ins per account per 15 minutes.
 export const LOGIN_FAILURE_LIMIT = 5;

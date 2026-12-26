@@ -5,6 +5,7 @@
 // dismiss, snooze, assign) and its refusals, readers and masking per role, tenants, the guard, events with ids and codes only, the unbound
 // scan. Source rows that the real flows make slowly are inserted by the admin connection with their guards paused (as other suites do).
 // Synthetic data (MIG-2); no network (DEC-082).
+import { forfeitTerms } from "../cashier/dp-forfeit";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -16,7 +17,7 @@ import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { scheduleControl } from "../../src/modules/cashier/consultation/consultation";
 import { publish } from "../../src/modules/catalog/catalog";
-import { followupGet, followupList, updateFollowup } from "../../src/modules/crm/followups/followups";
+import { followupGet, followupList, followupPage, updateFollowup } from "../../src/modules/crm/followups/followups";
 import { runFollowupScan } from "../../src/modules/crm/followups/scan";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
@@ -173,6 +174,7 @@ beforeAll(async () => {
     if (days.length) await as(OWN, (db) => setWeek(db, A.b1, week, [DOC.staffId], days.map((d) => ({ staffId: DOC.staffId, date: d, starts: "00:00", ends: "23:45", kind: "work" as const }))));
   }
   await as(OWN, (db) => changeSetting(db, { key: "SET-10", branchId: null, value: { dp_booking: true, batas_ubah: 24 }, reason: "Uji DP tindak lanjut" }));
+  await as(OWN, forfeitTerms);
 }, 300_000);
 afterAll(async () => {
   await app?.end();
@@ -236,7 +238,7 @@ describe("T-093 Scenario PR-30 (control due)", () => {
 
 describe("T-093 PR-83 no-shows → a CS task", () => {
   it("with a DP (forfeited) and without a DP (no money moves): one CS task each, never twice", async () => {
-    const past = new Date(Math.floor((Date.now() - 2 * 3_600_000) / 900_000) * 900_000);
+    const past = new Date(Math.floor((Date.now() - 24 * 3_600_000) / 900_000) * 900_000); // yesterday: with a DP, not before the last hour of the day (0277)
     const ptDp = await patient(A, "Pasien Tidak Datang DP", FO);
     const aDp = await appointment(ptDp, new Date(Date.now() + 48 * 3_600_000), dpSvc.versionId);
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), aDp, { method: "edc" }));
@@ -373,12 +375,29 @@ describe("T-093 the other date rules", () => {
     });
     await scan(day(0));
     expect((await fu("receivable", rc2)).map((x) => x.step)).toEqual(["row_1"]);
+    // a new schedule starts at row 1 again: its overdue row is a task of its own, also when the first one is finished (r-access)
+    await paused(["instalment_schedules", "instalment_rows"], async () => {
+      await h.admin.query(`update instalment_schedules set state = 'cancelled', cancel_reason = 'replaced', cancelled_at = now(), cancelled_by = $2, cancelled_as = 'fo_cashier' where receivable_id = $1`, [rc2, FO.staffId]);
+      const s = (await h.admin.query(`insert into instalment_schedules (tenant_id, branch_id, patient_id, receivable_id, version, base_paid, command_key, created_by, created_as)
+          values ($1, $2, $3, $4, 2, 0, $5, $6, 'fo_cashier') returning id`, [A.tenantId, A.b1, pt2, rc2, `k-${key()}`, FO.staffId])).rows[0].id as string;
+      await h.admin.query(`insert into instalment_rows (tenant_id, branch_id, schedule_id, seq, due_on, amount) values ($1, $2, $3, 1, $4, 600000)`, [A.tenantId, A.b1, s, day(-1)]);
+    });
+    await scan(day(0));
+    await scan(day(0));
+    expect((await fu("receivable", rc2)).map((x) => x.step).sort()).toEqual(["row_1", "v2_row_1"]);
   });
 
   it("plan items not selected after SET-22 kunjungan_kedua (60 days) → the plan's BC; dormant after tidak_datang (90 days) → CS, keyed to the last visit", async () => {
     const pt = await patient(A, "Pasien Rencana Sintetis", FO);
     const { visit: v, plan } = await planFor(pt, ctlFacial, 100);
+    // she came to that visit by appointment: one already used is not a coming one (0625); her friend does have a coming one
+    const used = await appointment(pt, new Date(Math.floor(Date.now() / 900_000) * 900_000 - 100 * 86_400_000), dpSvc.versionId);
+    await paused(["appointments"], () => h.admin.query(`update appointments set state = 'arrived', state_changed_at = starts_at, state_changed_by = $2 where id = $1`, [used, FO.staffId]));
+    const friend = await patient(A, "Pasien Rencana Berjanji", FO);
+    await planFor(friend, ctlFacial, 100);
+    await appointment(friend, new Date(Math.floor(Date.now() / 900_000) * 900_000 + 9 * 86_400_000), dpSvc.versionId);
     await scan(day(0));
+    expect(await fu("dormant", friend)).toEqual([]);
     const [p] = await fu("plan_unselected", plan);
     expect(p).toMatchObject({ role_queue: "bc", step: "unselected", state: "open" });
     // no clinical content in the projection (W-10)
@@ -431,6 +450,29 @@ describe("T-093 the writer, readers and guards", () => {
     const g = await aTask();
     expect((await as(MGR, (db) => updateFollowup(db, key(), g.id, { action: "dismiss", note: "Sudah ditangani cabang" }))).state).toBe("dismissed");
     expect((await h.admin.query(`select outcome, closed_by from followups where id = $1`, [g.id])).rows[0]).toEqual({ outcome: "dilewati", closed_by: MGR.staffId });
+  });
+
+  it("a task nobody answered waits for a new day with its note; one conversation closes the patient's other tasks; what is closed is listed, newest first (0589)", async () => {
+    const f = await aTask(), other = await aTask();
+    const past = new Date(Math.floor((Date.now() - 5 * 3_600_000) / 900_000) * 900_000), apt = await appointment(f.patient_id, past, dpSvc.versionId);
+    await as(FO, (db) => markNoShow(db, key(), apt));
+    const g = (await fu("no_show", apt))[0];
+    await as(CS, (db) => updateFollowup(db, key(), f.id, { action: "snooze", dueOn: day(2), note: "Tidak merespons. Telepon sore" }));
+    expect((await as(MGR, (db) => followupGet(db, f.id))).followup).toMatchObject({ state: "open", snooze_count: 1, outcome_note: "Tidak merespons. Telepon sore" });
+    expect((await as(AU, (db) => followupGet(db, f.id))).followup.outcome_note).toBeNull();
+    const k = key(), both = { action: "done", outcome: "dihubungi", also: [g.id, other.id] } as const; // `other` is another patient's: it stays open
+    expect((await as(CS, (db) => updateFollowup(db, k, f.id, { ...both, also: [...both.also] }))).replayed).toBe(false);
+    expect((await as(CS, (db) => updateFollowup(db, k, f.id, { ...both, also: [...both.also] }))).replayed).toBe(true);
+    const state = async (id: string) => (await h.admin.query(`select state, outcome from followups where id = $1`, [id])).rows[0];
+    expect([await state(f.id), await state(g.id), (await state(other.id)).state]).toEqual([{ state: "done", outcome: "dihubungi" }, { state: "done", outcome: "dihubungi" }, "open"]);
+    await as(MGR, (db) => updateFollowup(db, key(), other.id, { action: "dismiss", note: "Sudah ditangani cabang" }));
+    const closed = async (p: P, branch?: string) => (await as(p, (db) => followupPage(db, { filter: "closed", scope: "all", branch }))).followups;
+    expect((await closed(CS)).slice(0, 1).map((x) => [x.id, x.state])).toEqual([[other.id, "dismissed"]]);
+    expect((await closed(CS)).map((x) => x.id)).toEqual(expect.arrayContaining([f.id, g.id]));
+    expect((await closed(CS, f.branch_id)).map((x) => x.id)).toContain(f.id);
+    expect((await closed(CS, A.b2)).map((x) => x.id)).not.toContain(f.id);
+    for (const p of [MGR2, BCS]) expect((await closed(p)).map((x) => x.id)).not.toContain(f.id);
+    expect(await code(as(FO, (db) => followupPage(db, { filter: "closed", scope: "all" })))).toBe("ERR_FORBIDDEN");
   });
 
   it("assign: a CS task to central CS or the branch's manager, a BC takes only its own BC task; roles, branches and tenants refused", async () => {

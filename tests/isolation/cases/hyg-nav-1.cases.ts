@@ -11,7 +11,7 @@ import { TINDAK_LANJUT_HREF } from "../../../src/app/(app)/lead/tindak-lanjut/ta
 import { KOREKSI_HREF } from "../../../src/app/(app)/persetujuan/koreksi/target";
 import { matrix } from "../../../src/app/(app)/persetujuan/matriks/model";
 import { HELP } from "../../../src/app/(app)/saya/bantuan/page";
-import { myLeave, myShifts } from "../../../src/app/(app)/saya/jadwal/queries";
+import { myAppointments, myLeave, myShifts } from "../../../src/app/(app)/saya/jadwal/queries";
 import { listTargets, myTarget, setStaffTarget } from "../../../src/modules/commission/targets/targets";
 import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/crm/surveys/surveys";
 import { ack, list as notifications, raise } from "../../../src/modules/notifications/notifications";
@@ -20,7 +20,7 @@ import { setHours, setServices } from "../../../src/modules/org/branches/branche
 import { publish } from "../../../src/modules/catalog/catalog";
 import { calendar } from "../../../src/modules/scheduling/appointments/appointments";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
-import { setWeek, addLeave } from "../../../src/modules/scheduling/rosters/rosters";
+import { addLeave, sendLeaveRequest, setWeek, withdrawLeaveRequest } from "../../../src/modules/scheduling/rosters/rosters";
 import { changeSetting, settingValue } from "../../../src/modules/settings/settings";
 import { defineCases, type IsolationEnv } from "../case";
 
@@ -139,6 +139,8 @@ const staticRoute = (id: string, render: () => unknown) => ({
   async run(env: IsolationEnv) { return ok({ page: render(), runFor: env.actor.tenantId }); },
 });
 
+let asked = 0;
+const leaveAsked = new Map<string, string>();
 export default defineCases(
   { kind: "route", id: "/saya/target", expect: "filtered", marker: () => "12345678",
     async run(env) {
@@ -157,21 +159,34 @@ export default defineCases(
       const attempts = { target: await outcome(mine(env, "owner", (db) => setStaffTarget(db as never, crypto.randomUUID(), v.bcId, thisMonth(), { closingValueTarget: 1 }))) };
       return { attempts, body: { ...attempts, bc: attempts.target === "done" ? v.bcId : null } };
     } },
+  // 0384: A's own doctor asks for a leave at B's branch, and takes back the request of B's doctor. A fresh request for each run.
+  { kind: "action", id: "app/(app)/saya/jadwal/actions", marker: (env) => leaveAsked.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      await victim(env);
+      const b = env.victim.branchId;
+      const on = plus(today(), 60 + 2 * ++asked);
+      const id = await as(env, env.victim.tenantId, b, "doctor", (db) => sendLeaveRequest(db, { branchId: b, kind: "leave", from: on, to: on }));
+      env.victimSecret(id);
+      leaveAsked.set(env.victim.tenantId, id);
+      const send = await outcome(mine(env, "doctor", (db) => sendLeaveRequest(db, { branchId: b, kind: "leave", from: plus(on, 1), to: plus(on, 1) })));
+      const withdraw = await outcome(mine(env, "doctor", (db) => withdrawLeaveRequest(db, id)));
+      const attempts = { send, withdraw };
+      return { attempts, body: { ...attempts, request: withdraw === "done" ? id : null } };
+    } },
   { kind: "route", id: "/saya/jadwal", expect: "filtered", marker: (env) => `${env.victim.legalName} Cabang`,
     async run(env) {
       await victim(env);
       const from = today();
       const to = plus(from, 20);
       // The caller's own doctor: own rows only. As B, its doctor's shift and leave carry B's branch name (the marker) and its own
-      // appointment (the page's performer filter, data.ts) carries B's patient; as A, nothing of B — and A's doctor asking the calendar
+      // appointment (myAppointments, queries.ts) carries B's patient; as A, nothing of B — and A's doctor asking the calendar
       // reader for B's branch is refused (404-equivalent) rather than shown.
       const me = await member(env, env.actor.tenantId, env.actor.branchId, "doctor");
       const body = await mine(env, "doctor", async (db) => {
-        const own = await calendar(db as never, env.actor.branchId, from, to);
         return { shifts: await myShifts(db as never, from, to), leave: await myLeave(db as never, from, to),
-          appointments: own.appointments.filter((a) => a.performerId === me.staffId).map((a) => ({ patient: a.patientName, service: a.serviceName })) };
+          appointments: await myAppointments(db as never, me.staffId, [{ id: env.actor.branchId, name: "Cabang sendiri", timezone: "Asia/Jakarta" }], from, to) };
       });
-      // its own transaction: a refusal aborts it (the reader raises), and the page then shows no appointments
+      // its own transaction: a refusal aborts it (the reader raises), and the page asks only for the caller's own branches
       const foreignBranch = await mine(env, "doctor", (db) => calendar(db as never, env.victim.branchId, from, to))
         .then((c) => c.appointments.map((a) => a.patientName), () => "refused");
       return ok({ ...body, foreignBranch });
@@ -206,6 +221,8 @@ export default defineCases(
       return ok({ sum, list });
     } },
   staticRoute("/saya/tampilan", () => "device-local switch only"),
+  // Its text is fixed. Its links to Ganti Peran and Ganti Cabang also read the caller's own waiting Owner grants: that reader
+  // (role_owner_grants_mine) has its cross-tenant case in staff.cases.ts.
   staticRoute("/saya/bantuan", () => HELP),
   staticRoute("/persetujuan/koreksi", () => KOREKSI_HREF),
   staticRoute("/lead/tindak-lanjut", () => TINDAK_LANJUT_HREF),

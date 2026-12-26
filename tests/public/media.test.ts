@@ -10,15 +10,17 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import type { ObjectStore } from "../../src/lib/object-store/client";
 import type { KekRing } from "../../src/lib/keys/envelope";
-import { assignRole, createMembership } from "../../src/modules/org/identity";
-import { publishPublicSite, resolvePublicSiteBySlug, saveSiteSettings, unpublishPublicSite } from "../../src/modules/public-site";
-import { checkPublicImage, putSiteMedia, readPublicMedia } from "../../src/modules/public-site/media";
+import { assignBranch, assignRole, createMembership } from "../../src/modules/org/identity";
+import { publish } from "../../src/modules/catalog/catalog";
+import { getSiteAdminView, publishPublicSite, resolvePublicSiteBySlug, savePublicWebField, saveSiteSettings, unpublishPublicSite } from "../../src/modules/public-site";
+import { checkPublicImage, putSiteMedia, readOwnMedia, readPublicMedia } from "../../src/modules/public-site/media";
+import { pngOf } from "../support/whole-png";
 import { createHarness, testPool, type Harness } from "../rls/harness";
 import { handlePublicMediaGet, MEDIA_CACHE, MEDIA_CSP } from "../../src/app/(public)/media/public/[slug]/[file]/handler";
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 // A PNG header (signature + IHDR 2×1) plus a distinct tail: enough for the server sniff (the browser does the real decode).
-const png = (tag: string) => Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d4948445200000002000000010806000000", "hex"), Buffer.from(tag)]);
+const png = (tag: string) => pngOf(2, 1, undefined, tag);
 // A JPEG whose APP1 carries EXIF, then a frame header.
 const JPEG_EXIF = Buffer.concat([Buffer.from("ffd8ffe1000a457869660000aaaa", "hex"), Buffer.from("ffc0000b080001000201011100ffd9", "hex")]);
 // A CommandError as code:reason; a raw PostgreSQL error as its message.
@@ -32,6 +34,7 @@ function memoryStore(): ObjectStore & { m: Map<string, Buffer> } {
 
 let h: Harness;
 let app: pg.Pool;
+let appUrl: string;
 let ownerPool: pg.Pool;
 let n = 0;
 type Rig = { tenantId: string; owner: string; marketing: string; finance: string };
@@ -42,8 +45,8 @@ async function rig(label: string): Promise<Rig> {
   const k = ++n;
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
   await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, $2, 'emkm')`, [tenantId, `PT Klinik Media ${label} ${k}`]);
-  await h.admin.query(`insert into branches (tenant_id, code, name, timezone, address, publish_from)
-    values ($1, $2, $3, 'Asia/Jakarta', 'Jl. Sintetis 1, Jakarta', clock_timestamp() - interval '1 day')`, [tenantId, `med${k}`, `Cabang ${label}`]);
+  await h.admin.query(`insert into branches (tenant_id, code, name, timezone, address, whatsapp_number, publish_from)
+    values ($1, $2, $3, 'Asia/Jakarta', 'Jl. Sintetis 1, Jakarta', '+6281234567890', clock_timestamp() - interval '1 day')`, [tenantId, `med${k}`, `Cabang ${label}`]);
   const staff = async (role: "owner" | "marketing" | "finance") => {
     const acc = (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ($1, $2, true) returning id`,
       [`${role} ${label}`, `${role}-media-${k}-${++n}@klinik-sintetis.test`])).rows[0].id as string;
@@ -68,7 +71,8 @@ const settings = (slug: string, heroPhoto: string | null = null) => ({ slug, bra
 
 beforeAll(async () => {
   h = await createHarness();
-  app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 6 });
+  appUrl = h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE]));
+  app = await openAppPool({ connectionString: appUrl, max: 6 });
   ownerPool = testPool({ connectionString: h.ownerUrl(), max: 3 });
   A = await rig("Alfa");
   B = await rig("Beta");
@@ -142,6 +146,17 @@ describe("HYG-AUDIT-10 public hero photo and logo", () => {
     await h.admin.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [A.tenantId]);
   });
 
+  it("a file that stops before its end is refused; what stands behind the end is cut off before it is stored", async () => {
+    const jpeg = (body: string) => Buffer.from(`ffd8ffc0000b080001000201011100${body}`, "hex");
+    const scan = "ffda0008010100003f001234";
+    for (const half of [png("c").subarray(0, 60), jpeg("fffe0006ffdaffd9"), jpeg(scan), jpeg("ffd9")]) expect(() => checkPublicImage(half)).toThrow(expect.objectContaining({ reason: "broken" }));
+    expect(checkPublicImage(Buffer.concat([jpeg(`${scan}ffd9`), Buffer.from("film\xff\xd9", "latin1")])).picture).toEqual(jpeg(`${scan}ffd9`));
+    const logo = png("logo-alfa-ekor");
+    const { ref } = await as(A, "owner", (db) => putSiteMedia(db, "logo", Buffer.concat([logo, Buffer.from("<script>")]), null));
+    expect(ref).toContain(sha(logo));
+    expect((await as(A, "owner", (db) => readOwnMedia(db, ref.split("/").pop()!, null)))?.bytes).toEqual(logo);
+  });
+
   it("object store: the database names the key under the tenant, the bucket holds only ciphertext, the reader decrypts and re-checks", async () => {
     const os = memoryStore();
     const objects = { os, ring: RING };
@@ -159,32 +174,28 @@ describe("HYG-AUDIT-10 public hero photo and logo", () => {
     expect(await readPublicMedia(app, "media-alfa-dua", `${sha(logo)}.png`, objects)).toBeNull();
   });
 
-  it("booking host end to end: proxy allows and keeps the route's headers; the handler serves the published image; staff routes stay refused", async () => {
-    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test" });
+  it("the clinic's own host end to end: proxy allows and keeps the route's headers; the handler serves the published image; staff routes stay refused", async () => {
+    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test", CLINIC_SITE_DOMAIN: "clinics.localhost", APP_DATABASE_URL: appUrl });
+    const OWN = "media-alfa-dua.clinics.localhost";
     const { proxy } = await import("../../src/proxy");
     const req = (host: string, path: string, method = "GET") => new NextRequest(new URL(`http://${host}${path}`), { method, headers: { host } });
     const site = await resolvePublicSiteBySlug("media-alfa-dua", app);
     if (site.state !== "published" || !site.dto.heroPhoto) throw new Error("seed: A must be published with a hero");
     const [, , , slug, file] = site.dto.heroPhoto.split("/");
     // the proxy passes it through without the page headers (Next keeps a header the proxy set, so they would override the route's)
-    const p = await proxy(req("booking.test", site.dto.heroPhoto));
+    const p = await proxy(req(OWN, site.dto.heroPhoto));
     expect(p.headers.get("x-middleware-next")).toBe("1");
     for (const hd of ["cache-control", "cdn-cache-control", "content-security-policy", "vary"]) expect(p.headers.get(hd), hd).toBeNull();
-    // only the exact image shape is exempt: deeper, shorter, upper-case, bad slug or extension keep the page CSP and no-store
+    // only the exact image shape of this clinic: deeper, shorter, upper-case, another slug or extension is refused before any route
     const h64 = "a".repeat(64);
-    let checked = 0;
     for (const bad of [`/media/public/${slug}/${h64}.png/x`, `/media/public/${slug}/x/${h64}.png`, `/media/public/${slug}`, `/media/public/${slug}/`,
       `/media/public/${slug}/${h64}.gif`, `/media/public/${slug}/${"A".repeat(64)}.png`, `/media/public/${slug}/${h64.slice(1)}.png`,
-      `/media/public/-bad-/${h64}.png`, `/media/public/${slug}/${h64}.png.png`]) {
-      const r = await proxy(req("booking.test", bad));
-      if (r.status === 404 && r.headers.get("x-host-policy") === "refused") continue; // refused before any route: also never the exemption
-      expect(r.headers.get("content-security-policy"), bad).toBeTruthy();
-      expect(r.headers.get("cache-control"), bad).toBe("private, no-store");
-      checked++;
+      `/media/public/-bad-/${h64}.png`, `/media/public/media-lain/${file}`, `/media/public/${slug}/${h64}.png.png`]) {
+      const r = await proxy(req(OWN, bad));
+      expect([r.status, r.headers.get("x-host-policy")], bad).toEqual([404, "refused"]);
     }
-    expect(checked).toBeGreaterThanOrEqual(6); // the host-allowed malformed paths really reached the header branch
-    // a page on the booking host still gets them (regression guard for the exemption's scope)
-    const page = await proxy(req("booking.test", "/media-alfa-dua"));
+    // a page on that host still gets them (regression guard for the exemption's scope)
+    const page = await proxy(req(OWN, "/"));
     expect(page.headers.get("cache-control")).toBe("private, no-store");
     expect(page.headers.get("content-security-policy")).toBeTruthy();
     // the handler's own headers are the final ones
@@ -197,11 +208,11 @@ describe("HYG-AUDIT-10 public hero photo and logo", () => {
     expect(sha(Buffer.from(await res.arrayBuffer()))).toBe(file.slice(0, 64));
     const missing = await handlePublicMediaGet(slug, `${"0".repeat(64)}.png`, { db: app, objects: null });
     expect([missing.status, missing.headers.get("cache-control")]).toEqual([404, "no-store"]);
-    // writes, Server Actions, the app host and staff routes on the booking host: refused
-    expect((await proxy(req("booking.test", site.dto.heroPhoto, "POST"))).status).toBe(404);
-    expect((await proxy(req("app.test", site.dto.heroPhoto))).status).toBe(404);
+    // writes, Server Actions, the app host and the booking host and staff routes: refused
+    expect((await proxy(req(OWN, site.dto.heroPhoto, "POST"))).status).toBe(404);
+    for (const h of ["app.test", "booking.test"]) expect((await proxy(req(h, site.dto.heroPhoto))).status, h).toBe(404);
     for (const staffPath of ["/kasir", "/pasien/foto/00000000-0000-7000-8000-000000000000", "/situs"]) {
-      expect((await proxy(req("booking.test", staffPath))).status, staffPath).toBe(404);
+      expect((await proxy(req(OWN, staffPath))).status, staffPath).toBe(404);
     }
   });
 
@@ -224,6 +235,39 @@ describe("HYG-AUDIT-10 public hero photo and logo", () => {
     const after = await resolvePublicSiteBySlug("media-alfa-dua", app);
     expect(after.state === "published" && after.dto.oneLine).toContain(ref);
     expect(await readPublicMedia(app, "media-alfa-dua", `${sha(hidden)}.png`, null)).toBeNull();
+  });
+
+  it("the photo of one treatment (0594): stored without touching the main photo, only of this clinic, seen by the reviewer, follows a new address, and can be taken away", async () => {
+    const C = await rig("Gama");
+    const acc = (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ('PJ', $1, true) returning id`, [`pj-media-${++n}@klinik-sintetis.test`])).rows[0].id as string;
+    const { staffId } = await createMembership(ownerPool, { tenantId: C.tenantId, accountId: acc, displayName: "PJ" });
+    const branch = (await h.admin.query(`select id from branches where tenant_id = $1`, [C.tenantId])).rows[0].id as string;
+    const rid = await assignRole(h.admin, { tenantId: C.tenantId, staffId, role: "facility_head" });
+    await assignBranch(h.admin, { tenantId: C.tenantId, staffRoleId: rid, branchId: branch });
+    const head = <R>(fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, { tenantId: C.tenantId, staffId, roles: ["facility_head"], allowedBranchIds: [branch], activeBranchId: branch }, fn);
+    const v = await as(C, "owner", (db) => publish(db, { kind: "service", code: "FOTO" }, { name: "Facial Foto", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 300_000, category: "facial", prep_min: 0, treatment_min: 30,
+      buffer_min: 0, indications: "Indikasi", consent_template: "Templat", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan baru"));
+    if (v.approvalId) await head((db) => db.query(`select approval_decide($1, true, null)`, [v.approvalId]));
+    const text = { itemId: v.itemId, publicSlug: "facial-foto", published: true, publishPrice: false, purpose: "Membersihkan pori.", performedBy: "Dokter", intervalDays: 14 };
+    const row = async () => (await as(C, "owner", (db) => getSiteAdminView(db))).services.find((x) => x.itemId === v.itemId)!.webField!;
+    const pic = png("perawatan-gama");
+    expect(await why(as(C, "marketing", (db) => putSiteMedia(db, "treatment", pic, null)))).toBe("ERR_NOT_FOUND:site settings missing");
+    await as(C, "owner", (db) => saveSiteSettings(db, settings("media-gama")));
+    expect(await why(as(C, "finance", (db) => putSiteMedia(db, "treatment", pic, null)))).toMatch(/^ERR_FORBIDDEN/);
+    for (let i = 0; i < 2; i++) await as(C, "marketing", async (db) => savePublicWebField(db, { ...text, heroPhoto: (await putSiteMedia(db, "treatment", pic, null)).ref, heroAlt: "Ruang tindakan" }));
+    expect((await h.admin.query(`select hero_photo, logo, (select count(*)::int from public_site_media m where m.tenant_id = s.tenant_id) as files from public_sites s where tenant_id = $1`, [C.tenantId])).rows[0]).toEqual({ hero_photo: null, logo: null, files: 1 });
+    expect(await row()).toMatchObject({ heroPhoto: `/media/public/media-gama/${sha(pic)}.png`, heroAlt: "Ruang tindakan", intervalDays: 14 });
+    // the one who approves text and picture as one sees the picture; Finance and another clinic do not
+    expect((await head((db) => readOwnMedia(db, `${sha(pic)}.png`, null)))?.bytes).toEqual(pic);
+    expect(await why(as(C, "finance", (db) => readOwnMedia(db, `${sha(pic)}.png`, null)))).toMatch(/^ERR_FORBIDDEN/);
+    expect(await as(A, "owner", (db) => readOwnMedia(db, `${sha(pic)}.png`, null))).toBeNull();
+    expect(await why(as(C, "marketing", (db) => savePublicWebField(db, { ...text, heroPhoto: `/media/public/media-alfa-dua/${sha(png("hero-alfa"))}.png` })))).toMatch(/^ERR_INVALID_INPUT/);
+    await as(C, "owner", (db) => saveSiteSettings(db, settings("media-gama-dua")));
+    expect((await row()).heroPhoto).toBe(`/media/public/media-gama-dua/${sha(pic)}.png`);
+    await as(C, "marketing", (db) => savePublicWebField(db, text)); // an absent value keeps what is stored
+    expect(await row()).toMatchObject({ heroPhoto: `/media/public/media-gama-dua/${sha(pic)}.png`, heroAlt: "Ruang tindakan" });
+    await as(C, "marketing", (db) => savePublicWebField(db, { ...text, heroPhoto: "", heroAlt: "", caption: "", intervalDays: 0 }));
+    expect(await row()).toMatchObject({ heroPhoto: null, heroAlt: null, caption: null, intervalDays: null });
   });
 });
 

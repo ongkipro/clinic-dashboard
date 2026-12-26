@@ -12,7 +12,7 @@ import { type Invalid, validate, type Value } from "./spec";
 const CODE = /^(ERR_[A-Z_]+):/;
 const KNOWN = new Set<string>([
   "ERR_SETTING_NOT_ALLOWED", "ERR_SETTING_OUT_OF_BOUNDS", "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_IDEMPOTENCY_CONFLICT",
-  "ERR_VERSION_CONFLICT", "ERR_APPROVER_IS_REQUESTER",
+  "ERR_VERSION_CONFLICT", "ERR_APPROVER_IS_REQUESTER", "ERR_NOT_AVAILABLE",
 ]);
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -34,12 +34,15 @@ export class SettingBoundsError extends Error {
 
 // What a role may do with a row in Pengaturan: change it, draft it for someone, or nothing (hidden). A row the
 // registry hides until its feature exists (DEC-138) is nothing for every role.
-export type Access = { mode: "change" } | { mode: "draft"; approver: "owner" | "facility_head" } | null;
+// "decide": the approver of its drafts who does not change it alone (SET-48) reads the row, so Persetujuan can open it.
+export type Access = { mode: "change" } | { mode: "draft"; approver: "owner" | "facility_head" } | { mode: "decide" } | null;
 export function accessFor(def: SettingDef, role: Role): Access {
   if (def.hidden) return null;
   if (def.changers.includes(role)) return { mode: "change" };
   const d = def.drafts.find((x) => x.by === role);
-  return d ? { mode: "draft", approver: d.approver } : null;
+  if (d) return { mode: "draft", approver: d.approver };
+  // The owner is the fallback approver of a facility head's drafts (DEC-031 D2).
+  return def.drafts.some((x) => x.approver === role || (role === "owner" && x.approver === "facility_head")) ? { mode: "decide" } : null;
 }
 
 export type Version = {
@@ -107,11 +110,9 @@ export async function groupRows(db: pg.ClientBase, role: Role, group: GroupSlug,
   );
   // The database clock decides what is in force (the app clock may drift).
   const now = (await db.query<{ t: Date }>(`select clock_timestamp() as t`)).rows[0].t;
-  const current = await Promise.all(
-    defs.map(async ({ def }) =>
-      def.kind === "value" ? (await db.query(`select setting_value_at($1, $2, $3) as v`, [def.key, def.scope === "branch" ? branchId : null, now])).rows[0].v as Value : null,
-    ),
-  );
+  const valued = defs.filter(({ def }) => def.kind === "value");
+  const values = await settingValues(db, valued.map(({ def }) => ({ key: def.key, branchId: def.scope === "branch" ? branchId : null })), now);
+  const current = defs.map((d) => (d.def.kind === "value" ? values[valued.indexOf(d)] : null));
   return defs.map(({ def, access }, i) => {
     const level = def.scope === "tenant" ? null : branchId;
     const mine = rows.filter((r) => r.key === def.key && (r.branch_id ?? null) === level).map(toVersion);
@@ -187,4 +188,14 @@ export async function settingValue<T extends Value = Value>(db: pg.ClientBase, k
   if (!SETTING_BY_KEY.has(key)) throw new CommandError("ERR_SETTING_NOT_ALLOWED");
   const { rows } = await db.query(`select setting_value_at($1, $2, coalesce($3::timestamptz, now())) as v`, [key, branchId, at ?? null]);
   return rows[0].v as T;
+}
+
+/** The same for several settings, in the order asked, in one statement: queries side by side on one client wait for each other in a queue that pg 9 takes away. */
+export async function settingValues(db: pg.ClientBase, asked: { key: string; branchId?: string | null }[], at?: Date): Promise<Value[]> {
+  if (asked.some((a) => !SETTING_BY_KEY.has(a.key))) throw new CommandError("ERR_SETTING_NOT_ALLOWED");
+  const { rows } = await db.query<{ v: Value }>(
+    `select setting_value_at(a.key, a.branch, coalesce($3::timestamptz, now())) as v from unnest($1::text[], $2::uuid[]) with ordinality as a(key, branch, n) order by a.n`,
+    [asked.map((a) => a.key), asked.map((a) => a.branchId ?? null), at ?? null],
+  );
+  return rows.map((r) => r.v);
 }

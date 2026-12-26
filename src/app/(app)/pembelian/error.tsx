@@ -1,12 +1,7 @@
 "use client";
-// Error state of Pembelian (10 State Copy Patterns: message + "Coba Lagi"); a change just sent may have been saved, so the copy says so (HYG-AUDIT-95, HYG-AUDIT-96).
-import { ErrorState } from "../../../components/ui/states";
+// Error state of Pembelian (10 State Copy Patterns: message + "Coba Lagi").
+import { PageError } from "../../../components/templates/page-error";
 
-export default function PembelianError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Pembelian</h1>
-      <ErrorState message="Pembelian belum dapat ditampilkan. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />
-    </main>
-  );
+export default function PembelianError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <PageError title="Pembelian" message="Pembelian belum bisa dimuat." onRetry={retry} error={error} />;
 }

@@ -6,16 +6,23 @@
 import type pg from "pg";
 import { CommandError, type ErrorCode } from "../../lib/command";
 
-const CODE = /^(ERR_[A-Z_]+):/;
-// Only the codes these functions raise (TD-51 catalog); anything else stays a raw error.
-const KNOWN = new Set<string>(["ERR_APPROVER_IS_REQUESTER", "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_IDEMPOTENCY_CONFLICT"]);
+const CODE = /^(ERR_[A-Z_]+):\s*(.*)/;
+/** A refused decision with the database's reason (the consumer's trigger may refuse too, such as a stock count whose stock moved). */
+export class ApprovalError extends CommandError {
+  constructor(code: ErrorCode, readonly reason: string) {
+    super(code);
+  }
+}
+// Only the codes these functions raise (TD-51 catalog), and the two a stock consumer refuses with when the approval moves stock (disposal, count,
+// transfer loss); anything else stays a raw error, which screens report as an unknown outcome.
+const KNOWN = new Set<string>(["ERR_APPROVER_IS_REQUESTER", "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_IDEMPOTENCY_CONFLICT", "ERR_STOCK_INSUFFICIENT", "ERR_STOCK_UNFIT"]);
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new CommandError(m[1] as ErrorCode);
+    if (m && KNOWN.has(m[1])) throw new ApprovalError(m[1] as ErrorCode, m[2]);
     throw e;
   }
 }

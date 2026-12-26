@@ -2,9 +2,10 @@
 // seeds in B a top-up (patient balance, cash) and a PPN masukan row through B's own staff; then runs as the caller's own owner and finance:
 // B's amounts and ids are absent from the roll-forward and every export, a filter on B's branch is not found, a VAT fact written by
 // the caller lands only in the caller's tenant, and a Setoran QRIS/EDC naming B's branch is not found (HYG-AUDIT-37). As B's staff (positive control) everything shows B's data and succeeds. Synthetic data.
+import { balanceAge } from "../../../src/modules/balance/age";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { exportRows, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, rollforward } from "../../../src/modules/accounting/subledgers/subledgers";
+import { exportRows, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, reverseGatewaySettlement, rollforward } from "../../../src/modules/accounting/subledgers/subledgers";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { topUpBalance } from "../../../src/modules/packages/packages";
 import { defineCases, type IsolationEnv } from "../case";
@@ -110,8 +111,9 @@ export default defineCases(
       const owner = await asMine(env, "owner", (db) => rollforward(db as never, period()));
       const finance = await asMine(env, "finance", (db) => rollforward(db as never, period()));
       // a filter on B's branch is not found (never B's data)
-      const other = await asMine(env, "finance", (db) => rollforward(db as never, { ...period(), branchId: env.victim.branchId }).then((x) => x, () => null));
-      return ok({ owner, finance, other: env.actor.tenantId === env.victim.tenantId ? null : other });
+      const other = await asMine(env, "finance", (db) => rollforward(db as never, { ...period(), branchId: env.victim.branchId })).then((x) => x, () => null);
+      const age = await asMine(env, "owner", (db) => balanceAge(db as never)); // 0352: names of the caller's own patients only
+      return ok({ owner, finance, age, other: env.actor.tenantId === env.victim.tenantId ? null : other });
     },
   },
   {
@@ -141,11 +143,17 @@ export default defineCases(
       const settlement = await outcome(asMine(env, "finance", (db) => recordGatewaySettlement(db as never, ks,
         { branchId: env.victim.branchId, method: "edc", settledOn: today(), gross: 1_000, received: 990, reference: `STL-LINTAS-${ks.slice(0, 8)}` })));
       const settledInB = (await env.owner.query(`select count(*)::int c from gateway_settlements where tenant_id = $1 and command_key = $2`, [env.victim.tenantId, ks])).rows[0].c;
+      // MW-1 (0449): a payout of B is not found for another tenant's finance; it stays as it was
+      const theirs = (await env.owner.query(`insert into gateway_settlements (tenant_id, branch_id, method, settled_on, gross, received, reference, command_key, recorded_by, recorded_as)
+        select $1, $2, 'edc', current_date, 1000, 990, $3, $3, s.id, 'finance' from staff s where s.tenant_id = $1 limit 1 returning id`, [env.victim.tenantId, env.victim.branchId, `STL-B-${ks}`])).rows[0].id;
+      const reversal = await outcome(asMine(env, "finance", (db) => reverseGatewaySettlement(db as never, crypto.randomUUID(), theirs, "Salah ketik")));
+      const reversedInB = (await env.owner.query(`select count(*)::int c from gateway_settlement_reversals where settlement_id = $1`, [theirs])).rows[0].c;
       const mine = env.actor.tenantId === env.victim.tenantId;
       const read = await asMine(env, "finance", (db) => rollforward(db as never, period()).then((r) => r.vat.input_credits.map((c) => c.evidence_ref)));
       return {
-        attempts: mine ? { ...attempts, settlement } : { inputCredit: inB === 0 ? "not_seen" : "done", payment: inB === 0 ? "not_seen" : "done",
-          settlement: settledInB === 0 && settlement === "ERR_NOT_FOUND" ? "not_seen" : "done" },
+        attempts: mine ? { ...attempts, settlement, reversal } : { inputCredit: inB === 0 ? "not_seen" : "done", payment: inB === 0 ? "not_seen" : "done",
+          settlement: settledInB === 0 && settlement === "ERR_NOT_FOUND" ? "not_seen" : "done",
+          reversal: reversedInB === 0 && reversal === "ERR_NOT_FOUND" ? "not_seen" : "done" },
         body: { read, seenRef: read.includes(v.ref) ? v.ref : null },
       };
     },

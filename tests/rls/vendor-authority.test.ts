@@ -574,27 +574,42 @@ describe("structural: every vendor console entry point re-checks before each exi
       `select p.proname, pg_get_functiondef(p.oid) d from pg_proc p join pg_namespace s on s.oid = p.pronamespace and s.nspname = 'public'
         where p.proname like 'vendor_console\\_%' order by 1`)).rows as { proname: string; d: string }[];
     // vendor_console_settings_keep is 0146's no-delete trigger on the settings singleton (no EXECUTE grant), not an entry point.
-    const helpers = new Set(["vendor_console_guard", "vendor_console_writer", "vendor_console_ip_allowed", "vendor_console_settings_keep"]);
+    const helpers = new Set(["vendor_console_guard", "vendor_console_reader", "vendor_console_writer", "vendor_console_ip_allowed", "vendor_console_settings_keep"]);
     const listed = fns.map((f) => f.proname).filter((x) => !helpers.has(x));
     // The inventory in 0049's header plus T-027's two (0051), T-103's five billing entry points (0120; Panel 2 2026-11-17), T-118's
     // health reader (0127; Panel 2 pre-approved) and HYG-AUDIT-2's nine (0146: A-01 IP switch, A-19 evidence, G-04 lifecycle, G-28 profile)
     // and HYG-AUDIT-50's two (0166: Tim Vendor Ubah Peran, Profil Vendor IP range editor; brief W12 items 5–6)
     // and HYG-AUDIT-94's three (0185: Pengajuan Demo list, detail and state change; TASKS row HYG-AUDIT-94)
-    // (fails when an entry point is added without a decision).
+    // and 0331 (billing values, transfers, slips), 0399 and 0400 (notices, access review), 0401 (Beranda, shell), 0402 to 0405 (clinic contact, notes, closure, demo follow-up)
+    // and 0331's six for Pajak & Rekening, 0334's one, 0399 and 0400 (notices, access review), 0401 (home, shell), 0402 to 0405 (contact, notes,
+    // preparation counts, closure, demo by hand), 0415's four (Pemulihan Akses) (fails when an entry point is added without a decision).
     expect(listed).toEqual([
-      "vendor_console_actions_export", "vendor_console_actions_list",
-      "vendor_console_billing", "vendor_console_billing_cancel", "vendor_console_billing_decide", "vendor_console_billing_issue", "vendor_console_billing_request",
-      "vendor_console_checklist", "vendor_console_checklist_set",
-      "vendor_console_demo_application", "vendor_console_demo_application_set", "vendor_console_demo_applications",
-      "vendor_console_evidence_decide", "vendor_console_evidence_submit",
-      "vendor_console_flags", "vendor_console_health", "vendor_console_integrations", "vendor_console_ip_allowlist_set", "vendor_console_ip_enforcement_set",
-      "vendor_console_lifecycle_cancel", "vendor_console_lifecycle_decide", "vendor_console_lifecycle_list", "vendor_console_lifecycle_request",
-      "vendor_console_me", "vendor_console_onboarding_access", "vendor_console_onboarding_invite", "vendor_console_owner_invite",
-      "vendor_console_owner_invite_approve", "vendor_console_owner_invite_cancel", "vendor_console_profile", "vendor_console_profile_save",
-      "vendor_console_residency_opinion_set", "vendor_console_staff_invite", "vendor_console_staff_invite_cancel",
-      "vendor_console_staff_list", "vendor_console_staff_roles", "vendor_console_staff_state", "vendor_console_support_end", "vendor_console_support_extend",
-      "vendor_console_support_list", "vendor_console_support_open", "vendor_console_support_ticket", "vendor_console_template_save", "vendor_console_templates_list", "vendor_console_tenant_advance",
-      "vendor_console_tenant_create", "vendor_console_tenant_detail", "vendor_console_tenants",
+      "vendor_console_access_review", "vendor_console_actions_export", "vendor_console_actions_list",
+      "vendor_console_api_human", "vendor_console_api_human_seen", "vendor_console_api_list", "vendor_console_api_withdraw", // 0431
+      "vendor_console_bill_paper", "vendor_console_billing", "vendor_console_billing_cancel",
+      "vendor_console_billing_decide", "vendor_console_billing_issue", "vendor_console_billing_request", "vendor_console_billing_settings", "vendor_console_checklist",
+      "vendor_console_checklist_set", "vendor_console_checklist_set_seen", "vendor_console_clinic_contact_set",
+      "vendor_console_clinic_name_cancel", "vendor_console_clinic_name_change", "vendor_console_clinic_name_decide", "vendor_console_clinic_names", // 0554
+      "vendor_console_clinic_note_add", "vendor_console_clinic_note_withdraw",
+      "vendor_console_closure_request", "vendor_console_decision_cancel", "vendor_console_decision_decide", "vendor_console_decision_request",
+      "vendor_console_demo_application", "vendor_console_demo_application_add", "vendor_console_demo_application_clear", "vendor_console_demo_application_follow",
+      "vendor_console_demo_application_join", "vendor_console_demo_application_set", "vendor_console_demo_application_told", "vendor_console_demo_applications",
+      "vendor_console_demo_tenant_create", // 0439
+      "vendor_console_domain_list", "vendor_console_domain_step", // 0426
+      "vendor_console_evidence_decide", "vendor_console_evidence_submit", "vendor_console_flag_set", "vendor_console_flags", "vendor_console_health", "vendor_console_home",
+      "vendor_console_integrations", "vendor_console_ip_allowlist_set", "vendor_console_ip_enforcement_set", "vendor_console_lifecycle_cancel",
+      "vendor_console_lifecycle_decide", "vendor_console_lifecycle_list", "vendor_console_lifecycle_request", "vendor_console_me", "vendor_console_notice",
+      "vendor_console_notice_incident", "vendor_console_notice_save", "vendor_console_notice_update", "vendor_console_notices", "vendor_console_onboarding_access",
+      "vendor_console_onboarding_facts", "vendor_console_onboarding_invite", "vendor_console_owner_invite", "vendor_console_owner_invite_approve",
+      "vendor_console_owner_invite_cancel", "vendor_console_owner_invite_copy", "vendor_console_profile", "vendor_console_profile_save", "vendor_console_recovery_ask", "vendor_console_recovery_close",
+      "vendor_console_recovery_decide", "vendor_console_recovery_list", "vendor_console_residency_opinion_set", "vendor_console_shell",
+      "vendor_console_site_design_list", "vendor_console_site_design_step", // 0429
+      "vendor_console_slip_decide", "vendor_console_slip_file", "vendor_console_staff_invite", "vendor_console_staff_invite_cancel", "vendor_console_staff_list",
+      "vendor_console_staff_roles", "vendor_console_staff_state", "vendor_console_support_end", "vendor_console_support_extend", "vendor_console_support_list",
+      "vendor_console_support_open", "vendor_console_support_ticket", "vendor_console_tax_invoice_record", "vendor_console_template_save",
+      "vendor_console_templates_list", "vendor_console_tenant_advance", "vendor_console_tenant_create", "vendor_console_tenant_detail", "vendor_console_tenants",
+      "vendor_console_transfer_decide", "vendor_console_transfer_record",
+      "vendor_console_waba_open", "vendor_console_waba_save", "vendor_console_waba_view", // 0466
     ]);
     for (const { proname, d } of fns) {
       if (helpers.has(proname)) continue;
@@ -607,7 +622,8 @@ describe("structural: every vendor console entry point re-checks before each exi
       // preceded by a re-check; no RETURN sits inside a protected section (between a nested BEGIN
       // and its EXCEPTION), where the handler could catch the re-check; and no data-reading
       // RETURN (SELECT ...) follows a re-check.
-      const lines = d.split("\n");
+      // One closed branch on a local variable right after the re-check reads nothing (tenant_create's changed input, slip_file's missing slip).
+      const lines = d.replace(/(PERFORM public\.vendor_authority_recheck\([^\n]*\n)\s*IF (?:NOT v_\w+|\w+\.id IS NULL) THEN\s+RETURN jsonb_build_object\([^()]*\);\s+END IF;\n/g, "$1").split("\n");
       const guard = lines.findIndex((l) => /^\s*IF (g|w|c)\.refusal IS NOT NULL THEN/.test(l));
       expect(guard, `${proname}: guard exit`).toBeGreaterThan(0);
       let protectedSection = false;

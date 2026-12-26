@@ -5,57 +5,63 @@
 // runCommand with the caller's idempotency key; database errors are mapped outside it (the T-038 lesson:
 // a raised error rolls the claim back), and conflicts are retryable.
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
+import { CommandError, runCommand } from "../../../lib/command";
 import { bindResidencyContext } from "../../platform/residency";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class BookingError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new BookingError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
+export class BookingError extends CommandError {}
+const { call } = refusals(BookingError, KNOWN);
 
 export const BOOKING_CHANNELS = ["walk_in", "phone", "whatsapp", "staff", "online"] as const;
 export type BookingChannel = (typeof BOOKING_CHANNELS)[number];
-export type Slot = { startsAt: Date; endsAt: Date; staffId: string; rooms: string[]; devices: string[] };
+export type Slot = { startsAt: Date; endsAt: Date; staffId: string; free: string[]; rooms: string[]; devices: string[] }; // free: everybody who can do it then, staffId first
 export type Booked = { appointmentId: string; state: "held" | "booked"; startsAt: Date; endsAt: Date; staffId: string; rooms: string[]; devices: string[]; holdUntil: Date | null };
 
-// Every valid start of a branch-local date for a service version; optional named performer.
-export async function slots(db: pg.ClientBase, i: { branchId: string; versionId: string; date: string; staffId?: string | null }): Promise<Slot[]> {
-  const r = await call(() => db.query(`select booking_slots($1, $2, $3::date, $4) as s`, [i.branchId, i.versionId, i.date, i.staffId ?? null]));
+// Every valid start of a branch-local date for a service version; optional named performer. `moving`: the appointment that Ubah Jadwal moves; its own
+// time does not count as busy then (0369).
+export async function slots(db: pg.ClientBase, i: { branchId: string; versionId: string; date: string; staffId?: string | null; moving?: string }): Promise<Slot[]> {
+  const r = await call(() => (i.moving
+    ? db.query(`select appointment_move_slots($1, $2, $3::date, $4) as s`, [i.moving, i.versionId, i.date, i.staffId ?? null])
+    : db.query(`select booking_slots($1, $2, $3::date, $4) as s`, [i.branchId, i.versionId, i.date, i.staffId ?? null])));
   return (r.rows[0].s as Record<string, unknown>[]).map((x) => ({
-    startsAt: new Date(x.starts_at as string), endsAt: new Date(x.ends_at as string), staffId: x.staff_id as string, rooms: x.rooms as string[], devices: x.devices as string[],
+    startsAt: new Date(x.starts_at as string), endsAt: new Date(x.ends_at as string), staffId: x.staff_id as string, free: x.free as string[], rooms: x.rooms as string[], devices: x.devices as string[],
   }));
+}
+
+// The one search behind every question that is wider than one service, one person and one date (FF-1, 0481): the board, several services in one visit,
+// a walk-in, a course, friends, a chat. Every start of at most 32 days with everybody and everything free then; `staff`, `rooms` and `devices` hold
+// the names. `moving`: appointments of this branch that are about to move, their own time is free. `after`, `before`: part of the day, "HH:MM".
+export type Opening = { startsAt: Date; endsAt: Date; staff: string[]; rooms: Record<string, string[]>; devices: Record<string, string[]> }; // per kind; staff: the one with the fewest appointments that day first
+export type Openings = { starts: Opening[]; staff: Record<string, string>; rooms: Record<string, string>; devices: Record<string, string> };
+export async function openings(db: pg.ClientBase, i: { branchId: string; versionId: string; from: string; to: string; staffId?: string | null; moving?: string[]; after?: string; before?: string }): Promise<Openings> {
+  const r = (await call(() => db.query(`select booking_openings($1, $2, $3::date, $4::date, $5, $6::uuid[], $7::time, $8::time) as r`,
+    [i.branchId, i.versionId, i.from, i.to, i.staffId ?? null, i.moving ?? null, i.after ?? null, i.before ?? null]))).rows[0].r;
+  return { ...r, starts: r.starts.map((x: Record<string, never>) => ({ startsAt: new Date(x.starts_at), endsAt: new Date(x.ends_at), staff: x.staff, rooms: x.rooms, devices: x.devices })) };
 }
 
 type Raw = { appointment_id: string; state: "held" | "booked"; starts_at: string; ends_at: string; staff_id: string; rooms: string[]; devices: string[]; hold_until: string | null };
 export async function book(
   db: pg.ClientBase,
   key: string,
-  i: { branchId: string; patientId: string; versionId: string; startsAt: Date; staffId?: string | null; channel: BookingChannel; source?: string | null; campaign?: string | null; note?: string | null; hold?: boolean },
+  i: { branchId: string; patientId: string; versionId: string; startsAt: Date; staffId?: string | null; channel: BookingChannel; source?: string | null; campaign?: string | null; note?: string | null; hold?: boolean;
+    controls?: string[] }, // requests of the treatment room for a control visit that this appointment settles (0280): booked and closed together, or neither
 ): Promise<Booked & { replayed: boolean }> {
+  const controls = [...new Set(i.controls ?? [])].sort();
   await assertProductionGoLive(db);
   await bindResidencyContext(db);
   const body = {
     branch: i.branchId, patient: i.patientId, version: i.versionId, start: i.startsAt.toISOString(), staff: i.staffId ?? null, channel: i.channel,
-    source: i.source ?? null, campaign: i.campaign ?? null, note: i.note ?? null, hold: i.hold === true,
+    source: i.source ?? null, campaign: i.campaign ?? null, note: i.note ?? null, hold: i.hold === true, ...(controls.length > 0 ? { controls } : {}),
   };
-  const out = await call(() => runCommand<Raw>(db, { command: "booking.create", key, body }, async (c) =>
-    (await c.query(`select booking_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as r`,
-      [i.branchId, i.patientId, i.versionId, i.startsAt, i.staffId ?? null, i.channel, i.source ?? null, i.campaign ?? null, i.note ?? null, i.hold === true])).rows[0].r as Raw));
+  const out = await call(() => runCommand<Raw>(db, { command: "booking.create", key, body }, async (c) => {
+    const made = (await c.query(`select booking_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as r`,
+      [i.branchId, i.patientId, i.versionId, i.startsAt, i.staffId ?? null, i.channel, i.source ?? null, i.campaign ?? null, i.note ?? null, i.hold === true])).rows[0].r as Raw;
+    if (controls.length > 0) await c.query(`select control_requests_booked($1::uuid[], $2)`, [controls, made.appointment_id]);
+    return made;
+  }));
   if (!out.ok) throw out.error;
   const r = out.result;
   return {

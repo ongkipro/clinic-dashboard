@@ -1,19 +1,22 @@
 "use client";
-// Error state of Tim Vendor (10 State Copy Patterns: message + "Coba Lagi").
+// Error state of Tim (10 State Copy Patterns: message + "Coba Lagi").
+import { FailureCode } from "../../../components/ui/failure-code";
+import { ScreenBrand } from "../_lib/screen-brand";
 import s from "../_lib/console.module.css";
 
-export default function TimError({ retry }: { error: unknown; retry: () => void }) {
+export default function TimError({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <main className={s.screen}>
       <div className={s.panel}>
-        <p className={s.eyebrow}>Konsol Vendor</p>
-        <h1 className={s.title}>Tim Vendor</h1>
+        <ScreenBrand />
+        <h1 className={s.title}>Tim</h1>
         <div className={s.box} role="alert">
-          <p className={s.boxText}>Tim Vendor belum dapat ditampilkan.</p>
+          <p className={s.boxText}>Daftar tim belum bisa dimuat.</p>
           <button type="button" className={s.retry} onClick={retry}>
             Coba Lagi
           </button>
         </div>
+        <FailureCode error={error} />
       </div>
     </main>
   );

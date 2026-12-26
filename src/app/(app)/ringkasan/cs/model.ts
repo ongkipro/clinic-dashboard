@@ -23,11 +23,13 @@ export type CsSummaryData = {
   // slice 2 (reader wiring): when the opening-hours wait cannot be read, the overdue list is UNAVAILABLE (reason shown), never "0 lewat";
   // the unassigned count then comes from the lead reader directly instead of the waiting list
   waitingUnavailable?: string;
+  // leads past the target that came in while the branch was closed: outside K14 and the waiting list, but still work: the strip counts them with the others, as the list it opens does
+  afterHours?: number;
   unassigned?: Count;
   newToday: Count;
   inboxHref: { unassigned: string; overdue: string }; // UX-17 Pesan filters
-  unconfirmed: { count: Count; href: string }; // appointments not yet confirmed
-  complaints: { count: Count; href: string }; // open service complaints (Layanan), counts only
+  unconfirmed: { key: string; count: Count; href?: string; detail?: string }[]; // reservations of the next 7 days not confirmed yet, one per branch
+  complaints?: { count: Count; href: string }; // complaints this person reported, past their target; absent on a branch tab (not per branch) and while clinical data may not be read
   lowSurveys: { count: Count; href?: string }; // href absent when the role cannot read surveys: plain text
   // K14 (T-107 r4): `within` counts each lead against the SET-20 in effect when it ENTERED; `slaMix` names those thresholds (the label);
   // `within15` is the fixed 15-minute literal. Today's SET-20 (slaMinutes) never labels this historical share.
@@ -37,7 +39,8 @@ export type CsSummaryData = {
 };
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
-export type CsSummaryProps = { scope: string; state: ScreenState<CsSummaryData>; as?: "main" | "section" };
+// period: the month the response and conversion figures cover ("Desember 2026")
+export type CsSummaryProps = { scope: string; period?: string; state: ScreenState<CsSummaryData>; as?: "main" | "section" };
 
 export const UNAVAILABLE = "Belum tersedia";
 const nf = new Intl.NumberFormat("id-ID");
@@ -45,9 +48,13 @@ const pf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
 export const count = (n: number) => nf.format(n);
 export const qty = (c: Count) => (c.state === "value" ? nf.format(c.n) : UNAVAILABLE);
 export const rate = (r: Ratio) => (r.state === "value" && r.den > 0 ? `${pf.format((r.num * 100) / r.den)}%` : UNAVAILABLE);
+// the same share as a chart point: a week without leads (or unreadable) is a gap, never 0
+export const percent = (r: Ratio): number | null => (r.state === "value" && r.den > 0 ? (r.num * 100) / r.den : null);
 export const sourceLabel = (s: LeadSource) => SOURCE[s] ?? s;
-// "SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2" — the thresholds a historical K14 share was measured against.
-export const mixText = (mix: SlaMix[]) => mix.map((m) => `SLA ${count(m.minutes)} menit: ${count(m.within)} dari ${count(m.leads)}`).join(" · ");
+// "Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2" — the thresholds a historical K14 share was measured against.
+export const mixText = (mix: SlaMix[]) => mix.map((m) => `Batas ${count(m.minutes)} menit: ${count(m.within)} dari ${count(m.leads)}`).join(" · ");
+// Only one threshold and it is 15 minutes: "in time" and "within 15 minutes" are then one figure.
+export const only15 = (thresholds: readonly number[]) => thresholds.length > 0 && thresholds.every((m) => m === 15);
 export const minutes = (m: number) => (m < 60 ? `${count(m)} menit` : `${count(Math.floor(m / 60))} jam ${count(m % 60)} menit`);
 
 // "First response within N minutes in opening hours": a lead is overdue once its opening-hours wait exceeds N.

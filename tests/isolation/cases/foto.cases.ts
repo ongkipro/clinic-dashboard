@@ -5,10 +5,11 @@
 // Synthetic bytes only (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { addMedia, compareMedia, issueToken, redeemToken, removeMedia } from "../../../src/modules/clinical/media/media";
+import { addMedia, compareMedia, issueToken, redeemToken, removeMedia, setMediaArea } from "../../../src/modules/clinical/media/media";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { grantPhotoConsent } from "../../support/photo-consent";
 import { defineCases, type IsolationEnv } from "../case";
+import { pngNaming } from "../../support/whole-png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -35,17 +36,8 @@ async function as<T>(env: IsolationEnv, tenantId: string, fn: (db: never) => Pro
   const ctx = await resolveContext(env.app, await doctor(env, tenantId), { tenantId, actingRole: "doctor", activeBranchId: branchOf(env, tenantId) });
   return withTenantContext(env.app, ctx, (db) => fn(db as never));
 }
-// A PNG header of a given size with a salt (enough for the sniffers; never a real photo).
-function png(w: number, h: number, salt: number): Buffer {
-  const b = Buffer.alloc(48);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(w, 16);
-  b.writeUInt32BE(h, 20);
-  b.writeUInt32BE(salt, 40);
-  return b;
-}
+// A PNG of a given size without real pixels; `extra` makes another file of it.
+const png = pngNaming;
 let n = 0;
 const latest = new Map<string, { file: string }>();
 async function victim(env: IsolationEnv) {
@@ -92,6 +84,16 @@ export default defineCases(
   },
   {
     kind: "action",
+    id: "app/(app)/pemeriksaan/_media/area-actions",
+    marker: () => "done",
+    async run(env) {
+      const v = await victim(env);
+      const name = await outcome(as(env, env.actor.tenantId, (db) => setMediaArea(db, crypto.randomUUID(), v.a, "face")));
+      return { attempts: { name }, body: { name } };
+    },
+  },
+  {
+    kind: "action",
     id: "app/(app)/pemeriksaan/_media/actions",
     marker: (env) => latest.get(env.victim.tenantId)?.file ?? "",
     async run(env) {
@@ -102,7 +104,9 @@ export default defineCases(
         throw e;
       });
       const remove = await outcome(as(env, env.actor.tenantId, (db) => removeMedia(db, crypto.randomUUID(), v.b, "Uji isolasi")));
-      return { attempts: { upload, compare: compare.code, remove }, body: { upload, compare, remove } };
+      const { setMediaMark } = await import("../../../src/modules/clinical/media/media");
+      const mark = await outcome(as(env, env.actor.tenantId, (db) => setMediaMark(db, crypto.randomUUID(), v.a, { side: "left" })));
+      return { attempts: { upload, compare: compare.code, remove, mark }, body: { upload, compare, remove, mark } };
     },
   },
 );

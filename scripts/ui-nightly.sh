@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# GAP-13: run every browser spec that names a seed (`// Seed: tests/ui/seeds/<x>.seed.ts` header) through scripts/ui-run.sh, one
+# GAP-13: run every browser spec with a `// Seed:` header that names its run (`pnpm ui:run tests/ui/<x>.spec.ts`) through scripts/ui-run.sh, one
 # after another, against the standalone build already in .next/standalone (build first: `pnpm run build`). Used by
 # .github/workflows/ui-nightly.yml; runs locally the same way (docs/ui-runs.md). Synthetic seeds only; no third-party calls.
 #
-#   scripts/ui-nightly.sh [tests/ui/<name>.spec.ts ...]     (default: every seeded spec)
+#   scripts/ui-nightly.sh [tests/ui/<name>.spec.ts ...]     (default: every one with such a header)
 #
 # Extra runner arguments come from the spec's own header, e.g. `pnpm ui:run tests/ui/public-pixels.spec.ts PIXEL_TEST_STUB_ORIGIN=...`;
 # each `(then VAR=value)` note there runs the spec once more with that value (tagihan-server PHASE=A, then PHASE=B; the action
 # sweep's four shards). UI_NIGHTLY_PLAN=1 prints the runs (spec and arguments, one per line) and stops: no build or browser needed
 # (tests/platform/ui-nightly-plan.test.ts).
-# Specs without a seed (gallery, templates, tokens: `next dev` pages) are skipped. Needs what ui-run.sh needs
-# (TEST_DATABASE_URL, PLAYWRIGHT_CORE). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<spec>-<epoch>/ per run and
+# UI_NIGHTLY_SHARD=k/n keeps every n-th run from the k-th on (the CI matrix); the n shards together are the whole plan. A shard
+# without runs (fewer runs than shards) passes; anything but 1 <= k <= n is refused.
+# Specs without a seed (`// Seed: none`: the galleries under /dev) run on `next dev` (ui-run.sh). Needs what ui-run.sh needs
+# (TEST_DATABASE_URL, PLAYWRIGHT_CORE). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<spec>-<epoch>-<random>/ per run and
 # $UI_RUN_OUT/nightly-summary.tsv (spec, args, exit, seconds, evidence). Exit 1 when any run failed. Each run is capped at
 # UI_SPEC_TIMEOUT seconds (default 1200; exit 124 = timed out). Spec paths are given as tests/ui/<name>.spec.ts (a leading ./ is
 # stripped so the header lookup matches).
@@ -19,7 +21,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
 export UI_RUN_OUT=${UI_RUN_OUT:-$ROOT/coverage/ui-runs}
 
-if [ $# -gt 0 ]; then SPECS=("${@#./}"); else mapfile -t SPECS < <(grep -l '^// Seed: tests/ui/seeds/' tests/ui/*.spec.ts | sort); fi
+if [ $# -gt 0 ]; then SPECS=("${@#./}"); else mapfile -t SPECS < <(grep -lE '^// Seed: .*ui:run tests/ui/' tests/ui/*.spec.ts tests/ui/*.mjs | sort); fi
 
 # The `pnpm ui:run tests/ui/<spec> ...` part of the header line: VAR=value tokens before "(" are the base arguments, and every
 # "(then ...)" note is one more run (other parenthesised notes are ignored).
@@ -38,6 +40,14 @@ for spec in "${SPECS[@]}"; do
     RUNS+=("$spec ${NEXT[*]}")
   done < <(thens_of "$spec")
 done
+if [ -n "${UI_NIGHTLY_SHARD:-}" ]; then
+  [[ $UI_NIGHTLY_SHARD =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] && K=${BASH_REMATCH[1]} N=${BASH_REMATCH[2]} && [ "$K" -le "$N" ] ||
+    { echo "UI_NIGHTLY_SHARD must be k/n with 1 <= k <= n, got: $UI_NIGHTLY_SHARD" >&2; exit 2; }
+  PART=()
+  for ((i = K - 1; i < ${#RUNS[@]}; i += N)); do PART+=("${RUNS[i]}"); done
+  RUNS=("${PART[@]}")
+  [ ${#RUNS[@]} -gt 0 ] || { echo "shard $UI_NIGHTLY_SHARD: no runs" >&2; exit 0; }
+fi
 if [ "${UI_NIGHTLY_PLAN:-}" = 1 ]; then printf '%s\n' "${RUNS[@]}" | sed 's/ *$//'; exit 0; fi
 
 mkdir -p "$UI_RUN_OUT"

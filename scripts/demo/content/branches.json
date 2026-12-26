@@ -1,0 +1,16 @@
+{
+  "kemang": {
+    "name": "Klinik Tirasena Kemang",
+    "address": "Jl. Kemang Teduh No. 18, Jakarta Selatan",
+    "whatsapp_number": "+6281100001001",
+    "map_url": "https://www.google.com/maps/search/?api=1&query=Kemang%2C+Jakarta+Selatan",
+    "licence_number": "CONTOH/KLINIK/001/2026"
+  },
+  "menteng": {
+    "name": "Klinik Tirasena Menteng",
+    "address": "Jl. Menteng Asri No. 7, Jakarta Pusat",
+    "whatsapp_number": "+6281100001002",
+    "map_url": "https://www.google.com/maps/search/?api=1&query=Menteng%2C+Jakarta+Pusat",
+    "licence_number": "CONTOH/KLINIK/002/2026"
+  }
+}

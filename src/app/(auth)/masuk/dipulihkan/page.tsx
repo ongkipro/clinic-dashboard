@@ -7,7 +7,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { AuthHeader } from "../../auth-header";
+import { PintuKhususScene } from "../../../../components/art/scenes";
+import { EntryFrame } from "../../entry-frame";
 import { acknowledgeRecoveryAction } from "./actions";
 import { returnsToInvitation } from "./invite-return";
 import { recoveryNotice } from "./notice";
@@ -31,7 +32,7 @@ async function Notice() {
   return (
     <form className={s.group} action={acknowledgeRecoveryAction}>
       <p className={s.lead} role="status">
-        Akses akun Anda dipulihkan pada {when.format(n.at)} WIB oleh Owner. Bila bukan Anda yang meminta, segera hubungi Owner.
+        Akses akun Anda dipulihkan pada {when.format(n.at)} WIB oleh {n.by === "platform" ? "KlinikMu" : "Owner"}. Bukan Anda yang meminta? Segera hubungi {n.by === "platform" ? "KlinikMu" : "Owner"}.
       </p>
       <button className={s.primary} type="submit">
         Saya Mengerti
@@ -42,13 +43,10 @@ async function Notice() {
 
 export default function DipulihkanPage() {
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <AuthHeader title="Akses Dipulihkan" />
-        <Suspense fallback={<p className={s.lead} aria-busy="true" />}>
-          <Notice />
-        </Suspense>
-      </div>
-    </main>
+    <EntryFrame scene={<PintuKhususScene className="block h-auto w-full" />} title="Akses dipulihkan">
+      <Suspense fallback={<p className={s.lead} aria-busy="true" />}>
+        <Notice />
+      </Suspense>
+    </EntryFrame>
   );
 }

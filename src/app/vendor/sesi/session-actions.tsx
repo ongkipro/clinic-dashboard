@@ -3,21 +3,13 @@
 // three existing support-session entry points (vendor_console_support_open / _extend / _end): the database checks the role,
 // the step-up, the tenant, the scope and that only the opener extends (once) or ends. No inline style (SEC-21 CSP).
 import { useState } from "react";
+import { CopyText } from "../../../components/ui/copy-text";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
 
-const CLASS: Record<string, string> = {
-  config: "Konfigurasi",
-  money_total: "Total keuangan",
-  personal: "Data pribadi (perlu persetujuan Owner)",
-  clinical: "Data klinis (perlu persetujuan Owner)",
-};
-// "public.catalog_items" → "catalog items": the table name as words.
-const kindLabel = (t: string) => t.replace(/^public\./, "").replaceAll("_", " ");
-
-function useRun() {
+export function useRun() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   async function run(action: string, body: unknown) {
@@ -31,69 +23,6 @@ function useRun() {
   }
   const alert = error && <p className={s.alert} role="alert">{error}</p>;
   return { busy, run, setError, alert };
-}
-
-export function OpenSessionForm({ tenants, kinds, tenantId }: {
-  tenants: { id: string; name: string }[];
-  kinds: { table: string; class: string }[];
-  tenantId: string | null;
-}) {
-  const { busy, run, setError, alert } = useRun();
-  const groups = [...new Set(kinds.map((k) => k.class))];
-  return (
-    <form
-      method="post"
-      className={s.form}
-      aria-labelledby="ajukan-sesi"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const f = new FormData(e.currentTarget);
-        const scope = f.getAll("scope").map(String);
-        if (scope.length === 0) return setError("Pilih minimal satu jenis objek.");
-        run("support-open", { tenantId: f.get("tenantId"), purpose: String(f.get("purpose") ?? "").trim(), scope, minutes: Number(f.get("minutes")) });
-      }}
-    >
-      <h2 id="ajukan-sesi" className={s.sectionTitle}>Ajukan Sesi</h2>
-      <p className={s.help}>Sesi yang membaca data pribadi atau klinis menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat.</p>
-      {alert}
-      <div className={s.row2}>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="s-tenant">Klinik</label>
-          <NativeSelect id="s-tenant" name="tenantId" defaultValue={tenantId ?? ""} required>
-            <option value="" disabled>Pilih klinik</option>
-            {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </NativeSelect>
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="s-minutes">Durasi</label>
-          <NativeSelect id="s-minutes" name="minutes" defaultValue="30">
-            <option value="15">15 menit</option>
-            <option value="30">30 menit</option>
-            <option value="60">1 jam</option>
-            <option value="120">2 jam</option>
-          </NativeSelect>
-        </div>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="s-purpose">Tujuan</label>
-        <input className={s.input} id="s-purpose" name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Menelusuri laporan jadwal yang tidak tampil" required />
-        <p className={s.help}>10–500 karakter. Owner klinik melihat tujuan ini.</p>
-      </div>
-      {groups.map((g) => (
-        <fieldset className={s.fieldset} key={g}>
-          <legend className={s.legend}>{CLASS[g] ?? g}</legend>
-          {kinds.filter((k) => k.class === g).map((k) => (
-            <label className={s.check} key={k.table}>
-              <input type="checkbox" name="scope" value={k.table} /> {kindLabel(k.table)}
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengajukan…" : "Ajukan Sesi"}</button>
-      </div>
-    </form>
-  );
 }
 
 // Row actions for the caller's own live session: Perpanjang (once; the reason must differ from the purpose) and Akhiri.
@@ -155,5 +84,17 @@ export function BannerEnd({ sessionId }: { sessionId: string }) {
       {alert}
       <EndSessionButton sessionId={sessionId} busy={busy} run={run} />
     </>
+  );
+}
+
+// While the Owner has not answered: a ready text for the person who talks with the clinic. It is copied, never sent from here.
+export function AskOwner({ clinic }: { clinic: string }) {
+  return (
+    <CopyText
+      size="sm"
+      name="pesan untuk Owner"
+      label="Salin Pesan"
+      text={`Halo, tim KlinikMu mengajukan sesi dukungan untuk ${clinic}. Mohon buka menu Akses KlinikMu di aplikasi, periksa tujuan dan data yang diminta, lalu setujui atau tolak. Sesi baru berjalan setelah disetujui dan semua data yang dibaca tercatat di halaman yang sama.`}
+    />
   );
 }

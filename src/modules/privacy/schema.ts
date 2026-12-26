@@ -58,6 +58,7 @@ export const breaches = pgTable(
     state: text("state", { enum: BREACH_STATES }).notNull().default("open"),
     notNotifiableReason: text("not_notifiable_reason"),
     assessedAt: timestamp("assessed_at", { withTimezone: true }),
+    assessment: text("assessment"), // Hasil penilaian, one optional line (0579)
     assessedBy: uuid("assessed_by"),
     concludedAt: timestamp("concluded_at", { withTimezone: true }),
     concludedBy: uuid("concluded_by"),
@@ -77,6 +78,7 @@ export const breaches = pgTable(
     check("breaches_deadline_check", sql`${t.deadlineAt} = ${t.awareAt} + interval '72 hours' and ${t.awareAt} <= ${t.createdAt}`),
     check("breaches_text_check", sql`length(btrim(${t.description})) between 10 and 2000 and length(btrim(${t.dataCategories})) between 2 and 300
       and (${t.affectedCount} is null or ${t.affectedCount} >= 0)`),
+    check("breaches_assessment_check", sql`${t.assessment} is null or (${t.state} <> 'open' and length(btrim(${t.assessment})) between 3 and 500)`),
     check("breaches_state_check", sql`${t.state} in ('open','assessed','notified','not_notifiable','closed')
       and ((${t.state} = 'open') = (${t.assessedAt} is null)) and ((${t.assessedAt} is null) = (${t.assessedBy} is null))
       and ((${t.state} in ('open','assessed')) = (${t.concludedAt} is null)) and ((${t.concludedAt} is null) = (${t.concludedBy} is null))
@@ -150,7 +152,7 @@ export const DSR_OUTCOME_BASES = [
   "withdrawn_by_requester",
 ] as const;
 // record_addendum (0170, HYG-AUDIT-59): a signed RME addendum (record_addenda, 0169) fulfils a clinical correction request.
-export const DSR_LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal"] as const;
+export const DSR_LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal", "patient_revision"] as const;
 
 export const dataSubjectRequests = pgTable(
   "data_subject_requests",
@@ -272,10 +274,10 @@ export const dataSubjectRequestLinks = pgTable(
     unique("dsr_links_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("dsr_links_unique_item").on(t.tenantId, t.requestId, t.linkKind, t.linkId),
     index("dsr_links_request_idx").on(t.tenantId, t.requestId),
-    check("dsr_links_kind_check", sql`${t.linkKind} in ('record_copy','record_version','record_correction','record_addendum','consent_withdrawal')
+    check("dsr_links_kind_check", sql`${t.linkKind} in ('record_copy','record_version','record_correction','record_addendum','consent_withdrawal','patient_revision')
       and ((${t.linkKind} = 'record_copy') = (${t.handoffRef} is not null))
       and (${t.handoffRef} is null or length(btrim(${t.handoffRef})) between 3 and 200)
-      and (${t.linkKind} not in ('record_version','record_correction','record_addendum') or ${t.addressesRequest} = true)`),
+      and (${t.linkKind} not in ('record_version','record_correction','record_addendum','patient_revision') or ${t.addressesRequest} = true)`),
   ],
 ).enableRLS();
 

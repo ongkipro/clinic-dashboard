@@ -1,6 +1,6 @@
 // Ekspor Data (UX-32, PR-52; T-122), pure view model.
 // Owner-only ("Ekspor penuh hanya untuk Owner"); non-owners receive blocked state.
-import { canDownload, EXPIRY_MS, STATES, type ExportState } from "../../../modules/export/export";
+import { canDownload, EXPIRY_MS, STATES, type ExportState } from "../../../modules/export/state";
 
 export const ROUTE = "/ekspor";
 
@@ -30,6 +30,11 @@ const CODE = /^[a-z][a-z0-9_]{1,48}$/;
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const iso = (v: unknown): string | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+
+export const NEW_EXPORT = {
+  title: "Buat ekspor baru",
+  description: "Berkas dibuat di latar belakang. Unduh dalam 24 jam setelah siap, lalu berkas dihapus otomatis.",
+} as const;
 
 export const OWNER_ONLY = {
   reason: "Ekspor penuh hanya untuk Owner",
@@ -96,7 +101,7 @@ export function projectEkspor(o: { actingRole: string; reader: unknown; now: Dat
 // the owner reads why in plain Indonesian (UI-5).
 const LIMIT_CODES = new Set(["export_file_too_large", "export_total_too_large", "export_too_many_entries"]);
 export function failureText(code: string | null): string {
-  if (code && LIMIT_CODES.has(code)) return "Data melebihi batas ekspor percontohan (256 MiB / 10.000 berkas)";
+  if (code && LIMIT_CODES.has(code)) return "Data klinik terlalu besar untuk satu berkas. Hubungi KlinikMu";
   if (code === "tenant_closed") return "Klinik berstatus ditutup tidak dapat meminta ekspor baru";
   return "Pembuatan berkas gagal";
 }
@@ -110,7 +115,7 @@ export const STATE_LABEL: Record<ExportState, { label: string; tone: "neutral" |
 };
 
 export function size(bytes: number | null): string {
-  if (bytes === null) return "—";
+  if (bytes === null) return "Belum ada";
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
   let v = bytes / 1024;

@@ -65,8 +65,9 @@ function displayLabels(mod: Record<string, unknown>, file: string): Hit[] {
 // Formatters of amounts that cannot be negative (catalog prices: catalog_versions_price_check normal_price >= 0, 0054); the sign rule is
 // not applied to them. Recorded so a new formatter is checked with negatives by default.
 const NON_NEGATIVE = new Set(["src/app/(app)/katalog/labels.ts#rupiah"]);
-// Object exports that are not display text (routes, CSS values).
-const NOT_LABELS = new Set(["src/app/(app)/stok/labels.ts#HOME", "src/app/(app)/pemeriksaan/labels.ts#LAYER_COLOR"]);
+// Object exports that are not display text (routes, CSS values, the tone codes of StatusBadge).
+const NOT_LABELS = new Set(["src/app/(app)/stok/labels.ts#HOME", "src/app/(app)/pemeriksaan/labels.ts#LAYER_COLOR",
+  "src/app/(app)/satusehat/labels.ts#TONE"]);
 
 // Recorded findings: HYG-LOC-1 (ac94d88c) aligned all four page label modules from "Beauty Consultant"
 // to canonical "BC" (07/19). Only SET-29 ("Close-up area" photography angle option) remains tracked in settings.
@@ -169,7 +170,7 @@ describe("TEST-LOC-1 rupiah, dates and timezones", () => {
         // the argument the source declares: a Date, a calendar day (the body appends "T00:00:00Z") or an ISO instant
         const decl = readFileSync(join(ROOT, f), "utf8").split("\n").find((l) => new RegExp(`export const ${name} = `).test(l)) ?? "";
         const arg = /^\S+ const \w+ = \(\w+: Date/.test(decl) ? new Date(at) : /T00:00:00Z`/.test(decl) && !/slice\(0, 10\)/.test(decl) ? at.slice(0, 10) : at;
-        const out: unknown = fn(arg);
+        const out: unknown = / = momentAt;/.test(decl) ? fn(arg, "Asia/Jakarta") : fn(arg); // momentAt names the zone of the branch
         n++;
         expect(dateIssue(out), `${f} ${name} → ${String(out)}`).toBeNull();
         expect(String(out), `${f} ${name}`).toMatch(/Agu|Agustus|Senin|17\/08|17\.08/);

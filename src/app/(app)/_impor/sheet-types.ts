@@ -3,10 +3,11 @@
 import type { CatalogPlan } from "../../../modules/import/catalog-import";
 import type { SheetIssue } from "../../../modules/import/sheet";
 import type { StockPlan } from "../../../modules/import/stock-opening";
+import { CLINIC_CLOSED } from "../../../lib/refusal-text";
 
 export type SheetDryState = { n?: number; error?: string; issues?: SheetIssue[]; catalog?: CatalogPlan; stock?: StockPlan };
 // keep: an unknown outcome; the apply form keeps its idempotency key so a resend replays instead of importing twice.
-export type SheetApplyState = { n?: number; error?: string; ok?: string; issues?: SheetIssue[]; keep?: boolean };
+export type SheetApplyState = { n?: number; error?: string; ok?: string; issues?: SheetIssue[]; keep?: boolean; link?: { label: string; href: string } }; // link: what is still to do with what came in
 
 export const SHEET_ISSUE_LABEL: Record<string, string> = {
   file_too_large: "Berkas terlalu besar (maksimal 2 MB).",
@@ -30,13 +31,13 @@ export const SHEET_ISSUE_LABEL: Record<string, string> = {
   material_no_branch_price: "Bahan (BHP) tidak punya harga cabang.",
   price_owner_only: "Hanya Owner yang dapat mengubah harga cabang. Kosongkan kolom harga cabang, atau minta Owner mengimpor.",
   invalid_batch_no: "Nomor batch: huruf, angka, titik, garis miring, atau tanda hubung.",
-  invalid_expiry: "Tanggal kedaluwarsa tidak valid (TTTT-BB-HH atau HH/BB/TTTT).",
+  invalid_expiry: "Tanggal kedaluwarsa belum benar (TTTT-BB-HH atau HH/BB/TTTT).",
   invalid_quantity: "Jumlah harus lebih dari 0 dalam satuan pakai: angka bulat, titik hanya pemisah ribuan (1.000 = seribu).",
   fractional_quantity: "Jumlah pecahan (mis. ml) dicatat lewat Stok awal manual.",
   bad_encoding: "Berkas bukan UTF-8: huruf seperti é atau ñ rusak. Simpan ulang sebagai \"CSV UTF-8\" lalu pilih lagi.",
   plan_changed: "Data sudah berubah sejak uji coba. Jalankan uji coba lagi.",
   invalid_unit_cost: "Harga pokok satuan harus rupiah bulat: angka saja, titik hanya pemisah ribuan (92.000); tanpa koma atau desimal.",
-  invalid_unit: "Satuan pakai tidak valid (misalnya ml, U, pcs).",
+  invalid_unit: "Satuan pakai belum benar (misalnya ml, U, pcs).",
   duplicate_batch_row: "Batch yang sama (kode, nomor batch, kedaluwarsa) sudah ada di baris lain.",
   opening_closed: "Cabang ini sudah punya mutasi stok selain stok awal (penjualan, pemakaian, transfer, hitung, atau penerimaan). Stok awal tidak bisa diimpor lagi; pakai Hitung Stok untuk koreksi.",
   batch_exists: "Batch ini sudah ada di cabang ini (mungkin dari impor sebelumnya). Hapus barisnya; tambahan stok batch itu lewat Terima Stok.",
@@ -56,9 +57,9 @@ const CODE_LABEL: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan impor ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan di klinik atau cabang ini. Jalankan uji coba lagi.",
   ERR_VERSION_CONFLICT: "Data sudah berubah sejak uji coba. Jalankan uji coba lagi.",
-  ERR_INVALID_INPUT: "Ada nilai yang tidak valid. Jalankan uji coba lagi.",
+  ERR_INVALID_INPUT: "Ada nilai yang belum benar. Jalankan uji coba lagi.",
   ERR_STOCK_UNFIT: "Batch kedaluwarsa atau ditarik.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat diubah.",
+  ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
 };
 export function applyRefusal(code: string, rowNo: number, reason?: string): string {
   const text = (reason && SHEET_ISSUE_LABEL[reason]) || CODE_LABEL[code] || CODE_LABEL.ERR_INVALID_INPUT;

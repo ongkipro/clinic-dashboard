@@ -5,14 +5,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError, runCommand } from "../../../../lib/command";
+import { str, UUID } from "../../../../lib/form";
 import { EncryptionUnavailableError } from "../../../../lib/keys/runtime";
 import {
   applyApproved,
   approveImportBatch,
   assertImportStagingGate,
+  checkOpeningAppointments,
   dryRunValidateImport,
   ImportKeyUnavailableError,
   importHmacKey,
+  knownImportedPatients,
   ImportResidencyBlockedError,
   ImportSyntheticOnlyError,
   formatDryRunReconciliationCsv,
@@ -20,19 +23,22 @@ import {
   rollbackImportBatch,
   stageForApproval,
   type ImportBatchInput,
+  type ImportEntityKind,
   type ImportRollbackReason,
   type ReconciliationSummary,
-  type RowIssue,
 } from "../../../../modules/import";
+import { type OpeningIssue, readOpeningSheets } from "../../../../modules/import/opening-sheet";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { ExecutorUnavailableError, executorPool, importDek } from "./executor";
+import { NOT_READ, unsure } from "../../../../lib/unsure";
 
 export type ImportDryRunState = {
   error?: string;
   summary?: ReconciliationSummary;
   reconciliationCsv?: string;
-  issues?: RowIssue[];
+  packageRows?: number; // rows of the file Sisa Paket: several may be one package
+  issues?: OpeningIssue[];
   n?: number;
 };
 
@@ -49,35 +55,18 @@ export type RollbackBatchState = {
   keep?: boolean; // unknown outcome: the form keeps its idempotency key so a resend replays
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/;
 
-const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 // C-29 / DEC-138 (4): IMPORT_HMAC_SECRET only, no fallback; without it every import step refuses (never hashes with another key).
-const NO_IMPORT_KEY = "Kunci impor server belum dipasang. Hubungi tim KlinikMu; tidak ada data yang diperiksa atau disimpan.";
+const NO_IMPORT_KEY = "Impor belum disiapkan untuk klinik ini. Tidak ada data yang diperiksa atau disimpan. Hubungi KlinikMu.";
 
-// The pasted JSON, parsed and bounded (same rules for the dry run and the staging step).
-function parsePayload(f: FormData): { error: string } | { input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes"> } {
-  const rawJson = str(f, "payload_json");
-  if (!rawJson || rawJson.length > 5_000_000) return { error: "Tempelkan berkas JSON data awal yang valid (maksimal 5 MB)." };
-  let parsed: Partial<ImportBatchInput>;
-  try {
-    parsed = JSON.parse(rawJson) as Partial<ImportBatchInput>;
-  } catch {
-    return { error: "Format JSON tidak valid. Periksa sintaks berkas sebelum uji coba." };
-  }
-  return {
-    input: {
-      sourceSystem: typeof parsed.sourceSystem === "string" && parsed.sourceSystem.trim() ? parsed.sourceSystem.trim() : "legacy_clinic_system",
-      cutoverDate: typeof parsed.cutoverDate === "string" ? parsed.cutoverDate.trim() : "",
-      patients: Array.isArray(parsed.patients) ? parsed.patients : [],
-      packages: Array.isArray(parsed.packages) ? parsed.packages : [],
-      balances: Array.isArray(parsed.balances) ? parsed.balances : [],
-      receivables: Array.isArray(parsed.receivables) ? parsed.receivables : [],
-      bookingDps: Array.isArray(parsed.bookingDps) ? parsed.bookingDps : [],
-    },
-  };
+// The chosen CSV files, read into one batch (same rules for the dry run and the staging step; owner question 20: no pasted JSON).
+const NOTHING_READ = "Ada berkas yang belum bisa dibaca. Perbaiki berkasnya, lalu pilih lagi.";
+function readBatch(f: FormData): { issues: OpeningIssue[]; error: string } | { input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes">; rowNoOf: (entity: ImportEntityKind, n: number) => number } {
+  const r = readOpeningSheets((field) => str(f, field));
+  if (!r.ok) return { issues: r.issues, error: NOTHING_READ };
+  return { input: { sourceSystem: "legacy_clinic_system", cutoverDate: str(f, "cutover"), ...r.rows }, rowNoOf: r.rowNoOf };
 }
 
 export async function dryRunImportAction(prev: ImportDryRunState, f: FormData): Promise<ImportDryRunState> {
@@ -90,39 +79,55 @@ export async function dryRunImportAction(prev: ImportDryRunState, f: FormData): 
     return { error: STALE_CONTEXT, n: (prev.n ?? 0) + 1 };
   }
 
-  const p = parsePayload(f);
-  if ("error" in p) return { error: p.error, n: (prev.n ?? 0) + 1 };
+  const p = readBatch(f);
+  if ("error" in p) return { error: p.error, issues: p.issues, n: (prev.n ?? 0) + 1 };
   let tenantHmacKey: Buffer;
   try {
     tenantHmacKey = importHmacKey(rc.active.context.tenantId);
   } catch (e) {
     if (e instanceof ImportKeyUnavailableError) return { error: NO_IMPORT_KEY, n: (prev.n ?? 0) + 1 };
-    throw e;
+    return { error: unsure("pasien/impor", e, NOT_READ), n: (prev.n ?? 0) + 1 };
   }
 
   const c = rc.active.context;
-  const { branchCodes, catalogCodes } = await withTenantContext(await appPool(), c, async (db) => {
+  const known = await withTenantContext(await appPool(), c, async (db) => {
     const bRes = await db.query<{ code: string }>(`SELECT code FROM public.branches ORDER BY code`);
     const cRes = await db.query<{ code: string }>(`SELECT code FROM public.catalog_items WHERE kind = 'service' ORDER BY code`);
     return {
       branchCodes: new Set(bRes.rows.map((r) => r.code.trim().toUpperCase())),
       catalogCodes: new Set(cRes.rows.map((r) => r.code.trim().toUpperCase())),
     };
-  });
+  }).catch((e) => unsure("pasien/impor", e, NOT_READ));
+  if (typeof known === "string") return { error: known, n: (prev.n ?? 0) + 1 };
+  const { branchCodes, catalogCodes } = known;
 
+  const earlier = await withTenantContext(await appPool(), c, (db) => knownImportedPatients(db, tenantHmacKey, p.input)).catch((e) => unsure("pasien/impor", e, NOT_READ));
+  if (typeof earlier === "string") return { error: earlier, n: (prev.n ?? 0) + 1 };
   const result = dryRunValidateImport({
     ...p.input,
+    existingPatientExternalIds: earlier,
     tenantHmacKey,
     knownBranchCodes: branchCodes,
     knownServiceCodes: catalogCodes,
   });
 
   if (!result.ok) {
-    return { issues: result.issues, error: `Ditemukan ${result.issues.length} kesalahan validasi pada data awal.`, n: (prev.n ?? 0) + 1 };
+    // Row numbers of the person's own files.
+    const issues = result.issues.map((i) => ({ ...i, rowNo: p.rowNoOf(i.entity, i.rowNo) }));
+    return { issues, error: `Ditemukan ${issues.length} masalah pada data awal. Perbaiki di berkasnya, lalu pilih lagi.`, n: (prev.n ?? 0) + 1 };
+  }
+
+  // The book of today decides about the sheet Janji: tried in the database and undone.
+  const clashes = await withTenantContext(await appPool(), c, (db) => checkOpeningAppointments(db, tenantHmacKey, p.input.sourceSystem, result.rows)).catch((e) => unsure("pasien/impor", e, NOT_READ));
+  if (typeof clashes === "string") return { error: clashes, n: (prev.n ?? 0) + 1 };
+  if (clashes.length > 0) {
+    const issues = clashes.map((x) => ({ entity: "appointments" as const, rowNo: p.rowNoOf("appointments", x.row), code: x.problem, detail: x.detail }));
+    return { issues, error: `${issues.length} janji belum bisa masuk ke jadwal. Ubah jam atau pelaksananya di berkas Janji, atau atur jadwalnya dulu, lalu jalankan lagi.`, n: (prev.n ?? 0) + 1 };
   }
 
   return {
     summary: result.summary,
+    packageRows: p.input.packages.length,
     reconciliationCsv: formatDryRunReconciliationCsv(result.summary),
     n: (prev.n ?? 0) + 1,
   };
@@ -134,15 +139,19 @@ export type ApplyBatchState = { error?: string; ok?: string; n?: number };
 // A refusal from the executor path, as one line for the Owner (never the raw database text: it may name data).
 function executorRefusal(e: unknown, what: "simpan" | "terapkan"): string {
   const msg = (e as { message?: string }).message ?? "";
-  if (e instanceof ExecutorUnavailableError) return "Penyimpanan impor belum dikonfigurasi di server. Hubungi tim KlinikMu.";
+  if (e instanceof ExecutorUnavailableError) return "Penyimpanan impor belum disiapkan. Hubungi KlinikMu.";
   if (e instanceof ImportKeyUnavailableError) return NO_IMPORT_KEY;
-  if (e instanceof EncryptionUnavailableError) return "Kunci enkripsi server belum dipasang. Hubungi tim KlinikMu.";
-  if (e instanceof ImportSyntheticOnlyError) return "Di lingkungan ini hanya data contoh (sintetis) yang boleh disimpan. Centang pernyataan data sintetis.";
-  if (e instanceof ImportResidencyBlockedError || msg.includes("real_patient_gate")) return "Prasyarat kepatuhan dan lokasi data belum lengkap; lihat daftar di atas.";
-  if (/role may not create tenant data keys/.test(msg)) return "Kunci data klinik belum dibuat. Hubungi tim KlinikMu sebelum menyimpan batch.";
+  if (e instanceof EncryptionUnavailableError) return "Data belum bisa disimpan dengan aman. Hubungi KlinikMu.";
+  if (e instanceof ImportSyntheticOnlyError) return "Di lingkungan ini hanya data contoh yang boleh disimpan. Centang pernyataan data contoh.";
+  if (e instanceof ImportResidencyBlockedError || msg.includes("real_patient_gate")) return "Syarat kepatuhan dan lokasi data belum lengkap. Lihat daftarnya di halaman ini.";
+  if (/role may not create tenant data keys/.test(msg)) return "Data klinik ini belum bisa disimpan dengan aman. Hubungi KlinikMu sebelum menyimpan batch.";
   if (/^ERR_FORBIDDEN/.test(msg)) return "Hanya Owner klinik yang aktif yang dapat melakukan ini.";
   if (/^ERR_INVALID_INPUT|^ERR_NOT_FOUND/.test(msg)) return "Data berubah atau tidak lolos pemeriksaan ulang. Jalankan uji coba lagi.";
-  if (/^ERR_IDEMPOTENCY_CONFLICT/.test(msg)) return "Data ini berbeda dari batch yang sudah tersimpan dengan kunci simpan yang sama, jadi tidak ada yang disimpan. Muat ulang halaman, jalankan uji coba lagi, lalu simpan.";
+  if (/^ERR_IDEMPOTENCY_CONFLICT/.test(msg)) return "Data ini berbeda dari batch yang sudah tersimpan lewat formulir yang sama, jadi tidak ada yang disimpan. Muat ulang halaman, jalankan uji coba lagi, lalu simpan.";
+  const at = /^ERR_VERSION_CONFLICT: (appointment|deposit)_row_(\d+)$/.exec(msg); // PF-3: the book changed after the dry run
+  if (at) return at[1] === "appointment"
+    ? `Jadwal sudah berubah: janji ke-${at[2]} di berkas Janji tidak bisa masuk lagi, jadi tidak ada data yang masuk. Atur jadwalnya, atau simpan data ini lagi dengan jam lain.`
+    : `DP untuk janji ke-${at[2]} di berkas Janji tidak bisa dipasang, jadi tidak ada data yang masuk. Jalankan uji coba lagi.`;
   if (/^ERR_VERSION_CONFLICT|^ERR_INVALID_CIPHERTEXT|^ERR_INVALID_STATE|^ERR_CONFLICT/.test(msg)) return "Status batch sudah berubah. Muat ulang halaman.";
   return what === "simpan" ? STAGE_UNKNOWN : "Penerapan belum pasti selesai. Muat ulang halaman untuk memeriksa status batch.";
 }
@@ -156,34 +165,39 @@ const STAGE_UNKNOWN = "Batch belum pasti tersimpan. Tekan Simpan lagi untuk menc
 export async function stageImportBatchAction(prev: StageBatchState, f: FormData): Promise<StageBatchState> {
   const n = (prev.n ?? 0) + 1;
   const commandKey = str(f, "key").toLowerCase();
-  if (!UUID.test(commandKey)) return { error: "Formulir kedaluwarsa. Muat ulang halaman.", n };
+  if (!UUID.test(commandKey)) return { error: "Formulir ini sudah terlalu lama terbuka. Muat ulang halaman.", n };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked" || rc.active.context.actingRole !== "owner") return { error: "Hanya Owner klinik yang dapat menyimpan batch impor.", n };
-  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  // Refused before the database: the key may be the one of an unknown outcome, so n and the key stay (HYG-AUDIT-96).
+  const stay = (error: string): StageBatchState => ({ error, n: prev.n ?? 0 });
+  if (rc.kind === "blocked" || rc.active.context.actingRole !== "owner") return stay("Hanya Owner klinik yang dapat menyimpan batch impor.");
+  if (staleContext(f, rc.active.context)) return stay(STALE_CONTEXT);
   const c = rc.active.context;
-  if (!c.staffId) return { error: "Hanya Owner klinik yang dapat menyimpan batch impor.", n };
-  const p = parsePayload(f);
-  if ("error" in p) return { error: p.error, n };
+  if (!c.staffId) return stay("Hanya Owner klinik yang dapat menyimpan batch impor.");
+  const p = readBatch(f);
+  if ("error" in p) return stay(p.error);
   let dek: Buffer | undefined; // review m5: zeroed in finally, success or refusal
+  let asked = false; // false: the gate, a key or the executor refused, and staging was never asked
   try {
     const tenantHmacKey = importHmacKey(c.tenantId);
     const synthetic = f.get("synthetic") === "on";
-    const { branchIdByCode, key } = await withTenantContext(await appPool(), c, async (db) => {
+    const { branchIdByCode, key, earlier } = await withTenantContext(await appPool(), c, async (db) => {
       await assertImportStagingGate(db, { synthetic });
       const b = await db.query<{ id: string; code: string }>(`SELECT id, code FROM public.branches ORDER BY code`);
-      return { branchIdByCode: new Map(b.rows.map((r) => [r.code, r.id])), key: await importDek(db, c.tenantId) };
+      return { branchIdByCode: new Map(b.rows.map((r) => [r.code, r.id])), key: await importDek(db, c.tenantId), earlier: await knownImportedPatients(db, tenantHmacKey, p.input) };
     });
     dek = key.dek;
-    const staged = await stageForApproval(await executorPool(), {
-      tenantId: c.tenantId, actorStaffId: c.staffId, tenantHmacKey, dek: key.dek, dekVersion: key.version, branchIdByCode, input: p.input, commandKey,
+    const executor = await executorPool();
+    asked = true;
+    const staged = await stageForApproval(executor, {
+      tenantId: c.tenantId, actorStaffId: c.staffId, tenantHmacKey, dek: key.dek, dekVersion: key.version, branchIdByCode, input: { ...p.input, existingPatientExternalIds: earlier }, commandKey,
     });
     revalidatePath("/pasien/impor");
-    if (staged.replayed) return { ok: `Batch ${staged.rowCount} baris ini sudah tersimpan sebelumnya; tidak ada batch baru. Lihat statusnya di Riwayat Batch Impor.`, n };
-    return { ok: `Batch ${staged.rowCount} baris disimpan dan menunggu persetujuan Owner di Riwayat Batch Impor.`, n };
+    if (staged.replayed) return { ok: `Batch ${staged.rowCount} baris ini sudah tersimpan sebelumnya, jadi tidak ada batch baru. Lihat statusnya di Riwayat Impor.`, n };
+    return { ok: `Batch ${staged.rowCount} baris disimpan dan menunggu persetujuan Owner di Riwayat Impor.`, n };
   } catch (e) {
     const error = executorRefusal(e, "simpan");
-    return { error, n: error === STAGE_UNKNOWN ? (prev.n ?? 0) : n };
+    return { error, n: !asked || error === STAGE_UNKNOWN ? (prev.n ?? 0) : n };
   } finally {
     dek?.fill(0);
   }
@@ -203,7 +217,7 @@ export async function applyImportBatchAction(prev: ApplyBatchState, f: FormData)
   const revision = Number.parseInt(str(f, "validation_revision"), 10);
   const manifestSha = str(f, "manifest_sha256");
   if (!UUID.test(batchId) || !Number.isSafeInteger(revision) || revision < 1 || !SHA256.test(manifestSha)) {
-    return { error: "Parameter batch tidak valid. Muat ulang halaman.", n };
+    return { error: "Batch impor tidak ditemukan. Muat ulang halaman.", n };
   }
   let dek: Buffer | undefined; // review m5: zeroed in finally, success or refusal
   try {
@@ -236,7 +250,7 @@ export async function approveImportBatchAction(prev: ApproveBatchState, f: FormD
   const manifestSha = str(f, "manifest_sha256");
 
   if (!UUID.test(batchId) || !Number.isSafeInteger(revision) || revision < 1 || !SHA256.test(manifestSha)) {
-    return { error: "Parameter persetujuan batch tidak valid. Muat ulang halaman.", n: (prev.n ?? 0) + 1 };
+    return { error: "Batch impor tidak ditemukan. Muat ulang halaman.", n: (prev.n ?? 0) + 1 };
   }
 
   try {
@@ -244,7 +258,7 @@ export async function approveImportBatchAction(prev: ApproveBatchState, f: FormD
       approveImportBatch(db, batchId, revision, manifestSha),
     );
     revalidatePath("/pasien/impor");
-    return { ok: "Batch disetujui. Tekan \"Terapkan Batch\" pada baris yang sama untuk memasukkan datanya.", n: (prev.n ?? 0) + 1 };
+    return { ok: "Batch disetujui. Tekan \"Terapkan Impor\" pada baris yang sama untuk memasukkan datanya.", n: (prev.n ?? 0) + 1 };
   } catch (e) {
     if (e instanceof CommandError) {
       return { error: "Batch tidak dapat disetujui pada status saat ini. Muat ulang halaman.", n: (prev.n ?? 0) + 1 };
@@ -266,7 +280,7 @@ export async function rollbackImportBatchAction(prev: RollbackBatchState, f: For
   const batchId = str(f, "batch_id");
   const reason = str(f, "rollback_reason");
   if (!UUID.test(batchId) || !(IMPORT_ROLLBACK_REASONS as readonly string[]).includes(reason)) {
-    return { error: "Pilih alasan pembatalan yang valid dan coba lagi.", n: (prev.n ?? 0) + 1 };
+    return { error: "Pilih alasan pembatalan dari daftar.", n: (prev.n ?? 0) + 1 };
   }
 
   // HYG-AUDIT-22 P2: a per-intent idempotency key, so a resend after an unknown outcome replays the rollback's answer.
@@ -281,15 +295,15 @@ export async function rollbackImportBatchAction(prev: RollbackBatchState, f: For
     );
     if (!out.ok) throw out.error;
     revalidatePath("/pasien/impor");
-    return { ok: "Batch impor dibatalkan secara append-only dan jurnal pembalik diterbitkan.", n: (prev.n ?? 0) + 1 };
+    return { ok: "Batch impor dibatalkan. Jurnal pembalik sudah dibuat.", n: (prev.n ?? 0) + 1 };
   } catch (e) {
     // Review F7: a database refusal arrives as a raw `ERR_*:` error (not a CommandError); it is a known answer, not an unknown outcome.
     const refusal = e instanceof CommandError || /^ERR_[A-Z_]+:/.test((e as { message?: string })?.message ?? "");
     if (e instanceof CommandError && e.code === "ERR_IDEMPOTENCY_CONFLICT") {
-      return { error: "Permintaan ini sudah dikirim dengan alasan lain. Muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1 };
+      return { error: "Pembatalan ini sudah dikirim dengan alasan lain. Muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1 };
     }
     if (refusal) {
-      return { error: "Batch tidak dapat dibatalkan (periode terkunci, jurnal sudah diekspor, atau status berubah).", n: (prev.n ?? 0) + 1 };
+      return { error: "Batch tidak dapat dibatalkan: periodenya terkunci, jurnalnya sudah diekspor, statusnya berubah, atau pasien, paket, DP, atau janjinya sudah dipakai.", n: (prev.n ?? 0) + 1 };
     }
     return { error: "Pembatalan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1, keep: true };
   }

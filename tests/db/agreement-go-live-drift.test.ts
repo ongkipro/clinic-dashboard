@@ -12,11 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../../src/db/migrate";
 import { migrationsUpTo } from "./migrations-up-to";
 import { createHarness, type Harness } from "../rls/harness";
+import { apply, type Block, type Fn } from "./catalog";
 
 const BEFORE_TAG = "0052_dual_identity_revoke";
 const AFTER_TAG = "0053_agreement_go_live";
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
-type Block = { at: number; old: string; new: string };
 
 let h: Harness;
 let before: Map<string, Fn>;
@@ -31,23 +30,6 @@ async function capture(db: pg.ClientBase): Promise<Map<string, Fn>> {
       where n.nspname = 'public' and p.prokind = 'f'`,
   );
   return new Map(r.rows.map((x) => [x.k, { def: x.def, volatile: x.volatile, secdef: x.secdef, config: x.config?.join(";") ?? null, acl: x.acl }]));
-}
-
-// Applies the blocks in order to `def`: each replaces the old lines starting at 0-based line `at` of
-// the old definition (`old` empty = a pure insertion before that line). Returns null when an old
-// block does not match exactly at its position, so a moved or reordered line fails.
-function apply(def: string, blocks: Block[]): string | null {
-  const lines = def.trimEnd().split("\n");
-  const out: string[] = [];
-  let i = 0;
-  for (const b of blocks) {
-    if (b.at < i) return null;
-    while (i < b.at) out.push(lines[i++]);
-    for (const o of b.old === "" ? [] : b.old.split("\n")) if (lines[i++] !== o) return null;
-    if (b.new !== "") out.push(...b.new.split("\n"));
-  }
-  while (i < lines.length) out.push(lines[i++]);
-  return out.join("\n");
 }
 
 beforeAll(async () => {

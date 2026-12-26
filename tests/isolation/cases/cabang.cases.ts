@@ -6,9 +6,11 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
-  addClosure, branchRooms, closures, getBranch, listBranches, setHours, setRoomActive, updateProfile, upsertRoom, weeklyHours,
+  addClosure, branchRooms, closures, getBranch, listBranches, removeClosure, setDeviceActive, setHours, setRoomActive, updateProfile, upsertDevice, upsertRoom, weeklyHours,
 } from "../../../src/modules/org/branches/branches";
+import { copyBranch, copyPreview } from "../../../src/modules/org/branches/copy";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { leavesAlone } from "../as-staff";
 import { defineCases, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
@@ -117,7 +119,40 @@ export default defineCases(
       const hours = await refused(as(env, me, (db) => setHours(db as never, b, [{ weekday: 2, opens: "10:00", closes: "11:00" }])));
       const room = await refused(as(env, me, (db) => setRoomActive(db as never, v.roomId, true)));
       const closure = await refused(as(env, me, (db) => addClosure(db as never, b, { date: localDay(40 + Math.floor(Math.random() * 300)), reason: "Uji isolasi" })));
-      return { attempts: { profile, hours, room, closure }, body: { profile, hours, room, closure, roomId: room === "done" ? v.roomId : null } };
+      // a closure and a device of B made for this run: each attempt uses its row up
+      const t = env.victim.tenantId;
+      const shut = await as(env, t, (db) => addClosure(db as never, b, { date: localDay(400 + Math.floor(Math.random() * 300)), reason: v.reason }));
+      const device = await as(env, t, (db) => upsertDevice(db as never, b, { type: "laser", label: `Alat ${crypto.randomUUID().slice(0, 6)}` }));
+      for (const s of [shut, device]) env.victimSecret(s);
+      const rows = await leavesAlone(env,
+        `select to_jsonb(x)::text as row from rooms x where tenant_id = $1 union all select to_jsonb(x)::text from branch_devices x where tenant_id = $1
+         union all select to_jsonb(x)::text from branch_closures x where tenant_id = $1 order by 1`, [t], async () => ({
+          closureRemove: await refused(as(env, me, (db) => removeClosure(db as never, shut))),
+          roomNew: await refused(as(env, me, (db) => upsertRoom(db as never, b, { name: `Ruang ${crypto.randomUUID().slice(0, 6)}`, kind: "treatment" }))),
+          roomEdit: await refused(as(env, me, (db) => upsertRoom(db as never, b, { id: v.roomId, name: v.room, kind: "treatment" }))),
+          deviceNew: await refused(as(env, me, (db) => upsertDevice(db as never, b, { type: "laser", label: `Alat ${crypto.randomUUID().slice(0, 6)}` }))),
+          deviceEdit: await refused(as(env, me, (db) => upsertDevice(db as never, b, { id: device, type: "laser", label: `Alat ${crypto.randomUUID().slice(0, 6)}` }))),
+          deviceActive: await refused(as(env, me, (db) => setDeviceActive(db as never, device, false))),
+        }));
+      return { attempts: { profile, hours, room, closure, ...rows }, body: { profile, hours, room, closure, ...rows, roomId: room === "done" ? v.roomId : null } };
+    },
+  },
+  {
+    // Salin dari cabang (PF-7): B's branch is neither the source nor the target of A's copy, and A's preview does not name it.
+    kind: "action",
+    id: "app/(app)/pengaturan/cabang/copy-actions",
+    marker: (env) => seeded.get(env.victim.tenantId)?.room ?? "",
+    async run(env) {
+      const v = await victimBranch(env);
+      const me = env.actor.tenantId, t = env.victim.tenantId;
+      const fresh = async (tenant: string) => (await env.owner.query(`insert into branches (tenant_id, code, name, timezone) values ($1, $2, $2, 'Asia/Jakarta') returning id`, [tenant, `S${crypto.randomUUID().slice(0, 8).toUpperCase()}`])).rows[0].id as string;
+      const [mine, theirs] = [await fresh(me), await fresh(t)];
+      const take = await refused(as(env, me, (db) => copyBranch(db, crypto.randomUUID(), { to: mine, from: env.victim.branchId, parts: ["rooms", "hours"] })));
+      const give = await refused(as(env, me, (db) => copyBranch(db, crypto.randomUUID(), { to: theirs, from: env.actor.branchId, parts: ["rooms"] })));
+      const look = await refused(as(env, me, (db) => copyPreview(db, theirs)));
+      const rooms = (await env.owner.query(`select name from rooms where branch_id = $1`, [mine])).rows.map((r) => r.name as string);
+      if (take !== "done" && rooms.length) throw new Error("rooms of the other clinic were copied");
+      return { attempts: { take, give, look }, body: { take, give, look, rooms: take === "done" ? [...rooms, v.room] : rooms } };
     },
   },
 );

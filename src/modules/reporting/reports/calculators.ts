@@ -1,4 +1,4 @@
-// Reference calculators for K20–K27 (PR-95, Appendix A). Pure functions over facts shaped like the rows the T-116 readers will return
+// Reference calculators for K20–K29 (PR-95, Appendix A). Pure functions over facts shaped like the rows the T-116 readers will return
 // (one row per invoice / visit / shift / dispensing / promo usage / survey / examination / clinical request; no clinical text, no name).
 // They are the executable definition: each SQL reader must equal these numbers on the same facts. Days are the branch's local date
 // (YYYY-MM-DD, 02-PRD Appendix A: "periods in each branch's local day"); durations use instants (ISO with offset). Money is integer
@@ -108,20 +108,20 @@ export function k22(invoices: readonly Invoice[], reductions: readonly SaleReduc
 // "tanpa shift" row so nothing disappears. A shift is a row when it OPENED in the period or carries an in-period fact (an overnight
 // shift opened the day before, R3 161ff9b9 F1) — each shift once, so every in-period fact counts exactly once. `day` is the opening day.
 export type ShiftFact = { id: string; branch: string; day: string };
-export type PaymentFact = { branch: string; day: string; shift: string | null; amount: number; method: "cash" | "transfer" | "qris" | "qris_manual" | "edc" | "balance"; simulated: boolean };
+export type PaymentFact = { branch: string; day: string; shift: string | null; amount: number; method: "cash" | "transfer" | "qris" | "qris_manual" | "edc" | "balance" | "paylater" | "voucher"; simulated: boolean };
 export type CashRefundFact = { branch: string; day: string; shift: string | null; amount: number };
 export function k23(shifts: readonly ShiftFact[], invoices: readonly Invoice[], payments: readonly PaymentFact[], refunds: readonly CashRefundFact[], p: Period) {
-  const row = (shift: string | null, branch: string) => {
+  const row = (shift: string | null, branch: string, day: string | null) => {
     const k3v = sum(invoices.filter((i) => i.shift === shift && i.branch === branch && inPeriod(i.day, p)).map(saleValue));
     const k1v = sum(payments.filter((x) => x.shift === shift && x.branch === branch && inPeriod(x.day, p) && x.method !== "balance" && !x.simulated).map((x) => x.amount))
       - sum(refunds.filter((x) => x.shift === shift && x.branch === branch && inPeriod(x.day, p)).map((x) => x.amount));
-    return { shift, branch, k3: money(k3v), k1: money(k1v) };
+    return { shift, branch, day, k3: money(k3v), k1: money(k1v) };
   };
   const active = new Set([...invoices, ...payments, ...refunds].filter((x) => x.shift !== null && inPeriod(x.day, p)).map((x) => x.shift));
   const rows = [...new Map(shifts.filter((s) => inPeriod(s.day, p) || active.has(s.id)).map((s) => [s.id, s] as const)).values()]
-    .sort((a, b) => (a.day + a.id < b.day + b.id ? -1 : 1)).map((s) => row(s.id, s.branch));
+    .sort((a, b) => (a.day + a.id < b.day + b.id ? -1 : 1)).map((s) => row(s.id, s.branch, s.day));
   const loose = new Set([...invoices, ...payments, ...refunds].filter((x) => x.shift === null && inPeriod(x.day, p)).map((x) => x.branch));
-  return { rows: [...rows, ...[...loose].sort().map((b) => row(null, b))] };
+  return { rows: [...rows, ...[...loose].sort().map((b) => row(null, b, null))] };
 }
 
 // ── K24 Waktu tunggu apotek ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -172,4 +172,23 @@ export function k27(exams: readonly ExamFact[], requests: readonly RequestFact[]
     const m = median(signed.map((e) => secs(e.checkedInAt, e.signedAt!)));
     return { doctor, signed: count(signed.length), unsignedOver24h: count(unsigned.length), requestsDecided: count(decided.length), checkInToSignature: duration(m) };
   });
+}
+
+// ── K28 Waktu tunggu pasien (draft) ───────────────────────────────────────────────────────────────────────────────────────────
+// Median (first care − check-in) over visits checked in during the period; a visit without care yet is counted as waiting, not measured.
+export type WaitFact = { branch: string; day: string; checkedInAt: string; careAt: string | null };
+export function k28(vs: readonly WaitFact[], p: Period, branch?: string) {
+  const mine = vs.filter((v) => inPeriod(v.day, p) && (branch === undefined || v.branch === branch));
+  const cared = mine.filter((v) => v.careAt !== null);
+  return { wait: duration(median(cared.map((v) => Math.max(0, secs(v.checkedInAt, v.careAt!))))), cared: cared.length, visits: mine.length };
+}
+
+// ── K29 Pemakaian ruang dan alat (draft) ──────────────────────────────────────────────────────────────────────────────────────
+// Booked ÷ open minutes. Rooms and devices are never added together; a room or device without an open minute has no ratio. A booking holds a room or
+// device only when its service names the one it needs, so a period without any booked room says nothing about use: no data, never 0%.
+export type ResourceUse = { kind: "room" | "device"; id: string; branch: string; label: string; deviceType: string | null; booked: number; open: number };
+export function k29(rs: readonly ResourceUse[]) {
+  const none = (kind: ResourceUse["kind"]) => !rs.some((r) => r.kind === kind && r.booked > 0);
+  const all = (kind: ResourceUse["kind"]) => { const xs = rs.filter((r) => r.kind === kind && r.open > 0); return none(kind) ? noData : ratio(sum(xs.map((r) => r.booked)), sum(xs.map((r) => r.open))); };
+  return { rooms: all("room"), devices: all("device"), rows: rs.map((r) => ({ ...r, use: none(r.kind) ? noData : ratio(r.booked, r.open) })) };
 }

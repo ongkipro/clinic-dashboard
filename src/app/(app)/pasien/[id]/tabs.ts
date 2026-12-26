@@ -1,66 +1,131 @@
 // Profil Pasien 360° tabs (HYG-AUDIT-34, PR-49, 19:76): Kunjungan, Rekam Medis, Resep, Paket & Saldo, Tagihan and Komunikasi
 // from readers that already exist, each only for the roles its reader admits (07 role cells; the database decides again).
 // - Kunjungan: visits under visits_read (scheduling readers at their branches; step states only, no clinical field).
+// - Rencana: patient_plans (0499), doctor, BC and front office at the active branch, one audited read (rencana-part.tsx).
+// - Rutinitas di Rumah: patient_routine (0512), doctor and BC (rutinitas-part.tsx).
 // - Rekam Medis: examination ids under examinations_read (doctor, facility head, records officer at their branches); the content of
 //   the latest signed records at the active branch only through record_get (one audited clinical read each).
+// - Tindakan yang dilakukan: patient_treatment_records (0238), the record readers at the active branch, one audited read.
 // - Resep: signed prescription ids under prescriptions_read (a draft is the prescriber's work in progress on the examination sheet,
 //   never opened here); the items only through prescription_get (one audited clinical read each).
 // - Paket & Saldo: package_patient_get (kasir readers; the balance is part of it).
-// - Tagihan: owner and finance read the invoices under invoices_read (tenant-wide) with the outstanding from kasir_invoice_get;
-//   manager and FO/cashier the unpaid invoices of their active branch from kasir_queue.
-// - Komunikasi: conversation headers under conversations_read (inbox readers); no message body, no contact number.
+// - Tagihan: every issued or voided bill, newest first (kasir_invoice_search, 0555): owner and finance of all branches, manager and FO/cashier of theirs.
+// - Sudah dibayar, belum dikerjakan: patient_paid_not_done (0226), the same four money readers.
+// - Komunikasi: conversation headers under conversations_read (inbox readers), no message body and no contact number, and Riwayat hubungan (patient_history, 0545) beside it.
 // Every definer read runs under its own savepoint: a refusal leaves that tab "unavailable" and the profile still renders.
 // Merge cluster (PR-85, T-042, 0067): a merge never re-points rows, and a duplicate opens its survivor, so every tab reads the
 // survivor with its active duplicates (patient_cluster's rule, read under patient_merges_read: the 13 identity readers).
+// - Riwayat Akses: patient_access_log (0580), owner and facility head (akses-part.tsx). Surat: letter_list (0075), the readers of letters (surat-part.tsx).
+// The page shows one tab at a time (profileTabs, ?bagian=) and reads only that tab, so an audited clinical read is one the user opened.
 import type pg from "pg";
+import type { Role } from "../../../../auth/policy";
 import { CommandError } from "../../../../lib/command";
-import { kasirInvoice, kasirQueue } from "../../../../modules/cashier/kasir/kasir";
+import { formatPhone } from "../../../../lib/phone";
+import { FOUND_SHOWN } from "../../../../modules/cashier/kasir/found";
+import { findInvoices } from "../../../../modules/cashier/kasir/kasir";
+import { type PaidNotDone, paidNotDone, profileSections } from "../../../../modules/patients/profile";
 import { maskPhone } from "../../../../modules/patients/search/search";
+import { PLAN_READERS } from "../../../../modules/clinical/plans/plans";
+import { WISH_READERS } from "../../../../modules/patients/contact/contact";
+import { MAIN_DOCTOR_READERS } from "../../../../modules/clinical/doctors/doctors";
+import { ROUTINE_READERS } from "../../../../modules/clinical/routine/routine";
+import { PROGRESS_READERS } from "../../../../modules/clinical/progress/progress";
+import { ACCESS_LOG_READERS } from "../../../../modules/audit/access-check";
 import { getRecord } from "../../../../modules/clinical/records/records";
 import { patientPackages, type PatientPackages } from "../../../../modules/packages/packages";
+import { patientTreatments, type TreatmentRecord } from "../../../../modules/treatment/record";
 import { getPrescription } from "../../../../modules/pharmacy/pharmacy";
+import { LETTER_READERS } from "../../templat/labels";
 
 export const VISIT_READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
 export const RECORD_READERS = ["doctor", "facility_head", "records_officer"];
 export const RX_READERS = ["pharmacist", "doctor", "facility_head", "records_officer"];
 export const MONEY_READERS = ["owner", "manager", "fo_cashier", "finance"];
-export const INVOICE_HISTORY = ["owner", "finance"];
+// Voucher pasien (q-market-5): patient_vouchers; Diajak oleh (q-market-7): referral_of. The database decides again.
+export const VOUCHER_READERS: readonly string[] = ["owner", "manager", "fo_cashier", "finance", "auditor"];
+export const REFERRAL_READERS: readonly string[] = ["owner", "manager", "fo_cashier", "central_cs"];
+// Tautan Halaman Pasien (VF-3): patient_page_make, _end and _status (0507).
+export const PAGE_MAKERS: readonly string[] = ["fo_cashier", "central_cs", "bc", "manager"];
 export const INBOX = ["owner", "central_cs", "manager", "fo_cashier", "bc"];
-// Ganti BC Pendamping (HYG-AUDIT-44): the manager only (guiding_bc_manage_plans / guiding_bc_replace decide again).
+// Ganti BC Pembimbing (HYG-AUDIT-44): the manager only (guiding_bc_manage_plans / guiding_bc_replace decide again).
 export const GUIDING_MANAGERS = ["manager"];
+// Salinan Rekam Medis (PR-49): the roles record_copy_actor admits (0158, 07 clinical-content rule); the database decides again.
+export const RECORD_COPIERS = ["doctor", "records_officer", "facility_head"];
 // ◐ "Patient identity" in 07: contact data masked (DEC-138 (7)).
 export const CONTACT_MASKED = ["admin_pusat", "central_cs", "bc", "nurse", "therapist", "pharmacist", "finance"];
 // How many records / prescriptions open their content on the profile (each is one audited read).
 const OPENED = 3;
-// kasir_queue returns at most 200 open invoices of a branch (oldest first): at the cap the branch list may miss this patient's.
-const QUEUE_CAP = 200;
 
-// "+6281100002009" → "+62 811-0000-2009" (display only).
-const grouped = (p: string) => {
-  const m = /^\+62(\d{3})(\d{4})(\d{1,5})$/.exec(p);
-  return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : p;
+export const SECTION: Record<string, string> = {
+  ringkasan: "Ringkasan", "data-diri": "Data Diri", surat: "Surat", "riwayat-akses": "Riwayat Akses", "catatan-layanan": "Catatan Layanan", wali: "Wali", "halaman-pasien": "Halaman Pasien", sumber: "Sumber pasien", "diajak-oleh": "Diajak oleh", voucher: "Voucher", "dokter-utama": "Dokter utama", "bc-pendamping": "BC Pembimbing", kunjungan: "Kunjungan", rencana: "Rencana", rutinitas: "Rutinitas di Rumah", "rekam-medis": "Rekam Medis", tindakan: "Tindakan yang dilakukan", resep: "Resep",
+  salinan: "Salinan Rekam Medis", foto: "Foto & Dokumen", "paket-saldo": "Paket & Saldo", "belum-dikerjakan": "Sudah dibayar, belum dikerjakan", tagihan: "Tagihan", persetujuan: "Persetujuan", komunikasi: "Komunikasi",
 };
+// The tabs in order, each with the sections that are read together. A tab with one section for the role is named after that section.
+const GROUPS: { label: string; sections: string[] }[] = [
+  { label: "Ringkasan", sections: ["ringkasan", "dokter-utama", "catatan-layanan", "bc-pendamping"] },
+  { label: "Kunjungan", sections: ["kunjungan"] },
+  { label: "Rencana", sections: ["rencana", "rutinitas"] },
+  { label: "Rekam Medis", sections: ["rekam-medis", "tindakan", "resep", "surat", "salinan"] },
+  { label: "Foto & Dokumen", sections: ["foto"] },
+  { label: "Paket & Tagihan", sections: ["paket-saldo", "belum-dikerjakan", "tagihan", "voucher"] },
+  { label: "Persetujuan", sections: ["persetujuan"] },
+  { label: "Komunikasi", sections: ["komunikasi"] },
+  { label: "Data Diri", sections: ["data-diri", "wali", "halaman-pasien", "sumber", "diajak-oleh"] },
+  { label: "Riwayat Akses", sections: ["riwayat-akses"] },
+];
+// What the first tab shows (AU-front-5): who treats sees skin, treatments, plan and photos; the desk what is unpaid, the package and
+// the last visits, so that opening a profile at the desk stays no clinical read: the plan is one press away in its own tab. Every card comes from a
+// reader that already admitted the role on another tab or page, so nobody sees more here. A role with none of them opens on Data Diri.
+export const NURSES: readonly string[] = ["nurse", "therapist"];
+export const CAUTION_READERS: readonly string[] = ["bc", "doctor", "nurse", "therapist", "pharmacist", "facility_head"]; // patient_cautions
+const OVERVIEW: [string, readonly string[]][] = [
+  ["paket-tagihan", MONEY_READERS],
+  ["tindakan-terakhir", [...PROGRESS_READERS, ...NURSES]],
+  ["rencana-ringkas", ["doctor", "bc", ...NURSES]],
+  ["foto-terakhir", [...PROGRESS_READERS, ...NURSES]],
+  ["kunjungan-terakhir", ["owner", "manager", "fo_cashier", "central_cs"]],
+];
+export const overviewParts = (role: string): string[] => OVERVIEW.filter(([, roles]) => roles.includes(role)).map(([id]) => id);
+export type ProfileTab = { id: string; label: string; sections: string[] };
+export function profileTabs(role: Role): ProfileTab[] {
+  const own: string[] = [
+    ...profileSections(role), "data-diri", ...(ACCESS_LOG_READERS.includes(role) ? ["riwayat-akses"] : []), ...(LETTER_READERS.has(role) ? ["surat"] : []),
+    // Tagihan and "Sudah dibayar, belum dikerjakan" (07 "Cashier & receipts") and Komunikasi (07 "WhatsApp inbox") only for their readers.
+    ...(MONEY_READERS.includes(role) ? ["belum-dikerjakan", "tagihan"] : []), ...(INBOX.includes(role) ? ["komunikasi"] : []),
+    ...(VOUCHER_READERS.includes(role) ? ["voucher"] : []), ...(REFERRAL_READERS.includes(role) ? ["sumber", "diajak-oleh"] : []),
+    ...(WISH_READERS.includes(role) ? ["catatan-layanan"] : []), ...(MAIN_DOCTOR_READERS.includes(role) ? ["dokter-utama"] : []), ...(GUIDING_MANAGERS.includes(role) ? ["bc-pendamping"] : []), ...(PAGE_MAKERS.includes(role) ? ["halaman-pasien"] : []), ...(RECORD_COPIERS.includes(role) ? ["salinan"] : []),
+    ...(RECORD_READERS.includes(role) ? ["tindakan"] : []), ...(PLAN_READERS.includes(role) ? ["rencana"] : []), ...(ROUTINE_READERS.includes(role) ? ["rutinitas"] : []),
+  ];
+  const [first, ...rest] = GROUPS;
+  const civil = GROUPS.find((g) => g.sections[0] === "data-diri")!;
+  const groups = overviewParts(role).length > 0 ? GROUPS : [{ ...first, sections: ["ringkasan", ...civil.sections, ...first.sections.slice(1)] }, ...rest.filter((g) => g !== civil)];
+  return groups.map((g) => ({ ...g, sections: g.sections.filter((s) => own.includes(s)) })).filter((g) => g.sections.length > 0)
+    .map((g) => ({ id: g.sections[0], label: g.sections.length > 1 ? g.label : SECTION[g.sections[0]], sections: g.sections }));
+}
+// ?bagian= names any section; the tab that holds it opens. Anything else opens the overview.
+export const tabOf = (tabs: ProfileTab[], section: string | undefined): ProfileTab => tabs.find((t) => t.sections.includes(section ?? "")) ?? tabs[0];
+
 // The contact data a role sees (07 "Patient identity" ◐ → masked phone, hidden address; DEC-138 (7)).
 export function contactView(role: string, phone: string | null, address: string | null = null): { phone: string; address: string } {
   const masked = CONTACT_MASKED.includes(role);
   return {
-    phone: phone ? (masked ? (maskPhone(phone) ?? "—") : grouped(phone)) : "—",
-    address: address ? (masked ? "Disembunyikan untuk peran Anda" : address) : "—",
+    phone: (phone && (masked ? maskPhone(phone) : formatPhone(phone))) || "Belum dicatat",
+    address: address ? (masked ? "Disembunyikan untuk peran Anda" : address) : "Belum dicatat",
   };
 }
 
 export type Tab<T> = { kind: "none" } | { kind: "unavailable" } | { kind: "ok"; data: T };
 export type VisitRow = { id: string; checkedInAt: string; branch: string; kind: "booked" | "walk_in"; closed: boolean };
 export type RecordRow = {
-  id: string; visitId: string; branch: string; activeBranch: boolean; state: "draft" | "signed"; at: string;
+  id: string; visitId: string; branch: string; activeBranch: boolean; state: "draft" | "signed" | "unfinished"; at: string;
   // addenda (0169): the signed addenda under the record, oldest first (text shown after the summary).
   summary: { assessment: string | null; icd10: string[]; plan: string | null; addenda: string[] } | null;
 };
 export type RxRow = { id: string; branch: string; activeBranch: boolean; state: "draft" | "signed"; at: string; items: { name: string; quantity: number; signa: string }[] | null };
-export type InvoiceRow = { id: string; number: string | null; state: "issued" | "void"; at: string; branch: string; total: number; outstanding: number | null };
+export type InvoiceRow = { id: string; number: string | null; state: "issued" | "void"; at: string; branch: string; total: number; outstanding: number };
 export type ConversationRow = { id: string; state: string; branch: string | null; lastInboundAt: string | null; windowOpen: boolean };
 export type Tabs = {
-  visits: Tab<VisitRow[]>; records: Tab<RecordRow[]>; prescriptions: Tab<RxRow[]>; packages: Tab<PatientPackages>;
+  visits: Tab<VisitRow[]>; records: Tab<RecordRow[]>; treatments: Tab<TreatmentRecord[]>; prescriptions: Tab<RxRow[]>; packages: Tab<PatientPackages>; paidNotDone: Tab<PaidNotDone[]>;
   invoices: Tab<{ scope: "tenant" | "branch"; rows: InvoiceRow[]; capped: boolean }>; conversations: Tab<ConversationRow[]>;
 };
 
@@ -79,13 +144,14 @@ export async function guarded<T>(db: pg.ClientBase, name: string, fn: () => Prom
   }
 }
 
-export async function loadTabs(db: pg.ClientBase, role: string, patientId: string, activeBranch: string | null): Promise<Tabs> {
-  const has = (roles: string[]) => roles.includes(role);
+// `show`: the sections to read; one left out answers "none" and must not be rendered.
+export async function loadTabs(db: pg.ClientBase, role: string, patientId: string, activeBranch: string | null, show?: readonly string[]): Promise<Tabs> {
+  const has = (roles: string[], section: string) => roles.includes(role) && (!show || show.includes(section));
   const cluster = (await db.query<{ ids: string[] }>(
     `select array[$1::uuid] || coalesce(array(select m.merged_id from patient_merges m where m.survivor_id = $1 and m.undone_at is null
                                              order by m.merged_at, m.id), '{}') as ids`, [patientId])).rows[0].ids;
   const mine = (id: string | null | undefined) => !!id && cluster.includes(id);
-  const visits: Tab<VisitRow[]> = has(VISIT_READERS)
+  const visits: Tab<VisitRow[]> = has(VISIT_READERS, "kunjungan")
     ? { kind: "ok", data: (await db.query(
         `select v.id, v.checked_in_at, v.kind, v.closed_at is not null as closed, b.name as branch
            from visits v join branches b on b.tenant_id = v.tenant_id and b.id = v.branch_id
@@ -94,7 +160,7 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
     : { kind: "none" };
 
   let records: Tab<RecordRow[]> = { kind: "none" };
-  if (has(RECORD_READERS)) {
+  if (has(RECORD_READERS, "rekam-medis")) {
     const rows = (await db.query(
       `select e.id, e.visit_id, e.branch_id, e.state, coalesce(e.signed_at, e.created_at) as at, b.name as branch
          from examinations e join branches b on b.tenant_id = e.tenant_id and b.id = e.branch_id
@@ -115,8 +181,10 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
     records = { kind: "ok", data: out };
   }
 
+  const treatments: Tab<TreatmentRecord[]> = has(RECORD_READERS, "tindakan") ? await guarded(db, "profile_treatments", () => patientTreatments(db, patientId)) : { kind: "none" };
+
   let prescriptions: Tab<RxRow[]> = { kind: "none" };
-  if (has(RX_READERS)) {
+  if (has(RX_READERS, "resep")) {
     const rows = (await db.query(
       `select p.id, p.branch_id, p.state, coalesce(p.signed_at, p.created_at) as at, b.name as branch
          from prescriptions p join branches b on b.tenant_id = p.tenant_id and b.id = p.branch_id
@@ -136,37 +204,22 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
     prescriptions = { kind: "ok", data: out };
   }
 
-  const packages: Tab<PatientPackages> = has(MONEY_READERS)
+  const packages: Tab<PatientPackages> = has(MONEY_READERS, "paket-saldo")
     ? await guarded(db, "profile_packages", async () => (await patientPackages(db, patientId)) as PatientPackages)
     : { kind: "none" };
 
+  const paidOpen: Tabs["paidNotDone"] = has(MONEY_READERS, "belum-dikerjakan") ? await guarded(db, "profile_paid_open", () => paidNotDone(db, patientId)) : { kind: "none" };
+
   let invoices: Tabs["invoices"] = { kind: "none" };
-  if (has(INVOICE_HISTORY)) {
-    const rows = (await db.query(
-      `select i.id, i.number, i.state, i.issued_at, b.name as branch,
-              (select coalesce(sum(l.line_total), 0) from invoice_lines l where l.tenant_id = i.tenant_id and l.invoice_id = i.id)::bigint as total
-         from invoices i join branches b on b.tenant_id = i.tenant_id and b.id = i.branch_id
-        where i.patient_id = any($1::uuid[]) and i.state in ('issued','void') order by i.issued_at desc, i.id limit 20`, [cluster])).rows;
-    // The outstanding amount per issued invoice from kasir_invoice_get (kasir_reader admits owner and finance tenant-wide); null
-    // when that reader refuses, and the page then says to check Kasir.
-    const out: InvoiceRow[] = [];
-    for (const r of rows) {
-      const k = r.state === "issued" ? await guarded(db, "profile_invoice", () => kasirInvoice(db, r.id)) : null;
-      out.push({ id: r.id, number: r.number, state: r.state, at: iso(r.issued_at), branch: r.branch, total: Number(r.total),
-        outstanding: r.state === "void" ? 0 : k?.kind === "ok" ? Number(k.data.outstanding) : null });
-    }
-    invoices = { kind: "ok", data: { scope: "tenant", rows: out, capped: false } };
-  } else if (has(MONEY_READERS)) {
-    invoices = activeBranch
-      ? await guarded(db, "profile_invoices", async () => {
-          const q = await kasirQueue(db, activeBranch);
-          return { scope: "branch" as const, capped: q.open.length >= QUEUE_CAP, rows: q.open.filter((x) => mine(x.patient?.id) && x.issued_at).map((x) => ({
-            id: x.id, number: x.number, state: x.state as "issued", at: x.issued_at!, branch: q.branch.name, total: Number(x.total), outstanding: Number(x.outstanding) })) };
-        })
-      : { kind: "unavailable" };
+  if (has(MONEY_READERS, "tagihan")) {
+    invoices = await guarded(db, "profile_invoices", async () => {
+      const found = await findInvoices(db, { patientId });
+      return { scope: role === "owner" || role === "finance" ? "tenant" as const : "branch" as const, capped: found.length > FOUND_SHOWN, rows: found.slice(0, FOUND_SHOWN).map((x) => ({
+        id: x.id, number: x.number, state: x.state as "issued" | "void", at: x.issued_at!, branch: x.branch, total: Number(x.total), outstanding: x.state === "void" ? 0 : Number(x.outstanding) })) };
+    });
   }
 
-  const conversations: Tab<ConversationRow[]> = has(INBOX)
+  const conversations: Tab<ConversationRow[]> = has(INBOX, "komunikasi")
     ? { kind: "ok", data: (await db.query(
         `select c.id, c.state, b.name as branch, c.last_inbound_at, coalesce(c.window_expires_at > clock_timestamp(), false) as open
            from conversations c left join branches b on b.tenant_id = c.tenant_id and b.id = c.branch_id
@@ -174,5 +227,5 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
         .map((r) => ({ id: r.id, state: r.state, branch: r.branch ?? null, lastInboundAt: r.last_inbound_at ? iso(r.last_inbound_at) : null, windowOpen: r.open })) }
     : { kind: "none" };
 
-  return { visits, records, prescriptions, packages, invoices, conversations };
+  return { visits, records, treatments, prescriptions, packages, paidNotDone: paidOpen, invoices, conversations };
 }

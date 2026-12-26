@@ -17,14 +17,14 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("../../src/modules/org/context/store", () => ({
-  requestContext: async () => ({ kind: "ok", active: { context: io.ctx } }),
+  requestContext: async () => ({ kind: "ok", active: { context: io.ctx, clinic: { tenantId: "t", name: "PT Klinik Sintetis" } } }),
   appPool: async () => {
     if (io.drop) { io.drop = false; throw new Error("Connection terminated unexpectedly"); }
     return io.pool;
   },
 }));
 
-const { cancelInviteAction, dutyAction, revokeSessionAction } = await import("../../src/modules/org/staff/actions");
+const { cancelInviteAction, dutyAction, inviteAction, revokeSessionAction } = await import("../../src/modules/org/staff/actions");
 
 let h: Harness;
 let app: pg.Pool;
@@ -108,7 +108,7 @@ describe("keyed session commands (HYG-AUDIT-49 m3)", () => {
     const fin = await person(A, "finance");
     const cap = await actAs(ap, "admin_pusat");
     const refused = await revokeSessionAction({ n: 1 }, form(cap, { key: crypto.randomUUID(), staff: fin.staffId, session: "" }));
-    expect(refused).toMatchObject({ error: "Anda tidak punya akses untuk tindakan ini.", n: 2 });
+    expect(refused).toMatchObject({ error: "Anda tidak memiliki akses untuk mengubah data staf ini.", n: 2 });
     const c = await actAs(ownA, "owner");
     const nurse = await person(A, "nurse");
     const key = crypto.randomUUID();
@@ -139,6 +139,22 @@ describe("keyed session commands (HYG-AUDIT-49 m3)", () => {
     expect((await cancelInviteAction({}, form(c, { key: ck, id: inv }))).ok).toBe("Undangan dibatalkan.");
     expect((await cancelInviteAction({}, form(c, { key: ck, id: inv }))).ok).toBe("Undangan dibatalkan."); // replay, not "not pending"
     expect((await cancelInviteAction({}, form(c, { key: crypto.randomUUID(), id: inv }))).error).toBeDefined(); // a new key runs: already cancelled
+  });
+
+  it("Undang says what is wrong with the invitation, never that the person may not invite", async () => {
+    const own = await person(A, "owner");
+    const c = await actAs(own, "owner");
+    const branch = (await h.admin.query(`select id from branches where tenant_id = $1`, [A.tenantId])).rows[0].id as string;
+    const say = async (o: Record<string, string>) => {
+      const r = await inviteAction({}, form(c, { email: "sekar.undang@klinik-sintetis.test", name: "Sekar", roles: "therapist", ...o }));
+      return r.error ?? (r.link ? "link" : "?");
+    };
+    expect(await say({})).toBe("Pilih minimal satu cabang untuk peran ini.");
+    expect(await say({ branches: branch, name: "S".repeat(121) })).toBe("Nama paling panjang 120 huruf.");
+    expect(await say({ branches: branch })).toBe("link");
+    expect(await say({ branches: branch })).toContain("tekan Kirim Ulang di tab Undangan"); // the first answer was lost with its link
+    const member = (await h.admin.query(`select email from auth_user where id = $1`, [own.acc])).rows[0].email as string;
+    expect(await say({ branches: branch, email: member })).toContain("sudah terdaftar di klinik ini");
   });
 
   it("cross-tenant: B's owner with A's key runs B's own command; B can never revoke A's staff", async () => {

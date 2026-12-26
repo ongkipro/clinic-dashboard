@@ -22,6 +22,7 @@ export type PutExportFileInput = {
 export type ExportFileRef = { tenantId: string; exportId: string; generation: number; path: string };
 
 export interface ExportStore {
+  readonly inDatabase: boolean; // true: all files of one export together stay under MAX_TOTAL_BYTES (export_finish, 0452)
   put(db: pg.ClientBase, input: PutExportFileInput): Promise<void>;
   // The bytes of a published file whose database row holds none (release, after export_release_load authorised it).
   get(ref: ExportFileRef): Promise<Uint8Array>;
@@ -30,6 +31,7 @@ export interface ExportStore {
 export const exportObjectKey = (r: ExportFileRef) => `exports/tenants/${r.tenantId}/${r.exportId}/g${r.generation}/${r.path}`;
 
 export const dbExportStore: ExportStore = {
+  inDatabase: true,
   async put(db, input) {
     if (input.bytes.byteLength > MAX_FILE_BYTES) {
       throw new ExportRuleError("ERR_INVALID_INPUT", "export_file_too_large");
@@ -51,6 +53,7 @@ export const dbExportStore: ExportStore = {
 
 export function objectExportStore(os: ObjectStore, ring: KekRing): ExportStore {
   return {
+    inDatabase: false,
     // The fenced row first: export_put_object checks the running generation and live lease and returns the tenant that names the key.
     // An upload that then fails fails the worker run (export_fail), and a crash leaves an unpublished generation: release reads only
     // the generation export_finish published, which happens after every upload returned.

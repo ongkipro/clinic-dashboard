@@ -4,6 +4,7 @@ import {
   check,
   date,
   foreignKey,
+  index,
   pgTable,
   text,
   timestamp,
@@ -23,6 +24,7 @@ export const tenants = pgTable(
     npwp: text("npwp"),
     isPkp: boolean("is_pkp").notNull().default(false),
     pkpEffectiveFrom: date("pkp_effective_from"),
+    taxAddress: text("tax_address"), // 0352: as registered as PKP, printed on receipts
     sakFramework: text("sak_framework", { enum: ["emkm", "ep"] }).notNull(),
     accentHex: text("accent_hex"),
     logoRef: text("logo_ref"),
@@ -32,6 +34,7 @@ export const tenants = pgTable(
     foreignKey({ columns: [t.id], foreignColumns: [tenantsRegistry.id] }).onDelete("restrict"),
     check("tenants_sak_framework_check", sql`${t.sakFramework} in ('emkm','ep')`),
     check("tenants_accent_hex_check", sql`${t.accentHex} ~ '^#[0-9a-fA-F]{6}$'`),
+    check("tenants_tax_address_check", sql`${t.taxAddress} is null or length(btrim(${t.taxAddress})) between 10 and 300`),
     check("tenants_pkp_check", sql`not ${t.isPkp} or ${t.pkpEffectiveFrom} is not null`),
   ],
 );
@@ -56,6 +59,10 @@ export const branches = pgTable(
     responsibleStaffId: uuid("responsible_staff_id"),
     publishFrom: timestamp("publish_from", { withTimezone: true }),
     publishUntil: timestamp("publish_until", { withTimezone: true }),
+    // 0588: the last day the branch is open, and when it closed for good (nothing left there). Never deleted.
+    closesOn: date("closes_on"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBy: uuid("closed_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -66,6 +73,7 @@ export const branches = pgTable(
     check("branches_whatsapp_check", sql`${t.whatsappNumber} is null or ${t.whatsappNumber} ~ '^\\+[1-9][0-9]{7,14}$'`),
     check("branches_nib_check", sql`${t.nib} is null or ${t.nib} ~ '^[0-9]{13}$'`),
     check("branches_licence_check", sql`coalesce(length(${t.licenceNumber}), 0) <= 100 and coalesce(length(${t.facilityCode}), 0) <= 50 and coalesce(length(${t.satusehatOrgId}), 0) <= 100 and coalesce(length(${t.address}), 0) <= 300`),
+    check("branches_closed_check", sql`(${t.closedAt} is null) = (${t.closedBy} is null) and (${t.closedAt} is null or ${t.closesOn} is not null)`),
     check("branches_publish_check", sql`${t.publishFrom} is null or ${t.publishUntil} is null or ${t.publishUntil} > ${t.publishFrom}`),
     unique("branches_tenant_id_code_key").on(t.tenantId, t.code),
     check(
@@ -338,6 +346,27 @@ export const staffDuties = pgTable(
   ],
 );
 
+// 0575: the phone of a colleague. Not a column of `staff`, which every role reads; only staff_contact_get gives it out.
+export const staffContacts = pgTable(
+  "staff_contacts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    phone: text("phone"),
+    updatedBy: uuid("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ name: "staff_contacts_tenant_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_contacts_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_contacts_updated_by_fk", columns: [t.tenantId, t.updatedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("staff_contacts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("staff_contacts_staff_key").on(t.tenantId, t.staffId),
+    check("staff_contacts_phone_check", sql`${t.phone} is null or ${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
+  ],
+);
+
 // UX-3 Undangan: an invitation names the person, the roles and branches they will get
 // once they accept. The token is shown once to the inviter (delivery channel: owner
 // decision, see DEC-024); only its hash is stored.
@@ -357,8 +386,21 @@ export const staffInvitations = pgTable(
     state: text("state", { enum: ["pending", "accepted", "cancelled", "expired"] }).notNull().default("pending"),
     acceptedStaffId: uuid("accepted_staff_id"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    phone: text("phone"), // 0575: goes to staff_contacts on accept
+    // 0575 Terima Kembali: the ended member who comes back, the first day, and how they worked here before (kept when they accept).
+    returnStaffId: uuid("return_staff_id"),
+    startOn: date("start_on"),
+    previousFrom: timestamp("previous_from", { withTimezone: true }),
+    previousTo: timestamp("previous_to", { withTimezone: true }),
+    previousRoles: text("previous_roles").array(),
   },
   (t) => [
+    foreignKey({ name: "staff_invitations_return_staff_fk", columns: [t.tenantId, t.returnStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    index("staff_invitations_return_idx").on(t.tenantId, t.returnStaffId).where(sql`${t.returnStaffId} is not null`),
+    check("staff_invitations_phone_check", sql`${t.phone} is null or ${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
+    check("staff_invitations_return_check", sql`(${t.returnStaffId} is null) = (${t.startOn} is null) and (${t.returnStaffId} is null or ${t.acceptedStaffId} is null or ${t.acceptedStaffId} = ${t.returnStaffId})
+      and (${t.previousFrom} is null) = (${t.previousTo} is null) and (${t.previousFrom} is null) = (${t.previousRoles} is null)
+      and (${t.previousFrom} is not null) = (${t.returnStaffId} is not null and ${t.state} = 'accepted')`),
     foreignKey({ columns: [t.tenantId, t.invitedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.acceptedStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("staff_invitations_tenant_id_id_key").on(t.tenantId, t.id),

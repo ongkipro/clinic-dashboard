@@ -6,11 +6,13 @@ import { getAuth } from "../../../auth/instance";
 import { hasIdleLock, IDLE_LOCK_MS } from "../../../auth/policy";
 import { roleSource } from "../../../modules/org/identity";
 import { appPool } from "../../../modules/org/context/store";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { AccountCue } from "../account-cue";
-import { AuthHeader } from "../auth-header";
+import { EntryFrame } from "../entry-frame";
 import { SignOutLink } from "../sign-out-link";
+import { clinicPage } from "../areas";
+import { whileLocked } from "../step-guard";
 import { UnlockForm } from "./unlock-form";
-import s from "../auth.module.css";
 
 export const metadata: Metadata = { title: "Layar Terkunci" };
 
@@ -40,24 +42,36 @@ async function LockLead() {
   return min ? `Tidak ada aktivitas selama ${min} menit, jadi layar dikunci. ${TAIL}` : GENERIC;
 }
 
-export default function TerkunciPage() {
+// Whose lock this screen was drawn for: somebody else may have signed in in another tab since (actions.ts).
+async function Whose() {
+  const h = await headers();
+  const gate = await getAuth().then((auth) => auth.checkSession(h, { activity: false })).catch(() => null); // the form's own call reports it
+  return gate && gate.gate !== "anonymous" && <input type="hidden" name="akun" value={gate.userId} />;
+}
+
+export default async function TerkunciPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const asked = clinicPage((await searchParams).ke); // the page that was opened while the session was locked
+  await whileLocked(getAuth, asked);
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <AuthHeader
-          title="Layar terkunci"
-          lead={
-            <Suspense fallback={GENERIC}>
-              <LockLead />
-            </Suspense>
-          }
-        />
-        <Suspense>
-          <AccountCue auth={getAuth} />
+    <EntryFrame
+      scene={<PintuKhususScene className="block h-auto w-full" />}
+      title="Layar terkunci"
+      lead={
+        <Suspense fallback={GENERIC}>
+          <LockLead />
         </Suspense>
-        <UnlockForm />
-        <SignOutLink prompt="Bukan Anda?" label="Keluar dan masuk sebagai pengguna lain" />
-      </div>
-    </main>
+      }
+    >
+      <Suspense>
+        <AccountCue auth={getAuth} />
+      </Suspense>
+      <UnlockForm>
+        <input type="hidden" name="ke" value={asked} />
+        <Suspense>
+          <Whose />
+        </Suspense>
+      </UnlockForm>
+      <SignOutLink prompt="Bukan Anda?" label="Keluar dan masuk sebagai pengguna lain" />
+    </EntryFrame>
   );
 }

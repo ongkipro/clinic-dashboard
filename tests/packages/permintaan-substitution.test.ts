@@ -13,7 +13,7 @@ import type { ActingContext } from "../../src/modules/org/identity";
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 
 const { APP_GROUP_ROLE, withTenantContext } = await import("../../src/db/rls/context");
@@ -150,7 +150,7 @@ describe("Permintaan › Tukar Sesi Paket (doctor's decision)", () => {
     expect(again).toMatchObject({ ok: "Tukar sesi disetujui.", n: 7 });
     expect(await balance(s.pid)).toBe(40_000);
     const fresh = await permintaan.decideSubstitutionAction({ n: 7 }, await form(FH, { key: key(), substitution: s.substitutionId, decision: "decline", reason: "Tidak sesuai" }));
-    expect(fresh).toMatchObject({ error: "Sudah diputuskan atau sesinya berubah. Muat ulang.", n: 8 });
+    expect(fresh).toMatchObject({ error: "Permintaan ini sudah diputuskan atau sesinya berubah. Muat ulang halaman.", n: 8 });
     expect(await balance(s.pid)).toBe(40_000);
     await actAs(DOC);
     const d = await data.loadList("pending");
@@ -160,9 +160,9 @@ describe("Permintaan › Tukar Sesi Paket (doctor's decision)", () => {
   it("Tolak needs a reason; the requesting role and another tenant's doctor are refused and change nothing", async () => {
     const s = await pendingSwap("Pasien Tukar Tolak");
     expect(await permintaan.decideSubstitutionAction({}, await form(DOC, { key: key(), substitution: s.substitutionId, decision: "decline", reason: "x" })))
-      .toMatchObject({ error: "Tulis alasan penolakan (3–500 karakter)." });
+      .toMatchObject({ error: "Tulis alasan penolakan (3 sampai 500 huruf)." });
     expect(await permintaan.decideSubstitutionAction({}, await form(FO, { key: key(), substitution: s.substitutionId, decision: "approve" })))
-      .toMatchObject({ error: expect.stringContaining("Peran ini tidak dapat") });
+      .toMatchObject({ error: expect.stringContaining("Peran Anda tidak dapat") });
     expect(await permintaan.decideSubstitutionAction({}, await form(BDOC, { key: key(), substitution: s.substitutionId, decision: "approve" })))
       .toMatchObject({ error: expect.stringContaining("tidak ditemukan") });
     expect(await state(s.substitutionId)).toBe("pending");

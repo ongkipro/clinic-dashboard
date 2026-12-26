@@ -4,7 +4,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 
 - **First client:** Numa Klinik (P-20, P-23).
 - **Commercial model:** tenders plus a monthly server fee per clinic from go-live, billed through the vendor's AutoLaris account (P-14).
-- **Status:** M0–M9 built (144 migrations, `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, Hybrid shadcn/ui Admin design `DEC-136` with its form primitives `DEC-135`); the M7 exit (T-102 SATUSEHAT sandbox) and the M9 exit stay open — owner walkthroughs J1–J11 and the NFR-1, NFR-2, NFR-4 and NFR-7 probes (`docs/evidence/m9/README.md`). Production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
+- **Status:** M0–M9 built (643 migrations with the work of December 2026, 187 before it, `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, Hybrid shadcn/ui Admin design `DEC-136` with its form primitives `DEC-135`); the M7 exit (T-102 SATUSEHAT sandbox) and the M9 exit stay open — owner walkthroughs J1–J11 and the NFR-1, NFR-2, NFR-4 and NFR-7 probes (`evidence/m9/README.md` in the docs repository). Production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
 - **Domain:** a beauty clinic, not an online shop. There is no cart, checkout or shipping (P-13).
 
 ## Repository map
@@ -20,8 +20,11 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 | `DECISIONS.md` | Decision index plus repository decisions (DEC-*) |
 | `DESIGN.md`, `design/brief.md` | Hybrid shadcn/ui Admin design direction (owner 2026-11-28, `DEC-136`): tokens, the form primitives of `DEC-135` (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
 | `AGENTS.md` | Rules for AI coding agents |
+| `CODEMAP.md` | Where each feature, route, table and job lives, with the rule that holds there; search it with `codemap --find <words>` |
+| `deploy/` | [Staging](deploy/staging/README.md) and [production](deploy/production/README.md) runbooks, [object storage](deploy/object-storage.md), [WhatsApp](deploy/whatsapp.md) |
+| `docs/` | Guides kept beside the code: [browser spec runs](docs/ui-runs.md), [custom site designs](docs/site-designs.md) with the [form for the clinic](docs/form-permintaan-desain.md), [guide to the public API](docs/api/panduan.md) |
 | `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in [`clinic-dashboard-docs/spec/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/spec) |
-| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `demo/` (staging demo seed and reset, `deploy/staging/README.md`); `gen-tasks.py` generated the first `TASKS.md` (2026-11-02) and is retired: `TASKS.md` has been edited by hand since 2026-11-10 (hygiene tables, owner amendments), so running the generator would delete them — edit `TASKS.md` directly |
+| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `demo/` (staging demo seed and reset, `deploy/staging/README.md`) |
 | `RELEASE.md`, `OBSERVABILITY.md`, `BUILD-LOG.md`, `.delivery/` | Release boundary, post-deploy probes, durable notes, run ledger |
 
 ## Quickstart

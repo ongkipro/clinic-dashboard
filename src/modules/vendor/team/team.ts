@@ -5,25 +5,15 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { AccountExistsError } from "../../../auth/server";
+import { logFailure } from "../../../lib/log";
 import { hashToken } from "../../org/staff/staff";
-import type { ConsoleCall, Result } from "../tenants/tenants";
+import { call, type ConsoleCall, type Result } from "../tenants/tenants";
 import type { VendorRole } from "../staff/staff";
-import { type RefusalSubject, withAuthorityRecheck } from "../authority";
 
-async function call<T>(db: pg.Pool, sql: string, args: unknown[], subject: RefusalSubject = { object: null }): Promise<Result<T>> {
-  // HYG-008b: the entry point re-reads its caller's authority after its last wait; a refusal
-  // there rolls the statement back and is logged in its own transaction, attributed to `subject`
-  // (withAuthorityRecheck). Calls that are not console entry points never raise it.
-  const fn = /select (vendor_console_[a-z_]+)\(/.exec(sql)?.[1];
-  const once = async () => {
-    const r = (await db.query<{ r: { ok: boolean; code?: string; reason?: string } & T }>(sql, args)).rows[0].r;
-    return r.ok ? ({ ok: true, data: r } as const) : ({ ok: false, code: r.code ?? "ERR_FORBIDDEN", reason: r.reason } as const);
-  };
-  if (!fn) return once();
-  return withAuthorityRecheck(db, { token: String(args[0]), ip: String(args[1]) }, fn, subject, once);
-}
-
-export type TeamMember = { id: string; name: string; email: string; state: "active" | "suspended" | "exited"; totp: boolean; roles: VendorRole[] };
+export type TeamMember = { id: string; name: string; email: string; state: "active" | "suspended" | "exited"; totp: boolean; roles: VendorRole[];
+  // 0400: last use of the console, last confirmation of the access by another platform owner, and whether 90 days have passed since
+  since: string; last_seen: string | null; reviewed_at: string | null; reviewed_by: string | null; review_due: boolean;
+};
 export type TeamInvitation = { id: string; name: string; email: string; roles: VendorRole[]; invited_by: string; expires_at: string };
 export type Team = { me: string; staff: TeamMember[]; invitations: TeamInvitation[] };
 
@@ -41,6 +31,18 @@ export function cancelMemberInvite(db: pg.Pool, c: ConsoleCall, invitationId: st
   return call<object>(db, `select vendor_console_staff_invite_cancel($1, $2, $3) as r`, [c.token, c.ip, invitationId], { object: invitationId });
 }
 
+// Kirim Ulang: a link is shown once, so a lost one is replaced. The open invitation ends first (one per address), then the same person gets a new link.
+export async function renewMemberInvite(db: pg.Pool, c: ConsoleCall, invitationId: string | null): Promise<Result<{ token: string; name: string; email: string }>> {
+  const team = await listTeam(db, c);
+  if (!team.ok) return team;
+  const i = team.data.invitations.find((x) => x.id === invitationId);
+  if (!i) return { ok: false, code: "ERR_NOT_FOUND" };
+  const ended = await cancelMemberInvite(db, c, i.id);
+  if (!ended.ok) return ended;
+  const made = await inviteMember(db, c, i.email, i.name, i.roles);
+  return made.ok ? { ok: true, data: { token: made.data.token, name: i.name, email: i.email } } : made;
+}
+
 export function setMemberState(db: pg.Pool, c: ConsoleCall, staffId: string | null, state: string) {
   return call<object>(db, `select vendor_console_staff_state($1, $2, $3, $4) as r`, [c.token, c.ip, staffId, state], { object: staffId });
 }
@@ -51,12 +53,18 @@ export function setMemberRoles(db: pg.Pool, c: ConsoleCall, staffId: string | nu
   return call<{ unchanged?: boolean }>(db, `select vendor_console_staff_roles($1, $2, $3, $4, $5) as r`, [c.token, c.ip, staffId, roles, expected], { object: staffId });
 }
 
+// 0400 Periksa akses: another person still needs exactly these roles (never oneself; `expected` as in setMemberRoles).
+export function confirmMemberAccess(db: pg.Pool, c: ConsoleCall, staffId: string | null, expected: string[]) {
+  return call<object>(db, `select vendor_console_access_review($1, $2, $3, $4) as r`, [c.token, c.ip, staffId, expected], { object: staffId });
+}
+
 // ── accepting (no session) ──────────────────────────────────────────────────────────────
-export type MemberInviteInfo = { email: string; name: string; roles: VendorRole[] };
+export type MemberInviteInfo = { email: string; name: string; roles: VendorRole[]; invitedBy?: string; expiresAt?: Date };
 
 export async function lookupMemberInvite(db: pg.Pool, token: string): Promise<MemberInviteInfo | null> {
-  const { rows } = await db.query(`select * from vendor_staff_invite_lookup($1)`, [hashToken(token)]);
-  return rows[0] ? { email: rows[0].email, name: rows[0].display_name, roles: rows[0].roles } : null;
+  // 0421: who invites and until when stand in a card of their own, for the holder of an open link.
+  const { rows } = await db.query(`select l.*, c.invited_by, c.expires_at from vendor_staff_invite_lookup($1) l cross join vendor_staff_invitation_card($1) c`, [hashToken(token)]);
+  return rows[0] ? { email: rows[0].email, name: rows[0].display_name, roles: rows[0].roles, invitedBy: rows[0].invited_by, expiresAt: rows[0].expires_at } : null;
 }
 
 export type AccountMaker = {
@@ -84,9 +92,9 @@ export async function acceptMemberWithNewAccount(db: pg.Pool, auth: AccountMaker
   try {
     r = await call<{ staff_id: string }>(db, `select vendor_staff_invite_accept($1, $2) as r`, [hashToken(token), id]);
   } catch (e) {
-    await auth.discardNewAccount(id).catch((cleanup) => console.error("vendor invitation: could not remove the new account", { userId: id, cleanup }));
+    await auth.discardNewAccount(id).catch((cleanup) => logFailure("vendor invitation: could not remove the new account", cleanup, { user: id }));
     throw e;
   }
-  if (!r.ok) await auth.discardNewAccount(id).catch((cleanup) => console.error("vendor invitation: could not remove the new account", { userId: id, cleanup }));
+  if (!r.ok) await auth.discardNewAccount(id).catch((cleanup) => logFailure("vendor invitation: could not remove the new account", cleanup, { user: id }));
   return r;
 }

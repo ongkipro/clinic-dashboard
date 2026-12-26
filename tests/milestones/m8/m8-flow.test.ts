@@ -53,7 +53,8 @@ import { changeSetting } from "../../../src/modules/settings/settings";
 import { setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { createDepot, transferBetweenDepots } from "../../../src/modules/inventory/depots/depots";
 import { decideReturn, getRequest, issueMaterials, proposeReturn, requestMaterials } from "../../../src/modules/inventory/materials/materials";
-import { CHECKS, handOver, prepareDispensing } from "../../../src/modules/pharmacy/pharmacy";
+import { CHECKS, prepareDispensing } from "../../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../../support/hand-over";
 import { closeVisit } from "../../../src/modules/visits/visits";
 import { runPackageExpiryScan } from "../../../src/modules/packages/expiry";
 import { runFollowupScan } from "../../../src/modules/crm/followups/scan";
@@ -84,7 +85,9 @@ import { bootstrapVendor } from "../../../src/modules/vendor/staff/staff";
 import { VENDOR_GROUP_ROLE } from "../../../src/db/rls/context";
 import { createHarness, type Harness, testPool } from "../../../tests/rls/harness";
 import { expectLedgerRewriteUnchanged } from "../../accounting/ledger-rewrite";
-import { dbWibDay, type WibAnchor, wibAnchor } from "./wib-anchor";
+import { dayWithRoom, dbWibDay, type WibAnchor, wibAnchor } from "./wib-anchor";
+import { signGate } from "../../support/gate";
+import { png } from "../../support/png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 const STEP: StepUp = stepUpForTests(); // the auth factory mints the real proof (HYG-026), as the M2 / M3 flows
@@ -135,15 +138,6 @@ async function credential(p: P, branch: string) {
     await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, FH.staffId]);
   }
 }
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(branch: string, name: string): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -156,7 +150,7 @@ async function patient(branch: string, name: string): Promise<string> {
 // A treatment visit with a signed examination, a plan item per version and the patient's consent (the M2 writers; stand-in: earlier open
 // visits of the patient at that branch are closed first, as tests/accounting/ledger.test.ts).
 // checkedInMinutesAgo: the K27 controlled check-in instant (distinct per signed-exam visit, FINAL-DERIVATION.md §K27); the stand-in insert
-// sets it once at insert (visits_guard keeps check-in immutable afterwards); the signature is the real record_sign clock.
+// (never before this month, of which every figure below is; still distinct then) sets it once at insert (visits_guard keeps check-in immutable afterwards); the signature is the real record_sign clock.
 async function visitWith(pid: string, branch: string, versions: string[], fo: P, checkedInMinutesAgo = 0) {
   const d = branch === DOC.branch ? DOC : { ...DOC, branch };
   await h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by, payment = case when payment in ('in_progress','blocked') then 'done' else payment end,
@@ -164,7 +158,7 @@ async function visitWith(pid: string, branch: string, versions: string[], fo: P,
                          treatment = case when treatment in ('in_progress','blocked') then 'done' else treatment end
                        where tenant_id = $1 and branch_id = $2 and patient_id = $3 and closed_at is null`, [tenantId, branch, pid]);
   const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at)
-    values ($1, $2, $3, 'walk_in', $4, clock_timestamp() - make_interval(mins => $5)) returning id`, [tenantId, branch, pid, fo.staffId, checkedInMinutesAgo])).rows[0].id as string;
+    values ($1, $2, $3, 'walk_in', $4, greatest(clock_timestamp() - make_interval(mins => $5), date_trunc('month', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta' + make_interval(secs => 100 - $5))) returning id`, [tenantId, branch, pid, fo.staffId, checkedInMinutesAgo])).rows[0].id as string;
   const { examId } = await as(d, (db) => openExam(db, key(), v));
   const { planId } = await as(d, (db) => createPlan(db, key(), examId, "Program M8", "Kondisi sintetis"));
   const items: string[] = [];
@@ -180,7 +174,7 @@ async function visitWith(pid: string, branch: string, versions: string[], fo: P,
 // movement by its day); the M8 fixture month has no locked period, so booked date = business date (a late fact is T-108's timing case). cash_bank = Kas (shift) + Kas kecil + Bank; signs: assets
 // debit − credit, liabilities credit − debit (the sub-ledgers carry the liability as a positive balance).
 const PAIRS: { sub: Ledger; accounts: string[]; side: "debit" | "credit" }[] = [
-  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "bank"], side: "debit" },
+  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "cash_transit", "bank"], side: "debit" },
   { sub: "gateway_clearing", accounts: ["gateway_clearing"], side: "debit" },
   { sub: "receivables", accounts: ["patient_receivable"], side: "debit" },
   { sub: "paid_not_delivered", accounts: ["liability_paid_not_delivered"], side: "credit" },
@@ -268,6 +262,7 @@ beforeAll(async () => {
   app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 6 });
   worker = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 2 });
   owner = testPool({ connectionString: h.ownerUrl(), max: 3 });
+  await dayWithRoom(h.admin);
   anchor = wibAnchor(await dbWibDay(h.admin));
   tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
   await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Klinik M8 Sintetis', 'emkm')`, [tenantId]);
@@ -555,7 +550,11 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
   });
 
   it("T-111 PR-33c: Hari Ini shift summary — the b1 cashier's shift of this month, totals per tender", async () => {
-    const r = await as(FO, (db) => shiftSummaryIn(db, "fo_cashier", b1, {}, anchor.noon));
+    // 0197: whoever may count the open drawer is not told its cash; the figures are read as the owner
+    const own = await as(FO, (db) => shiftSummaryIn(db, "fo_cashier", b1, {}, anchor.noon));
+    if (own.kind !== "ok" || own.props.state.kind !== "ready" || own.props.state.data.tenders.state !== "value") throw new Error(`cashier's summary ${own.kind}`);
+    expect(own.props.state.data.tenders.rows.find((x) => x.method === "cash")).toMatchObject({ payments: 3, received: { state: "unavailable" } });
+    const r = await as(OWN, (db) => shiftSummaryIn(db, "owner", null, { cabang: b1 }, anchor.noon));
     if (r.kind !== "ok" || r.props.state.kind !== "ready") throw new Error(`shift summary ${r.kind}`);
     const data = r.props.state.data;
     if (data.tenders.state !== "value") throw new Error("tenders unavailable");
@@ -597,10 +596,11 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     const raw = await as(MGR, (db) => readBranchSummary(db, b1)) as { branch_id: string; stock: { below_min: unknown } };
     expect(raw.branch_id).toBe(b1);
     expect(raw.stock.below_min).toEqual([{ item_id: item, name: "Kasa Steril M8", on_hand: 3, min_qty: 5, unit: "pak" }]);
-    const v = resolveView({ viewer: { role: "manager", activeBranchId: b1, branches: [{ id: b1, name: "M8-KMG" }] }, filter: "semua", read: { ok: true, raw } });
+    const v = resolveView({ viewer: { role: "manager", activeBranchId: b1, branches: [{ id: b1, name: "M8-KMG" }] }, read: { ok: true, raw } });
     expect(v.kind).toBe("ok");
     const out = renderToStaticMarkup(BranchSummaryView({ state: v }));
-    expect(out).toMatch(/<a[^>]*href="\/pembelian\/po"[^>]*aria-label="Buat PO untuk Kasa Steril M8"|aria-label="Buat PO untuk Kasa Steril M8"[^>]*href="\/pembelian\/po"/);
+    // N09: the link opens a new PO already filled from the items below their minimum (ringkasan/cabang/model.ts reorderLow)
+    expect(out).toMatch(/<a[^>]*href="\/pembelian\/po\/baru\?dari=menipis"[^>]*aria-label="Buat PO untuk Kasa Steril M8"|aria-label="Buat PO untuk Kasa Steril M8"[^>]*href="\/pembelian\/po\/baru\?dari=menipis"/);
   });
 
   it("T-107: K1–K19 readers on this month equal the fixture expectations (the settled KPIs this month exercises)", async () => {
@@ -646,7 +646,7 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     expect(mail.recipients).toEqual(["owner", "finance"]);
     const lines = mail.text.split("\n");
     // K1 / K2 of the anchor day = the T-108 cells: b1 6,900,000 / 2,500,000; b2 0 / 600,000
-    expect(lines).toEqual(expect.arrayContaining(["Uang masuk (K1): Rp6.900.000", "Layanan selesai (K2): Rp3.100.000",
+    expect(lines).toEqual(expect.arrayContaining(["Uang masuk: Rp6.900.000", "Layanan selesai: Rp3.100.000",
       "• M8-KMG: uang masuk Rp6.900.000, layanan selesai Rp2.500.000", "• M8-BSD: uang masuk Rp0, layanan selesai Rp600.000",
       "• Stok klinis menipis: 1", "• Lead melewati batas respons: 1"]));
     for (const s of ["Pasien M8", "RM-", "Lipatan", "Kondisi sintetis"]) expect(JSON.stringify(store.outbox), s).not.toContain(s);
@@ -693,12 +693,13 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     try { await h.admin.query(`update tenants set npwp = $2, is_pkp = true, pkp_effective_from = $3::date - 30 where id = $1`, [tenantId, NPWP, today()]); }
     finally { await h.admin.query("alter table tenants enable always trigger tenants_tax_guard"); }
     const period = today().slice(0, 7);
-    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["Saran pajak (PPN per jenis layanan)"] });
+    expect(await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }))).toEqual({ ok: false, refused: "gate_closed", missing: ["PPN penjualan digunggung dan masa pajaknya", "PPN per jenis layanan dan produk"] });
     // the owner approves the tax advice (PR-97), the profile history says PKP since 70 days (as tests/accounting/coretax.test.ts makePkp)
     const pdf = Buffer.from("%PDF-1.7\nsaran M8\n%%EOF\n");
     const { fileId } = await as(FIN, (db) => uploadEvidence(db, { obligationKey: "tax_advice", fileName: "saran.pdf", content: pdf, expertName: "Konsultan Pajak Sintetis", documentDate: monthStart() }));
     const ev = (await h.admin.query(`select item_id from evidence_files where id = $1`, [fileId])).rows[0].item_id as string;
     await as(OWN, (db) => decideEvidence(db, ev, fileId, "approved"));
+    await signGate(as, "coretax_retail_advice", FIN, OWN); // 0261
     await h.admin.query("alter table tax_profile_changes disable trigger tax_profile_changes_guard");
     await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
     try {
@@ -720,6 +721,9 @@ describe("M8 exit hooks on the fixture month — final run (aa8603bb)", () => {
     await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: prod, quantity: 1 }]));
     const frozen = (await h.admin.query(`select vat_base::text b, vat_amount::text v from invoice_lines where invoice_id = $1`, [invoiceId])).rows;
     expect(frozen).toEqual([{ b: "300000", v: "33000" }]);
+    // this month was already filed by the month of the bill, so it keeps that rule (0346; the month of the money: tests/accounting/coretax-month.test.ts)
+    await h.admin.query(`insert into coretax_exports (tenant_id, period, doc_kind, sha256, row_count, tax_base_total, vat_total, exported_by, exported_as, exported_at)
+      values ($1, $2, 'retail', repeat('0', 64), 1, 1, 0, $3, 'finance', '2026-01-01')`, [tenantId, period, FIN.staffId]);
     const x = await as(FIN, (db) => exportCoretax(db, { period, kind: "retail" }));
     if (!x.ok) throw new Error(`coretax refused ${x.refused}`);
     expect([x.rows, x.base, x.vat]).toEqual([1, 300_000, 33_000]); // the earlier exempt sales were issued before PKP: not in the document
@@ -858,7 +862,7 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     const pkg = (await h.admin.query(`select p.id, p.patient_id from packages p join invoices i on i.id = p.invoice_id where p.tenant_id = $1 and p.state = 'active'
                                       and exists (select 1 from package_sessions s where s.package_id = p.id and s.state = 'redeemed')`, [tenantId])).rows[0];
     await h.admin.query(`alter table packages disable trigger packages_guard`);
-    try { await h.admin.query(`update packages set validity_end = now() - interval '1 minute' where id = $1`, [pkg.id]); }
+    try { await h.admin.query(`update packages set validity_end = now() - interval '1 day' where id = $1`, [pkg.id]); }
     finally { await h.admin.query(`alter table packages enable always trigger packages_guard`); }
     expect(await runPackageExpiryScan(worker)).toBeGreaterThanOrEqual(1);
     await drain();
@@ -872,14 +876,16 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     // PR-30 is rule-driven by the daily scan (0108); visit_close itself makes the aftercare notice (asserted in the J5/J6 case). For the J6
     // patient (SERAH: one visit, closed today, no open visit, no live appointment) the rule that applies is `dormant` (SET-22 tidak_datang
     // default 90): created when the scan day > check-in day + 90, due check-in day + 91, step visit_<visit id>, CS queue, source = the patient.
-    const checkin = (await h.admin.query(`select (checked_in_at at time zone 'Asia/Jakarta')::date::text d from visits where id = $1`, [F.vSERAH])).rows[0].d as string;
-    expect(checkin).toBe(today());
+    const seen = (await h.admin.query(`select (checked_in_at at time zone 'Asia/Jakarta')::date::text d, checked_in_at between clock_timestamp() - interval '30 minutes' and clock_timestamp() as recent from visits where id = $1`, [F.vSERAH])).rows[0] as { d: string; recent: boolean };
+    // set ten minutes before the fixture (visitWith): in the first ten minutes of a day that is the evening before, and the rule counts from the check-in
+    expect(seen.recent).toBe(true);
+    const checkin = seen.d;
     const fuOf = async () => (await h.admin.query(`select rule_code r, source_kind sk, source_id s, step, role_queue q, branch_id b, original_due_on::text due, state
                                                     from followups where tenant_id = $1 and patient_id = $2 order by created_at`, [tenantId, F.pSERAH])).rows;
-    await runFollowupScan(worker, plusDay(today(), 90)); // day + 90: not yet (strictly after day + 90)
+    await runFollowupScan(worker, plusDay(checkin, 90)); // day + 90: not yet (strictly after day + 90)
     expect(await fuOf()).toEqual([]);
-    await runFollowupScan(worker, plusDay(today(), 91));
-    expect(await fuOf()).toEqual([{ r: "dormant", sk: "patient", s: F.pSERAH, step: `visit_${F.vSERAH.replace(/-/g, "")}`, q: "cs", b: b1, due: plusDay(today(), 91), state: "open" }]);
+    await runFollowupScan(worker, plusDay(checkin, 91));
+    expect(await fuOf()).toEqual([{ r: "dormant", sk: "patient", s: F.pSERAH, step: `visit_${F.vSERAH.replace(/-/g, "")}`, q: "cs", b: b1, due: plusDay(checkin, 91), state: "open" }]);
     const { r, mism } = await reconcile();
     expect(mism).toEqual([]);
     expect(r.ledgers.inter_branch.closing).toBe(0);
@@ -1075,9 +1081,9 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     const waits = (await h.admin.query(`select round(extract(epoch from handed_at - queued_at))::int s from dispensings where tenant_id = $1 and state = 'handed' order by 1`, [tenantId])).rows.map((x: { s: number }) => x.s);
     expect(waits).toHaveLength(2);
     expect(await as(OWN, (db) => read.k24(db, D))).toEqual({ kind: "duration", seconds: Math.sign(waits[0] + waits[1]) * Math.round(Math.abs(waits[0] + waits[1]) / 2) });
-    // ── K25 promo: M8-HEMAT v1 — 1 use, discount 10,000, K3 of the line 90,000 ──
+    // ── K25 promo: M8-HEMAT (a row names the rule number only when the period holds several versions of the code, readers.ts k25) — 1 use, discount 10,000, K3 of the line 90,000 ──
     const k25 = await as(OWN, (db) => read.k25(db, D));
-    expect(k25.rows.map((x) => [k25.labels.get(x.version), x.uses, x.discount, x.k3])).toEqual([["M8-HEMAT v1", { kind: "count", value: 1 }, { kind: "money", rupiah: 10_000 }, { kind: "money", rupiah: 90_000 }]]);
+    expect(k25.rows.map((x) => [k25.labels.get(x.version), x.uses, x.discount, x.k3])).toEqual([["M8-HEMAT", { kind: "count", value: 1 }, { kind: "money", rupiah: 10_000 }, { kind: "money", rupiah: 90_000 }]]);
     // ── K26 Kepuasan: scores 5 and 2 → average 3.50 (350 hundredths), ≤ 2 share 1 of 2 ──
     expect(await as(OWN, (db) => read.k26(db, D))).toEqual({ average: { kind: "score", hundredths: 350 }, low: { kind: "ratio", num: 1, den: 2 }, responses: { kind: "count", value: 2 } });
     // ── K27 Aktivitas dokter: DOC signed the examinations of S2, S3b, S11 b1, S11 b2, DP and J5/J6 (6, signed in visitWith); the consultation
@@ -1096,8 +1102,12 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     const mid = (secs[2] + secs[3]) / 2;
     const median = Math.sign(mid) * Math.round(Math.abs(mid));
     const mean = secs.reduce((a, b) => a + b, 0) / secs.length;
-    expect(median).toBeGreaterThan(39 * 60); expect(median).toBeLessThan(42 * 60); // ≈ 40 min (+ the seconds the run takes)
-    expect(Math.abs(mean - median)).toBeGreaterThan(4 * 60); // the fixture separates the median from the mean (≈ 45 min)
+    // In the first two hours of a month visitWith holds the check-ins inside the month, so only the equality below is asked then.
+    const wib = new Date(Date.now() + 7 * 3_600_000);
+    if (wib.getUTCDate() > 1 || wib.getUTCHours() >= 2) {
+      expect(median).toBeGreaterThan(39 * 60); expect(median).toBeLessThan(42 * 60); // ≈ 40 min (+ the seconds the run takes)
+      expect(Math.abs(mean - median)).toBeGreaterThan(4 * 60); // the fixture separates the median from the mean (≈ 45 min)
+    }
     expect(k27.rows[0].checkInToSignature).toEqual({ kind: "duration", seconds: median });
     // ── owner-amended (pending Finance; OWNER-AMENDMENT-M8-EXIT-20261123.md §1): K4, K12, K14, K15, K17 are read here but NOT asserted as
     //    acceptance values; their reader correctness stays in tests/reporting/dashboards.test.ts (DRAFT fixture rows) ──

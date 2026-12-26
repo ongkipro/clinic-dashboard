@@ -243,6 +243,13 @@ export function checkTreatment(s: TreatmentSource): Violation[] {
   return out;
 }
 
+/** The words of a page as staff read them beside a refusal. */
+export const FIELD_LABEL: Record<string, string> = { name: "Nama perawatan", purpose: "Tujuan tindakan", performedBy: "Dilakukan oleh", downtime: "Masa pemulihan", contraindications: "Kontraindikasi di katalog",
+  heroAlt: "Isi foto untuk pembaca layar", caption: "Keterangan foto", priceNote: "Catatan harga" };
+/** Words the site may not carry, said while they are written and again when they are reviewed: publishing refuses the same ones (checkTreatment). */
+export const wordsRefused = (s: Pick<TreatmentSource, (typeof TEXT_FIELDS)[number] | "priceNote" | "publishPrice">): string[] =>
+  [...TEXT_FIELDS, ...(s.publishPrice ? ["priceNote" as const] : [])].flatMap((f) => checkText(f, s[f])).map((v) => `${FIELD_LABEL[v.field] ?? v.field}: "${v.match.trim()}" (${RULE_LABEL[v.rule].toLowerCase()})`);
+
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
 export function tariff(s: Pick<TreatmentSource, "publishPrice" | "tariffListAllowed" | "branchPrice" | "priceNote">): Tariff {
@@ -297,7 +304,7 @@ export function toTreatmentCard(dto: PublicTreatment) {
 export function toTreatmentMeta(dto: PublicTreatment, brand: string) {
   const desc = `${dto.name} di ${brand}. ${dto.purpose}`.slice(0, 155);
   return {
-    title: `${dto.name} — ${brand}`,
+    title: `${dto.name} · ${brand}`,
     description: desc,
   };
 }

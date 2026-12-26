@@ -10,13 +10,9 @@ const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_IDEMPOTENCY_CONFLICT"]);
 
 // Reasons the screens word specifically.
-const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility"]);
+const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility", "dp_not_below_price", "changed_since", "recipe_item"]);
 
-export class CatalogError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class CatalogError extends CommandError {}
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -37,6 +33,7 @@ export type CatalogFields = {
   control_validity_days?: number | null;
   booking_dp_enabled?: boolean;
   booking_dp_amount?: number | null;
+  booking_dp_new_only?: boolean; // 0277: only patients who never came; left out = as the version before
   min_dp_pct?: number | null;
   installments_allowed?: boolean;
   validity_days?: number | null;
@@ -53,6 +50,8 @@ export type CatalogFields = {
   buffer_min?: number;
   online_bookable?: boolean;
   aftercare_text?: string | null;
+  before_text?: string | null;
+  before_days?: number | null; // 1 to 90, only with a text
   // GAP-10: days to the recall follow-up (1–730); null turns it off; omitted carries forward.
   recall_after_days?: number | null;
   resources?: { kind: "room" | "device"; code: string; required?: boolean }[];
@@ -70,7 +69,10 @@ export async function publish(
   target: { itemId: string } | { kind: "service" | "product" | "package" | "material"; code: string },
   fields: CatalogFields,
   reason: string,
+  seen?: number, // the newest version of the item when the form was drawn
 ): Promise<Published> {
+  // A package is always sold (A10-03): care given for free is a treatment with a discount, a reason and an approval, never a price of Rp0.
+  if (fields.normal_price < 1 && ("kind" in target ? target.kind : (await catalogItem(db, target.itemId))?.kind) === "package") throw new CatalogError("ERR_INVALID_INPUT", "package_price");
   const r = await call(() =>
     db.query(`select catalog_publish($1, $2, $3, $4::jsonb, $5) as r`, [
       "itemId" in target ? target.itemId : null,
@@ -81,12 +83,18 @@ export async function publish(
     ]),
   );
   const j = r.rows[0].r;
+  // Asked after the write, which waits for every other writer of the clinic: a version beside the one the form was drawn from is somebody
+  // else's change (or this form's own first sending), and the form posts every field, so it would undo it. The throw takes the write back.
+  if (seen !== undefined) {
+    const { rows } = await db.query<{ v: number | null }>(`select max(version)::int as v from catalog_versions where item_id = $1 and id <> $2`, [j.item_id, j.version_id]);
+    if ((rows[0].v ?? 0) !== seen) throw new CatalogError("ERR_VERSION_CONFLICT", "changed_since");
+  }
   return { itemId: j.item_id, versionId: j.version_id, version: j.version, state: j.state, approvalId: j.approval_id, materialsApprovalId: j.materials_approval_id };
 }
 
 export type CommercialRow = {
   itemId: string; versionId: string; version: number; kind: string; code: string; name: string; taxCategory: string; taxBasis: string;
-  normalPrice: number; controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null;
+  normalPrice: number; controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; bookingDpNewOnly: boolean;
   minDpPct: number | null; installmentsAllowed: boolean; validityDays: number | null; commissionScope: string[]; pendingReview: boolean;
   category: string | null; prepMin: number | null; treatmentMin: number | null; bufferMin: number | null; onlineBookable: boolean;
 };
@@ -96,7 +104,7 @@ export async function commercialCatalog(db: pg.ClientBase): Promise<CommercialRo
   return (await db.query(`select * from catalog_commercial()`)).rows.map((r) => ({
     itemId: r.item_id, versionId: r.version_id, version: r.version, kind: r.kind, code: r.code, name: r.name, taxCategory: r.tax_category,
     taxBasis: r.tax_basis, normalPrice: Number(r.normal_price), controlCount: r.control_count, controlValidityDays: r.control_validity_days,
-    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount),
+    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount), bookingDpNewOnly: r.booking_dp_new_only,
     minDpPct: r.min_dp_pct, installmentsAllowed: r.installments_allowed, validityDays: r.validity_days, commissionScope: r.commission_scope,
     pendingReview: r.pending_review, category: r.category, prepMin: r.prep_min, treatmentMin: r.treatment_min, bufferMin: r.buffer_min,
     onlineBookable: r.online_bookable,
@@ -105,27 +113,29 @@ export async function commercialCatalog(db: pg.ClientBase): Promise<CommercialRo
 
 export type VersionRow = {
   id: string; itemId: string; version: number; state: string; name: string; taxCategory: string; taxBasis: string; normalPrice: number;
-  controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; minDpPct: number | null;
+  controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; bookingDpNewOnly: boolean; minDpPct: number | null;
   installmentsAllowed: boolean; validityDays: number | null; commissionScope: string[]; materialFormula: unknown[]; indications: string | null; contraindications: string | null;
   consentTemplate: string | null; delegation: string | null; reason: string; createdBy: string; createdAs: string; createdAt: Date;
   approvalId: string | null; materialsApprovalId: string | null; decidedAt: Date | null; referencedAt: Date | null;
   category: string | null; prepMin: number | null; treatmentMin: number | null; bufferMin: number | null; onlineBookable: boolean; aftercareText: string | null;
-  recallAfterDays: number | null;
+  beforeText: string | null; beforeDays: number | null; recallAfterDays: number | null;
 };
 
 // Every version of an item the caller may read (RLS decides: clinical-content roles see active and
 // superseded versions; editors and facility heads also see unpublished ones).
-export async function itemVersions(db: pg.ClientBase, itemId: string): Promise<VersionRow[]> {
-  return (await db.query(`select * from catalog_versions where item_id = $1 order by version desc`, [itemId])).rows.map((r) => ({
+export const itemVersions = (db: pg.ClientBase, itemId: string): Promise<VersionRow[]> => versionsOf(db, [itemId]);
+/** The same for several items in one query, newest version first (tell them apart by itemId). */
+export async function versionsOf(db: pg.ClientBase, itemIds: string[]): Promise<VersionRow[]> {
+  return (await db.query(`select * from catalog_versions where item_id = any($1::uuid[]) order by version desc`, [itemIds])).rows.map((r) => ({
     id: r.id, itemId: r.item_id, version: r.version, state: r.state, name: r.name, taxCategory: r.tax_category, taxBasis: r.tax_basis,
     normalPrice: Number(r.normal_price), controlCount: r.control_count, controlValidityDays: r.control_validity_days,
-    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount),
+    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount), bookingDpNewOnly: r.booking_dp_new_only,
     minDpPct: r.min_dp_pct, installmentsAllowed: r.installments_allowed, validityDays: r.validity_days, commissionScope: r.commission_scope,
     materialFormula: r.material_formula, indications: r.indications, contraindications: r.contraindications, consentTemplate: r.consent_template, delegation: r.delegation,
     reason: r.reason, createdBy: r.created_by, createdAs: r.created_as, createdAt: r.created_at, approvalId: r.approval_id,
     materialsApprovalId: r.materials_approval_id, decidedAt: r.decided_at, referencedAt: r.referenced_at,
     category: r.category, prepMin: r.prep_min, treatmentMin: r.treatment_min, bufferMin: r.buffer_min, onlineBookable: r.online_bookable, aftercareText: r.aftercare_text,
-    recallAfterDays: r.recall_after_days,
+    beforeText: r.before_text, beforeDays: r.before_days, recallAfterDays: r.recall_after_days,
   }));
 }
 
@@ -194,6 +204,13 @@ export async function serviceRequirements(db: pg.ClientBase, versionId: string):
   return { resources: j.resources, eligibility: (j.eligibility as { role: string | null; staff_id: string | null; mode: string }[]).map((e) => ({ role: e.role, staffId: e.staff_id, mode: e.mode })) };
 }
 
+/** The stock items a recipe row can name (GW-5): called as the catalog calls them, counted in their unit of use. */
+export type RecipeItem = { id: string; name: string; unit: string };
+export async function recipeItems(db: pg.ClientBase): Promise<RecipeItem[]> {
+  const name = new Map((await commercialCatalog(db)).map((r) => [r.itemId, r.name]));
+  const { rows } = await db.query<{ id: string; item: string; unit: string }>(`select id, catalog_item_id as item, unit from stock_items where active`);
+  return rows.flatMap((r) => (name.has(r.item) ? [{ id: r.id, name: name.get(r.item)!, unit: r.unit }] : [])).sort((a, b) => a.name.localeCompare(b.name, "id"));
+}
 // The still-open review approval of a pending version (clinical first, then materials), as the caller
 // may read it (approvals_read); null when none is open or readable. Withdrawing it withdraws the
 // version; the trigger cancels the other open review (DEC-047 (2)).

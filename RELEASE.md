@@ -29,8 +29,8 @@ This file defines the current release boundary. It is repository truth for relea
 
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
-  so the release delta is the whole product. Staging deploys (latest wave 27, `b5b34ad3`) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 182 migrations (expected value noted
+  so the release delta is the whole product. Staging deploys (the last one recorded in `STATUS.md` is wave 31, `dc450353`) are not production bases.
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 643 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
@@ -58,7 +58,12 @@ Default — application-only (every release), scripted in `scripts/release-rollb
    commit must be one of Coolify's rollback images; the script then requires that image to be Coolify's current one, the application
    `running:healthy` without a break for 180 s (Coolify's status lags a deployment by about a minute) and `/api/health` +
    `/api/health/db` 200). Migrations stay expand-only/forward-compatible so the previous image runs on the current
-   schema (the previous image's `migrate` finds nothing to apply). `tests/db/expand-only.test.ts` (in `pnpm test`) enforces it
+   schema. The redeploy runs the previous image's `migrate` first: it finds applied migrations newer than its own files, logs
+   `rollback: the database is N migration(s) ahead of this image`, applies and reverts nothing, and `roles.sh` re-sets the login
+   roles' passwords; an edited migration, or one missing below that image's newest file, still stops it (`src/db/migrate.ts`,
+   `HYG-AUDIT-113`; drilled with `tests/db/rollback-drill.sh`). An image built before that change stops there instead (`applied
+   migration … has no file in drizzle/`), and `app` and `worker` do not start: never roll back to one across a migration (staging
+   only: no such image has reached production). `tests/db/expand-only.test.ts` (in `pnpm test`) enforces it
    for every migration after its `ROLLBACK_BASE_MIGRATION`, with deliberate exceptions in `tests/db/expand-only.allow.json`;
    at each production release set that constant to the last migration the release ships and delete the allow-list entries
    the test then reports as stale (before Release 1 it pins `0143`).
@@ -80,22 +85,44 @@ Default — application-only (every release), scripted in `scripts/release-rollb
 Last resort — database point-in-time restore (owner decision required, in writing, naming the records that will be lost):
 
 - Restore into a stopped instance to the pre-release point, never to the end of the WAL archive (which would replay every post-release
-  write and migration): `pgbackrest --stanza=$PGBACKREST_STANZA --set=<pre-release backup label> --type=immediate restore`, or
-  `pgbackrest --stanza=$PGBACKREST_STANZA --type=time --target="<pre-release timestamp, Asia/Jakarta>" restore`. The pre-release backup
-  label is `Backup-Proof`.
+  write and migration): `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --set=<pre-release backup label> --type=immediate --target-action=promote restore`, or
+  `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --type=time --target="YYYY-MM-DD HH:MM:SS+07" --target-action=promote restore`. The pre-release backup
+  label is `Backup-Proof`; `--repo=2` is the off-server copy.
+- The UTC offset in `--target` is mandatory (`+07` for a WIB time): the container runs in UTC, so a time without it lands 7 hours late
+  and would replay post-release writes, or PostgreSQL refuses to start because the WAL ends first.
+- `--target-action=promote` is mandatory too: without it PostgreSQL pauses at the target, answers reads and refuses every write. Start
+  the database alone, wait until `select pg_is_in_recovery()` answers `f`, check the data, and only then start the application.
+  An instance already paused is released with `select pg_wal_replay_resume()`. `/api/health/db` answers 503 while in recovery. Then take
+  a fresh `backup.sh full`.
 - Release 1: restore to the empty pre-release state only if no real records exist; otherwise keep the database (step 1–2 above).
 - Object store on (`OBJECT_STORE_*` set): a restored database has no row for objects uploaded after the restore point, so the
   worker's orphan GC (`src/workers/object-gc.ts`) would delete them 24 h later, and they are the only copy of the discarded
   records. Before the worker starts on a restored database, take `DeleteObject` away from its bucket key (the GC stops on the
   first 403 and backs off) and keep it so until the owner decides about those objects. A restore drill pointed at a real bucket
   uses a key without `DeleteObject`. A GC delete is recoverable only where provider versioning is confirmed (owner gate 2).
+- After a logical restore (`pg_restore`, `psql < dump`) or a large first import, run `ANALYZE;` on the database before the application starts: such a
+  database has no planner statistics yet, and money commands that hold the clinic lock can then run for minutes (0546, 0561). A physical restore
+  (pgBackRest) keeps the statistics; `ANALYZE;` does no harm there.
 - Exercised only by `ops/pgbackrest/restore-drill.sh` on throwaway containers; it must never point at a real repository.
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (182 files, `0000`–`0181`, at this draft's head), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0181_account_recovery.sql`, DEC-197–DEC-200, is
+All of `drizzle/` from `0000_uuid_v7.sql` (643 files, `0000`–`0644`, some numbers unused, on branch `audit-integ` on 2026-12-27), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0644_owner_link_two_people.sql` is
 the last today).
+
+How they are applied, and what was measured on 2026-12-27 (local throwaway databases, synthetic data, nothing deployed):
+
+- Each file is committed on its own; a file that meets the running application in a deadlock (`40P01`) or waits past the 5 s lock timeout (`55P03`) is
+  undone whole and tried again, up to 10 times. Any other error stops the release: the files before it stay applied, `app` and `worker` do not start, and
+  the next `migrate` goes on at that file. One transaction for all files, as before, needed 13,058 lock entries on an empty database. A PostgreSQL server
+  with default settings holds about 12,800 (measured with advisory locks): one run alone just passed, two at once failed with `53200 out of shared memory`.
+- From `main` (`57205b92`, 187 files, its own demo seed) to `0643`: 455 files in 5.7 to 9.5 s, no table rewritten. Slowest on the enlarged copy (420,000 audit rows, 24,000
+  notifications; visits, payments and journal lines could not be enlarged): `0578_notices_that_end` 1.1 s and `0288_notification_settled` 0.4 s, both an
+  update of old notifications that also keeps that table locked; every other file under 0.25 s.
+- Never roll back to an image of `main` at `57205b92` or older: its `migrate` step stops on the newer database (it has no `HYG-AUDIT-113`), so `app` and
+  `worker` do not start. While that build still serves during the release, its pages open, but commands under a newer rule are refused, for example handing over
+  a medicine without instructions for use, or a stock count difference without a reason on its line.
 
 Wave 19 migrations and the application-only rollback (no new owner gate):
 
@@ -129,13 +156,26 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
   DELETE/TRUNCATE), the `account_recovery_issue` / `_cancel` / `_lookup` / `_use` definers and their helpers, and two notification types.
   A previous image never calls them; grants already written stay as history (an open one simply expires).
 
+Migrations of the December 2026 rebuild (`0187` to `0644`, branch `audit-integ`; expand-only by `tests/db/expand-only.test.ts` with its listed exceptions). What an operator has to know:
+
+- **Statistics first.** After a logical restore or a large import, and before `0622` runs on a database that already holds bills, run `ANALYZE;`. Without statistics the money
+  functions and the reconciliation can take minutes instead of seconds.
+- **`0625_appointment_ahead`**: patients who once came by appointment were passed over by the win-back rule. The first night after it can create many follow-up tasks and planned messages
+  at once. Tell the clinic before, and look at Tindak Lanjut the next morning.
+- **`0639_k2_as_the_books`**: older settlements of hand-overs are posted again when it runs on a database with real books. Compare Rekonsiliasi of the open month before and after.
+- **SATUSEHAT**: the KFA code of a medicine has to come from its product before anything is sent. Do not switch the sender on before the clinic's products carry it.
+- **Report files**: columns of the report CSV changed. Whoever reads them by position must look again (`tests/contracts/19-navigation-catalogue.md` has the present page names, for example Keuangan instead of Finance).
+- `src/db/migrate.ts` commits each file by itself: a run that stops leaves the files before it applied, and the next run goes on there.
+- Release 1 starts on an empty database, so the first three points matter for staging, for restores and for every later release.
+
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
 
 1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`). Engineering side of
    the edge done (`HYG-AUDIT-79`): per-host Traefik routers as labels plus `deploy/production/traefik/klinikmu-edge.yaml`
    (Cloudflare ranges and per-hostname Authenticated Origin Pulls on `klinikmu.id`, rate limits, vendor allowlist from a host-only
    file, no answer for unknown hosts or the bare IP), drilled against Traefik v3.8.0 and the production proxy's v3.7.20 (`edge-drill.sh`, HYG-AUDIT-81; host step 1 done 2026-12-07 except the provider firewall (owner), networks created, `BUILD-LOG.md`); order: the staging Origin CA certificate (covers `*.klinikmu.com`) leaves the host before `app.` / `vendor.` get DNS, and the step-6 issuer check (Let's Encrypt on `app.` / `vendor.`) passes; open until the host steps in
-   `deploy/production/README.md` "Edge" run and the external checks there pass against the production host.
+   `deploy/production/README.md` "Edge" run and the external checks there pass against the production host. Clinics' subdomains need step 8 there
+   (wildcard DNS record, zone-level origin-pull certificate, Turnstile name) before the first deployment that carries migration `0425`; own domains stay off.
 2. **Object storage and backups**: Biznet Gio production bucket, second-region copy and a restore drill against it (DEC-153,
    DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`. Engineering side done
    (`HYG-AUDIT-76`): the database resource, the repo2 conf.d file and the scheduled `backup.sh` job, drilled locally against an

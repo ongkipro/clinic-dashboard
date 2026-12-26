@@ -8,19 +8,19 @@ import { requestContext } from "../../../../modules/org/context/store";
 import { projectBackup } from "./model";
 import { BackupView } from "./view";
 
-export const metadata: Metadata = { title: "Status Backup — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Status Backup" };
 
 async function Body() {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   const actingRole = rc.kind === "blocked" ? "" : rc.active.context.actingRole;
   const model = projectBackup({ actingRole, source: null, now: new Date() });
-  return <BackupView model={model} />;
+  return <BackupView model={model} role={actingRole || undefined} />;
 }
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList label="Memuat status backup" />}>
         <Body />
       </Suspense>

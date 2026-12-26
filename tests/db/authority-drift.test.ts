@@ -13,10 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_FOLDER, runMigrations } from "../../src/db/migrate";
 import { migrationsUpTo } from "./migrations-up-to";
 import { createHarness, type Harness } from "../rls/harness";
+import { type Fn } from "./catalog";
 
 const BEFORE_TAG = "0047_support_scope_approval";
 const AFTER_TAG = "0048_clinic_authority_wall_clock";
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 
 let h: Harness;
 let before: Map<string, Fn>;

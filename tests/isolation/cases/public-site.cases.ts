@@ -12,13 +12,15 @@ import {
   resolvePublicSiteBySlug,
   toTreatmentMeta,
 } from "../../../src/modules/public-site";
+import { clinicHostName, clinicSiteConfig, resolveHostName, siteUrl } from "../../../src/modules/public-site/hosts";
+import { hostOf } from "../../public/clinic-host";
 import type { Json } from "../../../src/lib/command";
 import { defineCases, type IsolationEnv } from "../case";
 import { ensurePublishedSiteSeed, ensureSitusOwner } from "./situs.cases";
 
 const asJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 
-async function ensureConsentedDoctor(env: IsolationEnv, tenantId: string, branchId: string) {
+export async function ensureConsentedDoctor(env: IsolationEnv, tenantId: string, branchId: string) {
   const own = await ensureSitusOwner(env, tenantId);
   const short = tenantId.replace(/-/g, "").slice(-10).toLowerCase();
   const docSlug = `dr-${short}`;
@@ -131,6 +133,22 @@ export default defineCases(
       return { status: branch ? 200 : 404, body: branch ? { brand: res.dto.brand, branch } : null };
     },
   },
+  // The crawl files of A's host name A's pages only: the clinic comes from the host (DOM-1), and every address in them is its main one.
+  ...(["robots", "sitemap"] as const).map((file) => ({
+    kind: "route" as const,
+    id: `/[slug]/${file === "robots" ? "robots.txt" : "sitemap.xml"}#route`,
+    expect: "filtered" as const,
+    marker: (env: IsolationEnv) => `klinik-iso-${env.victim.tenantId.replace(/-/g, "").slice(-10)}`,
+    async run(env: IsolationEnv) {
+      const { actor } = await prepareBoth(env);
+      const at = clinicHostName(hostOf(actor.slug), clinicSiteConfig());
+      const clinic = at && (await resolveHostName(at, env.app));
+      if (!clinic?.serves) return { status: 404, body: null };
+      const site = await resolvePublicSiteBySlug(clinic.slug, env.app);
+      if (site.state !== "published") return { status: 404, body: null };
+      return { status: 200, body: asJson({ map: siteUrl(clinic.main, "/sitemap.xml"), pages: file === "robots" ? [] : site.dto.treatments.map((t) => siteUrl(clinic.main, `/perawatan/${t.slug}`)) }) };
+    },
+  })),
   {
     kind: "route",
     id: "/[slug]/dokter",
@@ -170,12 +188,16 @@ export default defineCases(
       const { actor } = await prepareBoth(env);
       const vDoc = await ensureConsentedDoctor(env, env.victim.tenantId, env.victim.branchId);
       await ensureConsentedDoctor(env, env.actor.tenantId, env.actor.branchId);
-      const ver = new URL(`http://booking.test.local${vDoc.photoUrl}`).searchParams.get("v") ?? "";
-      const resp = await handleDoctorPhotoGet(
-        new NextRequest(`http://booking.test.local/api/v1/public/doctor-photo/${actor.slug}/${vDoc.docSlug}?v=${ver}`),
-        { slug: actor.slug, doctor: vDoc.docSlug },
+      const ver = new URL(vDoc.photoUrl, "http://x").searchParams.get("v") ?? "";
+      const { victim } = await prepareBoth(env);
+      // B's photo asked on A's host, under A's name and under B's own (DOM-1: the host decides the clinic).
+      const ask = (slug: string) => handleDoctorPhotoGet(
+        new NextRequest(`http://${hostOf(actor.slug)}/api/v1/public/doctor-photo/${slug}/${vDoc.docSlug}?v=${ver}`, { headers: { host: hostOf(actor.slug) } }),
+        { slug, doctor: vDoc.docSlug },
         { db: env.app },
       );
+      const own = await ask(victim.slug);
+      const resp = own.status === 200 ? own : await ask(actor.slug);
       if (resp.status !== 200) return { status: resp.status, body: null };
       const bytes = Buffer.from(await resp.arrayBuffer()).toString("utf8");
       return { status: 200, body: { photo: bytes } };

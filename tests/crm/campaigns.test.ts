@@ -1,5 +1,5 @@
 // T-100 Done-when: Scenario PR-94 "campaign sending gated" (02-PRD:880): a scheduled campaign to a segment of patients with marketing consent;
-// the Q-15 counsel evidence is not approved → sending is refused with "Pengiriman kampanye terkunci sampai bukti hukum disetujui" and the
+// the Q-15 counsel evidence is not approved → sending is refused with "Kampanye belum bisa dikirim sampai diaktifkan Owner" and the
 // segment remains editable. Segments respect marketing consent. Plus plan r3 (Sol 12e3c76b / cce6c6a6 / bebd571e / 90f4beda): the gate on
 // every path (generic enqueue refused, claim re-checks after revocation), the per-patient cap at send and at dispatch (worker gap, care vs
 // promo, deferral day, horizon), lifecycle capabilities and replays, legacy readers vs the workspace, the state machine, roles, tenants,
@@ -13,11 +13,14 @@ import { CommandError } from "../../src/lib/command";
 import type { KekRing } from "../../src/lib/keys/envelope";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
-import { campaignWorkspace, previewSegment, saveSegment, scheduleCampaign, sendCampaign, unscheduleCampaign } from "../../src/modules/crm/campaigns/campaigns";
+import { archiveSegment, campaignWorkspace, previewSegment, saveSegment, scheduleCampaign, sendCampaign, unscheduleCampaign } from "../../src/modules/crm/campaigns/campaigns";
+import { FIELDS, TEMPLATES as TEMPLATES_USED } from "../../src/app/(app)/otomasi/labels";
+import { TEMPLATE_DRAFTS, templateTitle } from "../../src/modules/messaging/template-drafts";
+import { withStopLine } from "../../src/modules/public-site/rules/promotion";
 import { campaignList, saveCampaign } from "../../src/modules/crm/leads/leads";
 import { sentNotice, sentQuery } from "../../src/app/(app)/kampanye/labels";
 import { RECORDED_TEMPLATES } from "../../src/modules/messaging/inbox/fixtures";
-import { syncTemplates } from "../../src/modules/messaging/inbox/inbox";
+import { saveTemplate, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort } from "../../src/modules/messaging/inbox/mock";
 import type { RemoteTemplate } from "../../src/modules/messaging/inbox/port";
 import { enqueueOutbound, runOutboundDispatch } from "../../src/modules/messaging/outbound/outbound";
@@ -26,6 +29,7 @@ import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modu
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText, withdrawConsent } from "../../src/modules/patients/consents/consents";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
+import { noonWib } from "./promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -42,7 +46,6 @@ let seq = 0;
 type T = { tenantId: string; b1: string; b2: string };
 type P = { acc: string; staffId: string; tenantId: string; role: Role; branch?: string };
 const TENANT_WIDE = ["owner", "finance", "admin_pusat", "auditor", "marketing", "central_cs"];
-const H = 3_600_000;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 const dayPlus = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + d * 86_400_000));
 
@@ -86,9 +89,8 @@ async function visit(t: T, pt: string, at: Date, fo: P) {
   return paused(["visits"], async () => (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at, closed_at, closed_by)
       values ($1, $2, $3, 'walk_in', $4, $5, $5, $4) returning id`, [t.tenantId, t.b1, pt, fo.staffId, at])).rows[0].id as string);
 }
-// run every due row through the mock port at a far-future instant (an empty due queue for the next test)
-let flushAt = 400;
-const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(Date.now() + (flushAt += 30) * H) });
+// run every due row through the mock port tomorrow at noon: a row more than three days late would be skipped as too_late (0451)
+const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: noonWib(1) });
 const outbox = async (campaignId: string) => (await h.admin.query(`select patient_id, state, skip_reason, deferred_reason, planned_for::text planned
   from outbound_messages where source_kind = 'campaign' and source_id = $1 order by patient_id`, [campaignId])).rows;
 
@@ -109,11 +111,11 @@ async function gCampaign(month: number) {
 const born = (month: number) => `1990-${String(month).padStart(2, "0")}-10`;
 const consent = async (t: T, fo: P, pt: string) => as(fo, (db) => grantConsent(db, key(), { patientId: pt, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
 const pdf = (s: string) => Buffer.from(`%PDF-1.7\n${s}\n%%EOF\n`);
-// The Q-15 counsel evidence (public_site_counsel) uploaded and approved by the owner, or revoked.
+// The owner's activation of the campaign rules (campaign_rules, 0333) uploaded and approved by the owner, or revoked.
 async function counsel(o: P, decision: "approved" | "revoked") {
-  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
+  if (decision === "approved") await as(o, (db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: pdf(`counsel ${++n}`),
     expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [o.tenantId])).rows[0].id as string;
+  const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [o.tenantId])).rows[0].id as string;
   const file = (await h.admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
   await as(o, (db) => decideEvidence(db, item, file, decision, decision === "revoked" ? "Dicabut untuk uji" : undefined, decision === "approved" ? dayPlus(300) : undefined));
 }
@@ -177,12 +179,53 @@ describe("T-100 Scenario PR-94: campaign sending gated", () => {
     const w = await as(MKT, campaignWorkspace);
     expect(w.campaigns.find((x) => x.id === c)).toMatchObject({ send_state: "scheduled" });
     expect(w.gate).toEqual({ open: false, missing: [] }); // marketing: no evidence labels (cannot open Kepatuhan)
-    expect((await as(OWN, campaignWorkspace)).gate).toEqual({ open: false, missing: ["Pendapat hukum situs klinik (Permenkes 1787/2010)"] });
-    expect((await as(AP, campaignWorkspace))).toMatchObject({ can_manage: true, gate: { open: false, missing: ["Pendapat hukum situs klinik (Permenkes 1787/2010)"] } });
+    expect((await as(OWN, campaignWorkspace)).gate).toEqual({ open: false, missing: ["Isi dan aturan pesan kampanye"] });
+    expect((await as(AP, campaignWorkspace))).toMatchObject({ can_manage: true, gate: { open: false, missing: ["Isi dan aturan pesan kampanye"] } });
     expect(await code(as(AP, (db) => sendCampaign(db, key(), c)))).toBe("ERR_GATE_CLOSED"); // admin pusat may send — still gated
     // the segment remains editable while sending is locked
     await as(MKT, (db) => saveSegment(db, key(), { id: seg, name: "Segmen diubah", rules: { branch_id: A.b1, sex: "female" } }));
     expect((await as(MKT, campaignWorkspace)).segments.find((x) => x.id === seg)).toMatchObject({ name: "Segmen diubah", rules: { branch_id: A.b1, sex: "female" } });
+  });
+});
+
+// AU-growth-vendor-26 (0599)
+describe("a segment is put away, only a WhatsApp campaign is scheduled", () => {
+  it("archives, takes back, twice changes nothing; not while a scheduled campaign uses it, not for others", async () => {
+    const seg = (await as(MKT, (db) => saveSegment(db, key(), { name: "Segmen Lama", rules: { sex: "male" } }))).segmentId;
+    const row = async () => (await as(MKT, campaignWorkspace)).segments.find((x) => x.id === seg)!;
+    expect(await row()).toMatchObject({ archived: false });
+    expect(await as(MKT, (db) => archiveSegment(db, key(), seg, true))).toBe(true);
+    expect(await as(AP, (db) => archiveSegment(db, key(), seg, true))).toBe(true);
+    expect(await row()).toMatchObject({ archived: true, members: 0, name: "Segmen Lama" });
+    const c = await campaign(MKT, "Kampanye Segmen Lama");
+    expect(await code(as(MKT, (db) => scheduleCampaign(db, key(), c, { segmentId: seg, templateId: promoTpl, scheduledFor: today() })))).toBe("ERR_NOT_FOUND");
+    expect(await as(MKT, (db) => archiveSegment(db, key(), seg, false))).toBe(false);
+    await as(MKT, (db) => scheduleCampaign(db, key(), c, { segmentId: seg, templateId: promoTpl, scheduledFor: today() }));
+    expect(await as(MKT, (db) => archiveSegment(db, key(), seg, true)).then(() => "ok", (e) => e.reason)).toBe("segment_scheduled");
+    for (const p of [AU, CS, MGR, FIN]) expect(await code(as(p, (db) => archiveSegment(db, key(), seg, true)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BMKT, (db) => archiveSegment(db, key(), seg, true)))).toBe("ERR_NOT_FOUND");
+  });
+  it("a campaign of another channel only marks where a lead came from", async () => {
+    const c = (await as(MKT, (db) => saveCampaign(db, key(), { name: "Iklan Instagram", code: `ig-${++seq}`, channel: "instagram" }))).campaignId;
+    const seg = (await as(MKT, (db) => saveSegment(db, key(), { name: `Segmen ${++seq}`, rules: { sex: "female" } }))).segmentId;
+    expect(await as(MKT, (db) => scheduleCampaign(db, key(), c, { segmentId: seg, templateId: promoTpl, scheduledFor: today() })).then(() => "ok", (e) => e.reason)).toBe("not_whatsapp");
+  });
+  it("the seven ready drafts are saved as they stand, with the fields the automation fills", async () => {
+    expect(["promo_bulan_ini", "sapaan_ulang_tahun"].map(templateTitle)).toEqual(["Promo bulan ini", "Ucapan ulang tahun"]); // Kampanye names a template in words
+    expect(TEMPLATE_DRAFTS.map((t) => t.name)).toEqual(TEMPLATES_USED.map(([, , name]) => name).filter((x) => x !== "ajakan_ulasan"));
+    const names = async () => (await h.admin.query(`select name from wa_templates where tenant_id = $1 and name = any($2) order by name`, [A.tenantId, TEMPLATE_DRAFTS.map((t) => t.name)])).rows.map((x) => x.name as string);
+    const had = await names(); // recorded ones: the pages offer only the drafts that are missing
+    for (const t of TEMPLATE_DRAFTS) {
+      const [scenario, kind] = TEMPLATES_USED.find(([, , name]) => name === t.name)!;
+      expect(t.category, t.name).toBe(kind === "Promo" ? "marketing" : "utility");
+      expect(t.body.match(/\{\{\d\}\}/g), t.name).toEqual(FIELDS[scenario].match(/\{\{\d\}\}/g));
+      expect(t.body, t.name).not.toMatch(/\u2014|\bpesanan\b/i);
+      const body = t.category === "marketing" ? withStopLine(t.body) : t.body;
+      if (!had.includes(t.name)) await as(MKT, (db) => saveTemplate(db, key(), { name: t.name, category: t.category, body, paramCount: (body.match(/\{\{\d\}\}/g) ?? []).length }));
+    }
+    expect(had.length).toBeLessThan(3);
+    expect(await names()).toEqual(TEMPLATE_DRAFTS.map((t) => t.name).sort());
+    expect(await as(MKT, (db) => saveTemplate(db, key(), { ...TEMPLATE_DRAFTS[0], paramCount: 2 })).then(() => "ok", (e) => e.reason)).toBe("template_name_taken");
   });
 });
 
@@ -430,7 +473,7 @@ describe("T-100 review r1 (Sol 75a1a20a P1): cross-writer cap, deferral collisio
     const r = await as(GOWN, (db) => sendCampaign(db, key(), c));
     expect(r.queued).toBeGreaterThan(0);
     // the evidence expires (valid_until before today — not revoked: the item stays 'approved'); fixture write with the guard off
-    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [G.tenantId])).rows[0].id as string;
+    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [G.tenantId])).rows[0].id as string;
     const before = (await h.admin.query(`select valid_until::text v, state from evidence_items where id = $1`, [item])).rows[0];
     const fixture = async (sql: string, args: unknown[]) => {
       await h.admin.query(`alter table evidence_items disable trigger evidence_items_guard`);
@@ -456,11 +499,11 @@ describe("T-100 review r1 (Sol 75a1a20a P2): the send result reaches the notice 
   it("zero queued (everyone excluded at send), partial exclusion, all queued; a tampered query shows the neutral notice", () => {
     const zero = parse(sentQuery({ queued: 0, skipped: { cap_horizon_exceeded: 1 } }));
     expect(zero).toEqual({ ok: "terkirim", q: "0", x: "1" });
-    expect(sentNotice(zero.q, zero.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(zero.q, zero.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dilewati.");
     const part = parse(sentQuery({ queued: 3, skipped: { cap_horizon_exceeded: 1, patient_phone_required: 2 } }));
-    expect(sentNotice(part.q, part.x)).toBe("3 pesan masuk antrean pengiriman; 3 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(part.q, part.x)).toBe("3 pesan masuk antrean; 3 pasien dilewati.");
     const all = parse(sentQuery({ queued: 2, skipped: {} }));
-    expect(sentNotice(all.q, all.x)).toBe("2 pesan masuk antrean pengiriman.");
+    expect(sentNotice(all.q, all.x)).toBe("2 pesan masuk antrean.");
     for (const [q, x] of [["-1", "0"], ["1e3", "0"], ["<b>", "0"], [undefined, "0"], ["01", "0"]] as const) {
       expect(sentNotice(q, x), String(q)).toBe("Kampanye diproses. Lihat jumlah antrean di daftar kampanye.");
     }
@@ -480,7 +523,7 @@ describe("T-100 review r1 (Sol 75a1a20a P2): the send result reaches the notice 
     const r = await as(GOWN, (db) => sendCampaign(db, key(), c));
     expect(r).toMatchObject({ queued: 0, skipped: { cap_horizon_exceeded: 1 } });
     const q = parse(sentQuery(r));
-    expect(sentNotice(q.q, q.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dikecualikan saat pengiriman.");
+    expect(sentNotice(q.q, q.x)).toBe("Tidak ada pesan yang masuk antrean: 1 pasien dilewati.");
     expect(await outbox(c)).toEqual([]);
   });
 });

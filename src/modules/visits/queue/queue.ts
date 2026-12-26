@@ -4,44 +4,39 @@
 // tenant context with the token's hash and carries numbers and room names only.
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { CommandError, type Json } from "../../../lib/command";
 import { hashToken } from "../../org/staff/staff";
-import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { refusals } from "../../refusals";
 
-const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class QueueError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
-async function call<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw e;
-    const m = CODE.exec((e as { message?: string }).message ?? "");
-    if (m && KNOWN.has(m[1])) throw new QueueError(m[1] as ErrorCode, m[2]);
-    throw e;
-  }
-}
-async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, unknown>, sql: string, args: unknown[]) {
-  await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command, key, body: body as never }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
-  if (!out.ok) throw out.error;
-  return { result: out.result, replayed: out.replayed };
-}
+export class QueueError extends CommandError {}
+const { call, command } = refusals(QueueError, KNOWN);
 
 export type TicketState = "waiting" | "called" | "skipped" | "done";
 export type Ticket = {
   id: string; number: string; seq: number; state: TicketState; calledAt: Date | null; roomId: string | null; roomName: string | null;
   visitId: string; kind: "booked" | "walk_in"; patientId: string; patientName: string; patientMrn: string;
 };
+// A number is served when the intake, the examination or a treatment of its visit started and nobody called it to another room since (0229):
+// called since, it is Dipanggil; called since and not there, it is Dilewati.
+export const beingServed = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined): boolean =>
+  !!servedAt && t.state !== "done" && !(t.calledAt !== null && t.calledAt > servedAt);
+// The list of Antrean a number stands in; also its anchor there.
+export const LIST_OF = { waiting: "menunggu", called: "dipanggil", skipped: "dilewati", done: "selesai" } as const;
+export const listOf = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined) => (beingServed(t, servedAt) ? "dilayani" : LIST_OF[t.state]);
 export type Board = {
   now: Date; timezone: string; today: string; branchId: string; tickets: Ticket[];
   rooms: { id: string; name: string }[]; displays: { id: string; label: string; createdAt: Date }[];
 };
+
+// The room list of Panggil opens on its first room: a patient from the waiting room goes to the doctor or a treatment room, and to the
+// pharmacy last. By name inside a kind; a room whose kind is not known keeps its place before the pharmacy.
+const ROOM_ORDER = ["consultation", "treatment", undefined, "pharmacy"];
+export function roomsToCallTo<R extends { id: string }>(rooms: readonly R[], kinds: readonly { id: string; kind: string }[]): R[] {
+  const place = (r: R) => { const at = ROOM_ORDER.indexOf(kinds.find((k) => k.id === r.id)?.kind); return at < 0 ? 2 : at; };
+  return [...rooms].sort((a, b) => place(a) - place(b));
+}
 
 // Antrean of the branch acted on: the active branch, or the named one for Owner and Admin Pusat.
 export async function queueBoard(db: pg.ClientBase, branchId: string | null): Promise<Board> {
@@ -64,9 +59,13 @@ export async function searchPatients(db: pg.ClientBase, query: string): Promise<
   return r.map((x) => ({ id: x.id as string, mrn: x.mrn as string, fullName: x.full_name as string, birthYear: x.birth_year as number, maskedPhone: (x.masked_phone as string | null) ?? null }));
 }
 
-// Pasien Datang tanpa janji (scenario PR-71): a walk-in visit with the next number of the day.
-export async function walkIn(db: pg.ClientBase, key: string, patientId: string, branchId: string | null) {
-  const out = await command<{ [k: string]: Json }>(db, "visit.walk_in", key, { patient: patientId, branch: branchId }, `select visit_walk_in($1, $2) as r`, [patientId, branchId]);
+// Pasien Datang tanpa janji (scenario PR-71): a walk-in visit with the next number of the day. A patient with a booking today at the
+// branch is refused `has_appointment` unless `separate` says this is another visit (HYG-AUDIT-117); it joins the idempotency body only
+// when set, so a key claimed before it existed still replays. `purpose` (0229), the optional Keperluan, joins it the same way.
+export async function walkIn(db: pg.ClientBase, key: string, patientId: string, branchId: string | null, separate = false, purpose: string | null = null) {
+  const args = [patientId, branchId, separate, ...(purpose ? [purpose] : [])];
+  const out = await command<{ [k: string]: Json }>(db, "visit.walk_in", key, { patient: patientId, branch: branchId, ...(separate ? { separate } : {}), ...(purpose ? { purpose } : {}) },
+    `select visit_walk_in(${args.map((_, i) => `$${i + 1}`).join(", ")}) as r`, args);
   return { visitId: out.result!.visit_id as string, number: out.result!.number as string, replayed: out.replayed };
 }
 export const callTicket = (db: pg.ClientBase, key: string, ticketId: string, roomId: string) =>
@@ -84,7 +83,7 @@ export async function pairDisplay(db: pg.ClientBase, key: string, branchId: stri
 export const revokeDisplay = (db: pg.ClientBase, key: string, displayId: string) =>
   command<null>(db, "queue.display_revoke", key, { display: displayId }, `select queue_display_revoke($1) as r`, [displayId]);
 
-export type Feed = { branch: string; orientation: "landscape" | "portrait"; voice: boolean; current: { number: string; room: string }[]; next: string[] };
+export type Feed = { branch: string; timezone: string; orientation: "landscape" | "portrait"; voice: boolean; current: { number: string; room: string }[]; next: string[] };
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 // The display's feed, outside any tenant context (the pool's own connection): null for a bad, unknown or
 // revoked token.

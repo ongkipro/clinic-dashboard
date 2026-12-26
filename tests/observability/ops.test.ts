@@ -13,6 +13,7 @@ const raw = (over: Record<string, unknown> = {}) => ({
   worker: { workers: 1, last_beat_at: "2026-12-05T02:59:30Z", beat_age_seconds: 30, ok: true, tick: 12, error_count: 0, worker_id: "secret-host-name", tenant_id: TENANT },
   outbox: { pending: 2, oldest_pending_seconds: 60, dead_letter: 0, tenants: [TENANT], payload: "Pasien Budi" },
   backup: { last_at: "2026-12-04T20:00:00Z", age_seconds: 7 * 3600, wal_readable: true, wal_archived_at: "2026-12-05T02:58:00Z", wal_failed_at: null },
+  audit: { clinics: 3, broken: 0, checked_at: "2026-12-05T01:00:00Z", check_age_seconds: 7200, copied_at: null, copy_age_seconds: null, tenants: [TENANT] },
   tenants: [{ id: TENANT }],
   ...over,
 });
@@ -23,7 +24,8 @@ describe("projectOps allowlist", () => {
   it("keeps only counts, ages and instants; tenant ids, worker names and payloads never survive", () => {
     const s = snap();
     expect(JSON.stringify(s)).not.toMatch(new RegExp(`${TENANT}|secret-host-name|Pasien|tenant`));
-    expect(Object.keys(s).sort()).toEqual(["at", "backup", "outbox", "worker"]);
+    expect(Object.keys(s).sort()).toEqual(["at", "audit", "backup", "outbox", "worker"]);
+    expect(Object.keys(s.audit).sort()).toEqual(["broken", "checkAgeSeconds", "checkedAt", "clinics", "copiedAt", "copyAgeSeconds"]);
     expect(Object.keys(s.worker).sort()).toEqual(["beatAgeSeconds", "errorCount", "failingSeconds", "lastBeatAt", "ok", "tick", "workers"]);
   });
   it("an unreadable snapshot is null; a malformed number is null, never 0", () => {
@@ -79,10 +81,31 @@ describe("backup probe status", () => {
     expect(evaluateBackup(snap({ backup: { wal_readable: false } }), T)).toEqual({ status: "degraded", reasons: ["backup_missing"] });
     expect(evaluateBackup(snap({ backup: { last_at: "2026-12-03T00:00:00Z", age_seconds: 26 * 3600 + 1 } }), T)).toEqual({ status: "degraded", reasons: ["backup_stale"] });
   });
-  it("a WAL archive failure newer than the last success degrades (RPO, DR-1); an older one does not", () => {
-    const b = (failed: string) => ({ backup: { last_at: "2026-12-04T20:00:00Z", age_seconds: 3600, wal_readable: true, wal_archived_at: "2026-12-05T02:00:00Z", wal_failed_at: failed } });
-    expect(evaluateBackup(snap(b("2026-12-05T02:30:00Z")), T).reasons).toEqual(["wal_archive_failing"]);
-    expect(evaluateBackup(snap(b("2026-12-05T01:30:00Z")), T).status).toBe("ok");
+  const wal = (failed: string | null, lastAt: string | null = "2026-12-04T20:00:00Z") => ({
+    backup: { last_at: lastAt, age_seconds: lastAt && 3600, wal_readable: true, wal_archived_at: "2026-12-05T02:00:00Z", wal_failed_at: failed },
+  });
+  it("a WAL archive failure newer than the last success degrades (RPO, DR-1); one older than the last backup does not", () => {
+    expect(evaluateBackup(snap(wal("2026-12-05T02:30:00Z")), T).reasons).toEqual(["wal_archive_failing"]);
+    expect(evaluateBackup(snap(wal("2026-12-04T19:30:00Z")), T)).toEqual({ status: "ok", reasons: [] });
+  });
+  // HYG-AUDIT-119: archive-push-queue-max drops queued WAL and reports success, so "archiving works again" does not close the gap.
+  it("after archiving recovers it stays degraded until an off-server backup finishes later than the failure", () => {
+    expect(evaluateBackup(snap(wal("2026-12-05T01:30:00Z")), T)).toEqual({ status: "degraded", reasons: ["wal_gap_possible"] });
+    expect(evaluateBackup(snap(wal("2026-12-05T01:30:00Z", "2026-12-05T01:30:00Z")), T).reasons).toEqual(["wal_gap_possible"]); // same instant: not later
+    expect(evaluateBackup(snap(wal("2026-12-05T01:30:00Z", "2026-12-05T01:45:00Z")), T)).toEqual({ status: "ok", reasons: [] });
+    expect(evaluateBackup(snap(wal("2026-12-05T01:30:00Z", null)), T).reasons).toEqual(["backup_missing"]); // already says what to do
+    expect(evaluateBackup(snap(wal(null)), T).status).toBe("ok");
+  });
+  // Crash recovery empties pg_stat_archiver and moves its stats_reset: an earlier failure is forgotten, so the reset itself asks for a backup.
+  it("archiver statistics reset at or after the last backup degrade it: an unclean restart may hide a gap", () => {
+    const reset = (at: string | null, over: object = {}) => ({ backup: { ...wal(null).backup, wal_stats_reset_at: at, ...over } });
+    expect(evaluateBackup(snap(reset("2026-12-05T01:30:00Z")), T)).toEqual({ status: "degraded", reasons: ["wal_gap_possible"] });
+    expect(evaluateBackup(snap(reset("2026-12-05T01:30:00Z", { wal_archived_at: null })), T).reasons).toEqual(["wal_gap_possible"]); // nothing archived since
+    expect(evaluateBackup(snap(reset("2026-12-04T20:00:00Z")), T).reasons).toEqual(["wal_gap_possible"]); // same instant: not later
+    expect(evaluateBackup(snap(reset("2026-12-04T19:59:00Z")), T)).toEqual({ status: "ok", reasons: [] });
+    expect(evaluateBackup(snap(reset("2026-12-05T01:30:00Z", { wal_failed_at: "2026-12-05T02:30:00Z" })), T).reasons).toEqual(["wal_archive_failing"]);
+    expect(evaluateBackup(snap(reset("2026-12-05T01:30:00Z", { wal_readable: false })), T).status).toBe("ok"); // archiving off: no WAL figures
+    expect(evaluateBackup(snap(reset(null)), T).status).toBe("ok");
   });
 });
 

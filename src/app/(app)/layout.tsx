@@ -2,42 +2,63 @@
 // shell's server data runs the session gates and context resolution on each request
 // (STATUS carried-forward: checkSession + resolveContext on every clinic page).
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BlockedState, LoadingList } from "../../components/ui/states";
+import { IDLE_LOCK_MS } from "../../auth/policy";
+import { TitleTabsProvider } from "../../components/templates/title-tabs";
+import { ActivityReport } from "../../components/shell/activity";
+import { AttendanceReminder } from "../../components/shell/attendance-reminder";
+import { Going } from "../../components/shell/going";
+import { StaffPhotos } from "../../components/photo";
 import { loadShell } from "../../components/shell/data";
-import { Shell, SignOut } from "../../components/shell/shell";
+import { FrameSkeleton } from "../../components/shell/frame-skeleton";
+import { HashTarget } from "../../components/shell/hash-target";
+import { HeadTile } from "../../components/shell/head-tile";
+import { NotOpenArea } from "../../components/shell/not-open";
+import { PlatformNotices } from "../../components/shell/platform-notices";
+import { PageTabs } from "../../components/shell/page-tabs";
+import { Shell } from "../../components/shell/shell";
+import { FieldCheck } from "../../components/ui/field-check";
+import { APP_ICONS } from "../../lib/icons";
+import { PRODUCT } from "../../lib/product";
+import { PAGE_HEADER, signInFor, unlockFor } from "../../lib/return-to";
+import { NoRole } from "../(auth)/no-role";
 import { ApplyTampilan } from "./saya/tampilan/apply";
 
 export const instant = false;
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+// A page names itself ("Stok"); the product name is added here. A layout below must not set a title: that would drop this template.
+export const metadata: Metadata = { title: { template: `%s · ${PRODUCT}`, default: PRODUCT }, robots: { index: false, follow: false }, ...APP_ICONS };
 
 async function Gated({ children }: { children: React.ReactNode }) {
   const data = await loadShell({ counts: true });
-  if (data.kind === "redirect") redirect(data.to);
-  if (data.kind === "blocked") {
-    return (
-      <main style={{ padding: 16, maxWidth: 560, margin: "0 auto" }}>
-        <BlockedState reason="Akun Anda belum punya peran atau cabang aktif" unblock="Owner atau Admin Pusat klinik Anda dapat menambahkannya" />
-        <SignOut className="mt-3 inline-flex min-h-[var(--target)] items-center rounded-full px-5 font-semibold text-[var(--danger)]" />
-      </main>
-    );
-  }
-  return <Shell {...data.context}><ApplyTampilan />{children}</Shell>;
+  if (data.kind === "redirect") redirect(data.to === "/masuk" ? signInFor((await headers()).get(PAGE_HEADER)) : data.to === "/terkunci" ? unlockFor((await headers()).get(PAGE_HEADER)) : data.to);
+  if (data.kind === "blocked") return <NoRole />;
+  return (
+    <StaffPhotos files={data.context.staffPhotos}>
+    <Shell {...data.context}>
+      <ApplyTampilan />
+      <ActivityReport staffId={data.context.staffId} name={data.context.name} clinic={data.context.clinic} limitMs={data.context.locksAfterMs ?? IDLE_LOCK_MS} />
+      <Going />
+      <FieldCheck />
+      <HashTarget />
+      {/* The frame of every page is the shell's content area (--page-max, shell.module.css); nothing here or on a page sets a width. */}
+      <div className="min-w-0">
+        <Suspense fallback={null}><PlatformNotices /></Suspense>
+        <Suspense fallback={null}><AttendanceReminder /></Suspense>
+        <TitleTabsProvider bar={<PageTabs role={data.context.role} counts={data.context.menuCounts} branches={data.context.clinicBranches} />} mark={<HeadTile role={data.context.role} />} role={data.context.role}><NotOpenArea notOpen={data.context.notOpen} held={data.context.held} role={data.context.role}>{children}</NotOpenArea></TitleTabsProvider>
+      </div>
+    </Shell>
+    </StaffPhotos>
+  );
 }
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   await connection();
   return (
     // The fallback is static: nothing request-specific renders before the gate passes.
-    <Suspense
-      fallback={
-        <div style={{ padding: 16, maxWidth: 560, margin: "0 auto" }}>
-          <LoadingList rows={4} label="Memuat" />
-        </div>
-      }
-    >
+    <Suspense fallback={<FrameSkeleton />}>
       <Gated>{children}</Gated>
     </Suspense>
   );

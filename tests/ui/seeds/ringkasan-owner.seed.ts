@@ -25,14 +25,10 @@ import { kpi } from "../../../src/modules/reporting/dashboards/dashboards";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
 import { periods, wibToday } from "../../../src/app/(app)/ringkasan/owner/period";
 import { stepUpForTests } from "../../support/step-up";
+import { changeSetting, settingValue } from "../../../src/modules/settings/settings";
+import type { Value } from "../../../src/modules/settings/spec";
 import { startSeed } from "./_clinic";
-
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
+import { png } from "../../support/png";
 
 // oldest first, as the trend: index i = 7 − weeks ago
 const EXPECTED = [[900_000, 500_000], [1_200_000, 500_000], [0, 0], [1_900_000, 500_000], [-600_000, 500_000], [1_500_000, 500_000], [600_000, 0], [500_000, 500_000]];
@@ -48,6 +44,7 @@ it("seeds the Ringkasan Owner trend browser check", { timeout: 600_000 }, async 
   const nur = await s.person(t, "perawat.tren@klinik-sintetis.test", "Ners Dita", ["nurse"], [b1]);
   const fo = await s.person(t, "fo.tren@klinik-sintetis.test", "Lina Front Office", ["fo_cashier"], [b1]);
   const ph = await s.person(t, "apoteker.tren@klinik-sintetis.test", "Sari Apoteker", ["pharmacist"], [b1]);
+  const adm = await s.person(t, "pusat.tren@klinik-sintetis.test", "Dewi Pusat", ["admin_pusat"]);
   const k = () => crypto.randomUUID();
   const off = async <R>(tables: string[], fn: () => Promise<R>) => {
     const tg: [string, string][] = [];
@@ -160,6 +157,10 @@ it("seeds the Ringkasan Owner trend browser check", { timeout: 600_000 }, async 
   await facial("Nina Kartika", 2, 2); await topUp("Sari Wulandari", 1_000_000, 2);
   await topUp("Tari Anggraini", 600_000, 1);
   await facial("Wulan Dari", 0, 0);
+
+  // One request waits for the owner: only then the header has its primary "Buka Persetujuan" (UX-5).
+  const now = await s.as(own, (db) => settingValue<Record<string, Value>>(db, "SET-43"));
+  await s.as(adm, (db) => changeSetting(db, { key: "SET-43", branchId: null, value: { ...now, po_owner: 15_000_000 } as never, reason: "Pembelian rutin sering di atas sepuluh juta" }));
 
   // read the eight windows back through the real reader, as the page does
   const p = periods("minggu", wibToday(new Date()));

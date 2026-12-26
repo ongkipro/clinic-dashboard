@@ -12,13 +12,14 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
 import {
-  assertCanStart, captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, reviewContraindication, withdrawConsent,
+  assertCanStart, captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, contraindicationsOf, reviewContraindication, withdrawConsent,
 } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam, removePlanItem } from "../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { pngNaming } from "../support/whole-png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -32,16 +33,8 @@ const TENANT_WIDE = ["owner", "finance", "admin_pusat", "purchasing", "marketing
 const TABLES = ["procedure_consents", "procedure_consent_items", "contraindication_reviews"];
 const STEP = stepUpForTests();
 
-// A PNG of a given size (header only; the sniffer and the database check signature, IHDR and size).
-function png(w = 640, hgt = 240, salt = 0): Buffer {
-  const b = Buffer.alloc(80 + salt);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(w, 16);
-  b.writeUInt32BE(hgt, 20);
-  return b;
-}
+// A PNG of a given size (no real pixels; the checks read signature, IHDR, size and end).
+const png = (w = 640, hgt = 240, salt = 0) => pngNaming(w, hgt, salt);
 
 async function tenant(state = "live"): Promise<T> {
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ($1) returning id`, [state])).rows[0].id as string;
@@ -331,6 +324,10 @@ describe("contraindications", () => {
     expect(await code(as(dn, (db) => reviewContraindication(db, key(), ex2, it2, "cleared"), "nurse"))).toBe("ERR_FORBIDDEN");
     expect(await as(dn, (db) => reviewContraindication(db, key(), ex2, it2, "cleared"), "doctor")).toMatchObject({ version: 1 });
 
+    // The page names what is to be judged, from the version that was planned; another clinic reads nothing with the same ids.
+    const page = await as(DOC, (db) => consentPage(db, s.v));
+    expect(await as(DOC, (db) => contraindicationsOf(db, page))).toEqual({ [pl]: "Kehamilan; isotretinoin aktif" });
+    expect(await as(BDOC, (db) => contraindicationsOf(db, page))).toEqual({});
     expect(await code(as(DOC, (db) => reviewContraindication(db, key(), s.examId, pl, "blocked")))).toBe("ERR_INVALID_INPUT");
     await sign(s.examId);
     expect((await check(s.v, [pl], DOC)).blockers).toEqual(["contraindication_unresolved"]);
@@ -349,7 +346,8 @@ describe("capture: text, hash, signer, guardian, signature, withdrawal", () => {
   it("the text holds the items and templates; a stale hash is refused; a guardian for a minor and a newborn", async () => {
     const s = await planned([{ version: toxin, qty: 1, dose: 2_500_000 }, { stage: 2, version: peel, qty: 1 }]);
     const t = await as(NUR, (db) => consentText(db, s.v, s.planId));
-    expect(t.text).toContain("Toksin Botulinum × 1 (dosis 2,5 unit)");
+    expect(t.text).toMatch(/\nTahap \d: Toksin Botulinum × 1 \(dosis 2,5 unit\)/); // 0635: no long dash
+    expect(t.text).not.toMatch(/[—–]/);
     expect(t.text).toContain("Templat persetujuan Peeling Kimia.");
     expect(t.text).toContain("Kontraindikasi: Kehamilan; isotretinoin aktif");
     expect(t.text).toContain("Saya telah mendapat penjelasan"); // the fallback clause for a product without a template
@@ -472,7 +470,7 @@ describe("readers, guards, signature, events, cross-tenant", () => {
 
   it("support classes; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical"]);
+    expect(kinds.map((k) => k.support_class)).toEqual(["never", "never", "never"]); // 0226 (ACCESS-23)
     for (const f of ["consent_guard()", "consent_staff_role(uuid,uuid,uuid,text)", "consent_dose(bigint)", "consent_text_of(uuid,uuid)", "consent_actor(boolean)",
       "consent_mode(uuid,uuid,uuid,uuid)", "consent_credential_lapsed(uuid,uuid,uuid)", "consent_state(uuid,uuid)"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {

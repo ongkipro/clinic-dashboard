@@ -107,5 +107,5 @@ export async function effectiveFromDate(db: pg.ClientBase, branchId: string, dat
 // The tenant's branches with their timezone (every member reads branches), for the price pages.
 export type PriceBranch = { id: string; code: string; name: string; timezone: string };
 export async function priceBranches(db: pg.ClientBase): Promise<PriceBranch[]> {
-  return (await db.query(`select id, code, name, timezone from branches order by name, code`)).rows;
+  return (await db.query(`select id, code, name, timezone from branches where closed_at is null order by name, code`)).rows;
 }

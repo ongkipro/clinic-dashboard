@@ -1,27 +1,19 @@
 "use client";
 // Pulihkan Akses (IAM-15) on the staff detail, Owner only: issue a one-time recovery link after an in-person identity check and a TOTP
 // step-up, or cancel the open one. The link shows once, in this answer; it is handed over in person.
+import { KeyRound, LifeBuoy } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
-import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
+import { SheetButtons } from "../../../components/ui/form-sheet";
+import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
-import { cancelRecoveryAction, issueRecoveryAction, type RecoveryState } from "./pulihkan-actions";
-
-function Message({ state }: { state: RecoveryState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
-
-// Minted per mount, remounted when n moves (every known answer); an unknown outcome keeps n, so a retry replays (kasir retry.ts).
-function Key() {
-  const [k] = useState(() => crypto.randomUUID());
-  return <input type="hidden" name="key" value={k} />;
-}
+import { askHelpAction, cancelRecoveryAction, issueRecoveryAction, type RecoveryState } from "./pulihkan-actions";
 
 const field = "grid min-w-0 gap-1.5";
 
@@ -31,7 +23,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
   return (
     <Drawer>
       <DrawerTrigger asChild>
-        <Button variant="secondary" className="justify-self-start">Pulihkan Akses</Button>
+        <Button variant="outline" className="justify-self-start"><KeyRound aria-hidden="true" />Pulihkan Akses</Button>
       </DrawerTrigger>
       <DrawerContent>
         <DrawerHeader>
@@ -47,12 +39,12 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
           <Key key={`k${state.n ?? 0}`} />
           {state.link ? (
             <div className="grid gap-2">
-              <Message state={state} />
-              <p className="m-0 text-[0.94rem] text-[var(--label-2)]">
+              <FormNotice answer={state} />
+              <p className="m-0 text-sm text-muted-foreground">
                 Berikan tautan ini langsung kepada {name}, misalnya dibuka di perangkatnya saat bertemu. Jangan dikirim ke grup.
               </p>
-              <input className={`${FIELD_INPUT} font-mono text-[0.82rem]`} readOnly value={state.link} aria-label="Tautan pemulihan" />
-              <Button type="button" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(state.link!); setCopied(true); }}>
+              <input className={`${FIELD_INPUT} font-mono pointer-fine:text-[0.82rem]`} readOnly value={state.link} aria-label="Tautan pemulihan" />
+              <Button type="button" variant="outline" onClick={async () => { await navigator.clipboard.writeText(state.link!); setCopied(true); }}>
                 {copied ? "Tautan disalin" : "Salin Tautan"}
               </Button>
             </div>
@@ -63,28 +55,25 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
                 <span>Saya sudah memeriksa identitas {name} secara langsung (bertemu orangnya dan mencocokkan kartu identitas).</span>
               </label>
               <label className={field}>
-                <span className="font-semibold">Catatan pemeriksaan identitas</span>
+                <span className={FIELD_LABEL}>Catatan pemeriksaan identitas</span>
                 <textarea name="note" rows={2} required minLength={10} maxLength={300} className={`${FIELD_INPUT} py-2`}
                   placeholder="Contoh: bertemu langsung di cabang, KTP dicocokkan" />
               </label>
               <label className={field}>
-                <span className="font-semibold">Kode autentikator Anda</span>
-                <FormInput name="totp_code" lock="digits" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" placeholder="6 digit"
+                <span className={FIELD_LABEL}>Kode autentikator Anda</span>
+                <FormInput name="totp_code" lock="digitCode" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" placeholder="6 digit"
                   className="max-w-48 tabular-nums" />
-                <span className="text-sm text-[var(--label-2)]">Dari aplikasi autentikator di ponsel Anda (verifikasi ulang).</span>
+                <span className="text-sm text-muted-foreground">Dari aplikasi autentikator di ponsel Anda (verifikasi ulang).</span>
               </label>
-              <Message state={state} />
+              <FormNotice answer={state} />
             </>
           )}
-          <DrawerFooter className="px-0">
+          <SheetButtons>
             {!state.link && (
               <ConfirmSubmit key={state.n ?? 0} label="Buat Tautan Pemulihan" variant="default" pending={pending}
                 ask={`Buat tautan pemulihan untuk ${name}? Semua sesinya berakhir saat tautan dipakai, dan tautan hanya tampil sekali.`} />
             )}
-            <DrawerClose asChild>
-              <Button variant="plain" type="button">Tutup</Button>
-            </DrawerClose>
-          </DrawerFooter>
+          </SheetButtons>
         </form>
       </DrawerContent>
     </Drawer>
@@ -99,10 +88,41 @@ export function CancelRecovery({ grantId, staffId, until, ctx }: { grantId: stri
       <input type="hidden" name="staff" value={staffId} />
       <ContextFields ctx={ctx} />
       <Key key={`k${state.n ?? 0}`} />
-      <p className="m-0">Ada tautan pemulihan yang berlaku sampai {until}.</p>
-      <ConfirmSubmit key={state.n ?? 0} label="Batalkan Tautan" variant="plain" pending={pending}
+      <p className="m-0 text-sm">Ada tautan pemulihan yang berlaku sampai {until}.</p>
+      <ConfirmSubmit key={state.n ?? 0} label="Batalkan Tautan" variant="outline" pending={pending}
         ask="Batalkan tautan pemulihan? Tautan itu tidak bisa dipakai lagi; untuk memulihkan akses perlu tautan baru." />
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
+  );
+}
+
+// Somebody the Owner cannot recover: KlinikMu is asked, and only told what happened. No contact is typed here; it is read from the contract.
+export function AskHelp({ staffId, name, ctx }: { staffId: string; name: string; ctx: RenderedContext }) {
+  const [state, action, pending] = useActionState<RecoveryState, FormData>(askHelpAction, {});
+  return (
+    <Drawer>
+      <DrawerTrigger asChild>
+        <Button variant="outline" className="justify-self-start"><LifeBuoy aria-hidden="true" />Minta Bantuan KlinikMu</Button>
+      </DrawerTrigger>
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>Minta Bantuan KlinikMu</DrawerTitle>
+          <DrawerDescription>Untuk {name} yang lupa kata sandi atau kehilangan aplikasi autentikator. Aksesnya belum berubah sampai KlinikMu memeriksa orangnya.</DrawerDescription>
+        </DrawerHeader>
+        <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+          <input type="hidden" name="staff" value={staffId} />
+          <ContextFields ctx={ctx} />
+          <Key key={`k${state.n ?? 0}`} />
+          <label className={field}>
+            <span className={FIELD_LABEL}>Apa yang terjadi</span>
+            <textarea name="note" rows={3} required minLength={10} maxLength={300} className={`${FIELD_INPUT} py-2`} placeholder="Contoh: ponselnya hilang dan kode cadangannya tidak disimpan" />
+          </label>
+          <FormNotice answer={state} />
+          <SheetButtons>
+            <Button type="submit" size="lg" aria-disabled={pending} onClick={(e) => pending && e.preventDefault()}>{pending ? "Mengirim…" : "Kirim Permintaan"}</Button>
+          </SheetButtons>
+        </form>
+      </DrawerContent>
+    </Drawer>
   );
 }

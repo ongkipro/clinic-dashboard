@@ -1,7 +1,7 @@
 // Audit wave 4, fix lane B browser evidence at 390 and 1440 (synthetic seed: tests/ui/seeds/w4-fixb.seed.ts; the run
 // command is below):
-// - IAM-7 / DEC-142: /hari-ini left open as FO (the board polls with the passive cookie) locks at about 120 s, and
-//   /terkunci says "2 menit"; a BC session idle past the SET-35 default says "15 menit"; the password unlocks.
+// - IAM-7 / DEC-142: /hari-ini left open as FO (the board polls with the passive cookie) covers itself at about 120 s
+//   (UX-10) and is locked on the server; /terkunci says "2 menit"; a BC session idle past the SET-35 default says "15 menit"; the password unlocks.
 // - F-allergy: the BC intake's allergy row lists every un-cleared prior allergy ("Mira Dua Alergi": two), not only the latest.
 // - HYG-AUDIT-5: Impor Pasien "Simpan untuk Persetujuan" keeps its key after an unknown outcome (the executor's
 //   statement hits a lock timeout while the test holds import_batches) and the retry stages once; the same key sent
@@ -65,16 +65,18 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(seed.password);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   }
   async function measure(page: P, key: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
       const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select")].filter(vis);
+      const ctl = [...document.querySelectorAll(":is(main, [data-screen-lock]) :is(a, button, input:not([type=hidden]), textarea, select)")].filter(vis);
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
         unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
         wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => e.tagName),
       };
@@ -84,7 +86,7 @@ async function run() {
   // The lead line streams in after the static shell (Suspense); wait for the stated duration or the generic fallback.
   const lead = async (page: P) => {
     await page.getByText(/Tidak ada aktivitas selama \d+ menit/).waitFor({ timeout: 15_000 }).catch(() => undefined);
-    return (await page.locator("main").innerText()) as string;
+    return (await page.locator("main:visible").innerText()) as string;
   };
   let current: P = null;
   async function unlock(page: P) {
@@ -103,11 +105,18 @@ async function run() {
       await p.goto(`${BASE}/hari-ini`);
       await p.getByRole("heading", { level: 1 }).waitFor();
       const t0 = Date.now();
-      await p.waitForURL(/\/terkunci/, { timeout: 240_000 });
+      const cover = p.locator("[data-screen-lock]"); // DECIDED-q-ux UX-10: the page covers itself, on the same address
+      await cover.waitFor({ timeout: 240_000 });
       const s = Math.round((Date.now() - t0) / 1000);
+      const said = (await cover.innerText()) as string;
+      flow.push([`the cover over /hari-ini at ${w} (FO): the same address, 2 menit, the password asked`, new URL(p.url()).pathname === "/hari-ini"
+        && said.includes("Tidak ada aktivitas selama 2 menit.") && (await cover.getByLabel("Kata sandi").count()) === 1]);
+      await measure(p, `tirai-fo-${w}`);
+      await p.goto(`${BASE}/hari-ini`); // the server is locked too: a page opened now is /terkunci
+      await p.waitForURL(/\/terkunci/);
       await p.getByRole("heading", { name: "Layar terkunci" }).waitFor();
       const text = await lead(p);
-      // 120 s, observed at the next 30 s board refresh after it.
+      // 120 s on the page's own clock, or at the next 30 s board refresh after it.
       flow.push([`FO /hari-ini open at ${w} locks after ${s} s (120 s rule + one 30 s poll)`, s >= 118 && s <= 160]);
       flow.push([`/terkunci at ${w} (FO): "Tidak ada aktivitas selama 2 menit"`, text.includes("Tidak ada aktivitas selama 2 menit, jadi layar dikunci.")]);
       await measure(p, `terkunci-fo-${w}`);
@@ -156,6 +165,8 @@ async function run() {
     current = op;
     op.on("console", onConsole);
     await signIn(op, seed.people.own.email, true);
+    // layer-press.ts: a press at the place of the one before counts as the same press for 450 ms (1), and the button an answer puts there rests (2).
+    const rested = async (p: P) => { await p.waitForTimeout(500); await p.locator("[data-rest]").first().waitFor({ state: "detached" }); };
     const keys: string[] = [];
     let phase = "";
     op.on("request", (r: P) => {
@@ -171,9 +182,10 @@ async function run() {
     for (const w of [390, 1440]) {
       await op.setViewportSize({ width: w, height: 900 });
       await op.goto(`${BASE}/pasien/impor`);
-      const payload = { sourceSystem: "legacy_clinic_system", cutoverDate: "2026-11-25", packages: [], balances: [], receivables: [], bookingDps: [],
-        patients: [{ externalId: `PAT-W${w}`, fullName: `Pasien Sintetis ${w}`, phone: "+6281234567800", nik: "3171010101900009", birthDate: "1990-01-01", sex: "female", branchCode: "KMG" }] };
-      await op.getByLabel("Data awal (format JSON dari tim KlinikMu)").fill(JSON.stringify(payload));
+      const csv = `kode_pasien,nama,tanggal_lahir,jenis_kelamin,nik,no_hp,kode_cabang\nPAT-W${w},Pasien Sintetis ${w},1990-01-01,perempuan,3171010101900009,081234567800,KMG\n`;
+      await op.locator('input[type="hidden"][name="cutover"]').waitFor({ state: "attached" });
+      await op.getByLabel("Tanggal peralihan").fill("25/11/2026");
+      await op.getByLabel("Berkas Pasien").setInputFiles({ name: "pasien.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
       await op.getByLabel(/Berkas ini data contoh/).check();
       await op.getByRole("button", { name: "Jalankan Uji Coba" }).click();
       const save = op.getByRole("button", { name: "Simpan untuk Persetujuan" });
@@ -187,11 +199,13 @@ async function run() {
       await admin.query("lock table public.import_batches in access exclusive mode");
       phase = `${w} Simpan 1 (unknown)`;
       await synth.check();
+      await rested(op);
       await save.click();
       await op.getByRole("alert").filter({ hasText: "Batch belum pasti tersimpan" }).waitFor({ timeout: 30_000 });
       await admin.query("commit");
       phase = `${w} Simpan 2 (retry)`;
       await synth.check();
+      await rested(op);
       await save.click();
       await op.getByRole("status").filter({ hasText: "disimpan dan menunggu persetujuan" }).waitFor({ timeout: 30_000 });
       const k = keys.filter((x) => x.startsWith(`${w} `)).map((x) => x.split(":")[1]);
@@ -206,8 +220,9 @@ async function run() {
         await route.fulfill({ response: await route.fetch() });
       }, { times: 1 });
       await synth.check();
+      await rested(op);
       await save.click();
-      await op.getByRole("status").filter({ hasText: "sudah tersimpan sebelumnya; tidak ada batch baru" }).waitFor({ timeout: 30_000 });
+      await op.getByRole("status").filter({ hasText: "sudah tersimpan sebelumnya, jadi tidak ada batch baru" }).waitFor({ timeout: 30_000 });
       const k3 = keys.filter((x) => x.startsWith(`${w} Simpan 3`)).map((x) => x.split(":")[1]);
       const after3 = await batches();
       flow.push([`Impor at ${w}: a new key (${k3[0]}) after the known answer; sent twice it stages once (${after2} → ${after3}) and shows the replay`, k3.length >= 1 && k3[0] !== k[1] && after3 === before + 2]);
@@ -222,9 +237,12 @@ async function run() {
       const p = await ctx.newPage();
       p.on("console", onConsole);
       await signIn(p, seed.people.fo.email, false);
-      await p.goto(`${BASE}/pasien/baru`);
+      await p.goto(`${BASE}/pasien/baru`, { waitUntil: "networkidle" }); // hydrated: the step button works
+      await p.getByRole("button", { name: "Isi Data Pasien Baru" }).click();
       await p.getByRole("button", { name: "Buka kalender" }).first().click();
       await p.locator("[data-date]").first().waitFor();
+      // the calendar grows while it opens: measure when that is over
+      await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.querySelector("[data-date]")).map((a) => a.finished)));
       const m = await p.evaluate(() => {
         const r = [...document.querySelectorAll("[data-date]")].map((e) => e.getBoundingClientRect());
         return { minW: Math.min(...r.map((x) => Math.round(x.width))), minH: Math.min(...r.map((x) => Math.round(x.height))), maxW: Math.max(...r.map((x) => Math.round(x.width))), right: Math.max(...r.map((x) => Math.round(x.right))), vw: innerWidth };

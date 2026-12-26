@@ -20,15 +20,21 @@ export const listPaymentOk = (): Exchange => ({
   },
 });
 
-// create_payment success (VA): admin 3000, total = amount + admin.
+// create_payment success as the vendor asks for it (V5): the clinic pays exactly the bill, `admin` is the vendor's cost. ASSUMPTION: AutoLaris has
+// not confirmed that this account can carry the fee; its guide shows the surcharge form below.
 export const createVaOk = (trxId: string, amount: number): Exchange => ({
   http: 200,
-  body: { rc: "00", ket: "Sukses", data: { trx_id: trxId, virtual_account: "8779611150001393", qr: "", payment_code: "", url: "", amount, admin: 3000, total: amount + 3000 } },
+  body: { rc: "00", ket: "Sukses", data: { trx_id: trxId, virtual_account: "8779611150001393", qr: "", payment_code: "", url: "", amount, admin: 3000, total: amount } },
 });
+// The guide's own form: the fee on top of the bill (QRIS 10000 -> 10070). Refused by the app (PBI 23/6/PBI/2021 Pasal 52).
+export const createSurcharged = (trxId: string, amount: number): Exchange => {
+  const x = createVaOk(trxId, amount);
+  return { ...x, body: { ...x.body, data: { ...(x.body!.data as object), total: amount + 3000 } } };
+};
 // create_payment success (QRIS): admin 0.7 % (the guide's 10000 → 70 example), the EMVCo payload kept verbatim.
 export const createQrisOk = (trxId: string, amount: number): Exchange => ({
   http: 200,
-  body: { rc: "00", ket: "Sukses", data: { trx_id: trxId, virtual_account: "", qr: "00020101021226670016COM.SINTETIS.WWW0118936000000000000000215SINTETIS0303UMI51440014ID.CO.QRIS.WWW0215ID00000000000000303UMI5204581253033605802ID5914KLINIK SINTETIS6007JAKARTA61051234062070703A016304ABCD", payment_code: "", url: "", amount, admin: Math.floor(amount * 7 / 1000), total: amount + Math.floor(amount * 7 / 1000) } },
+  body: { rc: "00", ket: "Sukses", data: { trx_id: trxId, virtual_account: "", qr: "00020101021226670016COM.SINTETIS.WWW0118936000000000000000215SINTETIS0303UMI51440014ID.CO.QRIS.WWW0215ID00000000000000303UMI5204581253033605802ID5914KLINIK SINTETIS6007JAKARTA61051234062070703A016304ABCD", payment_code: "", url: "", amount, admin: Math.floor(amount * 7 / 1000), total: amount } },
 });
 export const createRc01 = (): Exchange => ({ http: 200, body: { rc: "01", ket: "Invalid parameter", data: [] } });
 export const createRc07 = (): Exchange => ({ http: 200, body: { rc: "07", ket: "Channel tidak aktif", data: [] } });

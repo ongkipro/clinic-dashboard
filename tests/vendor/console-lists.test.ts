@@ -6,13 +6,16 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { VENDOR_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
-import { readIntegrations } from "../../src/modules/vendor/console/console";
 import { assignRole, createMembership } from "../../src/modules/org/identity";
 import { bootstrapVendor, createVendorStaff, requestVendorAction, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { call } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 const IP = "203.0.113.42";
+// The page Integrasi is folded away (AU-growth-vendor-31); the reader stays in the database for the image before this one, so its refusals stay tested.
+type Integration = { tenantId: string; whatsapp: { quality: string | null; limit: number | null; branches: unknown[]; codes: unknown[] }; payments: { rejected24h: number; codes: unknown[] } };
+const readIntegrations = (db: pg.Pool, c: { token: string; ip: string }, tenant: string | null) =>
+  call<{ rows: Integration[] }>(db, `select vendor_console_integrations($1, $2, $3::uuid) as r`, [c.token, c.ip, tenant], { tenant });
 let h: Harness;
 let owner: pg.Pool;
 let consoleDb: pg.Pool;
@@ -76,7 +79,7 @@ const invoice = (tenantId: string, due: string, state: "issued" | "paid" | "waiv
      values ($1, $2, 'monthly', $3, $4::date, $4::date, $4::date, $4::date, 'default', 1000000, '{}', 1000000, 0, 1000000, '{}', 'uji', $5, case when $5 = 'issued' then null else now() end)`,
     [tenantId, `VND-209901-${String(9000 + ++inv)}`, `20${String(10 + inv).padStart(2, "0")}-01`, due, state]);
 
-type ListRow = { id: string; state: string; name: string | null; branches: number; fee: number; fee_source: string; go_live: string | null; payment: string; health: string };
+type ListRow = { id: string; state: string; name: string | null; branches: number; fee: number | null; fee_source: string | null; go_live: string | null; payment: string | null; health: string };
 const list = async (tok: string) => {
   const r = await call<{ rows: ListRow[] }>(consoleDb, `select vendor_console_tenants($1, $2) as r`, [tok, IP]);
   if (!r.ok) throw new Error(JSON.stringify(r));
@@ -110,7 +113,7 @@ afterAll(async () => {
 });
 
 describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
-  it("fee in force, go-live date, payment status and health, per tenant; every vendor role reads it", async () => {
+  it("fee in force, go-live date, payment status and health, per tenant; the money only for the roles of Tagihan Server (0402)", async () => {
     const a = await clinic("PT Kolom Satu");
     const b = await clinic("PT Kolom Dua", "onboarding");
     const d = await clinic("PT Kolom Tiga");
@@ -131,14 +134,16 @@ describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
       `insert into payment_webhook_events (tenant_id, provider, provider_account, environment, provider_event_id, order_ref, signature_ok, timestamp_ok, outcome, body_sha256, received_at)
        values ($1, 'mock', 'acct-1', 'local', 'evt-l1', 'ORD-1', false, true, 'rejected_signature', repeat('a', 64), clock_timestamp())`, [d.tenantId]);
 
-    for (const tok of [poTok, supTok, audTok]) {
+    for (const tok of [poTok, audTok]) {
       const rows = await list(tok);
       const by = (id: string) => rows.find((r) => r.id === id)!;
-      expect(Object.keys(by(a.tenantId)).sort()).toEqual(["branches", "fee", "fee_source", "go_live", "health", "id", "name", "payment", "state"]);
+      expect(Object.keys(by(a.tenantId)).sort()).toEqual(["branch_code", "branches", "created_at", "fee", "fee_source", "go_live", "health", "health_reasons", "id", "name", "payment", "stage", "state", "used_days_7"]);
       expect(by(a.tenantId)).toMatchObject({ fee: 1_400_000, fee_source: "version", go_live: "2026-11-02", payment: "due", health: "ok", branches: 1 });
       expect(by(b.tenantId)).toMatchObject({ fee: 1_000_000, fee_source: "default", go_live: null, payment: "none", health: "ok", state: "onboarding" });
       expect(by(d.tenantId)).toMatchObject({ payment: "overdue", health: "warning", go_live: null });
     }
+    const noMoney = { fee: null, fee_source: null, payment: null };
+    for (const r of await list(supTok)) expect(r).toMatchObject(noMoney);
     // Paid when no invoice is open.
     const e = await clinic("PT Kolom Empat");
     await invoice(e.tenantId, "2020-01-10", "paid");
@@ -149,8 +154,10 @@ describe("HYG-AUDIT-11: Tenant list columns (vendor_console_tenants)", () => {
     expect((await list(poTok)).find((r) => r.id === f.tenantId)).toMatchObject({ payment: "closed" });
   });
 
-  it("a backlog older than 15 minutes reads as alert", async () => {
+  // The connection of SATUSEHAT itself is in clinic-follow-up.test.ts: without it a queue is a neutral line (0402).
+  it("a backlog older than 15 minutes reads as alert once SATUSEHAT is connected", async () => {
     const t = await clinic("PT Kolom Lima");
+    await h.admin.query(`create or replace function public.vendor_service_connected(p_tenant uuid, p_service text) returns boolean language sql stable set search_path = pg_catalog, pg_temp as $$ select true $$`);
     // A queued SATUSEHAT item 10 minutes old is not yet an alert; 20 minutes old is (OBS-4 backlog > 15 minutes).
     // Synthetic outbox rows without their visit (foreign keys off for this insert only, as tests/vendor/health.test.ts does).
     const queued = async (age: string) => {
@@ -213,5 +220,33 @@ describe("HYG-AUDIT-12: WABA quality and limit per tenant and branch (vendor_con
     expect(all.data.rows.find((x) => x.tenantId === none.tenantId)!.whatsapp).toMatchObject({ quality: null, limit: null, branches: [] });
     // Still support only.
     expect(await readIntegrations(consoleDb, { token: poTok, ip: IP }, t.tenantId)).toMatchObject({ ok: false, reason: "role_not_held" });
+  });
+
+  it("HYG-AUDIT-118: a WhatsApp send without an answer for 15 minutes counts as failed in 24 hours; a fresh claim and another tenant's do not", async () => {
+    const t = await clinic("PT WABA Tanpa Jawaban");
+    const other = await clinic("PT WABA Tenang");
+    const sending = async (c: Clinic, minutes: number) => {
+      await h.admin.query("begin");
+      try {
+        await h.admin.query("set local session_replication_role = replica"); // no foreign rows; the guard would refuse a row born claimed
+        await h.admin.query("alter table outbound_messages disable trigger outbound_messages_guard");
+        await h.admin.query(`insert into outbound_messages (tenant_id, branch_id, purpose, category, template_id, patient_id, waba_id, wa_number_id, conversation_id, contact_wa_id,
+             source_kind, source_id, planned_for, command_key, state, attempt_count, claimed_at)
+           values ($1, $2, 'care_reminder', 'utility', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), '6281200000000',
+             'appointment', gen_random_uuid(), current_date, $3, 'sending', 1, now() - make_interval(mins => $4))`, [c.tenantId, c.branches[0].id, `na-${randomBytes(6).toString("hex")}`, minutes]);
+        await h.admin.query("alter table outbound_messages enable always trigger outbound_messages_guard");
+      } finally {
+        await h.admin.query("commit");
+      }
+    };
+    for (const m of [16, 120, 5, 25 * 60]) await sending(t, m);
+    await sending(other, 5);
+    const read = async (c: Clinic) => {
+      const r = await readIntegrations(consoleDb, { token: supTok, ip: IP }, c.tenantId);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.data.rows[0].whatsapp;
+    };
+    expect(await read(t)).toMatchObject({ failed24h: 2, codes: [{ code: "lainnya", count: 2 }] });
+    expect(await read(other)).toMatchObject({ failed24h: 0, codes: [] });
   });
 });

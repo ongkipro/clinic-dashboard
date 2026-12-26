@@ -1,0 +1,1371 @@
+{
+ "people": [
+  {
+   "key": "nirmala",
+   "name": "Nirmala Puspadewi",
+   "sex": "female",
+   "birth": "1993-01-02",
+   "phone": "+6281100020101",
+   "nik": "9999000000020101",
+   "religion": "islam",
+   "work": "Manajer Operasional Ritel",
+   "education": "s1",
+   "marital": "kawin",
+   "address": "Jl. Kemang Selatan Raya No. 42, Jakarta Selatan",
+   "branch": "KMG",
+   "allergy": "Alergi parfum kuat dan asam glikolat kadar tinggi, kulit cepat merah",
+   "doctor": "wish",
+   "marketing": "in_person",
+   "plan": {
+    "title": "Perawatan Bekas Jerawat Bertahap",
+    "condition": "Bekas jerawat kecokelatan di kedua pipi, kulit mudah merah.",
+    "items": [
+     [
+      "SVC-LASER-PICO",
+      1,
+      1
+     ],
+     [
+      "SVC-LASER-PICO",
+      1,
+      1
+     ],
+     [
+      "SVC-LASER-PICO",
+      1,
+      1
+     ],
+     [
+      "SVC-FAC-GLOW",
+      2,
+      1
+     ],
+     [
+      "SVC-FAC-HYDRA",
+      2,
+      2
+     ]
+    ],
+    "expected": "Warna bekas jerawat memudar perlahan dalam beberapa bulan. Hasil tiap orang berbeda.",
+    "weeks": {
+     "1": 0,
+     "2": 6
+    }
+   },
+   "goals": {
+    "hope": "Warna pipi lebih merata dan kulit tetap tenang saat bekerja",
+    "budget_month": 2000000
+   },
+   "visits": [
+    {
+     "day": -53,
+     "consult": true,
+     "complaint": "Bekas jerawat di pipi tidak memudar sejak setahun",
+     "chips": [
+      "bekas_jerawat",
+      "sensitif"
+     ],
+     "seen": "Bekas kecokelatan di kedua pipi, tidak ada jerawat aktif",
+     "s": "Bekas jerawat menetap sejak setahun, kulit cepat merah bila memakai produk berpewangi.",
+     "o": "Bercak kecokelatan di kedua pipi, tidak ada jerawat aktif, pipi agak kering.",
+     "a": "Bekas jerawat pada kulit sensitif.",
+     "p": "Laser bertahap dengan jarak minimal empat minggu, diselingi facial ringan. Produk tanpa pewangi.",
+     "score": 5,
+     "marks": [
+      [
+       395,
+       520,
+       "Bekas jerawat pipi kanan"
+      ],
+      [
+       610,
+       525,
+       "Bekas jerawat pipi kiri"
+      ]
+     ]
+    },
+    {
+     "day": -47,
+     "service": "SVC-LASER-PICO",
+     "buys": "laser",
+     "product": "PRD-MASK-HYD",
+     "complaint": "Sesi laser pertama",
+     "chips": [
+      "bekas_jerawat",
+      "sensitif"
+     ],
+     "seen": "Kulit tenang, siap untuk tindakan",
+     "s": "Tidak ada keluhan baru, sudah memakai tabir surya setiap pagi.",
+     "o": "Bercak pipi sama seperti pemeriksaan sebelumnya, kulit tidak meradang.",
+     "a": "Bekas jerawat, layak mulai laser.",
+     "p": "Sesi pertama dengan pengaturan rendah.",
+     "note": "Sesi pertama dengan pengaturan rendah. Pipi kemerahan ringan, dikompres dingin 10 menit. Pasien nyaman saat pulang.",
+     "score": 5
+    },
+    {
+     "day": -38,
+     "service": "SVC-FAC-GLOW",
+     "product": "PRD-SUN-50",
+     "complaint": "Kulit agak kusam, ingin dibersihkan",
+     "chips": [
+      "bekas_jerawat"
+     ],
+     "seen": "Pipi tenang, sedikit komedo di hidung",
+     "s": "Kemerahan setelah laser hilang dalam dua hari.",
+     "o": "Pipi tenang, komedo kecil di hidung.",
+     "a": "Pemulihan setelah laser baik.",
+     "p": "Facial ringan tanpa bahan asam.",
+     "note": "Facial dengan produk tanpa pewangi. Tidak ada kemerahan setelah tindakan."
+    },
+    {
+     "day": -31,
+     "service": "SVC-LASER-PICO",
+     "uses": "laser",
+     "complaint": "Sesi laser kedua",
+     "chips": [
+      "bekas_jerawat"
+     ],
+     "seen": "Bekas di pipi kanan mulai pudar",
+     "s": "Merasa warna pipi kanan mulai lebih rata.",
+     "o": "Bercak pipi kanan lebih muda dari foto awal, pipi kiri masih jelas.",
+     "a": "Bekas jerawat mulai memudar.",
+     "p": "Sesi kedua, pengaturan sama seperti sesi pertama.",
+     "note": "Sesi kedua berjalan lancar. Kemerahan ringan di pipi kiri, reda setelah kompres dingin.",
+     "score": 5
+    },
+    {
+     "day": -12,
+     "service": "SVC-FAC-HYDRA",
+     "product": "PRD-MOIST-C",
+     "complaint": "Kulit terasa kering di sisi hidung",
+     "chips": [
+      "bekas_jerawat",
+      "kering"
+     ],
+     "seen": "Kering ringan di sisi hidung",
+     "s": "Kulit kering bila lama di ruang ber-AC.",
+     "o": "Kering ringan di sisi hidung, tidak ada luka.",
+     "a": "Kulit kering ringan, bekas jerawat memudar.",
+     "p": "Pelembap dua kali sehari, sesi laser ketiga menurut jadwal.",
+     "note": "Pembersihan dan hidrasi selesai. Kulit lembap dan tenang.",
+     "score": 4,
+     "control": true
+    }
+   ],
+   "routine": {
+    "note": "Hindari sabun berpewangi selama rangkaian laser.",
+    "lines": [
+     [
+      "Gentle Amino Facial Wash",
+      1,
+      1,
+      "Usapkan lembut ke wajah basah lalu bilas dengan air sejuk.",
+      "daily"
+     ],
+     [
+      "Ceramide Soothing Cream",
+      1,
+      1,
+      "Oles tipis merata setelah kulit kering.",
+      "daily"
+     ],
+     [
+      "Sunscreen Fluid SPF 50",
+      1,
+      0,
+      "Gunakan dua ruas jari tiap pagi, ulangi bila banyak di luar ruangan.",
+      "daily"
+     ]
+    ]
+   }
+  },
+  {
+   "key": "raka",
+   "name": "Raka Wirawan",
+   "sex": "male",
+   "birth": "1989-01-03",
+   "phone": "+6281100020102",
+   "nik": "9999000000020102",
+   "religion": "katolik",
+   "work": "Arsitek Lanskap",
+   "education": "s2",
+   "marital": "kawin",
+   "address": "Jl. Teuku Umar Barat No. 19, Jakarta Pusat",
+   "branch": "MNT",
+   "doctor": "plan",
+   "marketing": "whatsapp",
+   "stops": "Tidak ingin menerima pesan promo lagi",
+   "plan": {
+    "title": "Perawatan Flek Paparan Matahari",
+    "condition": "Flek ringan di pelipis dan pori besar akibat sering bekerja di luar ruangan.",
+    "items": [
+     [
+      "SVC-FAC-HYDRA",
+      2,
+      1
+     ],
+     [
+      "SVC-LASER-TONE",
+      4,
+      1
+     ]
+    ],
+    "expected": "Flek memudar perlahan bila tabir surya dipakai setiap hari. Hasil tiap orang berbeda.",
+    "weeks": {
+     "1": 0
+    }
+   },
+   "goals": {
+    "hope": "Flek di pelipis lebih samar dan wajah tidak cepat berminyak",
+    "budget_month": 1500000
+   },
+   "visits": [
+    {
+     "day": -50,
+     "consult": true,
+     "complaint": "Flek di pelipis dan pori besar",
+     "chips": [
+      "flek",
+      "pori_besar",
+      "berminyak"
+     ],
+     "seen": "Flek di kedua pelipis, hidung berminyak",
+     "s": "Sering bekerja di luar ruangan, jarang memakai tabir surya.",
+     "o": "Bercak kecokelatan di kedua pelipis, pori melebar di hidung.",
+     "a": "Flek akibat paparan matahari.",
+     "p": "Mulai dengan pembersihan, lalu laser toning setiap dua sampai tiga minggu. Tabir surya setiap hari.",
+     "score": 4,
+     "marks": [
+      [
+       330,
+       330,
+       "Flek pelipis kanan"
+      ],
+      [
+       670,
+       330,
+       "Flek pelipis kiri"
+      ]
+     ]
+    },
+    {
+     "day": -45,
+     "service": "SVC-FAC-HYDRA",
+     "product": "PRD-SUN-50",
+     "complaint": "Pori terasa penuh, wajah cepat berminyak",
+     "chips": [
+      "pori_besar",
+      "berminyak"
+     ],
+     "seen": "Komedo di hidung dan dagu",
+     "s": "Wajah berminyak di siang hari.",
+     "o": "Komedo di hidung dan dagu, pelipis sama seperti sebelumnya.",
+     "a": "Kulit berminyak dengan pori besar.",
+     "p": "Pembersihan hari ini, area rahang dicoba dulu sebelum laser.",
+     "note": "Pembersihan pori hidung dan dagu selesai. Tidak ada iritasi.",
+     "score": 5,
+     "spot": true
+    },
+    {
+     "day": -34,
+     "service": "SVC-LASER-TONE",
+     "complaint": "Mulai laser untuk flek di pelipis",
+     "chips": [
+      "flek"
+     ],
+     "seen": "Rahang tenang, tidak ada bekas dari area coba",
+     "s": "Tidak ada reaksi di area rahang.",
+     "o": "Rahang tenang, flek pelipis masih jelas.",
+     "a": "Flek akibat paparan matahari, layak mulai laser.",
+     "p": "Laser toning pertama.",
+     "note": "Laser toning pertama di pelipis dan pipi. Kulit hangat ringan, reda sebelum pulang.",
+     "score": 5
+    },
+    {
+     "day": -19,
+     "service": "SVC-LASER-TONE",
+     "complaint": "Sesi kedua untuk flek",
+     "chips": [
+      "flek"
+     ],
+     "seen": "Flek pelipis kanan sedikit lebih muda",
+     "s": "Sudah rutin memakai tabir surya.",
+     "o": "Flek pelipis kanan sedikit lebih muda, pelipis kiri sama.",
+     "a": "Flek mulai memudar.",
+     "p": "Lanjut laser toning dengan jarak dua sampai tiga minggu.",
+     "note": "Laser toning kedua selesai sesuai rencana. Tidak ada keluhan selama tindakan.",
+     "score": 2
+    },
+    {
+     "day": -5,
+     "service": "SVC-LASER-TONE",
+     "product": "PRD-SERUM-C",
+     "complaint": "Sesi ketiga untuk flek",
+     "chips": [
+      "flek"
+     ],
+     "seen": "Kedua pelipis lebih rata",
+     "s": "Merasa pelipis lebih rata, masih banyak pekerjaan di luar.",
+     "o": "Flek kedua pelipis lebih muda dari foto awal.",
+     "a": "Flek memudar perlahan.",
+     "p": "Satu sesi lagi, lalu evaluasi.",
+     "note": "Laser toning ketiga berjalan lancar. Diingatkan mengulang tabir surya tiap tiga jam.",
+     "score": 5
+    }
+   ],
+   "routine": {
+    "note": "Fokus pada pelembap dan tabir surya saat kerja lapangan.",
+    "lines": [
+     [
+      "Gentle Amino Facial Wash",
+      1,
+      1,
+      "Bersihkan wajah setelah pulang beraktivitas.",
+      "daily"
+     ],
+     [
+      "Vitamin C Brightening Serum",
+      1,
+      0,
+      "Tiga tetes merata sebelum tabir surya.",
+      "daily"
+     ],
+     [
+      "Sunscreen Fluid SPF 50",
+      1,
+      0,
+      "Oles ulang tiap tiga jam saat di bawah terik matahari.",
+      "daily"
+     ]
+    ]
+   }
+  },
+  {
+   "key": "karmila",
+   "name": "Karmila Setyani",
+   "sex": "female",
+   "birth": "1998-01-01",
+   "phone": "+6281100020103",
+   "nik": "9999000000020103",
+   "religion": "islam",
+   "work": "Editor Buku",
+   "education": "s1",
+   "marital": "belum_kawin",
+   "address": "Jl. Bangka Barat No. 11, Jakarta Selatan",
+   "branch": "KMG",
+   "allergy": "Alergi obat sulfa, bintik gatal di lengan dan wajah",
+   "visits": [
+    {
+     "day": -40,
+     "service": "SVC-FAC-ACNE"
+    },
+    {
+     "day": -6,
+     "service": "SVC-FAC-HYDRA",
+     "product": "PRD-MOIST-C"
+    }
+   ]
+  },
+  {
+   "key": "endang",
+   "name": "Endang Sulistyorini",
+   "sex": "female",
+   "birth": "1983-01-01",
+   "phone": "+6281100020104",
+   "nik": "9999000000020104",
+   "religion": "kristen",
+   "work": "Pengajar Musik",
+   "education": "s1",
+   "marital": "kawin",
+   "address": "Jl. Cikini Raya Dalam No. 25, Jakarta Pusat",
+   "branch": "MNT",
+   "visits": [
+    {
+     "day": -40,
+     "service": "SVC-FAC-GLOW",
+     "product": "PRD-TONER-P"
+    }
+   ]
+  },
+  {
+   "key": "keisha",
+   "name": "Keisha Pradnya",
+   "sex": "female",
+   "birth": "2012-01-01",
+   "phone": "+6281100020104",
+   "nik": "9999000000020105",
+   "religion": "kristen",
+   "work": "Pelajar",
+   "education": "smp",
+   "marital": "belum_kawin",
+   "address": "Jl. Cikini Raya Dalam No. 25, Jakarta Pusat",
+   "branch": "MNT",
+   "guardian": "Endang Sulistyorini",
+   "visits": [
+    {
+     "day": -40,
+     "at": "14:15",
+     "service": "SVC-FAC-ACNE"
+    }
+   ]
+  },
+  {
+   "key": "tegar",
+   "name": "Tegar Wibowo",
+   "sex": "male",
+   "birth": "1995-01-04",
+   "phone": "+6281100020106",
+   "nik": "9999000000020106",
+   "religion": "islam",
+   "work": "Insinyur Sipil",
+   "education": "s1",
+   "marital": "belum_kawin",
+   "address": "Jl. Ampera Raya No. 88, Jakarta Selatan",
+   "branch": "KMG",
+   "visits": [
+    {
+     "day": -36,
+     "service": "SVC-FAC-HYDRA"
+    },
+    {
+     "day": -8,
+     "service": "SVC-FAC-HYDRA",
+     "product": "PRD-NIACIN"
+    }
+   ]
+  },
+  {
+   "key": "haryanto",
+   "name": "Haryanto Subagyo",
+   "sex": "male",
+   "birth": "1981-01-05",
+   "phone": "+6281100020108",
+   "nik": "9999000000020108",
+   "religion": "buddha",
+   "work": "Pemilik Galeri Furnitur",
+   "education": "s1",
+   "marital": "kawin",
+   "address": "Jl. Wijaya Timur No. 31, Jakarta Selatan",
+   "branch": "KMG",
+   "visits": [
+    {
+     "day": -51,
+     "service": "SVC-FAC-HYDRA"
+    },
+    {
+     "day": -24,
+     "service": "SVC-FAC-GLOW"
+    }
+   ]
+  }
+ ],
+ "leads": [
+  {
+   "name": "Anindya Larasmaya",
+   "sex": "female",
+   "birth": "1994-03-11",
+   "phone": "+6281100021021",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": -53,
+   "wants": "SVC-FAC-GLOW",
+   "end": "converted",
+   "visit": -51
+  },
+  {
+   "name": "Bramantyo Adikusuma",
+   "sex": "male",
+   "birth": "1989-07-22",
+   "phone": "+6281100021022",
+   "branch": "MNT",
+   "source": "whatsapp",
+   "day": -46,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "converted",
+   "visit": -44
+  },
+  {
+   "name": "Yulia Handayani",
+   "sex": "female",
+   "birth": "1991-05-02",
+   "phone": "+6281100021041",
+   "branch": "KMG",
+   "source": "ads",
+   "day": -48,
+   "wants": "SVC-LASER-PICO",
+   "end": "lost",
+   "reason": "harga"
+  },
+  {
+   "name": "Reza Mahendra",
+   "sex": "male",
+   "birth": "1990-05-02",
+   "phone": "+6281100021042",
+   "branch": "MNT",
+   "source": "phone",
+   "day": -43,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "lost",
+   "reason": "lokasi"
+  },
+  {
+   "name": "Citra Mahardini",
+   "sex": "female",
+   "birth": "1992-11-05",
+   "phone": "+6281100021023",
+   "branch": "KMG",
+   "source": "website",
+   "day": -41,
+   "wants": "SVC-PEEL-BRIGHT",
+   "end": "converted",
+   "visit": -37
+  },
+  {
+   "name": "Damar Prakasa",
+   "sex": "male",
+   "birth": "1997-01-19",
+   "phone": "+6281100021024",
+   "branch": "MNT",
+   "source": "ads",
+   "day": -36,
+   "wants": "SVC-FAC-ACNE",
+   "end": "converted",
+   "visit": -33
+  },
+  {
+   "name": "Selvi Anggraeni",
+   "sex": "female",
+   "birth": "1995-05-02",
+   "phone": "+6281100021043",
+   "branch": "KMG",
+   "source": "tiktok",
+   "day": -34,
+   "wants": "SVC-INJ-FILLER",
+   "end": "lost",
+   "reason": "tidak_cocok"
+  },
+  {
+   "name": "Elvira Sasmita",
+   "sex": "female",
+   "birth": "1990-09-08",
+   "phone": "+6281100021025",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": -30,
+   "wants": "SVC-FAC-GLOW",
+   "end": "converted",
+   "visit": -27
+  },
+  {
+   "name": "Dianita Kusnandar",
+   "sex": "female",
+   "birth": "2000-01-03",
+   "phone": "+6281100020107",
+   "branch": "MNT",
+   "source": "website",
+   "day": -29,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "converted",
+   "visit": -28
+  },
+  {
+   "name": "Fikri Ramadhan",
+   "sex": "male",
+   "birth": "1993-05-02",
+   "phone": "+6281100021044",
+   "branch": "MNT",
+   "source": "instagram",
+   "day": -26,
+   "wants": "SVC-LASER-TONE",
+   "end": "lost",
+   "reason": "memilih_klinik_lain"
+  },
+  {
+   "name": "Fadhila Rahmawati",
+   "sex": "female",
+   "birth": "1996-04-27",
+   "phone": "+6281100021026",
+   "branch": "MNT",
+   "source": "tiktok",
+   "day": -24,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "converted",
+   "visit": -21
+  },
+  {
+   "name": "Wulan Septiani",
+   "sex": "female",
+   "birth": "1988-05-02",
+   "phone": "+6281100021045",
+   "branch": "KMG",
+   "source": "phone",
+   "day": -21,
+   "wants": "SVC-RF-LIFT",
+   "end": "lost",
+   "reason": "jadwal"
+  },
+  {
+   "name": "Galih Santoso",
+   "sex": "male",
+   "birth": "1987-12-14",
+   "phone": "+6281100021027",
+   "branch": "KMG",
+   "source": "referral",
+   "day": -19,
+   "wants": "SVC-LASER-TONE",
+   "end": "converted",
+   "visit": -16
+  },
+  {
+   "name": "Hanifa Zahrani",
+   "sex": "female",
+   "birth": "1999-02-03",
+   "phone": "+6281100021028",
+   "branch": "KMG",
+   "source": "ads",
+   "day": -13,
+   "wants": "SVC-FAC-GLOW",
+   "end": "converted",
+   "visit": -10
+  },
+  {
+   "name": "Bagus Prihantono",
+   "sex": "male",
+   "birth": "1986-05-02",
+   "phone": "+6281100021046",
+   "branch": "MNT",
+   "source": "other",
+   "day": -11,
+   "wants": "SVC-KONSUL",
+   "end": "lost",
+   "reason": "lainnya",
+   "note": "Pindah tugas ke luar kota"
+  },
+  {
+   "name": "Intan Permatasari",
+   "sex": "female",
+   "birth": "1985-06-30",
+   "phone": "+6281100021029",
+   "branch": "MNT",
+   "source": "instagram",
+   "day": -9,
+   "wants": "SVC-INJ-TOXIN",
+   "end": "converted",
+   "visit": -4
+  },
+  {
+   "name": "Jihan Azzahra",
+   "sex": "female",
+   "birth": "1993-08-17",
+   "phone": "+6281100021030",
+   "branch": "KMG",
+   "source": "whatsapp",
+   "day": -7,
+   "wants": "SVC-LASER-PICO",
+   "end": "converted",
+   "visit": -4
+  },
+  {
+   "name": "Sari Widayati",
+   "sex": "female",
+   "birth": "1984-05-02",
+   "phone": "+6281100021010",
+   "branch": "KMG",
+   "source": "phone",
+   "day": -6,
+   "wants": "SVC-INJ-FILLER",
+   "end": "lost",
+   "reason": "harga",
+   "note": "Menunda karena anggaran bulan ini belum sesuai"
+  },
+  {
+   "name": "Kurniawan Hadi",
+   "sex": "male",
+   "birth": "1991-10-10",
+   "phone": "+6281100021031",
+   "branch": "MNT",
+   "source": "phone",
+   "day": -5,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "converted",
+   "visit": -3
+  },
+  {
+   "name": "Yudha Baskara",
+   "sex": "male",
+   "birth": "1994-05-02",
+   "phone": "+6281100021004",
+   "branch": "MNT",
+   "source": "tiktok",
+   "day": -4,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "contacted",
+   "result": "tidak_merespons",
+   "next": 0,
+   "note": "Belum mengangkat telepon, coba lewat pesan"
+  },
+  {
+   "name": "Laras Setyowati",
+   "sex": "female",
+   "birth": "1995-05-23",
+   "phone": "+6281100021032",
+   "branch": "KMG",
+   "source": "website",
+   "day": -3,
+   "wants": "SVC-LASER-TONE",
+   "end": "arrived",
+   "visit": -1
+  },
+  {
+   "name": "Maudy Kartikasari",
+   "sex": "female",
+   "birth": "1997-07-07",
+   "phone": "+6281100021033",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": -3,
+   "wants": "SVC-FAC-GLOW",
+   "end": "booked",
+   "books": [
+    4,
+    5,
+    6
+   ]
+  },
+  {
+   "name": "Rista Maulidya",
+   "sex": "female",
+   "birth": "1992-05-02",
+   "phone": "+6281100021003",
+   "branch": "KMG",
+   "source": "whatsapp",
+   "day": -2,
+   "wants": "SVC-LASER-PICO",
+   "end": "contacted",
+   "result": "minta_dihubungi_lagi",
+   "next": 0,
+   "note": "Minta ditelepon lagi hari ini untuk memilih jadwal laser akhir pekan"
+  },
+  {
+   "name": "Salsabila Hutomo",
+   "sex": "female",
+   "birth": "2003-01-04",
+   "phone": "+6281100020109",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": -2,
+   "wants": "SVC-KONSUL",
+   "end": "booked",
+   "books": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "name": "Prita Sarasati",
+   "sex": "female",
+   "birth": "1990-05-02",
+   "phone": "+6281100021005",
+   "branch": "KMG",
+   "source": "referral",
+   "day": -1,
+   "wants": "SVC-PEEL-BRIGHT",
+   "end": "contacted",
+   "result": "minta_dihubungi_lagi",
+   "next": 3,
+   "note": "Sedang dinas ke luar kota, minta dikabari tiga hari lagi"
+  },
+  {
+   "name": "Cahyo Purnomo",
+   "sex": "male",
+   "birth": "1994-01-06",
+   "phone": "+6281100020110",
+   "branch": "MNT",
+   "source": "ads",
+   "day": -1,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "booked",
+   "books": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "name": "Tania Wiraguna",
+   "sex": "female",
+   "birth": "1996-12-01",
+   "phone": "+6281100021034",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": 0,
+   "wants": "SVC-FAC-GLOW",
+   "end": "converted",
+   "at": 1,
+   "visit": 0
+  },
+  {
+   "name": "Umar Hakim",
+   "sex": "male",
+   "birth": "1988-02-20",
+   "phone": "+6281100021035",
+   "branch": "MNT",
+   "source": "website",
+   "day": 0,
+   "wants": "SVC-FAC-HYDRA",
+   "end": "converted",
+   "at": 3,
+   "visit": 0
+  },
+  {
+   "name": "Satria Nugraha",
+   "sex": "male",
+   "birth": "1995-09-15",
+   "phone": "+6281100021036",
+   "branch": "KMG",
+   "source": "referral",
+   "day": 0,
+   "wants": "SVC-FAC-ACNE",
+   "end": "arrived",
+   "at": 20,
+   "visit": 0
+  },
+  {
+   "name": "Rania Salsabila",
+   "sex": "female",
+   "birth": "1998-03-29",
+   "phone": "+6281100021037",
+   "branch": "MNT",
+   "source": "tiktok",
+   "day": 0,
+   "wants": "SVC-FAC-GLOW",
+   "end": "booked",
+   "at": 45,
+   "books": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "Oktavia Lestari",
+   "sex": "female",
+   "birth": "1994-10-09",
+   "phone": "+6281100021038",
+   "branch": "KMG",
+   "source": "ads",
+   "day": 0,
+   "wants": "SVC-LASER-TONE",
+   "end": "booked",
+   "at": 80,
+   "books": [
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "name": "Panji Saputro",
+   "sex": "male",
+   "birth": "1992-05-02",
+   "phone": "+6281100021039",
+   "branch": "MNT",
+   "source": "phone",
+   "day": 0,
+   "wants": "SVC-FAC-ACNE",
+   "end": "contacted",
+   "at": 130,
+   "result": "dijawab",
+   "note": "Masih memilih hari, dikirimi pilihan jadwal"
+  },
+  {
+   "name": "Mona Anggadita",
+   "sex": "female",
+   "birth": "1991-05-02",
+   "phone": "+6281100021001",
+   "branch": "KMG",
+   "source": "instagram",
+   "day": 0,
+   "wants": "SVC-FAC-GLOW",
+   "end": "new",
+   "at": 262
+  },
+  {
+   "name": "Ferry Gunarto",
+   "sex": "male",
+   "birth": "1987-05-02",
+   "phone": "+6281100021002",
+   "branch": "MNT",
+   "source": "website",
+   "day": 0,
+   "wants": "SVC-KONSUL",
+   "end": "new",
+   "at": 288
+  }
+ ],
+ "talks": [
+  {
+   "no": "21107",
+   "name": "Aulia Rahmadanti",
+   "branch": "KMG",
+   "day": -9,
+   "time": "10:20",
+   "end": "closed",
+   "labels": [
+    "kesan"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Kak, terima kasih ya kemarin dilayani dengan sabar."
+    ],
+    [
+     "out",
+     7,
+     "Terima kasih kembali Kak Aulia. Kami senang mendengarnya."
+    ]
+   ]
+  },
+  {
+   "no": "21109",
+   "name": "Bimo Prasetya",
+   "branch": "MNT",
+   "day": -5,
+   "time": "13:10",
+   "end": "closed",
+   "labels": [
+    "harga"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Konsultasi dokter berapa biayanya?"
+    ],
+    [
+     "out",
+     12,
+     "Halo Kak Bimo, konsultasi dokter Rp250.000 dan sudah termasuk pemeriksaan kulit."
+    ],
+    [
+     "in",
+     9,
+     "Baik, saya pikirkan dulu."
+    ]
+   ]
+  },
+  {
+   "no": "21106",
+   "name": "Gilang Mahesa",
+   "branch": "MNT",
+   "day": -1,
+   "time": "16:40",
+   "end": "closed",
+   "labels": [
+    "lokasi"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Permisi, apakah di Menteng ada area parkir motor dan mobil?"
+    ],
+    [
+     "out",
+     20,
+     "Halo Kak Gilang. Ada parkir mobil dan motor di halaman depan. Bila penuh, petugas kami siap membantu."
+    ]
+   ]
+  },
+  {
+   "no": "21030",
+   "name": "Jihan Azzahra",
+   "branch": "KMG",
+   "day": -2,
+   "time": "11:15",
+   "end": "answered",
+   "say": [
+    [
+     "in",
+     0,
+     "Kak, pipi saya masih agak merah setelah laser. Boleh pakai bedak?"
+    ],
+    [
+     "out",
+     6,
+     "Halo Kak Jihan. Perawat kami akan menelepon hari ini untuk memastikan kondisinya. Sementara itu cukup pelembap dan tabir surya dulu ya."
+    ]
+   ]
+  },
+  {
+   "no": "20101",
+   "name": "Nirmala Puspadewi",
+   "branch": "KMG",
+   "day": 0,
+   "at": 70,
+   "end": "answered",
+   "labels": [
+    "jadwal"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Selamat pagi, saya mau memastikan jadwal sesi laser ketiga saya."
+    ],
+    [
+     "out",
+     9,
+     "Selamat pagi Bu Nirmala. Jadwalnya sudah tercatat. Mohon datang 10 menit lebih awal dan tidak memakai produk berpewangi."
+    ]
+   ]
+  },
+  {
+   "no": "21105",
+   "name": "Salma Faradiba",
+   "branch": "KMG",
+   "day": 0,
+   "at": 120,
+   "end": "answered",
+   "labels": [
+    "bukti_bayar"
+   ],
+   "note": "Teruskan ke front office Kemang untuk pencatatan DP.",
+   "say": [
+    [
+     "in",
+     0,
+     "Kak, saya sudah transfer DP Rp300.000 untuk laser minggu depan."
+    ],
+    [
+     "out",
+     15,
+     "Terima kasih Kak Salma. Kami teruskan ke kasir untuk diperiksa dan kami kabari setelah dicatat."
+    ]
+   ]
+  },
+  {
+   "no": "21102",
+   "name": "Ardi Nugrahadi",
+   "branch": "MNT",
+   "day": 0,
+   "at": 205,
+   "end": "open",
+   "assign": true,
+   "labels": [
+    "konsultasi"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Selamat siang, saya ingin tanya beda Facial Glow dan Hydra Deep Cleansing."
+    ],
+    [
+     "out",
+     6,
+     "Halo Kak Ardi. Hydra Deep Cleansing fokus membersihkan pori, Facial Glow membantu wajah tampak lebih cerah. Yang cocok ditentukan setelah kulit diperiksa. Mau kami cekkan jadwal di Menteng?"
+    ],
+    [
+     "in",
+     14,
+     "Kalau Sabtu pagi jam 10.00 di Menteng ada kosong?"
+    ]
+   ]
+  },
+  {
+   "no": "21104",
+   "name": "Taufik Darmawan",
+   "branch": "MNT",
+   "day": 0,
+   "at": 246,
+   "end": "open",
+   "labels": [
+    "ubah_jadwal"
+   ],
+   "note": "Menunggu pilihan waktu pengganti.",
+   "say": [
+    [
+     "in",
+     0,
+     "Kak, janji saya besok bisa dipindah ke sore?"
+    ]
+   ]
+  },
+  {
+   "no": "21101",
+   "name": "Vina Kustandi",
+   "branch": "KMG",
+   "day": 0,
+   "at": 271,
+   "end": "open",
+   "labels": [
+    "jadwal"
+   ],
+   "say": [
+    [
+     "in",
+     0,
+     "Halo, apakah hari ini masih ada jadwal konsultasi dokter di Kemang?"
+    ]
+   ]
+  },
+  {
+   "no": "21108",
+   "name": "Lia Oktariani",
+   "branch": "MNT",
+   "day": 0,
+   "at": 289,
+   "end": "open",
+   "labels": [
+    "keluhan_kulit"
+   ],
+   "note": "Jangan memberi saran medis lewat pesan. Minta perawat menelepon hari ini.",
+   "say": [
+    [
+     "in",
+     0,
+     "Kak, setelah peeling kemarin pipi agak perih waktu kena air. Apakah perlu datang kontrol?"
+    ]
+   ]
+  }
+ ],
+ "replies": [
+  [
+   null,
+   "Jam buka",
+   "Halo {nama}, cabang kami di Kemang dan Menteng buka setiap hari pukul 08.00 sampai 20.30 WIB. Hari apa yang cocok untuk Anda?"
+  ],
+  [
+   "KMG",
+   "Parkir Kemang",
+   "Halo {nama}, tersedia area parkir di depan gedung {cabang}. Petugas kami siap membantu saat Anda tiba."
+  ],
+  [
+   "MNT",
+   "Parkir Menteng",
+   "Halo {nama}, tersedia parkir mobil dan motor di halaman depan {cabang}. Bila penuh, petugas kami siap membantu."
+  ],
+  [
+   null,
+   "Ketentuan DP laser",
+   "Halo {nama}, jadwal laser dikunci dengan DP Rp300.000 yang langsung mengurangi tagihan saat kunjungan."
+  ],
+  [
+   null,
+   "Bukti transfer diterima",
+   "Terima kasih {nama}. Bukti transfer kami teruskan ke kasir untuk diperiksa. Kami kabari setelah pencatatan selesai."
+  ],
+  [
+   null,
+   "Keluhan setelah tindakan",
+   "Halo {nama}, untuk keluhan kulit setelah tindakan, dokter perlu melihat langsung agar penanganannya tepat. Kami bantu jadwalkan telepon atau kontrol hari ini."
+  ]
+ ],
+ "templates": [
+  [
+   "pengingat_dp",
+   "utility",
+   2,
+   "Halo {{1}}, jadwal tindakan Anda pada {{2}} menunggu pembayaran DP. Balas pesan ini bila perlu bantuan."
+  ],
+  [
+   "info_ubah_jadwal",
+   "utility",
+   2,
+   "Halo {{1}}, jadwal Anda pada {{2}} perlu disesuaikan karena perubahan petugas di cabang. Balas pesan ini untuk memilih waktu pengganti."
+  ],
+  [
+   "pengingat_kontrol",
+   "utility",
+   2,
+   "Halo {{1}}, waktunya kontrol sekitar {{2}}. Balas pesan ini untuk memilih waktu yang nyaman."
+  ]
+ ],
+ "complaints": [
+  {
+   "who": "nirmala",
+   "day": -34,
+   "kind": "klinis",
+   "source": "staff_flag",
+   "triage": "hijau",
+   "text": "Kering ringan di sisi hidung empat hari setelah facial",
+   "done": [
+    "edukasi",
+    "Dianjurkan pelembap dua kali sehari; kulit kembali tenang"
+   ]
+  },
+  {
+   "who": "haryanto",
+   "day": -22,
+   "kind": "layanan",
+   "source": "staff_flag",
+   "category": "tagihan",
+   "text": "Pasien menanyakan selisih harga sebelum dan sesudah promo",
+   "done": [
+    "penjelasan",
+    "Rincian potongan dan struk dijelaskan langsung; pasien menerima"
+   ]
+  },
+  {
+   "who": "raka",
+   "day": -19,
+   "kind": "layanan",
+   "source": "staff_flag",
+   "category": "waktu_tunggu",
+   "text": "Menunggu 35 menit dari jam janji karena ruang tindakan sebelumnya mundur",
+   "done": [
+    "penjelasan",
+    "Permintaan maaf disampaikan; janji berikutnya diberi jarak lebih longgar"
+   ]
+  },
+  {
+   "who": "keisha",
+   "day": -15,
+   "kind": "layanan",
+   "source": "staff_flag",
+   "category": "lainnya",
+   "text": "Wali meminta jadwal digeser ke pagi agar tidak mengganggu sekolah",
+   "done": [
+    "jadwal_ulang",
+    "Jadwal baru di hari libur sekolah disetujui wali"
+   ]
+  },
+  {
+   "who": "endang",
+   "day": -18,
+   "kind": "klinis",
+   "source": "pharmacist",
+   "triage": "hijau",
+   "text": "Kulit agak kering setelah memakai toner tiga kali seminggu",
+   "done": [
+    "edukasi",
+    "Pemakaian diturunkan menjadi dua kali seminggu; keluhan membaik"
+   ]
+  },
+  {
+   "who": "karmila",
+   "day": -3,
+   "kind": "klinis",
+   "source": "staff_flag",
+   "triage": "kuning",
+   "text": "Gatal ringan di rahang setelah memakai pelembap baru",
+   "about": "produk",
+   "call": [
+    "whatsapp",
+    true,
+    "Diminta berhenti memakai dulu. Dihubungi lagi hari ini.",
+    0
+   ]
+  },
+  {
+   "who": "Dianita Kusnandar",
+   "day": -2,
+   "at": "15:20",
+   "kind": "klinis",
+   "source": "staff_flag",
+   "triage": "merah",
+   "text": "Kemerahan berat di pipi saat peeling, tindakan langsung dihentikan dan pasien dipantau",
+   "about": "tindakan",
+   "call": [
+    "telepon",
+    true,
+    "Rasa hangat berkurang, masih agak merah. Dipantau lagi hari ini.",
+    0
+   ]
+  },
+  {
+   "who": "tegar",
+   "day": -1,
+   "kind": "layanan",
+   "source": "staff_flag",
+   "category": "sikap_staf",
+   "text": "Pasien merasa ketentuan DP kurang jelas dijelaskan di telepon",
+   "call": [
+    "telepon",
+    false,
+    "Belum tersambung, dicoba lagi besok.",
+    1
+   ]
+  },
+  {
+   "who": "Laras Setyowati",
+   "day": 0,
+   "at": 150,
+   "kind": "klinis",
+   "source": "staff_flag",
+   "triage": "kuning",
+   "text": "Pipi hangat dan sedikit merah sehari setelah laser"
+  },
+  {
+   "who": "Kurniawan Hadi",
+   "day": 0,
+   "at": 190,
+   "kind": "layanan",
+   "source": "staff_flag",
+   "category": "waktu_tunggu",
+   "text": "Pasien meminta penjelasan karena antre lebih dari 30 menit"
+  }
+ ],
+ "incidents": [
+  {
+   "branch": "MNT",
+   "day": -28,
+   "time": "19:55",
+   "cls": "kpc",
+   "text": "Pintu lemari pendingin apotek tidak rapat beberapa menit saat tutup",
+   "act": "Pintu ditutup rapat, suhu dipantau sampai normal kembali 15 menit kemudian",
+   "look": "Karet pintu kering sehingga perlu ditekan saat menutup",
+   "cause": "Karet pintu lemari pendingin sudah aus",
+   "fix": "Karet pintu diganti dan cek pintu masuk daftar tutup malam"
+  },
+  {
+   "branch": "KMG",
+   "day": -20,
+   "time": "16:40",
+   "cls": "ktc",
+   "text": "Botol contoh tanpa tanggal buka ditemukan di meja konsultasi, belum dipakai",
+   "act": "Botol langsung ditarik dan dimusnahkan",
+   "look": "Pemeriksaan mingguan meja konsultasi",
+   "cause": "Tanggal buka tidak ditulis saat botol dikeluarkan",
+   "fix": "Stiker tanggal buka wajib ditempel sebelum botol diletakkan di meja"
+  },
+  {
+   "branch": "KMG",
+   "day": -9,
+   "time": "11:20",
+   "cls": "knc",
+   "text": "Set alat ekstraksi hampir diambil dari baki yang belum steril",
+   "act": "Set dikembalikan ke ruang sterilisasi dan diganti set tersegel",
+   "look": "Rak bersih dan rak tunggu berdiri terlalu dekat",
+   "cause": "Penanda area bersih kurang jelas"
+  },
+  {
+   "branch": "MNT",
+   "day": -2,
+   "time": "15:40",
+   "cls": "ktd",
+   "who": "Dianita Kusnandar",
+   "text": "Kemerahan berat muncul lebih cepat saat peeling",
+   "act": "Cairan dinetralkan, dikompres dingin 15 menit, dokter memeriksa sebelum pasien pulang"
+  },
+  {
+   "branch": "MNT",
+   "day": 0,
+   "at": 110,
+   "cls": "kpc",
+   "text": "Ruang Tindakan B terasa lebih hangat dari biasanya sebelum jadwal mulai",
+   "act": "Pendingin ruangan diperiksa, pasien dialihkan ke Ruang Tindakan A"
+  },
+  {
+   "branch": "KMG",
+   "day": 0,
+   "at": 175,
+   "cls": "knc",
+   "text": "Dua pot pelembap berbeda ukuran hampir tertukar saat rak apotek ditata",
+   "act": "Kode produk diperiksa ulang sebelum diserahkan"
+  }
+ ]
+}

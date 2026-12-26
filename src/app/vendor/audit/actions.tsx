@@ -1,17 +1,16 @@
 "use client";
-// Konsol Vendor › Audit Vendor CSV export control (RATE-5, UX-47; T-129 + HYG-024).
+// Konsol Pengelola › Catatan Aktivitas CSV export button (RATE-5, UX-47; T-129 + HYG-024): the filters the page has applied.
 // Posts exact application/json to /vendor/api/console/audit-export and shows UI-5 step-up / quota / limit states.
+import { Download } from "lucide-react";
 import { useState } from "react";
+import { OTHER_SESSION, pageSession, sendJson, STEP_UP_NEEDED, stepUp } from "../_lib/step-up";
 import s from "../_lib/console.module.css";
 
-// "1 Des 2026" for a chosen YYYY-MM-DD (a calendar date, so formatted in UTC to keep the same day).
-const DAY = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
-const showDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? DAY.format(new Date(`${d}T00:00:00Z`)) : d);
-
 const COPY: Record<string, string> = {
-  totp_not_verified: "Verifikasi dua langkah Anda sudah lebih dari 10 menit. Keluar lalu masuk kembali untuk melanjutkan.",
-  role_not_held: "Peran Anda tidak mengizinkan ekspor log audit.",
-  ip_not_allowed: "Ekspor audit hanya dari jaringan kantor vendor.",
+  totp_not_verified: STEP_UP_NEEDED,
+  other_session: OTHER_SESSION,
+  role_not_held: "Peran Anda tidak mengizinkan mengunduh catatan aktivitas.",
+  ip_not_allowed: "Unduhan hanya bisa dari jaringan kantor KlinikMu.",
   rate_limited: "Batas ekspor 5 kali per 5 menit tercapai. Tunggu beberapa menit lalu coba lagi.",
   row_limit_exceeded: "Jumlah baris melebihi batas 10.000 baris. Persempit rentang tanggal atau pilih satu klinik.",
   invalid_range: "Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.",
@@ -21,18 +20,19 @@ const COPY: Record<string, string> = {
   ERR_UNAUTHENTICATED: "Sesi Anda berakhir. Masuk kembali.",
 };
 
-export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId: string | null; from?: string | null; to?: string | null }) {
-  const [fromDate, setFromDate] = useState(from ?? "");
-  const [toDate, setToDate] = useState(to ?? "");
+export function AuditExportForm({ tenantId, from = null, to = null, role = null, outcome = null, staffId = null }: {
+  tenantId: string | null; from?: string | null; to?: string | null; role?: string | null; outcome?: string | null; staffId?: string | null;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setNotice(null);
-    if (fromDate && toDate && fromDate > toDate) {
+    if (from && to && from > to) {
       setError(COPY.invalid_range);
       return;
     }
@@ -40,18 +40,21 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
     try {
       const payload: Record<string, unknown> = {
         ...(tenantId ? { tenantId } : {}),
-        ...(fromDate ? { from: `${fromDate}T00:00:00+07:00` } : {}),
-        ...(toDate ? { to: `${toDate}T23:59:59.999999+07:00` } : {}),
+        ...(from ? { from: `${from}T00:00:00+07:00` } : {}),
+        ...(to ? { to: `${to}T23:59:59.999999+07:00` } : {}),
+        ...(role ? { role } : {}), ...(outcome ? { outcome } : {}), ...(staffId ? { staffId } : {}),
       };
-      const res = await fetch("/vendor/api/console/audit-export", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const session = pageSession();
+      const ask = () => sendJson("audit-export", payload, session);
+      const refusal = async (r: Response) => (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      let res = await ask();
+      let data = res.ok ? {} : await refusal(res);
+      if (data.reason === "totp_not_verified" && (await stepUp())) {
+        res = await ask();
+        data = res.ok ? {} : await refusal(res);
+      }
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        setError(COPY[String(data.reason)] ?? COPY[String(data.code)] ?? "Ekspor audit tidak dapat diproses. Coba Lagi.");
+        setError(COPY[String(data.reason)] ?? COPY[String(data.code)] ?? "Unduhan tidak dapat diproses. Coba Lagi.");
         return;
       }
       const csv = await res.text();
@@ -60,12 +63,12 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
       try {
         const a = document.createElement("a");
         a.href = url;
-        a.download = "audit-vendor.csv";
+        a.download = "catatan-aktivitas.csv";
         a.click();
       } finally {
         URL.revokeObjectURL(url);
       }
-      setNotice("File audit-vendor.csv berhasil diunduh.");
+      setNotice("Berkas catatan-aktivitas.csv diunduh.");
     } catch {
       setError("Koneksi terputus. Coba Lagi.");
     } finally {
@@ -74,30 +77,14 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
   }
 
   return (
-    <form method="post" className={s.form} onSubmit={onSubmit} aria-label="Ekspor CSV audit vendor">
-      <h2 className={s.sectionTitle}>Ekspor CSV</h2>
-      <div className={s.row2}>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="audit-from">Dari tanggal (WIB)</label>
-          <input id="audit-from" className={s.input} type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="audit-to">Sampai tanggal (WIB)</label>
-          <input id="audit-to" className={s.input} type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-        </div>
-      </div>
-      {/* The native date field shows the browser's own mask; the chosen period is echoed in the house format. */}
-      <p className={s.help} aria-live="polite">
-        Periode: {fromDate ? showDay(fromDate) : "awal"} – {toDate ? showDay(toDate) : "hari ini"}
-      </p>
-      <p className={s.help}>Perlu verifikasi dua langkah dalam 10 menit terakhir. Maksimal 10.000 baris dan 5 ekspor per 5 menit.</p>
-      {error ? <p className={s.alert} role="alert">{error}</p> : null}
-      {notice ? <p className={s.notice} role="status">{notice}</p> : null}
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} disabled={busy} aria-disabled={busy}>
-          {busy ? "Menyiapkan CSV..." : "Unduh CSV Audit"}
-        </button>
-      </div>
+    // `contents`: the button and the message are items of the page's title row; a message takes its own line, so the button never moves.
+    <form method="post" className="contents" onSubmit={onSubmit} aria-label="Unduh CSV catatan aktivitas">
+      <button type="submit" className={s.plain} aria-disabled={busy} aria-busy={busy}>
+        <Download aria-hidden="true" className="size-4 shrink-0" />
+        {busy ? "Menyiapkan CSV…" : "Unduh CSV"}
+      </button>
+      {error ? <p className={`${s.alert} basis-full`} role="alert">{error}</p> : null}
+      {notice ? <p className={`${s.notice} basis-full`} role="status">{notice}</p> : null}
     </form>
   );
 }

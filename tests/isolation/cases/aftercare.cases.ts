@@ -10,7 +10,9 @@ import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { NextRequest } from "next/server";
 import { handleAftercarePost } from "../../../src/app/api/v1/public/aftercare/handler";
-import { aftercarePage, sendAftercareOtp, verifyAftercareOtp } from "../../../src/modules/crm/aftercare/aftercare";
+import { handleScorePost } from "../../../src/app/api/v1/public/aftercare/nilai/handler";
+import { surveyPage } from "../../../src/modules/crm/surveys/surveys";
+import { aftercarePage, sendAftercareOtp, sessionCookie, verifyAftercareOtp } from "../../../src/modules/crm/aftercare/aftercare";
 import { RECORDED_TEMPLATES } from "../../../src/modules/messaging/inbox/fixtures";
 import { syncTemplates } from "../../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort } from "../../../src/modules/messaging/inbox/mock";
@@ -134,6 +136,18 @@ async function victim(env: IsolationEnv) {
   env.victimSecret(l.name);
   return l;
 }
+/** A closed visit with the link of its receipt; the branch carries the clinic's id, so the page can be told apart. */
+async function question(env: IsolationEnv, x: { tenantId: string; branchId: string }) {
+  const token = crypto.randomUUID().replaceAll("-", "");
+  const { staffId } = await member(env, x.tenantId, x.branchId, "fo_cashier");
+  const branch = (await env.owner.query(`insert into branches (tenant_id, code, name, timezone, address) values ($1, $2, $3, 'Asia/Jakarta', 'Jl. Uji') returning id`,
+    [x.tenantId, `NL${token.slice(0, 4).toUpperCase()}`, `Z Nilai ${x.tenantId}`])).rows[0].id;
+  const pt = (await env.owner.query(`insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+    values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Nilai', '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture', 'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id`, [x.tenantId, x.branchId, staffId])).rows[0].id;
+  const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, doctor, treatment) values ($1, $2, $3, 'walk_in', $4, 'done', 'done') returning id`, [x.tenantId, branch, pt, staffId])).rows[0].id;
+  await env.owner.query(`insert into survey_links (tenant_id, branch_id, visit_id, token, expires_at) values ($1, $2, $3, $4, now() + interval '1 day')`, [x.tenantId, branch, visit, token]);
+  return token;
+}
 const own = (env: IsolationEnv) => env.actor.tenantId === env.victim.tenantId;
 
 export default defineCases(
@@ -223,7 +237,7 @@ export default defineCases(
         );
         if (sendRes.status !== 200 || codes.length === 0) throw new Error(`aftercare route send failed: ${sendRes.status}`);
         const verifyRes = await postJson({ action: "verify", token: b.token, code: codes[0] });
-        const cookie = verifyRes.cookies.get("aftercare_session")?.value ?? null;
+        const cookie = verifyRes.cookies.get(sessionCookie(b.token))?.value ?? null;
         if (verifyRes.status !== 200 || !cookie) throw new Error("aftercare route verify did not issue session cookie");
         const page = await aftercarePage(env.app, b.token, cookie);
         return { status: 200, body: page as never };
@@ -231,7 +245,7 @@ export default defineCases(
       // Attacker A: guessing OTP against B's link via the real POST handler fails and sets no cookie
       const guessRes = await postJson({ action: "verify", token: b.token, code: "000000" });
       const guessBody = (await guessRes.json()) as Record<string, unknown>;
-      if (guessBody.step === "done" || guessRes.cookies.get("aftercare_session")) {
+      if (guessBody.step === "done" || guessRes.cookies.get(sessionCookie(b.token))) {
         throw new Error("aftercare route isolation: guessed OTP succeeded on victim link");
       }
       const a = await link(env, env.actor.tenantId, env.actor.branchId);
@@ -239,5 +253,24 @@ export default defineCases(
       const crossed = await aftercarePage(env.app, b.token, as_.session);
       if (crossed.state === "verified") throw new Error("aftercare isolation: attacker session opened victim link");
       return { status: guessRes.status, body: { verify: guessBody.step, state: crossed.state } as never };
+    } },
+  // The one question on the receipt (0597): the word of the address is the credential. As B its page names B's clinic; A holds only its own word, and an answer
+  // sent with a word nobody made writes nothing. The page never names a patient.
+  { kind: "route", id: "/aftercare/nilai/[token]", expect: "filtered", marker: (env) => `Z Nilai ${env.victim.tenantId}`,
+    async run(env) {
+      const [b, mine] = [await question(env, env.victim), await question(env, env.actor)];
+      env.victimSecret(b);
+      return { status: 200, body: (await surveyPage(env.app, mine)) as never };
+    } },
+  { kind: "route", id: "/api/v1/public/aftercare/nilai#route", expect: "filtered", marker: (env) => env.victim.tenantId,
+    async run(env) {
+      const token = await question(env, env.victim), used = own(env) ? token : "0".repeat(32);
+      const score = (origin: string) => handleScorePost(new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare/nilai", { method: "POST",
+        headers: { host: "booking.localhost:3000", origin, "content-type": "application/json" }, body: JSON.stringify({ token: used, score: 4 }) }), env.app, { DEPLOY_ENV: "local", BOOKING_HOST: "booking.localhost:3000" });
+      if ((await score("http://jahat.localhost")).status !== 403) throw new Error("survey answer accepted another origin");
+      const res = await score("http://booking.localhost:3000");
+      const rows = (await env.owner.query(`select s.tenant_id from surveys s join survey_links l on l.visit_id = s.visit_id where l.token = $1`, [token])).rows;
+      if (!own(env) && rows.length > 0) throw new Error("survey isolation: an unknown word wrote an answer");
+      return { status: res.status, body: { answer: await res.json(), rows } as never };
     } },
 );

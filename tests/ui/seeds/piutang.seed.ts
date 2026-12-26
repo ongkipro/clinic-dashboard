@@ -14,7 +14,8 @@ import { assignBranch, assignRole, createMembership, resolveContext, roleSource 
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { requestRefund } from "../../../src/modules/cashier/receivables/receivables";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
-import { CHECKS, type Check, handOver, prepareDispensing } from "../../../src/modules/pharmacy/pharmacy";
+import { CHECKS, type Check, prepareDispensing } from "../../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../../support/hand-over";
 import { createHarness, testPool } from "../../rls/harness";
 
 it("seeds the T-078 browser check", { timeout: 300_000 }, async () => {
@@ -117,8 +118,10 @@ it("seeds the T-078 browser check", { timeout: 300_000 }, async () => {
     where l.invoice_id = $1`, [invReturn])).rows[0].id as string;
   await as("ph", (db) => prepareDispensing(db, k(), linaDispensing));
   await as("ph", (db) => handOver(db, k(), linaDispensing, { checks: Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean> }));
+  // 0634: two bottles paid and not handed over: one refund of them waits at a time
+  const invPair = await paidVisit(await pat("Rani Lestari", "RM-0000000078006"), serum, 2, 333_000, true);
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, dewi, ayu, sari, invFacial, invSerum, cashRefund: cash.refund_id, cashApproval: cash.approval_id, rcv, rcv2, nina, invReturn, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, dewi, ayu, sari, invFacial, invSerum, cashRefund: cash.refund_id, cashApproval: cash.approval_id, rcv, rcv2, nina, invReturn, invPair, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

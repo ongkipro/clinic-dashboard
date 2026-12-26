@@ -118,10 +118,27 @@ describe("scenario PR-75: supplier return", () => {
 });
 
 describe("supplier master (open point 1)", () => {
+  it("two old names that differ only in spaces stay as they are: each can be changed and switched off, no third one joins them", async () => {
+    const old = async (name: string) => (await h.admin.query(`insert into suppliers (tenant_id, name, payment_terms_days, created_by, updated_by) values ($1, $2, 30, $3, $3) returning id`, [A.tenantId, name, OWN.staffId])).rows[0].id as string;
+    const [one, two] = [await old("PT Lama Jaya"), await old("pt   lama jaya")];
+    await as(PUR, (db) => saveSupplier(db, key(), two, { name: "pt lama jaya", phone: "081298765432" }));
+    await as(PUR, (db) => saveSupplier(db, key(), one, { name: "PT Lama Jaya", active: false }));
+    expect((await h.admin.query(`select name, phone, active from suppliers where id = any($1) order by name`, [[one, two]])).rows.sort((a, b) => Number(a.active) - Number(b.active)))
+      .toEqual([{ name: "PT Lama Jaya", phone: null, active: false }, { name: "pt   lama jaya", phone: "081298765432", active: true }]);
+    expect(await why(as(PUR, (db) => saveSupplier(db, key(), null, { name: "PT LAMA  JAYA" })))).toBe("ERR_VERSION_CONFLICT:duplicate_name");
+    expect(await why(as(PUR, (db) => saveSupplier(db, key(), SUP2, { name: "Pt Lama Jaya" })))).toBe("ERR_VERSION_CONFLICT:duplicate_name");
+    await as(PUR, (db) => saveSupplier(db, key(), two, { name: "PT Lama Jaya Cabang", phone: "081298765432" })); // the way out of the pair
+  });
+  it("two people who add the same supplier at once make one", async () => {
+    const both = await Promise.all(["PT Serentak Uji", "pt  serentak uji"].map((name) => why(as(PUR, (db) => saveSupplier(db, key(), null, { name })).then(() => "saved" as never))));
+    expect(both.filter((x) => x === "ERR_VERSION_CONFLICT:duplicate_name")).toHaveLength(1);
+    expect((await h.admin.query(`select count(*)::int c from suppliers where tenant_id = $1 and lower(name) like 'pt%serentak uji'`, [A.tenantId])).rows[0].c).toBe(1);
+  });
   it("purchasing, admin pusat, owner write; unique name; never deleted; deactivated suppliers deliver nothing", async () => {
     for (const p of [PH, MGR, FIN, AUD, FO]) expect(await code(as(p, (db) => saveSupplier(db, key(), null, { name: `Pemasok ${p.role}` })))).toBe("ERR_FORBIDDEN");
     expect(await code(as(BPUR, (db) => saveSupplier(db, key(), SUP, { name: "Ambil alih" })))).toBe("ERR_NOT_FOUND");
     expect(await why(as(ADM, (db) => saveSupplier(db, key(), null, { name: "  pt farma sintetis " })))).toBe("ERR_VERSION_CONFLICT:duplicate_name");
+    for (const name of ["PT  Farma   Sintetis", "pt farma\u00a0sintetis"]) expect(await why(as(ADM, (db) => saveSupplier(db, key(), null, { name }))), name).toBe("ERR_VERSION_CONFLICT:duplicate_name");
     for (const unitCost of [1.5, -1, Number.NaN, 2_000_000_000]) expect(await code(recv(PUR, SUP, item, "UC-X", "1", unitCost, A.b1)), String(unitCost)).toBe("ERR_INVALID_INPUT");
     expect(await code(as(OWN, (db) => saveSupplier(db, key(), null, { name: "PT Npwp Salah", npwp: "12345" })))).toBe("ERR_INVALID_INPUT");
     expect(await code(as(OWN, (db) => saveSupplier(db, key(), null, { name: "PT Tempo", paymentTermsDays: 181 })))).toBe("ERR_INVALID_INPUT");

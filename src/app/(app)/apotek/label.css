@@ -1,0 +1,91 @@
+/* The etiket on its sticker (label-stickers.tsx): black on white in real mm, on the screen as on the paper. The lines are measured on the
+   screen, so both use the same metrics (geometricPrecision). While it is on a page, only the stickers are printed, one on each page. */
+[data-etiket] {
+  color: #000;
+  font-size: 7pt;
+  line-height: 1.2;
+  text-rendering: geometricPrecision;
+  overflow-wrap: anywhere;
+}
+[data-etiket="76"] {
+  font-size: 9pt;
+}
+[data-etiket] p {
+  margin: 0;
+  padding: 0 0 0.35mm;
+}
+[data-etiket="76"] p {
+  padding: 0.4mm 0;
+}
+[data-etiket] [data-line="clinic"] {
+  font-weight: 700;
+}
+[data-etiket="76"] [data-line="clinic"] {
+  font-size: 10pt;
+  text-align: center;
+}
+[data-etiket] [data-line="name"] {
+  font-size: 1.08em;
+  font-weight: 700;
+}
+[data-etiket] [data-line="use"] {
+  font-size: 1.18em;
+  font-weight: 700;
+}
+[data-etiket] [data-line="box"] {
+  border: 0.3mm solid #000;
+  padding: 0.2mm 0;
+  text-align: center;
+  font-weight: 700;
+}
+[data-etiket] [data-line="count"] {
+  text-align: right;
+  font-weight: 700;
+}
+[data-etiket] [data-part="sticker"] {
+  box-sizing: border-box;
+  background: #fff;
+  transform-origin: 0 0;
+}
+[data-part="etiket-measure"] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media print {
+  [data-part="etiket-measure"] {
+    display: none !important;
+  }
+  :root:has([data-print="etiket"]) body *:not(:has([data-print="etiket"]), [data-print="etiket"], [data-print="etiket"] *) {
+    display: none !important;
+  }
+  :root:has([data-print="etiket"]),
+  :root:has([data-print="etiket"]) :is(:has([data-print="etiket"]), [data-print="etiket"], [data-part="etiket-frame"]) {
+    display: block !important;
+    position: static !important;
+    transform: none !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  [data-etiket] [data-part="sticker"] {
+    transform: none !important;
+    break-inside: avoid;
+    break-after: page;
+  }
+  [data-etiket] [data-part="etiket-frame"]:last-child [data-part="sticker"] {
+    break-after: auto;
+  }
+}

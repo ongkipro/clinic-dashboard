@@ -6,7 +6,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BranchSelect } from "@/components/shell/branch-select";
+import { FILTER_FORM, FilterFields } from "@/components/templates/list-toolbar";
 import { DetailPage, ListPage, type ListState, ReportTable, Row, RowList } from "@/components/templates/templates";
+import { NativeSelect } from "@/components/ui/native-select";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { VisitTrack } from "@/components/visit-track/visit-track";
 
 export const metadata: Metadata = { title: "Galeri Templat", robots: { index: false, follow: false } };
@@ -17,7 +21,7 @@ const STATES: Record<string, ListState> = {
   "filtered-empty": { kind: "filtered-empty", message: "Tidak ada janji untuk filter ini.", clearHref: "/dev/templat" },
   error: { kind: "error", message: "Koneksi terputus.", retryHref: "/dev/templat" },
   blocked: { kind: "blocked", reason: "Belum dibayar", unblock: "Kasir dapat menerima pembayaran" },
-  permission: { kind: "permission", object: "daftar pasien" },
+  permission: { kind: "permission", object: "daftar pasien", page: "/pasien/baru", role: "doctor" },
   rows: { kind: "rows" },
 };
 
@@ -31,16 +35,30 @@ async function Lists({ searchParams }: { searchParams: Promise<Record<string, st
       as="section"
       title="Hari Ini"
       primaryAction={{ label: "Pasien Datang", href: "/dev/templat" }}
-      search={{ name: "q", label: "Cari pasien, No. RM atau HP", action: "/dev/templat", keep: key === "rows" ? {} : { keadaan: key } }}
+      tabs={[
+        { label: "Hari Ini", href: "/dev/templat", active: true },
+        { label: "Antrean", href: "/dev/templat" },
+        { label: "Daftar Reservasi", href: "/dev/templat" },
+        { label: "Booking Online Masuk", href: "/dev/templat" },
+        { label: "Daftar Tunggu", href: "/dev/templat" },
+      ]}
+      branch={<BranchSelect ctx={{ b: "" }} branches={[{ id: "kmg", name: "Klinik Estetika Kemang" }, { id: "snp", name: "Klinik Estetika Senopati" }]} active="kmg" path="/dev/templat" />}
+      search={{ name: "q", label: "Cari nama atau kode", action: "/dev/templat", keep: key === "rows" ? {} : { keadaan: key } }}
       filters={[
-        { label: "Semua", href: "/dev/templat", active: key === "rows" },
-        { label: "Menunggu", href: "/dev/templat?keadaan=filtered-empty", active: key === "filtered-empty" },
-        { label: "Belum Bayar", href: "/dev/templat?keadaan=blocked", active: key === "blocked" },
+        { label: "Semua", href: "/dev/templat", active: key === "rows", count: 12 },
+        { label: "Menunggu", href: "/dev/templat?keadaan=filtered-empty", active: key === "filtered-empty", count: 0 },
+        { label: "Belum Bayar", href: "/dev/templat?keadaan=blocked", active: key === "blocked", count: 3 },
       ]}
       sort={[{ label: "Jam", href: "/dev/templat", active: true }, { label: "Nama", href: "/dev/templat" }]}
-      columns={[{ id: "jam", label: "Jam", visible: true }, { id: "bc", label: "BC", visible: false }]}
-      bulkActions={[{ label: "Kirim Pengingat", href: "/dev/templat" }]}
-      selectedCount={2}
+      toolbar={
+        <form method="get" action="/dev/templat" aria-label="Filter kunjungan" className={FILTER_FORM}>
+          <FilterFields applied={[{ label: "BC: Maya", clearHref: "/dev/templat" }]} resetHref="/dev/templat">
+            <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">BC
+              <NativeSelect name="bc" defaultValue="maya"><option value="">Semua BC</option><option value="maya">Maya</option></NativeSelect>
+            </label>
+          </FilterFields>
+        </form>
+      }
       exportHref="/dev/templat"
       state={STATES[key]}
     >
@@ -52,7 +70,7 @@ async function Lists({ searchParams }: { searchParams: Promise<Record<string, st
             blocker={`Menunggu pembayaran tambahan ${rupiah.format(350_000)}`}
           />
         </Row>
-        <Row href="/dev/templat" title="11.00 · Dewi Contoh" subtitle="Kontrol · Dr. Maya">
+        <Row href="/dev/templat" title="11.00 · Dewi Contoh" subtitle="Kontrol · Dr. Maya" badge={<StatusBadge tone="neutral">Terjadwal</StatusBadge>}>
           <VisitTrack summary states={{ Daftar: "selesai", Pendampingan: "tidak_perlu", Dokter: "berjalan" }} />
         </Row>
       </RowList>
@@ -63,7 +81,7 @@ async function Lists({ searchParams }: { searchParams: Promise<Record<string, st
 export default function TemplatPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (process.env.NODE_ENV === "production") notFound();
   return (
-    <main className="grid min-h-dvh gap-12 bg-[var(--bg-grouped)] px-4 pb-8 pt-[max(env(safe-area-inset-top),24px)] md:px-5">
+    <main className="min-[700px]:@container/page grid min-h-dvh grid-cols-[minmax(0,1fr)] gap-12 bg-[var(--bg-grouped)] px-4 pb-8 pt-[max(env(safe-area-inset-top),24px)] md:px-5">
       <section aria-labelledby="vt" className="mx-auto grid w-full max-w-[1100px] gap-4">
         <h2 id="vt" className="m-0 text-[1.18rem] font-semibold">Jalur Kunjungan</h2>
         <div className="grid gap-5 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
@@ -87,9 +105,11 @@ export default function TemplatPage({ searchParams }: { searchParams: Promise<Re
         subtitle="No. RM KMG-2026-000123 · 32 tahun · Cabang Kemang"
         status={{ tone: "warning", label: "Belum dibayar" }}
         primaryAction={{ label: "Tagih", href: "/dev/templat" }}
+        jump
         sections={[
           { id: "kunjungan", label: "Kunjungan", content: <p className="m-0">Peeling Wajah, sesi 2 dari 6.</p> },
           { id: "paket", label: "Paket & Saldo", content: <p className="m-0">Saldo {rupiah.format(1_250_000)}.</p> },
+          { id: "catatan", label: "Catatan", bare: true, content: <RowList label="Catatan"><Row href="/dev/templat" title="Hubungi kembali besok" /></RowList> },
         ]}
         timeline={[
           { at: "2026-11-02T03:30:00Z", label: "Pasien datang", detail: "Antrean A-012" },
@@ -103,6 +123,8 @@ export default function TemplatPage({ searchParams }: { searchParams: Promise<Re
           blocker={`Menunggu pembayaran tambahan ${rupiah.format(350_000)}`}
         />
       </DetailPage>
+      <DetailPage as="section" title="Shift Maya" related={[{ label: "Tagihan terbuka", href: "/dev/templat" }]} auditHref="/dev/templat"
+        sections={[{ id: "shift", label: "Ringkasan shift", content: <p className="m-0">Tanpa riwayat: tautan terkait satu baris di bawah judul.</p> }]} />
       <section className="mx-auto grid w-full max-w-[1100px] gap-4" aria-label="Contoh laporan">
         <h2 className="m-0 text-[1.18rem] font-semibold">Laporan Penjualan & Uang</h2>
         <ReportTable

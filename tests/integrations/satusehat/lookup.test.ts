@@ -17,9 +17,10 @@ import { openExam, saveExam } from "../../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../../src/modules/clinical/records/records";
 import { mockSatusehatPort, type MockSatusehat } from "../../../src/modules/integrations/satusehat/mock";
 import { LOOKUP_PURPOSE } from "../../../src/modules/integrations/satusehat/practitioner-lookup";
-import { linkPractitioner, practitionerLookupStatus, requestPractitionerLookup, runSatusehatSync, setCredentials }
+import { expirePractitionerLookups, linkPractitioner, practitionerLookupStatus, requestPractitionerLookup, runSatusehatSync, setCredentials }
   from "../../../src/modules/integrations/satusehat/satusehat";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { parseWorkerConfig, runWorkerCycle } from "../../../src/workers/runner";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
 import { stepUpForTests } from "../../support/step-up";
 
@@ -473,5 +474,52 @@ describe("TD-31 authority, replay, isolation", () => {
     // the manual link still works beside the lookup (DEC-113 (6))
     await as(OWN, (db) => linkPractitioner(db, key(), { staffId: DOC2.staffId, ihs: "N10009999" }));
     expect(await linkOf(DOC2.staffId)).toMatchObject({ source: "manual" });
+  });
+
+  // GAPS N14 (0208): runSatusehatSync, the only sweeper, is not scheduled. The worker cycle now clears what waits, without a claim or a call.
+  it("the scheduled sweep clears a sealed NIK past its 15 minutes, per clinic and once, and keeps an open request", async () => {
+    const [old, fresh] = [await person(A, "therapist"), await person(A, "therapist")];
+    const idFresh = await as(FH, (db) => requestPractitionerLookup(db, key(), { staffId: fresh.staffId, branchId: A.b1, nik: nik() }));
+    // a request typed 20 minutes ago, pending or taken by a worker that died
+    const stale = async (t: T, s: P, by: P, leased = false) => {
+      const id = (await h.admin.query(`insert into satusehat_practitioner_lookups (tenant_id, staff_id, branch_id, environment, nik_enc, command_key, requested_by, requested_as, requested_at, expires_at)
+        values ($1, $2, $3, 'sandbox', 'v1.1.aaaa.bbbb.cccc', $4, $5, 'facility_head', now() - interval '20 minutes', now() - interval '5 minutes') returning id`,
+        [t.tenantId, s.staffId, t.b1, key(), by.staffId])).rows[0].id as string;
+      if (leased) await h.admin.query(`update satusehat_practitioner_lookups set state = 'leased', lease_gen = 1, lease_until = now() where id = $1`, [id]);
+      return id;
+    };
+    const idA = await stale(A, old, FH, true);
+    const idB = await stale(B, BDOC, BFH);
+    const cfg = parseWorkerConfig({ WORKER_ID: "n14-nik", WORKER_HEARTBEAT_FILE: "" });
+    const cycle = async () => (await runWorkerCycle(worker, cfg, { tick: 0, lastMaintenanceAt: 0, lastDailyAt: Date.now() })).errors.filter((e) => e.job === "satusehat.lookup_expiry");
+    const audits = async (id: string) => (await h.admin.query(`select reason_code, service_identity from audit_events where object_id = $1 order by seq`, [id])).rows;
+
+    // one clinic's error leaves the other's work and reaches the heartbeat
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await h.admin.query(`create function n14_fault() returns trigger language plpgsql as $f$ begin
+      if new.tenant_id = '${A.tenantId}' then raise exception 'x' using errcode = 'P0001'; end if; return new; end $f$`);
+    await h.admin.query(`create trigger n14_fault before update on satusehat_practitioner_lookups for each row execute function n14_fault()`);
+    try {
+      expect(await cycle()).toEqual([{ phase: "maintenance", job: "satusehat.lookup_expiry", code: "tenant_failed" }]);
+    } finally {
+      quiet.mockRestore();
+      await h.admin.query(`drop trigger n14_fault on satusehat_practitioner_lookups`);
+      await h.admin.query(`drop function n14_fault()`);
+    }
+    expect(await row(idB)).toMatchObject({ state: "expired", nik_enc: null });
+    expect((await row(idA)).nik_enc).not.toBeNull();
+
+    // two workers at once: one audit row each, and nothing the second time
+    const both = await Promise.all([expirePractitionerLookups(worker), expirePractitionerLookups(app)]);
+    expect(both[0] + both[1]).toBe(1);
+    expect(await row(idA)).toMatchObject({ state: "expired", nik_enc: null, link_id: null });
+    expect(await cycle()).toEqual([]);
+    for (const id of [idA, idB]) expect(await audits(id)).toEqual([{ reason_code: "satusehat_lookup_expired", service_identity: "satusehat.worker" }]);
+    expect(await row(idFresh)).toMatchObject({ state: "pending", lease_gen: 0 }); // not claimed, not sent
+    expect((await row(idFresh)).nik_enc).toMatch(/^v1\./);
+    expect((await h.admin.query(`select count(*)::int c from satusehat_practitioner_lookups where nik_enc is not null and expires_at <= now()`)).rows[0].c).toBe(0);
+    // wrong login, wrong context, unknown clinic
+    expect(await code(as(OWN, (db) => db.query(`select satusehat_practitioner_lookup_expire_tenant($1)`, [B.tenantId])))).toBe("raw:42501");
+    expect((await worker.query(`select satusehat_practitioner_lookup_expire_tenant($1) n`, [crypto.randomUUID()])).rows[0].n).toBe(0);
   });
 });

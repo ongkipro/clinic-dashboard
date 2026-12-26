@@ -2,6 +2,8 @@
 // to ≤ 2048 px (full) and ≤ 480 px (thumbnail), and ALWAYS re-encode through a canvas, so no EXIF (GPS location, device data) reaches the
 // server. WebP first; where the canvas cannot encode WebP it silently returns PNG (Safari/iOS, WebKit bug 226950), so the blob's own type
 // is checked (never the user agent) and the image is encoded as JPEG instead. Native APIs only.
+import { cutOff } from "../../../../lib/whole-image";
+
 export const FULL_SIDE = 2048;
 export const THUMB_SIDE = 480;
 
@@ -46,11 +48,14 @@ async function encode(src: Source, side: number, webpQ: number, jpegQ: number): 
 
 export type Prepared = { full: Blob; thumb: Blob; width: number; height: number };
 // One decode, two encodes: the full image (WebP 0.82 / JPEG 0.85) and the thumbnail (WebP 0.72 / JPEG 0.75).
-export async function preparePhoto(file: Blob): Promise<Prepared> {
+// `small`: the longest side of the second one, when a page needs another size than the thumbnail.
+export async function preparePhoto(file: Blob, small = THUMB_SIDE): Promise<Prepared> {
+  // A browser draws a half-sent file as far as it goes and leaves the rest blank, without an error.
+  if (cutOff(new Uint8Array(await file.arrayBuffer()))) throw new Error("incomplete");
   const src = await decode(file);
   try {
     const full = await encode(src, FULL_SIDE, 0.82, 0.85);
-    const thumb = await encode(src, THUMB_SIDE, 0.72, 0.75);
+    const thumb = await encode(src, small, 0.72, 0.75);
     return { full: full.blob, thumb: thumb.blob, width: full.width, height: full.height };
   } finally {
     src.close();

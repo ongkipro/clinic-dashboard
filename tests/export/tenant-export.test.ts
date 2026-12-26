@@ -268,7 +268,7 @@ describe("T-122 tenant export PostgreSQL integration (PR-52, Findings #1–#9)",
     B = await setupTenant("B");
     seedA = await seedTenantData(A, "SENTINEL_ALPHA_901");
     await seedTenantData(B, "SENTINEL_BETA_902");
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await vendorClient?.end();
@@ -470,8 +470,10 @@ describe("T-122 tenant export PostgreSQL integration (PR-52, Findings #1–#9)",
     await h.admin.query(`update tenants_registry set lifecycle_state = 'exit' where id = $1`, [B.tenantId]);
     expect((await as(B.own, (db) => listTenantExports(db))).jobs.length).toBeGreaterThan(0);
     await h.admin.query(`update tenants_registry set lifecycle_state = 'closed' where id = $1`, [B.tenantId]);
-    expect(await errCode(as(B.own, (db) => listTenantExports(db)))).toBe("ERR_VERSION_CONFLICT:tenant_closed");
-    expect(await errCode(as(B.own, (db) => requestTenantExport(db, `exp-closed-${++seq}`, proof)))).toBe("ERR_VERSION_CONFLICT:tenant_closed");
+    // nobody enters a closed clinic any more (0458); a context opened before is refused by the functions themselves
+    await expect(as(B.own, (db) => listTenantExports(db))).rejects.toThrow("no active membership");
+    expect(await errCode(withTenantContext(app, ctxB, (db) => listTenantExports(db)))).toBe("ERR_VERSION_CONFLICT:tenant_closed");
+    expect(await errCode(withTenantContext(app, ctxB, (db) => requestTenantExport(db, `exp-closed-${++seq}`, proof)))).toBe("ERR_VERSION_CONFLICT:tenant_closed");
     expect(await errCode(releaseTenantExport(app, ctxB, genExpId, proof))).toBe("ERR_VERSION_CONFLICT:tenant_closed");
     await h.admin.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [B.tenantId]);
 

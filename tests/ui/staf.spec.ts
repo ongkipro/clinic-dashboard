@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -54,8 +55,10 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 
     // Invite a new front-desk staff member (the link is shown once).
@@ -64,7 +67,11 @@ async function run() {
     const sheet = page.getByRole("dialog", { name: "Undang Staf" });
     await sheet.getByLabel("Nama").fill("Dewi FO Baru");
     await sheet.getByLabel("Email").fill(seed.newEmail);
+    await sheet.getByRole("button", { name: "Buat Undangan" }).click(); // no role yet: refused, and what was typed stays
+    await sheet.getByRole("alert").waitFor();
+    flow.push(["a refused invitation keeps the name and email", (await sheet.getByLabel("Nama").inputValue()) === "Dewi FO Baru" && (await sheet.getByLabel("Email").inputValue()) === seed.newEmail]);
     await sheet.getByLabel("FO/Kasir").check();
+    await page.waitForTimeout(600); // the sheet scrolls this box to where the last press was: layer-press.ts holds a second press there for 450 ms
     await sheet.getByLabel("Cabang Kemang").check();
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${OUT}/undang-390.png` });
@@ -76,23 +83,23 @@ async function run() {
     await page.keyboard.press("Escape");
 
     // Layouts of every page (owner).
-    const pages = ["/staf", "/staf?segmen=undangan", "/staf?segmen=kredensial", "/pengguna-akses"];
+    const pages = ["/staf", "/staf?segmen=undangan", "/staf?segmen=kredensial", "/pengguna-akses", ...["tugas", "riwayat", "matriks"].map((x) => `/pengguna-akses?bagian=${x}`)];
     for (const path of pages) {
       for (const w of [390, 820, 1180, 1440]) {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}${path}`);
-          await page.locator("main h1, main h2").first().waitFor();
+          await page.locator("main:visible h1, main:visible h2").first().waitFor(); await loaded(page);
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           (report.layout as Record<string, unknown>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
             // The permission matrix scrolls inside its own region; the page itself must not.
             return {
-              overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+              overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
             };
           });
           Object.assign((report.layout as Record<string, object>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
           if ((zoom === 1 && (w === 390 || w === 1180)) || (zoom === 2 && w === 390)) {
-            const name = path.replace("/", "").replace("?segmen=", "-") || "root";
+            const name = path.replace("/", "").replace(/\?(segmen|bagian)=/, "-") || "root";
             await page.screenshot({ path: `${OUT}/${name}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
           }
         }
@@ -103,14 +110,21 @@ async function run() {
     flow.push(["staff list", (await page.getByRole("list", { name: "Daftar staf" }).innerText()).replace(/\s+/g, " ").slice(0, 200)]);
     await page.goto(`${BASE}/staf?segmen=undangan`);
     await page.getByRole("list", { name: "Undangan" }).waitFor();
-    flow.push(["invitation pending", (await page.locator("main").innerText()).includes("Dewi FO Baru") && (await page.locator("main").innerText()).includes("Menunggu")]);
+    flow.push(["invitation pending", (await page.locator("main:visible").innerText()).includes("Dewi FO Baru") && (await page.locator("main:visible").innerText()).includes("Menunggu")]);
     await page.goto(`${BASE}/staf?segmen=kredensial`);
     await page.getByRole("list", { name: "Status kredensial" }).waitFor();
-    flow.push(["credential segment", (await page.locator("main").innerText()).includes("Belum ada kredensial")]); // T-050 statusBadge copy (licences.ts:150)
+    flow.push(["credential segment", (await page.locator("main:visible").innerText()).includes("Belum ada kredensial")]); // T-050 statusBadge copy (licences.ts:150)
+    // one part per tab; Riwayat names the invitation made above
+    const parts: [string, string, string][] = [["Sesi", "Sesi per staf", "Staf"], ["Tugas", "Tugas", "Admin IT"], ["Riwayat", "Log perubahan akses", "Undangan dibuat"], ["Matriks", "Matriks hak akses", "Owner"]];
+    const seen: boolean[] = [];
+    await page.setViewportSize({ width: 1180, height: 900 }); // the parts are a column of links there; on a phone, one menu button
     await page.goto(`${BASE}/pengguna-akses`);
-    await page.getByRole("heading", { name: "Matriks hak akses" }).waitFor();
-    const access = await page.locator("main").innerText();
-    flow.push(["access page sections", ["Sesi per staf", "Tugas", "Log perubahan akses", "Matriks hak akses", "Undangan dibuat"].every((t) => access.includes(t))]);
+    for (const [tab, heading, text] of parts) {
+      await page.getByRole("navigation", { name: "Bagian" }).getByRole("link", { name: tab, exact: true }).click();
+      await page.getByRole("heading", { name: heading, exact: true }).waitFor(); await loaded(page);
+      seen.push((await page.locator("main:visible").innerText()).includes(text));
+    }
+    flow.push(["access page: one part per tab", seen.length === 4 && seen.every(Boolean)]);
 
     // The invited person accepts the link in another browser and signs in.
     const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -121,30 +135,26 @@ async function run() {
     const oldBody = await (await other.request.get(oldLink)).text();
     flow.push(["old path-form response body carries no token", !oldBody.includes(link.split("#")[1]) && oldBody.includes("location.replace")]);
     await p2.goto(oldLink);
-    await p2.getByRole("heading", { name: "Undangan Staf" }).waitFor();
+    await p2.getByRole("heading", { name: /^Undangan dari/ }).waitFor();
     await p2.getByText(/Dewi FO Baru/).first().waitFor(); // streamed after the heading (Suspense)
     flow.push(["token gone from the address bar and the page (HYG-AUDIT-69)", p2.url() === `${BASE}/undangan` && !(await p2.content()).includes(link.split("#")[1])]);
-    flow.push(["invite page shows clinic and person", (await p2.locator("main").innerText()).includes("PT Klinik Aurelia Sintetis") && (await p2.locator("main").innerText()).includes("Dewi FO Baru")]);
+    flow.push(["invite page shows clinic and person", (await p2.locator("main:visible").innerText()).includes("PT Klinik Aurelia Sintetis") && (await p2.locator("main:visible").innerText()).includes("Dewi FO Baru")]);
     await p2.screenshot({ path: `${OUT}/terima-390.png`, fullPage: true });
     await p2.getByLabel("Kata sandi baru").fill(NEW_PASSPHRASE);
     await p2.getByLabel("Ulangi kata sandi").fill(NEW_PASSPHRASE);
     await p2.getByRole("button", { name: "Terima Undangan" }).click();
-    await p2.waitForURL(/\/masuk\?undangan=diterima/);
-    await p2.getByText(/Undangan diterima\./).waitFor();
-    flow.push(["accepted → Masuk with confirmation", true]);
-    await p2.getByLabel("Email").fill(seed.newEmail);
-    await p2.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
-    await p2.getByRole("button", { name: "Masuk" }).click();
-    await p2.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
+    await p2.waitForURL(`${BASE}/saya/mulai`); // accepted: signed in by itself, first the first pages of the role
+    flow.push(["accepted → signed in, Mulai di Sini", true]);
     await p2.goto(`${BASE}/saya/cabang`);
-    flow.push(["new staff signed in with the invited role", (await p2.locator("main [data-slot=active-context]").innerText()).includes("Sebagai FO/Kasir")]);
+    flow.push(["new staff signed in with the invited role", (await p2.locator("main:visible [data-slot=active-context]").innerText()).includes("Sebagai FO/Kasir")]);
     await p2.goto(link);
-    await p2.getByText(/Undangan sudah tidak berlaku\./).waitFor();
+    await p2.getByText("Undangan ini tidak berlaku lagi.").waitFor();
     flow.push(["link used once", true]);
 
     // PR-91: the owner revokes the new staff member's session; the device is signed out.
     await page.goto(`${BASE}/staf`);
     await page.getByRole("link", { name: /Dewi FO Baru/ }).click();
+    await page.getByRole("navigation", { name: "Bagian data staf" }).getByRole("link", { name: /^Akses/ }).click();
     await page.getByRole("heading", { name: "Sesi Aktif" }).waitFor();
     await page.screenshot({ path: `${OUT}/detail-390.png`, fullPage: true });
     const started = Date.now();
@@ -164,7 +174,7 @@ async function run() {
     const pg = await g.newPage();
     pg.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200)));
     await pg.goto(`${BASE}/undangan#${seed.crossInviteToken}`);
-    await pg.getByText("PT Klinik Bintang Sintetis mengundang").waitFor();
+    await pg.getByRole("heading", { name: "Undangan dari PT Klinik Bintang Sintetis" }).waitFor();
     flow.push(["G-30: invitation opened, token gone from the address bar", pg.url() === `${BASE}/undangan`]);
     await pg.getByRole("link", { name: "Masuk", exact: true }).click();
     await pg.waitForURL(`${BASE}/masuk`);

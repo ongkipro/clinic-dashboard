@@ -33,9 +33,6 @@ import { createAuth, VENDOR_AUTH_BASE_PATH } from "../../src/auth/server";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
-import { handoverExceptions, report } from "../../src/modules/accounting/ledger/ledger";
-import { readRecon } from "../../src/modules/accounting/recon/report";
-import { rollforward, type Ledger } from "../../src/modules/accounting/subledgers/subledgers";
 import { consentSignature } from "../../src/modules/clinical/consent/consent";
 import { examQueue } from "../../src/modules/clinical/exam/exam";
 import { myTarget } from "../../src/modules/commission/targets/targets";
@@ -51,6 +48,8 @@ import { readAdminHome } from "../../src/app/(app)/ringkasan/admin-pusat/load";
 import { readBranchSummary } from "../../src/app/(app)/ringkasan/cabang/reader";
 import { readCsSummary } from "../../src/app/(app)/ringkasan/cs/reader";
 import { createHarness, testClient, testPool, type Harness } from "../rls/harness";
+import { dayWithRoom } from "../milestones/m8/wib-anchor";
+import { CLOCK_OFFSET } from "../rls/moved-clock";
 import {
   assertNotSeeded,
   assertOutsideRepo,
@@ -66,6 +65,15 @@ import {
   writeCredentialsFile,
 } from "../../scripts/demo/guard";
 import { resetStagingDatabase } from "../../scripts/demo/reset";
+import { runFill } from "../../scripts/demo/fill";
+import { noGoods } from "../../scripts/demo/goods";
+import { SITE } from "../../scripts/demo/today";
+import { compareMedia } from "../../src/modules/clinical/media/media";
+import { getPublicBookingCatalog } from "../../src/modules/public-site/booking/db";
+import { resolvePublicSiteBySlug } from "../../src/modules/public-site/db";
+import { resolvePublicDoctorsBySlug } from "../../src/modules/public-site/doctors/db";
+import { readPublicMedia } from "../../src/modules/public-site/media";
+import { checkBooks, checkClinical, checkLife } from "./checks";
 import { AuthSessionClient, seedStagingDemo, totp, type SeedSummary } from "../../scripts/demo/seed";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -73,24 +81,6 @@ const TEST_APP_URL = "http://127.0.0.1:3000";
 const TEST_VENDOR_URL = "https://vendor.staging.test";
 const TEST_AUTH_KEY = randomBytes(32).toString("base64");
 const TEST_VENDOR_CIDR = "203.0.113.0/24";
-
-const PAIRS: { sub: Ledger; accounts: string[]; side: "debit" | "credit" }[] = [
-  { sub: "cash_bank", accounts: ["cash_shift", "petty_cash", "bank"], side: "debit" },
-  { sub: "gateway_clearing", accounts: ["gateway_clearing"], side: "debit" },
-  { sub: "receivables", accounts: ["patient_receivable"], side: "debit" },
-  { sub: "paid_not_delivered", accounts: ["liability_paid_not_delivered"], side: "credit" },
-  { sub: "package_liability", accounts: ["liability_packages"], side: "credit" },
-  { sub: "patient_balance", accounts: ["liability_patient_balance"], side: "credit" },
-  { sub: "booking_dp", accounts: ["liability_booking_dp"], side: "credit" },
-];
-
-function safeInt(s: string): number {
-  const n = Number(s);
-  if (!Number.isSafeInteger(n) || String(n) !== String(BigInt(s))) {
-    throw new Error(`amount outside safe integer range: ${s}`);
-  }
-  return n;
-}
 
 const CRC32_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -171,6 +161,7 @@ let otherAppLogin: string;
 let appPool: pg.Pool;
 let tempDir: string;
 let firstSummary: SeedSummary;
+let started: Date;
 let savedDeployEnv: string | undefined;
 
 const baseSeedOpts = (credentialsOutputPath: string) => ({
@@ -199,6 +190,8 @@ beforeAll(async () => {
   otherAppLogin = await otherDb.createLoginRole("", [APP_GROUP_ROLE]);
   appPool = await openAppPool({ connectionString: h.urlAs(appLogin), max: 6 }, APP_GROUP_ROLE);
 }, 300_000);
+// The screens of "today" are read after a seed of some two minutes: both must lie on one day.
+beforeAll(() => dayWithRoom(h.admin, 290), 300_000);
 
 afterAll(async () => {
   if (savedDeployEnv === undefined) delete process.env.DEPLOY_ENV;
@@ -209,6 +202,18 @@ afterAll(async () => {
   await h?.close().catch(() => {});
   if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 });
+
+const CONSOLE_TENANTS = ["live", "live", "onboarding", "provisioning", "suspended"];
+// A connection of its own: the reset closes every other one.
+const tenantStates = async () => {
+  const c = testClient({ connectionString: h.ownerUrl() });
+  await c.connect();
+  try {
+    return (await c.query<{ s: string }>(`select lifecycle_state as s from tenants_registry order by 1`)).rows.map((r) => r.s);
+  } finally {
+    await c.end();
+  }
+};
 
 describe("HYG-DEMO-1 staging demo seed & reset", () => {
   it("enforces fail-closed staging guards, path/ancestor invariants, database-side transaction fence, quiesce-before-drop, and routed-migration refusal", async () => {
@@ -285,6 +290,10 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     await expect(
       seedStagingDemo({ ...baseSeedOpts(join(tempDir, "refused.json")), env: { DEPLOY_ENV: "production" } }),
     ).rejects.toMatchObject({ code: "NON_STAGING_ENV" });
+
+    await expect(
+      seedStagingDemo({ ...baseSeedOpts(join(tempDir, "to-come.json")), testNow: new Date(Date.now() + 3_600_000) }),
+    ).rejects.toMatchObject({ code: "TEST_NOW_REFUSED" });
 
     // 7. Multi-DB split refused + replacement physical connection drift caught by guardVerifiedPool
     await expect(
@@ -534,24 +543,28 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     } finally {
       await thirdDb.close();
     }
-  }, 120_000);
+  }, 600_000); // 286 s on a slow CI runner
 
   it("seeds an empty migrated staging database completely, verifies credentials & valid PNG/PDF read-backs, and writes 0600 file", async () => {
     const credsPath = join(tempDir, "staging-credentials-1.json");
+    started = new Date();
     firstSummary = await seedStagingDemo(baseSeedOpts(credsPath));
 
     expect(firstSummary.branches).toHaveLength(2);
-    expect(firstSummary.counts.staff).toBe(16);
+    expect(firstSummary.counts.staff).toBe(21); // one account per role in the credentials file, and five colleagues
     expect(firstSummary.counts.services).toBe(12);
-    expect(firstSummary.counts.products).toBe(10);
+    expect(firstSummary.counts.products).toBe(12);
     expect(firstSummary.counts.packages).toBe(3);
-    expect(firstSummary.counts.patients).toBe(30);
-    expect(firstSummary.counts.visits).toBeGreaterThanOrEqual(8);
-    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(6);
-    expect(firstSummary.counts.expenses).toBe(2);
-    expect(firstSummary.counts.leads).toBe(5);
-    expect(firstSummary.counts.complaints).toBe(1);
+    expect(firstSummary.counts.patients).toBeGreaterThanOrEqual(75);
+    expect(firstSummary.counts.visits).toBeGreaterThanOrEqual(280);
+    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(200);
+    expect(firstSummary.counts.expenses).toBeGreaterThanOrEqual(20);
+    expect(firstSummary.counts.leads).toBeGreaterThanOrEqual(8);
+    expect(firstSummary.counts.complaints).toBe(4);
     expect(firstSummary.counts.incidents).toBe(1);
+
+    // The product team's console: four more clinics (more-console.ts), each where its own steps left it.
+    expect(await tenantStates()).toEqual(CONSOLE_TENANTS);
 
     // Event-driven outbox completeness: every eligible event has a done receipt & journals exist
     expect(firstSummary.outboxDrained.eligible).toBeGreaterThan(0);
@@ -609,18 +622,18 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(storedPdf.mediaType).toBe("application/pdf");
     assertValidPdf(storedPdf.content);
 
-    // Credentials file exists outside repo with strict 0600 permissions and all 18 accounts (2 vendor + 16 clinic)
+    // Credentials file exists outside repo with strict 0600 permissions and all 20 accounts (4 vendor + 16 clinic)
     const st = statSync(firstSummary.credentialsFile);
     expect(st.mode & 0o777).toBe(0o600);
     const creds = JSON.parse(readFileSync(firstSummary.credentialsFile, "utf8")) as {
       accounts: { role: string; email: string; password: string; totpSecret: string | null }[];
     };
-    expect(creds.accounts).toHaveLength(18);
+    expect(creds.accounts).toHaveLength(20);
     const passwords = new Set(creds.accounts.map((a) => a.password));
-    expect(passwords.size).toBe(18);
+    expect(passwords.size).toBe(20);
     for (const acc of creds.accounts) {
       expect(acc.password.length).toBeGreaterThanOrEqual(15);
-      if (acc.role === "platform_owner" || acc.role === "vendor_onboarding" || TOTP_ROLES.has(acc.role as Role)) {
+      if (acc.role === "platform_owner" || acc.role.startsWith("vendor_") || TOTP_ROLES.has(acc.role as Role)) {
         expect(acc.totpSecret).toBeTruthy();
       } else {
         expect(acc.totpSecret).toBeNull();
@@ -668,7 +681,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
       await vendorVerifyPool.end().catch(() => {});
       await authVerifyPool.end().catch(() => {});
     }
-  }, 180_000);
+  }, 600_000); // 286 s on a slow CI runner
 
   it("resolves context and returns non-empty role home data for EVERY one of the 16 clinic roles", async () => {
     const [b1, b2] = firstSummary.branches.map((b) => b.id);
@@ -680,7 +693,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
 
     const byRole = new Map(
       firstSummary.accounts
-        .filter((a) => a.role !== "platform_owner" && a.role !== "vendor_onboarding")
+        .filter((a) => a.role !== "platform_owner" && !a.role.startsWith("vendor_"))
         .map((a) => [a.role as Role, a]),
     );
     expect(byRole.size).toBe(16);
@@ -785,108 +798,53 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
 
     const auHome = await asRole("auditor", (db) => roleHome(db));
     expect(auHome.home).toBe("audit");
-    if (auHome.home === "audit") expect(auHome.stock_variance.counts).toBeGreaterThanOrEqual(1);
+    // The one count with a difference was two days before today (desk.ts): on the first two days of a month it belongs to the month before.
+    const counted = new Date(Date.parse(`${dbToday}T00:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 7);
+    if (auHome.home === "audit") expect(auHome.stock_variance.counts).toBe(counted === monthKey ? 1 : 0);
 
     const mgrB2 = await asRole("manager", (db) => readBranchSummary(db, b2), b2);
     expect(Object.keys(mgrB2).length).toBeGreaterThan(0);
   });
 
+  it("shows eight weeks of clinic life, a day in progress and the coming two weeks, and leaves the database's clock as it was", async () => {
+    await checkLife({ admin: h.admin, appPool, summary: firstSummary, started, now: new Date() });
+  });
+
+  it("is filled: nine treatments with a photo, two doctors, a page that takes bookings, photos to compare; a second fill adds nothing", async () => {
+    const t = firstSummary.tenantId;
+    const site = await resolvePublicSiteBySlug(SITE, appPool);
+    if (site.state !== "published") throw new Error("the public site is closed");
+    expect(site.dto.brand).toBe("Klinik Tirasena");
+    expect(site.dto.treatments).toHaveLength(9);
+    expect(site.look).toMatchObject({ mood: "tenang", cover: "foto" });
+    for (const ref of [site.dto.heroPhoto, site.dto.logo, site.look.heroSmall, ...site.dto.treatments.map((x) => x.heroPhoto)]) expect(await readPublicMedia(appPool, SITE, ref!.split("/").at(-1)!), String(ref)).not.toBeNull();
+    expect((await resolvePublicDoctorsBySlug(SITE, appPool)).map((d) => [d.slug, !!d.photoUrl]).sort()).toEqual([["dr-larasati-kusuma", true], ["dr-maya-paramitha", true]]);
+    // A face for each of the 21 people and a picture for each of the 12 products.
+    expect((await h.admin.query(`select count(staff_id)::int as staff, count(item_id)::int as products from public.photo_versions where tenant_id = $1`, [t])).rows[0]).toEqual({ staff: 21, products: 14 });
+    const catalog = await getPublicBookingCatalog(appPool, SITE);
+    expect(catalog.state === "open" && catalog.treatments.length).toBe(3);
+    // The change of price still waits for its decision, on the new texts.
+    expect((await h.admin.query(`select v.state, v.normal_price::int as price, v.aftercare_text like 'Gunakan tabir surya SPF%' as old from public.catalog_versions v join public.catalog_items i on i.id = v.item_id
+      where v.tenant_id = $1 and i.code = 'SVC-RF-LIFT' and v.state in ('active', 'pending_review') order by 1`, [t])).rows).toEqual([{ state: "active", price: 1_200_000, old: false }, { state: "pending_review", price: 1_350_000, old: false }]);
+
+    const [novi] = (await h.admin.query<{ id: string; a: string; b: string }>(
+      `select p.id, (array_agg(m.id order by m.taken_at))[1] as a, (array_agg(m.id order by m.taken_at desc))[1] as b from public.patients p join public.clinical_media m on m.patient_id = p.id and m.angle = 'depan'
+        where p.tenant_id = $1 and p.full_name = 'Novi Andriani' group by p.id`, [t])).rows;
+    const doc = firstSummary.accounts.find((a) => a.role === "doctor")!;
+    const ctx = await resolveContext(appPool, doc.accountId, { tenantId: t, actingRole: "doctor", activeBranchId: firstSummary.branches[0].id });
+    expect(await withTenantContext(appPool, ctx, (db) => compareMedia(db, novi.a, novi.b))).toMatchObject({ comparable: true, reasons: [] });
+
+    await checkClinical({ admin: h.admin, appPool, summary: firstSummary, started, now: new Date() });
+
+    const written = async () => (await h.admin.query(`select (select count(*) from public.audit_events) as audit, (select count(*) from public.domain_events) as events`)).rows[0];
+    const before = await written();
+    const again = await runFill({ ownerDatabaseUrl: h.ownerUrl(), appDatabaseUrl: h.urlAs(appLogin), env: { DEPLOY_ENV: "staging" } });
+    expect(again).toEqual({ branches: 0, services: 0, consentTexts: 0, treatments: 0, look: 0, doctors: 0, published: 0, photos: 0, portraits: 0, targets: 0, templates: 0, leads: 0, chats: 0, clinical: { patterns: 0, presets: 0, mainDoctors: 0, routines: 0, plans: 0, spots: 0, results: 0 }, money: { promos: 0, levels: 0, members: 0, notes: 0, questions: 0, platforms: 0, machines: 0, bundles: 0, journals: 0 }, goods: noGoods(), skipped: [] });
+    expect(await written()).toEqual(before);
+  });
+
   it("satisfies the full M8 accounting reconciliation (sub-ledgers == GL per tenant & per branch net + gross, trial balance 0, inter-branch clearing 0)", async () => {
-    const [b1, b2] = firstSummary.branches.map((b) => b.id);
-    const tenantId = firstSummary.tenantId;
-    const dbToday = (
-      await h.admin.query<{ d: string }>(`select to_char(clock_timestamp() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as d`)
-    ).rows[0].d;
-    const monthStart = `${dbToday.slice(0, 7)}-01`;
-
-    const finAcc = firstSummary.accounts.find((a) => a.role === "finance")!;
-    const finCtx = await resolveContext(appPool, finAcc.accountId, { tenantId, actingRole: "finance" });
-    const auAcc = firstSummary.accounts.find((a) => a.role === "auditor")!;
-    const auCtx = await resolveContext(appPool, auAcc.accountId, { tenantId, actingRole: "auditor" });
-
-    const unbalanced = (
-      await h.admin.query(
-        `select e.id from journal_entries e left join journal_lines l on l.tenant_id = e.tenant_id and l.entry_id = e.id
-          where e.tenant_id = $1 group by e.id
-         having coalesce(sum(l.debit), 0) <> coalesce(sum(l.credit), 0) or count(l.entry_id) < 2`,
-        [tenantId],
-      )
-    ).rows;
-    expect(unbalanced).toEqual([]);
-
-    const rep = await withTenantContext(appPool, finCtx, (db) => report(db, { from: monthStart, to: dbToday }));
-    expect(rep.balanced).toBe(true);
-    expect(rep.trial_balance.reduce((s, r) => s + r.closing, 0)).toBe(0);
-    expect(rep.trial_balance.length).toBeGreaterThan(0);
-
-    const hx = await withTenantContext(appPool, auCtx, (db) => handoverExceptions(db, { from: monthStart, to: dbToday }));
-    expect(hx.unlinked + hx.fractional).toBe(0);
-
-    const recon = await withTenantContext(appPool, finCtx, (db) => readRecon(db, { from: monthStart, to: dbToday }));
-    expect(recon.items).toEqual([]);
-
-    const rf = await withTenantContext(appPool, finCtx, (db) => rollforward(db, { from: monthStart, to: dbToday }));
-    const rfByBranch = new Map([
-      [b1, await withTenantContext(appPool, finCtx, (db) => rollforward(db, { from: monthStart, to: dbToday, branchId: b1 }))],
-      [b2, await withTenantContext(appPool, finCtx, (db) => rollforward(db, { from: monthStart, to: dbToday, branchId: b2 }))],
-    ]);
-    expect(rf.ledgers.inter_branch.closing).toBe(0);
-    expect(rf.ledgers.cash_bank.closing - rf.ledgers.cash_bank.opening).toBeGreaterThan(0);
-    expect(rf.ledgers.receivables.closing).toBeGreaterThan(0);
-
-    const ledgerMovement = async (accounts: string[], side: "debit" | "credit", from: string, to: string, branch?: string) => {
-      const r = await h.admin.query(
-        `select coalesce(sum(case when $5 = 'debit' then l.debit - l.credit else l.credit - l.debit end), 0)::bigint s
-           from journal_lines l join journal_entries e on e.id = l.entry_id join ledger_accounts a on a.id = l.account_id
-          where a.tenant_id = $1 and a.key = any($2) and e.business_date between $3::date and $4::date and ($6::uuid is null or l.branch_id = $6)`,
-        [tenantId, accounts, from, to, side, branch ?? null],
-      );
-      return safeInt(r.rows[0].s);
-    };
-    const ledgerSides = async (accounts: string[], from: string, to: string, branch?: string) => {
-      const r = await h.admin.query(
-        `select coalesce(sum(l.debit), 0)::bigint dr, coalesce(sum(l.credit), 0)::bigint cr
-           from journal_lines l join journal_entries e on e.id = l.entry_id join ledger_accounts a on a.id = l.account_id
-          where a.tenant_id = $1 and a.key = any($2) and e.business_date between $3::date and $4::date and ($5::uuid is null or l.branch_id = $5)`,
-        [tenantId, accounts, from, to, branch ?? null],
-      );
-      return { dr: safeInt(r.rows[0].dr), cr: safeInt(r.rows[0].cr) };
-    };
-
-    const mismatches: string[] = [];
-    for (const p of PAIRS) {
-      const sub = rf.ledgers[p.sub];
-      expect(sub.opening_complete && sub.closing_complete, `${p.sub} complete`).toBe(true);
-      const gl = await ledgerMovement(p.accounts, p.side, monthStart, dbToday);
-      if (sub.closing - sub.opening !== gl) mismatches.push(`${p.sub}: sub ${sub.closing - sub.opening} != gl ${gl}`);
-
-      const terms = Object.values(sub.terms);
-      const up = terms.filter((t) => t > 0).reduce((s, t) => s + t, 0);
-      const down = -terms.filter((t) => t < 0).reduce((s, t) => s + t, 0);
-      const g = await ledgerSides(p.accounts, monthStart, dbToday);
-      const [gUp, gDown] = p.side === "debit" ? [g.dr, g.cr] : [g.cr, g.dr];
-      if (up !== gUp || down !== gDown) mismatches.push(`${p.sub} gross: +${up}/-${down} != +${gUp}/-${gDown}`);
-
-      for (const b of [b1, b2]) {
-        const subB = sub.by_branch[b] ?? 0;
-        const glB = await ledgerMovement(p.accounts, p.side, "2000-01-01", dbToday, b);
-        if (subB !== glB) mismatches.push(`${p.sub}@${b}: sub ${subB} != gl ${glB}`);
-
-        const branchSub = rfByBranch.get(b)!.ledgers[p.sub];
-        const bTerms = Object.values(branchSub.terms);
-        const bUp = bTerms.filter((t) => t > 0).reduce((s, t) => s + t, 0);
-        const bDown = -bTerms.filter((t) => t < 0).reduce((s, t) => s + t, 0);
-        const bg = await ledgerSides(p.accounts, monthStart, dbToday, b);
-        const [bgUp, bgDown] = p.side === "debit" ? [bg.dr, bg.cr] : [bg.cr, bg.dr];
-        if (bUp !== bgUp || bDown !== bgDown) {
-          mismatches.push(`${p.sub}@${b} gross: +${bUp}/-${bDown} != +${bgUp}/-${bgDown}`);
-        }
-      }
-    }
-    expect(mismatches).toEqual([]);
-
-    expect(await ledgerMovement(["inter_branch_clearing"], "debit", monthStart, dbToday)).toBe(0);
-    expect(await ledgerMovement(["inter_branch_clearing"], "debit", monthStart, dbToday, b2)).toBeGreaterThan(0);
+    await checkBooks({ admin: h.admin, appPool, summary: firstSummary, started, now: new Date() });
   });
 
   it("refuses a second seed run (idempotency)", async () => {
@@ -896,7 +854,8 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     );
   });
 
-  it("blocks runtime app reconnects during reset, resets cleanly without FORCE, and re-seeds with identical counts", async () => {
+  // demo:reset makes a new database, which has the real clock.
+  it.skipIf(CLOCK_OFFSET)("blocks runtime app reconnects during reset, resets cleanly without FORCE, and re-seeds with identical counts", async () => {
     const oldDbOid = (
       await h.admin.query<{ oid: string }>(`select oid::text as oid from pg_database where datname = current_database()`)
     ).rows[0].oid;
@@ -948,17 +907,22 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
 
     await appPool.end().catch(() => {});
 
+    // The reset takes the clinics of the console with it.
+    expect(await tenantStates()).toEqual([]);
+
     const credsPath2 = join(tempDir, "staging-credentials-2.json");
-    const secondSummary = await seedStagingDemo(baseSeedOpts(credsPath2));
+    // The same moment as the first: who comes follows the weekday, and midnight may lie between the two.
+    const secondSummary = await seedStagingDemo({ ...baseSeedOpts(credsPath2), testNow: started });
 
     expect(secondSummary.counts).toEqual(firstSummary.counts);
+    expect(await tenantStates()).toEqual(CONSOLE_TENANTS);
     expect(secondSummary.tenantId).not.toBe(firstSummary.tenantId);
 
     const creds1 = JSON.parse(readFileSync(firstSummary.credentialsFile, "utf8")) as { accounts: { password: string }[] };
     const creds2 = JSON.parse(readFileSync(secondSummary.credentialsFile, "utf8")) as { accounts: { password: string }[] };
-    expect(creds2.accounts).toHaveLength(18);
+    expect(creds2.accounts).toHaveLength(20);
     expect(creds2.accounts[0].password).not.toBe(creds1.accounts[0].password);
 
     appPool = await openAppPool({ connectionString: h.urlAs(appLogin), max: 4 }, APP_GROUP_ROLE);
-  }, 180_000);
+  }, 600_000);
 });

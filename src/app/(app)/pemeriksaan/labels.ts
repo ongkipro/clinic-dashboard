@@ -1,5 +1,10 @@
 // Pemeriksaan labels (UX-8, 19:85–91, PR-10; T-052): shared by the pages, the actions and the client forms.
 // A plain module (constants in a "use client" module reach a Server Component only as references).
+import { parseQtyId } from "../../../modules/import/sheet";
+
+// HYG-AUDIT-90: the stored version a sign form posts (a timestamptz as the database's JSON prints it), and the refusal when a newer one is stored.
+export const SHOWN_VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}:\d{2}$/;
+export const STALE_VERSION = "Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru.";
 export const TEMPLATE_LABEL: Record<string, string> = {
   kulit_umum: "Kulit umum", jerawat: "Jerawat", pigmentasi: "Pigmentasi", penuaan: "Penuaan",
 };
@@ -16,10 +21,26 @@ export const TEMPLATE_FIELDS: Record<string, { key: string; label: string; optio
   penuaan: [{ key: "fitzpatrick", label: "Fitzpatrick", options: FITZ }, { key: "kerutan", label: "Kerutan (1–5)", options: SCALE },
     { key: "elastisitas", label: "Elastisitas (1–5)", options: SCALE }],
 };
-export const VITALS: { key: string; label: string; unit: string }[] = [
-  { key: "td_sistolik", label: "Tekanan darah sistolik", unit: "mmHg" }, { key: "td_diastolik", label: "Tekanan darah diastolik", unit: "mmHg" },
-  { key: "nadi", label: "Nadi", unit: "x/menit" }, { key: "suhu_c10", label: "Suhu", unit: "°C" }, { key: "berat_kg", label: "Berat badan", unit: "kg" },
+/** The templates one examination holds (0612): the one its key names, and every other one with a figure of its own. The skin type stands in all of them and names none. */
+export const templatesOf = (key: string | null | undefined, values: Record<string, unknown> | null | undefined): string[] => {
+  const held = Object.keys(TEMPLATE_FIELDS).filter((t) => t !== key && TEMPLATE_FIELDS[t].some((f) => f.key !== "fitzpatrick" && values?.[f.key]));
+  return key ? [key, ...held] : held;
+};
+/** The fields of these templates, the shared skin type once. */
+export const templateFields = (templates: readonly string[]) =>
+  templates.flatMap((t) => TEMPLATE_FIELDS[t] ?? []).filter((f, i, all) => all.findIndex((x) => x.key === f.key) === i);
+export const templateNames = (key: string | null | undefined, values?: Record<string, unknown> | null) => templatesOf(key, values).map((t) => TEMPLATE_LABEL[t] ?? t).join(", ");
+export const templateValues = (key: string | null | undefined, values: Record<string, unknown> | null | undefined) =>
+  templateFields(templatesOf(key, values)).filter((f) => values?.[f.key]).map((f) => `${f.label} ${String(values![f.key]).replace("_", " ")}`).join(", ");
+// min and max: the ranges of exam_vital_ranges (0070), so a refused value can be named; the database decides.
+export const VITALS: { key: string; label: string; unit: string; min: number; max: number }[] = [
+  { key: "td_sistolik", label: "Tekanan darah sistolik", unit: "mmHg", min: 50, max: 260 }, { key: "td_diastolik", label: "Tekanan darah diastolik", unit: "mmHg", min: 30, max: 160 },
+  { key: "nadi", label: "Nadi", unit: "x/menit", min: 30, max: 220 }, { key: "suhu_c10", label: "Suhu", unit: "°C", min: 340, max: 420 }, { key: "berat_kg", label: "Berat badan", unit: "kg", min: 1, max: 400 },
 ];
+export const outOfRange = (key: string, value: number): string => {
+  const v = VITALS.find((x) => x.key === key);
+  return v && (value < v.min || value > v.max) ? `${v.label} harus antara ${formatVital(key, v.min)} dan ${formatVital(key, v.max)} ${v.unit}. Periksa angkanya.` : "";
+};
 // A short picker of common aesthetic-dermatology codes (plan r1 point 2) plus free entry of any other ICD-10 code
 // (NEEDS-REVIEW L4, HYG-AUDIT-39). Only the format is checked here and in the database (examinations_icd10_check);
 // a licensed full code table with display names is an owner decision (terminology register, 18 §Terminology).
@@ -58,20 +79,26 @@ export function icdRankOrder(saved: string, chosen: Set<string>): string[] {
   return [...new Set([...kept, ...chosen])];
 }
 export const SECTION_LABEL = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Catatan rencana" } as const;
-export const MAP_LABEL: Record<string, string> = { face_front: "Wajah depan", face_left: "Wajah kiri", face_right: "Wajah kanan", body: "Tubuh" };
+export const MAP_LABEL: Record<string, string> = { face_front: "Wajah depan", face_left: "Wajah kiri", face_right: "Wajah kanan", body: "Tubuh", neck: "Leher", body_back: "Tubuh belakang" };
 export const LAYER_LABEL: Record<string, string> = { keluhan: "Keluhan", pemeriksaan: "Pemeriksaan", tindakan: "Tindakan" };
-export const UNIT_LABEL: Record<string, string> = { unit: "unit", ml: "ml", mg: "mg", cm2: "cm²" };
+export const UNIT_LABEL: Record<string, string> = { unit: "unit", ml: "ml", mg: "mg", cm2: "cm²", helai: "helai" };
+/** A treatment of the toxin category, or a product with that name (stok/forms.tsx reads the name the same way). */
+export const isToxin = (c: { name: string; category?: string | null }) => c.category === "toxin" || /to[kx]sin|botulin/i.test(c.name);
 export const FACT_LABEL: Record<string, string> = {
   allergy: "Alergi", medication: "Obat yang sedang dipakai", pregnancy: "Kehamilan / menyusui", condition: "Kondisi kesehatan",
-  skincare: "Perawatan kulit di rumah", prior_treatment: "Perawatan sebelumnya", note: "Catatan lain",
+  skincare: "Perawatan kulit di rumah", prior_treatment: "Perawatan sebelumnya", note: "Catatan lain", change: "Perubahan sejak kunjungan terakhir",
 };
 // The lock tone is reserved for a signed record (DESIGN.md `--locked`); an open draft is in progress.
-export const QUEUE_STATE: Record<string, { tone: "neutral" | "warning" | "success" | "locked"; label: string }> = {
+export const QUEUE_STATE: Record<string, { tone: "neutral" | "draft" | "warning" | "success" | "locked"; label: string }> = {
   waiting: { tone: "neutral", label: "Menunggu intake" },
   ready: { tone: "warning", label: "Siap diperiksa" },
-  draft: { tone: "neutral", label: "Sedang diperiksa" },
+  draft: { tone: "draft", label: "Sedang diperiksa" },
   signed: { tone: "locked", label: "Ditandatangani" },
+  unfinished: { tone: "neutral", label: "Tidak diselesaikan" }, // closed by the facility head, never signed (0219)
 };
+// A patient without a recorded allergy, in the same three sentences on every page (AU-clinical-3): asked and none, does not know, nobody asked.
+export const NO_ALLERGY_SAID = { none: "Tidak ada alergi yang tercatat.", unknown: "Pasien tidak tahu riwayat alerginya.", ask: "Riwayat alergi belum ditanyakan." } as const;
+export const noAllergySaid = (a: string | undefined): string => NO_ALLERGY_SAID[a === "unknown" || a === "ask" ? a : "none"];
 // An intake answer that only says "no" (the BC form is free text, so "Tidak ada riwayat alergi obat" or "Tidak
 // hamil" arrive as allergy / pregnancy facts). Display only: such a fact is not shown as a danger alert. Only a
 // whole-value negation counts; a value that names anything else ("tidak ada, kecuali lateks", "tidak tahu",
@@ -85,6 +112,15 @@ const NEGATED = new RegExp(
   "i",
 );
 export const isNegated = (value: string): boolean => NEGATED.test(value.trim().replace(/[.!]+$/, "").replace(/\s+/g, " "));
+
+// Recorded allergies whose words stand in a medicine's name ("alergi klindamisin", "Gel Klindamisin 1%"). By name only: the same substance
+// under another name, or a related one, is not found, so no answer is never "safe". The doctor decides.
+const PLAIN = new Set(["alergi", "obat", "krim", "cream", "salep", "tablet", "kapsul", "serum", "golongan", "antibiotik", "terhadap", "pernah", "setelah", "dengan", "kulit", "gatal", "ruam", "bengkak"]);
+export function allergiesInName(allergies: readonly string[], name: string): string[] {
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !PLAIN.has(w));
+  const inName = new Set(words(name));
+  return allergies.filter((a) => !isNegated(a) && words(a).some((w) => inName.has(w)));
+}
 
 // Body temperature is stored as tenths of a degree (`suhu_c10`, 340–420, checked by the database) and typed and
 // shown in °C with one decimal ("36,5").
@@ -114,6 +150,15 @@ export function formatDose(micro: number): string {
   const int = s.slice(0, -6).replace(/^0+(?=\d)/, "");
   const frac = s.slice(-6).replace(/0+$/, "");
   return frac ? `${int},${frac}` : int;
+}
+export const DOSE_HINT = "titik pemisah ribuan, koma desimal, contoh: 4 atau 0,5";
+// Round 4: a dose by the app's one number rule ("." thousands, "," decimal, up to 6 decimals) as integer micro-units (no float).
+export function doseOf(text: string): number | null {
+  const q = parseQtyId(text, 6, 1000);
+  if (q === null) return null;
+  const [i, d = ""] = q.split(".");
+  const v = Number(i) * 1_000_000 + Number(d.padEnd(6, "0"));
+  return v >= 1 && v <= 1_000_000_000 ? v : null;
 }
 // UI-6 rupiah ("Rp1.500.000"): Intl puts a no-break space after "Rp"; the app prints it without one.
 export const rupiah = (n: number | null) =>

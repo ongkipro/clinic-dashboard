@@ -1,22 +1,57 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedLockKey, sanitizeLockedInput } from "../../src/components/ui/form-input";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { regroup } from "../../src/app/(app)/katalog/form-parts";
+import { typedAmount } from "../../src/lib/form";
+import { FormInput, isAllowedLockKey, numberFault, sanitizeLockedInput } from "../../src/components/ui/form-input";
 
 describe("FormInput input-locking contract", () => {
-  it("digits lock keeps only 0-9 and blocks e/E/+/-/letters/symbols", () => {
-    expect(sanitizeLockedInput("Rp 250.000,-", "digits")).toBe("250000");
-    expect(sanitizeLockedInput("1e5+2-3abc", "digits")).toBe("1523");
-    expect(sanitizeLockedInput("3171-0123-4567-0001", "digits")).toBe("3171012345670001");
+  it("a pasted code keeps its six digits: the browser is given no maxlength that would cut the spaces first (AU-people-settings-18)", () => {
+    const html = (lock: "digitCode" | "code") => renderToStaticMarkup(createElement(FormInput, { lock, name: "code", maxLength: 6 }));
+    expect(html("digitCode")).not.toMatch(/maxlength/i);
+    expect(html("code")).toMatch(/maxlength="6"/i);
+    expect(["123 456", "123-456", " 123456 "].map((x) => sanitizeLockedInput(x, "digitCode"))).toEqual(["123456", "123456", "123456"]);
+  });
+
+  it("digits lock takes letters off around the number, keeps its marks as typed and blocks e/E/+/letters/symbols", () => {
+    expect(["Rp 250.000,-", "12 pcs", "1 000"].map((x) => sanitizeLockedInput(x, "digits"))).toEqual(["250.000", "12", "1000"]);
+    expect(sanitizeLockedInput("1/2", "digits")).toBe("1/2"); // refused in the field, not 12
+    expect(sanitizeLockedInput("3171-0123-4567-0001", "digitCode")).toBe("3171012345670001");
+    expect([".", ",", "e"].map((k) => isAllowedLockKey(k, "2", 1, 1, "digits"))).toEqual([true, true, false]); // a mark is seen, never swallowed
+    expect([".", "-", "5"].map((k) => isAllowedLockKey(k, "2", 1, 1, "digitCode"))).toEqual([false, false, true]);
     expect(isAllowedLockKey("5", "", 0, 0, "digits")).toBe(true);
     expect(isAllowedLockKey("e", "1", 1, 1, "digits")).toBe(false);
     expect(isAllowedLockKey("E", "1", 1, 1, "digits")).toBe(false);
     expect(isAllowedLockKey("+", "", 0, 0, "digits")).toBe(false);
-    expect(isAllowedLockKey("-", "", 0, 0, "digits")).toBe(false);
+    expect(isAllowedLockKey("-", "5", 1, 1, "digits")).toBe(false);
     expect(isAllowedLockKey("Backspace", "123", 3, 3, "digits")).toBe(true);
     expect(sanitizeLockedInput("-500000abc", "signedDigits")).toBe("-500000");
-    expect(sanitizeLockedInput("50-00", "signedDigits")).toBe("5000");
+    expect(numberFault(sanitizeLockedInput("50-00", "signedDigits"), "signedDigits")).not.toBeNull();
     expect(isAllowedLockKey("-", "", 0, 0, "signedDigits")).toBe(true);
     expect(isAllowedLockKey("-", "50", 2, 2, "signedDigits")).toBe(false);
     expect(isAllowedLockKey("a", "-50", 3, 3, "signedDigits")).toBe(false);
+  });
+
+  it("a minus never becomes a plus: it stays at the start, the browser refuses the form and no amount line stands under it (F02)", () => {
+    for (const lock of ["digits", "rupiah", "decimal"] as const) {
+      expect(isAllowedLockKey("-", "", 0, 0, lock)).toBe(true);
+      expect(isAllowedLockKey("-", "-5", 0, 0, lock)).toBe(false);
+      for (const raw of ["-50000", "\u221250000", "Rp -50000", " - 50000"]) expect(sanitizeLockedInput(raw, lock), raw).toBe("-50000");
+      const input = renderToStaticMarkup(createElement(FormInput, { lock, name: "amount", preview: "rupiah", defaultValue: "-50000" }));
+      expect(input).not.toContain("Rp50");
+      const pattern = new RegExp(`^(?:${/pattern="([^"]+)"/.exec(input)![1]})$`, "v");
+      expect(["-50000", "50.000", "2,5"].map((x) => pattern.test(x))).toEqual([false, true, lock === "decimal"]);
+      expect(numberFault("-50000", lock)).toBe("Angka tidak boleh minus.");
+    }
+    expect(sanitizeLockedInput("250.000,-", "rupiah")).toBe("250.000");
+    expect([typedAmount("-50.000"), typedAmount("50.000"), typedAmount("")]).toEqual([0, 50_000, 0]);
+    expect(regroup("-50000", 6, false)).toEqual({ value: "-50.000", caret: 7 });
+  });
+
+  it("a batch number keeps the marks a box carries, in capitals", () => {
+    expect(sanitizeLockedInput("pdn.26/01-a_b", "batch")).toBe("PDN.26/01-AB");
+    expect(isAllowedLockKey("/", "PDN", 3, 3, "batch")).toBe(true);
+    expect(isAllowedLockKey("_", "PDN", 3, 3, "batch")).toBe(false);
   });
 
   it("rupiah lock allows digits and thousand dots while stripping letters/symbols", () => {

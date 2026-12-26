@@ -1,20 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildDateRangePresets,
-  formatDateId,
-  formatDateTimeId,
-  formatMonthId,
-  parseIsoDate,
-  parseIsoDateTime,
-  parseIsoMonth,
-  parseIsoTime,
-  parseUserDateInput,
-  parseUserDateTimeInput,
-  parseUserMonthInput,
-  parseUserTimeInput,
-  sanitizeTimeDraft,
-  shiftIsoDays,
-} from "../../src/components/ui/form-date";
+import { buildDateRangePresets } from "../../src/components/ui/form-date-range";
+import { formatDateId, parseIsoDate, parseUserDateInput, shiftIsoDays } from "../../src/components/ui/form-date";
+import { formatDateTimeId, parseIsoDateTime, parseIsoTime, parseUserDateTimeInput, parseUserTimeInput, sanitizeTimeDraft } from "../../src/components/ui/form-time";
+import { formatMonthId, parseIsoMonth, parseUserMonthInput } from "../../src/components/ui/form-month";
 
 describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () => {
   it("parses valid calendar dates and rejects impossible calendar days", () => {
@@ -28,7 +16,7 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
   });
 
   it("formats dates and months in deterministic Indonesian labels", () => {
-    expect(formatDateId("2026-11-01")).toBe("01 Nov 2026");
+    expect(formatDateId("2026-11-01")).toBe("1 Nov 2026");
     expect(formatDateId("1995-08-17")).toBe("17 Agu 1995");
     expect(formatDateId("")).toBe("");
     expect(formatMonthId("2026-11")).toBe("November 2026");
@@ -39,6 +27,8 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
     expect(parseUserDateInput("2026-11-01")).toBe("2026-11-01");
     expect(parseUserDateInput("15/08/1992")).toBe("1992-08-15");
     expect(parseUserDateInput("01-11-2026")).toBe("2026-11-01");
+    for (const typed of ["24122026", "24.12.2026", "24 12 2026"]) expect(parseUserDateInput(typed), typed).toBe("2026-12-24"); // no slash on a number pad (d-start)
+    for (const wrong of ["31022026", "20261224", "2412202", "241220266"]) expect(parseUserDateInput(wrong), wrong).toBeNull();
     expect(parseUserDateInput("01 Nov 2026")).toBe("2026-11-01");
     expect(parseUserDateInput("17 Agustus 1995")).toBe("1995-08-17");
     expect(parseUserDateInput("   ")).toBe("");
@@ -80,11 +70,19 @@ describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () =>
     expect(formatDateTimeId("2026-11-30T14:30")).toBe("30 Nov 2026, 14:30");
     expect(parseUserDateTimeInput("30 Nov 2026, 14:30")).toBe("2026-11-30T14:30");
     expect(parseUserDateTimeInput("30/11/2026 08:15:30")).toBe("2026-11-30T08:15:30");
+    // The app prints times with a dot, so a copied time reads back.
+    expect(parseUserDateTimeInput("23/12/2026 10.00")).toBe("2026-12-23T10:00");
+    expect(parseUserDateTimeInput("23 Des 2026, 9.05")).toBe("2026-12-23T09:05");
+    expect(parseUserDateTimeInput("23/12/2026 10.00.30")).toBe("2026-12-23T10:00:30");
+    expect(parseUserDateTimeInput("23/12/2026 24.00")).toBeNull();
+    expect(parseUserDateTimeInput("23/12/2026 10.0")).toBeNull();
+    expect(parseUserDateTimeInput("31/02/2026 10.00")).toBeNull();
     expect(parseIsoTime("07:30")).toEqual({ hh: 7, mm: 30, ss: 0, hasSec: false });
     expect(parseIsoTime("24:00")).toBeNull();
     expect(parseIsoTime("24:00", { allowMidnightEnd: true })).toEqual({ hh: 24, mm: 0, ss: 0, hasSec: false });
     expect(parseUserTimeInput("9:05")).toBe("09:05");
     expect(parseUserTimeInput("23.59")).toBe("23:59");
+    for (const [typed, time] of [["0900", "09:00"], ["930", "09:30"], ["9", "09:00"], ["20", "20:00"], ["2400", null], ["25", null], ["0975", null]]) expect(parseUserTimeInput(typed!), typed!).toBe(time); // d-start
     expect(parseUserTimeInput("24:00")).toBeNull();
     expect(parseUserTimeInput("24:00", { allowMidnightEnd: true })).toBe("24:00");
     expect(sanitizeTimeDraft("09:30abc")).toBe("09:30");

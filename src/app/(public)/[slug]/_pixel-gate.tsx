@@ -41,17 +41,16 @@ export async function PublicPixelGate({
   const cookieHeader = hdrs.get("cookie");
   const nonce = hdrs.get("x-nonce") ?? undefined;
   const choice = verifyPixelConsentCookieForSite(secret, cookieHeader, { slug, config });
-  const action = `/api/v1/public/pixel-consent?slug=${encodeURIComponent(slug)}`;
+  const action = "/api/v1/public/pixel-consent";
 
   if (choice === "unset") {
     const presentationToken = signBannerPresentationToken(secret, { slug, config });
     return (
       <PixelConsentBanner
         clinicName={clinicName}
-        slug={slug}
         action={action}
         returnTo={safePath}
-        privacyHref={`/${encodeURIComponent(slug)}/kebijakan-privasi`}
+        privacyHref="/kebijakan-privasi"
         presentationToken={presentationToken}
       />
     );
@@ -67,7 +66,7 @@ export async function PublicPixelGate({
           }}
         />
       )}
-      <PixelConsentWithdraw slug={slug} action={action} returnTo={safePath} choice={choice} />
+      <PixelConsentWithdraw action={action} returnTo={safePath} choice={choice} />
     </>
   );
 }

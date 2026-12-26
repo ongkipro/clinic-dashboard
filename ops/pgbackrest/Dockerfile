@@ -8,6 +8,7 @@ RUN apt-get update \
  && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
 COPY --chmod=0755 entrypoint-pgbackrest.sh /usr/local/bin/entrypoint-pgbackrest.sh
 COPY --chmod=0755 backup.sh /usr/local/bin/backup.sh
+COPY --chmod=0755 pgbackrest-archive-push.sh /usr/local/bin/pgbackrest-archive-push.sh
 # tini is PID 1 (HYG-005): pgBackRest's async archive-push/archive-get workers detach and are adopted
 # by PID 1; if that were the postmaster, a worker exiting with an error code (e.g. object storage
 # down) would make PostgreSQL restart the whole cluster. tini forwards the stop signal (SIGINT,

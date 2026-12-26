@@ -9,6 +9,7 @@
 // - public_site_by_slug(slug): unbound read for BOOKING_HOST; checks live tenant, live counsel approval, live branch windows & reason-free closures.
 import type { Pool, PoolClient } from "pg";
 import type { LegalTemplateKind, TemplateVars } from "./legal-templates";
+import { normalizeLook, type RawLook, type SiteLook } from "./look";
 import type { Violation } from "./rules/rules";
 import {
   applyLiveBranchOverlay,
@@ -136,6 +137,7 @@ export type SaveWebFieldInput = {
   sessions?: number | null;
   intervalDays?: number | null;
   priceNote?: string | null;
+  /** for these three: absent keeps what is stored, "" takes it away; intervalDays 0 does the same */
   heroPhoto?: string | null;
   heroAlt?: string | null;
   caption?: string | null;
@@ -145,7 +147,7 @@ export type PublishResult =
   | { ok: true; version: number; slug: string; dto: PublicSiteDto }
   | {
       ok: false;
-      reason: "counsel_evidence" | "slug" | "no_branch" | "invalid_media" | "invalid_template" | "violations";
+      reason: "counsel_evidence" | "slug" | "no_branch" | "no_contact" | "invalid_media" | "invalid_template" | "violations";
       violations: Violation[];
     };
 
@@ -156,6 +158,8 @@ export type ResolvedPublicSite =
       slug: string;
       version: number;
       dto: PublicSiteDto;
+      look: SiteLook;
+      licences: Record<string, string>; // branch slug -> licence number, only while the clinic shows them (0430)
       metaPixelId: string | null;
       gaMeasurementId: string | null;
       pixelConfigRevision: number;
@@ -288,6 +292,19 @@ export async function publishPublicSite(db: Db): Promise<PublishResult> {
   };
 }
 
+/** The site as Terbitkan would make it now, for the staff preview: no lock, nothing stored. The activation of the content is asked for only when it is
+    published, and a treatment whose text does not pass the rules yet is left out and named. */
+export async function previewPublicSite(db: Db): Promise<{ dto: PublicSiteDto | null; left: string[]; reason?: string }> {
+  const f = (await db.query<{ facts: LockedPublishFacts }>(`SELECT public.site_preview_facts() AS facts`)).rows[0].facts;
+  const build = (treatments: TreatmentMaster[]) => buildPublicSiteDto({ ...f, now: new Date(f.nowIso), counselApproved: true, treatments });
+  const all = build(f.treatments);
+  if (all.ok) return { dto: all.dto, left: [] };
+  const bad = new Set(all.violations.filter((v) => v.field.includes(".")).map((v) => v.field.slice(0, v.field.indexOf("."))));
+  const rest = bad.size > 0 ? build(f.treatments.filter((t) => !bad.has(t.slug))) : all;
+  const left = f.treatments.filter((t) => bad.has(t.slug)).map((t) => t.name);
+  return rest.ok ? { dto: rest.dto, left } : { dto: null, left, reason: rest.gateReason ?? "violations" };
+}
+
 export async function unpublishPublicSite(db: Db): Promise<{ state: "unpublished"; slug: string }> {
   const { rows } = await db.query<{ res: { state: "unpublished"; slug: string } }>(
     `SELECT public.site_unpublish() AS res`,
@@ -304,6 +321,8 @@ type RawPublicSiteRow =
       snapshot: PublicSiteDto;
       liveBranchSlugs: string[];
       liveClosures: LiveBranchClosure[];
+      look?: RawLook;
+      licences?: Record<string, string>;
       metaPixelId: string | null;
       gaMeasurementId: string | null;
       pixelConfigRevision: number;
@@ -330,6 +349,8 @@ export async function resolvePublicSiteBySlug(slug: string, db: Db): Promise<Res
     slug: r.slug,
     version: r.version,
     dto: overlaid,
+    look: normalizeLook(r.look, overlaid.accent),
+    licences: r.licences ?? {},
     metaPixelId: r.metaPixelId,
     gaMeasurementId: r.gaMeasurementId,
     pixelConfigRevision: Number.isInteger(r.pixelConfigRevision) && r.pixelConfigRevision >= 1 ? r.pixelConfigRevision : 1,

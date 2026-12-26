@@ -12,11 +12,7 @@ import { MAX_BYTES, sniffType } from "../compliance/compliance";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
-export class PrivacyError extends CommandError {
-  constructor(code: ErrorCode, readonly reason?: string) {
-    super(code);
-  }
-}
+export class PrivacyError extends CommandError {}
 // A file the database refused (missing, too large, wrong type or checksum): shown as a field error.
 export class NoticeFileError extends Error {}
 
@@ -44,7 +40,7 @@ export type Notice = {
 };
 export type Breach = {
   id: string; awareAt: Date; deadlineAt: Date; description: string; affectedCount: number | null; dataCategories: string; state: BreachState;
-  notNotifiableReason: string | null; assessedAt: Date | null; concludedAt: Date | null; closedAt: Date | null; createdAt: Date; notices: Notice[];
+  notNotifiableReason: string | null; assessedAt: Date | null; assessment: string | null; concludedAt: Date | null; closedAt: Date | null; createdAt: Date; notices: Notice[];
 };
 export type Processor = {
   id: string; name: string; service: string; dataCategories: string; location: string; role: "processor" | "sub_processor"; crossBorder: boolean;
@@ -80,7 +76,7 @@ export async function overview(db: pg.ClientBase): Promise<Overview> {
     breaches: r.breaches.map((x) => ({
       id: x.id as string, awareAt: new Date(x.aware_at as string), deadlineAt: new Date(x.deadline_at as string), description: x.description as string,
       affectedCount: (x.affected_count as number | null) ?? null, dataCategories: x.data_categories as string, state: x.state as BreachState,
-      notNotifiableReason: (x.not_notifiable_reason as string | null) ?? null, assessedAt: d(x.assessed_at), concludedAt: d(x.concluded_at), closedAt: d(x.closed_at),
+      notNotifiableReason: (x.not_notifiable_reason as string | null) ?? null, assessedAt: d(x.assessed_at), assessment: (x.assessment as string | null) ?? null, concludedAt: d(x.concluded_at), closedAt: d(x.closed_at),
       createdAt: new Date(x.created_at as string),
       notices: (x.notices as Record<string, unknown>[]).map((n) => ({
         id: n.id as string, recipientKind: n.recipient_kind as Notice["recipientKind"], recipient: n.recipient as string, sentAt: new Date(n.sent_at as string),
@@ -108,8 +104,8 @@ export async function recordBreach(db: pg.ClientBase, key: string, b: { awareAt:
     `select breach_record($1, $2, $3, $4) as r`, [b.awareAt, b.description, b.affectedCount, b.dataCategories]);
   return { breachId: out.result as string, replayed: out.replayed };
 }
-export const assessBreach = (db: pg.ClientBase, key: string, id: string) =>
-  command<null>(db, "privacy.breach_assess", key, { id }, `select breach_assess($1) as r`, [id]);
+export const assessBreach = (db: pg.ClientBase, key: string, id: string, result: string | null = null) =>
+  command<null>(db, "privacy.breach_assess", key, { id, result }, `select breach_assess($1, $2) as r`, [id, result]);
 export const concludeBreach = (db: pg.ClientBase, key: string, id: string, notifiable: boolean, reason: string | null) =>
   command<null>(db, "privacy.breach_conclude", key, { id, notifiable, reason }, `select breach_conclude($1, $2, $3) as r`, [id, notifiable, reason]);
 export const closeBreach = (db: pg.ClientBase, key: string, id: string) =>
@@ -120,6 +116,8 @@ export type NoticeInput = {
 };
 // The bytes go to the database only as an argument; the idempotent body names them by checksum (plan r1
 // P2-1: a Buffer is not a valid command body).
+// The letter of one breach was opened for printing (0228): the officers only, one audit row.
+export const breachLetterPrinted = (db: pg.ClientBase, id: string) => call(() => db.query(`select breach_letter_printed($1)`, [id]));
 export async function addNotice(db: pg.ClientBase, key: string, breachId: string, n: NoticeInput) {
   if (n.content.length === 0 || n.content.length > MAX_BYTES) throw new NoticeFileError("Berkas kosong atau lebih dari 5 MB.");
   const type = sniffType(n.content);

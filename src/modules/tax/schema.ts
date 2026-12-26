@@ -13,6 +13,7 @@ export const taxProfileChanges = pgTable(
     npwp: text("npwp"),
     isPkp: boolean("is_pkp").notNull(),
     pkpEffectiveFrom: date("pkp_effective_from"),
+    taxAddress: text("tax_address"),
     reason: text("reason").notNull(),
     commandKey: text("command_key").notNull(),
     changedBy: uuid("changed_by").notNull(),
@@ -25,6 +26,7 @@ export const taxProfileChanges = pgTable(
     unique("tax_profile_changes_tenant_id_id_key").on(t.tenantId, t.id),
     unique("tax_profile_changes_command_key").on(t.tenantId, t.commandKey),
     index("tax_profile_changes_tenant_idx").on(t.tenantId, t.changedAt),
+    check("tax_profile_changes_address_check", sql`${t.taxAddress} is null or length(btrim(${t.taxAddress})) between 10 and 300`),
     check("tax_profile_changes_check", sql`${t.isPkp} = (${t.pkpEffectiveFrom} is not null)
       and (not ${t.isPkp} or ${t.npwp} is not null)
       and (${t.npwp} is null or ${t.npwp} ~ '^[0-9]{15,16}$')
