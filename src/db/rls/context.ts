@@ -1,8 +1,8 @@
 // TEN-2: the application connects as a LOGIN role that is a member of `clinic_app`
 // (no SUPERUSER, no BYPASSRLS, owns nothing, cannot create objects) and binds tenant
 // context per transaction on a client it holds exclusively.
-import { AsyncLocalStorage } from "node:async_hooks";
 import type pg from "pg";
+import { active, failedIn } from "./active";
 
 export const APP_GROUP_ROLE = "clinic_app";
 // Better Auth's login tables only (T-006); same startup rules, other group.
@@ -152,25 +152,61 @@ function assertUuid(name: string, value: string | undefined): void {
   if (value !== undefined && !UUID.test(value)) throw new TypeError(`${name} is not a UUID`);
 }
 
-const active = new AsyncLocalStorage<{ session?: SessionBinding }>();
-
 // HYG-026: the session binding the current withTenantContext call was given (undefined outside one, or when the
 // context carried none). The step-up verifier resolves it through the auth factory's registry, not from its caller.
 export function boundSession(): SessionBinding | undefined {
   return active.getStore()?.session;
 }
 
+// PostgreSQL stopped this transaction because of another one (deadlock victim, serialization failure). Nothing of it is stored, so the same
+// work may run again; the person who pressed the button does not have to.
+export const collided = (error: unknown) => ["40P01", "40001"].includes(String((error as { code?: unknown } | null)?.code));
+const TRIES = 3;
+
+/** A row refused by a check, a unique key or a wrong value (SQLSTATE class 22 and 23): PostgreSQL puts the whole row into `detail`, and values into
+ *  `where` and, for class 22, into the message. Whoever logs that error would write a patient's name and birth date into the log. Code, table,
+ *  column and constraint stay. Our own refusals (P0001, "ERR_…: reason") are left as they are. */
+export function withoutRow(error: unknown): void {
+  const e = error as { code?: unknown; message?: string; stack?: string; detail?: string; where?: string; internalQuery?: string } | null;
+  if (typeof e?.code !== "string" || !/^2[23][0-9A-Z]{3}$/.test(e.code)) return;
+  e.detail = e.where = e.internalQuery = undefined;
+  if (!e.code.startsWith("22") || !e.message?.includes('"')) return;
+  const said = e.message;
+  e.message = said.replace(/"[^]*"/, '"…"');
+  e.stack = e.stack?.replace(said, () => e.message!);
+}
+
+/** The client inside withTenantContext. */
+export type Db = pg.PoolClient;
+
 // Runs fn in one transaction on a client checked out from the pool for this call only,
+// (after a collision fn runs again in a new transaction, at most TRIES times: what it does outside the database must bear that)
 // (fn must not schedule work that outlives it: timers started inside fn inherit the
 // nesting guard and their own withTenantContext calls are refused),
 // with the TEN-2 settings bound transaction-locally (set_config(..., true)). Nesting is
 // refused: a nested call would run in a second transaction with its own context. A
 // client whose rollback failed is destroyed instead of returned to the pool.
+// `oneSnapshot`: every statement of fn sees the database as it was at the first one (REPEATABLE READ). For a page that puts figures of several
+// readers side by side: a payment that lands meanwhile is in all of them or in none, and nobody waits for a lock. For reading only: a write that
+// meets another one there is a serialization failure (run again as any collision).
 export async function withTenantContext<T>(
   pool: pg.Pool,
   ctx: TenantContext,
   fn: (client: pg.PoolClient) => Promise<T>,
+  o: { oneSnapshot?: boolean } = {},
 ): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await once(pool, ctx, fn, o.oneSnapshot);
+    } catch (error) {
+      if (attempt >= TRIES || !collided(error)) throw error;
+      console.warn("database: transaction collided, running it again", { code: (error as { code?: string }).code, attempt });
+      await new Promise((again) => setTimeout(again, attempt * 40 + Math.random() * 80)); // not in step with the other one
+    }
+  }
+}
+
+async function once<T>(pool: pg.Pool, ctx: TenantContext, fn: (client: pg.PoolClient) => Promise<T>, oneSnapshot = false): Promise<T> {
   if (active.getStore()) throw new Error("withTenantContext cannot be nested");
   assertUuid("tenantId", ctx.tenantId);
   assertUuid("activeBranchId", ctx.activeBranchId);
@@ -192,7 +228,7 @@ export async function withTenantContext<T>(
   client.on("error", onError);
   try {
     try {
-      await client.query("begin");
+      await client.query(oneSnapshot ? "begin isolation level repeatable read" : "begin");
       await client.query(
         `select set_config('app.tenant_id', $1, true),
                 set_config('app.allowed_branch_ids', $2, true),
@@ -207,22 +243,32 @@ export async function withTenantContext<T>(
           ctx.roles.join(","),
         ],
       );
-      const result = await active.run({ session: ctx.session }, () => fn(client));
-      await client.query("commit");
+      const result = await active.run({ session: ctx.session, tenantId: ctx.tenantId }, () => fn(client));
+      // A statement that failed inside fn and was caught there leaves the transaction aborted: PostgreSQL answers this commit with ROLLBACK, not
+      // with an error, and nothing is stored. The person must not hear "tersimpan" (a context without a
+      // session is a job or a test that reads the refusal inside fn and returns its code).
+      const end = await client.query("commit");
+      if (end?.command === "ROLLBACK" && ctx.session) throw new Error("the transaction was already aborted; nothing is stored");
       // A session-level SET inside fn would outlive the transaction; clear it so the
       // pooled connection fails closed again. If the backend dies between commit and
-      // this reset, the caller sees an error although the data is committed; the
-      // client is destroyed either way (error listener / failed rollback).
-      await client.query(
-        `select set_config(n, '', false) from unnest($1::text[]) n
-         where coalesce(current_setting(n, true), '') <> ''`,
-        [CONTEXT_SETTINGS],
-      );
+      // this reset, the data is committed: the caller gets its answer and only the
+      // client is destroyed.
+      await client
+        .query(
+          `select set_config(n, '', false) from unnest($1::text[]) n
+           where coalesce(current_setting(n, true), '') <> ''`,
+          [CONTEXT_SETTINGS],
+        )
+        .catch((resetError: Error) => {
+          broken = resetError;
+        });
       return result;
     } catch (error) {
       await client.query("rollback").catch((rollbackError: Error) => {
         broken = rollbackError;
       });
+      if (typeof error === "object" && error !== null) failedIn.set(error, ctx.tenantId);
+      withoutRow(error); // a pool that was not opened by openAppPool
       throw error;
     }
   } finally {
