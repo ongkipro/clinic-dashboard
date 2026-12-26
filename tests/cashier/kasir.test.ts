@@ -12,6 +12,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
 import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { publish } from "../../src/modules/catalog/catalog";
 import { setBranchPrice } from "../../src/modules/catalog/prices/prices";
 import {
@@ -21,10 +22,13 @@ import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/com
 import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { addSpecialItem, confirmSelection, handOver, handoverList, prepareDispensing, prepList } from "../../src/modules/pharmacy/pharmacy";
+import { addSpecialItem, confirmSelection, handoverList, prepareDispensing, prepList } from "../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../support/hand-over";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { setTaxProfile } from "../../src/modules/tax/tax";
+import { retireTemplate, saveTemplate } from "../../src/modules/documents/documents";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { shownSubject } from "../support/approval-subject";
 import { wibDay } from "../support/dates";
 
 process.env.DEPLOY_ENV = "local";
@@ -141,7 +145,7 @@ describe("scenario PR-19: proportional allocation after discount", () => {
     const { visitId, patientId } = await visit(A, A.b1, FO);
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId, visitId }));
     // facial 600,000 at full price; toner 2 × 400,000 less 400,000 discount = 400,000 after discount.
-    const r = await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }, { itemId: toner, quantity: 2, discount: 400_000 }]));
+    const r = await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }, { itemId: toner, quantity: 2, discount: 400_000, why: { reason: "setia" } }]));
     expect(r.total).toBe(1_000_000);
     expect(r.number).toMatch(/^INV-KS1-\d{6}-0001$/);
     expect(await step(visitId)).toBe("in_progress"); // treatment start and dispensing block on it (DEC-074, 0082)
@@ -305,7 +309,9 @@ describe("counter sale (Jual Cepat) through the pharmacist", () => {
     expect(d).toHaveLength(1);
     expect([d[0].visit_id, d[0].patient_id]).toEqual([null, null]);
     const row = (await as(PH, prepList)).products.find((x) => x.id === d[0].id)!;
-    expect([row.source, row.patient.name, row.patient.mrn, row.blocker]).toEqual(["counter", "Penjualan langsung", null, "payment_unpaid"]);
+    // the bill number tells two sales without a patient apart (d-start)
+    expect(row.patient.name).toMatch(/^Penjualan langsung INV-/);
+    expect([row.source, row.patient.mrn, row.blocker]).toEqual(["counter", null, "payment_unpaid"]);
     await as(PH, (db) => prepareDispensing(db, key(), d[0].id)).catch(() => undefined); // blocked: payment
     expect((await h.admin.query(`select state from dispensings where id = $1`, [d[0].id])).rows[0].state).toBe("queued");
     await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 666_000, cashTendered: 700_000 }]));
@@ -341,12 +347,15 @@ describe("void through approval", () => {
     expect(await step(visitId)).toBe("in_progress");
     expect(await why(as(FO, (db) => requestVoid(db, key(), invoiceId, "x")))).toBe("ERR_INVALID_INPUT:reason");
     const { approvalId } = await as(FO, (db) => requestVoid(db, key(), invoiceId, "Salah input item"));
+    expect((await as(FO, (db) => ownRequests(db, { ids: [approvalId] }))).rows).toMatchObject([{ kind: "invoice_void", about: { invoice_id: invoiceId, invoice: expect.any(String) } }]); // 0200: which bill
     // While pending, no payment.
     expect(await why(as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 1_000, cashTendered: 1_000 }])))).toBe("ERR_VERSION_CONFLICT:void_pending");
     expect(await code(as(FO, (db) => decideApproval(db, approvalId, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
     expect(await code(as(FO2, (db) => decideApproval(db, approvalId, true)))).toBe("ERR_NOT_FOUND"); // another FO cannot even read it
     expect((await as(MGR, (db) => listInbox(db, "manager"))).rows.map((r) => r.id)).toContain(approvalId);
     expect((await as(MGR, (db) => inboxDetail(db, { staffId: MGR.staffId, role: "manager" }, approvalId)))?.amountRupiah).toBe(222_000);
+    // 0196: the manager sees the tagihan, its total and what is paid, and opens it
+    expect(await as(MGR, (db) => shownSubject(db, "manager", approvalId))).toMatchObject({ changes: [{ before: "Rp222.000", after: "Dibatalkan" }], link: { href: `/kasir/${invoiceId}` } });
     await as(MGR, (db) => decideApproval(db, approvalId, true));
     expect((await h.admin.query(`select state, void_approval_id, voided_at is not null v from invoices where id = $1`, [invoiceId])).rows[0]).toEqual({ state: "void", void_approval_id: approvalId, v: true });
     expect(await step(visitId)).toBe("not_started");
@@ -359,7 +368,14 @@ describe("void through approval", () => {
     const { invoiceId: i2 } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId, visitId }));
     await as(FO, (db) => issueKasirInvoice(db, key(), i2, [{ itemId: sunscreen, quantity: 1 }]));
     const { invoiceId: i2b } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId, visitId }));
-    expect(await why(as(FO, (db) => issueKasirInvoice(db, key(), i2b, [{ itemId: serum, quantity: 1 }])))).toBe("ERR_VERSION_CONFLICT:visit_already_invoiced");
+    // 0232: a later bill holds products only.
+    const treat = (await as(OWN, (db) => publish(db, { kind: "service", code: "KS-LTR" }, {
+      name: "Tindakan Kasir", tax_category: "exempt_medical", tax_basis: "Jasa", normal_price: 100_000, category: "facial", prep_min: 0, treatment_min: 15, buffer_min: 0,
+      indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+    } as never, "Layanan"))).itemId;
+    const treatWhy = await why(as(FO, (db) => issueKasirInvoice(db, key(), i2b, [{ itemId: treat, quantity: 1 }])));
+    expect(treatWhy).toBe("ERR_VERSION_CONFLICT:visit_already_invoiced");
+    expect(await why(as(FO, (db) => issueKasirInvoice(db, key(), i2b, [{ itemId: serum, quantity: 1 }])))).toBe("ok");
     // Counter sale void cancels its queued dispensing.
     const { invoiceId: i3 } = await as(FO, (db) => openKasirInvoice(db, key(), { counter: true }));
     await as(FO, (db) => issueKasirInvoice(db, key(), i3, [{ itemId: serum, quantity: 1 }]));
@@ -457,6 +473,38 @@ describe("roles, branches, tenants, the auditor, guards", () => {
     const au3 = await as(AU, (db) => getReceipt(db, r3.receipt_id));
     expect([au3.body.includes("Nama Rahasia Pasien"), au3.body.includes(mrn)]).toEqual([false, false]);
     await h.admin.query(`update document_templates set state = 'retired', retired_at = now(), retired_by = $2, retired_as = 'owner' where id = $1`, [tpl, OWN.staffId]).catch(() => undefined);
+  });
+
+  // 0210: a clinic's own receipt may print what the standard one prints (0161).
+  it("an own receipt template prints the subtotal, discount, total, PPN and cashier of the standard receipt", async () => {
+    const pay = async () => {
+      const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { counter: true }));
+      await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: sunscreen, quantity: 2, discount: 44_000, why: { reason: "setia" } }]));
+      const r = await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 400_000, cashTendered: 400_000 }]));
+      return (await as(FO, (db) => getReceipt(db, r.receipt_id))).body;
+    };
+    const cashier = (await h.admin.query(`select display_name n from staff where id = $1`, [FO.staffId])).rows[0].n as string;
+    const standard = await pay();
+    const { templateId } = await as(OWN, (db) => saveTemplate(db, key(), null, { kind: "receipt", name: "Struk Lengkap", paper: "80mm",
+      body: "{{klinik.nama}} {{cabang.alamat}} {{klinik.npwp}} {{struk.nomor}} {{tanggal}} {{struk.baris}} {{struk.total}}\n"
+        + "Kasir {{kasir.nama}}\nSubtotal {{struk.subtotal}}\nDiskon {{struk.diskon}}\nTotal tagihan {{struk.total_tagihan}}\n{{struk.ppn}}" }));
+    try {
+      const own = (await pay()).split("\n").slice(-4); // the PPN line falls away: this clinic is not a PKP (T6)
+      expect(own).toEqual([`Kasir ${cashier}`, "Subtotal Rp444.000", "Diskon Rp44.000", "Total tagihan Rp400.000"]);
+      for (const line of own) expect(standard.split("\n")).toContain(line);
+    } finally {
+      await as(OWN, (db) => retireTemplate(db, key(), templateId));
+    }
+  });
+
+  it("the bill of a visit is a bill of the patient of that visit, in the branch of that visit", async () => {
+    const v = await visit(A, A.b1, FO);
+    const other = await patient(A, A.b1, "Pasien Lain");
+    const bill = (branch: string, who: string) => raw(`insert into invoices (tenant_id, branch_id, sold_branch_id, visit_id, patient_id, command_key, created_by, created_as)
+      values ($1, $2, $2, $3, $4, gen_random_uuid()::text, $5, 'fo_cashier')`, [A.tenantId, branch, v.visitId, who, FO.staffId]);
+    expect(await bill(A.b1, other)).toBe("raw:42501");
+    expect(await bill(A.b2, v.patientId)).toBe("raw:42501");
+    expect(await bill(A.b1, v.patientId)).toBe("ok");
   });
 
   it("receipts, payments and allocations are append-only; an allocation stays within its line; a payment is for its invoice's patient", async () => {

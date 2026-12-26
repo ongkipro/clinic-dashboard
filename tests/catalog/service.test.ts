@@ -276,7 +276,7 @@ describe("DEC-047 (2): the materials review", () => {
     expect((await as(PH, (db) => listInbox(db, "pharmacist"))).rows.map((r) => r.id)).toContain(v2.materialsApprovalId);
     expect((await as(FH1, (db) => listInbox(db, "facility_head"))).rows.map((r) => r.id)).not.toContain(v2.materialsApprovalId);
     expect((await as(OWN, (db) => listInbox(db, "owner"))).rows.map((r) => r.id)).not.toContain(v2.materialsApprovalId);
-    expect((await as(FH1, (db) => inboxDetail(db, { staffId: FH1.staffId, role: "facility_head" }, v2.materialsApprovalId!)))?.blocked).toBe("not-approver");
+    expect((await as(FH1, (db) => inboxDetail(db, { staffId: FH1.staffId, role: "facility_head" }, v2.materialsApprovalId!)))).toMatchObject({ blocked: "not-approver", approverRoles: ["pharmacist"] }); // the owner may not either
     expect(await code(as(FH1, (db) => decideApproval(db, v2.materialsApprovalId!, true)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(OWN, (db) => decideApproval(db, v2.materialsApprovalId!, true)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(DOC, (db) => decideApproval(db, v2.materialsApprovalId!, true)))).toBe("ERR_NOT_FOUND");
@@ -407,7 +407,8 @@ describe("child rows are immutable; the app cannot write them", () => {
 describe("vendor support access (TEN-14, TEN-19)", () => {
   it("resources are configuration, eligibility personal; each has its operator policy; the floor is platform", async () => {
     const classes = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name like 'public.service_%' order by 1`)).rows;
-    expect(classes).toEqual([{ table_name: "public.service_resources", support_class: "config" }, { table_name: "public.service_staff_eligibility", support_class: "personal" }]);
+    // 0258: the clinic's own rule for the days between two treatments is clinical and never opens to support
+    expect(classes).toEqual([{ table_name: "public.service_interval_rules", support_class: "never" }, { table_name: "public.service_resources", support_class: "config" }, { table_name: "public.service_staff_eligibility", support_class: "personal" }]);
     const policies = (await h.admin.query(`select tablename from pg_policies where 'clinic_operator' = any (roles) and tablename like 'service_%' order by 1`)).rows.map((r) => r.tablename);
     expect(policies).toEqual(["service_resources", "service_staff_eligibility"]);
     expect((await h.admin.query(`select policy_kind from scope_map where table_name = 'public.delegation_floor'`)).rows).toEqual([{ policy_kind: "platform" }]);

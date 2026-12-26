@@ -119,7 +119,7 @@ describe("scenario PR-57 maker-checker for vendor actions", () => {
 });
 
 describe("dual vendor/clinic identity (IAM-10)", () => {
-  it("refused without both approvals; platform owner and clinic owner (two people) make it effective; listed in Akses Vendor", async () => {
+  it("refused without both approvals; platform owner and clinic owner (two people) make it effective; listed in Akses KlinikMu", async () => {
     const t3 = await tenant();
     const clinicOwnerAcc = (await h.admin.query(`insert into auth_user (name, email) values ('Owner', $1) returning id`, [`owner${++n}@klinik-sintetis.test`])).rows[0].id;
     const { staffId } = await createMembership(owner, { tenantId: t3, accountId: clinicOwnerAcc, displayName: "Owner Klinik" });
@@ -138,7 +138,7 @@ describe("dual vendor/clinic identity (IAM-10)", () => {
     const other = await createMembership(owner, { tenantId: t4, accountId: otherAcc, displayName: "Owner Lain" });
     await assignRole(h.admin, { tenantId: t4, staffId: other.staffId, role: "owner" });
     expect(await withTenantContext(app, await resolveContext(app, otherAcc, { tenantId: t4, actingRole: "owner" }), (db) => vendorDualIdentityClinicDecide(db, req, true))).toEqual({ refused: "ERR_NOT_FOUND" });
-    // The clinic owner approves: now the membership is allowed, and Akses Vendor lists it.
+    // The clinic owner approves: now the membership is allowed, and Akses KlinikMu lists it.
     expect(await asOwner((db) => vendorDualIdentityClinicDecide(db, req, true))).toBe("approved");
     expect(await asOwner((db) => vendorDualIdentityClinicDecide(db, req, true))).toEqual({ refused: "ERR_VERSION_CONFLICT" });
     await createMembership(owner, { tenantId: t3, accountId: SUP, displayName: "Dukungan" });

@@ -8,7 +8,7 @@
 // UX-60 home: an open clinical complaint, an open incident, a rejected SATUSEHAT link, a pending record correction and a STR expiring
 // in 20 days (Klinis); leads at three stages, a survey (Marketing); a queued dispensing, a near-expiry batch, a quarantined batch, a goods
 // receipt today (Apotek); an item below minimum, an open PO, a supplier invoice due in 3 days (Pembelian); a manual discount, a void, a
-// write-off (Audit); today's room visit and a booked appointment later today, an own performer commission this month (Ruang Saya).
+// write-off (Audit); today's room visit and a booked appointment later today, an own performer commission this month (Ruang).
 // Every clinical text carries the sentinel SENTINEL-KLINIS so the spec can prove it never reaches a dashboard. Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
 import pg from "pg";
@@ -30,14 +30,9 @@ import { addPrescriptionItem, createPrescription, signPrescription } from "../..
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
 import { createHarness, testPool } from "../../rls/harness";
+import { png } from "../../support/png";
 
 const SENT = "SENTINEL-KLINIS";
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(640, 16); b.writeUInt32BE(240, 20);
-  return b;
-}
 
 it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
   process.env.DEPLOY_ENV = "local";
@@ -108,7 +103,7 @@ it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
       values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1990-06-15', 'female', 'nik', $5, $6, 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier')
       returning id`, [t, name, b1, people.own.staffId, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)])).rows[0].id as string;
   };
-  // Ruang Saya: a visit today in Ruang Tindakan 1, treated by the nurse (her own commission 75,000 this month), then a second visit waiting
+  // Ruang: a visit today in Ruang Tindakan 1, treated by the nurse (her own commission 75,000 this month), then a second visit waiting
   // (minutes ago the appointment started; each visit gets its own room slot so the reservations never overlap)
   const visitWith = async (name: string, minutesAgo: number) => {
     const pid = await patient(name);
@@ -130,7 +125,9 @@ it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
   const a = await visitWith("Siti Rahma", 90);
   const { invoiceId: ia } = await as("fo", (db) => openKasirInvoice(db, k(), { patientId: a.pid, visitId: a.v }));
   await as("fo", (db) => issueKasirInvoice(db, k(), ia, [{ itemId: svc.itemId, quantity: 1 }]));
-  await as("fo", (db) => receivePayment(db, k(), ia, [{ method: "cash", amount: 500_000, cashTendered: 500_000 }]));
+  await as("fo", (db) => receivePayment(db, k(), ia, [{ method: "cash", amount: 250_000, cashTendered: 250_000 }, // four methods: a list of three or fewer has no sort links
+    { method: "qris_manual", amount: 150_000, details: { reference: "412345678902" } }, { method: "transfer", amount: 60_000, details: { bank: "BCA", reference: "TRF-RINGKASAN" } },
+    { method: "edc", amount: 40_000, details: { card_type: "debit", bank: "BCA", trace: "123456", approval_code: "A1B2C3" } }]));
   const e = await as("nur", (db) => startTreatment(db, k(), a.v, { planItemId: a.item, performerId: people.nur.staffId, identityConfirmed: true }));
   await as("nur", (db) => finishTreatment(db, k(), e.executionId, { outcome: "completed" }));
   const b = await visitWith("Dewi Lestari", 45);
@@ -199,12 +196,12 @@ it("seeds the T-107 UX-60 browser check", { timeout: 300_000 }, async () => {
   await as("ph", (db) => saveItem(db, k(), null, { catalogItemId: serum, unit: "pcs", storage: "ruang", highValue: false, active: true }));
   const serumV = (await q(`select id from catalog_versions where item_id = $1 and state = 'active'`, [serum])).rows[0].id as string;
   const { prescriptionId } = await as("doc", (db) => createPrescription(db, k(), b.v));
-  await as("doc", (db) => addPrescriptionItem(db, k(), prescriptionId, { catalogVersionId: serumV, quantity: "1", signa: "2x sehari" }));
+  await as("doc", (db) => addPrescriptionItem(db, k(), prescriptionId, { catalogVersionId: serumV, quantity: "1", externalUse: false, signa: "2x sehari" }));
   await as("doc", (db) => signPrescription(db, k(), prescriptionId, stepUpForTests()));
   // Audit: a manual discount within the cashier's limit, a voided invoice, a write-off
   const pd = await patient("Pasien Diskon");
   const { invoiceId: idisc } = await as("fo", (db) => openKasirInvoice(db, k(), { patientId: pd }));
-  await as("fo", (db) => issueKasirInvoice(db, k(), idisc, [{ itemId: serum, quantity: 1, discount: 15_000 }]));
+  await as("fo", (db) => issueKasirInvoice(db, k(), idisc, [{ itemId: serum, quantity: 1, discount: 15_000, why: { reason: "setia" } }]));
   // over the cashier's limit (SET-12 fo 0 %): the manager approves it within the manager limit (10 %), then the line carries 15,000
   const dap = (await q(`select l.discount_approval_id a from invoice_lines l where l.invoice_id = $1`, [idisc])).rows[0].a as string | null;
   if (dap) await as("mgr", (db) => decideApproval(db, dap, true));

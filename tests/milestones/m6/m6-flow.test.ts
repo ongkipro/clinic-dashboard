@@ -191,14 +191,14 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
     const c = await conv(from);
     expect(c).toMatchObject({ branch_id: b1 });
     const port = mockInboxPort();
-    expect((await as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Selamat pagi, ada yang bisa kami bantu?" }, { port }))).status).toBe("sent");
+    expect((await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "text", body: "Selamat pagi, ada yang bisa kami bantu?" }, { port })).status).toBe("sent");
     // Scenario PR-28: a conversation whose last patient message was 25 h ago
     const late = "6281700006002";
     await deliver(inboundText(tn(), { id: wamid(), from: late, text: "Kemarin", at: Math.floor(Date.now() / 1000) - 25 * 3600 }));
     const c2 = await conv(late);
-    expect(await why(as(FO, (db) => sendInboxMessage(db, key(), c2.id, { kind: "text", body: "Halo lagi" }, { port })))).toBe("ERR_VERSION_CONFLICT:window_closed");
+    expect(await why(sendInboxMessage((fn) => as(FO, fn), key(), c2.id, { kind: "text", body: "Halo lagi" }, { port }))).toBe("ERR_VERSION_CONFLICT:window_closed");
     const tpl = (await h.admin.query(`select id from wa_templates where tenant_id = $1 and name = 'pengingat_janji'`, [tenantId])).rows[0].id as string;
-    expect((await as(FO, (db) => sendInboxMessage(db, key(), c2.id, { kind: "template", templateId: tpl, params: ["Rina", "Senin"] }, { port }))).status).toBe("sent");
+    expect((await sendInboxMessage((fn) => as(FO, fn), key(), c2.id, { kind: "template", templateId: tpl, params: ["Rina", "Senin"] }, { port })).status).toBe("sent");
     expect(port.sent).toEqual([{ kind: "text", to: from }, { kind: "template", to: late }]);
   });
 
@@ -209,7 +209,7 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
     await deliver(inboundText(tn(), { id, from, text: "wajah bengkak setelah laser kemarin", at: Math.floor(Date.now() / 1000) }));
     const m = await msgOf(id);
     await as(FO, (db) => updateConversation(db, m.conversation_id, { action: "match", patientId: pid }));
-    const { taskId } = await as(CS, (db) => flagMessage(db, key(), m.id, { kind: "klinis", summary: "Bengkak setelah laser" }));
+    const { taskId } = await as(CS, (db) => flagMessage(db, key(), m.id, { kind: "klinis", triage: "kuning", summary: "Bengkak setelah laser" }));
     const notes = (await h.admin.query(`select recipient_role from notifications where subject_id = $1 order by 1`, [taskId])).rows.map((r) => r.recipient_role);
     expect(notes).toContain("doctor");
     expect(await as(DOC, (db) => getComplaint(db, taskId))).toMatchObject({ content: true, summary: "Bengkak setelah laser" });
@@ -386,9 +386,9 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
          'Fixture sintetis', 'islam', 'Karyawan', 's1', 'kawin', $2, (select id from staff where tenant_id = $1 limit 1), 'fo_cashier') returning id`, [tenantId, b1])).rows[0].id as string;
     await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', $3)`, [tenantId, pid, `+${phone}`]);
     await as(FO, (db) => grantConsent(db, key(), { patientId: pid, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
-    await as(OWN, (db) => uploadEvidence(db, { obligationKey: "public_site_counsel", fileName: "pendapat.pdf", content: Buffer.from("%PDF-1.7\nm6\n%%EOF\n"),
+    await as(OWN, (db) => uploadEvidence(db, { obligationKey: "campaign_rules", fileName: "pendapat.pdf", content: Buffer.from("%PDF-1.7\nm6\n%%EOF\n"),
       expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));
-    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'public_site_counsel'`, [tenantId])).rows[0].id as string;
+    const item = (await h.admin.query(`select id from evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules'`, [tenantId])).rows[0].id as string;
     const file = (await h.admin.query(`select id from evidence_files where item_id = $1 order by version desc limit 1`, [item])).rows[0].id as string;
     const until = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 300 * 86_400_000));
     await as(OWN, (db) => decideEvidence(db, item, file, "approved", undefined, until));
@@ -470,7 +470,7 @@ describe("M6 exit: webhook replay fixtures on the test number", () => {
     const outId = `wamid.OUT${++seq}`;
     expect((await deliver(statusEvent(tn(), { id: outId, status: "delivered", to: from, at: at + 2 }))).status).toBe(200);
     const port = { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: outId }) };
-    await as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Balasan" }, { port }));
+    await sendInboxMessage((fn) => as(FO, fn), key(), c.id, { kind: "text", body: "Balasan" }, { port });
     expect((await msgOf(outId)).status).toBe("delivered");
     // late: an inbound older than the last one never moves the window back
     const before = (await conv(from)).last_inbound_at;

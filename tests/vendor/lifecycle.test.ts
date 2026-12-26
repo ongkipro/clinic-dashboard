@@ -225,8 +225,11 @@ describe("TEN-12 edges and maker-checker", () => {
     expect(await allowed(c, "clinical_export")).toBe("ok");
     expect(await allowed(c, "cashier")).toBe("ERR_TENANT_SUSPENDED");
     const close = await approved("closure", c.tenantId, PO, PO2);
+    const underWay = await resolveContext(app, c.ownerAcc, { tenantId: c.tenantId, actingRole: "owner" });
     expect(await applyLifecycleRequest(exec, close, "closure", c.tenantId, SVC)).toBe("closed");
-    for (const cap of CAPABILITIES) expect(await allowed(c, cap), cap).toBe("ERR_TENANT_SUSPENDED");
+    // A request that began before the closure is refused everything; after it nobody of the clinic gets in at all (0458).
+    for (const cap of CAPABILITIES) expect(await code(withTenantContext(app, underWay, (db) => assertTenantCapability(db, cap))), cap).toBe("ERR_TENANT_SUSPENDED");
+    await expect(asOwner(c, async () => null)).rejects.toThrow("no active membership");
     expect((await h.admin.query(`select to_state, reason from tenant_lifecycle_events where tenant_id = $1 order by seq`, [c.tenantId])).rows).toEqual([
       { to_state: "suspended", reason: "Permintaan suspension untuk uji siklus" },
       { to_state: "exit", reason: "Permintaan exit untuk uji siklus" },
@@ -265,12 +268,8 @@ describe("history and isolation", () => {
     for (const q of [`update tenant_lifecycle_events set reason = 'diubah sekali' where tenant_id = '${c.tenantId}'`, `delete from tenant_lifecycle_events where tenant_id = '${c.tenantId}'`, `truncate tenant_lifecycle_events`]) {
       await expect(h.admin.query(q), q).rejects.toMatchObject({ code: "42501" });
     }
-    await asOwner(c, async (db) => {
-      await expect(db.query(`select 1 from tenant_lifecycle_events limit 1`)).rejects.toMatchObject({ code: "42501" });
-    });
-    await asOwner(c, async (db) => {
-      await expect(db.query(`select tenant_lifecycle_transition($1, 'live', 'Coba dari aplikasi klinik', null, 'service', 'x.y')`, [c.tenantId])).rejects.toMatchObject({ code: "42501" });
-    });
+    await expect(asOwner(c, (db) => db.query(`select 1 from tenant_lifecycle_events limit 1`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asOwner(c, (db) => db.query(`select tenant_lifecycle_transition($1, 'live', 'Coba dari aplikasi klinik', null, 'service', 'x.y')`, [c.tenantId]))).rejects.toMatchObject({ code: "42501" });
     // The executor role reads no table either.
     await expect(exec.query(`select 1 from tenant_lifecycle_events limit 1`)).rejects.toMatchObject({ code: "42501" });
     await expect(exec.query(`select 1 from tenants_registry limit 1`)).rejects.toMatchObject({ code: "42501" });

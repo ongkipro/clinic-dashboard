@@ -10,8 +10,9 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
+import { settlementDesk } from "../../src/modules/accounting/cash/bank";
 import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
-import { type GatewaySettlement, recordGatewaySettlement, rollforward } from "../../src/modules/accounting/subledgers/subledgers";
+import { type GatewaySettlement, recordGatewaySettlement, reverseGatewaySettlement, rollforward } from "../../src/modules/accounting/subledgers/subledgers";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { saveItem } from "../../src/modules/inventory/stock";
@@ -200,6 +201,71 @@ describe("HYG-AUDIT-37 Setoran QRIS/EDC", () => {
     expect(await balance(B, "gateway_clearing")).toBe(0);
     expect(await balance(B, "bank")).toBe(198_600);
   });
+  // MW-1: a payout typed wrong is taken back whole and recorded again; desk, journal and sub-ledger agree to the rupiah
+  const undo = (p: P, id: string, k = key(), reason = "Salah ketik jumlah") => as(p, (db) => reverseGatewaySettlement(db, k, id, reason));
+  const desk = async () => {
+    const d = await as(FIN, (db) => settlementDesk(db, { from: today(), to: today(), branchId: A.b1 }));
+    return { open: d.open.find((o) => o.method === "edc")?.amount ?? 0, rows: d.rows };
+  };
+  const agree = async (open: number) => {
+    await drain();
+    expect((await desk()).open).toBe(open);
+    expect(await balance(A, "gateway_clearing")).toBe(open);
+    const rf = await as(FIN, (db) => rollforward(db, { from: `${today().slice(0, 8)}01`, to: today() }));
+    expect(rf.ledgers.gateway_clearing.closing).toBe(open);
+    expect(rf.ledgers.cash_bank.by_dim.bank ?? 0).toBe(await balance(A, "bank"));
+    return rf;
+  };
+  it("takes a wrong payout back with a reason: the row stays, both entries stand on the bank day, and the same bank reference is free again", async () => {
+    const [bank, fees] = [await balance(A, "bank"), await balance(A, "merchant_fee_expense")];
+    await agree(299_000);
+    const wrong = { method: "edc" as const, gross: 200_000, received: 19_600, reference: "STL-SALAH-1" };
+    const { id } = await settle(FIN, key(), wrong);
+    await agree(99_000);
+    const k = key();
+    const one = await undo(FIN, id, k);
+    expect(await undo(FIN, id, k)).toEqual({ id: one.id, replayed: true }); // a double press
+    expect(await why(undo(FIN, id, k, "Alasan lain"))).toMatch(/^ERR_IDEMPOTENCY_CONFLICT/);
+    const rf = await agree(299_000);
+    expect(rf.ledgers.gateway_clearing.terms.gateway_settlement_reversed).toBe(200_000);
+    expect([await balance(A, "bank"), await balance(A, "merchant_fee_expense")]).toEqual([bank, fees]);
+    const e = (await h.admin.query(`select kind, business_date::text as day, reverses_entry_id = (select id from journal_entries where posting_key = $1) as mirror from journal_entries where posting_key = $2`,
+      [`gateway_settlement:${id}`, `gateway_settlement_reversed:${id}`])).rows;
+    expect(e).toEqual([{ kind: "reversal", day: today(), mirror: true }]);
+    expect((await desk()).rows.find((r) => r.id === id)).toMatchObject({ gross: 200_000, reverse_reason: "Salah ketik jumlah", reversed_at: expect.any(String), locked: false });
+    // the right one, with the reference of the bank statement
+    const right = await settle(FIN, key(), { ...wrong, received: 196_000 });
+    await agree(99_000);
+    expect(await why(settle(FIN, key(), { ...wrong, gross: 1_000, received: 990 }))).toBe("ERR_INVALID_INPUT:duplicate_reference");
+    await undo(FIN, right.id);
+    await agree(299_000);
+  });
+  it("posts the payout before its reversal when both events wait, whichever comes first", async () => {
+    const { id } = await settle(FIN, key(), { method: "edc", gross: 5_000, received: 4_900 });
+    await undo(FIN, id);
+    const ev = (await h.admin.query(`select id from domain_events where type = 'GatewaySettlementReversed' and aggregate_id = $1`, [id])).rows[0].id;
+    await h.admin.query("begin");
+    await h.admin.query(`select set_config('app.tenant_id', $1, true)`, [A.tenantId]);
+    await h.admin.query(`select ledger_post_event($1)`, [ev]);
+    await h.admin.query("commit");
+    await agree(299_000);
+    expect(await journal(id)).toHaveLength(3);
+  });
+  it("refuses: twice, without a reason, every other role, another clinic, a payout that does not exist; the record is insert-only", async () => {
+    const { id } = await settle(FIN, key(), { method: "edc", gross: 1_000, received: 990 });
+    for (const p of [OWN, AUD, FO]) expect(await why(undo(p, id))).toMatch(/^ERR_FORBIDDEN/);
+    expect(await why(undo(BFIN, id))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await why(undo(FIN, crypto.randomUUID()))).toMatch(/^ERR_NOT_FOUND/);
+    expect(await why(undo(FIN, id, key(), " x "))).toBe("ERR_INVALID_INPUT:reason");
+    const both = await Promise.all([1, 2].map(() => why(undo(FIN, id)))); // two people at once
+    expect(both.sort()).toEqual(["ERR_VERSION_CONFLICT:settlement_reversed", "ok"]);
+    expect((await as(BFIN, (db) => db.query(`select id from gateway_settlement_reversals`))).rows).toEqual([]);
+    expect((await as(FO, (db) => db.query(`select id from gateway_settlement_reversals`))).rows).toEqual([]);
+    for (const sql of [`update gateway_settlement_reversals set reason = 'lain'`, `delete from gateway_settlement_reversals`]) {
+      expect(await h.admin.query(sql).then(() => "ok", (e) => e.code)).toBe("42501");
+    }
+    await agree(299_000);
+  });
   it("two concurrent settlements cannot over-clear: the per-tenant lock serialises the open-clearing check (one ok, one refused)", async () => {
     // A/edc has 299,000 open (500,000 − 200,000 − 1,000); two 200,000 payouts in parallel on separate connections
     expect(await balance(A, "gateway_clearing")).toBe(299_000);
@@ -220,5 +286,18 @@ describe("HYG-AUDIT-37 Setoran QRIS/EDC", () => {
     await drain();
     const e = (await h.admin.query(`select period, original_period, business_date::text b from journal_entries where posting_key = $1`, [`gateway_settlement:${id}`])).rows;
     expect(e).toEqual([{ period: next, original_period: m, b: day }]);
+  });
+
+  it("a payout booked in the locked month cannot be taken back; one booked late in the next open month can", async () => {
+    const at = async (reference: string) => (await h.admin.query(`select id from gateway_settlements where tenant_id = $1 and reference = $2`, [A.tenantId, reference])).rows[0].id as string;
+    const [closed, late] = [await at("STL-EDC-0001"), await at("STL-LOCKED-0001")]; // the month was locked by the test above
+    expect(await why(undo(FIN, closed))).toBe("ERR_VERSION_CONFLICT:settlement_month_locked");
+    expect((await desk()).rows.filter((r) => r.id === closed || r.id === late).map((r) => [r.id === closed, r.locked]).sort()).toEqual([[false, false], [true, true]]);
+    const before = await balance(A, "gateway_clearing");
+    await undo(FIN, late);
+    await agree(before + 1_000);
+    const [o, r] = await Promise.all(["gateway_settlement", "gateway_settlement_reversed"].map(async (k) => (await h.admin.query(`select period from journal_entries where posting_key = $1`, [`${k}:${late}`])).rows[0].period));
+    expect(r).toBe(o);
+    expect(r > today().slice(0, 7)).toBe(true);
   });
 });

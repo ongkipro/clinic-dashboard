@@ -31,7 +31,7 @@ const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").re
 const html = (p: Props) => renderToStaticMarkup(h(AdminHome, p));
 const TODAY = "2026-11-19";
 const cred = (staffId: string, kind: string, over: Partial<Raw["credentials"][number]> = {}): Raw["credentials"][number] =>
-  ({ staffId, kind, profession: "dokter", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
+  ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
 
 // Branch A complete; branch B has no opening hours (the scenario) and nothing else missing.
 function raw(over: Partial<Raw> = {}): Raw {
@@ -74,15 +74,25 @@ describe("Scenario PR-33g Admin Pusat setup view", () => {
     const b = model.assemble(r).branches.find((x) => x.id === "b")!;
     expect(b.issues.map((i) => i.key)).toEqual(["jam", "ruang", "harga", "kredensial", "izin"]);
     expect(b.issues.find((i) => i.key === "harga")!.text).toBe("1 layanan belum punya harga aktif");
-    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf klinis kredensialnya belum lengkap");
+    expect(b.issues.find((i) => i.key === "kredensial")!.text).toBe("1 staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: Dokter A. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini");
     expect(model.assemble(raw({ services: { a: ["s1"] }, staff: [] })).branches.find((x) => x.id === "b")!.issues.map((i) => i.key)).toEqual(["jam", "layanan", "staf"]);
   });
 
+  it("the permit data names what is missing, and that the responsible person is invited first (d-start)", () => {
+    const izin = (staff: Raw["staff"]) => model.assemble(raw({ staff, branches: [{ ...raw().branches[1], licenceComplete: false, licenceGaps: ["NIB", "penanggung jawab"] }] })).branches[0].issues.find((i) => i.key === "izin")!.text;
+    expect(izin([])).toBe("Data izin belum lengkap: NIB, penanggung jawab (undang dulu stafnya)");
+    expect(izin([{ staffId: "h", name: "dr. H", active: true, roles: [{ role: "facility_head", branchIds: ["b"] }] }])).toBe("Data izin belum lengkap: NIB, penanggung jawab");
+  });
+
   it("credentials: an expired permit or a pending one is incomplete", () => {
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY)).toBe(true);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY)).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY)).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY)).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "a")).toBe(true);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY, "a")).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY, "a")).toBe(false);
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY, "a")).toBe(false);
+    // the permit of one branch does not cover the next one, where the database refuses the treatment
+    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "b")).toBe(false);
+    const both = model.assemble(raw({ staff: [{ staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a", "b"] }] }] }));
+    expect(both.branches.map((x) => [x.id, x.issues.some((i) => i.key === "kredensial")]).sort()).toEqual([["a", false], ["b", true]]);
   });
 });
 
@@ -99,7 +109,7 @@ describe("PR-63 Admin Pusat boundary", () => {
     expect(text(html({ state: { kind: "ready", data: d } }))).toContain("Menunggu Owner (1)");
   });
 
-  it("own drafts go to Menunggu Owner or Konfigurasi tertunda by their first approver", () => {
+  it("own drafts go to Menunggu Owner or Yang masih ditunggu by their first approver", () => {
     const d = model.assemble(raw({ invitationsPending: 2, approvalsPending: [
       { id: "x", type: "setting_change_owner", typeLabel: "Perubahan pengaturan", waitingFor: model.waitingFor(APPROVAL_TYPES.setting_change_owner.approverRoles) },
       { id: "y", type: "catalog_clinical_review", typeLabel: "Review klinis katalog", waitingFor: model.waitingFor(APPROVAL_TYPES.catalog_clinical_review.approverRoles) },
@@ -140,7 +150,7 @@ describe("loader (existing readers only, Admin Pusat only)", () => {
   it("refuses every role except Admin Pusat before touching the database", async () => {
     for (const role of ["owner", "manager", "finance", "fo_cashier", "doctor", "auditor"]) {
       io.ctx = ctx(role);
-      expect(await loadAdminHome()).toEqual({ kind: "forbidden" });
+      expect(await loadAdminHome()).toEqual({ kind: "forbidden", role });
     }
     io.ctx = { kind: "redirect", to: "/masuk" };
     expect(await loadAdminHome()).toEqual({ kind: "redirect", to: "/masuk" });
@@ -166,7 +176,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada cabang untuk filter ini.", clearHref: "/ringkasan/admin-pusat" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/ringkasan/admin-pusat" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Perjanjian pengolahan data belum ditandatangani", unblock: "Owner dapat menandatanganinya" }, "Perjanjian pengolahan data belum ditandatangani."],
-    [{ kind: "permission", object: "ringkasan Admin Pusat" }, "Anda tidak memiliki akses ke ringkasan Admin Pusat."],
+    [{ kind: "permission", object: "ringkasan Admin Pusat", page: "/ringkasan/admin-pusat" }, "Anda tidak memiliki akses ke ringkasan Admin Pusat."],
   ] as const;
   it.each(cases)("%o renders its copy and no branch", (state, copy) => {
     const out = html({ state });
@@ -178,12 +188,24 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     expect(out).toContain("Belum ada cabang.");
     expect(out).toContain('href="/pengaturan/cabang"');
   });
-  it("compact one column; two columns of cards and the side column follow the CONTAINER, never the viewport (T-115 mount defect, 200 % text)", () => {
-    const out = html({ state: { kind: "ready", data: model.assemble(raw()) } });
+  it("the counts come first; compact one column; branch cards and the pending pair two across follow the CONTAINER, never the viewport (T-115 mount defect, 200 % text)", () => {
+    const pending = (key: string) => [{ key, title: key, subtitle: "Menunggu", href: "/staf" }];
+    const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: pending("undangan"), waitingOwner: pending("peran") } } });
     expect(out).toContain("@container");
-    expect(out).toContain("@min-[64em]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]");
+    expect(out).toMatch(/data-span="12 12 12 4 4" class="[^"]*@t2\/page:@max-t5\/page:grid-cols-2/); // Yang masih ditunggu beside Menunggu Owner, on a wide page both at the right of the branches
+    expect(text(out)).toContain("Cabang belum lengkap 1 dari 2");
+    expect(text(out)).toContain("Hal belum lengkap 1");
+    const order = ['data-metric="cabang"', "data-branch=", 'id="konfigurasi"', 'id="menunggu-owner"'].map((x) => out.indexOf(x));
+    expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true);
     expect(out).toContain("@min-[40em]:grid-cols-2");
-    expect(out).not.toMatch(/min-\[\d+px\]:/);
+    expect(out.slice(out.indexOf("</header>"))).not.toMatch(/min-\[\d+px\]:/);
+  });
+  it("an empty list is the 0 of its count card, never an empty card that repeats it", () => {
+    const out = html({ state: { kind: "ready", data: { ...model.assemble(raw()), pendingConfig: [], waitingOwner: [] } } });
+    expect(text(out)).toContain("Yang masih ditunggu 0");
+    expect(text(out)).toContain("Menunggu Owner 0");
+    expect(out).not.toContain('id="konfigurasi"');
+    expect(out).not.toContain('id="menunggu-owner"');
   });
   it("an issue row wraps: the issue text keeps a readable width and 'Lengkapi' moves to its own line in a narrow card (never a letter per line)", () => {
     const out = html({ state: { kind: "ready", data: model.assemble(raw()) } });
@@ -292,7 +314,7 @@ describe("readAdminHome on the real readers (PostgreSQL, synthetic; Scenario PR-
     await mk("refund_exception", w.mgr, "manager");
     const d = await as(w.ap, (db) => readAdminHome(db));
     expect(d.waitingOwner.map((p) => [p.title, p.subtitle])).toEqual([["Perubahan pengaturan", "Menunggu persetujuan Owner"]]);
-    expect(JSON.stringify(d)).not.toContain("Refund tunai");
+    expect(JSON.stringify(d)).not.toContain("Refund uang");
   });
   it("role requests and invitations on PostgreSQL: an Owner grant for a staff member waits for the Owner; a pending invitation is pending configuration", async () => {
     const w = await world("D");
@@ -320,7 +342,7 @@ describe("T-115 route mount: page and error boundary (no database)", () => {
   it("the route exports only a default page and metadata; the title names the page", async () => {
     const m = await import("../../src/app/(app)/ringkasan/admin-pusat/page");
     expect(Object.keys(m).sort()).toEqual(["default", "metadata"]);
-    expect((m.metadata as { title: string }).title).toBe("Ringkasan Admin Pusat — Clinic Dashboard");
+    expect((m.metadata as { title: string }).title).toBe("Ringkasan Admin Pusat");
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a branch or a request", async () => {
     const m = await import("../../src/app/(app)/ringkasan/admin-pusat/page");
@@ -328,17 +350,17 @@ describe("T-115 route mount: page and error boundary (no database)", () => {
     const out = renderToStaticMarkup(el.props.fallback as never);
     expect(out).toContain('aria-busy="true"');
     expect(text(out)).toContain("Ringkasan");
-    expect(out).not.toMatch(/Jam buka belum diisi|Menunggu Owner|Konfigurasi tertunda/);
+    expect(out).not.toMatch(/Jam buka belum diisi|Menunggu Owner|Yang masih ditunggu/);
   });
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/admin-pusat/error");
     const retry = vi.fn();
-    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as { props: { children: { props: { onRetry: unknown } }[] } };
+    const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry }) as unknown as { props: { onRetry: unknown } };
     const out = renderToStaticMarkup(el as never);
-    expect(out).toContain("Ringkasan Admin Pusat belum bisa dimuat. Tidak ada yang berubah.");
+    expect(out).toContain("Ringkasan Admin Pusat belum bisa dimuat.");
     expect(out).toContain('role="alert"');
     expect(out).toContain("Coba Lagi");
     expect(out).not.toContain("rahasia");
-    expect(el.props.children[1].props.onRetry).toBe(retry);
+    expect(el.props.onRetry).toBe(retry);
   });
 });

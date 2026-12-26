@@ -20,6 +20,9 @@ import { getCount, holdBatch, receiveStock, recordCount, saveItem, submitCount }
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
+import { explain } from "./explain";
+import { releaseBatch } from "../../src/modules/inventory/transfers/transfers";
+import { EVIDENCE } from "../support/evidence";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -212,6 +215,40 @@ describe("scenario PR-17 transfer (the transfer half)", () => {
   });
 });
 
+// HYG-AUDIT-116 (0190): a batch held at the sender while part of it is in transit never arrives as usable stock.
+describe("a hold placed between send and receive", () => {
+  const sent = async (batchNo: string) => {
+    const a = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo, expiry: day(300), quantity: "10", reason: "stok_awal" }))).batchId;
+    const { transferId } = await as(PH, (db) => sendToBranch(db, key(), { fromDepotId: G1, toBranchId: A.b2, lines: [{ batchId: a, quantity: "4" }] }));
+    return { a, transferId };
+  };
+  const atB2 = async (batchNo: string) => (await h.admin.query(`select state, quantity::int q from stock_batches where branch_id = $1 and batch_no = $2`, [A.b2, batchNo])).rows;
+
+  it.each(["recalled", "quarantined", "temperature_excursion"] as const)("%s: the receipt is refused for both receiving roles, nothing arrives; the sender's cancel returns the units to the held batch", async (state) => {
+    const no = `K-TR-${state.slice(0, 4)}`;
+    const { a, transferId } = await sent(no);
+    await as(PH, (db) => holdBatch(db, key(), a, state, "Ditahan saat transfer berjalan"));
+    for (const p of [PHB2, PU]) {
+      expect(await reason(as(p, (db) => receiveTransfer(db, key(), transferId, null)))).toBe("source_held");
+      expect(await code(as(p, (db) => receiveTransfer(db, key(), transferId, null)))).toBe("ERR_STOCK_UNFIT");
+    }
+    expect(await atB2(no)).toEqual([]);
+    expect(await code(as(BPH, (db) => receiveTransfer(db, key(), transferId, null)))).toBe("ERR_NOT_FOUND"); // another tenant learns nothing
+    await as(PH, (db) => cancelTransfer(db, key(), transferId));
+    expect([await batchQty(a), (await h.admin.query(`select state from stock_batches where id = $1`, [a])).rows[0].state]).toEqual([10, state]);
+    await invariant();
+  });
+
+  it("a hold released before the receipt no longer refuses it", async () => {
+    const { a, transferId } = await sent("K-TR-REL");
+    await as(PH, (db) => holdBatch(db, key(), a, "quarantined", "Diperiksa dulu"));
+    await as(PH, (db) => releaseBatch(db, key(), a, "Hasil pemeriksaan baik", EVIDENCE));
+    await as(PHB2, (db) => receiveTransfer(db, key(), transferId, null));
+    expect(await atB2("K-TR-REL")).toEqual([{ state: "active", q: 4 }]);
+    await invariant();
+  });
+});
+
 describe("what may be transferred (open point 5) and line validation (P2-2)", () => {
   it("only fit sealed stock: not the open vial's remainder, not a quarantined or expired batch; lines 1–200, no duplicate batch, positive", async () => {
     const b = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: vial, batchNo: "V-OPEN", expiry: day(200), quantity: "150", reason: "stok_awal" }))).batchId;
@@ -276,6 +313,7 @@ describe("vials and counts per depot (open point 7)", () => {
     const ruangDua = (await as(PH, (db) => listDepots(db, null))).find((x) => x.name === "Ruang Dua")!.id;
     await as(PH, (db) => receiveStock(db, key(), null, { itemId: vial, batchNo: "V-CL", expiry: day(200), quantity: "1", reason: "stok_awal" })); // 1 free in the gudang
     await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: G1, toDepotId: ruangDua, lines: [{ batchId: b, quantity: "1" }] }));
+    await as(PH, (db) => explain(db, countId));
     expect((await as(PH, (db) => submitCount(db, key(), countId, "Opname ruang"))).state).toBe("pending_approval");
     const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id;
     await as(OWN, (db) => db.query(`select approval_decide($1, true, null)`, [ap]));

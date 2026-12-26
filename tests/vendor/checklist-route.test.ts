@@ -28,6 +28,13 @@ beforeEach(() => {
 });
 
 describe("checklist-set id validation", () => {
+  it("the time the page saw: a real moment or nothing noted; anything else is refused before the database", async () => {
+    for (const seen of ["1", "foo 2026", "2026-02-30T00:00:00Z", 1735100000000, false, "x".repeat(60)])
+      expect((await send({ tenantId: T, item: "catalog", status: "done", seen })).status, String(seen)).toBe(400);
+    expect(io.calls).toEqual([]);
+    expect((await send({ tenantId: T, item: "catalog", status: "done", seen: "2026-12-25T03:00:00.123456+00:00" })).status).toBe(200);
+    expect(io.calls.at(-1)).toMatchObject({ seen: "2026-12-25T03:00:00.123456Z" });
+  });
   it("refuses false, 0 and non-UUID strings for branchId and ownerId without calling the database", async () => {
     for (const bad of [false, 0, "abc", true, {}, []]) {
       for (const k of ["branchId", "ownerId"]) {

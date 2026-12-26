@@ -13,9 +13,11 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { patientBalance } from "../../src/modules/balance/balance";
 import { attributeSale } from "../../src/modules/commission/commission";
 import { issueKasirInvoice, kasirPatientSaleOptions, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { refundOptions, requestRefund } from "../../src/modules/cashier/receivables/receivables";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
@@ -33,8 +35,10 @@ import { createCharge, enableMockPort, receiveMockWebhook, simulate } from "../.
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { blockersOf, finishTreatment, getTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { closeVisit } from "../../src/modules/visits/visits";
+import { cashRefundHold } from "../../src/app/(app)/piutang/refund-limit";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -72,15 +76,6 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jak
 // HYG-016: tomorrow in the clinic's zone. day(1) is tomorrow in UTC, which between 00:00 and 07:00 WIB is today in
 // WIB: scenario 16 then set PKP from the date of its own just-issued invoice and was refused (pkp_effective_from).
 const tomorrowWib = () => new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, branch: string, name = "Pasien Paket"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -286,10 +281,12 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     const { pkg } = await sell(FO, pid, item, 3_000_000);
     const run = async (outcome: "completed" | "medical_stop" | "clinic_stop" | "patient_stop") => {
       const { v, items } = await visitWith(pid, A.b1, [facialV]);
-      expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual([]); // no selection: allowed (DEC-074)
+      expect((await as(DOC, (db) => getTreatment(db, v))).items[0].blockers).toEqual(["payment_unpaid"]); // no bill and no session yet (0188)
       await as(FO, (db) => reserveSession(db, key(), pkg, v));
       const e = await start(v, items[0]);
       await finish(e.executionId, outcome);
+      // HYG-AUDIT-114: a visit whose treatment a package session paid closes without a bill, performed or stopped and returned
+      expect(await why(as(FO, (db) => closeVisit(db, key(), v))), outcome).toBe("ok");
       return { v, e: e.executionId };
     };
     const c = await run("completed");
@@ -303,15 +300,28 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     // A returned execution is still the package's: it cannot be moved to balance (r3 1), even when the visit also has a
     // fully paid ordinary line of the same service.
     expect(await why(as(FO, (db) => interruptedToBalance(db, key(), m.e)))).toBe("ERR_VERSION_CONFLICT:not_movable");
-    // A medical stop of a package session on a visit (still open) that also has a fully paid ordinary facial line.
-    const w = await visitWith(pid, A.b1, [facialV, facialV]);
-    const { invoiceId: oi } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: w.v }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), oi, [{ itemId: facial, quantity: 1 }]));
-    await pay(FO, oi, 600_000);
-    await as(FO, (db) => reserveSession(db, key(), pkg, w.v));
-    const ew = await start(w.v, w.items[0]);
-    await finish(ew.executionId, "medical_stop");
-    expect(await why(as(FO, (db) => interruptedToBalance(db, key(), ew.executionId)))).toBe("ERR_VERSION_CONFLICT:not_movable");
+    // A medical stop of a package session on a visit (still open) that also has a fully paid ordinary facial line: the session is not movable, whichever
+    // came first. Paid before the start, the paid unit is used first (0348) and its value may be moved; the session pays the other facial.
+    for (const paidFirst of [false, true]) {
+      const w = await visitWith(pid, A.b1, [facialV, facialV]);
+      const bill = async () => {
+        const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: w.v }));
+        await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: facial, quantity: 1 }]));
+        await pay(FO, invoiceId, 600_000);
+      };
+      if (paidFirst) await bill();
+      await as(FO, (db) => reserveSession(db, key(), pkg, w.v));
+      if (paidFirst) {
+        const own = await start(w.v, w.items[0]);
+        await finish(own.executionId, "medical_stop");
+        expect((await sessions(pkg)).filter((s) => s.state === "reserved")).toHaveLength(1); // still there for the other facial
+        expect(await why(as(FO, (db) => interruptedToBalance(db, key(), own.executionId)))).toBe("ok");
+      }
+      const ew = await start(w.v, w.items[1]);
+      if (!paidFirst) await bill();
+      await finish(ew.executionId, "medical_stop");
+      expect(await why(as(FO, (db) => interruptedToBalance(db, key(), ew.executionId))), String(paidFirst)).toBe("ERR_VERSION_CONFLICT:not_movable");
+    }
     void c; void p;
   });
 
@@ -326,8 +336,8 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     await as(FO, (db) => reserveSession(db, key(), pkg, v));
     const e = await start(v, items[0]);
     expect(await blocked(start(v, items[1]))).toEqual(["payment_unpaid"]); // only one session: the second item is unpaid
-    // A plan item of quantity 2 is not covered by a free session (r2 F5): with a second session paid and reserved on the
-    // visit, the qty-1 item would be covered; the same item at qty 2 is not.
+    // One session, one time (r2 F5): with a second session paid and reserved on the visit the second item is covered; as a line of 2 in the plan
+    // it is too, and this visit takes one of the two (0638). More than one on ONE visit is refused: plan-of-three.test.ts.
     const q2 = items[1];
     await pay(FO, (await h.admin.query(`select invoice_id from packages where id = $1`, [pkg])).rows[0].invoice_id, 600_000);
     const second = await as(FO, (db) => reserveSession(db, key(), pkg, v));
@@ -335,7 +345,7 @@ describe("reserve, redeem, release (B-15, BILL-24, PR-14, CLIN-007/009/028; scen
     await h.admin.query(`alter table plan_items disable trigger plan_items_guard`);
     await h.admin.query(`update plan_items set qty = 2 where id = $1`, [q2]);
     await h.admin.query(`alter table plan_items enable always trigger plan_items_guard`);
-    expect((await h.admin.query(`select (package_covering_session($1, $2, $3)).id`, [A.tenantId, v, q2])).rows[0].id).toBeNull();
+    expect((await h.admin.query(`select (package_covering_session($1, $2, $3)).id`, [A.tenantId, v, q2])).rows[0].id).toBe(second.sessionId);
     await as(FO, (db) => releaseSession(db, key(), second.sessionId));
     const bound = (await h.admin.query(`select id from package_sessions where package_id = $1 and reserved_execution_id is not null`, [pkg])).rows[0].id as string;
     expect(await why(as(FO, (db) => releaseSession(db, key(), bound)))).toBe("ERR_VERSION_CONFLICT:session_in_treatment");
@@ -450,6 +460,8 @@ describe("money scenario 12: substitution (BILL-11)", () => {
     expect(await code(as(FO, (db) => decideSubstitution(db, key(), u1, true, null)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(BC, (db) => decideSubstitution(db, key(), u1, true, null)))).toBe("ERR_FORBIDDEN");
     await as(DOC, (db) => decideSubstitution(db, key(), u1, true, null));
+    const told = async (id: string) => (await h.admin.query(`select type, recipient_staff_id from notifications where subject_kind = 'package_substitution' and subject_id = $1 and type in ('request_approved','request_declined')`, [id])).rows;
+    expect(await told(u1)).toEqual([{ type: "request_approved", recipient_staff_id: FO.staffId }]); // 0200: the proposer learns the decision
     expect(await balance(pid)).toBe(150_000);
     expect((await sessions(pkg))[0].v).toBe(450_000);
     expect(Number((await pkgRow(pkg)).moved_to_balance)).toBe(150_000);
@@ -468,9 +480,20 @@ describe("money scenario 12: substitution (BILL-11)", () => {
     const { substitutionId: u3 } = await as(FO, (db) => requestSubstitution(db, key(), ss[2], pricey, "Coba lebih mahal"));
     const { invoiceId: di3 } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid }));
     expect(await why(as(FO, (db) => issueKasirInvoice(db, key(), di3, [{ itemId: pricey, quantity: 1, substitutionId: u3 }])))).toBe("ERR_NOT_FOUND:substitution not found");
+    await as(DOC, (db) => decideSubstitution(db, key(), u3, false, "Alasan klinis rahasia"));
+    expect(await told(u3)).toEqual([{ type: "request_declined", recipient_staff_id: FO.staffId }]);
+    const own = (await as(FO, (db) => ownRequests(db, { ids: [u3] }))).rows; // the refusal reason may be clinical: not shown, the person asks the doctor
+    expect(own).toMatchObject([{ source: "package_substitution", state: "declined", decisionReason: null }]);
+    expect(JSON.stringify([own, (await h.admin.query(`select to_jsonb(n) j from notifications n where subject_id = $1 union all select to_jsonb(e) from domain_events e where aggregate_id = $1`, [u3])).rows])).not.toContain("rahasia");
+    for (const p of [BC, DOC, BFO]) expect((await as(p, (db) => ownRequests(db, { ids: [u3] }))).rows, p.role).toEqual([]); // a colleague, the decider, another clinic
+    expect((await as(FO, (db) => ownRequests(db, { ids: [u1] }))).rows).toMatchObject([{ state: "approved", decidedAs: "doctor", amount: -150_000 }]);
     await as(FO, (db) => issueKasirInvoice(db, key(), di, [{ itemId: pricey, quantity: 1, substitutionId: u2 }]));
     expect(Number((await h.admin.query(`select line_total from invoice_lines where invoice_id = $1`, [di])).rows[0].line_total)).toBe(200_000);
     await pay(FO, di, 200_000);
+    // 0210: a cash refund of the difference that waits does not hold the start back (the session covers it), so the refund form says nothing of it
+    const diff = (await as(FO, (db) => refundOptions(db, di))).lines[0];
+    expect([diff.kind, diff.substitution, cashRefundHold(diff)]).toEqual(["service", true, null]);
+    await as(FO, (db) => requestRefund(db, key(), diff.id, { amount: 200_000, destination: "cash", reason: "Pasien minta tunai" }));
     const e = await start(v, items[0]);
     await finish(e.executionId);
     // Close the package: paid 3,000,000 − moved 150,000 − redeemed 600,000 = 2,250,000 to balance (the 150,000 not twice).
@@ -487,10 +510,10 @@ describe("money scenario 13 and the top-up (balance funds a package)", () => {
     const pid = await patient(A, A.b1, "Pasien Isi Saldo");
     const t = await as(FO, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 1_000_000, cashTendered: 1_000_000 }));
     expect(t.number).toMatch(/^KW-/);
-    // DEC-138 (10), HYG-AUDIT-2: the KW receipt names patient + RM and the cashier, with the subtotal and a PPN line (a prepayment: none)
+    // DEC-138 (10), HYG-AUDIT-2: the KW receipt names patient + RM and the cashier, with the subtotal; no word about PPN (T6)
     const body = (await h.admin.query(`select body from receipts where id = $1`, [t.receipt_id])).rows[0].body as string;
     expect(body).toMatch(/Pasien Pasien Isi Saldo · RM-\d+\nKasir \S/);
-    expect(body).toMatch(/Isi Saldo {2}Rp1\.000\.000\n\nSubtotal Rp1\.000\.000\nTanpa PPN\n\nTotal dibayar Rp1\.000\.000/);
+    expect(body).toMatch(/Isi Saldo {2}Rp1\.000\.000\n\nSubtotal Rp1\.000\.000\n\nTotal dibayar Rp1\.000\.000/);
     expect(await balance(pid)).toBe(1_000_000);
     const pay0 = (await h.admin.query(`select invoice_id, method, patient_id from payments where receipt_id = $1`, [t.receipt_id])).rows[0];
     expect(pay0).toEqual({ invoice_id: null, method: "cash", patient_id: pid });

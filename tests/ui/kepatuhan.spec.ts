@@ -2,9 +2,10 @@
 // register (empty items, vendor status only), a detail showing "Fitur … terkunci"; finance
 // uploads the tax advice (the uploader sees it blocked for their own approval); the owner
 // approves it and the item shows Disetujui with the gates it unlocks; the file downloads
-// with its checksum; a filter with no rows; the error state recovers. Runs on request:
+// with its checksum (shown under Detail teknis); a filter with no rows; the error state recovers. Runs on request:
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kepatuhan.spec.ts out-dir
 // Seed: tests/ui/seeds/kepatuhan.seed.ts — run: pnpm ui:run tests/ui/kepatuhan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
+// Breaks: function compliance_register (ERROR_HOOK, scripts/ui-break.mjs).
 import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -59,14 +60,16 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   }
   async function measure(page: Page, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       };
     });
     Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -78,7 +81,7 @@ async function run() {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}${path}`);
-          await page.locator("main").getByText(wait).first().waitFor();
+          await page.locator("main:visible").getByText(wait).filter({ visible: true }).first().waitFor(); // the list has a table and a compact form; one is hidden
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           const shoot = (zoom === 1 && (w === 390 || w === 1180)) || (zoom === 2 && w === 390);
           await measure(page, `${name}-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `${name}-${w}${zoom === 2 ? "-200" : ""}` : undefined);
@@ -101,22 +104,24 @@ async function run() {
     page.on("console", onConsole);
     await signIn(page, seed.ownerEmail);
     await layouts(page, [
-      ["/kepatuhan", "Saran pajak", "register"],
+      ["/kepatuhan", "Lihat daftarnya", "register-due"], // a new clinic: nothing ends or waits, one line about what is missing
+      ["/kepatuhan?status=semua", "PPN per jenis layanan dan produk", "register"],
       ["/kepatuhan/tax_advice", "terkunci", "detail-locked"],
       ["/kepatuhan?status=approved", "Tidak ada kewajiban dengan status ini", "filtered-empty"],
-      ["/kepatuhan/vendor_pse", "kewajiban penyedia aplikasi", "vendor-status"],
+      ["/kepatuhan/vendor_pse", "kewajiban KlinikMu", "vendor-status"],
     ]);
-    await page.goto(`${BASE}/kepatuhan`);
-    await page.locator("main").getByText("Kewajiban penyedia aplikasi").first().waitFor();
-    const reg = await page.locator("main").innerText();
-    flow.push(["register lists tenant and vendor obligations", reg.includes("Kewajiban klinik") && reg.includes("Kewajiban penyedia aplikasi") && reg.includes("Pendaftaran PSE")]);
+    await page.goto(`${BASE}/kepatuhan?status=semua`);
+    await page.locator("main:visible summary").filter({ hasText: "Diurus KlinikMu" }).click(); // folded: the clinic only reads their status
+    await page.locator("main:visible").getByText("Pendaftaran PSE").filter({ visible: true }).first().waitFor();
+    const reg = await page.locator("main:visible").innerText();
+    flow.push(["register lists tenant and vendor obligations", reg.includes("Kewajiban klinik") && reg.includes("Diurus KlinikMu") && reg.includes("Pendaftaran PSE")]);
     await page.goto(`${BASE}/kepatuhan/vendor_pse`);
-    await page.locator("main").getByText("kewajiban penyedia aplikasi").first().waitFor();
-    const vendor = await page.locator("main").innerText();
+    await page.locator("main:visible").getByText("kewajiban KlinikMu").first().waitFor();
+    const vendor = await page.locator("main:visible").innerText();
     flow.push(["vendor item: status only (no files, no upload)", vendor.includes("Menunggu persetujuan") && !vendor.includes("Berkas") && (await page.getByRole("button", { name: "Unggah Bukti" }).count()) === 0]);
     await page.goto(`${BASE}/kepatuhan/tax_advice`);
-    await page.locator("main").getByText("terkunci").waitFor();
-    flow.push(["locked copy names the feature", (await page.locator("main").innerText()).includes("PPN pada invoice terkunci sampai bukti ini disetujui")]);
+    await page.locator("main:visible").getByText("terkunci").waitFor();
+    flow.push(["locked copy names the feature", (await page.locator("main:visible").innerText()).includes("PPN pada invoice terkunci sampai bukti ini disetujui")]);
 
     // Finance uploads; its own approval is blocked.
     const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -130,31 +135,31 @@ async function run() {
     await pf.getByLabel("Tanggal dokumen").fill("2026-10-01");
     await pf.screenshot({ path: `${OUT}/upload-390.png`, fullPage: true });
     await pf.getByRole("button", { name: "Unggah", exact: true }).click();
-    await pf.locator("main").getByText(/Versi 1: saran/).waitFor();
-    flow.push(["uploader blocked from approving own file", (await pf.locator("main").innerText()).includes("Anda pengunggah berkas terbaru")]);
+    await pf.locator("main:visible").getByText(/Berkas 1: saran/).waitFor();
+    flow.push(["uploader blocked from approving own file", /Anda (yang mengajukannya|pengunggah berkas terbaru), jadi orang lain dengan peran .+ yang menyetujuinya/.test(await pf.locator("main:visible").innerText()) && (await pf.getByRole("button", { name: "Tandai Disetujui" }).count()) === 0]);
     // Finance (tax/accounting) uploads to the posting-map item: a 4.9 MB PDF goes through the Server Action (body limit 6 MB); 5.1 MB is refused with the size message.
     const big = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(Math.floor(4.9 * 1024 * 1024), 0x20)]);
-    for (const [name, buf, expect] of [["posting-map-besar.pdf", big, "Versi 1: posting-map-besar.pdf"], ["posting-map-terlalu-besar.pdf", Buffer.alloc(Math.floor(5.1 * 1024 * 1024), 0x25), "Berkas lebih dari 5 MB."]] as const) {
+    for (const [name, buf, expect] of [["posting-map-besar.pdf", big, "Berkas 1: posting-map-besar.pdf"], ["posting-map-terlalu-besar.pdf", Buffer.alloc(Math.floor(5.1 * 1024 * 1024), 0x25), "Berkas lebih dari 5 MB."]] as const) {
       await pf.goto(`${BASE}/kepatuhan/posting_map_signoff`);
       await pf.getByRole("button", { name: "Unggah Bukti" }).click();
       await pf.getByLabel(/Bukti \(PDF/).setInputFiles({ name, mimeType: "application/pdf", buffer: buf });
       await pf.getByLabel("Disusun oleh").fill("Akuntan Sintetis");
       await pf.getByLabel("Tanggal dokumen").fill("2026-10-01");
       await pf.getByRole("button", { name: "Unggah", exact: true }).click();
-      await pf.locator("main").getByText(expect).first().waitFor();
+      await pf.locator("main:visible").getByText(expect).first().waitFor();
     }
     flow.push(["4.9 MB accepted, 5.1 MB refused with the size message", true]);
     await ctxF.close();
 
     // Owner approves; the item shows Disetujui and what it unlocks; download matches the checksum.
     await page.goto(`${BASE}/kepatuhan/tax_advice`);
-    await layouts(page, [["/kepatuhan/tax_advice", "Versi 1", "detail-submitted"]]);
+    await layouts(page, [["/kepatuhan/tax_advice", "Berkas 1", "detail-submitted"]]);
     await page.goto(`${BASE}/kepatuhan/tax_advice`);
     await page.getByRole("button", { name: "Tandai Disetujui" }).click();
-    await page.locator("main").getByText(/Disetujui · versi 1/).waitFor();
-    const approved = await page.locator("main").innerText();
-    flow.push(["approved shows the unlocked features and validity", /Ikut membuka: .*PPN pada invoice/.test(approved) && approved.includes("Berlaku sampai")]);
-    const href = await page.getByRole("link", { name: /Versi 1: saran/ }).getAttribute("href");
+    await page.locator("main:visible").getByText(/Disetujui · berkas 1/).waitFor();
+    const approved = await page.locator("main:visible").innerText();
+    flow.push(["approved shows the unlocked features and validity", /diperlukan untuk fitur .*PPN pada invoice/.test(approved) && approved.includes("Berlaku sampai")]);
+    const href = await page.getByRole("link", { name: /Berkas 1: saran/ }).getAttribute("href");
     const res = await page.request.get(`${BASE}${href}`);
     const body = await res.body();
     const h = res.headers();
@@ -183,14 +188,14 @@ async function run() {
         for (const w of [390, 1440]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${BASE}/kepatuhan`);
-          await page.getByText("Register kepatuhan belum dapat ditampilkan").waitFor();
+          await page.getByText("Register kepatuhan belum bisa dimuat").waitFor();
           await measure(page, `error-${w}`, `error-${w}`);
         }
       } finally {
         execSync(`${process.env.ERROR_HOOK} fix`);
       }
       await page.getByRole("button", { name: "Coba Lagi" }).click();
-      await page.locator("main").getByText("Saran pajak").first().waitFor();
+      await page.locator("main:visible").getByRole("heading", { level: 1, name: "Kepatuhan & Pendapat Ahli" }).waitFor();
       expectingRenderError = false;
       flow.push(["error state recovers with Coba Lagi", true]);
     }

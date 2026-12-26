@@ -16,10 +16,11 @@
 // Seed: tests/ui/seeds/nav-sweep.seed.ts — run: pnpm ui:run tests/ui/action-sweep.spec.ts SHARD=1/4 (then SHARD=2/4) (then SHARD=3/4) (then SHARD=4/4)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loaded } from "./support/loaded.ts";
 
 type Kind = "link" | "button" | "summary" | "tab";
 type Control = { idx: number; key: string; kind: Kind; name: string; href: string; external: boolean; download: boolean; submit: boolean; endsSessions: boolean; disabled: boolean; selected: boolean; reason: string; anchor: "" | "ok" | "missing" };
-type Outcome = "nav" | "dialog" | "submit" | "change" | "download" | "native-validation" | "current" | "anchor" | "skipped" | "DEAD" | "ERROR";
+type Outcome = "nav" | "dialog" | "submit" | "change" | "download" | "file" | "print" | "native-validation" | "current" | "anchor" | "skipped" | "DEAD" | "ERROR";
 type Row = { role: string; page: string; control: string; kind: Kind; outcome: Outcome; note: string };
 type Req = { method(): string; headers(): Record<string, string> };
 
@@ -29,13 +30,29 @@ const ORDER = ["fo_cashier", "owner", "manager", "admin_pusat", "finance", "bc",
 // Never clicked: they end or lock the sweep's own session.
 const SESSION_ENDING = /^(keluar|kunci( layar)?|keluar dari semua perangkat|akhiri semua sesi|cabut semua sesi)\b/i;
 // The app's error boundaries and not-found page (src/app/error.tsx, src/app/(app)/error.tsx, src/app/not-found.tsx).
-const BROKEN = /halaman ini belum dapat ditampilkan|data halaman ini belum dapat dimuat|halaman tidak ditemukan|this page could not be found|application error/i;
+const BROKEN = /halaman ini belum dapat ditampilkan|data halaman ini belum (?:dapat|bisa) dimuat|halaman tidak ditemukan|this page could not be found|application error/i;
 // Where a lost or locked session lands (src/app/(auth)): reaching one of these without asking for it is ERROR.
 const SIGNED_OUT = /^\/(masuk|terkunci|aktifkan-2fa|verifikasi|undangan)(\/|$)/;
-const NOISE = /status of 40[134]\b|caret-color/; // expected refusals and a known benign warning (nav-sweep)
+const NOISE = /status of 40[134]\b|caret-color|net::ERR_NETWORK_CHANGED/; // expected refusals and a known benign warning (nav-sweep)
 const CAP = 200; // controls per page (Jadwal Staf: four time pickers per person per day); more fails a flow instead of passing unswept
 // A new child of <body> counts as a change only when it is an overlay (a portal left behind or a stray node is not an outcome).
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
+
+// Five minutes pass for the exports made so far: their rows in the audit log are the counter (export_allowance, 0214). Only in this run's own
+// throwaway database, whose log otherwise refuses a change.
+async function laterForExports() {
+  const url = process.env.BOOKING_OTP_DB_URL ?? "";
+  if (!/@(localhost|127\.0\.0\.1)(:\d+)?\/rls_[0-9a-f]{12}$/.test(url)) return;
+  const { testClient } = await import("../rls/harness");
+  const db = testClient({ connectionString: url });
+  await db.connect();
+  try {
+    await db.query("set session_replication_role = replica");
+    await db.query("update audit_events set at = at - interval '6 minutes' where action = 'export' and at > now() - interval '5 minutes'");
+  } finally {
+    await db.end();
+  }
+}
 
 async function run() {
   const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
@@ -64,6 +81,7 @@ async function run() {
   const redirected: string[] = []; // menu pages that answered on another path (allowed: some entries redirect by design)
   const empty: string[] = []; // pages with no control in <main>
   const visitedLinks = new Map<string, string>(); // role|href → outcome note: a link shared by many pages is opened once per role
+  let limited = 0; // exports refused by RATE-5, each fetched again after its five minutes
   let budgetExceeded = false;
   let crashed = "";
 
@@ -85,6 +103,10 @@ async function run() {
           if (d.type() === "beforeunload") { void d.accept(); return; }
           nativeDialog = `native ${d.type()}: ${d.message().slice(0, 80)}`; void d.dismiss();
         });
+        // A file button opens the browser's file window, a print button its print window: neither leaves a mark on the page.
+        let chooser = false;
+        page.on("filechooser", () => { chooser = true; });
+        await page.addInitScript(() => { window.print = () => { (window as unknown as { __printed: boolean }).__printed = true; }; });
         let serverActions = 0;
         let inflight = 0; // server actions still running: one that lands later would be credited to the next control
         const isAction = (r: Req) => r.method() === "POST" && !!r.headers()["next-action"];
@@ -99,12 +121,15 @@ async function run() {
         const settle = async () => {
           for (let i = 0, last = page.url(); i < 10; i++) { await page.waitForTimeout(150); if (page.url() === last) break; last = page.url(); }
           await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => {});
-          await page.locator("main h1, main h2").first().waitFor({ timeout: 10_000 }).catch(() => {});
+          await page.locator("main:visible h1, main:visible h2").first().waitFor({ timeout: 10_000 }).catch(() => {}); await loaded(page).catch(() => {});
           for (let i = 0; inflight > 0 && i < 100; i++) await page.waitForTimeout(100);
         };
         // networkidle: hydration and streamed sections are in before the first click (a click before hydration would read DEAD).
         const open = async (href: string) => {
-          const res = await page.goto(`${BASE}${href}`, { waitUntil: "load" }).catch(() => null);
+          const go = () => page.goto(`${BASE}${href}`, { waitUntil: "load" }).catch(() => null);
+          // No answer at all: a redirect of the page before cut in, or the network of the machine changed (net::ERR_NETWORK_CHANGED). Asked once more;
+          // a page that has none again reads as status 0 and is an ERROR.
+          const res = (await go()) ?? (await go());
           await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
           await settle();
           return res?.status() ?? 0;
@@ -152,7 +177,7 @@ async function run() {
               const described = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.innerText ?? "").join(" ");
               const chosen = ["aria-checked", "aria-selected"].some((x) => el.getAttribute(x) === "true") || ["on", "active", "checked"].includes(el.getAttribute("data-state") ?? "");
               out.push({ idx: idx++, key: `${base}|${n}`, kind, name, href: href.replace(origin, ""), external: !!a && !href.startsWith(origin),
-                download: !!a && (a.hasAttribute("download") || /\/unduh\/|\/api\/|\.(pdf|csv|xml|zip)(\?|$)/i.test(href)),
+                download: !!a && (a.hasAttribute("download") || /\/unduh[/?]|\/ekspor\/berkas\?|\/api\/|\/kewajiban\/ekspor\?|\.(pdf|csv|xml|zip)(\?|$)/i.test(href)),
                 submit: (el.tagName === "BUTTON" && btn.type === "submit") || (el as HTMLInputElement).type === "submit",
                 endsSessions: ((el.tagName === "BUTTON" && btn.type === "submit") || (el as HTMLInputElement).type === "submit")
                   && endsSessions.test(el.parentElement?.parentElement?.querySelector(":scope > p")?.textContent ?? ""),
@@ -178,7 +203,7 @@ async function run() {
           const status = await open(href);
           for (const e of stepErrors) consoleErrors.push(`${role} ${href} (load): ${e}`);
           stepErrors = [];
-          if (status >= 400 || BROKEN.test(await mainText()) || bounced(href)) {
+          if (status === 0 || status >= 400 || BROKEN.test(await mainText()) || bounced(href)) {
             rows.push({ role, page: href, control: "(page)", kind: "link", outcome: "ERROR", note: `status ${status}${bounced(href) ? ` sign-in or lock page ${pathOf(page.url())}` : ""}` });
             await page.screenshot({ path: join(SHOTS, `${role}-${href.replace(/\W+/g, "_")}-page.png`), fullPage: true }).catch(() => {});
             continue;
@@ -207,7 +232,9 @@ async function run() {
                 if (next.external) { rows.push({ role, page: href, control: label, kind: "link", outcome: "skipped", note: `external ${next.href.slice(0, 60)}` }); continue; }
                 if (next.download) {
                   // A file: an attachment or a non-HTML body, not empty, and not the sign-in page a lost session redirects to.
-                  const r = await ctx.request.get(`${BASE}${next.href}`).catch(() => null);
+                  let r = await ctx.request.get(`${BASE}${next.href}`).catch(() => null);
+                  // RATE-5: the sixth export in five minutes is refused. Then five minutes pass, and the file must come.
+                  if (r?.status() === 429) { limited++; await laterForExports(); r = await ctx.request.get(`${BASE}${next.href}`).catch(() => null); }
                   const h = r?.headers() ?? {};
                   const size = r && r.status() < 400 ? (await r.body().catch(() => Buffer.alloc(0))).length : 0;
                   const landed = r ? pathOf(r.url()) : "";
@@ -222,7 +249,7 @@ async function run() {
                   stepErrors = [];
                   const s = await open(target);
                   const out = bounced(target);
-                  const broken = s >= 400 || BROKEN.test(await mainText()) || out;
+                  const broken = s === 0 || s >= 400 || BROKEN.test(await mainText()) || out;
                   visitedLinks.set(key, broken || stepErrors.length ? `ERROR status ${s}${out ? ` sign-in or lock page ${pathOf(page.url())}` : ""} ${stepErrors.join("; ")}`.trim() : `nav ${s}`);
                   if (broken) await page.screenshot({ path: join(SHOTS, `${role}-${target.replace(/\W+/g, "_")}.png`), fullPage: true }).catch(() => {});
                   stepErrors = [];
@@ -263,23 +290,28 @@ async function run() {
               }, OVERLAY);
               stepErrors = [];
               nativeDialog = "";
+              chooser = false;
+              await page.evaluate(() => { (window as unknown as { __printed: boolean }).__printed = false; });
               const actionsBefore = serverActions;
               let downloaded = false;
               // One 900 ms window for every outcome (a 2.5 s download wait held every button click): a slower download behind a
               // server action still counts as a submit, and any other slow one shows as DEAD, never as a pass.
               const dl = page.waitForEvent("download", { timeout: 900 }).then(() => { downloaded = true; }).catch(() => {});
-              const clicked = await page.locator(`main [data-sweep="${next.idx}"]`).first().click({ timeout: 4000 }).then(() => true).catch((e: Error) => { stepErrors.push(`click: ${e.message.split("\n")[0].slice(0, 120)}`); return false; });
+              const clicked = await page.locator(`main:visible [data-sweep="${next.idx}"]`).first().click({ timeout: 4000 }).then(() => true).catch((e: Error) => { stepErrors.push(`click: ${e.message.split("\n")[0].slice(0, 120)}`); return false; });
               await Promise.all([page.waitForTimeout(900), dl]);
               await settle();
               const mutations = await page.evaluate(() => (window as unknown as { __m?: number }).__m ?? 0).catch(() => 0);
+              const printed = await page.evaluate(() => (window as unknown as { __printed?: boolean }).__printed === true).catch(() => false);
               const after = { url: page.url(), dialogs: await page.locator('[role="dialog"], [role="alertdialog"]').count(), text: await mainText() };
-              const feedback = (await page.locator('main [role="status"], main [role="alert"], main [aria-live]').allInnerTexts().catch(() => [] as string[])).join(" ").replace(/\s+/g, " ").slice(0, 120);
+              const feedback = (await page.locator('main:visible [role="status"], main:visible [role="alert"], main:visible [aria-live]').allInnerTexts().catch(() => [] as string[])).join(" ").replace(/\s+/g, " ").slice(0, 120);
               let outcome: Outcome;
               if (!clicked) outcome = "ERROR";
               else if (stepErrors.length || BROKEN.test(after.text) || bounced(before.url)) outcome = "ERROR";
               else if (after.url !== before.url) outcome = "nav";
               else if (after.dialogs > before.dialogs || nativeDialog) outcome = "dialog";
               else if (downloaded) outcome = "download";
+              else if (chooser) outcome = "file";
+              else if (printed) outcome = "print";
               else if (serverActions > actionsBefore) outcome = "submit";
               else if (invalid) outcome = "native-validation";
               else if (mutations > 0 || after.text !== before.text) outcome = "change";
@@ -325,7 +357,7 @@ async function run() {
       layout: {},
       console: consoleErrors,
       flow: [
-        [`action-sweep shard ${shardK}/${shardN}: ${pages.length} pages (${redirected.length} redirected, ${empty.length} without a control), ${rows.length} controls in ${secs} s, ${fromSeed} s after the seed's sign-in (nav ${count("nav")}, submit ${count("submit")}, dialog ${count("dialog")}, change ${count("change")}, download ${count("download")}, native-validation ${count("native-validation")} (submit not exercised), current ${count("current")}, anchor ${count("anchor")}, skipped ${count("skipped")} of which disabled without a reason ${noReason} and ending a person's sessions ${sessionsSkipped})`, true],
+        [`action-sweep shard ${shardK}/${shardN}: ${pages.length} pages (${redirected.length} redirected, ${empty.length} without a control), ${rows.length} controls in ${secs} s, ${fromSeed} s after the seed's sign-in (nav ${count("nav")}, submit ${count("submit")}, dialog ${count("dialog")}, change ${count("change")}, download ${count("download")} of which ${limited} first refused by the export limit, file ${count("file")}, print ${count("print")}, native-validation ${count("native-validation")} (submit not exercised), current ${count("current")}, anchor ${count("anchor")}, skipped ${count("skipped")} of which disabled without a reason ${noReason} and ending a person's sessions ${sessionsSkipped})`, true],
         [`every role has a signed-in state${missingStates.length ? ` (missing: ${missingStates.join(", ")})` : ""}`, missingStates.length === 0],
         ["the shard has pages to sweep", pages.length > 0],
         ["every page swept within ACTION_SWEEP_BUDGET_S", !budgetExceeded],

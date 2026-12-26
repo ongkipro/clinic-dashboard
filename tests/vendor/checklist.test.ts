@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
+import { moveNote, readMove, readTrained, trainedNote } from "../../src/modules/vendor/checklist/labels";
 import { checklist, setChecklistItem } from "../../src/modules/vendor/checklist/checklist";
 import { blockerLabel } from "../../src/modules/vendor/checklist/labels";
 import { assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -65,10 +66,10 @@ async function approveEvidence(c: Clinic, key: string) {
   await asOwner(c, (db) => decideEvidence(db, item, file.fileId, "approved"));
 }
 const CLINICAL = ["clinical_authority_matrix", "sop_downtime", "sop_incident", "sop_waste", "appointment_responsible_person", "appointment_pharmacist"];
-const TENANT_ITEMS = ["entity_tax", "catalog", "staff_credentials", "money_settings", "payment_port", "waba", "satusehat"];
+const TENANT_ITEMS = ["entity_tax", "catalog", "staff_credentials", "money_settings", "payment_port", "waba", "satusehat", "data_move", "training"];
 const advance = (c: Clinic, to: string, tok = POTok) => advanceTenant(consoleDb, { token: tok, ip: IP }, c.tenantId, to, `Langkah siklus ${to} untuk uji ceklis`);
-const set = (c: Clinic, item: string, status: string, o: { branchId?: string | null; note?: string; ownerId?: string | null; tok?: string; tenantId?: string } = {}) =>
-  setChecklistItem(consoleDb, { token: o.tok ?? ONBTok, ip: IP }, o.tenantId ?? c.tenantId, { branchId: o.branchId ?? null, item, status, note: o.note ?? "", ownerId: o.ownerId ?? null });
+const set = (c: Clinic, item: string, status: string, o: { branchId?: string | null; note?: string; ownerId?: string | null; tok?: string; tenantId?: string; seen?: string | null } = {}) =>
+  setChecklistItem(consoleDb, { token: o.tok ?? ONBTok, ip: IP }, o.tenantId ?? c.tenantId, { branchId: o.branchId ?? null, item, status, note: o.note ?? "", ownerId: o.ownerId ?? null, seen: o.seen });
 const read = (c: Clinic, tok = SUPTok) => checklist(consoleDb, { token: tok, ip: IP }, c.tenantId);
 const state = async (t: string) => (await h.admin.query(`select lifecycle_state from tenants_registry where id = $1`, [t])).rows[0].lifecycle_state as string;
 const lastLog = async () => (await h.admin.query(`select action, outcome, reason_code from vendor_actions order by seq desc limit 1`)).rows[0];
@@ -453,6 +454,22 @@ describe("checklist console: roles, state, input, isolation", () => {
     for (const tok of [SUPTok, FINTok, ONBTok, POTok]) expect((await read(a, tok)).ok).toBe(true);
   });
 
+  it("a form drawn before a colleague's change does not take that change back; the same content sent again is fine", async () => {
+    const item = async () => { const r = await read(a); return (r.ok ? r.data.items.find((i) => i.item === "entity_tax") : undefined)!; };
+    const drawn = (await item()).updated_at;
+    expect(await set(a, "entity_tax", "done", { note: "NPWP sudah dicocokkan", tok: POTok, seen: drawn })).toMatchObject({ ok: true });
+    expect(await set(a, "entity_tax", "open", { ownerId: ONBId, seen: drawn })).toMatchObject({ ok: false, code: "ERR_VERSION_CONFLICT", reason: "item_moved" });
+    expect(await lastLog()).toEqual({ action: "checklist_set", outcome: "denied", reason_code: "item_moved" });
+    expect(await set(a, "entity_tax", "open", { ownerId: ONBId, seen: null })).toMatchObject({ ok: false, reason: "item_moved" });
+    const after = await item();
+    expect(after).toMatchObject({ status: "done", note: "NPWP sudah dicocokkan", owner_id: null });
+    expect(await set(a, "entity_tax", "done", { note: "NPWP sudah dicocokkan", seen: drawn })).toMatchObject({ ok: true }); // the answer was lost
+    expect(await item()).toEqual(after); // written once: the colleague who saw it may still go on
+    expect(await set(a, "entity_tax", "open", { tok: SUPTok, seen: drawn })).toMatchObject({ ok: false, code: "ERR_FORBIDDEN", reason: "role_not_held" });
+    expect(await set(a, "no_such_item", "done", { seen: drawn })).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await set(a, "entity_tax", "open", { seen: (await item()).updated_at })).toMatchObject({ ok: true });
+  });
+
   it("input: not applicable only for the integrations and with a reason; unknown item, status or owner refused", async () => {
     expect(await set(a, "catalog", "not_applicable", { note: "Tidak dipakai" })).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
     expect(await set(a, "waba", "not_applicable")).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
@@ -467,6 +484,33 @@ describe("checklist console: roles, state, input, isolation", () => {
     const r = await read(a);
     const cat = r.ok ? r.data.items.find((i) => i.item === "catalog" && !i.branch_id) : undefined;
     expect(cat).toMatchObject({ status: "done", owner_id: ONBId, owner: "Onboarding Vendor", note: "Katalog awal dari klinik", updated_by: "Onboarding Vendor" });
+  });
+
+  it("AU-growth-vendor-21: Pindah Data and Pelatihan are asked for, never block, and say what was done", async () => {
+    const c = await clinic();
+    await advance(c, "onboarding", ONBTok);
+    const item = async (k: string) => { const r = await read(c); return (r.ok ? r.data.items.find((i) => i.item === k) : undefined)!; };
+    for (const k of ["data_move", "training"]) expect((await item(k)).status).toBe("open");
+    const r = await read(c);
+    expect(r.ok && r.data.blockers.filter((x) => /data_move|training/.test(x))).toEqual([]);
+    const stage = async () => (await h.admin.query(`select vendor_clinic_stage($1, now()) s`, [c.tenantId])).rows[0].s as { total: number; open: number };
+    const s0 = await stage();
+    // without the note there is nothing recorded; the form makes it from its fields
+    expect(await set(c, "data_move", "done")).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
+    expect(await set(c, "training", "done")).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
+    expect(await set(c, "training", "not_applicable", { note: "Tidak perlu" })).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
+    expect(await set(c, "data_move", "done", { note: "Berkas a.xlsx", tok: SUPTok })).toMatchObject({ ok: false, reason: "role_not_held" });
+    const note = moveNote({ file: "pasien-lama.xlsx", rows: "1240", by: "Owner bersama Admin Pusat" });
+    const drawn = (await item("data_move")).updated_at;
+    expect(await set(c, "data_move", "done", { note, seen: drawn })).toMatchObject({ ok: true });
+    expect(await set(c, "data_move", "done", { note, seen: drawn })).toMatchObject({ ok: true }); // pressed twice
+    expect(readMove((await item("data_move")).note)).toEqual({ file: "pasien-lama.xlsx", rows: "1240", by: "Owner bersama Admin Pusat" });
+    expect(await set(c, "data_move", "not_applicable", { note: "Klinik baru, tidak ada data lama" })).toMatchObject({ ok: true });
+    expect(await set(c, "training", "open", { note: trainedNote(["Owner", "FO/Kasir"]) })).toMatchObject({ ok: true });
+    expect(readTrained((await item("training")).note)).toEqual(["Owner", "FO/Kasir"]);
+    expect(await stage()).toMatchObject({ total: s0.total, open: s0.open }); // in no count of what is still missing
+    const other = await read(b);
+    expect(other.ok && other.data.items.filter((i) => /data_move|training/.test(i.item)).every((i) => i.note === null)).toBe(true);
   });
 
   it("cross-tenant: tenant B's branch item is never found under tenant A's id; reads return only the asked tenant", async () => {

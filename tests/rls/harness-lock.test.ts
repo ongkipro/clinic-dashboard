@@ -257,6 +257,58 @@ describe("HYG-006 database DDL lock", () => {
     expect(await exists(name)).toBe(false);
   });
 
+  // An advisory lock belongs to the database it was taken in, so a run whose admin URL names another database of the server
+  // gets the "same" lock at once. Ownership is read from pg_locks, which shows every database's locks.
+  it("8d. a sweep from another admin database leaves a database whose lifetime lock is held, and drops it when free", { timeout: 120_000 }, async () => {
+    const key = freshKey();
+    const elsewhere = dbName("hyg006ad");
+    const name = dbName("hyg006sd");
+    const owner = await client("hyg006:owner8d");
+    await createTestDatabase(owner, elsewhere, { ddlLockKey: key });
+    await owner.query("select pg_advisory_lock(hashtext($1))", [name]);
+    await createTestDatabase(owner, name, { ddlLockKey: key });
+    const url = new URL(adminUrl);
+    url.pathname = `/${elsewhere}`;
+    const sweeper = testClient({ connectionString: url.toString(), application_name: "hyg006:sweep8d" });
+    await sweeper.connect();
+    opened.push(sweeper);
+    const sweep = () => sweepStaleDatabases(sweeper, { ddlLockKey: key, pattern: `^${name}$` });
+    await sweep();
+    expect(await exists(name)).toBe(true);
+    // the skipped database's lock is not kept by the sweeper
+    expect((await sweeper.query("select 1 from pg_locks where pid = pg_backend_pid() and locktype = 'advisory'")).rowCount).toBe(0);
+    await owner.query("select pg_advisory_unlock(hashtext($1))", [name]);
+    await sweep();
+    expect(await exists(name)).toBe(false);
+    // the interrupted run's sweep in scripts/ui-run.sh is a copy of the rule: it looks at pg_locks before it drops
+    const uiRun = readFileSync(new URL("../../scripts/ui-run.sh", import.meta.url), "utf8");
+    expect(uiRun).toMatch(/pg_try_advisory_lock\(hashtext\(\$1\)\)[\s\S]*from pg_locks where[^\n]*hashtext\(\$1\)::bigint[^\n]*busy\+\+; continue; \}\n\s*await drop\(d\)/);
+  });
+
+  it("8e. a role that a copy of its database still uses does not fail the sweep of another run, and goes once the copy is gone", { timeout: 60_000 }, async () => {
+    const key = freshKey();
+    const [name, copy] = [dbName("hyg006rl"), dbName("hyg006cp")];
+    const role = `${name}_0`;
+    const c = await client("hyg006:sweep8e");
+    const roles = async () => (await c.query("select 1 from pg_roles where rolname = $1", [role])).rowCount;
+    const sweep = () => sweepStaleDatabases(c, { ddlLockKey: key, pattern: `^${name}$` });
+    await createTestDatabase(c, name, { ddlLockKey: key });
+    await c.query(`create role ${role} nologin`);
+    const url = new URL(adminUrl);
+    url.pathname = `/${name}`;
+    const inside = testClient({ connectionString: url.toString() });
+    await inside.connect();
+    await inside.query(`create table t (); grant select on t to ${role}`);
+    await inside.end();
+    await createTestDatabase(c, copy, { ddlLockKey: key, template: name });
+    await sweep(); // drops the database, finds the role in use
+    await sweep(); // finds the role alone, without a database of its name
+    expect([await exists(name), await roles()]).toEqual([false, 1]);
+    await dropTestDatabase(c, copy, { ddlLockKey: key });
+    await sweep();
+    expect(await roles()).toBe(0);
+  });
+
   it("8b. the drop after a failed migration goes through the lock (shared)", { timeout: 120_000 }, async () => {
     const key = freshKey();
     const holder = await client("hyg006:holder8b");
@@ -576,7 +628,7 @@ describe("HYG-006 database DDL lock", () => {
     }).catch((e: unknown) => e);
     await b.atBarrier;
     let second: Awaited<ReturnType<typeof createHarness>> | undefined;
-    const p2 = createHarness({ ddlLockKey: key, migrateLockKey: mkey, stalePattern: "^hyg006_never$" }).then((x) => (second = x));
+    const p2 = createHarness({ ddlLockKey: key, migrateLockKey: mkey, stalePattern: "^hyg006_never$", migrate: async () => {} }).then((x) => (second = x));
     await until("second harness waits for the migrate key", () => locks(mkey), (r) => r.some((x) => x.app.startsWith("harness:rls_") && x.app !== `harness:${firstName}` && !x.granted));
     expect(second).toBeUndefined();
     // The waiter holds no DDL key while it waits.

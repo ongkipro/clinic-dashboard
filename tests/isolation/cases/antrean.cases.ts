@@ -10,6 +10,8 @@ import { CommandError } from "../../../src/lib/command";
 import { upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { callTicket, displayFeed, pairDisplay, queueBoard, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../../src/modules/visits/queue/queue";
+import { setDelay, visitWaits } from "../../../src/modules/visits/waiting/waiting";
+import { arrivalFacts } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -36,7 +38,22 @@ async function as<T>(env: IsolationEnv, tenantId: string, fn: (db: never) => Pro
   const ctx = await resolveContext(env.app, await ownerOf(env, tenantId), { tenantId, actingRole: "owner", activeBranchId: branch });
   return withTenantContext(env.app, ctx, (db) => fn(db as never));
 }
-void assignBranch;
+// A nurse of the branch, who can be said to run late.
+const nurses = new Map<string, string>();
+async function nurseOf(env: IsolationEnv, tenantId: string, branchId: string): Promise<string> {
+  const known = nurses.get(tenantId);
+  if (known) return known;
+  const acc = (await env.owner.query(`insert into auth_user (name, email) values ('X', $1) returning id`, [`nurse.ant.${tenantId}@klinik-sintetis.test`])).rows[0].id as string;
+  const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: "perawat antrean" });
+  const c = await env.owner.connect();
+  try {
+    await assignBranch(c, { tenantId, staffRoleId: await assignRole(c, { tenantId, staffId, role: "nurse" }), branchId });
+  } finally {
+    c.release();
+  }
+  nurses.set(tenantId, staffId);
+  return staffId;
+}
 
 const rooms = new Map<string, string>();
 const roomName = (tenantId: string) => `Loket Antrean ${tenantId.slice(0, 8)}`;
@@ -91,7 +108,7 @@ export default defineCases(
     async run(env) {
       await victim(env);
       return as(env, env.actor.tenantId, (db) => queueBoard(db as never, env.victim.branchId).then(
-        (x) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) }),
+        async (x) => ({ status: 200, body: JSON.parse(JSON.stringify({ ...x, facts: await arrivalFacts(db as never, env.victim.branchId) })) }), // 0229
         (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
       ));
     },
@@ -126,7 +143,12 @@ export default defineCases(
       const call = await outcome(as(env, me, (db) => callTicket(db, crypto.randomUUID(), v.ticket, v.room)));
       const skip = await outcome(as(env, me, (db) => skipTicket(db, crypto.randomUUID(), v.ticket)));
       const revoke = await outcome(as(env, me, (db) => revokeDisplay(db, crypto.randomUUID(), v.display)));
-      return { attempts: { walk, call, skip, revoke }, body: { found: found.map((f) => f.id), walk, call, skip, revoke } };
+      // FF-5 (0539): who waits, and somebody who runs late
+      const waits = await outcome(as(env, me, (db) => visitWaits(db, env.victim.branchId)));
+      const nurse = await nurseOf(env, env.victim.tenantId, env.victim.branchId);
+      const delay = await outcome(as(env, me, (db) => setDelay(db, crypto.randomUUID(), env.victim.branchId, nurse, 15)));
+      const attempts = { walk, call, skip, revoke, waits, delay };
+      return { attempts, body: { found: found.map((f) => f.id), ...attempts } };
     },
   },
 );

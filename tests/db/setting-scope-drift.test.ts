@@ -10,10 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../../src/db/migrate";
 import { migrationsUpTo } from "./migrations-up-to";
 import { createHarness, type Harness } from "../rls/harness";
+import { type Fn } from "./catalog";
 
 const BEFORE_TAG = "0049_vendor_authority_wall_clock";
 const AFTER_TAG = "0050_setting_branch_scope";
-type Fn = { def: string; volatile: string; secdef: boolean; config: string | null; acl: string | null };
 
 let h: Harness;
 let before: Map<string, Fn>;

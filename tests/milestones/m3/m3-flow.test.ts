@@ -23,9 +23,11 @@ import { cancelTransfer, createDepot, receiveTransfer, sendToBranch, transferBet
 import { consumeMaterials, decideReturn, issueMaterials, proposeReturn, requestMaterials, wasteMaterials } from "../../../src/modules/inventory/materials/materials";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { addPrescriptionItem, CHECKS, type Check, createPrescription, handOver, prepareDispensing, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
+import { addPrescriptionItem, CHECKS, type Check, createPrescription, prepareDispensing, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../../support/hand-over";
 import { receiveFromSupplier, returnToSupplier, saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../../../tests/rls/harness";
+import { queuedBeforeGate } from "../../support/product-gate";
 import { stepUpForTests } from "../../../tests/support/step-up";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -199,9 +201,10 @@ describe("M3 stock fixture", () => {
     const v3 = await patientVisit(b1, FO);
     await as(DOC, (db) => openExam(db, key(), v3)); // HYG-AUDIT-8: only the examining doctor prescribes (0154)
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v3));
-    await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "3", signa: "1x sehari" }));
+    await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "3", externalUse: false, signa: "1x sehari" }));
     await as(DOC, (db) => signPrescription(db, key(), prescriptionId, stepUpForTests()));
     const d = (await h.admin.query(`select id from dispensings where visit_id = $1`, [v3])).rows[0].id as string;
+    await queuedBeforeGate(h.admin, d); // no cashier in this fixture (0232: a newer row needs its paid bill)
     await as(PH, (db) => prepareDispensing(db, key(), d, APT));
     expect(await held(APT, B)).toBe(13);
     await invariants(item);

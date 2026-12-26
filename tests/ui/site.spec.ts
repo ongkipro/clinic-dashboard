@@ -1,15 +1,16 @@
 // HYG-AUDIT-93 browser evidence (DEC-219, RES2 §3.3): KlinikMu's own site on SITE_HOST at 390/820/1180/1440 + 200 % text.
-// - Host policy over raw HTTP (Host header, no DNS): /, /keamanan, /kebijakan-privasi, /ajukan-demo, /robots.txt and /sitemap.xml are served
+// - Host policy over raw HTTP (Host header, no DNS): every page of SITE_PAGES, /robots.txt and /sitemap.xml are served
 //   on SITE_HOST with a nonce CSP, private no-store, no-referrer, nosniff and HSTS; the internal /klinikmu route, staff, vendor
 //   and booking paths, writes and Server Actions are refused there (404, x-host-policy: refused); /klinikmu is refused on the
 //   app, booking and vendor hosts, and the booking host's /keamanan is never the KlinikMu page.
 // - SEO: title (55–70) and description (120–155) per page, canonical and og:url on SITE_HOST, noindex and robots Disallow
-//   outside production (DEPLOY_ENV=local here), the sitemap lists the four pages (HYG-AUDIT-94: /ajukan-demo), JSON-LD Organization +
-//   WebSite on Beranda.
+//   outside production (DEPLOY_ENV=local here), the sitemap lists every page, every link leads to a page of the site, the app's sign-in or teman.asia, JSON-LD per page
+//   (Organization + WebSite on Beranda, and no address of TEMAN as if it were the contracting party).
 // - Claim gates: no hosting-location, Permenkes or PSE claim, no WhatsApp on Beranda or Keamanan, no testimonial, client count
 //   or price, no store word; no third-party script, no frame, no cookie.
 // - Vendor identity: with 0017's placeholder profile the footer and JSON-LD carry no legal name or contact; after the spec fills
 //   Profil Vendor in this throwaway database (BOOKING_OTP_DB_URL), they do, and the PSE number and NPWP never show.
+// - The six rooms of the clinic drawing lead to the six areas; on a phone the header's Menu lists the pages the header has no room for.
 // - Zero horizontal overflow, named controls, target floors on header, main and footer (scope body), no console or page error.
 // Seed: tests/ui/seeds/site.seed.ts — run: pnpm ui:run tests/ui/site.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -50,8 +51,11 @@ type Meta = {
   scripts: string[];
   frames: number;
   links: { name: string; href: string }[];
+  anchors: string[]; // "#id" of every element a link on this page may jump to
+  closed: string; // the text of choices that are not open (_parts.tsx Pick): `text` leaves it out, and no claim may hide there
 };
 
+type Locator = { count(): Promise<number>; nth(i: number): Locator; locator(selector: string): Locator; focus(): Promise<unknown>; evaluate<T>(fn: (el: Element) => T): Promise<T> };
 type Page = {
   goto(url: string, opts?: Record<string, unknown>): Promise<{ status(): number } | null>;
   evaluate<T>(fn: () => T): Promise<T>;
@@ -59,19 +63,48 @@ type Page = {
   addStyleTag(opts: { content: string }): Promise<unknown>;
   screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
   keyboard: { press(key: string): Promise<unknown> };
+  click(selector: string): Promise<unknown>;
+  locator(selector: string): Locator;
+  emulateMedia(opts: { media: "print" | null }): Promise<unknown>;
+  getByText(text: string): { count(): Promise<number> };
   on(e: string, cb: (m: { type(): string; text(): string } & Error) => void): void;
 };
 
-const PAGES = [
-  { path: "/", key: "beranda", h1: "Sistem klinik kecantikan untuk 1–5 cabang", noWhatsApp: true },
-  { path: "/keamanan", key: "keamanan", h1: "Keamanan data klinik Anda", noWhatsApp: true },
+// The order of SITE_PAGES (src/lib/hosts.ts), which is the order of the sitemap. Where WhatsApp is named, WAITS says it is not active yet.
+const PAGES: readonly { path: string; key: string; h1: string; noWhatsApp: boolean }[] = [
+  { path: "/", key: "beranda", h1: "Satu sistem untuk setiap ruang di klinik kecantikan Anda", noWhatsApp: true },
+  { path: "/fitur", key: "fitur", h1: "Mulai dari bagian yang paling merepotkan", noWhatsApp: false },
+  { path: "/fitur/jadwal-booking", key: "jadwal", h1: "Jadwal terisi, tanpa janji yang bertabrakan", noWhatsApp: false },
+  { path: "/fitur/rekam-medis", key: "rekam", h1: "Dokter tahu riwayat pasien sebelum mulai bertanya", noWhatsApp: true },
+  { path: "/fitur/kasir-paket", key: "kasir", h1: "Sisa sesi jelas, uang paket tidak tercampur", noWhatsApp: true },
+  { path: "/fitur/stok-apotek", key: "stok", h1: "Tahu bahan mana yang habis, dan siapa yang memakainya", noWhatsApp: true },
+  { path: "/fitur/komisi-keuangan", key: "komisi", h1: "Setiap angka komisi bisa ditelusuri", noWhatsApp: true },
+  { path: "/fitur/pesan-pasien", key: "pesan", h1: "Tim tahu siapa yang perlu dihubungi hari ini", noWhatsApp: false },
+  { path: "/untuk-siapa", key: "siapa", h1: "Setiap peran punya halaman awalnya sendiri", noWhatsApp: true },
+  { path: "/situs-klinik", key: "situs", h1: "Situs klinik dari data yang sudah Anda isi", noWhatsApp: false },
+  { path: "/keamanan", key: "keamanan", h1: "Anda tahu siapa yang membuka data pasien", noWhatsApp: true },
+  { path: "/biaya", key: "biaya", h1: "Biaya tertulis lengkap sebelum Anda setuju", noWhatsApp: true },
+  { path: "/cara-mulai", key: "mulai", h1: "Data lama diuji dulu, baru dipindahkan", noWhatsApp: true },
+  { path: "/tentang", key: "tentang", h1: "Dibuat khusus untuk klinik kecantikan", noWhatsApp: true },
+  { path: "/tanya-jawab", key: "tanya", h1: "Pertanyaan sebelum memilih sistem klinik", noWhatsApp: false },
+  { path: "/kontak", key: "kontak", h1: "Hubungi KlinikMu", noWhatsApp: true },
   { path: "/kebijakan-privasi", key: "privasi", h1: "Kebijakan Privasi Pengajuan Demo", noWhatsApp: false },
-  // HYG-AUDIT-94: the Ajukan Demo form (its flows: tests/ui/pengajuan-demo.spec.ts).
   { path: "/ajukan-demo", key: "ajukan", h1: "Ajukan demo KlinikMu", noWhatsApp: false },
-] as const;
+];
+// Pages that speak of what waits for an outside account say so in the same breath.
+const WAITS: Record<string, RegExp> = {
+  fitur: /WhatsApp otomatis[^.]*menunggu akun WhatsApp resmi/,
+  jadwal: /Booking online baru bisa dibuka setelah akun WhatsApp resmi terhubung/,
+  rekam: /SATUSEHAT belum aktif/,
+  kasir: /Pembayaran online otomatis menunggu akun penyedia pembayaran/,
+  pesan: /WhatsApp belum bisa dikirim dari KlinikMu/,
+  situs: /belum bisa dibuka sebelum akun WhatsApp resmi terhubung/,
+  tanya: /Belum\. Hubungan ke SATUSEHAT/,
+};
+const JSON_LD: Record<string, string[]> = { beranda: ["Organization", "WebSite"], tentang: ["BreadcrumbList", "AboutPage", "Organization"], tanya: ["BreadcrumbList", "FAQPage"], kontak: ["BreadcrumbList", "ContactPage"], privasi: [], ajukan: [] };
 
-// Claims gated out by DEC-219 (RES2 claim table) and the store words AGENTS.md bans, on every page.
-const BANNED = /server di indonesia|disimpan di indonesia|data center indonesia|permenkes|\bpse\b|terdaftar di kominfo|testimoni|dipercaya oleh|klien kami|\d+\s*\+?\s*klinik (?:telah|sudah|menggunakan)|\brp\s?\d|keranjang|checkout|pesanan|pembeli|pengiriman|cadangan|backup|iso ?27001|sertifika|uptime|99[,.]9|jakarta|lokasi data|pusat data/i;
+// Claims gated out by DEC-219 (RES2 claim table), amounts in Rp and the store words AGENTS.md bans, on every page. "Pembelian" is the app's name of a role.
+const BANNED = /server di indonesia|disimpan di indonesia|data center indonesia|permenkes|\bpse\b|terdaftar di kominfo|testimoni|dipercaya oleh|klien kami|\d+\s*\+?\s*klinik (?:telah|sudah|menggunakan)|\brp\s?\d|keranjang|checkout|pesanan|pembeli(?!an)|pengiriman|cadangan|backup|iso ?27001|sertifika|uptime|99[,.]9|jakarta|lokasi data|pusat data/i;
 
 const IDENTITY = {
   legal: "PT KlinikMu Sintetis Teknologi",
@@ -97,7 +130,7 @@ async function run() {
     const r = await raw(SITE, host.site, p.path);
     const csp = String(r.headers["content-security-policy"] ?? "");
     const nonce = /'nonce-([^']+)'/.exec(csp)?.[1] ?? "";
-    flow.push([`${p.key}_served_on_site_host`, r.status === 200 && r.body.includes(p.h1)]);
+    flow.push([`${p.key}_served_on_site_host`, r.status === 200 && r.body.replace(/<[^>]+>/g, "").includes(p.h1)]);
     flow.push([
       `${p.key}_site_headers`,
       nonce.length >= 24 &&
@@ -120,6 +153,9 @@ async function run() {
     ["site", "GET", "/klinikmu"],
     ["site", "GET", "/klinikmu/keamanan"],
     ["site", "GET", "/Keamanan"],
+    ["site", "GET", "/klinikmu/fitur/rekam-medis"],
+    ["site", "GET", "/fitur/tidak-ada"],
+    ["app", "GET", "/klinikmu/fitur/rekam-medis"],
     ["site", "GET", "/masuk"],
     ["site", "GET", "/saya"],
     ["site", "GET", "/vendor"],
@@ -143,13 +179,13 @@ async function run() {
   }
   // The booking host's /keamanan is a tenant-slug shape (no such tenant here): never the KlinikMu page.
   const bookingKeamanan = await raw(SITE, host.booking, "/keamanan");
-  flow.push(["booking_keamanan_is_not_the_site", !bookingKeamanan.body.includes("Keamanan data klinik Anda")]);
+  flow.push(["booking_keamanan_is_not_the_site", !bookingKeamanan.body.includes("Anda tahu siapa yang membuka data pasien")]);
 
   const robots = await raw(SITE, host.site, "/robots.txt");
   flow.push(["robots_disallow_outside_production", robots.status === 200 && robots.body === "User-agent: *\nDisallow: /\n" && String(robots.headers["content-type"]).startsWith("text/plain")]);
   const sitemap = await raw(SITE, host.site, "/sitemap.xml");
   const locs = [...sitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  flow.push(["sitemap_lists_the_four_pages", sitemap.status === 200 && JSON.stringify(locs) === JSON.stringify(PAGES.map((p) => `${SITE}${p.path}`))]);
+  flow.push(["sitemap_lists_every_page", sitemap.status === 200 && JSON.stringify(locs) === JSON.stringify(PAGES.map((p) => `${SITE}${p.path}`))]);
   const appSitemap = await raw(SITE, host.app, "/sitemap.xml");
   flow.push(["app_host_has_no_site_sitemap", appSitemap.status === 404 && appSitemap.body.includes("<urlset") === false]);
   if (appSitemap.status !== 404) flow.push(["app_host_sitemap_status (detail)", appSitemap.status]);
@@ -184,12 +220,33 @@ async function run() {
           scripts: [...document.querySelectorAll<HTMLScriptElement>("script[src]")].map((s) => s.src),
           frames: document.querySelectorAll("iframe, frame, object, embed").length,
           links: [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((a) => ({ name: (a.textContent ?? "").trim(), href: a.getAttribute("href") ?? "" })),
+          anchors: [...document.querySelectorAll("main [id]")].map((e) => `#${e.id}`),
+          closed: [...document.querySelectorAll(".km-view")].filter((v) => !v.checkVisibility()).map((v) => v.textContent).join("\n"),
         };
+      });
+
+    // Words whose letters stand under each other: no sideways overflow shows a column that has become too narrow
+    // for its text. A break at a soft hyphen is a proper one (the hyphen drawn there belongs to the next word's first letter, so that letter is left out).
+    const cutWords = () =>
+      page.evaluate<string[]>(() => {
+        const cut = new Set<string>();
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+          const el = n.parentElement;
+          if (!el || !el.checkVisibility() || el.closest("script, style, option, .sr-only")) continue;
+          for (const m of n.data.matchAll(/[\p{L}\d.]+/gu)) {
+            const range = document.createRange();
+            range.setStart(n, m.index + (n.data[m.index - 1] === "\u00ad" ? 1 : 0));
+            range.setEnd(n, m.index + m[0].length);
+            if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) cut.add(m[0]);
+          }
+        }
+        return [...cut];
       });
 
     async function measure(key: string, shot?: string) {
       (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => ({
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       }));
       Object.assign((report.layout as Record<string, object>)[key], await targets(page, "body"));
       if (shot) await page.screenshot({ path: `${OUT}/${shot}`, fullPage: true });
@@ -212,15 +269,26 @@ async function run() {
       flow.push([`${p.key}_og`, m.ogUrl !== "" && new URL(m.ogUrl).origin === SITE && m.ogLocale === "id_ID" && m.ogSite === "KlinikMu"]);
       flow.push([`${p.key}_noindex_outside_production`, /noindex/.test(m.robots) && /nofollow/.test(m.robots)]);
       flow.push([`${p.key}_no_referrer_lang_id`, m.referrer === "no-referrer" && m.lang === "id"]);
-      const banned = BANNED.exec(m.text)?.[0];
+      const all = `${m.text}\n${m.closed}`;
+      const banned = BANNED.exec(all)?.[0];
       flow.push([`${p.key}_no_gated_claim${banned ? `:${banned}` : ""}`, banned === undefined]);
-      if (p.noWhatsApp) flow.push([`${p.key}_no_whatsapp_claim`, !/whatsapp/i.test(m.text)]);
+      // The pages are for clinic staff: no system vocabulary (the privacy policy keeps its versioned text).
+      if (p.key !== "privasi") flow.push([`${p.key}_plain_words`, !/endpoint|row-level|checksum|dirantai|konsol vendor|basis data/i.test(all)]);
+      if (p.noWhatsApp) flow.push([`${p.key}_no_whatsapp_claim`, !/whatsapp/i.test(all)]);
       flow.push([`${p.key}_first_party_only`, m.frames === 0 && m.scripts.every((s) => s.startsWith(`${SITE}/_next/static/`))]);
       flow.push([`${p.key}_placeholder_identity_hidden`, !/\[|NIB|Dukungan|PT /.test(m.footer)]);
+      flow.push([`${p.key}_names_its_maker`, m.footer.includes("Dikembangkan oleh TEMAN, merek CV Teknologi Memakmurkan Negeri, Malang, Jawa Timur.")]);
+      if (WAITS[p.key]) flow.push([`${p.key}_says_what_waits`, WAITS[p.key].test(m.text.replace(/\s+/g, " "))]);
+      flow.push([`${p.key}_no_em_dash`, !all.includes("\u2014")]);
+      const dead = m.links.map((l) => l.href).filter((h) => !m.anchors.includes(h) && !PAGES.some((x) => x.path === h) && h !== `${APP}/masuk` && !/^https:\/\/teman\.asia(\/contact\/)?$/.test(h));
+      flow.push([`${p.key}_no_dead_link${dead.length > 0 ? `:${dead.join(" ")}` : ""}`, dead.length === 0]);
+      const graph = (JSON.parse(m.ld[0] ?? "{}") as { "@graph"?: { "@type": string }[] })["@graph"] ?? [];
+      flow.push([`${p.key}_jsonld_types`, m.ld.length <= 1 && graph.map((n) => n["@type"]).join() === (JSON_LD[p.key] ?? ["BreadcrumbList"]).join()]);
       flow.push([`${p.key}_masuk_on_app_host`, m.links.some((l) => l.name === "Masuk" && l.href === `${APP}/masuk`)]);
       flow.push([`${p.key}_ajukan_demo_link`, m.links.filter((l) => l.name === "Ajukan Demo").map((l) => l.href).join(" ")]);
       if (p.key === "beranda") {
-        flow.push(["beranda_price_line", m.text.includes("Biaya sesuai penawaran untuk klinik Anda.")]);
+        flow.push(["beranda_rooms_lead_to_the_areas", (await page.evaluate(() => [...document.querySelectorAll(".km-house a")].map((a) => a.getAttribute("href")).join(" "))) === PAGES.filter((x) => x.path.startsWith("/fitur/")).map((x) => x.path).join(" ")]);
+        flow.push(["beranda_pictures_captioned", (await page.evaluate(() => [...document.querySelectorAll("figure")].filter((f) => f.querySelector("img") && f.innerText.includes("Contoh tampilan dengan data contoh.")).length)) === 1]);
         const ld = JSON.parse(m.ld[0] ?? "{}") as { "@graph"?: Record<string, unknown>[] };
         const org = ld["@graph"]?.find((n) => n["@type"] === "Organization");
         const site = ld["@graph"]?.find((n) => n["@type"] === "WebSite");
@@ -242,11 +310,11 @@ async function run() {
             return a?.textContent === "KlinikMu" && getComputedStyle(a).outlineStyle !== "none";
           }),
         ]);
-      } else {
-        flow.push([`${p.key}_no_jsonld`, m.ld.length === 0]);
       }
+      // V8: what the fee depends on, never an amount.
+      if (p.key === "biaya") flow.push(["biaya_price_line", ["Biaya dihitung per bulan untuk setiap klinik dan ditulis lengkap di penawaran sebelum Anda setuju.", "Jumlah cabang", "Tidak ada penarikan otomatis.", "PPN, jika berlaku, ditulis terpisah."].every((x) => m.text.includes(x)) && !/Rp\s?\d/.test(m.text)]);
       if (p.key === "privasi") {
-        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 2026-12-15") && m.text.includes("Jangan kirim data pasien")]);
+        flow.push(["privasi_versioned_and_no_patient_data", m.text.includes("Versi 25 Desember 2026") && m.text.includes("Jangan kirim data pasien")]);
         flow.push(["privasi_no_turnstile_sentence_without_key", !m.text.includes("Turnstile")]);
       }
       for (const w of [390, 820, 1180, 1440]) {
@@ -259,6 +327,66 @@ async function run() {
         await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         await measure(`${p.key}_200pct_${w}`, `site-${p.key}-200pct-${w}.png`);
       }
+      // Choices (_parts.tsx Pick): one view at a time, moved by the arrow keys, and no view wider than a phone at 200 % text.
+      // At 360 px, the width of many phones: an engine that keeps room for the scroll bar leaves a 390 px phone about as much.
+      await page.setViewportSize({ width: 360, height: 900 });
+      const cut = new Set(await cutWords());
+      const picks = await page.locator(".km-pick").count();
+      for (let i = 0; i < picks; i++) {
+        const pick = page.locator(".km-pick").nth(i);
+        const shown = () => pick.evaluate((el) => [...el.querySelectorAll<HTMLElement>(":scope > .km-view")].map((v, n) => (v.checkVisibility() ? n : -1)).filter((n) => n >= 0).join());
+        const options = await pick.locator("input[type=radio]").count();
+        const seen: string[] = [];
+        let wide = 0;
+        // A page may open with a later choice (Pick `start`): begin at the first one.
+        await pick.locator("input[type=radio]").nth(0).focus();
+        await page.keyboard.press("Space");
+        for (let n = 0; n < options; n++) {
+          if (n > 0) await page.keyboard.press("ArrowRight");
+          seen.push(await shown());
+          wide = Math.max(wide, await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth));
+          for (const word of await cutWords()) cut.add(word);
+        }
+        flow.push([`${p.key}_choice_${i + 1}_arrow_keys_change_the_view`, options > 1 && seen.join("|") === [...Array(options).keys()].join("|")]);
+        flow.push([`${p.key}_choice_${i + 1}_every_view_fits_a_phone_at_200pct`, wide <= 0]);
+      }
+      flow.push([`${p.key}_no_word_cut_in_two_on_a_phone_at_200pct${cut.size > 0 ? `:${[...cut].join(" ")}` : ""}`, cut.size === 0]);
+      if (p.key === "biaya") {
+        await page.emulateMedia({ media: "print" });
+        flow.push(["biaya_prints_only_the_questions", (await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("h1, h2, header, footer")].filter((e) => e.checkVisibility()).map((e) => e.textContent).join("|"))) === "Tanyakan ini ke setiap penyedia"]);
+        await page.emulateMedia({ media: null });
+      }
+    }
+    // On a phone the pages the header has no room for are in its Menu (a native disclosure).
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(`${SITE}/`, { waitUntil: "networkidle" });
+    const menuLinks = () =>
+      page.evaluate(() => [...document.querySelectorAll<HTMLElement>("header a")].filter((a) => a.checkVisibility()).map((a) => (a.textContent ?? "").trim()).join("|"));
+    flow.push(["phone_header_closed", (await menuLinks()) === "KlinikMu|Ajukan Demo"]);
+    await page.click("header summary");
+    flow.push(["phone_menu_lists_every_page", (await menuLinks()) === "KlinikMu|Ajukan Demo|Fitur|Untuk Siapa|Keamanan|Biaya|Cara Mulai|Tanya Jawab|Situs Klinik|Tentang|Kontak|Masuk"]);
+    await measure("beranda_menu_390", "site-beranda-menu-390.png");
+    // The menu never stays open over the page: Escape gives focus back to its button, and focus that leaves it closes it.
+    const menu = () => page.evaluate(() => ({ open: document.querySelector<HTMLDetailsElement>("header details")!.open, at: document.activeElement?.tagName, inMain: document.activeElement?.closest("main") !== null }));
+    await page.keyboard.press("Escape");
+    const escaped = await menu();
+    flow.push(["phone_menu_escape_closes_and_returns_focus", !escaped.open && escaped.at === "SUMMARY"]);
+    await page.keyboard.press("Enter");
+    const reopened = await menu();
+    for (let i = 0; i < 11; i++) await page.keyboard.press("Tab");
+    const left = await menu();
+    flow.push(["phone_menu_closes_when_focus_leaves", reopened.open && !left.open && left.inMain]);
+    // A jump link shows its heading: under the header where that stays in view, and at 200 % text it does not stay.
+    for (const zoom of [false, true]) {
+      await page.goto(`${SITE}/tanya-jawab`, { waitUntil: "networkidle" });
+      if (zoom) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await page.click('main a[href="#data-pasien"]');
+      const seen = await page.evaluate(() => {
+        const header = document.querySelector("header")!.getBoundingClientRect();
+        const heading = document.querySelector("#h-data-pasien")!.getBoundingClientRect();
+        return { header: getComputedStyle(document.querySelector("header")!).position, clear: heading.top >= Math.max(0, header.bottom) && heading.bottom <= innerHeight };
+      });
+      flow.push([`phone_jump_shows_the_heading${zoom ? "_200pct" : ""}`, seen.clear && seen.header === (zoom ? "relative" : "sticky")]);
     }
     const cookies = (await (ctx as unknown as { cookies(): Promise<unknown[]> }).cookies()).length;
     flow.push(["no_cookie_set", cookies === 0]);

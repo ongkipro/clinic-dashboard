@@ -27,7 +27,7 @@ async function run() {
   type Page = {
     goto(u: string): Promise<unknown>; waitForLoadState(s: string): Promise<void>; waitForURL(u: string | RegExp): Promise<void>; url(): string; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
-    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
+    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; waitForTimeout(ms: number): Promise<void>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
@@ -61,7 +61,7 @@ async function run() {
       const ctl = [...document.querySelectorAll("a, button, input:not([type=hidden]), select, textarea")].filter(vis);
       const box = (e: Element) => (e as HTMLInputElement).type === "checkbox" ? (e.closest("label") ?? e) : e;
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
         smallest: ctl.map((e) => [Math.round(box(e).getBoundingClientRect().height), `${e.tagName}:${(e.textContent ?? "").slice(0, 30)}`] as const).sort((x, y) => x[0] - y[0])[0]?.[1],
       };
     });
@@ -110,35 +110,37 @@ async function run() {
       await p.getByRole("button", { name: "Lanjut" }).click();
       const secret = (await p.getByLabel("Kunci autentikator").innerText()).trim();
       secrets.set(email, secret);
-      await p.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+      await p.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
       await p.getByRole("button", { name: "Aktifkan" }).click();
+      await p.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+      await p.getByRole("button", { name: "Selesai" }).click();
     } else {
       await p.getByLabel(/kode/i).first().fill(totp(secrets.get(email)!));
       await p.getByRole("button", { name: "Verifikasi" }).click();
     }
-    await p.waitForURL(`${VENDOR}/vendor/tenant`);
+    await p.waitForURL(`${VENDOR}/vendor`);
   }
   async function invite(p: Page, name: string, email: string, role: string): Promise<string> {
     await p.goto(`${VENDOR}/vendor/tim`);
+    await p.getByRole("button", { name: "Undang Anggota" }).click();
     await p.getByLabel("Nama lengkap").fill(name);
     await p.getByLabel("Email", { exact: true }).fill(email);
     await p.getByLabel(role, { exact: true }).check();
     await p.getByRole("button", { name: "Buat Undangan" }).click();
-    return (await p.getByLabel("Tautan undangan Tim Vendor").innerText()).trim();
+    return (await p.getByLabel("Tautan undangan tim").innerText()).trim();
   }
   async function accept(link: string, password: string) {
     const { c, p } = await newCtx();
     await p.goto(link);
-    await p.getByRole("heading", { name: "Undangan Tim Vendor" }).waitFor();
+    await p.getByRole("heading", { name: "Undangan Tim KlinikMu" }).waitFor();
     await p.getByLabel("Kata sandi baru").fill(password);
     await p.getByLabel("Ulangi kata sandi").fill(password);
     // HYG-AUDIT-69: the token left the address bar (fragment cleared, old path form moved) and is nowhere in the page.
     const token = link.split(/[#/]/).at(-1)!;
     if (p.url() !== `${VENDOR}/vendor/undangan` || (await p.content()).includes(token)) throw new Error(`token still visible: ${p.url()}`);
     await p.getByRole("button", { name: "Terima Undangan" }).click();
-    // HYG-AUDIT-50: accepted lands on sign-in with a confirmation
-    await p.waitForURL(/\/vendor\/masuk\?undangan=diterima$/);
-    await p.getByText("Undangan diterima. Masuk dengan email dan kata sandi baru Anda.").waitFor();
+    // The page signs in by itself (ordinary sign-in); the gate asks for the authenticator first.
+    await p.waitForURL(/\/vendor\/aktifkan-2fa$/);
     await c.close();
   }
 
@@ -149,27 +151,27 @@ async function run() {
     const a = await newCtx();
     await signIn(a.p, seed.po, seed.password);
     flow.push(["bootstrapped platform owner signs in and enrols TOTP", secrets.has(seed.po)]);
-    await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim");
+    await layouts(a.p, "/vendor/tim", "Tim", "tim");
     // 2. Invite the second platform owner and an onboarding member.
     const link2 = await invite(a.p, "Bima Pemilik Platform", po2, "Pemilik Platform");
     flow.push(["invitation link shown once", new RegExp(`^${VENDOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/vendor/undangan#[A-Za-z0-9_-]{40,}$`).test(link2)]);
     await a.p.setViewportSize({ width: 390, height: 900 });
     await measure(a.p, "tim-link-390", "tim-link-390");
     await a.p.setViewportSize({ width: 1440, height: 900 });
-    const linkOnb = await invite(a.p, "Sari Onboarding", onbEmail, "Onboarding");
+    const linkOnb = await invite(a.p, "Sari Onboarding", onbEmail, "Penyiapan Klinik");
     await a.p.goto(`${VENDOR}/vendor/tim`);
-    flow.push(["open invitations listed without links", (await a.p.locator("main:visible").innerText()).includes("Undangan Terbuka") && !(await a.p.locator("main:visible").innerText()).includes("/vendor/undangan")]);
+    flow.push(["open invitations listed without links", (await a.p.locator("main:visible").innerText()).includes("Undangan terbuka") && !(await a.p.locator("main:visible").innerText()).includes("/vendor/undangan")]);
     // 3. Accept: weak password refused with the policy message; then accepted.
     const x = await newCtx();
     await x.p.setViewportSize({ width: 390, height: 900 });
     await x.p.goto(link2);
-    await x.p.getByRole("heading", { name: "Undangan Tim Vendor" }).waitFor();
+    await x.p.getByRole("heading", { name: "Undangan Tim KlinikMu" }).waitFor();
     await measure(x.p, "terima-390", "terima-390");
     await x.p.getByLabel("Kata sandi baru").fill("password12345678");
     await x.p.getByLabel("Ulangi kata sandi").fill("password12345678");
     await x.p.getByRole("button", { name: "Terima Undangan" }).click();
-    expected = /status of (400|401|403|404|409)/; // the refused weak password
     await x.p.getByText(/terlalu umum|terlalu mudah/).waitFor();
+    await x.p.waitForTimeout(400); // the pressed button grows back to its full 44 px
     await measure(x.p, "terima-error-390", "terima-error-390");
     await x.c.close();
     expected = /status of (401|403|404|409)/;
@@ -179,7 +181,7 @@ async function run() {
     flow.push(["old path-form link accepted", true]);
     const y = await newCtx();
     await y.p.goto(link2);
-    await y.p.getByText("Undangan sudah tidak berlaku").waitFor();
+    await y.p.getByText("Undangan ini tidak berlaku lagi").waitFor();
     flow.push(["link works once", true]);
     await y.c.close();
     // 4. Both sign in and enrol TOTP; onboarding sees no Tim Vendor menu and gets the permission state.
@@ -187,9 +189,9 @@ async function run() {
     await signIn(b.p, po2, PW2);
     const o = await newCtx();
     await signIn(o.p, onbEmail, PW2);
-    flow.push(["onboarding sees no Tim Vendor menu", (await o.p.getByRole("link", { name: "Tim Vendor" }).count()) === 0]);
+    flow.push(["onboarding sees no Tim Vendor menu", (await o.p.getByRole("link", { name: "Tim", exact: true }).count()) === 0]);
     await o.p.goto(`${VENDOR}/vendor/tim`);
-    await o.p.getByText("Hanya Pemilik Platform yang mengelola Tim Vendor").waitFor();
+    await o.p.getByText("Anda tidak memiliki akses ke Tim.").waitFor();
     flow.push(["onboarding opening /vendor/tim gets the permission state", true]);
     // 5. DEC-033 loop: onboarding creates a tenant; the second platform owner approves.
     await o.p.goto(`${VENDOR}/vendor/tenant/baru`);
@@ -198,7 +200,7 @@ async function run() {
     await o.p.getByLabel("Nama cabang").fill("Cabang Pusat");
     await o.p.getByLabel("Nama lengkap").fill("Ibu Owner Uji");
     await o.p.getByLabel("Email", { exact: true }).fill(`owner.${seed.stamp}@klinik-sintetis.test`);
-    await o.p.getByRole("button", { name: "Buat Tenant" }).click();
+    await o.p.getByRole("button", { name: "Tambah Klinik" }).click();
     await o.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
     const tenantPath = new URL(o.p.url()).pathname;
     await b.p.goto(`${VENDOR}${tenantPath}`);
@@ -208,21 +210,32 @@ async function run() {
     // 6. Nonaktifkan / Aktifkan Kembali (step-up fresh: just signed in).
     await a.p.goto(`${VENDOR}/vendor/tim`);
     await a.p.locator("main:visible").getByText("Sari Onboarding").first().waitFor();
-    await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim-full");
+    await layouts(a.p, "/vendor/tim", "Tim", "tim-full");
     await a.p.goto(`${VENDOR}/vendor/tim`);
-    await a.p.getByRole("button", { name: "Nonaktifkan" }).first().click();
+    // The row actions live in the row's "..." menu (Aksi untuk {nama}); a member without actions (oneself) has none.
+    const menus = a.p.getByRole("button", { name: /^Aksi untuk / }) as Locator & { nth(i: number): Locator };
+    const own = (await (menus.first() as Locator & { getAttribute(n: string): Promise<string | null> }).getAttribute("aria-label"))!;
+    const menu = a.p.getByRole("button", { name: own, exact: true }); // the same member through all three steps
+    await menu.click();
+    await a.p.getByRole("button", { name: "Nonaktifkan" }).click();
     await a.p.getByRole("group", { name: "Nonaktifkan" }).getByRole("button", { name: "Nonaktifkan" }).click(); // G-15 confirm
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor();
+    await a.p.getByText("Nonaktif", { exact: true }).first().waitFor(); // the reloaded list shows the new state
+    await menu.click();
+    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).waitFor();
     flow.push(["Nonaktifkan shows Aktifkan Kembali", true]);
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().click();
-    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor({ state: "detached" });
+    await a.p.getByRole("button", { name: "Aktifkan Kembali" }).click();
+    await a.p.locator("main:visible").getByText("Nonaktif", { exact: true }).first().waitFor({ state: "detached" });
     // the row action reloads the page: wait for the reloaded list (a count taken mid-reload raced; W12)
     await a.p.waitForLoadState("load");
-    await (a.p.getByRole("button", { name: "Nonaktifkan" }) as Locator & { nth(i: number): Locator }).nth(1).waitFor();
-    flow.push(["Aktifkan Kembali restores the member", (await a.p.getByRole("button", { name: "Nonaktifkan" }).count()) >= 2]);
+    await menus.nth(1).waitFor();
+    await menu.click();
+    await a.p.getByRole("button", { name: "Nonaktifkan" }).waitFor();
+    flow.push(["Aktifkan Kembali restores the member", (await menus.count()) >= 2 && (await a.p.getByRole("button", { name: "Aktifkan Kembali" }).count()) === 0]);
+    await menu.click(); // the same button closes its menu
     // 7. HYG-AUDIT-50 Ubah Peran: an unchanged list is refused before asking; Sari gains Dukungan after a confirm naming the new list.
     type Scope = Locator & { getByLabel(t: string, o?: object): Locator };
     const sariRow = a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope;
+    await sariRow.getByRole("button", { name: "Aksi untuk Sari Onboarding" }).click();
     await sariRow.getByRole("button", { name: "Ubah Peran" }).click();
     const editor = a.p.locator('tr:visible:has-text("Sari Onboarding") fieldset') as Scope;
     await editor.getByRole("button", { name: "Simpan Peran" }).click();
@@ -239,7 +252,7 @@ async function run() {
     await a.p.waitForURL(/\/vendor\/tim\?ok=peran$/);
     await a.p.getByText("Peran anggota tersimpan.").waitFor();
     const rowAfter = await (a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope).innerText();
-    flow.push(["Ubah Peran confirm names the new roles; the row shows them after", question.includes("Ubah peran Sari Onboarding menjadi Onboarding, Dukungan?") && rowAfter.includes("Onboarding, Dukungan")]);
+    flow.push(["Ubah Peran confirm names the new roles; the row shows them after", question.includes("Ubah peran Sari Onboarding menjadi Penyiapan Klinik, Dukungan?") && rowAfter.includes("Penyiapan Klinik, Dukungan")]);
     await cspOf(a.p, "after");
     await a.c.close();
     await b.c.close();

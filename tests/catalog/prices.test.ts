@@ -235,3 +235,24 @@ describe("cross-tenant", () => {
     expect((await h.admin.query(`select state from branch_prices where id = $1`, [scheduled.id])).rows[0].state).toBe("active");
   });
 });
+
+// P01 (0223, DEPOSIT-09): a booking DP at or above the lowest price a branch asks is not a down payment any more.
+describe("booking DP below the lowest branch price (0223)", () => {
+  const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
+  const dp = (amount: number) => ({ ...FACIAL, booking_dp_enabled: true, booking_dp_amount: amount });
+  it("refuses a DP equal to or above the normal price, and one above a lower branch price now or scheduled; below it passes", async () => {
+    expect(await why(as(MGR, (db) => publish(db, { kind: "service", code: "FAC-DP" }, dp(500_000), "Layanan DP")))).toBe("ERR_INVALID_INPUT:dp_not_below_price");
+    const item = (await as(MGR, (db) => publish(db, { kind: "service", code: "FAC-DP" }, dp(499_999), "Layanan DP"))).itemId;
+    await as(OWN, (db) => setBranchPrice(db, { itemId: item, branchId: A.b2, price: 300_000, effectiveFrom: null, reason: "Harga khusus" }));
+    expect(await why(as(MGR, (db) => publish(db, { itemId: item }, dp(300_000), "Ubah DP")))).toBe("ERR_INVALID_INPUT:dp_not_below_price");
+    expect(await why(as(MGR, (db) => publish(db, { itemId: item }, dp(299_999), "Ubah DP")))).toBe("ok");
+    const promo = await as(OWN, (db) => setBranchPrice(db, { itemId: item, branchId: A.b1, price: 100_000, effectiveFrom: later(5), reason: "Promo minggu depan" }));
+    expect(await why(as(MGR, (db) => publish(db, { itemId: item }, dp(150_000), "Ubah DP")))).toBe("ERR_INVALID_INPUT:dp_not_below_price");
+    await as(OWN, (db) => cancelBranchPrice(db, promo.id));
+    // a cancelled price and a replaced one are not read; another clinic's price never is
+    await as(OWN, (db) => setBranchPrice(db, { itemId: item, branchId: A.b2, price: null, effectiveFrom: null, reason: "Kembali ke harga normal" }));
+    expect(await why(as(MGR, (db) => publish(db, { itemId: item }, dp(400_000), "Ubah DP")))).toBe("ok");
+    // without a DP nothing is judged
+    expect(await why(as(MGR, (db) => publish(db, { itemId: item }, { ...FACIAL, booking_dp_enabled: false }, "Tanpa DP")))).toBe("ok");
+  });
+});

@@ -2,7 +2,7 @@
 // onboarding staff create a tenant; the maker cannot approve the first-owner invitation, a
 // second platform owner can and sees the one-time link; the invited Owner accepts it,
 // creates a password and enrols TOTP; Profil & Keamanan works (password change, sessions);
-// Mulai Onboarding stays disabled until the Owner approves the processor agreement; the
+// Mulai Penyiapan stays disabled until the Owner approves the processor agreement; the
 // vendor Keamanan Akun page; no CSP violation on any vendor page. Runs on request:
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/tenant-provisioning.spec.ts out-dir
 // Seed: tests/ui/seeds/tenant-provisioning.seed.ts — run: pnpm ui:run tests/ui/tenant-provisioning.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -32,9 +32,8 @@ async function run() {
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
   const APP = process.env.APP_URL ?? "http://localhost:3911";
-  // Never wait for "/" itself: its streamed redirect can overtake the next goto (docs/ui-runs.md, HYG-AUDIT-74). SIGNED_IN is past
-  // the sign-in pages (an Owner without TOTP lands on /aktifkan-2fa); LANDED is the role's landing page.
-  const SIGNED_IN = new RegExp(`^${APP}/(?!masuk|verifikasi)[^?#]`);
+  // Never wait for "/" itself: its streamed redirect can overtake the next goto (docs/ui-runs.md, HYG-AUDIT-74). LANDED is the role's landing
+  // page, past the sign-in pages (an Owner without TOTP lands on /aktifkan-2fa first).
   const LANDED = new RegExp(`^${APP}/(?!masuk|verifikasi|aktifkan-2fa)[^?#]`);
   const VENDOR = process.env.VENDOR_URL ?? "http://vendor.localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t023ui";
@@ -70,7 +69,7 @@ async function run() {
       const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0; }; // skip links sit off-screen until focused
       const ctl = [...document.querySelectorAll("a, button, input:not([type=hidden]), select, textarea")].filter(vis);
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
         smallest: ctl.map((e) => [Math.round(e.getBoundingClientRect().height), `${e.tagName}.${e.className}:${(e.textContent ?? "").slice(0, 30)}`] as const).sort((x, y) => x[0] - y[0])[0]?.[1],
       };
     });
@@ -110,13 +109,15 @@ async function run() {
       await page.getByRole("button", { name: "Lanjut" }).click();
       const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
       secrets.set(email, secret);
-      await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+      await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
       await page.getByRole("button", { name: "Aktifkan" }).click();
+      await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+      await page.getByRole("button", { name: "Selesai" }).click();
     } else {
       await page.getByLabel(/kode/i).first().fill(totp(secrets.get(email)!));
       await page.getByRole("button", { name: /Verifikasi|Lanjut/ }).first().click();
     }
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
+    await page.waitForURL(`${VENDOR}/vendor`);
   }
 
   const browser = await chromium.launch();
@@ -139,11 +140,12 @@ async function run() {
     // 1. Onboarding creates the tenant (field errors first).
     const onb = await newCtx();
     await vendorSignIn(onb.p, seed.onb);
-    await layouts(onb.p, VENDOR, [["/vendor/tenant/baru", "Buat Tenant", "buat"]]);
+    await layouts(onb.p, VENDOR, [["/vendor/tenant/baru", "Tambah Klinik", "buat"]]);
     await onb.p.goto(`${VENDOR}/vendor/tenant/baru`);
-    await onb.p.getByRole("button", { name: "Buat Tenant" }).click();
-    await onb.p.getByText("Isi nama badan usaha, 3–160 karakter.").waitFor();
+    await onb.p.getByRole("button", { name: "Tambah Klinik" }).click();
+    await onb.p.getByText("Nama badan usaha harus diawali PT, CV, Koperasi, Yayasan, Perum atau Persero.").waitFor();
     await onb.p.setViewportSize({ width: 390, height: 900 });
+    await onb.p.waitForTimeout(350); // the pressed button springs back to its full size
     await measure(onb.p, "buat-errors-390", "buat-errors-390");
     flow.push(["empty form shows field errors and focuses the first", await onb.p.evaluate(() => document.activeElement?.id === "legalName")]);
     await onb.p.setViewportSize({ width: 1440, height: 900 });
@@ -152,11 +154,11 @@ async function run() {
     await onb.p.getByLabel("Nama cabang").fill("Cabang Kemang");
     await onb.p.getByLabel("Nama lengkap").fill("Ibu Laras Pemilik");
     await onb.p.getByLabel("Email", { exact: true }).fill(seed.ownerEmail);
-    await onb.p.getByRole("button", { name: "Buat Tenant" }).click();
+    await onb.p.getByRole("button", { name: "Tambah Klinik" }).click();
     await onb.p.waitForURL(/\/vendor\/tenant\/[0-9a-f-]{36}$/);
     const tenantPath = new URL(onb.p.url()).pathname;
     await onb.p.getByText("Menunggu persetujuan Pemilik Platform lain").waitFor();
-    flow.push(["tenant created in Penyiapan with a pending owner invitation", (await onb.p.locator("main:visible").innerText()).includes("Penyiapan")]);
+    flow.push(["tenant created as Baru with a pending owner invitation", (await onb.p.locator("main:visible").innerText()).includes("Baru")]);
     flow.push(["the maker sees no approve button", (await onb.p.getByRole("button", { name: "Setujui Undangan" }).count()) === 0]);
     await layouts(onb.p, VENDOR, [[tenantPath, "PT Klinik Aurelia Sintetis", "detail-pending"]]);
 
@@ -172,7 +174,7 @@ async function run() {
     await zoom200(po2.p);
     await measure(po2.p, "link-390@200%", "link-390-200");
     await po2.p.goto(`${VENDOR}${tenantPath}`);
-    await po2.p.getByText("Tautan sudah dikirim").waitFor();
+    await po2.p.getByText("Undangan sudah disetujui, berlaku sampai").waitFor();
     flow.push(["the link is not shown again", (await po2.p.getByLabel("Tautan undangan Owner").count()) === 0]);
     await cspOf(po2.p, "approve");
 
@@ -180,36 +182,32 @@ async function run() {
     const own = await newCtx(390);
     own.p.on("console", onConsole);
     await own.p.goto(linkText);
-    await own.p.getByText("Anda didaftarkan sebagai Owner PT Klinik Aurelia Sintetis").waitFor();
+    await own.p.getByRole("heading", { name: "Undangan dari PT Klinik Aurelia Sintetis" }).waitFor();
     flow.push(["token gone from the address bar and the page (HYG-AUDIT-69)", own.p.url() === `${APP}/undangan` && !(await own.p.content()).includes(linkText.split("#")[1])]);
     await measure(own.p, "accept-390", "accept-390");
     await own.p.getByLabel("Kata sandi baru").fill(OWNER_PASSPHRASE);
     await own.p.getByLabel(/Ulangi/).fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: /Terima|Buat Akun|Simpan/ }).first().click();
-    await own.p.waitForURL(/\/masuk\?undangan=diterima$/);
-    // The accept action's redirect is a client navigation: the address can change before the accept form has left the page
-    // (once in three runs getByLabel("Kata sandi") also matched its fields), so wait until it has gone.
-    await own.p.getByLabel(/Ulangi/).waitFor({ state: "detached" });
-    await own.p.getByLabel("Email").fill(seed.ownerEmail);
-    await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
-    await own.p.getByRole("button", { name: "Masuk" }).click();
-    await own.p.waitForURL(SIGNED_IN);
-    await own.p.goto(`${APP}/saya/keamanan`);
+    // The page signs in by itself (ordinary sign-in) and the gate sends an Owner to the authenticator first.
     await own.p.waitForURL(/\/aktifkan-2fa$/);
     flow.push(["the Owner must enrol TOTP before any clinic page", true]);
     await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: "Lanjut" }).click();
     let ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
-    await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));
+    await own.p.getByLabel("Masukkan kode 6 digit").fill(totp(ownerSecret));
     await own.p.getByRole("button", { name: "Aktifkan" }).click();
+    await own.p.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await own.p.getByRole("button", { name: "Selesai" }).click();
     await own.p.waitForURL(LANDED);
     await own.p.goto(linkText);
-    await own.p.getByText("Undangan sudah tidak berlaku").waitFor();
+    await own.p.getByText("Undangan ini tidak berlaku lagi").waitFor();
     flow.push(["the link works once", true]);
 
     // 4. Profil & Keamanan for the Owner.
     await layouts(own.p, APP, [["/saya/keamanan", "Profil & Keamanan", "keamanan"]]);
     await own.p.goto(`${APP}/saya/keamanan`);
+    // The section streams in (Suspense): wait for the authenticator form (its heading stands in both variants), not the first paint.
+    await own.p.locator("main:visible #ganti-autentikator").waitFor();
     const sec = await own.p.locator("main:visible").innerText();
     flow.push(["Owner cannot turn TOTP off, only replace it", sec.includes("Ganti Autentikator") && !sec.includes("Matikan Autentikator")]);
     // A second session on another device, then end it from here.
@@ -224,7 +222,7 @@ async function run() {
     await other.p.waitForURL(LANDED);
     await own.p.goto(`${APP}/saya/keamanan`);
     await own.p.getByRole("button", { name: "Keluarkan" }).first().click();
-    await own.p.getByText("Sesi dikeluarkan.").waitFor();
+    await own.p.getByText("Dikeluarkan", { exact: true }).first().waitFor();
     await other.p.goto(`${APP}/saya/keamanan`);
     await other.p.waitForURL(/\/masuk$/);
     flow.push(["ending another session signs that device out", true]);
@@ -232,6 +230,9 @@ async function run() {
     // Wrong current password, weak new password, then a real change.
     await own.p.goto(`${APP}/saya/keamanan`);
     expected = /status of (400|401|403|404|409)/;
+    // The form opens on demand; its own button carries the same words and takes the place of the first one.
+    await own.p.getByRole("button", { name: "Ubah Kata Sandi" }).click();
+    flow.push(["the opened form has the focus in its first field", await own.p.evaluate(() => document.activeElement?.id === "currentPassword")]);
     await own.p.getByLabel("Kata sandi sekarang").fill("bukan kata sandi yang benar");
     await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSPHRASE);
     await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSPHRASE);
@@ -273,6 +274,7 @@ async function run() {
       await own.p.waitForURL(LANDED);
       await own.p.goto(`${APP}/saya/keamanan`);
     }
+    await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
     await own.p.locator("#offPassword").fill(NEW_PASSPHRASE);
     await own.p.locator("#offCode").fill(await freshCode());
     await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
@@ -280,16 +282,18 @@ async function run() {
     await own.p.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
     await own.p.getByRole("button", { name: "Lanjut" }).click();
     ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
-    await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));
+    await own.p.getByLabel("Masukkan kode 6 digit").fill(totp(ownerSecret));
     await own.p.getByRole("button", { name: "Aktifkan" }).click();
+    await own.p.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await own.p.getByRole("button", { name: "Selesai" }).click();
     await own.p.waitForURL(LANDED);
     flow.push(["authenticator replaced through re-enrolment", true]);
     expected = /status of (401|403|404|409)/;
 
-    // 5. Mulai Onboarding is disabled until the agreement is approved.
+    // 5. Mulai Penyiapan is disabled until the agreement is approved.
     await onb.p.goto(`${VENDOR}${tenantPath}`);
     await onb.p.getByText("Menunggu Owner mengunggah dan menyetujui").waitFor();
-    flow.push(["Mulai Onboarding disabled before the agreement", await onb.p.getByRole("button", { name: "Mulai Onboarding" }).isDisabled()]);
+    flow.push(["Mulai Penyiapan disabled before the agreement", await onb.p.getByRole("button", { name: "Mulai Penyiapan" }).isDisabled()]);
     await layouts(onb.p, VENDOR, [[tenantPath, "PT Klinik Aurelia Sintetis", "detail-owner"]]);
     const pdf = Buffer.from("%PDF-1.7\nPerjanjian pengolahan data sintetis\n%%EOF\n");
     await own.p.setViewportSize({ width: 1440, height: 900 });
@@ -299,22 +303,27 @@ async function run() {
     await own.p.getByLabel("Disusun oleh").fill("Konsultan Hukum Sintetis");
     await own.p.getByLabel("Tanggal dokumen").fill("2026-10-01");
     await own.p.getByRole("button", { name: "Unggah", exact: true }).click();
-    await own.p.locator("main:visible").getByText(/Versi 1: dpa/).waitFor();
+    await own.p.locator("main:visible").getByText(/Berkas 1: dpa/).waitFor();
     await own.p.getByRole("button", { name: "Tandai Disetujui" }).click();
-    await own.p.locator("main:visible").getByText(/Disetujui · versi 1/).waitFor();
+    await own.p.locator("main:visible").getByText(/Disetujui · berkas 1/).waitFor();
     await onb.p.goto(`${VENDOR}${tenantPath}`);
-    await onb.p.getByText("Onboarding bisa dimulai").waitFor();
-    await onb.p.getByRole("button", { name: "Mulai Onboarding" }).click();
-    await onb.p.locator("main:visible").getByText("Riwayat Status").waitFor();
+    await onb.p.getByText("Penyiapan bisa dimulai").waitFor();
+    await onb.p.getByRole("button", { name: "Mulai Penyiapan" }).click();
+    await onb.p.locator("main:visible").getByText("Riwayat status").waitFor();
     const after = await onb.p.locator("main:visible").innerText();
-    flow.push(["onboarding starts after the agreement; history recorded", after.includes("Onboarding") && after.includes("Penyiapan → Onboarding")]);
-    flow.push(["detail shows no patient or staff data", !/pasien|nomor hp|telepon|Ibu Laras/i.test(after)]);
+    flow.push(["onboarding starts after the agreement; history recorded", after.includes("Baru → Penyiapan")]);
+    flow.push(["detail shows no patient or staff data", !/pasien|nomor hp|telepon|Ibu Laras/i.test(after.replace("Jangan menulis data pasien.", ""))]);
     await cspOf(onb.p, "after-onboarding");
 
     // 6. Vendor Keamanan Akun.
     await layouts(onb.p, VENDOR, [["/vendor/keamanan", "Keamanan Akun", "vendor-keamanan"]]);
     const vk = await onb.p.locator("main:visible").innerText();
     flow.push(["vendor account can replace but not turn off TOTP", vk.includes("Ganti Autentikator") && !vk.includes("Matikan Autentikator")]);
+    // The forms open on the vendor host too, inside its CSP (no inline style, no Server Action).
+    for (const name of ["Ubah Kata Sandi", "Buat Kode Cadangan Baru", "Ganti Autentikator"]) await onb.p.getByRole("button", { name }).click();
+    await measure(onb.p, "vendor-keamanan-open-1440@200%", "vendor-keamanan-open-1440-200");
+    flow.push(["the three security forms open on the vendor host", (await onb.p.locator("main:visible form input[type=password]").count()) === 5]);
+    await cspOf(onb.p, "vendor-keamanan-open");
     // Unknown tenant id: vendor not-found.
     await onb.p.goto(`${VENDOR}/vendor/tenant/00000000-0000-7000-8000-000000000000`);
     await onb.p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();

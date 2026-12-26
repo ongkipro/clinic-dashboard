@@ -54,6 +54,8 @@ async function ensureOwner(env: IsolationEnv, tenantId: string): Promise<OwnerRo
     }
     row = { staffId, accountId: acc };
   }
+  // an export needs an open clinic; the fixtures start as provisioning
+  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
   owners.set(tenantId, row);
   return row;
 }

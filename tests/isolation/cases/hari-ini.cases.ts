@@ -10,7 +10,7 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { checkIn, closeVisit, today } from "../../../src/modules/visits/visits";
+import { arrivalFacts, checkIn, checkInFriends, closeVisit, closingOpen, today } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -61,7 +61,7 @@ async function serviceOf(env: IsolationEnv): Promise<string> {
 }
 
 let runs = 0;
-const latest = new Map<string, { name: string; appt: string; visit: string }>();
+const latest = new Map<string, { name: string; appt: string; visit: string; pair: string }>();
 // A fresh secret patient in B with an appointment of now (for check-in) and a second appointment already
 // checked in and settled (for close). Inserted directly: the case does not depend on booking.
 async function victim(env: IsolationEnv) {
@@ -87,9 +87,15 @@ async function victim(env: IsolationEnv) {
   await env.owner.query(`alter table appointments disable trigger appointments_guard`);
   let appt: string;
   let arrived: string;
+  let pair: string; // two friends (0560)
   try {
     appt = await mk(p1, "booked");
     arrived = await mk(p2, "arrived");
+    pair = await mk(await pt(`${name} C`), "booked");
+    const mate = await mk(await pt(`${name} D`), "booked");
+    env.victimSecret(mate);
+    await env.owner.query(`insert into appointment_links (tenant_id, branch_id, link_id, kind, appointment_id, linked_by, linked_as)
+      select $1, $2, l.id, 'friends', a, $5, 'fo_cashier' from (select gen_random_uuid() as id) l, unnest(array[$3, $4]::uuid[]) a`, [t, b, pair, mate, doc.staffId]);
   } finally {
     await env.owner.query(`alter table appointments enable always trigger appointments_guard`);
   }
@@ -97,8 +103,8 @@ async function victim(env: IsolationEnv) {
     `insert into visits (tenant_id, branch_id, patient_id, appointment_id, kind, checked_in_by, payment) values ($1, $2, $3, $4, 'booked', $5, 'done') returning id`,
     [t, b, p2, arrived, doc.staffId],
   )).rows[0].id as string;
-  for (const s of [name, p1, p2, appt, arrived, visit]) env.victimSecret(s);
-  const r = { name, appt, visit };
+  for (const s of [name, p1, p2, appt, arrived, visit, pair]) env.victimSecret(s);
+  const r = { name, appt, visit, pair };
   latest.set(t, r);
   return r;
 }
@@ -106,7 +112,7 @@ const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instance
 const board = async (env: IsolationEnv) => {
   await victim(env);
   return as(env, env.actor.tenantId, (db) => today(db as never, env.victim.branchId).then(
-    (x) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) }),
+    async (x) => ({ status: 200, body: JSON.parse(JSON.stringify({ ...x, facts: await arrivalFacts(db as never, env.victim.branchId) })) }), // 0229
     (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
   ));
 };
@@ -124,10 +130,12 @@ export default defineCases(
     async run(env) {
       const v = await victim(env);
       const me = env.actor.tenantId;
+      const left = await outcome(as(env, me, (db) => closingOpen(db, v.visit))); // 0229: before the visit closes below
       const c = as(env, me, (db) => checkIn(db, crypto.randomUUID(), v.appt));
       const check = await outcome(c);
       const close = await outcome(as(env, me, (db) => closeVisit(db, crypto.randomUUID(), v.visit)));
-      return { attempts: { check, close }, body: { check, close, appt: check === "done" ? v.appt : null } };
+      const friends = await outcome(as(env, me, (db) => checkInFriends(db, crypto.randomUUID(), v.pair))); // 0560: Datang Semua
+      return { attempts: { left, check, close, friends }, body: { left, check, close, friends, appt: check === "done" ? v.appt : null } };
     },
   },
 );

@@ -7,7 +7,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -24,6 +24,11 @@ import { days, type Fact, type Posting, type ReconInput, reconcile, type Ref } f
 import { readRecon, toReconInput } from "../../src/modules/accounting/recon/report";
 import { filters as rekonFilters, PATH as REKON, periodLabel, READ_FAILED, READERS as REKON_READERS, rekonIn } from "../../src/app/(app)/keuangan/rekon/load";
 import { explain, type RekonProps } from "../../src/app/(app)/keuangan/rekon/model";
+// The branch menu (BranchSelect) rendered open, so its links are in the markup.
+vi.mock("../../src/components/ui/dropdown-menu", () => {
+  const Open = ({ children }: { children?: unknown }) => children;
+  return { DropdownMenu: Open, DropdownMenuTrigger: Open, DropdownMenuContent: Open, DropdownMenuItem: Open };
+});
 import { Rekon } from "../../src/app/(app)/keuangan/rekon/view";
 
 const A = "branch-a";
@@ -36,7 +41,7 @@ const post = (metric: Posting["metric"], ref: Ref, day: string, branchId: string
 function input(over: Partial<ReconInput> = {}): ReconInput {
   return {
     from: "2026-11-01", to: "2026-11-03", branches: [{ id: A, name: "Cabang A" }, { id: B, name: "Cabang B" }],
-    facts: [], postings: [], pending: [], clearing: [], clearingNet: [], handover: [], unavailable: [], ...over,
+    facts: [], postings: [], pending: [], clearing: [], clearingNet: [], handover: [], unbilled: [], unsplit: [], unavailable: [], ...over,
   };
 }
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -59,7 +64,7 @@ describe("Scenario PR-34 reconciliation: a payment recorded without its ledger p
   });
   it("the view shows the reference first, the signed difference, and links to the payment", () => {
     const out = html(props(r));
-    expect(text(out)).toContain("KW-0001 · Belum diposting ke buku besar · +Rp350.000");
+    expect(text(out)).toContain("KW-0001 · Belum masuk buku besar · +Rp350.000");
     expect(out).toContain('href="/kasir/struk/p1"');
     expect(out).toMatch(/data-verdict="ada_selisih"/);
     expect(out).toMatch(/data-row="2026-11-02:branch-a" data-status="selisih"/);
@@ -67,6 +72,10 @@ describe("Scenario PR-34 reconciliation: a payment recorded without its ledger p
   it("an event still waiting for the ledger consumer is 'menunggu posting', not a difference", () => {
     const q = reconcile(input({ facts: [fact("k1", pay("p1"), "2026-11-02", A, 350_000)], pending: [{ eventId: "ev1", event: "PaymentAllocated", ref: pay("p1") }] }));
     expect(q.items).toEqual([expect.objectContaining({ kind: "queued", eventId: "ev1", difference: 350_000 })]);
+    // 0626: the same event after its last try is a difference that needs help; one of no metric here (an expense) keeps the report from being clean
+    const s = reconcile(input({ facts: [fact("k1", pay("p1"), "2026-11-02", A, 350_000)], pending: [{ eventId: "ev1", event: "PaymentAllocated", ref: pay("p1"), stuck: true }], stuck: 1 }));
+    expect([s.items.map((i) => i.kind), s.verdict, s.rows.find((r) => r.day === "2026-11-02" && r.branchId === A)?.status]).toEqual([["stuck"], "ada_selisih", "selisih"]);
+    expect(reconcile(input({ stuck: 1 })).verdict).toBe("ada_pengecualian");
     expect(q.verdict).toBe("menunggu_posting");
     expect(q.rows.find((x) => x.day === "2026-11-02" && x.branchId === A)!.status).toBe("menunggu");
   });
@@ -221,7 +230,7 @@ describe("handover exceptions and unavailable inputs", () => {
     const c = r.rows.find((x) => x.day === "2026-11-01" && x.branchId === A)!.cells.find((x) => x.metric === "k2")!;
     expect(c).toEqual({ metric: "k2", fact: null, ledger: null, difference: null, status: "tidak_tersedia", reason: "Pembacaan K2 belum tersedia (T-107)" });
     const out = text(html(props(r)));
-    expect(out).toContain("Layanan selesai (K2): Pembacaan K2 belum tersedia (T-107)");
+    expect(out).toContain("Layanan selesai: Pembacaan K2 belum tersedia (T-107)");
     expect(out).toContain("Belum lengkap");
   });
 });
@@ -235,20 +244,28 @@ describe("clean days and view layout", () => {
     expect(r.verdict).toBe("bersih");
     const out = html(props(r));
     expect(text(out)).toContain("Semua cocok");
-    expect(text(out)).toContain("5 hari-cabang tanpa transaksi dan tanpa selisih tidak ditampilkan.");
+    expect(text(out)).toContain("5 baris lain tanpa transaksi dan tanpa selisih tidak ditampilkan.");
     expect(out).toContain("Rp75.000");
   });
   it("table on regular, cards on compact; branch segments keep the period", () => {
     const out = html(props(r));
-    expect(out).toContain("@min-[48em]:block"); // container query: 200 % text reflows to cards (WCAG 1.4.10)
-    expect(out).toContain("@min-[48em]:hidden");
+    expect(out).toContain("@min-[40em]:block"); // container query: 200 % text reflows to cards (WCAG 1.4.10)
+    expect(out).toContain("@min-[40em]:hidden");
     expect(out).toContain('href="/keuangan/rekon?dari=2026-11-01&amp;sampai=2026-11-03&amp;cabang=branch-b"');
     expect(out).toContain('href="/keuangan/buku-besar"');
+  });
+  it("the period bar (UX4C-06): Bulan lalu is the whole last calendar month, keeps the branch, and shows the month it opens", () => {
+    const out = html(props(r, { scope: { ...scope, branch: B, today: "2026-12-23" } }));
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-11-01&amp;sampai=2026-11-30&amp;cabang=branch-b"[^>]*>(?:<span[^>]*>)?Bulan lalu</);
+    expect(out).toMatch(/href="\/keuangan\/rekon\?dari=2026-12-01&amp;sampai=2026-12-23&amp;cabang=branch-b"[^>]*>(?:<span[^>]*>)?Bulan ini</);
+    expect(out).toContain('<input type="hidden" name="cabang" value="branch-b"/>');
+    const f = rekonFilters({ dari: "2026-11-01", sampai: "2026-11-30" }, new Date("2026-12-23T03:00:00Z"));
+    expect(periodLabel(f)).toBe("1 Nov 2026 – 30 Nov 2026");
   });
   it("a reference without a page renders as text, not a dead link", () => {
     const x = reconcile(input({ facts: [fact("k2", exe("s9"), "2026-11-01", A, 1)] }));
     const out = html(props(x));
-    expect(out).toMatch(/data-ref="s9"/);
+    expect(text(out)).toMatch(/s9 .*Rincian|Rincian.* s9 /);
     expect(out).not.toContain("href=\"undefined\"");
   });
 });
@@ -260,7 +277,7 @@ describe("one state per screen (10 State Copy Patterns)", () => {
     [{ kind: "filtered-empty", message: "Tidak ada transaksi untuk filter ini.", clearHref: "/keuangan/rekon" }, "Hapus Filter"],
     [{ kind: "error", message: "Koneksi terputus.", retryHref: "/keuangan/rekon" }, "Coba Lagi"],
     [{ kind: "blocked", reason: "Peta posting belum ditandatangani", unblock: "Finance dapat meminta tanda tangan akuntan" }, "Peta posting belum ditandatangani."],
-    [{ kind: "permission", object: "rekonsiliasi" }, "Anda tidak memiliki akses ke rekonsiliasi."],
+    [{ kind: "permission", object: "rekonsiliasi", page: "/keuangan/rekon" }, "Anda tidak memiliki akses ke rekonsiliasi."],
   ] as const;
   it.each(cases)("%o renders its copy and no report", (state, copy) => {
     const out = html(props(reconcile(input()), { state }));
@@ -325,7 +342,7 @@ describe("an unavailable metric produces no item (slice 2 defect, reproduced fir
     }));
     expect(r.items.map((i) => [i.kind, i.metric, i.ref.id, i.branchId])).toEqual([["missing", "k2", "s2", B], ["missing", "k1", "p1", A]]); // larger difference first
     expect(r.verdict).toBe("tidak_lengkap");
-    expect(text(html(props(r)))).not.toContain("Sesi s1 · Belum diposting");
+    expect(text(html(props(r)))).not.toContain("Sesi s1 · Belum masuk");
   });
 });
 
@@ -359,8 +376,8 @@ describe("Rekon page filters (load.ts; T-108 route slice)", () => {
     expect(rekonFilters({ cabang: "x' or 1=1" }, now).branch).toBeNull();
   });
   it("the period label and the readers", () => {
-    expect(periodLabel({ from: "2026-11-01", to: "2026-11-03", branch: null })).toBe("1 November 2026 – 3 November 2026");
-    expect(periodLabel({ from: "2026-11-02", to: "2026-11-02", branch: null })).toBe("2 November 2026");
+    expect(periodLabel({ from: "2026-11-01", to: "2026-11-03", branch: null })).toBe("1 Nov 2026 – 3 Nov 2026");
+    expect(periodLabel({ from: "2026-11-02", to: "2026-11-02", branch: null })).toBe("2 Nov 2026");
     expect([...REKON_READERS]).toEqual(["owner", "finance", "auditor"]);
   });
 });
@@ -369,7 +386,7 @@ describe("toReconInput: the recon_report JSON boundary (snake_case, bigint as nu
   const raw = (over: Record<string, unknown> = {}) => ({
     from: "2026-11-01", to: "2026-11-03", branches: [{ id: A, name: "Cabang A" }, { id: B, name: "Cabang B" }],
     facts: [{ metric: "k1", ref: { kind: "payment", id: "p1", label: "KW-0001" }, day: "2026-11-02", branch_id: A, amount: "350000" }],
-    postings: [], pending: [], clearing: [{ day: "2026-11-02", branch_id: A, amount: 0 }], clearing_net: [{ day: "2026-11-02", amount: "0" }], handover: [{ branch_id: B, fractional: "1", unlinked: 2 }],
+    postings: [], pending: [], clearing: [{ day: "2026-11-02", branch_id: A, amount: 0 }], clearing_net: [{ day: "2026-11-02", amount: "0" }], handover: [{ branch_id: B, fractional: "1", unlinked: 2 }], unbilled: [{ branch_id: A, treatments: "1", days: ["2026-11-02"] }], unsplit: [{ branch_id: A, refunds: "1", amount: "500000", days: ["2026-11-02"] }],
     unavailable: [{ metric: "k2", branch_id: B, reason: "Pembacaan K2 cabang ini belum tersedia" }],
     ...over,
   });
@@ -377,6 +394,8 @@ describe("toReconInput: the recon_report JSON boundary (snake_case, bigint as nu
     const x = toReconInput(raw());
     expect(x.facts).toEqual([fact("k1", pay("p1", "KW-0001"), "2026-11-02", A, 350_000)]);
     expect(x.handover).toEqual([{ branchId: B, fractional: 1, unlinked: 2 }]);
+    expect(x.unbilled).toEqual([{ branchId: A, treatments: 1, days: ["2026-11-02"] }]);
+    expect(x.unsplit).toEqual([{ branchId: A, refunds: 1, amount: 500_000, days: ["2026-11-02"] }]);
     expect(x.unavailable).toEqual([{ metric: "k2", branchId: B, reason: "Pembacaan K2 cabang ini belum tersedia" }]);
     const r = reconcile(x);
     expect(r.items).toEqual([expect.objectContaining({ kind: "missing", ref: pay("p1", "KW-0001"), difference: 350_000 })]);
@@ -397,6 +416,7 @@ describe("toReconInput: the recon_report JSON boundary (snake_case, bigint as nu
     ["a fractional amount", { facts: [{ metric: "k1", ref: { kind: "payment", id: "p", label: "x" }, day: "2026-11-02", branch_id: A, amount: "1.5" }] }],
     ["an amount beyond safe integers", { facts: [{ metric: "k1", ref: { kind: "payment", id: "p", label: "x" }, day: "2026-11-02", branch_id: A, amount: "9007199254740993" }] }],
     ["a missing part (never read as empty)", { postings: undefined }],
+    ["missing refunds of before the split", { unsplit: undefined }],
     ["a missing tenant-wide clearing net", { clearing_net: undefined }],
     ["an unsafe clearing net", { clearing_net: [{ day: "2026-11-02", amount: "9007199254740993" }] }],
     ["a malformed day", { clearing: [{ day: "2026-11-31", branch_id: A, amount: 0 }] }],
@@ -641,11 +661,15 @@ describe("recon_report on PostgreSQL (PR-34; owner, finance, auditor; tenant-sco
     expect(item).toMatchObject({ kind: "missing", ref: { label: lost.number } });
     expect(x.props.hrefFor(item.ref)).toBe(`/kasir/struk/${receipt}`);
     expect(x.props.hrefFor({ kind: "package_session", id: lost.id, label: "x" })).toBeUndefined();
+    // AU-money-27: an unknown id, or a kind Rekon does not list, gets no name; the positive case is in tests/reporting/home-readers.test.ts
+    const named = (p: typeof FIN, r: unknown[]) => as(p, async (db) => (await db.query(`select recon_documents($1::jsonb) r`, [JSON.stringify(r)])).rows[0].r as unknown[]);
+    expect(await named(FIN, [{ kind: "refund", id: crypto.randomUUID() }, { kind: "expense", id: lost.id }])).toEqual([]);
+    await expect(named(MGR, [])).rejects.toThrow(/ERR_FORBIDDEN/);
     expect(x.props.scope).toMatchObject({ branch: A.b1, from: d, to: d, action: REKON });
     expect(x.props.scope.branches.map((b) => b.id).sort()).toEqual([A.b1, A.b2].sort());
     const out = text(html(x.props));
     expect(out).toContain(lost.number);
-    expect(out).toContain("Belum diposting ke buku besar");
+    expect(out).toContain("Belum masuk buku besar");
     expect(html(x.props)).toContain(`href="/kasir/struk/${receipt}"`);
   });
 
@@ -694,9 +718,23 @@ describe("recon_report on PostgreSQL (PR-34; owner, finance, auditor; tenant-sco
       expect(r).toMatchObject({ kind: "ok", props: { state: { kind: "error", message: READ_FAILED } } });
       if (r?.kind === "ok" && r.props.state.kind === "error") expect(r.props.state.retryHref).toBe(`${REKON}?dari=${d}&sampai=${d}&cabang=${A.b1}`);
       expect(JSON.stringify(r)).not.toContain(lost.number); // no partial report leaks into the error state
-      expect(JSON.stringify(logged)).not.toMatch(/division|KW-|Rp|[0-9a-f]{8}-[0-9a-f]{4}/i); // sanitized: the error class only
+      expect(JSON.stringify(logged).replace(/"tenant":"[^"]+"/g, "")).not.toMatch(/division|KW-|Rp|[0-9a-f]{8}-[0-9a-f]{4}/i); // sanitized: the error class only
       expect((await db.query(`select 1 as ok`)).rows[0].ok).toBe(1); // rolled back to the savepoint: the transaction is still usable
     });
+  });
+
+  it("a handed prescription medicine whose event still waits is listed as waiting, like a handed product", async () => {
+    const d = await today();
+    const pending = async () => (await as(FIN, (db) => db.query(`select recon_report($1::date, $1::date, null) r`, [d]))).rows[0].r.pending as { event: string; ref: { kind: string; id: string } | null }[];
+    for (const type of ["MedicationDispensed", "ProductHandedOver"]) {
+      const id = crypto.randomUUID();
+      const ev = (await hx.admin.query(`insert into domain_events (tenant_id, branch_id, type, aggregate_kind, aggregate_id, payload) values ($1, $2, $3, 'dispensing', $4, jsonb_build_object('dispensing_id', $4::uuid)) returning id`,
+        [A.tenantId, A.b1, type, id])).rows[0].id as string;
+      await hx.admin.query(`insert into event_receipts (tenant_id, event_id, consumer) values ($1, $2, $3) on conflict do nothing`, [A.tenantId, ev, LEDGER_CONSUMER]);
+      expect((await pending()).find((x) => x.event === type), type).toMatchObject({ ref: { kind: "dispensing", id } });
+      await hx.admin.query(`update event_receipts set done_at = now() where event_id = $1 and consumer = $2`, [ev, LEDGER_CONSUMER]);
+      expect((await pending()).find((x) => x.event === type), type).toBeUndefined();
+    }
   });
 
   it("authority: owner, finance and the auditor read; a manager and FO are refused; another tenant sees none of A; a bad period or foreign branch is refused", async () => {

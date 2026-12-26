@@ -267,7 +267,8 @@ describe("guards, readers, vendor support, cross-tenant", () => {
     const room = await as(OWN, (db) => upsertRoom(db, A.b2, { name: "Ruang Guard", kind: "treatment" }));
     const dev = await as(OWN, (db) => upsertDevice(db, A.b2, { type: "rf", label: "RF Guard" }));
     await expect(h.admin.query(`delete from branches where id = $1`, [A.b2])).rejects.toThrow(/never deleted/);
-    await expect(h.admin.query(`update branches set code = 'ZZ' where id = $1`, [A.b2])).rejects.toThrow(/keeps its id, tenant and code/);
+    // A code on paper or in a bill number stays (0588); an unused one is changed in tests/org/branch-close.test.ts.
+    await expect(h.admin.query(`update branches set id = uuid_generate_v7() where id = $1`, [A.b2])).rejects.toThrow(/keeps its id and tenant/);
     await expect(h.admin.query(`delete from rooms where id = $1`, [room])).rejects.toThrow(/never deleted/);
     await expect(h.admin.query(`update rooms set branch_id = $2 where id = $1`, [room, A.b1])).rejects.toThrow(/keeps its branch/);
     await expect(h.admin.query(`update branch_devices set branch_id = $2 where id = $1`, [dev, A.b1])).rejects.toThrow(/keeps its branch/);

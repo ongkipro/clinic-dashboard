@@ -7,24 +7,18 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { grantPhotoConsent } from "../support/photo-consent";
+import { pngNaming } from "../support/whole-png";
 
-export function png(w: number, hgt: number, salt = 0): Buffer {
-  const b = Buffer.alloc(40 + salt);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(w, 16);
-  b.writeUInt32BE(hgt, 20);
-  return b;
-}
+export const png = pngNaming;
 export const pdf = (s = "x") => Buffer.from(`%PDF-1.4\n% dokumen sintetis ${s}\n%%EOF\n`, "latin1");
-// RIFF container around one chunk (padded to even), optionally with trailing filler bytes inside the RIFF (a bigger "photo").
-function riff(fourcc: string, data: Buffer, filler = 0): Buffer {
+// RIFF container around one chunk (padded to even), optionally with filler bytes behind the data inside that chunk (a bigger "photo", still whole: whole-image.ts).
+function riff(fourcc: string, start: Buffer, filler = 0): Buffer {
+  const data = Buffer.concat([start, Buffer.alloc(filler)]);
   const chunk = Buffer.alloc(8 + data.length + (data.length % 2));
   chunk.write(fourcc, 0, "latin1");
   chunk.writeUInt32LE(data.length, 4);
   data.copy(chunk, 8);
-  const body = Buffer.concat([Buffer.from("WEBP", "latin1"), chunk, Buffer.alloc(filler)]);
+  const body = Buffer.concat([Buffer.from("WEBP", "latin1"), chunk]);
   const head = Buffer.alloc(8);
   head.write("RIFF", 0, "latin1");
   head.writeUInt32LE(body.length, 4);

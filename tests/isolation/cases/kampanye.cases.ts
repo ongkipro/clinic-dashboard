@@ -7,7 +7,7 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
-import { campaignWorkspace, saveSegment, scheduleCampaign, sendCampaign, unscheduleCampaign } from "../../../src/modules/crm/campaigns/campaigns";
+import { archiveSegment, campaignWorkspace, saveSegment, scheduleCampaign, sendCampaign, unscheduleCampaign } from "../../../src/modules/crm/campaigns/campaigns";
 import { saveCampaign } from "../../../src/modules/crm/leads/leads";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
@@ -117,7 +117,9 @@ export default defineCases(
       const sendRaw = await outcome(as(env, me, "marketing", (db) => sendCampaign(db, crypto.randomUUID(), s4.campaign)));
       // B's own send reaches its campaign and stops at B's closed Q-15 gate: that is the positive control's success
       const send = own && sendRaw === "ERR_GATE_CLOSED" ? "done" : sendRaw;
-      const attempts = { segment, schedule, cancel, send };
+      const s5 = await fresh();
+      const archive = await outcome(as(env, me, "marketing", (db) => archiveSegment(db, crypto.randomUUID(), s5.segment, true)));
+      const attempts = { segment, schedule, cancel, send, archive };
       return { attempts, body: { ...attempts, segment: segment === "done" ? s1.segName : null } };
     },
   },

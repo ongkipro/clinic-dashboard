@@ -7,7 +7,6 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import {
   AuditChainBrokenError,
-  checkAgainstCopies,
   dailyCopy,
   list,
   record,
@@ -526,8 +525,9 @@ describe("write-once copy and anchors (SEC-5)", () => {
         await h.admin.query(`alter table audit_events enable trigger audit_events_no_update`);
       }
       expect(await withTenantContext(app, ctx, (db) => verifyChain(db, t.tenantId))).toBeNull(); // forgery is self-consistent
-      expect(await ownerClient((c) => checkAgainstCopies(c, store))).toContainEqual({ tenantId: t.tenantId, brokenSeq: 3 });
-      await expect(ownerClient((c) => dailyCopy(c, store, "20261104T000000Z"))).rejects.toBeInstanceOf(AuditChainBrokenError);
+      const found = await ownerClient((c) => dailyCopy(c, store, "20261104T000000Z")).catch((e) => e);
+      expect(found).toBeInstanceOf(AuditChainBrokenError);
+      expect(found.broken).toContainEqual({ tenantId: t.tenantId, brokenSeq: 3 });
     }));
 
   it("a broken tenant does not stop copying the others; the run still fails loudly", () =>

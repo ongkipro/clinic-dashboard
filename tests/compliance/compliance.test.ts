@@ -10,7 +10,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import {
-  assertFeatureGate, decideEvidence, downloadEvidence, EvidenceFileError, GateClosedError, gateOpen, itemDetail, register, sniffType, uploadEvidence,
+  agreementText, assertFeatureGate, decideEvidence, downloadEvidence, EvidenceFileError, GateClosedError, gateOpen, itemDetail, register, sniffType, uploadEvidence,
 } from "../../src/modules/compliance/compliance";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -70,7 +70,7 @@ afterAll(async () => {
 describe("scenarios PR-97", () => {
   it("gated feature: without approved tax advice, switching on VAT is refused naming the missing evidence", async () => {
     const own = await person(A, "owner");
-    expect(await code(as(own, (db) => assertFeatureGate(db, "vat_on_invoices")))).toBe("gate:Fitur PPN pada invoice terkunci sampai bukti Saran pajak (PPN per jenis layanan) disetujui.");
+    expect(await code(as(own, (db) => assertFeatureGate(db, "vat_on_invoices")))).toBe("gate:Fitur PPN pada invoice terkunci sampai bukti PPN per jenis layanan dan produk disetujui.");
     expect(await as(own, (db) => gateOpen(db, "test_gate"))).toBe(false);
   });
 
@@ -209,6 +209,34 @@ describe("vendor items", () => {
   });
 });
 
+describe("KlinikMu's agreement text (0614)", () => {
+  it("a clinic can take it only while exactly that text is approved, and only who reads the register", async () => {
+    const own = await person(A, "owner"), other = await person(B, "owner"), desk = await person(A, "fo_cashier");
+    const text = "Perjanjian Pengolahan Data antara {{klinik.nama}} dan {{vendor.nama}}.";
+    const save = (version: number, body: string) => h.admin.query(`insert into vendor_legal_templates (kind, version, body, body_sha256, is_active, updated_by)
+      values ('perjanjian-pengolahan-data', $1, $2, $3, true, 'uji')`, [version, body, createHash("sha256").update(body, "utf8").digest("hex")]);
+    const read = (p: P) => as(p, agreementText);
+    expect(await read(own)).toBeNull(); // no text
+    await save(1, text);
+    expect(await read(own)).toBeNull(); // a text nobody approved
+    const evidence = (state: string, body: string) => h.admin.query(`insert into vendor_evidence_items (obligation_key, state, file_sha256, config_version)
+      select key, $1, $2, compliance_config_version(null, config_kind) from compliance_obligations where key = 'vendor_processor_agreement_template'
+      on conflict (obligation_key) do update set state = excluded.state, file_sha256 = excluded.file_sha256`, [state, createHash("sha256").update(body, "utf8").digest("hex")]);
+    await evidence("submitted", text);
+    expect(await read(own)).toBeNull();
+    await evidence("approved", "teks lain yang disetujui");
+    expect(await read(own)).toBeNull(); // approved, but for another text
+    await evidence("approved", text);
+    expect(await read(own)).toMatchObject({ version: 1, body: text });
+    expect(await read(other)).toMatchObject({ version: 1, body: text }); // the text is KlinikMu's own; it holds nothing of a clinic
+    await expect(read(desk)).rejects.toMatchObject({ code: "42501" });
+    await h.admin.query(`update vendor_legal_templates set is_active = false where kind = 'perjanjian-pengolahan-data'`);
+    await save(2, `${text} Versi baru.`);
+    expect(await read(own)).toBeNull(); // the new text waits for its own approval
+    await h.admin.query(`delete from vendor_evidence_items where obligation_key = 'vendor_processor_agreement_template'`);
+  });
+});
+
 describe("who handles what (07)", () => {
   it("owner handles every tenant item; facility head clinical; finance tax and accounting; Admin Pusat and auditor read only", async () => {
     const fh = await person(A, "facility_head");
@@ -237,6 +265,12 @@ describe("who handles what (07)", () => {
     const reviewed = (await itemOf(own, "appointment_pharmacist"));
     await up(fh, "appointment_pharmacist"); // v2 lands while the owner looks at v1
     expect(await code(as(own, (db) => decideEvidence(db, reviewed.itemId!, reviewed.latestFileId!, "approved")))).toBe("ERR_VERSION_CONFLICT");
+    // The owner rejects v2; a page opened before that cannot approve it unseen, one that shows the rejection can.
+    const v2 = (await itemOf(own, "appointment_pharmacist"));
+    const seen = await as(own, async (db) => (await itemDetail(db, v2.itemId!)).decisions.length);
+    await as(own, (db) => decideEvidence(db, v2.itemId!, v2.latestFileId!, "rejected", "Belum ditandatangani", undefined, seen));
+    expect(await code(as(own, (db) => decideEvidence(db, v2.itemId!, v2.latestFileId!, "approved", undefined, undefined, seen)))).toBe("ERR_VERSION_CONFLICT");
+    expect((await itemOf(own, "appointment_pharmacist")).status).toBe("rejected");
     // A double submit of the same bytes adds no version.
     const before = (await itemOf(own, "appointment_pharmacist")).latestVersion;
     const same = pdf("sama persis");
@@ -245,7 +279,7 @@ describe("who handles what (07)", () => {
     expect(r1.created).toBe(true);
     expect(r2).toEqual({ fileId: r1.fileId, created: false }); // the page says "tidak ada versi baru"
     // A real calendar date only (no unmapped database error).
-    expect(await code(up(fh, "appointment_pharmacist", pdf("tanggal"), "2026-02-30"))).toMatch(/^file:Tanggal dokumen tidak valid/);
+    expect(await code(up(fh, "appointment_pharmacist", pdf("tanggal"), "2026-02-30"))).toMatch(/^file:Tanggal dokumen belum benar/);
     expect((await itemOf(own, "appointment_pharmacist")).latestVersion).toBe((before ?? 0) + 1);
   });
 

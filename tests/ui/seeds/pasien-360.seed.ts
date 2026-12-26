@@ -43,12 +43,12 @@ it("seeds the wave-6 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Klinik Profil Sintetis', 'emkm')`, [t]);
   const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone, address) values ($1, 'KMG', 'Cabang Kemang', 'Asia/Jakarta', 'Jl. Kemang Raya 1') returning id`, [t])).rows[0].id as string;
   const people: Record<string, { email: string; staffId: string; acc: string; role: string }> = {};
-  for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["fo", "fo_cashier", "Rina Kasir"], ["doc", "doctor", "dr. Ayu"], ["ph", "pharmacist", "apt. Sari"], ["ro", "records_officer", "Rudi Rekam Medis"], ["fh", "facility_head", "dr. Hana PJ"]] as const) {
+  for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["fo", "fo_cashier", "Rina Kasir"], ["doc", "doctor", "dr. Ayu"], ["ph", "pharmacist", "apt. Sari"], ["ro", "records_officer", "Rudi Rekam Medis"], ["fh", "facility_head", "dr. Hana PJ"], ["cs", "central_cs", "CS Pusat"]] as const) {
     const email = `${key}.w17@klinik-sintetis.test`;
     const u = await auth.createStaffAccount({ email, name, password });
     const { staffId } = await createMembership(ownerPool, { tenantId: t, accountId: u.id, displayName: name });
     const rid = await assignRole(h.admin, { tenantId: t, staffId, role });
-    if (role !== "owner") await assignBranch(h.admin, { tenantId: t, staffRoleId: rid, branchId: b });
+    if (role !== "owner" && role !== "central_cs") await assignBranch(h.admin, { tenantId: t, staffRoleId: rid, branchId: b });
     people[key] = { email, staffId, acc: u.id, role };
   }
   const as = async <R>(key: string, fn: (db: pg.PoolClient) => Promise<R>) =>

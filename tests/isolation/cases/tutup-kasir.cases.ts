@@ -1,14 +1,16 @@
 // Tutup Kasir (UX-15, PR-19, T-085): the list, one shift and the actions. Each run seeds in B a shift of B's FO (opened with a float, one
 // cash sale, a short count waiting for approval); then runs as the caller's own FO/cashier, manager and owner: B's shift is absent from
 // the lists and not found, every write on it is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
+import { handOver, shiftCash, undivided } from "../../../src/modules/accounting/cash/cash";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
-import { getShift, listShifts, myShift, openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
+import { addShiftNote, dayRecap, finishShiftNote, readShiftNotes, shiftHandover } from "../../../src/modules/cashier/shifts/recap";
+import { getShift, listShifts, myShift, openShift, submitShiftCount, unbilledVisits } from "../../../src/modules/cashier/shifts/shifts";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -30,14 +32,12 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
+// The drawer's expected cash, read by the test's own connection: whoever counts an open shift is never told it (0197).
+const expectedCash = async (env: IsolationEnv, tenantId: string, shiftId: string) =>
+  Number((await env.owner.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [tenantId, shiftId])).rows[0].expected);
 let runs = 0;
 type Seed = { cashier: string; shift: string; open: string };
 const latest = new Map<string, Seed>();
@@ -60,7 +60,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   // the FO's previous open shift (if any) is closed first; then a shift with one sale and a pending short count
   const mine = await as(env, t, b, "fo_cashier", (db) => myShift(db));
   if (mine && mine.state === "open") {
-    const exp = (await as(env, t, b, "fo_cashier", (db) => getShift(db, mine.id))).expected.find((e) => e.method === "cash")!.expected;
+    const exp = await expectedCash(env, t, mine.id);
     await as(env, t, b, "fo_cashier", (db) => submitShiftCount(db, k(), mine.id, { countedCash: exp }));
   }
   const { shiftId } = await as(env, t, b, "fo_cashier", (db) => openShift(db, k(), { openingFloat: 1_000 + n }));
@@ -70,7 +70,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   // B's owner's open shift at B's branch (left by a previous run's positive control) is closed, so Buka Kasir succeeds as B again
   const own = await as(env, t, b, "owner", (db) => myShift(db, b));
   if (own && own.state === "open") {
-    const exp = (await as(env, t, b, "owner", (db) => getShift(db, own.id))).expected.find((e) => e.method === "cash")!.expected;
+    const exp = await expectedCash(env, t, own.id);
     await as(env, t, b, "owner", (db) => submitShiftCount(db, k(), own.id, { countedCash: exp }));
   }
   // the manager's own open shift of B (for the attempts on an open shift)
@@ -94,8 +94,11 @@ export default defineCases(
     const owner = await asMine(env, "owner", (db) => listShifts(db as never));
     const manager = await asMine(env, "manager", (db) => listShifts(db as never));
     const fo = await asMine(env, "fo_cashier", (db) => listShifts(db as never));
-    return ok({ owner, manager, fo });
+    const undividedCash = await asMine(env, "owner", (db) => undivided(db as never, null)); // 0282: the reminder names only the own clinic's shifts
+    return ok({ owner, manager, fo, undividedCash });
   }),
+  // MF-3: naming B's branch gives nothing; as B's owner its shift stands in the recap
+  route("/kasir/rekap", "not-found", marker, (env) => asMine(env, "owner", (db) => dayRecap(db as never, env.victim.branchId).then(ok, notFound))),
   route("/kasir/tutup/[shiftId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => getShift(db as never, v.shift).then(ok, notFound))),
   {
     kind: "action",
@@ -106,11 +109,19 @@ export default defineCases(
       const k = () => crypto.randomUUID();
       // ordered so each also succeeds as B (positive control): the open shift is counted (zero variance → closed) by B's manager, its
       // own cashier; the pending one is re-counted only after a decision, so the attempt on it is a read through the writer's checks.
+      const note = await as(env, env.victim.tenantId, env.victim.branchId, "fo_cashier", (db) => addShiftNote(db, k(), null, { body: "Catatan rahasia shift" }));
       const attempts = {
-        countOpen: await outcome(asMine(env, "manager", async (db) => {
-          const exp = (await getShift(db as never, v.open)).expected.find((e) => e.method === "cash")!.expected;
-          return submitShiftCount(db as never, k(), v.open, { countedCash: exp });
-        })),
+        // MF-3: a note at B's branch, B's note read and finished
+        note: await outcome(asMine(env, "owner", (db) => addShiftNote(db as never, k(), env.victim.branchId, { body: "Catatan dari luar" }))),
+        handover: await outcome(asMine(env, "owner", (db) => shiftHandover(db as never, env.victim.branchId))),
+        readNote: await outcome(asMine(env, "owner", (db) => readShiftNotes(db as never, env.victim.branchId, [note]))),
+        doneNote: await outcome(asMine(env, "owner", (db) => finishShiftNote(db as never, note))),
+        // (the manager's own shift: float 0, no sale)
+        countOpen: await outcome(asMine(env, "manager", (db) => submitShiftCount(db as never, k(), v.open, { countedCash: 0, first: true }))),
+        // B's counted shift (closed by the line above when run as B) divided by the caller's manager (0273)
+        divide: await outcome(asMine(env, "manager", (db) => shiftCash(db as never, v.open).then(() => handOver(db as never, k(), v.open, { toBank: 0, toPetty: 0, receivedBy: null, note: null })))),
+        // the finished visits without a tagihan shown at the close (0197): B's shift is not found for the caller
+        unbilled: await outcome(asMine(env, "fo_cashier", (db) => unbilledVisits(db as never, v.shift))),
         // Buka Kasir naming B's branch: refused as not found for the caller; as B's owner it opens one at that branch.
         openOtherBranch: await outcome(asMine(env, "owner", (db) => openShift(db as never, k(), { branchId: env.victim.branchId, openingFloat: 0 }))),
       };

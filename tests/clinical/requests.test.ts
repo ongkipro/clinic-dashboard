@@ -14,11 +14,14 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, checkTreatmentStart, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
+import { ownRequests } from "../../src/modules/approvals/own-requests";
+import { countMenu } from "../../src/components/shell/counts";
 import { cancelRequest, createRequest, decideRequest, getRequest, listRequests, requestOptions } from "../../src/modules/clinical/requests/requests";
 import { list as listNotifications } from "../../src/modules/notifications/notifications";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -53,15 +56,6 @@ const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof Co
 const reason = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e as { reason?: string }).reason ?? (e as Error).message);
 const key = () => crypto.randomUUID();
 
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function patient(t: T, name = "Pasien Permintaan"): Promise<string> {
   const id = crypto.randomUUID().replace(/-/g, "");
   return (await h.admin.query(
@@ -132,6 +126,11 @@ describe("scenario PR-45: clinician approves addition", () => {
     // The deciders are alerted; FO not yet.
     const pending = (await h.admin.query(`select type, recipient_role from notifications where subject_id = $1 order by recipient_role`, [requestId])).rows;
     expect(pending.map((x) => `${x.type}:${x.recipient_role}`)).toEqual(["clinical_request_pending:doctor", "clinical_request_pending:facility_head"]);
+    // The number beside Permintaan Klinis (AU-clinical-4): who decides sees the length of the list, the nurse who asked and the other branch nothing of it.
+    const inMenu = async (p: P) => (await as(p, (db) => countMenu(db, { role: p.role, branchId: p.branch ?? null })))["permintaan-klinis"];
+    for (const p of [DOC, FH]) expect(await inMenu(p), p.role).toBe((await as(p, (db) => listRequests(db, "pending"))).requests.length);
+    expect(await inMenu(DOC)).toBeGreaterThan(0);
+    expect([await inMenu(NUR), await inMenu(DOCB2), await inMenu(BDOC)]).toEqual([undefined, 0, 0]);
     // The card: type, patient, requester, reason, price impact (2 × Rp300.000).
     const card = (await as(DOC, (db) => listRequests(db, "pending"))).requests.find((x) => x.id === requestId)!;
     expect([card.kind, card.patient_name, card.requested_as, card.reason, card.price_impact, card.can_decide]).toEqual(
@@ -146,6 +145,7 @@ describe("scenario PR-45: clinician approves addition", () => {
     expect(blockers).toContain("consent_mismatch");
     const fo = await as(FO, (db) => listNotifications(db, { open: true }));
     expect(fo.some((x) => x.type === "clinical_request_approved" && x.subjectId === requestId)).toBe(true);
+    for (const who of [DOC, DOC2, FH]) expect((await as(who, (db) => listNotifications(db, { open: true }))).some((x) => x.subjectId === requestId)).toBe(false); // 0288: decided, so nobody is asked any more
     // The agreement step: the new text covers both items; once signed the visit step is done again.
     const t = await as(NUR, (db) => consentText(db, s.v, s.planId));
     expect(t.items.map((x) => x.catalog_version_id).sort()).toEqual([toxin, filler].sort());
@@ -186,6 +186,10 @@ describe("plan change, substitution, decline, cancel", () => {
     const card = await as(DOC, (db) => getRequest(db, sb.requestId));
     expect(card.price_impact).toBe(80_000 - 50_000);
     await as(DOC, (db) => decideRequest(db, key(), sb.requestId, true, null));
+    // 0200: the proposer is told the decision, by type and id only; Permintaan Saya gives the answer without the clinical reason.
+    const told = async (id: string) => (await h.admin.query(`select type, recipient_staff_id, subject_kind from notifications where subject_id = $1 and type in ('request_approved','request_declined')`, [id])).rows;
+    expect((await as(NUR, (db) => ownRequests(db, { ids: [sb.requestId] }))).rows).toMatchObject([{ state: "approved", decidedAs: "doctor", reason: null }]);
+    expect(await told(sb.requestId)).toEqual([{ type: "request_approved", recipient_staff_id: NUR.staffId, subject_kind: "clinical_request" }]);
     it = await items(s.planId);
     expect(it.filter((x) => x.removed_at === null).map((x) => x.catalog_version_id)).toEqual([peel]);
     expect(await visitConsent(s.v)).toBe("in_progress");
@@ -194,6 +198,13 @@ describe("plan change, substitution, decline, cancel", () => {
     expect(await code(as(DOC, (db) => decideRequest(db, key(), add.requestId, false, "")))).toBe("ERR_INVALID_INPUT");
     await as(DOC, (db) => decideRequest(db, key(), add.requestId, false, "Belum perlu"));
     expect((await items(s.planId)).length).toBe(3);
+    expect(await told(add.requestId)).toEqual([{ type: "request_declined", recipient_staff_id: BC.staffId, subject_kind: "clinical_request" }]);
+    const own = (await as(BC, (db) => ownRequests(db, { ids: [add.requestId] }))).rows;
+    expect(own).toMatchObject([{ source: "clinical_request", kind: "addition", state: "declined", reason: null, decisionReason: null }]);
+    expect(JSON.stringify(own)).not.toMatch(/Belum perlu|Pasien bertanya paket/);
+    for (const p of [NUR, DOC, BDOC]) expect((await as(p, (db) => ownRequests(db, { ids: [add.requestId] }))).rows, p.staffId).toEqual([]); // a colleague, the decider, another clinic
+    // 0200 writes ids only: nothing clinical in the notice, and no event of its own
+    expect(JSON.stringify((await h.admin.query(`select to_jsonb(n) j from notifications n where subject_id = $1 union all select to_jsonb(e) from domain_events e where aggregate_id = $1`, [add.requestId])).rows)).not.toMatch(/Belum perlu|Pasien bertanya paket/);
     expect(await code(as(DOC, (db) => decideRequest(db, key(), add.requestId, true, null)))).toBe("ERR_VERSION_CONFLICT");
     // Cancel by the requester only, while pending.
     const c2 = await as(NUR, (db) => createRequest(db, key(), s.v, { kind: "addition", planId: s.planId, catalogVersionId: filler, stage: 2, qty: 1, reason: "Tambahan" }));
@@ -201,6 +212,7 @@ describe("plan change, substitution, decline, cancel", () => {
     await as(NUR, (db) => cancelRequest(db, key(), c2.requestId));
     expect(await code(as(DOC, (db) => decideRequest(db, key(), c2.requestId, true, null)))).toBe("ERR_VERSION_CONFLICT");
     expect((await h.admin.query(`select state from clinical_requests where id = $1`, [c2.requestId])).rows[0].state).toBe("cancelled");
+    expect(await told(c2.requestId)).toEqual([]); // their own cancellation is not news
     expect(await reason(as(NUR, (db) => cancelRequest(db, key(), c2.requestId)))).toBe("decided");
     // Audit: the decision and a clinical read are recorded, content-free.
     await as(RO, (db) => getRequest(db, add.requestId));
@@ -232,7 +244,8 @@ describe("plan change, substitution, decline, cancel", () => {
     const pending = await req(NUR, {});
     await h.admin.query(`update visits set closed_at = now(), closed_by = checked_in_by where id = $1`, [s.v]);
     expect(await reason(req(NUR, {}))).toBe("visit_closed");
-    expect(await reason(as(DOC, (db) => decideRequest(db, key(), pending.requestId, true, null)))).toBe("visit_closed");
+    // Closing the visit ended the request that still waited (0583), so there is nothing left to decide.
+    expect(await reason(as(DOC, (db) => decideRequest(db, key(), pending.requestId, true, null)))).toBe("decided");
     // A target of another plan; a removed target at create; a closed plan.
     const o2 = await planned("Pasien Rencana Lain");
     // The visit's own plan, but a target item of another patient's plan.
@@ -342,7 +355,7 @@ describe("guards, exit, helpers, cross-tenant", () => {
       [A.tenantId, A.b1, s.planId, s.examId, toxin, r.requestId])).rejects.toThrow(/opens present/);
     await expect(h.admin.query(`truncate clinical_requests cascade`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid = 'public.clinical_requests'::regclass and not tgisinternal order by 1`)).rows;
-    expect(trig.map((x) => `${x.tgname}:${x.tgenabled}`)).toEqual(["clinical_requests_guard:A", "clinical_requests_no_truncate:A"]);
+    expect(trig.map((x) => `${x.tgname}:${x.tgenabled}`)).toEqual(["clinical_requests_guard:A", "clinical_requests_no_truncate:A", "clinical_requests_settle_notices:O", "clinical_requests_tell_proposer:O"]);
   });
 
   it("exit reads, never writes; support class; helpers not executable; cross-tenant reads and writes nothing", async () => {
@@ -362,7 +375,7 @@ describe("guards, exit, helpers, cross-tenant", () => {
     } finally {
       await h.admin.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [A.tenantId]);
     }
-    expect((await h.admin.query(`select support_class from support_object_kinds where table_name = 'public.clinical_requests'`)).rows[0].support_class).toBe("clinical");
+    expect((await h.admin.query(`select support_class from support_object_kinds where table_name = 'public.clinical_requests'`)).rows[0].support_class).toBe("never");
     for (const f of ["request_price_impact(clinical_requests)", "clinical_requests_guard()", "request_actor(text[])", "request_reader()", "request_json(clinical_requests,boolean,uuid,text)"]) {
       for (const role of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [role, `public.${f}`])).rows[0].ok, `${role} ${f}`).toBe(false);

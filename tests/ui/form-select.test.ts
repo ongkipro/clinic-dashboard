@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeSelectValue,
   encodeSelectValue,
+  exactKeyword,
   parseFormSelectOptions,
 } from "../../src/components/ui/form-select";
 
@@ -12,6 +13,19 @@ describe("FormSelect option parser & sentinel encoding", () => {
     expect(encoded).not.toBe("");
     expect(decodeSelectValue(encoded)).toBe("");
     expect(decodeSelectValue(encodeSelectValue("branch-1"))).toBe("branch-1");
+  });
+
+  it("a scanned barcode picks its option only whole, and never two or a disabled one", () => {
+    const { items } = parseFormSelectOptions(undefined, [
+      React.createElement("option", { key: "a", value: "a", "data-keywords": "8991234567890" }, "Krim 10 g"),
+      React.createElement("option", { key: "b", value: "b", "data-keywords": "GD-ABC" }, "Krim 20 g"),
+      React.createElement("option", { key: "c", value: "c", disabled: true, "data-keywords": "777" }, "Krim lama"),
+      React.createElement("option", { key: "d", value: "d" }, "Kapas"),
+    ]);
+    expect(exactKeyword(items, " 8991234567890 ")?.value).toBe("a");
+    expect(exactKeyword(items, "gd-abc")?.value).toBe("b");
+    for (const q of ["", "899123456789", "777", "Kapas"]) expect(exactKeyword(items, q)).toBeNull();
+    expect(exactKeyword([...items, { value: "e", label: "Kembar", keywords: "GD-ABC" }], "GD-ABC")).toBeNull();
   });
 
   it("extracts disabled empty option as placeholder and keeps non-disabled empty option selectable", () => {

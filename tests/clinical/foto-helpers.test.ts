@@ -1,7 +1,7 @@
 // HYG-AUDIT-43 Foto & Bandingkan pure helpers: grouping by angle (protocol order, newest first, the 12 newest shown), the default compare
 // pair (earliest and latest of one angle), the next angle of a series, and the host paths an action may revalidate.
 import { describe, expect, it } from "vitest";
-import { ANGLE_LABEL, defaultPair, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo } from "../../src/app/(app)/pemeriksaan/_media/labels";
+import { ANGLE_LABEL, defaultPair, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo, photoBefore } from "../../src/app/(app)/pemeriksaan/_media/labels";
 import { PHOTO_ANGLES } from "../../src/modules/clinical/schema";
 
 let n = 0;
@@ -35,6 +35,25 @@ describe("defaultPair", () => {
     expect(defaultPair([d, s1])).toBeNull();
     expect(defaultPair([])).toBeNull();
   });
+  it("never sets a front view beside a 45 degree one, nor two areas beside each other (CW-4)", () => {
+    expect(defaultPair([photo("depan", 9), photo("serong_45", 1)])).toBeNull();
+    const face = { ...photo("dekat", 9), area: "face" as const }; const arm = { ...photo("dekat", 5), area: "body" as const }; const before = { ...photo("dekat", 1), area: "face" as const };
+    expect(defaultPair([face, arm])).toBeNull();
+    expect(defaultPair([face, arm, before])).toEqual([before, face]);
+  });
+});
+
+describe("photoBefore", () => {
+  it("gives the newest photo of the same angle and area, also one of today; never another area, a photo without an area, or one before an area is chosen", () => {
+    const at = (angle: Photo["angle"], day: number, area?: Photo["area"]) => ({ ...photo(angle, day), area }) as Photo;
+    const old = at("depan", 1, "face"); const now = at("depan", 5, "face"); const body = at("depan", 9, "body"); const side = at("samping", 8, "face"); const unnamed = at("depan", 10);
+    const all = [old, now, body, side, unnamed];
+    expect(photoBefore(all, "depan", "face")).toBe(now);
+    expect(photoBefore(all, "depan", "body")).toBe(body);
+    expect(photoBefore(all, "depan", "intimate")).toBeNull();
+    expect(photoBefore(all, "atas", "face")).toBeNull();
+    expect(photoBefore(all, "depan", "")).toBeNull();
+  });
 });
 
 describe("nextAngle and guards", () => {
@@ -44,11 +63,11 @@ describe("nextAngle and guards", () => {
     expect(nextAngle("bawah")).toBe("dekat");
     expect(nextAngle("dekat")).toBe("depan");
   });
-  it("isPhoto needs an angle and a size; HOST_PATH admits only the three hosts", () => {
+  it("isPhoto needs an angle and a size; HOST_PATH admits only the four hosts", () => {
     expect(isPhoto({ ...photo("depan", 1), kind: "document", angle: undefined } as never)).toBe(false);
     expect(isPhoto(photo("atas", 1))).toBe(true);
     const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
-    for (const p of [`/pemeriksaan/${id}`, `/pendampingan/${id}`, `/pasien/${id}`]) expect(HOST_PATH.test(p), p).toBe(true);
+    for (const p of [`/pemeriksaan/${id}`, `/pendampingan/${id}`, `/pasien/${id}`, `/ruang/${id}`]) expect(HOST_PATH.test(p), p).toBe(true);
     for (const p of [`/kasir/${id}`, `/pasien/${id}/x`, "/pasien/abc", `//evil/${id}`]) expect(HOST_PATH.test(p), p).toBe(false);
   });
 });

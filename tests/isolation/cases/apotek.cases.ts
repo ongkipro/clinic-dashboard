@@ -5,7 +5,6 @@
 // found; every write on B's rows is refused. As B's staff (positive control) everything succeeds. HYG-AUDIT-22: each run
 // also seeds two open room requests by B's nurse; Siapkan's issue queue never lists them for A, and A's pharmacist can
 // neither issue (Keluarkan) nor cancel (Batalkan Permintaan) them. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -13,12 +12,15 @@ import { openExam } from "../../../src/modules/clinical/exam/exam";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { cancelRequest, issueMaterials, issueQueue, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import {
-  addPrescriptionItem, CHECKS, type Check, cancelDispensing, confirmSelection, createPrescription, getDispensing, handOver, handoverList, mapRecipe,
-  prepareDispensing, prepareMaterials, prepList, printLabel,
-} from "../../../src/modules/pharmacy/pharmacy";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
+import { addPrescriptionItem, callToPharmacy, CHECKS, type Check, cancelDispensing, confirmSelection, createPrescription, getDispensing, handoverList, mapRecipe, pharmacyCallList, prepareDispensing, prepareMaterials, prepList, printLabel, setDispensingUse, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../../support/hand-over";
+import { prescriptionCopy } from "../../../src/modules/pharmacy/copy";
+import { declineProduct, releaseMedicine, releaseOptions, settleDecline, withdrawDecline } from "../../../src/modules/pharmacy/product-bill";
+import { queuedBeforeGate } from "../../support/product-gate";
+import { stepUpForTests } from "../../support/step-up";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -42,19 +44,14 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   staffOf.set(k, staffId);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "pharmacist", fn);
 const ALL = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean>;
 
 let runs = 0;
 type Setup = { service: string; serum: string; gudang: string; gel: string; ruang: string };
 const setup = new Map<string, Setup>();
-const latest = new Map<string, { name: string; visit: string; service: string; queued: string; prepared: string; rx: string; toIssue: string; toCancel: string }>();
+const latest = new Map<string, { name: string; visit: string; service: string; queued: string; prepared: string; unbilled: string; rx: string; toIssue: string; toCancel: string; pharmacy: string }>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -94,18 +91,22 @@ async function victim(env: IsolationEnv) {
      values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1990-01-01', 'female', 'nik', $5, $6, 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier') returning id`,
     [t, name, b, docStaff, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)])).rows[0].id as string;
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, docStaff])).rows[0].id as string;
-  await as(env, t, b, "fo_cashier", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: s!.service, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }] }));
+  await as(env, t, b, "fo_cashier", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: s!.service, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }, { catalogVersionId: s!.serum, quantity: "1" }] }));
   const rows = (await env.owner.query(`select d.id from dispensings d where d.visit_id = $1 order by d.queued_at, d.id`, [visit])).rows.map((r) => r.id as string);
+  await queuedBeforeGate(env.owner, rows.slice(0, 2)); // no bill in this seed; the third row stays under the rule of 0232
   const service = (await env.owner.query(`select id from selection_items where visit_id = $1 and kind = 'service'`, [visit])).rows[0].id as string;
   await as(env, t, b, "pharmacist", (db) => prepareDispensing(db, k(), rows[1]));
   await as(env, t, b, "doctor", (db) => openExam(db, k(), visit)); // 0154: only the examining doctor prescribes
   const { prescriptionId: rx } = await as(env, t, b, "doctor", (db) => createPrescription(db, k(), visit));
-  await as(env, t, b, "doctor", (db) => addPrescriptionItem(db, k(), rx, { catalogVersionId: s!.serum, quantity: "1", signa: "Rahasia 1x sehari" }));
+  await as(env, t, b, "doctor", (db) => addPrescriptionItem(db, k(), rx, { catalogVersionId: s!.serum, quantity: "1", externalUse: false, signa: "Rahasia 1x sehari" }));
   const room = () => as(env, t, b, "nurse", (db) => requestMaterials(db, k(), { visitId: visit, roomDepotId: s!.ruang, lines: [{ itemId: s!.gel, quantity: "1" }] }));
   const { requestId: toIssue } = await room();
   const { requestId: toCancel } = await room();
-  for (const x of [name, patient, visit, service, rows[0], rows[1], rx, toIssue, toCancel]) env.victimSecret(x);
-  const r = { name, visit, service, queued: rows[0], prepared: rows[1], rx, toIssue, toCancel };
+  // GW-6: a pharmacy room and a number of today
+  const pharmacy = (await env.owner.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, $3, 'pharmacy') returning id`, [t, b, `Apotek Rahasia ${runs}`])).rows[0].id as string;
+  await env.owner.query(`insert into queue_tickets (tenant_id, branch_id, queue_date, seq, prefix, visit_id) values ($1, $2, stock_local_date($1, $2, now()), $3, 'Z', $4)`, [t, b, 7000 + runs, visit]);
+  for (const x of [pharmacy, name, patient, visit, service, rows[0], rows[1], rows[2], rx, toIssue, toCancel]) env.victimSecret(x);
+  const r = { name, visit, service, queued: rows[0], prepared: rows[1], unbilled: rows[2], rx, toIssue, toCancel, pharmacy };
   latest.set(t, r);
   return r;
 }
@@ -143,7 +144,7 @@ export default defineCases(
     marker,
     async run(env) {
       await victim(env);
-      return asMine(env, (db) => handoverList(db as never).then(ok));
+      return asMine(env, async (db) => ok({ list: await handoverList(db as never), calls: await pharmacyCallList(db as never) }));
     },
   },
   {
@@ -153,7 +154,31 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asMine(env, (db) => getDispensing(db as never, v.prepared).then(ok, notFound));
+      return asMine(env, (db) => getDispensing(db as never, v.prepared)).then(ok, notFound);
+    },
+  },
+  {
+    // GW-3: every label is read as its own dispensing, and the print of another clinic's item is refused below ("label")
+    kind: "route",
+    id: "/apotek/serahkan/[id]/etiket",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      const v = await victim(env);
+      return asMine(env, (db) => getDispensing(db as never, v.queued)).then(ok, notFound);
+    },
+  },
+  {
+    kind: "route",
+    id: "/apotek/serahkan/[id]/salinan",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      const v = await victim(env);
+      await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => signPrescription(db as never, crypto.randomUUID(), v.rx, stepUpForTests()));
+      const id = (await env.owner.query(`select d.id from dispensings d join prescription_items i on i.tenant_id = d.tenant_id and i.id = d.prescription_item_id where i.prescription_id = $1`, [v.rx])).rows[0].id as string;
+      env.victimSecret(id);
+      return asMine(env, (db) => prescriptionCopy(db as never, id)).then(ok, notFound);
     },
   },
   {
@@ -164,20 +189,34 @@ export default defineCases(
       const v = await victim(env);
       const s = setup.get(env.victim.tenantId)!;
       const k = () => crypto.randomUUID();
+      await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => signPrescription(db as never, k(), v.rx, stepUpForTests()));
+      const medicine = (await env.owner.query(`select d.id from dispensings d join prescription_items i on i.tenant_id = d.tenant_id and i.id = d.prescription_item_id where i.prescription_id = $1`, [v.rx])).rows[0].id as string;
+      env.victimSecret(medicine);
+      const desk = <T>(fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "fo_cashier", fn);
       const attempts = {
+        // P03 (0232): "tidak diambil" from the cashier, taken off by the pharmacist, and a medicine before it is paid
+        decline: await outcome(desk((db) => declineProduct(db, k(), v.unbilled))),
+        withdraw: await outcome(desk((db) => withdrawDecline(db, k(), v.unbilled))),
+        declineAgain: await outcome(desk((db) => declineProduct(db, k(), v.unbilled))),
+        settle: await outcome(asMine(env, (db) => settleDecline(db, k(), v.unbilled, false))),
+        options: await outcome(asMine(env, (db) => releaseOptions(db, medicine))),
+        release: await outcome(asMine(env, (db) => releaseMedicine(db, k(), medicine, { kind: "safety", reason: "Coba lintas" }))),
         map: await outcome(asMine(env, (db) => mapRecipe(db as never, k(), s.service, 0, { stockItemId: s.gel, quantity: "1" }))),
         materials: await outcome(asMine(env, async (db) => {
           const { requestId } = await prepareMaterials(db as never, k(), v.service);
           await issueMaterials(db as never, k(), requestId, { fromDepotId: s.gudang });
         })),
         prepare: await outcome(asMine(env, (db) => prepareDispensing(db as never, k(), v.queued))),
+        use: await outcome(asMine(env, (db) => setDispensingUse(db as never, k(), v.prepared, true))),
         label: await outcome(asMine(env, (db) => printLabel(db as never, k(), v.prepared))),
         hand: await outcome(asMine(env, (db) => handOver(db as never, k(), v.prepared, { checks: ALL }))),
+        // GW-6: B's patient called to B's pharmacy room
+        call: await outcome(asMine(env, (db) => callToPharmacy(db as never, k(), v.visit, v.pharmacy))),
         cancel: await outcome(asMine(env, (db) => cancelDispensing(db as never, k(), v.queued, "Coba lintas"))),
         issueRequest: await outcome(asMine(env, (db) => issueMaterials(db as never, k(), v.toIssue, { fromDepotId: s.gudang }))),
         cancelRequest: await outcome(asMine(env, (db) => cancelRequest(db as never, k(), v.toCancel))),
       };
-      const read = await asMine(env, (db) => getDispensing(db as never, v.prepared).then((x) => x.patient.name, () => null));
+      const read = await asMine(env, (db) => getDispensing(db as never, v.prepared)).then((x) => x.patient.name, () => null);
       return { attempts, body: { ...attempts, read } };
     },
   },

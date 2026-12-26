@@ -24,6 +24,7 @@ import { IDENTITY_PURPOSE } from "../../../src/modules/patients/patients";
 import { bootstrapVendor, createVendorStaff } from "../../../src/modules/vendor/staff/staff";
 import { openSession } from "../../../src/modules/vendor/support/support";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
+import { agoToday } from "../../support/dates";
 import { stepUpForTests } from "../../support/step-up";
 
 process.env.DEPLOY_ENV = "local"; // sandbox environment (satusehat_env), synthetic data
@@ -106,13 +107,13 @@ async function room(t: T, branch: string, loc: string | null) {
 async function visit(t: T, branch: string, pt: string, roomId: string | null) {
   const by = (await h.admin.query(`select id from staff where tenant_id = $1 limit 1`, [t.tenantId])).rows[0].id;
   const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at)
-     values ($1, $2, $3, 'walk_in', $4, now() - interval '2 hours') returning id`, [t.tenantId, branch, pt, by])).rows[0].id as string;
+     values ($1, $2, $3, 'walk_in', $4, ${agoToday("2 hours")}) returning id`, [t.tenantId, branch, pt, by])).rows[0].id as string;
   const tk = (await h.admin.query(`insert into queue_tickets (tenant_id, branch_id, queue_date, seq, prefix, visit_id)
      values ($1, $2, current_date, $3, 'A', $4) returning id`, [t.tenantId, branch, ++n, v])).rows[0].id as string;
   if (roomId) await h.admin.query(`update queue_tickets set state = 'called', called_at = now(), called_by = $2, room_id = $3 where id = $1`, [tk, by, roomId]);
   return { v, tk };
 }
-const close = (v: string) => h.admin.query(`update visits set closed_at = now() - interval '1 minute', closed_by = checked_in_by where id = $1`, [v]);
+const close = (v: string) => h.admin.query(`update visits set closed_at = greatest(checked_in_at, now() - interval '1 minute'), closed_by = checked_in_by where id = $1`, [v]);
 async function signed(t: T, doc: P, branch: string, pt: string, roomId: string | null, codes = ["L70.0"]) {
   const { v, tk } = await visit(t, branch, pt, roomId);
   const { examId } = await as(doc, (db) => openExam(db, key(), v));
@@ -197,7 +198,11 @@ describe("T-102 Scenario PR-35 (outage) and the reporting context", () => {
     expect(await sync(port)).toMatchObject({ leased: 0 }); // not before the visit closes
     await close(v);
     port.next("token", { kind: "throw" }); // unreachable
+    const said: unknown[][] = [];
+    const log = vi.spyOn(console, "error").mockImplementation((...a) => void said.push(a));
     expect(await sync(port)).toMatchObject({ leased: 1, queued: 1, done: 0 });
+    log.mockRestore();
+    expect(said).toEqual([["satusehat: no token", { step: "provider", tenant: A.tenantId, branch: A.b1, error: "Error" }]]); // once an hour, never the secret
     expect((await as(RO, (db) => monitor(db, A.b1))).outbox).toMatchObject({ queued: expect.any(Number) });
     // identity looked up and matched (one result, same birth date, gender and name after normalisation)
     port.next("token", { kind: "ok" });
@@ -781,6 +786,7 @@ describe("T-102 implementation review r1 repairs (Sol 2ab95b5c)", () => {
     expect(await code(as(FH2, (db) => linkPractitioner(db, k, { staffId: D1.staffId, ihs: "N10000099" })))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BOWN, (db) => linkPractitioner(db, k, { staffId: D1.staffId, ihs: "N10000099" })))).toBe("ERR_NOT_FOUND");
     expect(await as(FH, (db) => linkPractitioner(db, k, { staffId: D1.staffId, ihs: "N10000099" }))).toBeTruthy(); // the authorized replay
+    expect(await code(as(FH, (db) => linkPractitioner(db, k, { staffId: D1.staffId, ihs: "N10000098" })))).toBe("ERR_IDEMPOTENCY_CONFLICT"); // another number is not "saved" (0473)
   });
 
   it("4xx keeps the provider body in the clinical-class row (code and path on the attempt); 5xx backs off 1, 5, 15, 60, 240 min, then failed", async () => {

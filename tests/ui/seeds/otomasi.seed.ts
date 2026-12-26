@@ -24,6 +24,7 @@ import { createHarness, testPool } from "../../rls/harness";
 
 const TEMPLATES: RemoteTemplate[] = [...RECORDED_TEMPLATES,
   { name: "tindak_lanjut_perawatan", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, kami ingin tahu kabar Anda setelah kunjungan di {{2}}.", paramCount: 2 },
+  { name: "survei_kunjungan", language: "id", category: "utility", status: "approved", body: "Halo {{1}}, bagaimana kunjungan Anda di {{2}} pada {{3}}?", paramCount: 3 },
   { name: "isi_ulang_produk", language: "id", category: "marketing", status: "approved", body: "Halo {{1}}, saatnya isi ulang produk Anda di {{2}}.", paramCount: 2 },
   { name: "sapaan_ulang_tahun", language: "id", category: "marketing", status: "approved", body: "Selamat ulang tahun, {{1}}! Salam dari {{2}}.", paramCount: 2 }];
 

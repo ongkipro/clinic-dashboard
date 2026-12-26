@@ -1,7 +1,7 @@
 // deploy/production (HYG-AUDIT-76): the production definition keeps PostgreSQL in its own Coolify resource and carries no staging
 // value. Text checks (no YAML dependency); the full stack was drilled locally (BUILD-LOG.md 2026-12-07) and the backup job runs in
 // the restore drill (backup.test.ts, RUN_BACKUP_DRILL).
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -22,6 +22,21 @@ describe("production compose", () => {
     expect(db).toMatch(/POSTGRES_PASSWORD: \$\{DB_OWNER_PASSWORD:\?\}/);
   });
 
+  // PostgreSQL writes a refused row whole into its log (DETAIL: name, birth date of a patient) unless the verbosity is terse.
+  it("keeps refused rows out of the server log, production and staging", () => {
+    const setting = 'command: ["postgres", "-c", "log_error_verbosity=terse"]';
+    const service = (s: string) => s.slice(s.indexOf("\n  postgres:"), s.indexOf("restart: unless-stopped"));
+    expect(service(db)).toContain(setting);
+    expect(service(code(read("deploy/staging/compose.yaml")))).toContain(setting);
+  });
+
+  // Every pool of the application takes the row out of the error too (tests/rls/refused-row.test.ts).
+  it("opens no pool that hands a refused row on", () => {
+    const bare = globSync("src/**/*.{ts,tsx}", { cwd: join(import.meta.dirname, "../..") })
+      .filter((f) => read(f).replace(/withoutRows\(new pg\.Pool\(/g, "").includes("new pg.Pool("));
+    expect(bare).toEqual([]);
+  });
+
   it("keeps the application resource free of a database and of staging values", () => {
     expect(services(app.slice(0, app.indexOf("\nnetworks:")))).toEqual(["migrate", "app", "worker"]);
     expect(app).not.toMatch(/^\s*ports:/m);
@@ -36,6 +51,15 @@ describe("production compose", () => {
     expect(app.match(/networks: \[default, klinikmu-production\]/g)).toHaveLength(2); // migrate, worker
     expect(app.match(/networks: \[default, klinikmu-production, klinikmu-edge\]/g)).toHaveLength(1); // app (edge, HYG-AUDIT-79)
     expect(app.match(/\/data\/klinikmu\/production\/kek:\/run\/secrets\/kek:ro/g)).toHaveLength(2);
+  });
+
+  // VW-1: without these lines the values the owner sets in Coolify never reach the containers. Optional: the set is all or nothing (cloud/config.ts).
+  it("hands the five WHATSAPP_* values to app and worker, production and staging, empty when unset", () => {
+    for (const c of [app, code(read("deploy/staging/compose.yaml"))]) {
+      for (const v of ["GRAPH_VERSION", "APP_SECRET", "VERIFY_TOKEN", "OTP_PHONE_NUMBER_ID", "OTP_ACCESS_TOKEN"]) {
+        expect(c.match(new RegExp(`^ +WHATSAPP_${v}: .+$`, "gm"))?.map((l) => l.trim()), v).toEqual(Array(2).fill(`WHATSAPP_${v}: \${WHATSAPP_${v}:-}`));
+      }
+    }
   });
 
   it("requires every residency statement instead of defaulting it", () => {

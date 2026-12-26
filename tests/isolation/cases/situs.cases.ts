@@ -85,7 +85,7 @@ export async function ensurePublishedSiteSeed(env: IsolationEnv, tenantId: strin
 
   await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [tenantId]);
   await env.owner.query(
-    `update branches set publish_from = clock_timestamp() - interval '1 day', publish_until = null, address = $2 where id = $1`,
+    `update branches set publish_from = clock_timestamp() - interval '1 day', publish_until = null, address = $2, whatsapp_number = '+6281234567890' where id = $1`,
     [branchId, `Jl. Situs ${short}, Jakarta`],
   );
   const branchCode = (
@@ -199,6 +199,47 @@ export default defineCases(
       env.victimSecret(v.promoCode);
       const promos = await asSitusOwner(env, env.actor.tenantId, (db) => listPromoCodes(db));
       return { status: 200, body: promos };
+    },
+  },
+  // One treatment's text (loadSitus finds it among the caller's own treatments, else 404).
+  {
+    kind: "route",
+    id: "/situs/perawatan/[itemId]",
+    expect: "not-found",
+    marker: (env) => seeded.get(env.victim.tenantId)?.brandMarker ?? "",
+    async run(env) {
+      const v = await ensurePublishedSiteSeed(env, env.victim.tenantId, env.victim.branchId);
+      env.victimSecret(v.brandMarker);
+      const view = await asSitusOwner(env, env.actor.tenantId, (db) => getSiteAdminView(db));
+      const row = view.services.find((s) => s.itemId === v.serviceItemId);
+      return row ? { status: 200, body: row } : { status: 404, body: null };
+    },
+  },
+  // Buat Kode Promo offers the caller's own treatments.
+  {
+    kind: "route",
+    id: "/situs/promo/baru",
+    expect: "filtered",
+    marker: (env) => seeded.get(env.victim.tenantId)?.brandMarker ?? "",
+    async run(env) {
+      const v = await ensurePublishedSiteSeed(env, env.victim.tenantId, env.victim.branchId);
+      env.victimSecret(v.brandMarker);
+      const view = await asSitusOwner(env, env.actor.tenantId, (db) => getSiteAdminView(db));
+      return { status: 200, body: view.services.map((s) => ({ id: s.itemId, name: s.name })) };
+    },
+  },
+  // Ubah Kode Promo (loadPromo finds the code among the caller's own codes, else 404).
+  {
+    kind: "route",
+    id: "/situs/promo/[promoId]",
+    expect: "not-found",
+    marker: (env) => seeded.get(env.victim.tenantId)?.promoCode ?? "",
+    async run(env) {
+      const v = await ensurePublishedSiteSeed(env, env.victim.tenantId, env.victim.branchId);
+      env.victimSecret(v.promoCode);
+      const victimId = (await env.owner.query<{ id: string }>(`select id from promo_codes where tenant_id = $1 and code = $2`, [env.victim.tenantId, v.promoCode])).rows[0].id;
+      const row = (await asSitusOwner(env, env.actor.tenantId, (db) => listPromoCodes(db))).find((p) => p.id === victimId);
+      return row ? { status: 200, body: row } : { status: 404, body: null };
     },
   },
   {

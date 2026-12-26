@@ -13,6 +13,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { targets } from "./support/layout.ts";
+import { arrived } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -78,10 +79,10 @@ async function run() {
   async function view(page: Page, route: string, width: number, zoom: 1 | 2): Promise<View> {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${BASE}${route}`, { waitUntil: "load" });
-    await page.locator("main h1").first().waitFor({ timeout: 15_000 }).catch(() => {});
+    if (!(await arrived(page))) flow.push([`${route} ${width}: still loading`, false]); // a redirect inside the page replaces the document
     if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await page.waitForTimeout(150);
-    const overflowX = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth), null);
+    const overflowX = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth), null);
     const t = await targets(page);
     // Evaluated through the DevTools protocol (a string expression), not an inline <script>: the strict nonce CSP stays on.
     if (!(await page.evaluate(() => Boolean((window as unknown as { axe?: unknown }).axe), null))) await page.evaluate(axeSrc);

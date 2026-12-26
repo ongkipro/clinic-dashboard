@@ -26,6 +26,7 @@ import { receiveFromSupplier, returnToSupplier, saveSupplier } from "../../src/m
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay as day } from "../support/dates";
+import { explain } from "../inventory/explain";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -124,6 +125,12 @@ afterAll(async () => {
   await h?.close();
 });
 
+// 0217 (STOCK-30): opening stock of a product only until its first other movement, so a case that needs it takes a product of its own.
+const unmoved = async (code: string) => {
+  const cat = (await as(OWN, (db) => publish(db, { kind: "material", code }, { name: `Bahan ${code}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+  return (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
+};
+
 // Runs first: the ledger-era boundary is the earliest event ledger.posting ever received, database-wide.
 describe("review F1: receipts from before the ledger era are not backfilled", () => {
   it("a pre-ledger receipt and its pre-ledger consumption both stay unposted; a ledger-era opening receipt made before any other ledger event (R1) and a later receipt into the same batch post; GL = ledger-era movements", async () => {
@@ -163,7 +170,8 @@ describe("review F1: receipts from before the ledger era are not backfilled", ()
     expect((await h.admin.query(`select count(*)::int c from event_receipts where consumer = 'ledger.posting'`)).rows[0].c).toBe(0);
     // The ledger era goes on: a consumption, then a receipt into the pre-ledger batch.
     const postUse = await consumeQty("1");
-    const again = (await as(CPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "5", reason: "stok_awal", unitCost: 1_000 }))).batchId;
+    // uncosted: valued at the average (1,000); a costed opening receipt of a product that already moved is refused since 0217 (STOCK-30)
+    const again = (await as(CPH, (db) => receiveStock(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "5", reason: "stok_awal" }))).batchId;
     expect(again).toBe(b);
     expect((await h.admin.query(BACKFILL)).rowCount).toBe(1); // only the opening receipt: the pre-ledger one is outside the era
     await drain();
@@ -249,24 +257,25 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     }
   });
 
-  it("review F4: a direct supplier receipt, then a PO line, then a costed receipt in ONE batch post once each; GL = valuation", async () => {
-    // The direct receipt comes first, so its StockReceived (consumed after the PO line exists) visits the PO movement too: only the
+  it("review F4: a costed opening receipt, then a direct supplier receipt, then a PO line in ONE batch post once each; GL = valuation", async () => {
+    // The direct receipt comes before the PO line, so its StockReceived (consumed after the PO line exists) visits the PO movement too: only the
     // receipt-row guard keeps the PO line out of this rule.
     const expiry = day(200);
-    const r = (await as(PU, (db) => receiveFromSupplier(db, key(), A.b1, { supplierId: SUP, itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "5", unitCost: 1_200, reason: "penerimaan" }))).receiptId;
-    const g = await as(PU, (db) => receiveGoods(db, key(), A.b1, { supplierId: SUP, lines: [{ itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "3", unitCost: 1_000 }] }));
+    const mix = await unmoved("TRM-MIX");
+    const c = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: mix, batchNo: "TRM-MIX", expiry, quantity: "2", reason: "stok_awal", unitCost: 900 }))).batchId;
+    const r = (await as(PU, (db) => receiveFromSupplier(db, key(), A.b1, { supplierId: SUP, itemId: mix, batchNo: "TRM-MIX", expiry, quantity: "5", unitCost: 1_200, reason: "penerimaan" }))).receiptId;
+    const g = await as(PU, (db) => receiveGoods(db, key(), A.b1, { supplierId: SUP, lines: [{ itemId: mix, batchNo: "TRM-MIX", expiry, quantity: "3", unitCost: 1_000 }] }));
     const po = (await h.admin.query(`select id, batch_id from supplier_receipts where source_kind = 'goods_receipt' and source_id = $1`, [g.receiptId])).rows[0];
-    const c = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "2", reason: "stok_awal", unitCost: 900 }))).batchId;
     expect((await h.admin.query(`select batch_id from supplier_receipts where id = $1`, [r])).rows[0].batch_id).toBe(po.batch_id);
     expect(c).toBe(po.batch_id);
     await drain();
     await drain();
     const srcs = await sourceOf(c);
-    expect(srcs).toEqual([r, po.id, expect.any(String)]);
+    expect(srcs).toEqual([expect.any(String), r, po.id]);
     expect(await journal(`stock_receive:${po.id}`)).toEqual([]); // the PO line posts only through GoodsReceived
     expect(await journal(`goods_received:${g.receiptId}`)).toEqual([["grni", 0, 3_000], ["inventory", 3_000, 0]]);
     expect(await journal(`stock_receive:${r}`)).toEqual([["grni", 0, 6_000], ["inventory", 6_000, 0]]);
-    expect(await journal(`stock_receive:${srcs[2]}`)).toEqual([["inventory", 1_800, 0], ["opening_balance_equity", 0, 1_800]]);
+    expect(await journal(`stock_receive:${srcs[0]}`)).toEqual([["inventory", 1_800, 0], ["opening_balance_equity", 0, 1_800]]);
     const n = (await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and source_id = any($2)`, [A.tenantId, [g.receiptId, ...srcs]])).rows[0].c;
     expect(n).toBe(3);
     expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
@@ -285,11 +294,12 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
   });
 
   it("0150 backfill: a receipt whose event never reached ledger.posting (before 0150) posts once through the same rule; re-running it posts nothing", async () => {
+    const old = await unmoved("TRM-OLD");
     // Recreate the pre-0150 state: the consumer not subscribed to StockReceived while the receipt is made.
     await h.admin.query(`update event_consumers set event_types = array_remove(event_types, 'StockReceived') where name = 'ledger.posting'`);
     let b: string;
     try {
-      b = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-OLD", expiry: day(200), quantity: "4", reason: "stok_awal", unitCost: 400 }))).batchId;
+      b = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: old, batchNo: "TRM-OLD", expiry: day(200), quantity: "4", reason: "stok_awal", unitCost: 400 }))).batchId;
     } finally {
       await h.admin.query(`update event_consumers set event_types = array_append(event_types, 'StockReceived') where name = 'ledger.posting' and not ('StockReceived' = any(event_types))`);
     }
@@ -318,7 +328,7 @@ describe("HYG-AUDIT-20: a supplier-less penerimaan is refused in SQL", () => {
   it("stock_receive and stock_receive_costed refuse reason penerimaan (also on a retry with the same key) and write nothing; stok_awal still receives", async () => {
     const before = await entryCount(A);
     const k = key();
-    const r = { itemId: gauze, batchNo: "NOSUP-SQL", expiry: day(200), quantity: "3", reason: "penerimaan" as const };
+    const r = { itemId: await unmoved("NOSUP"), batchNo: "NOSUP-SQL", expiry: day(200), quantity: "3", reason: "penerimaan" as const };
     expect(await err(as(PH, (db) => receiveStock(db, k, null, r)))).toBe("ERR_INVALID_INPUT:supplier_required");
     expect(await err(as(PH, (db) => receiveStock(db, k, null, r)))).toBe("ERR_INVALID_INPUT:supplier_required");
     expect(await err(as(PH, (db) => receiveCosted(db, key(), null, { ...r, unitCost: 1_000 })))).toBe("ERR_INVALID_INPUT:supplier_required");
@@ -345,6 +355,7 @@ describe("HYG-AUDIT-21: StockAdjusted reaches the GL", () => {
   const opname = async (who: P, item: string | string[], counted: (system: number, item: string) => number, approver: P = OWN) => {
     const { countId } = await as(who, (db) => startCount(db, key(), false, ([] as string[]).concat(item)));
     for (const l of (await as(who, (db) => getCount(db, countId))).lines) await as(who, (db) => recordCount(db, key(), countId, l.id, String(counted(Number(l.system_qty), l.item_id))));
+    await as(who, (db) => explain(db, countId));
     if ((await as(who, (db) => submitCount(db, key(), countId, "Opname uji selisih"))).state === "pending_approval") {
       const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id as string;
       expect(await as(approver, (db) => decideApproval(db, ap, true))).toBe("approved");

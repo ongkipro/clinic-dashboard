@@ -14,12 +14,14 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
+import { recordExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import {
-  allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods,
-  recordCreditNote, recordInvoice, recordPayment, reversePayable, savePurchaseOrder, sendPurchaseOrder, writeOffExpectation,
+  allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, lastPrices, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods,
+  recordCreditNote, recordInvoice, recordPayment, requestWriteOff, reversePayable, savePurchaseOrder, sendPurchaseOrder,
 } from "../../src/modules/purchasing/payables/payables";
+import { getPayable, reverseReceipt } from "../../src/modules/purchasing/rules/rules";
 import { returnToSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
@@ -94,6 +96,21 @@ const received = async (supplier: string, q: string, unitCost: number, batchNo =
 const invoice = (lines: string[], number = `INV-${++n}`, supplier = SUP, extra: Partial<{ dueDate: string; invoiceDate: string }> = {}) =>
   as(PUR, (db) => recordInvoice(db, key(), A.b1, { supplierId: supplier, number, invoiceDate: extra.invoiceDate ?? day(0), dueDate: extra.dueDate, lines: lines.map((receiptId) => ({ receiptId })) }));
 
+describe("what an item cost the last time (0354)", () => {
+  it("the last receipt of the branch that was not corrected; nothing for a role without prices, another branch or another clinic", async () => {
+    await received(SUP, "2", 41_000);
+    const wrong = await received(SUP2, "2", 43_000);
+    const last = async (p: P, b: string | null = A.b1) => (await as(p, (db) => lastPrices(db, b)))[item];
+    expect(await last(PUR)).toEqual({ price: 43_000, supplier: "CV Lain Utang", on: day(0) });
+    const receipt = (await h.admin.query(`select source_id from supplier_receipts where id = $1`, [wrong])).rows[0].source_id as string;
+    await as(PUR, (db) => reverseReceipt(db, key(), receipt, "Salah harga"));
+    for (const p of [PUR, FIN, OWN, MGR]) expect((await last(p))?.price, p.role).toBe(41_000);
+    expect(await last(PUR, A.b2)).toBeUndefined();
+    for (const p of [PH, FO]) expect(await code(last(p)), p.role).toBe("ERR_FORBIDDEN");
+    expect(await code(last(BFIN))).toBe("ERR_NOT_FOUND");
+  });
+});
+
 describe("scenario PR-90: supplier payable", () => {
   it("a goods receipt of Rp5,000,000 with an invoice due in 30 days; finance pays Rp2,000,000 → Rp3,000,000 outstanding", async () => {
     const r = await received(SUP, "100", 50_000); // 100 × 50,000 = GRNI 5,000,000
@@ -106,6 +123,12 @@ describe("scenario PR-90: supplier payable", () => {
     const ev = (await h.admin.query(`select type, payload from domain_events where type in ('SupplierInvoiceRecorded','SupplierPaymentAllocated') and payload ->> 'invoice_id' = $1 order by occurred_at`, [invoiceId])).rows;
     expect(ev.map((e) => e.type)).toEqual(["SupplierInvoiceRecorded", "SupplierPaymentAllocated"]);
     expect(Object.keys(ev[1].payload).sort()).toEqual(["invoice_id", "payment_id"]);
+  });
+  it("an invoice due today is not late yet, one due yesterday is", async () => {
+    const due = async (n: number) => (await invoice([await received(SUP, "1", 1_000)], undefined, SUP, { invoiceDate: day(-3), dueDate: day(n) })).invoiceId;
+    const [today, yesterday] = [await due(0), await due(-1)];
+    const { invoices } = await as(FIN, (db) => payableOverview(db, A.b1));
+    expect([today, yesterday].map((id) => invoices.find((x) => x.id === id)?.overdue)).toEqual([false, true]);
   });
 
   it("no double allocation: two payments of Rp2,000,000 allocated concurrently to Rp3,000,000 outstanding → 2,000,000 + 1,000,000, never over-paid", async () => {
@@ -142,6 +165,38 @@ describe("scenario PR-90: supplier payable", () => {
     expect(results.some((x) => x.status === "fulfilled")).toBe(true);
     const c = (await h.admin.query(`select available_amount::bigint a, amount::bigint t from supplier_credit_notes where id = $1`, [creditNoteId])).rows[0];
     expect(num(c.t) - num(c.a)).toBe(after.credited);
+  });
+});
+
+// Work-day walk A4, F03 (0470): Utang showed the operating expenses, which DEC-097 (4) keeps from Admin Pusat and purchasing.
+describe("an unpaid expense in Utang is read only by who reads expenses", () => {
+  it("Admin Pusat and purchasing see neither the expense nor its payment, nor in a balance or a figure; the purchase of the same supplier stays", async () => {
+    const lone = (await as(PUR, (db) => saveSupplier(db, key(), null, { name: "PT Sewa Ruko", paymentTermsDays: 1 }))).supplierId;
+    const { categoryId } = await as(FIN, (db) => saveExpenseCategory(db, key(), null, { name: "Sewa" }));
+    const due = async () => (await as(PUR, (db) => db.query(`select dashboard_home(null) as r`))).rows[0].r.payables_due as { count: number; outstanding: number };
+    const none = await due();
+    const { expenseId } = await as(FIN, (db) => recordExpense(db, key(), A.b1, { categoryId, businessDate: day(0), amount: 1_198_000, funding: "unpaid", description: "Sewa ruko", supplierId: lone }));
+    const cost = (await h.admin.query(`select id from supplier_invoices where expense_id = $1`, [expenseId])).rows[0].id as string;
+    const pay = async (amount: number, allocations: { invoiceId: string; amount?: number }[]) => (await as(FIN, (db) => recordPayment(db, key(), A.b1, { supplierId: lone, amount, method: "bank_transfer", paidOn: day(0), allocations }))).paymentId;
+    const only = await pay(198_000, [{ invoiceId: cost }]);
+    const seen = async (p: P) => {
+      const o = await as(p, (db) => payableOverview(db, A.b1));
+      const bal = o.balances.find((b) => b.supplier_id === lone);
+      const { rows: [rows] } = await as(p, (db) => db.query(`select (select count(*)::int from supplier_invoices where id = $1) i, (select count(*)::int from supplier_payments where id = $2) p,
+        (select count(*)::int from supplier_payment_allocations where invoice_id = $1) a`, [cost, only]));
+      return { invoices: o.invoices.filter((i) => i.supplier_id === lone).map((i) => i.kind).sort(), payments: o.payments.filter((x) => x.supplier_id === lone).map((x) => num(x.amount)).sort(),
+        balance: bal ? [num(bal.invoiced_total), num(bal.allocated_payments), num(bal.unallocated_payments), num(bal.open_payable)] : null, page: await code(as(p, (db) => getPayable(db, cost))), rows };
+    };
+    for (const p of [FIN, OWN, AUD, MGR]) expect(await seen(p), p.role).toEqual({ invoices: ["expense"], payments: [198_000], balance: [1_198_000, 198_000, 0, 1_000_000], page: "ok", rows: { i: 1, p: 1, a: 1 } });
+    for (const p of [ADM, PUR]) expect(await seen(p), p.role).toEqual({ invoices: [], payments: [], balance: null, page: "ERR_NOT_FOUND", rows: { i: 0, p: 0, a: 0 } });
+    expect(await due()).toEqual(none);
+    // the same supplier also delivers goods, and one transfer pays both: that transfer is shown, the expense is not
+    const { invoiceId: bought } = await invoice([await received(lone, "10", 50_000)], undefined, lone);
+    await pay(300_000, [{ invoiceId: bought, amount: 200_000 }, { invoiceId: cost, amount: 100_000 }]);
+    expect(await seen(FIN)).toMatchObject({ invoices: ["expense", "purchase"], balance: [1_698_000, 498_000, 0, 1_200_000] });
+    for (const p of [ADM, PUR]) expect(await seen(p), p.role).toEqual({ invoices: ["purchase"], payments: [300_000], balance: [500_000, 200_000, 0, 300_000], page: "ERR_NOT_FOUND", rows: { i: 0, p: 0, a: 0 } });
+    expect(await code(as(PUR, (db) => getPayable(db, bought)))).toBe("ok");
+    expect(num((await due()).outstanding)).toBe(num(none.outstanding) + 300_000);
   });
 });
 
@@ -282,8 +337,8 @@ describe("invoices, payments, credit notes, reversals (open points 3–7; r1 P2-
     expect((await h.admin.query(`select state, credit_note_id from supplier_credit_expectations where return_id = $1`, [returnId])).rows[0]).toEqual({ state: "received", credit_note_id: creditNoteId });
     expect(await why(as(PUR, (db) => recordCreditNote(db, key(), A.b1, { supplierId: SUP, number: "NK-RET-2", amount: 1, issuedOn: day(0), returnId })))).toBe("ERR_VERSION_CONFLICT:expectation received");
     expect(await why(as(PUR, (db) => recordCreditNote(db, key(), A.b1, { supplierId: SUP, number: "nk-ret", amount: 1, issuedOn: day(0), returnId: ret2 })))).toBe("ERR_VERSION_CONFLICT:duplicate_credit_note_number");
-    expect(await code(as(FIN, (db) => writeOffExpectation(db, key(), ret2, "x")))).toBe("ERR_INVALID_INPUT");
-    await as(FIN, (db) => writeOffExpectation(db, key(), ret2, "Pemasok menolak retur"));
+    expect(await code(as(FIN, (db) => requestWriteOff(db, key(), ret2, "x")))).toBe("ERR_INVALID_INPUT");
+    await as(OWN, (db) => requestWriteOff(db, key(), ret2, "Pemasok menolak retur")); // finance asks, the owner decides: tests/accounting/ledger-postings.test.ts
     expect((await h.admin.query(`select state, closed_reason from supplier_credit_expectations where return_id = $1`, [ret2])).rows[0]).toEqual({ state: "written_off", closed_reason: "Pemasok menolak retur" });
     // apply 50,000 to a 30,000 invoice: 30,000 taken, 20,000 left on the note
     const r2 = await received(SUP, "3", 10_000);
@@ -300,7 +355,7 @@ describe("invoices, payments, credit notes, reversals (open points 3–7; r1 P2-
     await as(FIN, (db) => reversePayable(db, key(), "credit_note", creditNoteId, "Nota salah nomor"));
     expect(await inv(invoiceId)).toMatchObject({ credited: 0, outstanding: 30_000, state: "open" });
     expect((await h.admin.query(`select state, available_amount::int a from supplier_credit_notes where id = $1`, [creditNoteId])).rows[0]).toEqual({ state: "reversed", a: 0 });
-    expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at`, [creditNoteId])).rows.map((e) => e.type)).toEqual(["SupplierCreditApplied", "SupplierCreditReversed"]);
+    expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at`, [creditNoteId])).rows.map((e) => e.type)).toEqual(["SupplierCreditNoteRecorded", "SupplierCreditApplied", "SupplierCreditReversed"]);
     // Review 2665ab81 P3: a supplier whose only payable row at a branch is a credit note still has a balance row (the
     // note's invoice was reversed, so no live invoice or payment remains there).
     const { supplierId: lone } = await as(PUR, (db) => saveSupplier(db, key(), null, { name: `PT Kredit Saja ${n}` }));
@@ -335,7 +390,7 @@ describe("authority, readers, guards", () => {
     const ghost = crypto.randomUUID();
     expect(await code(as(FIN, (db) => allocatePayment(db, key(), ghost, null)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(FIN, (db) => applyCredit(db, key(), ghost, invoiceId)))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(FIN, (db) => writeOffExpectation(db, key(), ghost, "Alasan uji")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FIN, (db) => requestWriteOff(db, key(), ghost, "Alasan uji lengkap")))).toBe("ERR_NOT_FOUND");
     for (const kind of ["invoice", "payment", "credit_note"] as const) expect(await code(as(FIN, (db) => reversePayable(db, key(), kind, ghost, "Alasan uji"))), kind).toBe("ERR_NOT_FOUND");
     expect(await code(as(BFIN, (db) => reversePayable(db, key(), "invoice", invoiceId, "Alasan uji")))).toBe("ERR_NOT_FOUND");
     const { poId: otherPo } = await as(PUR, (db) => savePurchaseOrder(db, key(), null, { supplierId: SUP, branchId: A.b2, lines: [{ itemId: item, quantity: "1", unitPrice: 1 }] }));

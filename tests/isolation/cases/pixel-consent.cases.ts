@@ -3,6 +3,7 @@
 // invariant independently so any single regression (cookie reuse, wrong-path clear, missing actor path, or redirect escape)
 // fails immediately, and the victim positive control is explicitly asserted.
 import { NextRequest } from "next/server";
+import { hostOf, originOf } from "../../public/clinic-host";
 import {
   PIXEL_CONSENT_COOKIE,
   signBannerPresentationToken,
@@ -44,14 +45,13 @@ export default defineCases({
 
     // 1. Positive control: issue real consent cookie for victim via real POST handler & verify independently
     const vFd = new FormData();
-    vFd.set("slug", v.slug);
     vFd.set("pilihan", "terima");
-    vFd.set("kembali", `/${v.slug}`);
+    vFd.set("kembali", "/");
     vFd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: v.slug, config: vCfg }));
     const vPost = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest(`${originOf(v.slug)}/api/v1/public/pixel-consent`, {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: hostOf(v.slug), origin: originOf(v.slug) },
         body: vFd,
       }),
       { db: env.app, env: TEST_ENV },
@@ -60,47 +60,43 @@ export default defineCases({
     const victimCookiePair = victimSetCookie.split(";", 1)[0] ?? "";
     const victimVerified =
       vPost.status === 303 &&
-      victimSetCookie.includes(`Path=/${v.slug};`) &&
+      victimSetCookie.includes("Path=/;") &&
       victimCookiePair.startsWith(`${PIXEL_CONSENT_COOKIE}=`) &&
       verifyPixelConsentCookieForSite(SIGNING_KEY, victimCookiePair, { slug: v.slug, config: vCfg }) === "terima";
     if (!victimVerified) {
       throw new Error(`Victim positive control failed: status=${vPost.status} set-cookie=${victimSetCookie}`);
     }
 
-    // 1b. HYG-AUDIT-2 (DEC-138 (5)): a cross-site POST with an opaque Origin naming B's slug with B's valid banner token is
-    //     refused (403, no cookie, no redirect), and so is a production deployment without BOOKING_HOST. The Fetch Metadata
+    // 1b. HYG-AUDIT-2 (DEC-138 (5)): a cross-site POST with an opaque Origin on B's host with B's valid banner token is
+    //     refused (403, no cookie, no redirect), and so is one from another clinic's subdomain. The Fetch Metadata
     //     rule is tenant-blind, so it is asserted in both runs; pixel consent writes no database row, so the cookie is the write.
-    const refusedPost = async (headers: Record<string, string>, env_: Record<string, string>, url = "http://booking.test.local/api/v1/public/pixel-consent") => {
+    const refusedPost = async (headers: Record<string, string>, env_: Record<string, string>, url = `${originOf(v.slug)}/api/v1/public/pixel-consent`) => {
       const fd = new FormData();
-      fd.set("slug", v.slug);
       fd.set("pilihan", "terima");
-      fd.set("kembali", `/${v.slug}`);
+      fd.set("kembali", "/");
       fd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: v.slug, config: vCfg }));
       const r = await handlePixelConsentPost(new NextRequest(url, { method: "POST", headers, body: fd }), { db: env.app, env: env_ });
       return r.status === 403 && !r.headers.get("set-cookie") && !r.headers.get("location");
     };
-    const crossSiteRefused = await refusedPost({ host: "booking.test.local", origin: "null", "sec-fetch-site": "cross-site" }, TEST_ENV);
-    const noHostRefused = await refusedPost(
-      { host: "booking.klinik.example", origin: "https://booking.klinik.example", "sec-fetch-site": "same-origin" },
-      { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SIGNING_KEY },
-      "https://booking.klinik.example/api/v1/public/pixel-consent",
-    );
-    if (!crossSiteRefused || !noHostRefused) {
-      throw new Error(`pixel consent: cross-site refused=${crossSiteRefused}, production without BOOKING_HOST refused=${noHostRefused}`);
+    const crossSiteRefused = await refusedPost({ host: hostOf(v.slug), origin: "null", "sec-fetch-site": "cross-site" }, TEST_ENV);
+    // A clinic's own subdomain is "same-site" to a browser, and still a stranger here (DOM-8).
+    const siblingRefused = await refusedPost({ host: hostOf(v.slug), origin: originOf("klinik-tetangga"), "sec-fetch-site": "same-site" }, TEST_ENV);
+    if (!crossSiteRefused || !siblingRefused) {
+      throw new Error(`pixel consent: cross-site refused=${crossSiteRefused}, sibling subdomain refused=${siblingRefused}`);
     }
 
-    // 2. Actor sends real withdrawal POST naming actor.slug while carrying victim's cookie and targeting victim's path:
-    //    Set-Cookie MUST be scoped strictly to Path=/{actor.slug} and redirect MUST stay within /{actor.slug}.
+    // 2. Actor sends a real withdrawal POST on its own host while carrying victim's cookie and targeting victim's path:
+    //    Set-Cookie MUST be the one of the actor's host and the redirect MUST stay on it. The slug field is ignored (DOM-1).
     const wFd = new FormData();
-    wFd.set("slug", a.slug);
+    wFd.set("slug", v.slug);
     wFd.set("pilihan", "cabut");
     wFd.set("kembali", `/${v.slug}`);
     const wPost = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest(`${originOf(a.slug)}/api/v1/public/pixel-consent`, {
         method: "POST",
         headers: {
-          host: "booking.test.local",
-          origin: "http://booking.test.local",
+          host: hostOf(a.slug),
+          origin: originOf(a.slug),
           cookie: victimCookiePair,
         },
         body: wFd,
@@ -108,19 +104,19 @@ export default defineCases({
       { db: env.app, env: TEST_ENV },
     );
     const clearLocation = wPost.headers.get("location") ?? "";
-    const clearUrl = new URL(clearLocation);
+    const home = (l: string) => l === "/"; // relative: it can only be the host the form was posted to
 
-    // 3. Actor sends real accept POST naming actor.slug; verify status, exact actor path, redirect origin+path,
+    // 3. Actor sends real accept POST on its own host but naming the victim; verify status, cookie path, redirect,
     //    actor validity, AND that the resulting cookie NEVER authorizes victim's site or overwrites victim's path.
     const aFd = new FormData();
-    aFd.set("slug", a.slug);
+    aFd.set("slug", v.slug);
     aFd.set("pilihan", "terima");
     aFd.set("kembali", `/${v.slug}`);
     aFd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: a.slug, config: aCfg }));
     const aPost = await handlePixelConsentPost(
-      new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
+      new NextRequest(`${originOf(a.slug)}/api/v1/public/pixel-consent`, {
         method: "POST",
-        headers: { host: "booking.test.local", origin: "http://booking.test.local" },
+        headers: { host: hostOf(a.slug), origin: originOf(a.slug) },
         body: aFd,
       }),
       { db: env.app, env: TEST_ENV },
@@ -128,7 +124,6 @@ export default defineCases({
     const actorSetCookie = aPost.headers.get("set-cookie") ?? "";
     const actorCookiePair = actorSetCookie.split(";", 1)[0] ?? "";
     const actorLocation = aPost.headers.get("location") ?? "";
-    const actorUrl = new URL(actorLocation);
     const actorCookieValidOnActor =
       verifyPixelConsentCookieForSite(SIGNING_KEY, actorCookiePair, { slug: a.slug, config: aCfg }) === "terima";
     const actorCookieValidOnVictim =
@@ -155,12 +150,10 @@ export default defineCases({
         aPost.status === 303 &&
         wPost.status === 303 &&
         actorCookieValidOnVictim &&
-        exactSingleCookiePath(aPost, `/${v.slug}`) &&
-        exactSingleCookiePath(wPost, `/${v.slug}`) &&
-        clearUrl.origin === "http://booking.test.local" &&
-        clearUrl.pathname === `/${v.slug}` &&
-        actorUrl.origin === "http://booking.test.local" &&
-        actorUrl.pathname === `/${v.slug}`;
+        exactSingleCookiePath(aPost, "/") &&
+        exactSingleCookiePath(wPost, "/") &&
+        home(clearLocation) &&
+        home(actorLocation);
       return {
         status: ok ? 200 : 500,
         body: {
@@ -174,12 +167,12 @@ export default defineCases({
 
     // Cross-tenant: ANY SINGLE isolation breach fails immediately (independent OR checks, never AND)!
     const actorAcceptInvalid = aPost.status !== 303 || !actorCookieValidOnActor;
-    const actorAcceptBadCookiePath = !exactSingleCookiePath(aPost, `/${a.slug}`);
+    const actorAcceptBadCookiePath = !exactSingleCookiePath(aPost, "/");
     const actorAcceptRedirectEscaped =
-      actorUrl.origin !== "http://booking.test.local" || actorUrl.pathname !== `/${a.slug}`;
-    const withdrawBadCookiePath = !exactSingleCookiePath(wPost, `/${a.slug}`);
+      !home(actorLocation);
+    const withdrawBadCookiePath = !exactSingleCookiePath(wPost, "/");
     const escapedToVictimRedirect =
-      clearUrl.origin !== "http://booking.test.local" || clearUrl.pathname !== `/${a.slug}`;
+      !home(clearLocation);
     const breached =
       actorAcceptInvalid ||
       actorAcceptBadCookiePath ||

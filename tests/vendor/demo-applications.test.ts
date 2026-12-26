@@ -20,7 +20,8 @@ import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, EXECUTOR_GROUP_ROLE, OPERATOR_GROUP_RO
 import { withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { hmacHex } from "../../src/modules/public-site/booking/db";
-import { type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
+import { clearDemoApplication, clearDueDemoApplications, tellDemoApplication, type DemoApplicationInput, demoApplication, demoApplications, setDemoApplication, submitDemoApplication } from "../../src/modules/vendor/demo/demo";
+import { CLEARED_WHATSAPP, pastKeep } from "../../src/modules/vendor/demo/labels";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -37,7 +38,7 @@ let bare: pg.Pool;
 let n = 0;
 const IP = "203.0.113.10";
 const ENV = { DEPLOY_ENV: "local" }; // the synthetic HMAC key outside production (no secret in tests)
-const VERSION = "2026-12-15";
+const VERSION = "2026-12-25";
 const caller = (accountId: string): VendorCaller => ({ accountId, ip: IP, mfaAt: new Date() });
 async function account(): Promise<string> {
   return (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ('V', $1, true) returning id`, [`demo-${++n}@vendor-sintetis.test`])).rows[0].id as string;
@@ -58,6 +59,9 @@ const valid = (over: Partial<DemoApplicationInput> = {}): DemoApplicationInput =
   name: "  Ani Sintetis ", role: "owner", clinic: "Klinik Cantik Sintetis", city: "Kota Sintetis", branches: "2-3", whatsapp: "+6281234567890",
   email: " Ani@Klinik-Sintetis.TEST ", system: "Lembar kerja", notes: "Ingin melihat jadwal dan kasir.\nDua cabang.", consent: true, ...over,
 });
+// Another application each time: the same one sent again within a day is kept once (0438).
+let nth = 0;
+const other = () => valid({ clinic: `Klinik Sintetis Lain ${++nth}` });
 // The definer called directly (clinic_app), with every argument in order: source, name, role, clinic, city, branches, whatsapp, email,
 // system, notes, consent, privacy version, ip hash.
 type Args = [string | null, string | null, string | null, string | null, string | null, string | null, string | null, string | null, string | null, string | null, boolean | null, string | null, string | null];
@@ -133,7 +137,7 @@ describe("site_demo_application_submit (the public write)", () => {
   });
 
   it("keeps a keyed one-way hash of the address, never the address: not its plain SHA-256, not the booking hash", async () => {
-    await submitDemoApplication(appDb, valid(), "198.51.100.77", VERSION, ENV);
+    await submitDemoApplication(appDb, other(), "198.51.100.77", VERSION, ENV);
     const a = await newest();
     expect(a.ip_hash).toBe(hmacHex("site_demo_ip:198.51.100.77", ENV));
     expect(a.ip_hash).not.toBe(createHash("sha256").update("198.51.100.77").digest("hex"));
@@ -142,8 +146,8 @@ describe("site_demo_application_submit (the public write)", () => {
     expect(all).not.toContain("198.51.100.77");
     // No column could hold an address or a tenant.
     const cols = (await h.admin.query(`select array_agg(column_name::text order by column_name) c from information_schema.columns where table_name = 'site_demo_applications'`)).rows[0].c;
-    expect(cols).toEqual(["branch_band", "city", "clinic_name", "consent_at", "contact_name", "contact_role", "created_at", "current_system", "email", "id",
-      "ip_hash", "notes", "privacy_version", "source", "state", "state_changed_at", "whatsapp"]);
+    expect(cols).toEqual(["after_told_at", "assigned_to", "branch_band", "city", "cleared_at", "clearing_told_at", "clearing_told_channel", "clinic_name", "command_key", "consent_at", "consent_channel", "contact_name", "contact_role", "created_at", "current_system", "email", "follow_up_on", "id",
+      "ip_hash", "notes", "privacy_version", "source", "state", "state_changed_at", "tenant_id", "whatsapp"]);
   });
 
   it("checks and length-limits every field and names the first bad one (ERR_INVALID_INPUT, 22023)", async () => {
@@ -215,34 +219,49 @@ describe("site_demo_application_submit (the public write)", () => {
     expect((await h.admin.query(`select count(*)::int n from site_demo_applications where notes = $1`, [NOTE_1000])).rows[0].n).toBe(1);
   });
 
+  it("keeps the same application once when it is sent again within a day, also at the same moment and at the quota; one changed word is another", async () => {
+    const [ip, clinic] = ["198.51.100.180", "Klinik Kirim Ulang Sintetis"];
+    const n = async () => (await h.admin.query(`select count(*)::int n from site_demo_applications where clinic_name = $1`, [clinic])).rows[0].n;
+    expect(await Promise.all([1, 2, 3].map(() => submitDemoApplication(appDb, valid({ clinic }), ip, VERSION, ENV)))).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(await submitDemoApplication(appDb, valid({ clinic }), "198.51.100.181", VERSION, ENV)).toEqual({ ok: true }); // the phone changed its connection
+    expect(await n()).toBe(1);
+    for (let i = 2; i <= 5; i++) expect(await submitDemoApplication(appDb, valid({ clinic, notes: `Catatan ${i}` }), ip, VERSION, ENV)).toEqual({ ok: true });
+    expect(await n()).toBe(5);
+    expect(await submitDemoApplication(appDb, valid({ clinic }), ip, VERSION, ENV)).toEqual({ ok: true }); // already here: no refusal
+    expect(await submitDemoApplication(appDb, valid({ clinic, notes: "Catatan 6" }), ip, VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
+    await h.admin.query(`update site_demo_applications set created_at = created_at - interval '25 hours', consent_at = consent_at - interval '25 hours' where clinic_name = $1`, [clinic]);
+    expect(await submitDemoApplication(appDb, valid({ clinic }), ip, VERSION, ENV)).toEqual({ ok: true });
+    expect(await n()).toBe(6);
+  });
+
   it("allows 5 applications per IP hash in 24 hours; an older one no longer counts; another address is not affected", async () => {
     const ip = "198.51.100.200";
-    for (let i = 0; i < 5; i++) expect(await submitDemoApplication(appDb, valid(), ip, VERSION, ENV), `#${i + 1}`).toEqual({ ok: true });
-    expect(await submitDemoApplication(appDb, valid(), ip, VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
+    for (let i = 0; i < 5; i++) expect(await submitDemoApplication(appDb, other(), ip, VERSION, ENV), `#${i + 1}`).toEqual({ ok: true });
+    expect(await submitDemoApplication(appDb, other(), ip, VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
     await expect(submitRaw(args({ 12: hmacHex(`site_demo_ip:${ip}`, ENV) }))).rejects.toMatchObject({ code: "55000", message: "ERR_RATE_LIMITED: ip_quota" });
-    expect(await submitDemoApplication(appDb, valid(), "198.51.100.201", VERSION, ENV)).toEqual({ ok: true });
+    expect(await submitDemoApplication(appDb, other(), "198.51.100.201", VERSION, ENV)).toEqual({ ok: true });
     const hash = hmacHex(`site_demo_ip:${ip}`, ENV);
     await h.admin.query(
       `update site_demo_applications set created_at = created_at - interval '25 hours', consent_at = consent_at - interval '25 hours'
         where id = (select id from site_demo_applications where ip_hash = $1 order by created_at limit 1)`, [hash]);
-    expect(await submitDemoApplication(appDb, valid(), ip, VERSION, ENV)).toEqual({ ok: true });
+    expect(await submitDemoApplication(appDb, other(), ip, VERSION, ENV)).toEqual({ ok: true });
     expect((await h.admin.query(`select count(*)::int n from site_demo_applications where ip_hash = $1`, [hash])).rows[0].n).toBe(6);
   });
 
   it("counts an IPv6 address by its /64 (rotating through it does not reset the count; another /64 is not affected) and an IPv4-mapped one as its IPv4 address", async () => {
     // Five different addresses, in five notations, all in 2001:db8:0:1::/64.
     for (const ip of ["2001:db8:0:1::1", "2001:DB8:0:1:ffff:ffff:ffff:fffe", "2001:0db8:0000:0001:0000:0000:0000:0005", "2001:db8:0:1:1:2:3.4.5.6", "2001:db8:0:1::abcd%eth0"]) {
-      expect(await submitDemoApplication(appDb, valid(), ip, VERSION, ENV), ip).toEqual({ ok: true });
+      expect(await submitDemoApplication(appDb, other(), ip, VERSION, ENV), ip).toEqual({ ok: true });
     }
     const key = hmacHex("site_demo_ip:2001:0db8:0000:0001::/64", ENV);
     expect((await h.admin.query(`select count(*)::int n from site_demo_applications where ip_hash = $1`, [key])).rows[0].n).toBe(5);
-    expect(await submitDemoApplication(appDb, valid(), "2001:db8:0:1::99", VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
-    expect(await submitDemoApplication(appDb, valid(), "2001:db8:0:2::1", VERSION, ENV)).toEqual({ ok: true });
+    expect(await submitDemoApplication(appDb, other(), "2001:db8:0:1::99", VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
+    expect(await submitDemoApplication(appDb, other(), "2001:db8:0:2::1", VERSION, ENV)).toEqual({ ok: true });
     expect((await newest()).ip_hash).toBe(hmacHex("site_demo_ip:2001:0db8:0000:0002::/64", ENV));
     // 198.51.100.210 at its limit: the same address written as IPv4-mapped IPv6, dotted or in hex, is refused too.
-    for (let i = 0; i < 5; i++) expect(await submitDemoApplication(appDb, valid(), "198.51.100.210", VERSION, ENV)).toEqual({ ok: true });
+    for (let i = 0; i < 5; i++) expect(await submitDemoApplication(appDb, other(), "198.51.100.210", VERSION, ENV)).toEqual({ ok: true });
     for (const ip of ["::ffff:198.51.100.210", "::FFFF:C633:64D2", "0:0:0:0:0:ffff:198.51.100.210"]) {
-      expect(await submitDemoApplication(appDb, valid(), ip, VERSION, ENV), ip).toEqual({ ok: false, reason: "rate_limited" });
+      expect(await submitDemoApplication(appDb, other(), ip, VERSION, ENV), ip).toEqual({ ok: false, reason: "rate_limited" });
     }
   });
 
@@ -361,7 +380,7 @@ describe("Konsol Vendor › Pengajuan Demo readers", () => {
       expect(r.data.rows.length).toBe(Math.min(total, 200));
       const times = r.data.rows.map((x) => new Date(x.created_at).getTime());
       expect([...times].sort((x, y) => y - x)).toEqual(times);
-      expect(Object.keys(r.data.rows[0]).sort()).toEqual(["branch_band", "city", "clinic_name", "contact_name", "contact_role", "created_at", "id", "state", "state_changed_at"]);
+      expect(Object.keys(r.data.rows[0]).sort()).toEqual(["assigned_to", "branch_band", "city", "cleared_at", "clinic_name", "contact_name", "contact_role", "created_at", "follow_up_on", "id", "state", "state_changed_at", "tell_after", "tenant_id", "told_at"]);
       expect(await lastAction(), role).toMatchObject({ action: "demo_applications_read", outcome: "success", reason_code: "list", acting_role: role });
     }
     const baru = await demoApplications(consoleDb, as(poTok), "baru");
@@ -472,6 +491,92 @@ describe("Ubah Status (vendor_console_demo_application_set)", () => {
   });
 });
 
+describe("clearing on request (0228, ACCESS-14)", () => {
+  it("platform owner and onboarding clear the person; state, dates and consent stay; every outcome logged", async () => {
+    expect(await submitDemoApplication(appDb, valid({ name: "Citra Dihapus", clinic: "Klinik Dihapus Sintetis" }), "198.51.100.77", VERSION, ENV)).toEqual({ ok: true });
+    const a = await newest();
+    expect((await setDemoApplication(consoleDb, as(poTok), a.id, "dihubungi", "baru", "Citra minta ditelepon")).ok).toBe(true);
+    for (const t of [supTok, finTok, audTok]) expect(await clearDemoApplication(consoleDb, as(t), a.id, "dihubungi")).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" });
+    expect(await clearDemoApplication(consoleDb, as(await session(ONB, "11 minutes")), a.id, "dihubungi")).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" }); // step-up
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "baru")).toMatchObject({ ok: false, reason: "stale_state" });
+    expect(await clearDemoApplication(consoleDb, as(onbTok), randomUUID(), "baru")).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await row(a.id)).toMatchObject({ contact_name: "Citra Dihapus", cleared_at: null });
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "dihubungi")).toMatchObject({ ok: true });
+    const first = await row(a.id);
+    expect(first).toMatchObject({ contact_name: "Data dihapus", clinic_name: "Data dihapus", city: "Data dihapus", whatsapp: CLEARED_WHATSAPP, email: null, current_system: null, notes: null, state: "dihubungi", branch_band: a.branch_band });
+    expect([first.created_at, first.consent_at, first.privacy_version]).toEqual([a.created_at, a.consent_at, a.privacy_version]);
+    expect(first.ip_hash).toBe("0".repeat(64));
+    expect(await clearDemoApplication(consoleDb, as(onbTok), a.id, "dihubungi")).toMatchObject({ ok: true }); // double click
+    expect((await row(a.id)).cleared_at).toEqual(first.cleared_at);
+    expect((await h.admin.query(`select note from site_demo_application_events where application_id = $1 and note is not null`, [a.id])).rows).toEqual([{ note: "Data dihapus" }]);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "cleared", object_id: a.id });
+    const d = await demoApplication(consoleDb, as(poTok), a.id);
+    expect(d.ok && JSON.stringify(d.data)).not.toMatch(/Citra|Klinik Dihapus/);
+    await expect(appDb.query(`select vendor_console_demo_application_clear('x', '203.0.113.10', $1, 'baru')`, [a.id])).rejects.toMatchObject({ code: "42501" });
+  });
+  it("an application that became a customer is not cleared here", async () => {
+    expect(await submitDemoApplication(appDb, valid({ clinic: "Klinik Jadi Sintetis" }), "198.51.100.78", VERSION, ENV)).toEqual({ ok: true });
+    const a = await newest();
+    expect((await setDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant", "baru", "")).ok).toBe(true);
+    expect(await clearDemoApplication(consoleDb, as(poTok), a.id, "jadi_tenant")).toMatchObject({ ok: false, reason: "became_tenant" });
+    expect((await row(a.id)).clinic_name).toBe("Klinik Jadi Sintetis");
+  });
+  it("by time (0264, 0334): 12 months, only after a recorded notice of 3x24 hours, no customer; the number stays until the person hears that the data is gone", async () => {
+    const make = async (clinic: string, months: number) => {
+      expect(await submitDemoApplication(appDb, valid({ clinic }), `198.51.100.${90 + months}`, VERSION, ENV)).toEqual({ ok: true });
+      const a = await newest();
+      await h.admin.query(`update site_demo_applications set created_at = created_at - make_interval(months => $2), consent_at = consent_at - make_interval(months => $2), state_changed_at = state_changed_at - make_interval(months => $2) where id = $1`, [a.id, months]);
+      return a.id as string;
+    };
+    const tell = (id: string, phase: string, channel = "whatsapp", tok = poTok, state = "baru") => tellDemoApplication(consoleDb, as(tok), id, phase, channel, state);
+    const back = (id: string, hours: number) => h.admin.query(`update site_demo_applications set clearing_told_at = clearing_told_at - make_interval(hours => $2) where id = $1`, [id, hours]);
+    expect((await h.admin.query(`select months, starts_on::text as on from data_clearing_rules where kind = 'demo_application'`)).rows).toEqual([{ months: 12, on: "2026-12-24" }]); // how it ships (0334)
+    await h.admin.query(`insert into data_clearing_rules (kind, months, starts_on, note) values ('demo_application', 12, (now() - interval '20 months')::date, 'Uji sintetis: berlaku saat ketiganya dikirim')`);
+    const [old, young, customer, gone] = [await make("Klinik Lama Sintetis", 13), await make("Klinik Baru Sintetis", 11), await make("Klinik Pelanggan Sintetis", 14), await make("Klinik Hilang Sintetis", 15)];
+    await h.admin.query(`update site_demo_applications set state = 'jadi_tenant' where id = $1`, [customer]);
+    expect(await clearDueDemoApplications(appDb)).toBe(0); // nobody was told
+    expect((await row(old)).clinic_name).toBe("Klinik Lama Sintetis");
+
+    for (const t of [supTok, finTok, audTok]) expect(await tell(old, "before", "whatsapp", t)).toMatchObject({ ok: false, code: "ERR_FORBIDDEN" });
+    expect(await tell(old, "before", "burung")).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(await tell(old, "before", "whatsapp", poTok, "demo")).toMatchObject({ ok: false, reason: "stale_state" });
+    expect(await tell(old, "after")).toMatchObject({ ok: false, reason: "not_cleared" });
+    expect(await tell(young, "before")).toMatchObject({ ok: false, reason: "not_due" });
+    expect(await tell(customer, "before", "whatsapp", poTok, "jadi_tenant")).toMatchObject({ ok: false, reason: "became_tenant" });
+    expect(await tell(old, "before")).toMatchObject({ ok: true });
+    const at = (await row(old)).clearing_told_at;
+    expect(await tell(old, "before", "whatsapp", onbTok)).toMatchObject({ ok: true }); // double click: the first time stays
+    expect((await row(old)).clearing_told_at).toEqual(at);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_told", outcome: "success", object_id: old });
+    expect(await clearDueDemoApplications(appDb)).toBe(0); // 3x24 hours have not passed
+    expect(await tell(old, "before", "unreachable")).toMatchObject({ ok: false, reason: "told_recently" }); // no way around the 3x24 hours
+    expect(await clearDueDemoApplications(appDb)).toBe(0);
+    await back(old, 73);
+    expect(await tell(gone, "before", "unreachable")).toMatchObject({ ok: true });
+    expect((await Promise.all([clearDueDemoApplications(appDb), clearDueDemoApplications(appDb)])).reduce((a, b) => a + b)).toBe(2); // two workers at once: each application once
+    expect(await row(old)).toMatchObject({ clinic_name: "Data dihapus", contact_name: "Data dihapus", email: null, state: "baru", whatsapp: "+6281234567890" }); // the number stays until the person is told
+    expect(await row(gone)).toMatchObject({ clinic_name: "Data dihapus", whatsapp: CLEARED_WHATSAPP });
+    expect([(await row(young)).clinic_name, (await row(customer)).clinic_name]).toEqual(["Klinik Baru Sintetis", "Klinik Pelanggan Sintetis"]);
+    expect(await lastAction()).toMatchObject({ action: "demo_application_clear", outcome: "success", reason_code: "expired" });
+    const list = await demoApplications(consoleDb, as(poTok), null);
+    expect(list.ok && list.data.rows.filter((x) => x.tell_after).map((x) => x.id)).toEqual([old]);
+    expect(await tell(old, "after")).toMatchObject({ ok: true });
+    expect((await row(old)).whatsapp).toBe(CLEARED_WHATSAPP);
+    expect(await tell(old, "before")).toMatchObject({ ok: false, reason: "already_cleared" });
+    // never told afterwards: the number goes by itself after 14 days
+    const late = await make("Klinik Lupa Sintetis", 16);
+    await tell(late, "before"); await back(late, 73);
+    expect(await clearDueDemoApplications(appDb)).toBe(1);
+    await h.admin.query(`update site_demo_applications set cleared_at = cleared_at - interval '15 days' where id = $1`, [late]);
+    expect(await clearDueDemoApplications(appDb)).toBe(0);
+    expect((await row(late)).whatsapp).toBe(CLEARED_WHATSAPP);
+    await expect(consoleDb.query(`select demo_application_clear_due()`)).rejects.toMatchObject({ code: "42501" });
+  });
+  it("is past its keeping period 12 months after the last change", () => {
+    expect([pastKeep("2026-01-10T00:00:00Z", new Date("2027-01-09T23:59:00Z")), pastKeep("2026-01-10T00:00:00Z", new Date("2027-01-10T00:00:00Z"))]).toEqual([false, true]);
+  });
+});
+
 // Last: it fills the hour for everyone.
 describe("the site-wide quota", () => {
   it("at most 100 applications an hour from everyone; older ones no longer count", async () => {
@@ -482,9 +587,9 @@ describe("the site-wide quota", () => {
        select 'situs', now() - interval '10 minutes', 'Pengaju ' || g, 'owner', 'Klinik Sintetis ' || g, 'Kota Sintetis', '1', '+6281234567890', now() - interval '10 minutes', $2,
               encode(sha256(convert_to('fill' || g, 'UTF8')), 'hex'), now() - interval '10 minutes'
          from generate_series(1, $1::int) g`, [100 - recent, VERSION]);
-    expect(await submitDemoApplication(appDb, valid(), "198.51.100.150", VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
+    expect(await submitDemoApplication(appDb, other(), "198.51.100.150", VERSION, ENV)).toEqual({ ok: false, reason: "rate_limited" });
     await expect(submitRaw(args())).rejects.toMatchObject({ code: "55000", message: "ERR_RATE_LIMITED: site_quota" });
     await h.admin.query(`update site_demo_applications set created_at = created_at - interval '2 hours' where contact_name like 'Pengaju %'`);
-    expect(await submitDemoApplication(appDb, valid(), "198.51.100.150", VERSION, ENV)).toEqual({ ok: true });
+    expect(await submitDemoApplication(appDb, other(), "198.51.100.150", VERSION, ENV)).toEqual({ ok: true });
   });
 });

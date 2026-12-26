@@ -2,7 +2,7 @@
 // onboarding is refused while the processor-agreement evidence is not approved. Plus the
 // first-owner invitation (DEC-033): maker-checker, single use, only while no Owner, never a
 // vendor account, Owner membership on acceptance; console guard and logging; isolation.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
@@ -74,7 +74,31 @@ afterAll(async () => {
   await h?.close();
 });
 
-describe("Buat Tenant (PR-1, Done-when)", () => {
+describe("Tambah Klinik (PR-1, Done-when)", () => {
+  it("the same clinic asked for twice (two presses, or again after a lost answer) is one clinic; another name, or a cancelled invitation, is a new one", async () => {
+    const t = tenantInput({ legalName: "PT Anggrek Sintetis", branchCode: "DPS" });
+    const id = (r: Awaited<ReturnType<typeof createTenant>>) => { if (!r.ok) throw new Error(r.code); return r.data.tenant_id; };
+    const [a, b] = await Promise.all([createTenant(consoleDb, as(onbTok), t), createTenant(consoleDb, as(poTok), { ...t, legalName: " pt  Anggrek Sintetis", ownerEmail: t.ownerEmail.toUpperCase() })]);
+    expect(id(b)).toBe(id(a));
+    expect(id(await createTenant(consoleDb, as(onbTok), t))).toBe(id(a));
+    expect(await lastAction()).toMatchObject({ action: "tenant_create", outcome: "denied", reason_code: "already_created" });
+    expect((await h.admin.query(`select count(*)::int n from tenant_owner_invitations where email = $1`, [t.ownerEmail])).rows[0].n).toBe(1);
+    const other = await createTenant(consoleDb, as(onbTok), { ...t, legalName: "PT Anggrek Kedua Sintetis" });
+    expect(id(other)).not.toBe(id(a));
+    if (!a.ok) throw new Error();
+    expect((await cancelOwnerInvite(consoleDb, as(onbTok), a.data.invitation_id)).ok).toBe(true);
+    expect(id(await createTenant(consoleDb, as(onbTok), t))).not.toBe(id(a));
+  });
+  it("the same clinic sent again with something changed is refused, never a second clinic and never a change dropped without a word", async () => {
+    const t = tenantInput({ legalName: "PT Teratai Sintetis", branchCode: "DPS" });
+    const first = await createTenant(consoleDb, as(onbTok), t);
+    if (!first.ok) throw new Error(first.code);
+    for (const x of [{ branchCode: "BDG" }, { branchName: "Cabang Lain" }, { timezone: "Asia/Jayapura" as const }, { sak: "ep" as const }, { ownerName: "Orang Lain" }])
+      expect(await createTenant(consoleDb, as(onbTok), { ...t, ...x }), JSON.stringify(x)).toMatchObject({ ok: false, code: "ERR_VERSION_CONFLICT", reason: "clinic_already_created" });
+    // a line end pasted after the name is the same name
+    expect(await createTenant(consoleDb, as(onbTok), { ...t, legalName: `${t.legalName}\n` })).toMatchObject({ ok: true, data: { tenant_id: first.data.tenant_id } });
+    expect((await h.admin.query(`select count(*)::int n from tenant_owner_invitations where email = $1`, [t.ownerEmail])).rows[0].n).toBe(1);
+  });
   it("writes exactly the registry (provisioning), the tenant and the first branch, plus a pending first-owner invitation", async () => {
     const r = await createTenant(consoleDb, as(onbTok), tenantInput({ legalName: "PT Klinik Aurelia Sintetis", branchCode: "KMG", branchName: "Cabang Kemang" }));
     expect(r.ok).toBe(true);
@@ -151,6 +175,20 @@ describe("first-owner invitation (DEC-033)", () => {
     const branch = (await h.admin.query(`select id from branches where tenant_id = $1`, [t.tenant_id])).rows[0].id;
     await expect(withTenantContext(app, ctx, (db) => invite(db, { email: `adm${n}@klinik-sintetis.test`, name: "Admin Pusat Baru", roles: ["admin_pusat"], branchIds: [] }))).resolves.toBeTruthy();
     await expect(withTenantContext(app, ctx, (db) => invite(db, { email: `dok${n}@klinik-sintetis.test`, name: "Dokter Baru", roles: ["doctor"], branchIds: [branch] }))).resolves.toBeTruthy();
+  });
+
+  it("DEC-033, TEN-17: who asked for the Owner's link never gets it, before or after the approval; it stays the approver's and cannot be made anew", async () => {
+    const t = await fresh();
+    const take = (tok: string, hash: string) => consoleDb.query(`select vendor_console_owner_invite_copy($1, $2, $3, $4)`, [tok, IP, t.invitation_id, hash]);
+    const mine = randomBytes(32).toString("base64url");
+    const hash = createHash("sha256").update(mine).digest("hex");
+    await expect(take(onbTok, hash)).rejects.toMatchObject({ code: "42501" }); // the console has no right to it
+    const approved = (await approveOwnerInvite(consoleDb, as(poTok), t.invitation_id)) as { data: { token: string } };
+    for (const tok of [onbTok, poTok, po2Tok]) await expect(take(tok, hash)).rejects.toMatchObject({ code: "42501" });
+    // the row keeps the approved secret, also against the owner of the database
+    await expect(h.admin.query(`update tenant_owner_invitations set token_hash = $2, handed_at = now() where id = $1`, [t.invitation_id, hash])).rejects.toMatchObject({ code: "42501" });
+    expect(await acceptOwnerWithNewAccount(app, auth, mine, PASSPHRASE)).toBeNull();
+    expect(await lookupOwnerInvite(app, approved.data.token)).toMatchObject({ displayName: "Ibu Pemilik Sintetis" });
   });
 
   it("refused for another email, an expired link, a vendor staff account, or once an Owner joined another way", async () => {
@@ -259,7 +297,9 @@ describe("onboarding gate (TEN-12, Done-when)", () => {
   it("the detail shows no patient or staff data and another tenant's id is not found", async () => {
     const t = (await createTenant(consoleDb, as(onbTok), tenantInput())) as { data: { tenant_id: string } };
     const d = (await tenantDetail(consoleDb, as(finTok), t.data.tenant_id)) as { data: Record<string, unknown> };
-    expect(Object.keys(d.data).sort()).toEqual(["branches", "has_owner", "history", "id", "invitations", "me", "my_roles", "name", "ok", "processor_agreement", "sak", "state"]);
+    expect(Object.keys(d.data).sort()).toEqual(["bill", "branches", "contact", "created_at", "demo", "exit", "go_live_at", "has_owner", "health", "health_reasons", "history", "id", "invitations", "last_support", "me", "my_roles", "name", "notes", "ok", "processor_agreement", "sak", "stage", "state", "used_days_7"]);
+    // 0402: the added keys are counts, codes and dates, and the vendor's own contact and notes: nothing of a clinic that has none.
+    expect(d.data).toMatchObject({ contact: null, notes: [], demo: null, exit: null, health_reasons: [], used_days_7: 0, last_support: null });
     expect(await tenantDetail(consoleDb, as(finTok), crypto.randomUUID())).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
   });
 });

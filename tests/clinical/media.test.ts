@@ -19,6 +19,7 @@ import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { grantPhotoConsent } from "../support/photo-consent";
 import { stepUpForTests } from "../support/step-up";
+import { pngNaming } from "../support/whole-png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -31,22 +32,14 @@ type P = { acc: string; staffId: string; tenantId: string; role: Role; branch?: 
 const TENANT_WIDE = ["owner", "finance", "admin_pusat", "purchasing", "marketing", "central_cs", "auditor"];
 const TABLES = ["clinical_media", "clinical_media_blobs", "media_tokens"];
 
-// Synthetic files: a PNG and a JPEG header of a given size (enough for the sniffers), and a PDF.
-function png(w: number, hgt: number, salt = 0): Buffer {
-  const b = Buffer.alloc(40 + salt);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(w, 16);
-  b.writeUInt32BE(hgt, 20);
-  return b;
-}
+// Synthetic files: a PNG and a JPEG of a given size without real pixels, and a PDF.
+const png = pngNaming;
 function jpeg(w: number, hgt: number): Buffer {
-  // SOI, APP0 (len 16), SOF0 (len 17: precision, height, width, ...), EOI
+  // SOI, APP0 (len 16), SOF0 (len 17: precision, height, width, ...), an empty scan, EOI
   const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
   const sof = Buffer.alloc(19);
   sof.writeUInt8(0xff, 0); sof.writeUInt8(0xc0, 1); sof.writeUInt16BE(17, 2); sof.writeUInt8(8, 4); sof.writeUInt16BE(hgt, 5); sof.writeUInt16BE(w, 7);
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xda, 0x00, 0x02, 0xff, 0xd9])]);
 }
 const pdf = (s = "x") => Buffer.from(`%PDF-1.4\n% dokumen sintetis ${s}\n%%EOF\n`, "latin1");
 
@@ -160,7 +153,9 @@ describe("upload", () => {
   it("refuses: wrong role, BC documents, a closed visit, another branch, bad type, too large, a non-draft examination", async () => {
     const p = await patient(A);
     const v = await visit(A, p);
-    for (const who of [FO, PH, TH, FH, RO, MGR, OWN]) expect(await code(as(who, (db) => addMedia(db, key(), photo(v)))), who.role).toBe("ERR_FORBIDDEN");
+    for (const who of [FO, PH, FH, RO, MGR, OWN]) expect(await code(as(who, (db) => addMedia(db, key(), photo(v)))), who.role).toBe("ERR_FORBIDDEN");
+    // 0506 (CF-5): a therapist adds photos of the face, as a BC does; never a document (treatment-photos.test.ts)
+    expect(await code(as(TH, (db) => addMedia(db, key(), { visitId: v, kind: "document", fileName: "x.pdf", bytes: pdf() })))).toBe("ERR_FORBIDDEN");
     expect(await code(as(BC, (db) => addMedia(db, key(), { visitId: v, kind: "document", fileName: "x.pdf", bytes: pdf() })))).toBe("ERR_FORBIDDEN");
     expect(await code(as(DOCB2, (db) => addMedia(db, key(), photo(v))))).toBe("ERR_NOT_FOUND");
     expect(await reason(as(DOC, (db) => addMedia(db, key(), { ...photo(v), bytes: pdf() })))).toBe("type");
@@ -269,7 +264,7 @@ describe("CLIN-021: non-clinical roles read no photos", () => {
   it("clinical readers list and open; BC photos only; pharmacist and non-clinical roles are forbidden; tables unreadable", async () => {
     const p = await patient(A, "Pasien Rahasia Foto");
     const v = await visit(A, p);
-    const { mediaId: ph } = await as(DOC, (db) => addMedia(db, key(), photo(v)));
+    const { mediaId: ph } = await as(DOC, (db) => addMedia(db, key(), { ...photo(v), area: "face" })); // 0271: BC open face photos
     const { mediaId: dc } = await as(DOC, (db) => addMedia(db, key(), { visitId: v, kind: "document", fileName: "hasil-lab.pdf", bytes: pdf("lab") }));
     for (const who of [DOC, NUR, TH, FH, RO]) {
       expect((await as(who, (db) => listMedia(db, p))).map((m) => m.id).sort(), who.role).toEqual([ph, dc].sort());
@@ -440,7 +435,7 @@ describe("removal, guards, audit, events, cross-tenant", () => {
     expect(ev.map((e) => e.type)).toEqual(["ClinicalMediaAdded", "ClinicalMediaRemoved"]);
     expect(JSON.stringify(ev)).not.toMatch(/rahasia|wajah\.png|[0-9a-f]{64}/i);
     const kinds = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name = any($1::text[]) order by 1`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => `${k.table_name}:${k.support_class}`)).toEqual(["public.clinical_media:clinical", "public.clinical_media_blobs:never", "public.media_tokens:never"]);
+    expect(kinds.map((k) => `${k.table_name}:${k.support_class}`)).toEqual(["public.clinical_media:never", "public.clinical_media_blobs:never", "public.media_tokens:never"]);
     for (const f of ["media_guard()", "media_sniff(bytea)", "media_reader()", "media_uploader()"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [r, `public.${f}`])).rows[0].ok, `${r} ${f}`).toBe(false);

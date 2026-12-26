@@ -2,12 +2,16 @@
 // UNIQUE(tenant_id, id) on every tenant table, composite tenant FKs between
 // tenant tables, ON DELETE RESTRICT on every business FK.
 import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
-import { LOCAL_DATABASE_URL, MIGRATION_LOCK_KEY, MigrationDriftError, runMigrations } from "../../src/db/migrate";
+import { LOCAL_DATABASE_URL, MIGRATION_LOCK_KEY, MIGRATIONS_FOLDER, MigrationDriftError, runMigrations } from "../../src/db/migrate";
 import { contractViolations } from "./contract";
+import { migrationsUpTo } from "./migrations-up-to";
 import { createTestDatabase, dropTestDatabase, testClient } from "../rls/harness";
+import { CLOCK_OFFSET } from "../rls/moved-clock";
 
 // Tests create a throwaway database on TEST_DATABASE_URL's server. Only loopback hosts
 // are accepted outside CI so a developer shell pointed at a shared server is refused.
@@ -119,6 +123,129 @@ describe("fresh database migration", () => {
     }
   });
 
+  // HYG-AUDIT-113 (DEL-4): an application-only rollback redeploys the previous image, whose migrate step runs on the newer database.
+  describe("a rollback: an older image's migrate on a database a newer release migrated", () => {
+    const tags = (JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8")) as { entries: { tag: string }[] }).entries.map((e) => e.tag);
+    const applied = () => rows<{ hash: string }>(`select hash, created_at from drizzle.__drizzle_migrations order by created_at`);
+
+    it("passes, applies nothing and leaves the migration record as it was, one and three releases back", async () => {
+      const before = await applied();
+      expect(before).toHaveLength(tags.length);
+      for (const back of [1, 3]) {
+        const folder = migrationsUpTo(tags[tags.length - 1 - back]);
+        try {
+          await expect(runMigrations(testUrl, { folder }), `${back} back`).resolves.toBeUndefined();
+        } finally {
+          rmSync(folder, { recursive: true, force: true });
+        }
+        expect(await applied()).toEqual(before);
+      }
+    });
+
+    it("still refuses there an edited migration, and an applied one missing below the image's newest file", async () => {
+      const folder = migrationsUpTo(tags[tags.length - 2]);
+      const [row] = (await db.query(`select id, hash from drizzle.__drizzle_migrations order by created_at limit 1`)).rows;
+      try {
+        await db.query(`update drizzle.__drizzle_migrations set hash = 'edited' where id = $1`, [row.id]);
+        await expect(runMigrations(testUrl, { folder })).rejects.toThrow("was edited");
+        await db.query(`update drizzle.__drizzle_migrations set hash = $2 where id = $1`, [row.id, row.hash]);
+        await db.query(`insert into drizzle.__drizzle_migrations (hash, created_at) values ('x', 1)`);
+        await expect(runMigrations(testUrl, { folder })).rejects.toThrow("has no file");
+      } finally {
+        await db.query(`delete from drizzle.__drizzle_migrations where created_at = 1`);
+        await db.query(`update drizzle.__drizzle_migrations set hash = $2 where id = $1`, [row.id, row.hash]);
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // One transaction for all files needed about 13,000 lock entries on a fresh database (0643); a default PostgreSQL server holds about 12,800.
+  it("commits each file by itself: a failing file is undone whole, the files before it stay, and the next run goes on there", async () => {
+    const name = `${dbName}_f`;
+    const u = new URL(testUrl);
+    u.pathname = `/${name}`;
+    const folder = migrationsUpTo("0001_foundation");
+    const file = (n: number) => join(folder, `990${n}_x.sql`);
+    const journalFile = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
+    const last = journal.entries[journal.entries.length - 1];
+    for (const n of [1, 2]) journal.entries.push({ ...last, idx: last.idx + n, when: last.when + n, tag: `990${n}_x` });
+    writeFileSync(journalFile, JSON.stringify(journal));
+    writeFileSync(file(1), "CREATE TABLE public.step_one (id int);");
+    writeFileSync(file(2), "CREATE TABLE public.step_two (id int);--> statement-breakpoint\nSELECT 1/0;");
+    await createTestDatabase(admin, name);
+    const c = testClient({ connectionString: u.toString() });
+    await c.connect();
+    const state = async () =>
+      (await c.query(`select to_regclass('public.step_one') is not null as one, to_regclass('public.step_two') is not null as two,
+                             (select count(*)::int from drizzle.__drizzle_migrations) as n`)).rows[0];
+    try {
+      await expect(runMigrations(u.toString(), { folder })).rejects.toThrow("SELECT 1/0");
+      expect(await state()).toEqual({ one: true, two: false, n: journal.entries.length - 1 });
+      writeFileSync(file(2), "CREATE TABLE public.step_two (id int);");
+      await runMigrations(u.toString(), { folder });
+      expect(await state()).toEqual({ one: true, two: true, n: journal.entries.length });
+    } finally {
+      await c.end();
+      await dropTestDatabase(admin, name);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses pending files that are out of order before it applies any of them", async () => {
+    const folder = migrationsUpTo("0001_foundation");
+    const journalFile = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
+    [journal.entries[0].when, journal.entries[1].when] = [journal.entries[1].when, journal.entries[0].when];
+    writeFileSync(journalFile, JSON.stringify(journal));
+    const name = `${dbName}_o`;
+    const u = new URL(testUrl);
+    u.pathname = `/${name}`;
+    await createTestDatabase(admin, name);
+    const c = testClient({ connectionString: u.toString() });
+    await c.connect();
+    try {
+      await expect(runMigrations(u.toString(), { folder })).rejects.toBeInstanceOf(MigrationDriftError);
+      expect((await c.query(`select count(*)::int as n from drizzle.__drizzle_migrations`)).rows[0].n).toBe(0);
+    } finally {
+      await c.end();
+      await dropTestDatabase(admin, name);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("tries a file again when the running application holds its table past the lock timeout, and no other error", async () => {
+    const folder = migrationsUpTo("0001_foundation");
+    const journalFile = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
+    const last = journal.entries[journal.entries.length - 1];
+    const name = `${dbName}_r`;
+    const u = new URL(testUrl);
+    u.pathname = `/${name}`;
+    await createTestDatabase(admin, name);
+    const app = testClient({ connectionString: u.toString() });
+    await app.connect();
+    try {
+      await runMigrations(u.toString(), { folder });
+      journal.entries.push({ ...last, idx: last.idx + 1, when: last.when + 1, tag: "9901_x" });
+      writeFileSync(journalFile, JSON.stringify(journal));
+      writeFileSync(join(folder, "9901_x.sql"), "CREATE TABLE public.step_one (id int);--> statement-breakpoint\nALTER TABLE public.branches ADD COLUMN step_two int;");
+      await app.query("begin");
+      await app.query("select count(*) from public.branches"); // an open read keeps ALTER TABLE out
+      const run = runMigrations(u.toString(), { folder });
+      const settled = await Promise.race([run.then(() => "done", () => "failed"), sleep(6_000).then(() => "waiting")]);
+      expect(settled).toBe("waiting"); // the first try ended at 5 s (55P03)
+      await app.query("commit");
+      await expect(run).resolves.toBeUndefined();
+      const [{ n }] = (await app.query(`select count(*)::int as n from drizzle.__drizzle_migrations`)).rows;
+      expect(n).toBe(journal.entries.length); // recorded once, though it ran twice
+    } finally {
+      await app.end();
+      await dropTestDatabase(admin, name);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("re-running migrations is a no-op", async () => {
     await expect(runMigrations(testUrl)).resolves.toBeUndefined();
   });
@@ -229,7 +356,7 @@ describe("foundation behaviour", () => {
     return r.id;
   }
 
-  it("generates UUIDv7 ids carrying the current millisecond timestamp", async () => {
+  it.skipIf(CLOCK_OFFSET)("generates UUIDv7 ids carrying the current millisecond timestamp", async () => {
     const before = Date.now();
     const [r] = await rows<{ id: string }>(`select uuid_generate_v7()::text as id`);
     const after = Date.now();

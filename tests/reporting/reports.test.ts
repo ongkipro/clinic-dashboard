@@ -14,12 +14,14 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); },
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+  usePathname: () => "/laporan",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => gate.rc, appPool: async () => gate.pool }));
 import { KamusKpiView, parseReport } from "../../src/app/(app)/laporan/kamus-kpi/view";
 import { type ReportKpi, type ReportProps, ReportView, reportState } from "../../src/app/(app)/laporan/_components/report-view";
 import {
-  addMonths, type DispensingFact, type ExamFact, type Invoice, k20, k21, k22, k23, k24, k25, k26, k27, type PaymentFact,
+  addMonths, type DispensingFact, type ExamFact, type Invoice, k20, k21, k22, k23, k24, k25, k26, k27, k28, k29, type PaymentFact,
   type PromoUsageFact, type RequestFact, type SaleReduction, type SurveyFact, type VisitFact,
 } from "../../src/modules/reporting/reports/calculators";
 import { anchor, BY_ID, DICTIONARY, definitionHref, REPORTS, reportsOf } from "../../src/modules/reporting/reports/dictionary";
@@ -39,12 +41,14 @@ import { createLead } from "../../src/modules/crm/leads/leads";
 import { receiveCosted } from "../../src/modules/inventory/costing/costing";
 import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { receiveStock, saveItem, setLevel } from "../../src/modules/inventory/stock";
-import { CHECKS, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
+import { CHECKS, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
+import { handOver } from "../support/hand-over";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { kpi, type KpiResult } from "../../src/modules/reporting/dashboards/dashboards";
 import { fromKpi, fromTargets, loadReport, readKpi, wholeMonth } from "../../src/modules/reporting/reports/live";
 import { decode, read, ReaderShapeError } from "../../src/modules/reporting/reports/readers";
-import { filters as reportFilters, periodLabel as reportPeriod, readersOf, REPORT_IDS, reportIn } from "../../src/app/(app)/laporan/_components/load";
+import { filters as reportFilters, periodLabel as reportPeriod, readersOf, REPORT_IDS, reportIn, sortable } from "../../src/app/(app)/laporan/_components/load";
+import { exportIn } from "../../src/app/(app)/laporan/_components/export";
 import { loadReportPage } from "../../src/app/(app)/laporan/_components/data";
 import { ReportPage, reportBody } from "../../src/app/(app)/laporan/_components/report-page";
 import { kamusBody } from "../../src/app/(app)/laporan/kamus-kpi/body";
@@ -64,15 +68,15 @@ const NONE: Metric = { kind: "unavailable", reason: "no_data" };
 // ── dictionary ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe("KPI dictionary K1–K27 (UX-59)", () => {
   const prd = readFileSync(join(__dirname, "../../tests/contracts/02-prd-contracts.md"), "utf8");
-  const appendix = prd.split("## Appendix A — KPI Dictionary (K1–K27)")[1].split("\n## ")[0];
+  const appendix = prd.split("## Appendix A — KPI Dictionary (K1–K29)")[1].split("\n## ")[0];
   const rows = new Map(appendix.split("\n").filter((l) => /^\| K\d+ \|/.test(l)).map((l) => {
     const c = l.split(" | ").map((x) => x.replace(/^\| /, "").replace(/ \|$/, ""));
     return [c[0], { kpi: c[1], definition: c[2], attribution: c[3], sources: c[4] }] as const;
   }));
 
-  it("has exactly K1–K27, in order, each equal to its Appendix A row", () => {
-    expect(DICTIONARY.map((k) => k.id)).toEqual(Array.from({ length: 27 }, (_, i) => `K${i + 1}`));
-    expect(rows.size).toBe(27);
+  it("has exactly K1–K29, in order, each equal to its Appendix A row", () => {
+    expect(DICTIONARY.map((k) => k.id)).toEqual(Array.from({ length: 29 }, (_, i) => `K${i + 1}`));
+    expect(rows.size).toBe(29);
     for (const k of DICTIONARY) expect(k.spec, k.id).toEqual(rows.get(k.id));
   });
 
@@ -81,9 +85,10 @@ describe("KPI dictionary K1–K27 (UX-59)", () => {
       expect(k.label, k.id).toBe(k.spec.kpi); // Appendix A labels are already Bahasa Indonesia
       for (const f of [k.definition, k.attribution, k.sources]) expect(f.length, k.id).toBeGreaterThan(3);
       expect(k.definition, k.id).not.toBe(k.spec.definition);
-      expect(k.version).toBe(1);
+      expect([k.version, k.since], k.id).toEqual(["K4", "K12", "K17"].includes(k.id) ? [2, "2026-12-24"] : [1, undefined]); // 0235: a new definition counts from a day
     }
     expect(BY_ID.get("K7")!.markers.map((m) => m.kind)).toContain("estimasi");
+    expect(DICTIONARY.filter((k) => k.markers.some((m) => m.kind === "draf")).map((k) => k.id)).toEqual(["K28", "K29"]);
     expect(BY_ID.get("K11")!.versionedBy).toBe("SET-22");
     expect(BY_ID.get("K21")!.versionedBy).toBe("SET-22");
     // store words never appear (P-13 glossary)
@@ -210,10 +215,10 @@ describe("K23 Penjualan dan uang masuk per shift", () => {
     // SH1: K3 555,000 + 1,500,000 = 2,055,000; K1 2,055,000. SH2: K3 3,000,000 (I4, I5 not sales; I6 void); K1 3,000,000 − 333,000.
     // SH3 (B): 900,000 / 900,000. Tanpa shift (A): I9 100,000; no payment.
     expect(k23(shifts, invoices, payments, refunds, P).rows).toEqual([
-      { shift: "SH1", branch: "A", k3: M(2_055_000), k1: M(2_055_000) },
-      { shift: "SH2", branch: "A", k3: M(3_000_000), k1: M(2_667_000) },
-      { shift: "SH3", branch: "B", k3: M(900_000), k1: M(900_000) },
-      { shift: null, branch: "A", k3: M(100_000), k1: M(0) },
+      { shift: "SH1", branch: "A", day: "2026-10-02", k3: M(2_055_000), k1: M(2_055_000) },
+      { shift: "SH2", branch: "A", day: "2026-10-04", k3: M(3_000_000), k1: M(2_667_000) },
+      { shift: "SH3", branch: "B", day: "2026-10-10", k3: M(900_000), k1: M(900_000) },
+      { shift: null, branch: "A", day: null, k3: M(100_000), k1: M(0) },
     ]);
   });
   it("R3 161ff9b9 F1 (pure): an overnight shift opened before the period is a row when it carries in-period facts, once; not otherwise", () => {
@@ -221,7 +226,7 @@ describe("K23 Penjualan dan uang masuk per shift", () => {
     const inv: Invoice[] = [{ id: "IN", branch: "A", patient: "P", day: "2026-10-01", state: "issued", shift: "SHN", lines: [{ kind: "product", value: 250_000 }] }];
     const pay: PaymentFact[] = [{ branch: "A", day: "2026-10-01", shift: "SHN", amount: 250_000, method: "cash", simulated: false },
       { branch: "A", day: "2026-10-01", shift: "SHN", amount: 50_000, method: "cash", simulated: false }];
-    expect(k23(night, inv, pay, [{ branch: "A", day: "2026-10-01", shift: "SHN", amount: 50_000 }], P).rows).toEqual([{ shift: "SHN", branch: "A", k3: M(250_000), k1: M(250_000) }]);
+    expect(k23(night, inv, pay, [{ branch: "A", day: "2026-10-01", shift: "SHN", amount: 50_000 }], P).rows).toEqual([{ shift: "SHN", branch: "A", day: "2026-09-30", k3: M(250_000), k1: M(250_000) }]);
     expect(k23([...night, ...night], inv, pay, [], P).rows).toHaveLength(1); // listed once even if the reader repeats it
     expect(k23(night, [], [], [], P).rows).toEqual([]); // no in-period fact: not a row of this period
     expect(k23(night, [{ ...inv[0], day: "2026-09-30" }], [], [], P).rows).toEqual([]); // its only fact before the period
@@ -231,7 +236,7 @@ describe("K23 Penjualan dan uang masuk per shift", () => {
     const auto = [{ id: "SHX", branch: "A", day: "2026-10-15" }];
     const paid: PaymentFact[] = [{ branch: "A", day: "2026-10-15", shift: "SHX", amount: 200_000, method: "cash", simulated: false }];
     const r = k23(auto, pre, paid, [], P).rows;
-    expect(r).toEqual([{ shift: "SHX", branch: "A", k3: M(0), k1: M(200_000) }, { shift: null, branch: "A", k3: M(200_000), k1: M(0) }]);
+    expect(r).toEqual([{ shift: "SHX", branch: "A", day: "2026-10-15", k3: M(0), k1: M(200_000) }, { shift: null, branch: "A", day: null, k3: M(200_000), k1: M(0) }]);
     expect(r.reduce((x, y) => x + (y.k3 as { rupiah: number }).rupiah, 0)).toBe(r.reduce((x, y) => x + (y.k1 as { rupiah: number }).rupiah, 0));
   });
 });
@@ -318,6 +323,25 @@ describe("K27 Aktivitas dokter", () => {
   });
 });
 
+describe("K28 Waktu tunggu pasien and K29 Pemakaian ruang dan alat (draft)", () => {
+  it("K28: the median over the visits already cared for; the waiting ones are said, not measured; care stamped before check-in waits 0", () => {
+    const v = (min: number | null, branch = "A", day = "2026-10-02") => ({ branch_id: branch, day, checked_in_at: "2026-10-02T09:00:00+07:00", care_at: min === null ? null : new Date(Date.parse("2026-10-02T09:00:00+07:00") + min * 60_000).toISOString() });
+    const d = decode.k28({ from: P.from, to: P.to, visits: [v(10), v(30), v(null), v(20, "B"), v(-5), v(500, "A", "2026-11-01")] });
+    expect(k28(d.vs, d.period)).toEqual({ wait: D(15 * 60), cared: 4, visits: 5 }); // -5→0, 10, 20, 30
+    expect(k28(d.vs, d.period, "B")).toEqual({ wait: D(1200), cared: 1, visits: 1 });
+    expect(k28([], P)).toEqual({ wait: { kind: "unavailable", reason: "no_data" }, cared: 0, visits: 0 });
+  });
+  it("K29: rooms and devices apart; one without an open minute has no share and is not in the total", () => {
+    const x = (kind: string, id: string, booked: number, open: number) => ({ kind, id, branch_id: "A", label: id, device_type: kind === "device" ? "laser" : null, booked, open });
+    const r = k29(decode.k29({ resources: [x("room", "R1", 60, 480), x("room", "R2", 0, 480), x("room", "R3", 30, 0), x("device", "D1", 120, 480)] }));
+    expect([r.rooms, r.devices]).toEqual([R(60, 960), R(120, 480)]);
+    expect(r.rows.map((y) => y.use)).toEqual([R(60, 480), R(0, 480), { kind: "unavailable", reason: "no_data" }, R(120, 480)]);
+    const idle = k29(decode.k29({ resources: [x("room", "R1", 0, 480), x("device", "D1", 5, 480)] })); // no booking named a room: unknown, not 0%
+    expect([idle.rooms, idle.rows[0].use, idle.devices]).toEqual([{ kind: "unavailable", reason: "no_data" }, { kind: "unavailable", reason: "no_data" }, R(5, 480)]);
+    expect(() => decode.k29({ resources: [x("staff", "S1", 1, 1)] })).toThrow(ReaderShapeError);
+  });
+});
+
 // ── K20–K27 reader payloads (slice 4): the JSON each report_kNN returns, decoded at the boundary, gives the SAME fixture numbers
 // through the same calculator (the SQL migration is pending a slot; its DB proof runs on a throwaway database, see the handoff).
 describe("K20–K27 reader boundary (decode → calculator = fixture)", () => {
@@ -355,8 +379,8 @@ describe("K20–K27 reader boundary (decode → calculator = fixture)", () => {
         { branch_id: "B", day: "2026-10-10", shift_id: "SH3", amount: 900_000, method: "transfer", simulated: false }],
       cash_refunds: [{ branch_id: "A", day: "2026-10-09", shift_id: "SH2", amount: 333_000 }] });
     expect(k23(d.shifts, d.invoices, d.payments, d.refunds, d.period).rows).toEqual([
-      { shift: "SH1", branch: "A", k3: M(2_055_000), k1: M(2_055_000) }, { shift: "SH2", branch: "A", k3: M(3_000_000), k1: M(2_667_000) },
-      { shift: "SH3", branch: "B", k3: M(900_000), k1: M(900_000) }, { shift: null, branch: "A", k3: M(100_000), k1: M(0) }]);
+      { shift: "SH1", branch: "A", day: "2026-10-02", k3: M(2_055_000), k1: M(2_055_000) }, { shift: "SH2", branch: "A", day: "2026-10-04", k3: M(3_000_000), k1: M(2_667_000) },
+      { shift: "SH3", branch: "B", day: "2026-10-10", k3: M(900_000), k1: M(900_000) }, { shift: null, branch: "A", day: null, k3: M(100_000), k1: M(0) }]);
   });
   it("K24 / K25 / K26 / K27 decode to the calculator inputs", () => {
     const d24 = decode.k24({ from: P.from, to: P.to, dispensings: [
@@ -367,7 +391,10 @@ describe("K20–K27 reader boundary (decode → calculator = fixture)", () => {
       { promo: "HEMAT", code: "HEMAT", version: "v1", version_no: 1, branch_id: "A", state: "consumed", day: "2026-10-02", discount: 50_000, line_value: 450_000, refunded_in_period: 0 },
       { promo: "HEMAT", code: "HEMAT", version: "v1", version_no: 1, branch_id: "A", state: "consumed", day: "2026-10-03", discount: 50_000, line_value: 950_000, refunded_in_period: "950000" }] });
     expect(k25(d25.us, d25.period)).toEqual([{ promo: "HEMAT", version: "v1", uses: C(2), discount: M(100_000), k3: M(450_000) }]);
-    expect(d25.labels.get("v1")).toBe("HEMAT v1");
+    expect(d25.labels.get("v1")).toBe("HEMAT"); // the rule number is said only when several rules of the code are in the period
+    const two = decode.k25({ from: P.from, to: P.to, usages: [["v1", 1], ["v2", 2]].map(([version, version_no]) => (
+      { promo: "HEMAT", code: "HEMAT", version, version_no, branch_id: "A", state: "consumed", day: "2026-10-02", discount: 50_000, line_value: 450_000, refunded_in_period: 0 })) });
+    expect([two.labels.get("v1"), two.labels.get("v2")]).toEqual(["HEMAT (aturan ke-1)", "HEMAT (aturan ke-2)"]);
     const d26 = decode.k26({ from: P.from, to: P.to, surveys: [5, 4, 2, 1, 5].map((score, i) => ({ branch_id: "A", day: `2026-10-0${i + 1}`, score })) });
     expect(k26(d26.ss, d26.period).average).toEqual({ kind: "score", hundredths: 340 });
     const d27 = decode.k27({ from: P.from, to: P.to, as_of: "2026-11-01T00:00:00+07:00", doctors: { D1: "Dr. Sintetis" },
@@ -401,7 +428,7 @@ describe("report page filters (laporan/_components/load.ts)", () => {
       expect(reportFilters(q, now), JSON.stringify(q)).toMatchObject({ from: "2026-11-01", to: "2026-11-21", preset: "bulan-ini" });
     }
     expect(reportFilters({ cabang: "x' or 1=1" }, now).branch).toBeNull();
-    expect(reportPeriod({ from: "2026-10-01", to: "2026-10-31" })).toBe("1 Oktober 2026 – 31 Oktober 2026");
+    expect(reportPeriod({ from: "2026-10-01", to: "2026-10-31" })).toBe("1 Okt 2026 – 31 Okt 2026");
   });
 });
 
@@ -409,12 +436,12 @@ describe("report page filters (laporan/_components/load.ts)", () => {
 const SENTINEL = ["Pasien Sentinel", "081299990000", "Diagnosis Sentinel L70.0", "Catatan klinis sentinel"];
 const props = (kpis: ReportKpi[], rows: Record<string, string | Metric>[] = []): ReportProps => ({
   title: "Laporan Pasien",
-  period: { label: "Oktober 2026", chips: [{ label: "Bulan ini", href: "/laporan/pasien?periode=bulan", active: true }, { label: "Bulan lalu", href: "/laporan/pasien?periode=bulan-lalu" }] },
-  branches: [{ label: "Semua Cabang", href: "/laporan/pasien", active: true }, { label: "Cabang A", href: "/laporan/pasien?cabang=a" }],
+  period: { label: "Oktober 2026", from: "2026-10-01", to: "2026-10-31" },
+  filter: { path: "/laporan/pasien", from: "2026-10-01", to: "2026-10-31", max: "2026-10-31", branches: [{ id: "a", name: "Cabang A" }, { id: "b", name: "Cabang B" }], branchId: null },
   generatedAt: "2026-10-31T17:00:00Z",
   exportHref: "/laporan/pasien/ekspor",
   kpis,
-  table: { caption: "Pasien teratas", columns: [{ id: "kode", label: "Kode pasien" }, { id: "ltv", label: "LTV (K22)", numeric: true }], rows },
+  table: { caption: "Pasien teratas", columns: [{ id: "kode", label: "Kode pasien" }, { id: "ltv", label: "Total penjualan", numeric: true }], rows },
   clearHref: "/laporan/pasien",
 });
 const html = (p: ReportProps, s: Parameters<typeof ReportView>[0]["state"]) => renderToStaticMarkup(ReportView({ props: p, state: s }));
@@ -422,38 +449,54 @@ const html = (p: ReportProps, s: Parameters<typeof ReportView>[0]["state"]) => r
 describe("Scenario PR-95: report definition", () => {
   it("Laporan Pasien → definition of churn → the Kamus KPI entry", () => {
     const k21v = k21([{ patient: "P1", branch: "A", day: "2026-06-01" }, { patient: "P2", branch: "A", day: "2026-10-20" }], "2026-10-31");
-    const h = html(props([{ id: "K21", metric: k21v.churn, basis: "12 bulan terakhir, batas 90 hari (SET-22)" }]), { kind: "ok" });
-    const href = h.match(/href="([^"]+)"[^>]*aria-label="Definisi Churn \(K21\)"|aria-label="Definisi Churn \(K21\)"[^>]*href="([^"]+)"/);
+    const h = html(props([{ id: "K21", metric: k21v.churn, basis: "1 dari 2 pasien aktif" }]), { kind: "ok" });
+    const href = h.match(/href="([^"]+)"[^>]*aria-label="Definisi Pasien tidak kembali"|aria-label="Definisi Pasien tidak kembali"[^>]*href="([^"]+)"/);
     const target = href?.[1] ?? href?.[2];
     expect(target).toBe("/laporan/kamus-kpi#k21");
-    const kamus = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok" } }));
+    const kamus = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner" } }));
     const entry = kamus.split(`id="${anchor("K21")}"`)[1].split("</article>")[0];
-    expect(entry).toContain("Churn");
+    expect(entry).toContain("Pasien tidak kembali");
     expect(entry).toContain(BY_ID.get("K21")!.definition.replaceAll('"', "&quot;"));
     expect(entry).toContain("Cabang kunjungan terakhir");
-    expect(entry).toContain("SET-22");
+    expect(entry).toContain("Kunjungan kedua dan pasien tidak kembali"); // the setting by its name in Pengaturan, not its code
     expect(entry).toContain('href="/laporan/pasien"');
   });
 });
 
 describe("Kamus KPI view (UX-59)", () => {
-  const h = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok" } }));
+  const h = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner" } }));
   it("lists K1–K27 with formula, attribution, source, version and markers", () => {
-    expect(h.match(/<article /g)).toHaveLength(27);
+    expect(h.match(/<article /g)).toHaveLength(29);
     for (const k of DICTIONARY) expect(h).toContain(`id="${anchor(k.id)}"`);
-    expect(h.match(/Versi 1/g)).toHaveLength(27);
-    expect(h).toContain("Draf definisi");
+    expect(h.match(/Versi 1/g)).toHaveLength(26);
+    expect(h.match(/masih rancangan dan dapat berubah/g)).toHaveLength(2); // K28 and K29 say they are a draft
+    expect(h.match(/Versi 2/g)).toHaveLength(3);
+    expect(h).not.toMatch(/Definisi sementara|menunggu persetujuan|perlu keputusan/); // question 7: fixed on 24 December 2026
+    expect(h).toContain("Ditetapkan 24 Desember 2026, kecuali yang bertanda Rancangan. Perubahan dibuat sebagai versi baru dengan tanggal.");
+    expect(BY_ID.get("K14")!.definition).toContain("Hanya lead yang masuk pada jam buka");
+    // codes stay in each entry's own "Kode" line: no setting, decision or KPI code in a definition or a note
+    for (const k of DICTIONARY) for (const x of [k.label, k.definition, k.attribution, k.sources]) expect(x, k.id).not.toMatch(/\bK\d+\b|SET-|\b[A-Z]-\d+/);
+    expect(h.match(/<details/g)).toHaveLength(29);
+    expect(h).not.toMatch(/<details[^>]* open/); // closed until asked for
     expect(h).toContain("Estimasi");
     expect(h.match(/<main/g)).toHaveLength(1);
-    // T-116 mount (browser run, 200 % text): the columns follow the page's own text column (a container query), never the viewport — a viewport switch put two columns at 1180 px with 200 % text
-    // and the entries overflowed by 139 px (WCAG 1.4.10). The viewport breakpoints of this view are gone.
-    expect(h).toContain("@min-[48em]:grid-cols-2");
+    // T-116 mount (browser run, 200 % text): the label column follows the entry's own width (a container query), never the viewport (WCAG 1.4.10).
     expect(h).toContain("@min-[30em]:grid-cols-[10rem_minmax(0,1fr)]");
-    expect(h).not.toMatch(/min-\[(700|1180)px\]/);
+    expect(h.split("<article ").slice(1).join("")).not.toMatch(/min-\[(700|1180)px\]/);
+  });
+  it("searches name, definition and code; a single match is open; no match offers the way back", () => {
+    const found = (q: string, report?: ReportId) => renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner", q, report } }));
+    const ids = (x: string) => [...x.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1]);
+    expect(ids(found("TIDAK KEMBALI"))).toEqual(["K21"]);
+    expect(found("tidak kembali")).toMatch(/<details[^>]* open/);
+    expect(ids(found("k21"))).toEqual(["K21"]);
+    expect(ids(found("churn", "stok"))).toEqual([]);
+    expect(found("<b>")).toMatch(/Tidak ada angka yang cocok dengan &quot;&lt;b&gt;&quot;\..*href="\/laporan\/kamus-kpi"[^>]*>Hapus Filter/);
+    expect(found("a", "pasien")).toContain('href="/laporan/kamus-kpi?laporan=stok&amp;cari=a"'); // the other report keeps the search
   });
   it("filters by report; loading and permission states", () => {
-    const f = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", report: parseReport("operasional") } }));
-    expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K12", "K20", "K23", "K24"]);
+    const f = renderToStaticMarkup(KamusKpiView({ state: { kind: "ok", role: "owner", report: parseReport("operasional") } }));
+    expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K12", "K20", "K23", "K24", "K28", "K29"]);
     expect(parseReport("tidak-ada")).toBeUndefined();
     expect(parseReport("__proto__")).toBeUndefined();
     const l = renderToStaticMarkup(KamusKpiView({ state: { kind: "loading" } }));
@@ -471,22 +514,23 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     for (const id of MOUNTED) {
       const m = await import(`../../src/app/(app)/laporan/${id}/page`);
       expect(Object.keys(m).sort(), id).toEqual(["default", "metadata"]);
-      expect(m.metadata.title, id).toBe(`${REPORTS[id].title} — Clinic Dashboard`);
+      expect(m.metadata.title, id).toBe(REPORTS[id].title);
       const el = m.default({ searchParams: Promise.resolve({}) });
       expect([el.type, el.props.report], id).toEqual([ReportPage, id]); // a copy-pasted route would name another report
     }
     const k = await import("../../src/app/(app)/laporan/kamus-kpi/page");
     expect(Object.keys(k).sort()).toEqual(["default", "metadata"]);
-    expect(k.metadata.title).toBe("Kamus KPI — Clinic Dashboard");
+    expect(k.metadata.title).toBe("Kamus KPI");
   });
 
-  it("the family of routes is exactly the dictionary's plus Kamus KPI and the HYG-NAV-3 routes (atribusi, audit, terjadwal)", () => {
+  it("the family of routes is exactly the dictionary's plus Kamus KPI and the HYG-NAV-3 routes (atribusi, audit, terjadwal), gratis (P06) and the reports of PF-4, PF-6, PF-8 and GF-4", () => {
     const dir = join(__dirname, "../../src/app/(app)/laporan");
     const all = readdirSync(dir, { recursive: true }) as string[];
     const folders = (file: string) => all.filter((f) => new RegExp(`(^|/)${file}\\.tsx$`).test(f)).map((f) => f.replace(new RegExp(`/${file}\\.tsx$`), "")).sort();
     const reports = (Object.keys(REPORTS) as ReportId[]).sort();
-    const nav3 = ["atribusi", "audit", "terjadwal"];
-    expect(folders("page")).toEqual([...reports, "kamus-kpi", ...nav3].sort());
+    const nav3 = ["atribusi", "audit", "gratis", "laba-cabang", "paket", "pasien-hilang", "terjadwal"];
+    expect(folders("page").filter((f) => f !== "page.tsx")).toEqual([...reports, "kamus-kpi", ...nav3, "stok/pemakaian", "stok/pemakaian/rincian"].sort()); // Pemakaian Bahan: a tab of Laporan Stok, with its boundary
+    expect(folders("page")).toContain("page.tsx"); // the list of them, /laporan (19 §2.13)
     expect(folders("error")).toEqual([...reports, "kamus-kpi", ...nav3].sort()); // kamus-kpi has its own boundary (F1-24)
     for (const id of reports) expect(REPORTS[id].href, id).toBe(`/laporan/${id}`); // the nav row and the dictionary name the same path as the folder
   });
@@ -508,8 +552,8 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
       const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry });
       expect(el.props.retry, id).toBe(retry);
       const out = renderToStaticMarkup(el);
-      expect(out, id).toContain(`<h1 class="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">${REPORTS[id].title.replaceAll("&", "&amp;")}</h1>`);
-      expect(out, id).toContain("Laporan belum bisa dimuat. Tidak ada yang berubah.");
+      expect(out.match(/<h1[^>]*>(.*?)<\/h1>/)?.[1], id).toBe(REPORTS[id].title.replaceAll("&", "&amp;")); // PageTitle's h1
+      expect(out, id).toContain("Laporan belum bisa dimuat.");
       expect(out, id).toContain('role="alert"');
       expect(out, id).toContain("Coba Lagi");
       expect(out, id).not.toContain("rahasia");
@@ -540,8 +584,13 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     expect([...KAMUS_ROLES].sort()).toEqual(["auditor", "central_cs", "finance", "manager", "marketing", "owner", "pharmacist", "purchasing"]); // the nav row "O F M MK CS PH PU AU"
     for (const r of KAMUS_ROLES) {
       gate.rc = ctxOf(r);
-      expect(renderToStaticMarkup(await kamusBody(Promise.resolve({}))).match(/<article /g), r).toHaveLength(27);
+      expect(renderToStaticMarkup(await kamusBody(Promise.resolve({}))).match(/<article /g), r).toHaveLength(29);
     }
+    // N13: a report the reader has is a link, another one only its name.
+    gate.rc = ctxOf("purchasing");
+    const mine = renderToStaticMarkup(await kamusBody(Promise.resolve({})));
+    expect([...new Set([...mine.matchAll(/href="(\/laporan\/[a-z]+)"/g)].map((m) => m[1]))]).toEqual(["/laporan/stok"]);
+    expect(mine).toMatch(new RegExp(`<span[^>]*>${REPORTS.penjualan.title.replace("&", "&amp;")}</span>`));
     gate.rc = ctxOf("fo_cashier");
     const no = renderToStaticMarkup(await kamusBody(Promise.resolve({})));
     expect(no).toContain("Anda tidak memiliki akses ke Kamus KPI.");
@@ -549,7 +598,7 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     gate.rc = ctxOf("owner");
     const f = renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "pasien" })));
     expect([...f.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K10", "K11", "K21", "K22"]);
-    expect(renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "tidak-ada" }))).match(/<article /g)).toHaveLength(27);
+    expect(renderToStaticMarkup(await kamusBody(Promise.resolve({ laporan: "tidak-ada" }))).match(/<article /g)).toHaveLength(29);
     gate.rc = { kind: "redirect", to: "/masuk" };
     await expect(kamusBody(Promise.resolve({}))).rejects.toThrow("NEXT_REDIRECT /masuk");
     gate.rc = { kind: "blocked", accountId: "x" };
@@ -602,6 +651,20 @@ describe("Report view (UX-38): states, unavailable ≠ 0, no clinical content", 
     { id: "K22", label: "LTV rata-rata", metric: pending, basis: "Sejak kunjungan pertama" },
     { id: "K26", metric: { kind: "score", hundredths: 340 }, basis: "5 survei" },
   ];
+  it("shows a patient's name and record number in one cell; without the name (marketing) the number alone", () => {
+    const table = (ids: string[], row: Record<string, string>) => {
+      const p = props(kpis, []);
+      return html({ ...p, table: { caption: "Pasien teratas", columns: ids.map((id) => ({ id, label: id })), rows: [row] } }, { kind: "ok" });
+    };
+    const owner = table(["mrn", "name"], { mrn: "RM-7", name: "Sari Contoh" });
+    expect(owner.match(/<th [^>]*scope="col"/g)).toHaveLength(1);
+    expect(owner).toContain("Sari Contoh");
+    expect(owner).toContain("RM-7");
+    const marketing = table(["mrn"], { mrn: "RM-7" });
+    expect(marketing.match(/<th [^>]*scope="col"/g)).toHaveLength(1);
+    expect(marketing).toContain("RM-7");
+  });
+
   it("renders values, unavailable distinct from Rp0, export, period, last generated, definitions", () => {
     const h = html(props(kpis, [{ kode: "PSN-0001", ltv: M(3_500_000) }, { kode: "PSN-0002", ltv: pending }]), { kind: "ok" });
     expect(h).toContain("Rp944.400");
@@ -616,9 +679,20 @@ describe("Report view (UX-38): states, unavailable ≠ 0, no clinical content", 
     for (const id of ["k20", "k22", "k26"]) expect(h).toContain(`href="/laporan/kamus-kpi#${id}"`);
     // the table/list switch follows the CONTAINER's text size, never the viewport (WCAG 1.4.10: no sideways scroll at 200 % text)
     expect(h).toContain("@container");
-    expect(h).toContain("@min-[48em]:block");
-    expect(h).toContain("@min-[48em]:hidden");
-    expect(h).not.toContain("min-[700px]");
+    expect(h).toContain("@min-[32em]:block"); // up to three columns; wider tables wait for more room
+    expect(h).toContain("@min-[32em]:hidden");
+    expect(h.slice(h.indexOf("</header>"))).not.toContain("min-[700px]"); // the page header is shared and follows the window
+  });
+  it("sortable: ?urut orders one complete table by the number, not its text; unavailable last both ways; another table's key changes nothing (UX4D-09)", () => {
+    const rp = (rupiah: number) => ({ kind: "money", rupiah }) as const;
+    const t = { caption: "X", columns: [{ id: "c", label: "Cabang" }, { id: "u", label: "Uang", numeric: true }], rows: [{ c: "A", u: rp(900) }, { c: "B", u: "-" }, { c: "C", u: rp(1_000) }] };
+    const order = (urut?: string) => sortable(t, "cabang", urut, (u) => `/x?urut=${u}`).rows.map((r) => r.c).join("");
+    expect([order(), order("cabang.u.turun"), order("cabang.u.naik"), order("cabang.c.turun"), order("utama.u.turun"), order("cabang.zz.naik")]).toEqual(["ABC", "CAB", "ACB", "CBA", "ABC", "ABC"]);
+    // a count of 1.000 or more sorts by its number too (Laporan Stok, Per cabang)
+    const n = { caption: "X", columns: t.columns, rows: [900, 1_200, 0].map((v) => ({ c: String(v), u: { kind: "count", value: v } as const })) };
+    expect(sortable(n, "cabang", "cabang.u.turun", (u) => u).rows.map((r) => r.c)).toEqual(["1200", "900", "0"]);
+    const cols = sortable(t, "cabang", "cabang.u.turun", (u) => `/x?urut=${u}`).columns;
+    expect(cols.map((c) => [c.sort?.href, c.sort?.dir])).toEqual([["/x?urut=cabang.c.naik", undefined], ["/x?urut=cabang.u.naik", "descending"]]);
   });
   it("omits Unduh when the role may not export", () => {
     expect(html({ ...props(kpis), exportHref: undefined }, { kind: "ok" })).not.toContain("Unduh");
@@ -689,9 +763,16 @@ describe("fromKpi: units, ratios and unavailable semantics (crafted reader paylo
     const k = fromKpi("K14", kr({ extra: { leads: 4, answered: 3, median_minutes: 10.5, within_15m: 1, within_sla: 2, sla_minutes: 30,
       sla_mix: [{ minutes: 15, leads: 2, within: 1 }, { minutes: 30, leads: 2, within: 1 }] } }));
     expect(k.map((x) => x.metric)).toEqual([D(630), R(1, 4), R(2, 4)]);
-    expect(k[2].basis).toContain("SLA 15 menit: 1 dari 2 · SLA 30 menit: 1 dari 2");
+    expect(k[2].basis).toContain("Batas 15 menit: 1 dari 2 · Batas 30 menit: 1 dari 2");
     expect(k.map((x) => `${x.label} ${x.basis}`).join(" ")).not.toMatch(/≤ 30 menit/);
     expect(fromKpi("K14", kr({ extra: { leads: 0, answered: 0, median_minutes: null, within_15m: 0, within_sla: 0, sla_minutes: 15, sla_mix: [] } }))[0].metric).toEqual(NONE);
+  });
+  it("the line under a figure names what the reader counted: leads in opening hours (K14), the second visit's day limit (K11), commission owed at the end of the period (K17)", () => {
+    const k14 = { leads: 4, answered: 3, median_minutes: 10, within_15m: 1, within_sla: 2, sla_minutes: 15, sla_mix: [] };
+    expect(fromKpi("K14", kr({ extra: k14 })).slice(0, 2).map((k) => k.basis)).toEqual(["3 dari 4 lead pada jam buka sudah dijawab", "1 dari 4 lead pada jam buka"]);
+    expect(fromKpi("K14", kr({ extra: { ...k14, leads: 0 } }))[0].basis).toContain("jam buka");
+    expect(fromKpi("K11", kr({ by_dim: { new: 4, second_visit: 1 } }))[0].basis).toBe("1 dari 4 pasien baru datang lagi dalam 60 hari, atau batas lain bila diubah di Pengaturan");
+    expect(fromKpi("K17", kr({ total: 1 }))[0].basis).toBe("Hak komisi yang belum dibayar, per 31 Okt 2026");
   });
   it("K18 is three counts; reader bigints that arrive as strings stay exact", () => {
     expect(fromKpi("K18", kr({ by_dim: { below_min: 1, expiring: 1, variance: 1 } })).map((k) => k.metric)).toEqual([C(1), C(1), C(1)]);
@@ -707,7 +788,7 @@ describe("fromKpi: units, ratios and unavailable semantics (crafted reader paylo
       rows: [row(true, 6_000_000, 5_122_000), row(true, 2_000_000, 0), row(true, null, 900_000), row(false, 1_000_000, 1)] });
     expect(t.map((k) => k.metric)).toEqual([R(5_122_000, 8_000_000), M(5_122_000)]);
     expect(t.map((k) => show(k.metric))).toEqual(["64,0%", "Rp5.122.000"]);
-    expect(t[0].basis).toContain("2 BC dengan target · 2026-10");
+    expect(t[0].basis).toContain("2 BC dengan target · Oktober 2026");
     expect(fromTargets({ role: "owner", period: "2026-10", period_kind: "bulanan", branch_id: null, can_set: true, rows: [] })[0].metric).toEqual(NONE);
   });
   it("wholeMonth: only a full calendar month maps to a target period", () => {
@@ -849,7 +930,7 @@ describe("loadReport on the real readers (PostgreSQL; role scoping, branch scope
     const a = await as(OWN, (db) => loadReport(db, "staf", { ...month(), branchId: A.b1 }));
     expect(k17(a)).toEqual({ kind: "unavailable", reason: "branch_unattributed" });
     expect(show(k17(a))).toBe("Belum dapat dihitung per cabang");
-    expect(a.kpis.find((k) => k.id === "K17")!.basis).toContain("Komisi yang sudah dibayar tidak tercatat per cabang");
+    expect(a.kpis.find((k) => k.id === "K17")!.basis).toContain("Komisi dari batch lama yang sudah dibayar hanya tercatat untuk seluruh klinik");
     // implicit scope: a manager is bound to its branch by the reader even without a branch filter
     expect(k17(await as(MGR, (db) => loadReport(db, "staf", month())))).toEqual({ kind: "unavailable", reason: "branch_unattributed" });
     // a branch with no commission at all is still not provably Rp0 owed (a payment may be unattributed there too): unavailable, not Rp0
@@ -948,8 +1029,8 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     // and 800,000 cash. FOB had no open shift: cash_shift_for auto-opens it AT THE PAYMENT, after the invoice was issued, so B's invoice is
     // "tanpa shift" (K3 200,000, K1 0) while its 200,000 cash sits in the auto-opened shift (K3 0). Nothing disappears: K3 and K1 both total.
     const k23 = await as(OWN, (db) => read.k23(db, { from: d, to: d }));
-    expect(k23.rows.find((r) => r.shift === shiftA)).toEqual({ shift: shiftA, branch: A.b1, k3: M(800_000), k1: M(800_000) });
-    expect(k23.rows.filter((r) => r.shift === null)).toEqual([{ shift: null, branch: A.b2, k3: M(200_000), k1: M(0) }]);
+    expect(k23.rows.find((r) => r.shift === shiftA)).toEqual({ shift: shiftA, branch: A.b1, day: d, k3: M(800_000), k1: M(800_000) });
+    expect(k23.rows.filter((r) => r.shift === null)).toEqual([{ shift: null, branch: A.b2, day: null, k3: M(200_000), k1: M(0) }]);
     expect(k23.rows.find((r) => r.branch === A.b2 && r.shift !== null)).toMatchObject({ k3: M(0), k1: M(200_000) });
     expect(k23.rows.reduce((s, r) => s + (r.k3 as { rupiah: number }).rupiah, 0)).toBe(1_000_000);
     expect(k23.rows.reduce((s, r) => s + (r.k1 as { rupiah: number }).rupiah, 0)).toBe(1_000_000);
@@ -971,6 +1052,56 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect((await as(MK, (db) => read.k25(db, { from: d, to: d }))).rows).toEqual([]);
     expect(await as(MK, (db) => read.k26(db, { from: d, to: d }))).toEqual({ average: { kind: "unavailable", reason: "no_data" }, low: { kind: "unavailable", reason: "no_data" }, responses: C(0) });
     expect((await as(FIN, (db) => read.k27(db, { from: d, to: d }))).rows).toEqual([]);
+  });
+
+  it("K28 / K29: check-in to first care and booked against open minutes on a past day; roles, branches and tenants as the report", async () => {
+    const t = await tenant("PT Laporan Tunggu"); const o = await person(t, "owner"); const m = await person(t, "manager", t.b1); const doc = await person(t, "doctor", t.b1);
+    const D1 = "2026-10-05"; // a Monday
+    const at = (hm: string, b = "+07:00") => `${D1}T${hm}:00${b}`;
+    const one = async (sql: string, v: unknown[]) => (await h.admin.query(sql, v)).rows[0]?.id as string;
+    const svc = await one(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'RP-TGU', $2) returning id`, [t.tenantId, o.staffId]);
+    const cv = await one(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, reason, created_by, created_as)
+      values ($1, $2, 1, 'active', 'Layanan Tunggu', 'exempt_medical', 'Jasa medis', 100000, 'Layanan baru', $3, 'owner') returning id`, [t.tenantId, svc, o.staffId]);
+    await h.admin.query(`insert into branch_hours (tenant_id, branch_id, weekday, opens, closes) values ($1, $2, 1, '09:00', '12:00'), ($1, $2, 1, '13:00', '18:00')`, [t.tenantId, t.b1]);
+    const room = await one(`insert into rooms (tenant_id, branch_id, name, kind, created_at) values ($1, $2, 'Ruang Uji', 'treatment', '2026-09-01') returning id`, [t.tenantId, t.b1]);
+    const late = await one(`insert into rooms (tenant_id, branch_id, name, kind, created_at) values ($1, $2, 'Ruang Baru', 'treatment', '2026-10-06T00:00:00+07:00') returning id`, [t.tenantId, t.b1]);
+    const dev = await one(`insert into branch_devices (tenant_id, branch_id, device_type, label, created_at) values ($1, $2, 'laser', 'Laser Uji', '2026-09-01') returning id`, [t.tenantId, t.b1]);
+    await seedRaw(["branch_closures", "appointments", "resource_reservations", "visits", "examinations"], async () => {
+      await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, from_time, until_time, reason, created_by) values ($1, $2, $3, '11:00', '14:00', 'Listrik padam', $4)`, [t.tenantId, t.b1, D1, o.staffId]);
+      const ap = async (state: string, from: string, to: string) => one(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, state_reason, state_changed_at, state_changed_by, channel, created_by, created_as)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, case when $8 = 'cancelled' then 'Batal uji' end, case when $8 <> 'booked' then now() end, case when $8 <> 'booked' then $5::uuid end, 'staff', $5, 'owner') returning id`, [t.tenantId, t.b1, await patient(t, t.b1), cv, doc.staffId, at(from), at(to), state]);
+      const hold = (a: string, kind: string, id: string, from: string, to: string, active: boolean) =>
+        h.admin.query(`insert into resource_reservations (tenant_id, branch_id, appointment_id, kind, resource_id, starts_at, ends_at, active) values ($1, $2, $3, $4, $5, $6, $7, $8)`, [t.tenantId, t.b1, a, kind, id, at(from), at(to), active]);
+      const done = await ap("arrived", "09:00", "10:00"); // a finished visit: released when it closed, still counted
+      await hold(done, "room", room, "09:00", "10:00", false); await hold(done, "device", dev, "09:00", "10:00", false);
+      const moved = await ap("arrived", "10:00", "10:30"); // came late: the first interval was given up, the second one counts
+      await hold(moved, "room", room, "10:00", "10:30", false); await hold(moved, "room", room, "10:30", "11:00", false);
+      const booked = await ap("booked", "14:00", "14:45"); await hold(booked, "room", room, "14:00", "14:45", true);
+      const freed = await ap("booked", "15:00", "15:30"); await hold(freed, "room", room, "15:00", "15:30", false); // the place was given away
+      const off = await ap("cancelled", "16:00", "17:00"); await hold(off, "room", room, "16:00", "17:00", false);
+      const none = await ap("no_show", "17:00", "18:00"); await hold(none, "room", room, "17:00", "18:00", false);
+      for (const [hm, care] of [["09:00", "09:20"], ["09:30", "10:10"], ["10:00", null]] as const) {
+        const pid = await patient(t, t.b1);
+        const v = await one(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_at, checked_in_by) values ($1, $2, $3, 'walk_in', $4, $5) returning id`, [t.tenantId, t.b1, pid, at(hm), o.staffId]);
+        if (care) await h.admin.query(`insert into examinations (tenant_id, branch_id, visit_id, patient_id, state, author_id, created_at) values ($1, $2, $3, $4, 'draft', $5, $6)`, [t.tenantId, t.b1, v, pid, doc.staffId, at(care)]);
+      }
+    });
+    const q = { from: D1, to: D1 };
+    expect(await as(o, (db) => read.k28(db, q))).toEqual({ wait: D(30 * 60), cared: 2, visits: 3 }); // 20 and 40 minutes
+    expect(await as(m, (db) => read.k28(db, { from: "2026-10-06", to: "2026-10-07" }))).toMatchObject({ visits: 0 });
+    // open: 09–12 and 13–18 less 11–14 = 2 h + 4 h = 360; booked: 60 + 30 + 45
+    const use = await as(m, (db) => read.k29(db, q));
+    expect(use.rows.map((r) => [r.id, r.booked, r.open]).sort()).toEqual([[room, 135, 360], [late, 0, 0], [dev, 60, 360]].sort());
+    expect([use.rooms, use.devices]).toEqual([R(135, 360), R(60, 360)]);
+    const readers = { k28: (db: pg.PoolClient, x: Parameters<typeof read.k28>[1]): Promise<unknown> => read.k28(db, x), k29: (db: pg.PoolClient, x: Parameters<typeof read.k29>[1]): Promise<unknown> => read.k29(db, x) };
+    for (const k of ["k28", "k29"] as const) {
+      expect(await code(as(m, (db) => readers[k](db, { ...q, branchId: t.b2 }))), k).toMatch(/^ERR_NOT_FOUND/);
+      expect(await code(as(OWN, (db) => readers[k](db, { ...q, branchId: t.b1 }))), k).toMatch(/^ERR_NOT_FOUND/); // another clinic's branch
+      expect(await code(as(doc, (db) => readers[k](db, q))), k).toMatch(/^ERR_FORBIDDEN/);
+      expect(await code(as(o, (db) => readers[k](db, { from: "2026-10-02", to: "2026-10-01" }))), k).toMatch(/^ERR_INVALID_INPUT/);
+    }
+    expect(JSON.stringify(await as(OWN, (db) => read.k29(db, q)))).not.toContain(room);
+    expect((await as(OWN, (db) => read.k28(db, q))).visits).toBe(0);
   });
 
   // ── R3 161ff9b9 regressions (synthetic, a separate tenant with fixed historical days; raw rows with the named triggers paused, the
@@ -1035,13 +1166,13 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     await soldAt(w, 120_000, "2026-10-01 07:00", "2026-10-01 08:10", day);
     const r = await as(w.own, (db) => read.k23(db, { from: "2026-10-01", to: "2026-10-01" }));
     expect(r.rows).toEqual([
-      { shift: night, branch: w.t.b1, k3: M(250_000), k1: M(250_000) }, // opened the day before, active in the period: kept once
-      { shift: day, branch: w.t.b1, k3: M(0), k1: M(120_000) },
-      { shift: null, branch: w.t.b1, k3: M(120_000), k1: M(0) },          // the kept rule: pre-shift invoice is Tanpa shift
+      { shift: night, branch: w.t.b1, day: "2026-09-30", k3: M(250_000), k1: M(250_000) }, // opened the day before, active in the period: kept once
+      { shift: day, branch: w.t.b1, day: "2026-10-01", k3: M(0), k1: M(120_000) },
+      { shift: null, branch: w.t.b1, day: null, k3: M(120_000), k1: M(0) },          // the kept rule: pre-shift invoice is Tanpa shift
     ]);
     // the previous day sees the overnight shift with nothing in it (its activity is on 2026-10-01), never the October sale
     const prev = await as(w.own, (db) => read.k23(db, { from: "2026-09-30", to: "2026-09-30" }));
-    expect(prev.rows).toEqual([{ shift: night, branch: w.t.b1, k3: M(0), k1: M(0) }]);
+    expect(prev.rows).toEqual([{ shift: night, branch: w.t.b1, day: "2026-09-30", k3: M(0), k1: M(0) }]);
     // a two-day period lists each shift once
     const both = await as(w.own, (db) => read.k23(db, { from: "2026-09-30", to: "2026-10-01" }));
     expect(both.rows.filter((x) => x.shift === night)).toHaveLength(1);
@@ -1064,7 +1195,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
         [w.t.tenantId, w.t.b1, ap, w.pid, w.svcV, rc, w.fo.staffId, at("2026-10-02 10:00"), `dp-${key()}`, at("2026-09-25 10:00"), sh]);
     });
     const r = await as(w.own, (db) => read.k23(db, { from: "2026-10-02", to: "2026-10-02" }));
-    expect(r.rows).toEqual([{ shift: sh, branch: w.t.b1, k3: M(400_000), k1: M(250_000) }]); // 400,000 − 150,000 DP refunded in cash
+    expect(r.rows).toEqual([{ shift: sh, branch: w.t.b1, day: "2026-10-02", k3: M(400_000), k1: M(250_000) }]); // 400,000 − 150,000 DP refunded in cash
     const k1 = await as(w.own, (db) => kpi(db, { kpi: "k1", from: "2026-10-02", to: "2026-10-02" }));
     expect(r.rows.reduce((x, y) => x + (y.k1 as { rupiah: number }).rupiah, 0)).toBe(Number(k1.total));
   });
@@ -1097,10 +1228,62 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(pg1.props.kpis.find((k) => k.id === "K24")!.metric).toEqual(NONE);
     expect(pg1.props.table?.caption).toBe("Penjualan dan uang masuk per shift");
     expect(pg1.props.table?.rows.reduce((x, y) => x + ((y.k3 as { rupiah: number }).rupiah ?? 0), 0)).toBe(800_000);
-    expect(pg1.props.branches).toBeUndefined(); // a branch role has no branch chips
-    expect(pg1.props.period.chips.map((c) => [c.label, c.href])).toEqual([["Bulan ini", "/laporan/operasional"], ["Bulan lalu", "/laporan/operasional?periode=bulan-lalu"]]);
+    expect(pg1.props.filter.branches).toBeUndefined(); // a branch role has no branch menu
+    expect(pg1.props.filter).toMatchObject({ path: "/laporan/operasional", from: d, to: d, max: d, keep: { dari: d, sampai: d } });
+    const last = await as(MGR, (db) => reportIn(db, "operasional", "manager", { periode: "bulan-lalu" }, new Date()));
+    expect(last.kind === "ok" && last.props.filter.keep).toEqual({ periode: "bulan-lalu" }); // another branch keeps the period
   });
-  it("page core: Laporan Pasien for marketing lists K22 by MRN only and K10/K11/K21 as not for this role; the owner sees names; branch chips for tenant-wide roles", async () => {
+  it("page core (AU-people-settings-36): a long shift list comes 25 to a page, the chosen page kept inside the list; the order counts for the whole list", async () => {
+    const d = today();
+    const long = (q: Record<string, string>) => as(MGR, (db) => reportIn({ query: async (sql: string, args?: unknown[]) => {
+      const r = await db.query(sql, args);
+      if (!/report_k23/.test(sql)) return r;
+      const v = (r.rows[0] as { r: { shifts: Record<string, unknown>[] } }).r;
+      const one = v.shifts[0];
+      return { rows: [{ r: { ...v, shifts: [...v.shifts, ...Array.from({ length: 60 - v.shifts.length }, (_, i) => ({ ...one, id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}` }))] } }] };
+    } } as unknown as typeof db, "operasional", "manager", { dari: d, sampai: d, ...q }, new Date()));
+    const at = async (q: Record<string, string>) => { const r = await long(q); if (r.kind !== "ok" || r.state.kind !== "ok") throw new Error(JSON.stringify(r)); return r.props.table!; };
+    const [first, last, beyond, odd] = [await at({}), await at({ hal: "3" }), await at({ hal: "99" }), await at({ hal: "-1" })];
+    expect([first.rows.length, last.rows.length]).toEqual([25, 10]);
+    expect(first.pages).toMatchObject({ total: 60, current: 1, count: 3 });
+    expect(first.pages!.href(2)).toBe(`/laporan/operasional?dari=${d}&sampai=${d}&hal=2`);
+    expect([beyond.pages!.current, odd.pages!.current]).toEqual([3, 1]);
+    const top = await at({ urut: "utama.k3.turun" });
+    expect(top.rows[0].k3).toEqual(M(800_000)); // the one shift with money comes first of all sixty
+    expect(top.pages!.href(2)).toContain("urut=utama.k3.turun");
+  });
+  it("page core (A-staff-1): the table under the main one has 25 rows a page of its own, page 2 keeps the period and the branch, and the file has every row of both", async () => {
+    const d = today();
+    const stood = (db: pg.ClientBase) => ({ query: async (sql: string, args?: unknown[]) => {
+      const r = await db.query(sql, args);
+      if (/report_k23/.test(sql)) { const v = (r.rows[0] as { r: { shifts: Record<string, unknown>[] } }).r; return { rows: [{ r: { ...v, shifts: Array.from({ length: 60 }, (_, i) => ({ ...v.shifts[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}` })) } }] }; }
+      if (/report_k29/.test(sql)) return { rows: [{ r: { resources: Array.from({ length: 40 }, (_, i) => ({ kind: "room", id: `r${i}`, branch_id: A.b1, label: `Ruang Uji ${i}`, device_type: null, booked: 10, open: 100 })) } }] };
+      return r;
+    } }) as unknown as pg.ClientBase;
+    const q = { dari: d, sampai: d, cabang: A.b1 };
+    const at = async (o: Record<string, string> = {}) => { const r = await as(OWN, (db) => reportIn(stood(db), "operasional", "owner", { ...q, ...o }, new Date())); if (r.kind !== "ok") throw new Error(r.kind); return r.props; };
+    const rooms = (p: Awaited<ReturnType<typeof at>>) => p.more!.find((t) => t.caption.startsWith("Pemakaian ruang"))!;
+    const one = await at(), next = rooms(one).pages!.href(2);
+    expect([rooms(one).rows.length, rooms(one).pages!.total, rooms(one).pages!.count]).toEqual([25, 40, 2]);
+    const [path, hash] = next.split("#"), to = Object.fromEntries(new URLSearchParams(path.split("?")[1]));
+    expect(to).toEqual({ ...q, lembar: `${hash}.2` });
+    const two = await at(to);
+    expect([rooms(two).rows.length, two.table!.rows.length]).toEqual([15, 25]); // the main table stays on its page
+    expect(two.kpis).toEqual(one.kpis);
+    const file = await as(OWN, (db) => exportIn(stood(db), "operasional", "owner", { ...q, ...to, hal: "2" }));
+    if (file.kind !== "csv") throw new Error(file.kind);
+    expect(file.body.match(/Ruang Uji \d+/g)).toHaveLength(40);
+    const shifts = file.body.split("Penjualan dan uang masuk per shift")[1].split("\r\n").slice(2);
+    expect(shifts.findIndex((l) => l === "" || !/^"[^"]*","[^"]*","-?\d+","-?\d+"$/.test(l))).toBeGreaterThanOrEqual(60);
+  });
+  it("page core (AU-people-settings-36): the manager's Laporan Staf has no commission card, which has no branch; the owner's keeps it", async () => {
+    const cards = async (p: P, role: "manager" | "owner") => { const r = await as(p, (db) => reportIn(db, "staf", role, { periode: "bulan-ini" }, new Date())); if (r.kind !== "ok") throw new Error(r.kind); return r.props.kpis.map((k) => k.id); };
+    expect(await cards(OWN, "owner")).toContain("K17");
+    const mgr = await cards(MGR, "manager");
+    expect(mgr).not.toContain("K17");
+    expect(mgr.length).toBeGreaterThan(0);
+  });
+  it("page core: Laporan Pasien for marketing lists K22 by MRN only and K10/K11/K21 as not for this role; the owner sees names; the branch menu for tenant-wide roles", async () => {
     const d = today();
     const mk = await as(MK, (db) => reportIn(db, "pasien", "marketing", { dari: d, sampai: d }, new Date()));
     if (mk.kind !== "ok") throw new Error(mk.kind);
@@ -1108,17 +1291,18 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(mk.props.table?.rows.every((x) => !("name" in x))).toBe(true); // never filled in when the reader withheld the name
     expect(JSON.stringify(mk.props)).not.toContain("Pasien Laporan Rahasia");
     expect(mk.props.kpis.filter((k) => ["K10", "K11", "K21"].includes(k.id)).every((k) => k.metric.kind === "unavailable" && k.metric.reason === "forbidden")).toBe(true);
-    expect(mk.props.branches?.map((c) => c.label)).toEqual(["Semua Cabang", "RP-A", "RP-B"]);
+    expect(mk.props.filter.branches?.map((c) => c.name)).toEqual(["RP-A", "RP-B"]);
     const ow = await as(OWN, (db) => reportIn(db, "pasien", "owner", { dari: d, sampai: d }, new Date()));
     if (ow.kind !== "ok") throw new Error(ow.kind);
     expect(ow.props.table?.columns.map((c) => c.id)).toEqual(["mrn", "name", "ltv"]);
     expect(ow.props.table?.rows[0]).toMatchObject({ name: "Pasien Laporan Rahasia", ltv: M(800_000) });
     // K21 / K22 are "as of" the period's LAST day (the basis names it)
-    expect(ow.props.kpis.find((k) => k.id === "K21")!.basis).toContain(`per ${d}`);
+    const dayName = reportPeriod({ from: d, to: d });
+    expect(ow.props.kpis.find((k) => k.id === "K21")!.basis).toContain(`per ${dayName}`);
     const range = await as(OWN, (db) => reportIn(db, "pasien", "owner", { dari: "2026-01-01", sampai: d }, new Date()));
     if (range.kind !== "ok") throw new Error(range.kind);
-    expect(range.props.kpis.find((k) => k.id === "K21")!.basis).toContain(`per ${d}`);
-    expect(range.props.kpis.find((k) => k.id === "K22")!.basis).toContain(`s.d. ${d}`);
+    expect(range.props.kpis.find((k) => k.id === "K21")!.basis).toContain(`per ${dayName}`);
+    expect(range.props.table!.note!).toContain(`sampai ${dayName}`);
   });
   it("page core: a foreign branch is not found (TEN-1); a reader fault is the error state with a period-keeping retry link, never an empty report", async () => {
     const d = today();
@@ -1155,7 +1339,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     const idle = await shiftAt(w, "2026-10-03 08:00", "2026-10-03 16:00");
     const r = await as(w.own, (db) => readKpi(db, "K23", { from: "2026-10-03", to: "2026-10-03" }, new Map([[w.t.b1, "Cabang A"]])));
     expect(r.kpis).toEqual([{ id: "K23", label: "Jumlah shift", metric: C(1), basis: expect.any(String) }]);
-    expect(r.table?.rows).toEqual([{ shift: "Shift 1", branch: "Cabang A", k3: M(0), k1: M(0) }]);
+    expect(r.table?.rows).toEqual([{ shift: "3 Okt 2026", branch: "Cabang A", k3: M(0), k1: M(0) }]);
     expect(idle).toBeTruthy();
   });
   it("R3 7ea04efd: a failure of the page's initial branch lookup is the sanitized error state with a period- and branch-keeping retry; the transaction stays usable", async () => {
@@ -1166,8 +1350,8 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
       let r;
       try { r = await reportIn(broken, "penjualan", "owner", { dari: "2026-10-01", sampai: "2026-10-31", cabang: A.b1 }, new Date()); } finally { console.error = err; }
       expect(r).toMatchObject({ kind: "ok", state: { kind: "error", retryHref: `/laporan/penjualan?dari=2026-10-01&sampai=2026-10-31&cabang=${A.b1}` },
-        props: { title: "Laporan Penjualan & Uang", period: { label: "1 Oktober 2026 – 31 Oktober 2026" }, kpis: [] } });
-      expect(JSON.stringify(logged)).not.toMatch(/division|RP-A|Rp|[0-9a-f]{8}-[0-9a-f]{4}-/i); // the error class and report id only
+        props: { title: "Laporan Penjualan & Uang", period: { label: "1 Okt 2026 – 31 Okt 2026" }, kpis: [] } });
+      expect(JSON.stringify(logged).replace(/"tenant":"[^"]+"/g, "")).not.toMatch(/division|RP-A|Rp|[0-9a-f]{8}-[0-9a-f]{4}-/i); // the error class and report id only
       expect((await db.query(`select 1 as ok`)).rows[0].ok).toBe(1);
     });
     // scope unchanged: a foreign branch is still not found
@@ -1189,7 +1373,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     const r = await as(MK, (db) => reportIn(db, "penjualan", "marketing", {}, new Date()));
     expect(r).toMatchObject({ kind: "ok", state: { kind: "permission" } });
     expect(Object.fromEntries(REPORT_IDS.map((id) => [id, [...readersOf(id)]]))).toEqual({
-      penjualan: ["owner", "finance", "manager"], perawatan: ["owner", "manager"], pasien: ["owner", "marketing"], staf: ["owner", "manager"],
+      penjualan: ["owner", "finance", "manager"], perawatan: ["owner", "finance", "manager"], pasien: ["owner", "marketing"], staf: ["owner", "manager"],
       operasional: ["owner", "manager"], stok: ["owner", "finance", "pharmacist", "purchasing", "auditor"], marketing: ["owner", "marketing", "central_cs"], // HYG-AUDIT-30
     });
   });
@@ -1202,30 +1386,31 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
   };
   const page = async (p: P, id: ReportId, q: Record<string, string> = {}) => renderToStaticMarkup(await bodyAs(p, () => reportBody(id, Promise.resolve(q))) as never);
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-  it("Scenario PR-95 through the mounted pages: owner → Laporan Pasien → 'Definisi Churn (K21)' → the Kamus KPI page shows entry k21, which links back to Laporan Pasien", async () => {
+  it("Scenario PR-95 through the mounted pages: owner → Laporan Pasien → 'Definisi Pasien tidak kembali' → the Kamus KPI page shows entry k21, which links back to Laporan Pasien", async () => {
     const d = today();
     const pasien = await page(OWN, "pasien", { dari: d, sampai: d });
-    const link = pasien.match(/href="([^"]+)"[^>]*aria-label="Definisi Churn \(K21\)"|aria-label="Definisi Churn \(K21\)"[^>]*href="([^"]+)"/);
+    const link = pasien.match(/href="([^"]+)"[^>]*aria-label="Definisi Pasien tidak kembali"|aria-label="Definisi Pasien tidak kembali"[^>]*href="([^"]+)"/);
     expect(link?.[1] ?? link?.[2]).toBe("/laporan/kamus-kpi#k21");
     const kamus = renderToStaticMarkup(await bodyAs(OWN, () => kamusBody(Promise.resolve({}))) as never);
     const entry = kamus.split('id="k21"')[1].split("</article>")[0];
-    expect(entry).toContain("Churn");
+    expect(entry).toContain("Pasien tidak kembali");
     expect(entry).toContain(BY_ID.get("K21")!.definition.replaceAll('"', "&quot;"));
     expect(entry).toContain('href="/laporan/pasien"'); // the dictionary names the report that uses it
   });
-  it("Laporan Penjualan body for the owner: K1 and K3 are the fixture's Rp1.000.000 with a definition link per KPI, period and branch chips, the Unduh link (Owner, HYG-AUDIT-22); a branch role sees no branch chips and no Unduh", async () => {
+  it("Laporan Penjualan body for the owner: K1 and K3 are the fixture's Rp1.000.000 with a definition link per KPI, one period and branch toolbar, the Unduh link (Owner, HYG-AUDIT-22); a branch role sees no branch menu and no Unduh", async () => {
     const out = await page(OWN, "penjualan");
     expect([...out.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K1", "K2", "K3"]);
     for (const k of ["K1", "K3"]) expect(text(out.split(`data-kpi="${k}"`)[1].split("</li>")[0]), k).toContain("Rp1.000.000");
     for (const k of ["K1", "K2", "K3"]) expect(out).toContain(`href="/laporan/kamus-kpi#${k.toLowerCase()}"`);
-    expect(out).toContain('aria-label="Periode"');
-    expect(out).toContain('aria-label="Cabang"'); // tenant-wide role: Semua Cabang + each branch
+    expect(out.match(/<form /g)).toHaveLength(1); // one period control
+    expect(out).toContain('data-slot="date-range-trigger"');
+    expect(out).toContain('data-slot="branch-select"'); // tenant-wide role: Semua Cabang + each branch
     expect(out).toContain('href="/laporan/unduh/penjualan"');
     expect(out).not.toMatch(/\/ekspor/);
     const mgr = await page(MGR, "operasional");
     expect(mgr).toContain("Laporan Operasional");
     expect(mgr).not.toMatch(/Unduh/);
-    expect(mgr).not.toContain('aria-label="Cabang"'); // a branch role has its own branch only
+    expect(mgr).not.toContain('data-slot="branch-select"'); // a branch role has its own branch only
   });
   const NEEDS_FACTS = new Set<ReportId>(["perawatan", "stok", "marketing"]); // pages that are the honest EMPTY state until their own fact exists (reportState: every KPI a real zero or "no data")
   it("a mounted page names every KPI of its report, for the first role of its nav row: nothing silently missing", async () => {
@@ -1235,7 +1420,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
       if (NEEDS_FACTS.has(id)) continue; // K7 needs a DELIVERED product, K18 an item below its minimum, K13 a lead: this clinic has none of them (those pages are the empty state here); a test below seeds real facts for each, in a clinic of its own
       const out = await page(first[id], id);
       const seen = new Set([...out.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1]));
-      for (const k of REPORTS[id].kpis) expect(seen.has(k), `${id} ${k}`).toBe(true);
+      for (const k of REPORTS[id].kpis) expect(k === "K22" ? out.includes("Pasien teratas") : seen.has(k), `${id} ${k}`).toBe(true); // K22 is a list, never one figure
       expect(out, id).toContain("<h1");
       expect((out.match(/<main/g) ?? []).length, id).toBe(1); // a page owns one <main>
     }
@@ -1285,7 +1470,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(k18).toMatch(/Selisih hitung\D*0\b/);
     expect(out).toContain('href="/laporan/kamus-kpi#k18"');
     expect(out).not.toContain("Belum ada data untuk periode ini.");
-    expect(out).not.toContain('aria-label="Cabang"'); // a branch role has no branch chips
+    expect(out).not.toContain('data-slot="branch-select"'); // a branch role has no branch chips
   }, 120_000);
   it("Laporan Marketing through the page body with a real lead (a clinic of its own): K13 is a real 0% (one lead, none paid), K14, K25 and K26 say 'Belum ada data' or a real zero — five cards, each with its definition link, a tenant-wide role gets the branch chips", async () => {
     const t = await tenant("PT Laporan Marketing Sintetis");
@@ -1297,7 +1482,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(text(out.split('data-kpi="K13"')[1].split("</li>")[0])).toMatch(/0,0%/);
     expect(text(out.split('data-kpi="K13"')[1].split("</li>")[0])).toContain("1 lead");
     for (const k of ["k13", "k14", "k25", "k26"]) expect(out).toContain(`href="/laporan/kamus-kpi#${k}"`);
-    expect(out).toContain('aria-label="Cabang"'); // marketing is tenant-wide: Semua Cabang + each branch
+    expect(out).toContain('data-slot="branch-select"'); // marketing is tenant-wide: Semua Cabang + each branch
     expect(out).not.toContain("Belum ada data untuk periode ini.");
     expect(out).not.toMatch(/Unduh|\/ekspor/);
   }, 120_000);

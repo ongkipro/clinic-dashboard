@@ -30,6 +30,7 @@ import { finishTreatment, startTreatment } from "../../src/modules/treatment/tre
 import { closeVisit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -65,15 +66,6 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
 const key = () => crypto.randomUUID();
 const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
 const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? e.code : `raw:${e.code ?? e.message}`));
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, branch: string) {
   for (const [kind, b] of [["str", null], ["sip", branch]] as const) {
     const id = (await h.admin.query(
@@ -218,6 +210,20 @@ describe("T-094 Scenario PR-15 receivable (WhatsApp bill fallback)", () => {
     const c = await as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "cash", amount: 400_000, cashTendered: 400_000 }));
     expect(c.open).toBe(0);
     expect(next).toBeTruthy();
+  });
+
+  it("a bill that is paid while it waits is skipped, not sent as Rp0 (0451)", async () => {
+    const pid = await patient(A, "Pasien Bayar Dulu");
+    const s = await visitReady(pid);
+    const itemId = await performedAddition(s);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: s.v }));
+    await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: filler, quantity: 1, planItemId: itemId }]));
+    const { outboundId } = await as(FO, (db) => sendWhatsappBill(db, key(), s.v));
+    await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 400_000, cashTendered: 400_000 }]));
+    const port = mockInboxPort();
+    expect(await runOutboundDispatch(worker, { port })).toEqual({ sent: 0, failed: 0 });
+    expect(port.sent).toHaveLength(0);
+    expect((await h.admin.query(`select state, skip_reason from outbound_messages where id = $1`, [outboundId])).rows[0]).toEqual({ state: "skipped", skip_reason: "bill_settled" });
   });
 
   it("refusals: nothing unpaid, roles, another branch, another tenant", async () => {

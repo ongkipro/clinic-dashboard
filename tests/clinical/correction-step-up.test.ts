@@ -103,8 +103,9 @@ async function signedExam() {
 }
 const versions = async (examId: string) => (await h.admin.query(`select count(*)::int c from record_versions where examination_id = $1`, [examId])).rows[0].c as number;
 let seq = 0;
-const correctExam = async (p: P, x: { v: string; examId: string }, code: string) =>
-  exam.correctAction({}, await form(p, { visit: x.v, exam: x.examId, subjective: `Kemerahan dikoreksi ${++seq}`, assessment: "Akne ringan", reason: "Salah tulis keluhan", totp_code: code }));
+// `seen`: the version the page showed, the newest one unless a test says otherwise.
+const correctExam = async (p: P, x: { v: string; examId: string }, code: string, seen?: number) =>
+  exam.correctAction({}, await form(p, { visit: x.v, exam: x.examId, seen: String(seen ?? await versions(x.examId)), subjective: `Kemerahan dikoreksi ${++seq}`, assessment: "Akne ringan", reason: "Salah tulis keluhan", totp_code: code }));
 
 // A signed letter by DOC.
 async function signedLetter() {
@@ -116,9 +117,9 @@ async function signedLetter() {
   return letterId;
 }
 const letterVersions = async (id: string) => (await h.admin.query(`select count(*)::int c from medical_letter_versions where letter_id = $1`, [id])).rows[0].c as number;
-const correctLetter = async (p: P, letterId: string, code: string) => {
+const correctLetter = async (p: P, letterId: string, code: string, seen?: number) => {
   const body = (await as(DOC, (db) => getLetter(db, letterId))).body;
-  return doc.correctLetterAction({}, await form(p, { letter: letterId, body: `${body}\nKoreksi ${++seq}.`, reason: "Salah tulis", totp_code: code }));
+  return doc.correctLetterAction({}, await form(p, { letter: letterId, seen: String(seen ?? await letterVersions(letterId)), body: `${body}\nKoreksi ${++seq}.`, reason: "Salah tulis", totp_code: code }));
 };
 
 beforeAll(async () => {
@@ -165,6 +166,17 @@ describe("DEC-145 (3): Koreksi of a signed examination record needs the TOTP ste
     const r = await as(DOC, (db) => getRecord(db, x.examId));
     expect(r.versions.map((v) => v.kind)).toEqual(expect.arrayContaining(["original", "correction"]));
     expect(r.current.subjective).toMatch(/^Kemerahan dikoreksi/);
+  });
+
+  it("a page that shows an older version cannot put its old text back: refused, also when both are sent at once, and the first correction stays", async () => {
+    const x = await signedExam();
+    expect(await correctExam(DOC, x, GOOD, 1)).toMatchObject({ ok: expect.any(String) });
+    const first = (await as(DOC, (db) => getRecord(db, x.examId))).current.subjective;
+    expect(await correctExam(DOC, x, GOOD, 1)).toMatchObject({ error: expect.stringMatching(/berubah sejak halaman ini dibuka/) });
+    expect((await as(DOC, (db) => getRecord(db, x.examId))).current.subjective).toBe(first);
+    const both = await Promise.all([correctExam(DOC, x, GOOD, 2), correctExam(DOC, x, GOOD, 2)]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(await versions(x.examId)).toBe(3);
   });
 
   it("a fresh step-up corrects within 5 minutes; one 6 minutes old is refused (the action narrows the window to 5)", async () => {
@@ -225,8 +237,8 @@ describe("HYG-AUDIT-55: after 2x24 h only a signed addendum", () => {
     expect(r.current.assessment).toBe("Akne ringan");
     // Input bounds before any step-up is asked.
     io.asked = [];
-    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { body: "ab" }))).toMatchObject({ error: "Tulis isi adendum (3–2000 huruf)." });
-    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { reason: "ab" }))).toMatchObject({ error: "Tulis alasannya (3–500 huruf)." });
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { body: "ab" }))).toMatchObject({ error: "Tulis isi adendum, 3 sampai 2.000 huruf." });
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { reason: "ab" }))).toMatchObject({ error: "Tulis alasannya, 3 sampai 500 huruf." });
     expect(io.asked).toEqual([]);
   });
 
@@ -253,6 +265,13 @@ describe("DEC-145 (3): Koreksi of a signed letter needs the TOTP step-up", () =>
   it("a current code corrects: a new version", async () => {
     const id = await signedLetter();
     expect(await correctLetter(DOC, id, GOOD)).toMatchObject({ ok: "Koreksi tersimpan sebagai versi baru." });
+    expect(await letterVersions(id)).toBe(2);
+  });
+
+  it("a page that shows an older version of the letter is refused", async () => {
+    const id = await signedLetter();
+    expect(await correctLetter(DOC, id, GOOD, 1)).toMatchObject({ ok: expect.any(String) });
+    expect(await correctLetter(DOC, id, GOOD, 1)).toMatchObject({ error: expect.stringMatching(/berubah sejak halaman ini dibuka/) });
     expect(await letterVersions(id)).toBe(2);
   });
 
@@ -292,7 +311,10 @@ describe("DEC-145 (3): Koreksi of a signed letter needs the TOTP step-up", () =>
     const { examId } = await as(DOC, (db) => openExam(db, crypto.randomUUID(), v));
     await as(DOC, (db) => saveExam(db, crypto.randomUUID(), examId, { subjective: "Kemerahan di pipi" }));
     const { letterId } = await as(DOC, (db) => createLetter(db, crypto.randomUUID(), v, tplVersion));
-    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: "" }))).toMatchObject({ error: REFUSED });
-    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: GOOD }))).toMatchObject({ ok: "Surat ditandatangani dan terkunci." });
+    const shown = (await as(DOC, (db) => getLetter(db, letterId))).updated_at;
+    // HYG-AUDIT-90: a post without the version the page showed is refused, even with a good code.
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, totp_code: GOOD }))).toMatchObject({ error: "Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru." });
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, shown, totp_code: "" }))).toMatchObject({ error: REFUSED });
+    expect(await doc.signLetterAction({}, await form(DOC, { letter: letterId, shown, totp_code: GOOD }))).toMatchObject({ ok: "Surat ditandatangani dan terkunci." });
   });
 });

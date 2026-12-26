@@ -21,6 +21,7 @@ import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../src/modules/messaging/waba/waba";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { grantConsent, publishConsentText, withdrawConsent } from "../../src/modules/patients/consents/consents";
+import { noonWib, openPromoGate } from "../crm/promo-gate";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 
@@ -76,7 +77,11 @@ const tpl = async (t: T, name: string) => (await h.admin.query(`select id from w
 const ob = async (id: string) => (await h.admin.query(`select *, planned_for::text planned from outbound_messages where id = $1`, [id])).rows[0];
 // run every due row through the mock port so a test starts with an empty due queue (sends at a time far ahead of any budget window)
 let flushAt = 400;
-const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(Date.now() + (flushAt += 30) * 3_600_000) });
+// The worker's clock is always 10.00 WIB, `hours` from now: inside the sending hours (07.00 to 21.00) whenever the tests run.
+const ten = (hours: number) => new Date(new Date(Date.now() + hours * 3_600_000).setUTCHours(3, 0, 0, 0));
+// Each call is two days after the one before: past the 24 hours the budget counts.
+const later = () => ten(flushAt += 48);
+const flush = async () => runOutboundDispatch(worker, { port: mockInboxPort(), now: later() });
 // A connected WABA (mock Graph port) with a Kemang number, the templates synced; its portfolio limit set for the budget tests.
 async function connect(t: T, own: P, codeName: string, limit: number) {
   const g = mockWabaGraphPort();
@@ -116,6 +121,10 @@ beforeAll(async () => {
   await connect(B, BOWN, "code-verified-2", 1000);
   const { changeSetting } = await import("../../src/modules/settings/settings");
   await as(OWN, (db) => changeSetting(db, { key: "SET-21", branchId: null, value: 10, reason: "Uji batas kirim" }));
+  // in force since the start of yesterday: the first run is at noon of today, and after noon the limit set just now would not hold at it
+  await h.admin.query(`alter table setting_versions disable trigger setting_versions_guard`);
+  await h.admin.query(`update setting_versions set effective_from = now() - interval '1 day' where tenant_id = $1 and key = 'SET-21'`, [A.tenantId]);
+  await h.admin.query(`alter table setting_versions enable always trigger setting_versions_guard`);
   marketingText = (await as(OWN, (db) => publishConsentText(db, { purpose: "marketing_wa", body: "Saya setuju menerima promosi." }))).id;
 }, 300_000);
 afterAll(async () => {
@@ -134,6 +143,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// These tests run on clocks far ahead of the real day on which their rows are planned; the plan moves along, else the rows are `too_late` (0451).
+async function dueOn(at: Date) {
+  await h.admin.query(`alter table outbound_messages disable trigger outbound_messages_guard`);
+  await h.admin.query(`update outbound_messages set planned_for = ($1::timestamptz at time zone 'Asia/Jakarta')::date where state = 'queued'`, [at]);
+  await h.admin.query(`alter table outbound_messages enable always trigger outbound_messages_guard`);
+}
 const reminder = async (pt: string, k = key(), source = crypto.randomUUID()) => (await as(FO, async (db) => enqueueOutbound(db, k, {
   purpose: "care_reminder", patientId: pt, templateId: await tpl(A, "pengingat_janji"), sourceKind: "appointment", sourceId: source }))).outboundId;
 
@@ -143,23 +158,25 @@ describe("T-094 Scenario PR-31 (daily budget)", () => {
     const ids = [];
     for (const pt of pts) ids.push(await reminder(pt));
     const port = mockInboxPort();
-    const r1 = await runOutboundDispatch(worker, { port });
+    // noon of one day for the whole scenario, so that it does not matter at which hour, or over which midnight, the test runs
+    const [now, next] = [noonWib(0), day(1)];
+    const r1 = await runOutboundDispatch(worker, { port, now });
     expect(r1).toEqual({ sent: 2, failed: 0 });
     expect(port.sent).toHaveLength(2);
     const rows = await Promise.all(ids.map(ob));
     expect(rows.map((x) => x.state)).toEqual(["sent", "sent", "queued", "queued"]);
     expect(rows.slice(2).map((x) => [x.planned, x.deferred_reason, x.rescheduled_count]))
-      .toEqual([[day(1), "budget_reached", 1], [day(1), "budget_reached", 1]]);
+      .toEqual([[next, "budget_reached", 1], [next, "budget_reached", 1]]);
     // the dashboard backlog: two reminders for tomorrow, deferred by the budget (counts only)
     const bl = await as(CS, (db) => outboundBacklog(db));
-    expect(bl.queued).toContainEqual({ planned_for: day(1), purpose: "care_reminder", count: 2, deferred_budget: 2, deferred_suspended: 0 });
+    expect(bl.queued).toContainEqual({ planned_for: next, purpose: "care_reminder", count: 2, deferred_budget: 2, deferred_suspended: 0 });
     expect(JSON.stringify(bl)).not.toMatch(/Pasien Budget/);
     // a second message to a recipient already reached costs no budget: it sends now
     const again = await reminder(pts[0]);
-    expect(await runOutboundDispatch(worker, { port })).toEqual({ sent: 1, failed: 0 });
+    expect(await runOutboundDispatch(worker, { port, now })).toEqual({ sent: 1, failed: 0 });
     expect((await ob(again)).state).toBe("sent");
     // the deferred ones go out in the next window (tomorrow's 24 h no longer holds today's recipients)
-    const tomorrow = new Date(Date.now() + 25 * 3_600_000);
+    const tomorrow = noonWib(2); // more than 24 hours after every real send time
     expect(await runOutboundDispatch(worker, { port, now: tomorrow })).toEqual({ sent: 2, failed: 0 });
     expect((await Promise.all(ids.map(ob))).map((x) => x.state)).toEqual(["sent", "sent", "sent", "sent"]);
     // a sent template is recorded in the inbox without a staff author (messages_check, P1-2); events carry ids and codes only
@@ -175,6 +192,7 @@ describe("T-094 Scenario PR-4 (consent withdrawal)", () => {
   it("a queued promo is not sent after the marketing consent is withdrawn; a care reminder to the same patient continues", async () => {
     await flush();
     const pt = await patient(A, "Pasien Promo Sintetis");
+    await openPromoGate(h.admin, A.tenantId, (fn) => as(OWN, fn)); // P27: a promo needs the open legal gate
     const g = await as(FO, (db) => grantConsent(db, key(), { patientId: pt, purpose: "marketing_wa", textId: marketingText, channel: "in_person" }));
     expect(g.ok).toBe(true);
     const promo = (await as(MKT, async (db) => enqueueOutbound(db, key(), {
@@ -183,7 +201,7 @@ describe("T-094 Scenario PR-4 (consent withdrawal)", () => {
     const consentId = (await h.admin.query(`select id from consents where patient_id = $1 and purpose = 'marketing_wa' and withdrawn_at is null`, [pt])).rows[0].id as string;
     expect((await as(FO, (db) => withdrawConsent(db, key(), { consentId, channel: "in_person", reason: "Tidak ingin promosi" }))).ok).toBe(true);
     const port = mockInboxPort();
-    expect(await runOutboundDispatch(worker, { port, now: new Date(Date.now() + 50 * 3_600_000) })).toEqual({ sent: 1, failed: 0 });
+    expect(await runOutboundDispatch(worker, { port, now: noonWib(3) })).toEqual({ sent: 1, failed: 0 });
     expect(await ob(promo)).toMatchObject({ state: "skipped", skip_reason: "consent_withdrawn", provider_message_id: null });
     expect((await ob(care)).state).toBe("sent");
     expect(port.sent.filter((x) => x.kind === "template")).toHaveLength(1);
@@ -241,12 +259,13 @@ describe("T-094 enqueue rules, dispatch replay, readers and guards", () => {
     await flush();
     const pt = await patient(A, "Pasien Kirim Ulang");
     const id = await reminder(pt);
+    await dueOn(later());
     const port = mockInboxPort();
     // a failing port: recorded failed, the error name only
     const bad = { ...port, sendMessage: async () => { throw new TypeError("boom"); } };
-    expect(await runOutboundDispatch(worker, { port: bad, now: new Date(Date.now() + 75 * 3_600_000) })).toEqual({ sent: 0, failed: 1 });
+    expect(await runOutboundDispatch(worker, { port: bad, now: later() })).toEqual({ sent: 0, failed: 1 });
     expect(await ob(id)).toMatchObject({ state: "failed", error_code: "TypeError" });
-    expect(await runOutboundDispatch(worker, { port, now: new Date(Date.now() + 75 * 3_600_000) })).toEqual({ sent: 0, failed: 0 });
+    expect(await runOutboundDispatch(worker, { port, now: later() })).toEqual({ sent: 0, failed: 0 });
     expect(port.sent).toHaveLength(0);
     expect((await worker.query(`select outbound_complete($1, null, 'again', null) s`, [id])).rows[0].s).toBe("failed");
     expect(await code(as(FO, (db) => db.query(`select outbound_claim(null)`)))).toBe("raw:42501");
@@ -268,9 +287,19 @@ describe("T-094 enqueue rules, dispatch replay, readers and guards", () => {
 });
 
 describe("T-094 budget: a row that will not send holds no recipient (review r1 P3-1)", () => {
+  it("the database goes away in the middle of a batch: nothing more is sent whose result could not be written down", async () => {
+    await flush();
+    await reminder(await patient(A, "Pasien Putus Satu"));
+    await reminder(await patient(A, "Pasien Putus Dua"));
+    await dueOn(later());
+    const port = mockInboxPort();
+    const cut = { query: (sql: string, args?: unknown[]) => (/outbound_complete_attempt/.test(sql) ? Promise.reject(new Error("Connection terminated unexpectedly")) : worker.query(sql, args)) } as unknown as pg.Pool;
+    await expect(runOutboundDispatch(cut, { port, now: later() })).rejects.toThrow("Connection terminated");
+    expect(port.sent).toHaveLength(1);
+  });
   it("a withdrawn template is skipped before the budget is counted: the next new recipient still sends", async () => {
     // its own clock window, far from the other tests; drain what earlier tests left queued
-    const at = new Date(Date.now() + 5000 * 3_600_000);
+    const at = ten(5000);
     for (const back of [96, 48]) await runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(at.getTime() - back * 3_600_000) });
     const sync = (status: "approved" | "rejected") => as(OWN, (db) => syncTemplates(db, { port: { ...mockInboxPort(), fetchTemplates: async () =>
       [{ name: "pengingat_ditarik", language: "id", category: "utility" as const, status, body: "Halo {{1}}, mengingatkan janji Anda di {{2}}.", paramCount: 2 }] } }));
@@ -283,6 +312,7 @@ describe("T-094 budget: a row that will not send holds no recipient (review r1 P
     const ok = await reminder(p3);
     // Meta rejects the template after the two rows were queued: they never send, so they must not use the budget of 2
     await sync("rejected");
+    await dueOn(at);
     const port = mockInboxPort();
     expect(await runOutboundDispatch(worker, { port, now: at })).toEqual({ sent: 1, failed: 0 });
     for (const w of [w1, w2]) expect(await ob(w)).toMatchObject({ state: "skipped", skip_reason: "template_withdrawn", provider_message_id: null });
@@ -294,20 +324,80 @@ describe("T-094 budget: a row that will not send holds no recipient (review r1 P
   });
 });
 
+describe("0300: what the claim judges again, and the end of the postponement count", () => {
+  const queued = async (name: string, at: Date) => {
+    for (const back of [96, 48]) await runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(at.getTime() - back * 3_600_000) });
+    const id = await as(FO, async (db) => (await enqueueOutbound(db, key(), { purpose: "care_reminder", patientId: await patient(A, "Pasien Klaim"), templateId: await tpl(A, name), sourceKind: "appointment", sourceId: crypto.randomUUID() })).outboundId);
+    await dueOn(at);
+    return id;
+  };
+  it("a care template that the provider has made marketing since is not sent", async () => {
+    const sync = (category: "utility" | "marketing") => as(OWN, (db) => syncTemplates(db, { port: { ...mockInboxPort(), fetchTemplates: async () =>
+      [{ name: "pengingat_ganti", language: "id", category, status: "approved" as const, body: "Halo {{1}}, mengingatkan janji Anda di {{2}}.", paramCount: 2 }] } }));
+    await sync("utility");
+    const at = ten(5400);
+    const id = await queued("pengingat_ganti", at);
+    await sync("marketing");
+    const port = mockInboxPort();
+    await runOutboundDispatch(worker, { port, now: at });
+    expect(await ob(id)).toMatchObject({ state: "skipped", skip_reason: "template_withdrawn", provider_message_id: null });
+  });
+  it("the 366th postponement for the budget stops no later message of the clinic", async () => {
+    const at = ten(5800);
+    const ids = [await queued("pengingat_janji", at), await queued("pengingat_janji", at), await queued("pengingat_janji", at)];
+    const set = (sql: string) => h.admin.query(sql, [ids]);
+    await h.admin.query(`alter table outbound_messages disable trigger outbound_messages_guard`);
+    // all three wait until the same moment, each already postponed 365 times; the budget of 2 postpones one of them again
+    await set(`update outbound_messages set state = 'queued', attempt_count = 0, claimed_at = null, sent_at = null, decided_at = null, message_id = null, provider_message_id = null, skip_reason = null, rescheduled_count = 365 where id = any($1)`);
+    await h.admin.query(`alter table outbound_messages enable always trigger outbound_messages_guard`);
+    expect(await runOutboundDispatch(worker, { port: mockInboxPort(), now: at })).toEqual({ sent: 2, failed: 0 });
+    const rows = await Promise.all(ids.map(ob));
+    expect(rows.map((r) => r.state).sort()).toEqual(["queued", "sent", "sent"]);
+    expect(rows.find((r) => r.state === "queued")).toMatchObject({ rescheduled_count: 365, deferred_reason: "budget_reached" });
+  });
+});
+
+describe("0317: the claim judges the clinic after the wait for the lock", () => {
+  it("a clinic that is closed while the worker waits sends nothing", async () => {
+    const id = await as(FO, async (db) => (await enqueueOutbound(db, key(), { purpose: "care_reminder", patientId: await patient(A, "Pasien Tunggu"), templateId: await tpl(A, "pengingat_janji"), sourceKind: "appointment", sourceId: crypto.randomUUID() })).outboundId);
+    const state = (s: string) => h.admin.query(`update tenants_registry set lifecycle_state = $2 where id = $1`, [A.tenantId, s]);
+    const at = ten(8000);
+    const holder = await owner.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [A.tenantId]);
+      const claim = worker.query(`select outbound_claim_tenant($1, $2) r`, [A.tenantId, at]);
+      for (let i = 0; i < 250; i++) {
+        if ((await h.admin.query(`select 1 from pg_stat_activity where datname = current_database() and wait_event = 'advisory' and query like '%outbound_claim_tenant%'`)).rowCount) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await state("closed");
+      await holder.query("commit");
+      expect((await claim).rows[0].r).toEqual([]);
+      expect((await ob(id)).state).toBe("queued");
+    } finally {
+      holder.release();
+      await state("live");
+    }
+  });
+});
+
 describe("T-094 budget: an unfinished claim holds its recipient", () => {
   it("a row claimed and not yet completed (sending) counts against the 24 h budget like a sent one", async () => {
     // last in the file and far ahead of every other test's clock: its two rows stay `sending` on purpose
-    const at = new Date(Date.now() + 9000 * 3_600_000);
+    const at = ten(9000);
     await runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(at.getTime() - 48 * 3_600_000) });
     const [p1, p2, p3] = [await patient(A, "Pasien Klaim 1"), await patient(A, "Pasien Klaim 2"), await patient(A, "Pasien Klaim 3")];
     const a1 = await reminder(p1);
     const a2 = await reminder(p2);
+    await dueOn(at);
     // claim both (budget 2) without completing them: a worker that died between the port call and outbound_complete
     const claimed = (await worker.query(`select outbound_claim($1) r`, [at])).rows[0].r as { id: string }[];
     expect(claimed.map((x) => x.id).sort()).toEqual([a1, a2].sort());
     expect((await ob(a1)).state).toBe("sending");
     // a third, new recipient: the two sending rows fill the budget, so it waits
     const a3 = await reminder(p3);
+    await dueOn(at);
     expect(await runOutboundDispatch(worker, { port: mockInboxPort(), now: new Date(at.getTime() + 60_000) })).toEqual({ sent: 0, failed: 0 });
     expect(await ob(a3)).toMatchObject({ state: "queued", deferred_reason: "budget_reached" });
   });

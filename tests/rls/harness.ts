@@ -2,9 +2,12 @@
 // carries a random suffix and is dropped in teardown. The migrations create the shared
 // `clinic_app` group role if missing and never alter it, so running this against the
 // local cluster does not change roles used by other databases.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import pg from "pg";
-import { LOCAL_DATABASE_URL, runMigrations } from "../../src/db/migrate";
+import { LOCAL_DATABASE_URL, MIGRATIONS_FOLDER, runMigrations } from "../../src/db/migrate";
+import { CLOCK_OFFSET, moveDatabaseClock, realNow } from "./moved-clock";
 
 const adminUrl = process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL;
 const host = new URL(adminUrl).hostname;
@@ -39,7 +42,7 @@ export type Harness = {
   admin: pg.Client; // superuser on the throwaway database (migration owner)
   connectAs(role: string): Promise<pg.Client>;
   urlAs(role: string): string;
-  poolAs(role: string): pg.Pool;
+  poolAs(role?: string): pg.Pool; // without a role: the migration owner with its own sign-in (CI asks for its password)
   ownerUrl(): string; // superuser (migration owner) on the throwaway database
   createLoginRole(attrs: string, memberOf?: string[]): Promise<string>;
   createGroupRole(attrs: string): Promise<string>;
@@ -66,8 +69,8 @@ const SLOW_MS = 5_000;
 //   shared requests from passing a queued exclusive one, so drops cannot starve a create.
 export const DDL_LOCK_KEY = BigInt("7202611030");
 
-// T-060: harness migrations run one at a time cluster-wide. drizzle applies every migration in one
-// transaction, which holds a lock per object it creates (2717 after 0077, measured with pg_locks; 2545
+// T-060: harness migrations run one at a time cluster-wide. Until 2026-12-27 every migration ran in one
+// transaction (now one per file, src/db/migrate.ts), which held a lock per object it created (2717 after 0077, measured with pg_locks; 2545
 // after 0076). The shared lock table holds max_locks_per_transaction × max_connections (64 × 100 by
 // default, also in CI), so three overlapping harness migrations overflowed it ("53200 out of shared
 // memory"). Taken on the admin connection after the database's lifetime lock and released right after
@@ -199,8 +202,8 @@ export async function withDatabaseDdlLock<T>(
 
 // The only two places a test creates or drops a database (a structural test enforces it).
 // ddl-wrapper:begin
-export function createTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions = {}): Promise<unknown> {
-  return withDatabaseDdlLock(server, "exclusive", () => server.query(`CREATE DATABASE ${name}`), opts);
+export function createTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions & { template?: string } = {}): Promise<unknown> {
+  return withDatabaseDdlLock(server, "exclusive", () => server.query(`CREATE DATABASE ${name}${opts.template ? ` TEMPLATE ${opts.template}` : ""}`), opts);
 }
 export function dropTestDatabase(server: pg.Client, name: string, opts: DdlLockOptions = {}): Promise<unknown> {
   return withDatabaseDdlLock(server, "shared", () => server.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`), opts);
@@ -210,8 +213,37 @@ export function dropTestDatabase(server: pg.Client, name: string, opts: DdlLockO
 const lockKey = (name: string) => `hashtext('${name}')`;
 export const STALE_PATTERN = "^rls_[0-9a-f]{12}$";
 
-// Leftovers of crashed runs are dropped only when their lifetime lock is free, so a concurrent
-// run (parallel files, CI shards) is never swept. `pattern` is a test-only knob.
+// Takes the lifetime lock of database `d` for a sweep, or returns false when any other session of the server has it.
+// PostgreSQL keeps advisory locks per database, so the try alone succeeds beside an owner whose admin URL names another
+// database; pg_locks lists the locks of every database. The sweeper takes its own lock first, then looks: of two sweepers
+// in two databases at least one sees the other and leaves `d` (both may: a later sweep drops it). A hash collision only
+// keeps a leftover. scripts/ui-run.sh (cleanup) follows the same rule.
+async function claimLifetimeLock(server: pg.Client, d: string): Promise<boolean> {
+  const own = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
+  if (!own.rows[0].ok) return false;
+  const other = await server.query(
+    `select 1 from pg_locks where locktype = 'advisory' and objsubid = 1 and pid <> pg_backend_pid()
+        and ((classid::bigint << 32) | objid::bigint) = ${lockKey(d)}::bigint limit 1`,
+  );
+  if (other.rowCount === 0) return true;
+  await server.query(`select pg_advisory_unlock(${lockKey(d)})`);
+  return false;
+}
+
+// A role keeps its rights in a copy (CREATE DATABASE … TEMPLATE) or a renamed database that outlives its harness, and PostgreSQL then refuses to drop
+// it (2BP01). That leftover is not the business of the run that sweeps: it says so and goes on, and a later sweep drops the role once that database is gone.
+async function dropTestRole(server: pg.Client, role: string): Promise<void> {
+  try {
+    await server.query(`DROP ROLE IF EXISTS ${role}`);
+  } catch (error) {
+    const e = error as { code?: string; detail?: string };
+    if (e.code !== "2BP01") throw error;
+    console.error(`[harness] role ${role} stays for a later sweep, it is still used elsewhere: ${e.detail}`);
+  }
+}
+
+// Leftovers of crashed runs are dropped only when no session of the server has their lifetime lock, so a
+// concurrent run (parallel files, CI shards, a run with another admin URL) is never swept. `pattern` is a test-only knob.
 export async function sweepStaleDatabases(
   server: pg.Client,
   opts: DdlLockOptions & { pattern?: string } = {},
@@ -219,13 +251,12 @@ export async function sweepStaleDatabases(
   const pattern = opts.pattern ?? STALE_PATTERN;
   const stale = await server.query<{ d: string }>(`select datname as d from pg_database where datname ~ $1`, [pattern]);
   for (const { d } of stale.rows) {
-    const free = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
-    if (!free.rows[0].ok) continue;
+    if (!(await claimLifetimeLock(server, d))) continue;
     let failed = false;
     try {
       await dropTestDatabase(server, d, opts);
       const leftover = await server.query<{ r: string }>(`select rolname as r from pg_roles where rolname ~ $1`, [`^${d}_[0-9]+$`]);
-      for (const { r } of leftover.rows) await server.query(`DROP ROLE IF EXISTS ${r}`);
+      for (const { r } of leftover.rows) await dropTestRole(server, r);
     } catch (error) {
       failed = true;
       throw error;
@@ -237,17 +268,72 @@ export async function sweepStaleDatabases(
     }
   }
   const orphans = await server.query<{ r: string; d: string }>(
-    `select rolname as r, substring(rolname from '^(rls_[0-9a-f]{12})_') as d from pg_roles
-     where rolname ~ '^rls_[0-9a-f]{12}_[0-9]+$'
-       and substring(rolname from '^(rls_[0-9a-f]{12})_') not in (select datname from pg_database)`,
+    `select rolname as r, regexp_replace(rolname, '_[0-9]+$', '') as d from pg_roles
+     where rolname ~ '_[0-9]+$' and regexp_replace(rolname, '_[0-9]+$', '') ~ $1
+       and regexp_replace(rolname, '_[0-9]+$', '') not in (select datname from pg_database)`,
+    [pattern],
   );
   for (const { r, d } of orphans.rows) {
-    const free = await server.query<{ ok: boolean }>(`select pg_try_advisory_lock(${lockKey(d)}) as ok`);
-    if (!free.rows[0].ok) continue;
+    if (!(await claimLifetimeLock(server, d))) continue;
     try {
-      await server.query(`DROP ROLE IF EXISTS ${r}`);
+      await dropTestRole(server, r);
     } finally {
       await server.query(`select pg_advisory_unlock(${lockKey(d)})`);
+    }
+  }
+}
+
+// One migrated database per UTC day and content of drizzle/ (tpl_<yyyymmdd>_<hash>); every harness without its own
+// migrate step is a copy of it, so a test file does not replay the whole chain. The day is in the name because a
+// migration may write the current date.
+const templateDay = (daysAgo = 0) => new Date(realNow() - daysAgo * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+function templateNow(): string {
+  const hash = createHash("sha256").update(readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json")));
+  for (const f of readdirSync(MIGRATIONS_FOLDER).filter((x) => x.endsWith(".sql")).sort()) hash.update(f).update(readFileSync(join(MIGRATIONS_FOLDER, f)));
+  if (CLOCK_OFFSET) hash.update(`clock ${CLOCK_OFFSET}`);
+  return `tpl_${templateDay()}_${hash.digest("hex").slice(0, 16)}`;
+}
+
+async function moveClock(url: string): Promise<void> {
+  if (!CLOCK_OFFSET) return;
+  const c = testClient({ connectionString: url });
+  await c.connect();
+  try {
+    await moveDatabaseClock(c);
+  } finally {
+    await c.end();
+  }
+}
+
+async function migratedTemplate(server: pg.Client, ddl: DdlLockOptions, migrateKey: string): Promise<string> {
+  for (;;) {
+    const name = templateNow();
+    const ready = async () => (await server.query(`select 1 from pg_database where datname = $1`, [name])).rowCount === 1;
+    if (await ready()) return name;
+    await server.query("select pg_advisory_lock($1)", [migrateKey]);
+    try {
+      if (await ready()) return name;
+      // Yesterday's may still be copied by a run that started before midnight; older ones have no user.
+      const old = await server.query<{ d: string }>(
+        `select datname as d from pg_database where datname ~ '^tpl_[0-9]{8}_[0-9a-f]{16}(_b)?$' and substr(datname, 5, 8) < $1`, [templateDay(1)]);
+      for (const { d } of old.rows) await dropTestDatabase(server, d, ddl);
+      const build = `${name}_b`;
+      await dropTestDatabase(server, build, ddl);
+      await createTestDatabase(server, build, ddl);
+      const u = new URL(adminUrl);
+      u.pathname = `/${build}`;
+      try {
+        await moveClock(u.toString());
+        await runMigrations(u.toString());
+        if (templateNow() === name) {
+          await server.query(`ALTER DATABASE ${build} RENAME TO ${name}`); // complete only under its final name
+          return name;
+        }
+      } finally {
+        await dropTestDatabase(server, build, ddl); // gone after the rename; left by a failure or files edited meanwhile
+      }
+    } finally {
+      await server.query("select pg_advisory_unlock($1)", [migrateKey]).catch(() => {}); // an ended connection released it
     }
   }
 }
@@ -287,14 +373,21 @@ export async function createHarness(opts: HarnessOptions = {}): Promise<Harness>
     // Each run holds a session advisory lock keyed on its database name for its whole lifetime.
     await server.query(`select pg_advisory_lock(${lockKey(dbName)})`);
     await sweepStaleDatabases(server, { ...ddl, pattern: opts.stalePattern });
-    await createTestDatabase(server, dbName, { ...ddl, onLockWait: (ms) => (createLockWait = ms) });
-    created = true;
     const mk = (opts.migrateLockKey ?? MIGRATE_LOCK_KEY).toString();
-    await server.query("select pg_advisory_lock($1)", [mk]);
-    try {
-      await (opts.migrate ?? runMigrations)(urlFor());
-    } finally {
-      await server.query("select pg_advisory_unlock($1)", [mk]).catch(() => {}); // an ended connection released it
+    const template = opts.migrate ? undefined : await migratedTemplate(server, ddl, mk);
+    await createTestDatabase(server, dbName, { ...ddl, template, onLockWait: (ms) => (createLockWait = ms) });
+    created = true;
+    if (opts.migrate) {
+      await server.query("select pg_advisory_lock($1)", [mk]);
+      try {
+        await moveClock(urlFor());
+        await opts.migrate(urlFor());
+      } finally {
+        await server.query("select pg_advisory_unlock($1)", [mk]).catch(() => {}); // an ended connection released it
+      }
+    } else {
+      // A copy does not take the database's own grants: repeat the one of 0003_rls_foundation.
+      await server.query(`REVOKE CONNECT, TEMPORARY ON DATABASE ${dbName} FROM PUBLIC`);
     }
     await admin.connect();
     if (opts.platformEnv !== null) {
@@ -352,7 +445,7 @@ export async function createHarness(opts: HarnessOptions = {}): Promise<Harness>
       return urlFor();
     },
     poolAs(role) {
-      const pool = testPool({ connectionString: urlFor(role, password), max: 4 });
+      const pool = testPool({ connectionString: role ? urlFor(role, password) : urlFor(), max: 4 });
       pools.push(pool);
       return pool;
     },

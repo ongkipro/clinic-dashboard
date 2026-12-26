@@ -1,5 +1,5 @@
 // HYG-AUDIT-16 browser evidence (NFR-4, DEC-138 (9), DESIGN.md Spacing): on a coarse pointer (touch tablet, 820 px)
-// every visible interactive control on six representative clinic pages has a hit area of at least 44 × 44 px; with a
+// every visible interactive control on seven representative clinic pages has a hit area of at least 44 × 44 px; with a
 // fine pointer (mouse, 1440 px) the DEC-135 desktop precision stays (36 px fields and buttons, 32 px toolbar chips).
 // Hit area = the control's box, grown by an absolutely positioned ::before/::after (the checkbox pattern); a native
 // checkbox or radio is measured by its <label>. Inline text links inside a sentence are exempt (WCAG 2.5.8 "inline").
@@ -19,10 +19,11 @@ if (!process.env.RUN_UI) {
 type Page = {
   goto(u: string, o?: object): Promise<unknown>; waitForURL(u: RegExp | ((u: URL) => boolean), o?: object): Promise<void>; waitForTimeout(ms: number): Promise<void>;
   url(): string; fill(s: string, v: string): Promise<void>; click(s: string): Promise<void>; waitForLoadState(s: string): Promise<void>;
-  evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; close(): Promise<void>;
+  evaluate<T, A>(f: (a: A) => T | Promise<T>, a: A): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; close(): Promise<void>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
   getByLabel(t: string): { fill(v: string): Promise<void>; textContent(): Promise<string | null> };
   getByRole(r: string, o: { name: string }): { click(): Promise<void> };
+  locator(s: string): { count(): Promise<number>; first(): { click(): Promise<void> } };
 };
 
 async function run() {
@@ -68,8 +69,10 @@ async function run() {
         await page.getByLabel("Kata sandi").fill(acc.password);
         await page.getByRole("button", { name: "Lanjut" }).click();
         acc.totpSecret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-        await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(acc.totpSecret));
-        await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 20_000 }), page.getByRole("button", { name: "Aktifkan" }).click()]);
+        await page.getByLabel("Masukkan kode 6 digit").fill(totp(acc.totpSecret));
+        await page.getByRole("button", { name: "Aktifkan" }).click();
+        await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+        await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 20_000 }), page.getByRole("button", { name: "Selesai" }).click()]);
         await page.waitForLoadState("load");
       }
     }
@@ -83,6 +86,7 @@ async function run() {
       const out: { what: string; h: number; w: number }[] = [];
       for (const e of document.querySelectorAll<HTMLElement>(sel)) {
         if (e.closest("[aria-hidden=true], [inert], .sr-only")) continue;
+        if (e.closest("details:not([open])") && !e.closest("summary")) continue; // not on the screen, though Chrome gives it a box (as in support/layout.ts)
         const r0 = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         if (r0.width === 0 || r0.height === 0 || cs.visibility === "hidden" || (e as HTMLInputElement).disabled) continue;
@@ -134,6 +138,14 @@ async function run() {
       }
       await page.waitForTimeout(300);
     };
+    // The filters of a list stand in a closed panel (scaled down while it is shut): open it as a person does.
+    const openPanel = async (page: Page) => {
+      const panel = page.locator("main:visible details:not([open]):has([data-slot=select-trigger], [data-slot=combobox-trigger]) > summary");
+      if (!(await panel.count())) return false;
+      await panel.first().click();
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => null), null);
+      return true;
+    };
     const owner = await pair("owner");
     const doctor = await pair("doctor");
     flow.push(["touch: matchMedia(pointer: coarse)", await owner.tp.evaluate(() => matchMedia("(pointer: coarse)").matches, null)]);
@@ -144,7 +156,7 @@ async function run() {
     await settle(doctor.tp);
     const exam = process.env.EXAM_PATH ?? (await doctor.tp.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>("main a[href^='/pemeriksaan/']")].map((a) => a.getAttribute("href")).find((h) => /^\/pemeriksaan\/[0-9a-f-]{8,}/.test(h ?? "")) ?? null, null));
     flow.push(["exam page found", exam ?? false]);
-    const pages: [string, { tp: Page; mp: Page }][] = [["/hari-ini", owner], ["/kasir", owner], ...(exam ? [[exam, doctor] as [string, { tp: Page; mp: Page }]] : []), ["/stok", owner], ["/pengaturan/umum", owner], ["/pasien", owner]];
+    const pages: [string, { tp: Page; mp: Page }][] = [["/ringkasan/owner", owner], ["/hari-ini", owner], ["/kasir", owner], ...(exam ? [[exam, doctor] as [string, { tp: Page; mp: Page }]] : []), ["/stok", owner], ["/pengaturan/umum", owner], ["/pasien", owner]];
 
     for (const [path, { tp, mp }] of pages) {
       const key = path.replace(/^\//, "").replace(/\//g, "_").slice(0, 40);
@@ -156,9 +168,16 @@ async function run() {
       flow.push([`coarse 820 ${path}: ${c.length} controls, none under 44 px`, c.length > 0 && small.length === 0]);
       await tp.screenshot({ path: `${OUT}/coarse-820-${key}.png`, fullPage: true });
       // Open the first select/combobox at 820 (a popover, not the < 768 px sheet): its rows are 44 px tall too.
-      const trigger = "main :is([data-slot=select-trigger], [data-slot=combobox-trigger])";
-      if (await tp.evaluate((s) => !!document.querySelector(s), trigger)) {
-        await tp.click(trigger);
+      const trigger = "main:visible :is([data-slot=select-trigger], [data-slot=combobox-trigger]):visible";
+      // The fields of a closed filter panel are measured too.
+      if (await openPanel(tp)) {
+        const open = await hits(tp);
+        const low = open.filter((x) => x.h < 44 || x.w < 44);
+        Object.assign((report.coarse as Record<string, object>)[path], { filterOpen: { controls: open.length, under44: low } });
+        flow.push([`coarse 820 ${path}: ${open.length} controls with the filter open, none under 44 px`, open.length > c.length && low.length === 0]);
+      }
+      if (await tp.locator(trigger).count()) {
+        await tp.locator(trigger).first().click();
         await tp.waitForTimeout(400);
         const rows = await tp.evaluate(() => [...document.querySelectorAll("[data-slot=popover-content], [data-slot=select-content]")].flatMap((c) => [...c.querySelectorAll("[role=option], button")]).map((e) => Math.round(e.getBoundingClientRect().height)).filter((v) => v > 0), null);
         (report.coarse as Record<string, Record<string, unknown>>)[path].popoverRows = rows;
@@ -168,8 +187,11 @@ async function run() {
 
       await mp.goto(`${BASE}${path}`, { waitUntil: "load" });
       await settle(mp);
+      await openPanel(mp);
       // Fine pointer keeps DEC-135 precision: fields 36 px (clinical 52 px), buttons at most 40 px, shell menu rows 32 px
       // (a two-line menu label wraps taller, so the shortest row is checked).
+      // Only the current page's group starts open (UX4D-03), and a page outside the role's menu has none: open the first group.
+      if (await mp.evaluate(() => !document.querySelector("nav[aria-label='Menu utama'] section a[href]"), null)) await mp.click("nav[aria-label='Menu utama'] section > button");
       const f = await mp.evaluate(() => {
         const h = (sel: string) => [...document.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().height)).filter((v) => v > 0);
         return {

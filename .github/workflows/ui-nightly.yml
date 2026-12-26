@@ -1,4 +1,4 @@
-# Nightly browser specs (GAP-13): build the standalone app once, then run every seeded tests/ui/*.spec.ts through
+# Nightly browser specs (GAP-13), in four parallel shards: each builds the standalone app, then runs its part of the seeded tests/ui/*.spec.ts through
 # scripts/ui-run.sh (scripts/ui-nightly.sh), exactly as `pnpm ui:run` does locally (docs/ui-runs.md): a throwaway harness
 # database per spec on the service PostgreSQL, per-run generated secrets, synthetic seeds only, no third-party calls (the
 # specs that need a stub serve it on loopback themselves). The evidence folder is uploaded whatever the result.
@@ -25,11 +25,15 @@ concurrency:
 
 jobs:
   browser:
+    name: browser (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
-    # 70 seeded specs (+1 second phase) at 60-170 s each locally, nfr4-sweep ~400 s: about 2-3.5 h on a hosted runner; each spec is
-    # capped at 20 min by scripts/ui-nightly.sh. 330 min stays under the 360 min hosted-runner limit; record the first real run's
-    # duration and shard the spec list over a matrix if it comes near this.
-    timeout-minutes: 330
+    # On one runner the browser specs took 83 minutes (run 51465185663, 23 Dec); the plan has 96 runs since, on more pages.
+    # Each run is capped at 20 min by scripts/ui-nightly.sh.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16.15-bookworm
@@ -83,6 +87,7 @@ jobs:
       - name: Browser specs
         env:
           SPECS: ${{ inputs.specs }}
+          UI_NIGHTLY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           # shellcheck disable=SC2086 # SPECS is a space-separated list of paths on purpose
           bash scripts/ui-nightly.sh $SPECS
@@ -90,10 +95,25 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ui-nightly-evidence
+          name: ui-nightly-evidence-${{ matrix.shard }}
           # Screenshots, reports and logs; not seed.json (a synthetic password and throwaway role URLs, dead after the drop).
           path: |
             coverage/ui-runs/
             !coverage/ui-runs/**/seed.json
           if-no-files-found: warn
           retention-days: 14
+
+  # Fails when any shard failed, was cancelled or was skipped.
+  verify:
+    if: ${{ always() }}
+    needs: [browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard succeeded
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

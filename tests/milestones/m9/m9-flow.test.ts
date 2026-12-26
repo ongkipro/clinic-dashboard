@@ -23,7 +23,7 @@ import { dryRunValidateImport } from "../../../src/modules/import/parser";
 import { buildPublicSiteDto } from "../../../src/modules/public-site/snapshot";
 import { computeArtifactDigest, CONSULTATION_PRICE } from "../../../src/modules/public-site/rules/rules";
 import { resolveBookingHostCsp } from "../../../src/app/(public)/_pixel-policy";
-import { bookingHref, whatsappLink } from "../../../src/app/(public)/[slug]/booking/model";
+import { bookingHref, whatsappLink } from "../../../src/modules/public-site/booking/model";
 
 const ROOT = join(__dirname, "../../..");
 const DOCS_ROOT = resolve(process.env.DOCS_REPO_DIR ?? join(ROOT, "..", "clinic-dashboard-docs"));
@@ -444,8 +444,8 @@ describe("J11 patient finds the clinic online (automated contract verification)"
       expect(snap.dto.treatments[0].tariff).toEqual({ kind: "consultation", text: CONSULTATION_PRICE });
     }
 
-    const bookingUrl = bookingHref("klinik-m9-sintetis", { page: "perawatan", treatment: "laser-klinis", branch: "kemang" });
-    expect(bookingUrl).toContain("/klinik-m9-sintetis/booking?");
+    const bookingUrl = bookingHref({ page: "perawatan", treatment: "laser-klinis", branch: "kemang" });
+    expect(bookingUrl).toMatch(/^\/booking\?/);
     expect(bookingUrl).toContain("layanan=laser-klinis");
     expect(bookingUrl).toContain("cabang=kemang");
 

@@ -6,6 +6,8 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { decideEvidence, downloadEvidence, itemDetail, register, uploadEvidence } from "../../../src/modules/compliance/compliance";
+import { listPapers, openChanges, paperFile, recordPaper } from "../../../src/modules/compliance/papers";
+import { paperHead } from "../../../src/app/(app)/privasi/head";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
 
@@ -55,9 +57,76 @@ async function victimEvidence(env: IsolationEnv) {
   return v;
 }
 
+const headAddress = (env: IsolationEnv) => `Jalan Rahasia ${env.victim.tenantId.slice(0, 8)}`;
+const headName = (env: IsolationEnv) => `Penandatangan Rahasia ${env.victim.tenantId.slice(0, 8)}`;
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
+// N07 Dokumen Cabang: one paper of B with a secret issuer, recorded by B's own Owner.
+const papers = new Map<string, { paperId: string; issuer: string }>();
+const paperOf = (issuer: string) => ({ kind: "akreditasi" as const, issuer, documentDate: "2026-10-01", validUntil: "2031-10-01", fileName: "akreditasi.pdf", content: Buffer.from(`%PDF-1.7 ${issuer}`) });
+async function victimPaper(env: IsolationEnv) {
+  const t = env.victim.tenantId;
+  const known = papers.get(t);
+  if (known) return known;
+  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [t]); // a clinic that is not live stores no paper
+  const issuer = `Lembaga Rahasia ${t.slice(0, 8)}`;
+  const { paperId } = await as(env, t, "owner", (db) => recordPaper(db, crypto.randomUUID(), env.victim.branchId, paperOf(issuer)));
+  const v = { paperId, issuer };
+  papers.set(t, v);
+  env.victimSecret(issuer);
+  env.victimSecret(paperId);
+  return v;
+}
+const paperPage = async (env: IsolationEnv) => {
+  await victimPaper(env);
+  return { status: 200, body: await as(env, env.actor.tenantId, "owner", async (db) => ({ papers: (await listPapers(db)).map((p) => [p.id, p.issuer]), changes: await openChanges(db) })) };
+};
+
 export default defineCases(
+  {
+    // Contoh Naskah: a fixed text under the clinic's own heading; asked with B's staff member the heading stays A's and the name is not found.
+    kind: "route",
+    id: "/kepatuhan/[kewajiban]/contoh",
+    expect: "filtered",
+    marker: (env) => headAddress(env),
+    async run(env) {
+      const t = env.victim.tenantId;
+      await member(env, t, "owner", owners);
+      const acc = (await env.owner.query(`insert into auth_user (name, email) values ('X', $1) returning id`, [`naskah.${crypto.randomUUID()}@klinik-sintetis.test`])).rows[0].id as string;
+      const { staffId: staff } = await createMembership(env.owner, { tenantId: t, accountId: acc, displayName: headName(env) });
+      await env.owner.query(`update branches set address = $2 where tenant_id = $1`, [t, headAddress(env)]);
+      env.victimSecret(headName(env));
+      const own = await as(env, t, "owner", (db) => paperHead(db, staff));
+      if (own.by !== headName(env) || own.address !== headAddress(env)) throw new Error("isolation case: B itself must read its own heading");
+      return { status: 200, body: await as(env, env.actor.tenantId, "owner", (db) => paperHead(db, staff)) };
+    },
+  },
+  { kind: "route", id: "/kepatuhan/dokumen", expect: "filtered", marker: (env) => papers.get(env.victim.tenantId)?.issuer ?? "", run: paperPage },
+  { kind: "route", id: "/kepatuhan/dokumen/baru", expect: "filtered", marker: (env) => papers.get(env.victim.tenantId)?.issuer ?? "", run: paperPage },
+  {
+    kind: "route",
+    id: "/kepatuhan/dokumen/berkas/[id]#route",
+    expect: "not-found",
+    marker: (env) => papers.get(env.victim.tenantId)?.paperId ?? "",
+    async run(env) {
+      const v = await victimPaper(env);
+      return as(env, env.actor.tenantId, "owner", (db) => paperFile(db, v.paperId)).then(
+        (f) => ({ status: 200, body: { file: v.paperId, sha: f.sha256 } }),
+        (e) => (e instanceof CommandError && e.code === "ERR_NOT_FOUND" ? { status: 404, body: null } : Promise.reject(e)),
+      );
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/kepatuhan/dokumen/actions",
+    marker: (env) => papers.get(env.victim.tenantId)?.issuer ?? "",
+    async run(env) {
+      const v = await victimPaper(env);
+      const record = await refused(as(env, env.actor.tenantId, "owner", (db) => recordPaper(db, crypto.randomUUID(), env.victim.branchId, paperOf(v.issuer))));
+      const body: Record<string, string> = record === "done" ? { issuer: v.issuer } : { refused: record };
+      return { attempts: { record }, body };
+    },
+  },
   {
     kind: "route",
     id: "/kepatuhan",

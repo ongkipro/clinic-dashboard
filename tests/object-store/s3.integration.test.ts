@@ -16,7 +16,7 @@ import { addMedia, issueToken, redeemToken } from "../../src/modules/clinical/me
 import { configuredMediaStore, dbMediaStore, mediaObjectKey, objectMediaStore } from "../../src/modules/clinical/media/store";
 import { ExportRuleError, unzipStore } from "../../src/modules/export/export";
 import { dbExportStore, exportObjectKey, objectExportStore } from "../../src/modules/export/store";
-import { hydrateSnapshotMedia, releaseTenantExport, requestTenantExport, type TenantSnapshot } from "../../src/modules/export/tenant.export";
+import { mediaBytes, releaseTenantExport, requestTenantExport } from "../../src/modules/export/tenant.export";
 import { runExportWorkerOnce } from "../../src/workers/export";
 import { OBJECT_GC_MIN_AGE_MS, resetObjectGcForTests, runObjectGc } from "../../src/workers/object-gc";
 import { type P, png, type T, world, type World } from "../clinical/media-world";
@@ -197,16 +197,14 @@ describe.skipIf(!process.env.RUN_S3)("S3-compatible object store (local MinIO)",
     const img = png(320, 240, 9);
     const k = mediaObjectKey(A.tenantId, sha(img));
     await os.put(k, sealObject(ring, k, img));
-    const snap = { tenant: { id: A.tenantId, legal_name: "PT Sintetis" }, media: [{ id: key(), patient_id: key(), content_type: "image/png", sha256: sha(img), content_b64: null }] } as unknown as TenantSnapshot;
-    const filled = await hydrateSnapshotMedia(snap, { os, ring });
-    expect(Buffer.from(filled.media[0].content_b64!, "base64").equals(img)).toBe(true);
-    expect(await codeOf(hydrateSnapshotMedia(snap, null))).toBe("ERR_VERSION_CONFLICT:media_bytes_missing");
+    const at = { os, ring };
+    expect((await mediaBytes(A.tenantId, sha(img), at)).equals(img)).toBe(true);
+    expect(await codeOf(mediaBytes(A.tenantId, sha(img), null))).toBe("ERR_VERSION_CONFLICT:media_bytes_missing");
     // The same object read as tenant B's media: bound to A's key, refused.
-    const asB = { ...snap, tenant: { id: B.tenantId, legal_name: "PT B" } } as TenantSnapshot;
-    expect(await codeOf(hydrateSnapshotMedia(asB, { os, ring }))).toBe("ERR_VERSION_CONFLICT:media_bytes_missing");
+    expect(await codeOf(mediaBytes(B.tenantId, sha(img), at))).toBe("ERR_VERSION_CONFLICT:media_bytes_missing");
     // A decryptable object with other bytes fails the sha256 check.
     await os.put(k, sealObject(ring, k, png(320, 240, 10)));
-    expect(await codeOf(hydrateSnapshotMedia(snap, { os, ring }))).toBe("ERR_VERSION_CONFLICT:media_integrity");
+    expect(await codeOf(mediaBytes(A.tenantId, sha(img), at))).toBe("ERR_VERSION_CONFLICT:media_integrity");
   });
 
   it("wired: with the store configured, the worker exports object-store media and the photo route's default store serves them", async () => {

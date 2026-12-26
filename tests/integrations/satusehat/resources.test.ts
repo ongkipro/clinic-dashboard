@@ -23,6 +23,7 @@ import { bodyFingerprint, linkPractitioner, resend, runSatusehatSync, setCodeMap
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { IDENTITY_PURPOSE } from "../../../src/modules/patients/patients";
 import { createHarness, type Harness, testPool } from "../../rls/harness";
+import { agoToday } from "../../support/dates";
 import { stepUpForTests } from "../../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -154,7 +155,7 @@ async function fullVisit(port: MockSatusehat, ihs: string, o: { kfa?: string | n
     values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Siti Rahma', '1990-06-15', 'female', 'nik', $2, $3, 'islam', 'Karyawan', 's1', 'kawin', $4,
       $5, 'fo_cashier') returning id`, [A.tenantId, encryptField(RING, await keysFor(A), IDENTITY_PURPOSE, nik), `bidx${String(++n).padStart(39, "0")}`, A.b1, OWN.staffId])).rows[0].id as string;
   port.patients.set(nik, [{ ihs, name: "Siti Rahma", birthDate: "1990-06-15", gender: "female" }]);
-  const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - interval '2 hours') returning id`,
+  const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, ${agoToday("2 hours")}) returning id`,
     [A.tenantId, A.b1, pt, OWN.staffId])).rows[0].id as string;
   const tk = (await h.admin.query(`insert into queue_tickets (tenant_id, branch_id, queue_date, seq, prefix, visit_id) values ($1, $2, current_date, $3, 'R', $4) returning id`,
     [A.tenantId, A.b1, ++n, v])).rows[0].id as string;
@@ -184,7 +185,7 @@ async function fullVisit(port: MockSatusehat, ihs: string, o: { kfa?: string | n
     values ($1, $2, $3, $4, $5, $6, 10, 'handed', now() - interval '15 minutes', $7, $8, $10, now() - interval '10 minutes', $7, $9, '{}'::jsonb) returning id`,
     [A.tenantId, A.b1, v, pt, it, drug.stockItemId, disp.staffId, `k-${key()}`, `k-${key()}`, depot]).catch(async (e) => { throw e; })).rows[0].id as string);
   await as(DOC, (db) => signRecord(db, key(), examId, STEP));
-  await h.admin.query(`update visits set closed_at = now() - interval '1 minute', closed_by = checked_in_by where id = $1`, [v]);
+  await h.admin.query(`update visits set closed_at = greatest(checked_in_at, now() - interval '1 minute'), closed_by = checked_in_by where id = $1`, [v]);
   return { v, pt, examId, exec, rx, it, d };
 }
 
@@ -225,6 +226,17 @@ describe("T-102 increment 2: all resource types end to end, dependency order, id
     expect(order.indexOf("Medication")).toBeLessThan(order.indexOf("MedicationRequest"));
     expect(order.indexOf("MedicationRequest")).toBeLessThan(order.indexOf("MedicationDispense"));
     expect((await outbox(f.v)).at(-1)!.state).toBe("done");
+  });
+
+  it("a signed correction of the performer (0255): the Procedure names who the record names", async () => {
+    const port = mockSatusehatPort();
+    const f = await fullVisit(port, "P50000009");
+    await h.admin.query(`insert into treatment_performer_corrections (tenant_id, branch_id, visit_id, execution_id, seq, from_staff_id, to_staff_id, reason, signed_by, signed_as, content_hash, command_key)
+      values ($1, $2, $3, $4, 1, $5, $6, 'Salah pilih nama', $5, 'doctor', $7, $8)`, [A.tenantId, A.b1, f.v, f.exec, DOC.staffId, NUR.staffId, "0".repeat(64), `k-${key()}`]);
+    await sync(port);
+    const ihs = (await h.admin.query(`select satusehat_ihs($1, $2) i`, [A.tenantId, NUR.staffId])).rows[0].i as string;
+    expect(ihs).toMatch(/^N9/);
+    expect(remote(port, (await link(f.v, "Procedure")).remote_id)).toMatchObject({ performer: [{ actor: { reference: `Practitioner/${ihs}` } }] });
   });
 
   it("per-link holds: no KFA code, an unmapped service, an unlinked dispenser — held per link while the rest of the visit sends; a map or link releases them", async () => {
@@ -550,6 +562,10 @@ describe("T-102 increment 2 review r1 repairs (Sol 522dedbc)", () => {
     expect(await auditOk(A.tenantId)).toBe(audA + 1);
     expect(await auditOk(B.tenantId)).toBe(audB + 1);
     void mapsB;
+    // the same form sent again gives the same row; with another code it is told so, not "saved" (0473)
+    expect(await code(as(FH, (db) => setCodeMap(db, kA, { itemId: svc.itemId, code: "99.29", display: "Injeksi terapi lain" })))).toBe("ok");
+    expect(await code(as(FH, (db) => setCodeMap(db, kA, { itemId: svc.itemId, code: "99.21", display: "Injeksi terapi lain" })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    expect((await mapsOf(A.tenantId)).length).toBe(mapsA.length + 1);
     // a vendor connection reaches no tenant function: tenant A (the target) is snapshotted right before the call and compared in full after
     const vendorBefore = [await mapsOf(A.tenantId), await auditOk(A.tenantId), await queueOf(A.tenantId), await heldOf(A.tenantId)];
     const vendor = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 1 }, VENDOR_GROUP_ROLE);

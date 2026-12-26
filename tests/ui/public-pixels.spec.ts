@@ -3,9 +3,9 @@
 // 1. Home before consent: SINGLE strict 'self'-only CSP, private no-store, CDN-Cache-Control: no-store, UX-51 banner, 0 hits; 390/820/1180/1440 + 200%.
 // 2. Refusal ("Tolak"): hides banner, shows withdraw control, strict 'self'-only CSP, 0 stub hits.
 // 3. Withdraw refusal + Accept ("Terima") with health query/hash: single CSP unlocks stub, stub executes, query/hash stripped, 0 leak.
-// 4. Eligible branch detail (/{slug}/cabang/{branch}) executes stub & strips query; prohibited routes (/{slug}/cabang directory,
+// 4. Eligible branch detail (/cabang/{branch}) executes stub & strips query; prohibited routes (/cabang directory,
 //    /perawatan, /perawatan/{t}, /dokter, /booking, /kebijakan-privasi) + browser Back AND Forward receive strict CSP & 0 stub hits!
-// 5. Withdrawal ("Cabut izin pengukuran"): clears Path=/{slug} cookie, re-shows banner, strict CSP, 0 stub hits.
+// 5. Withdrawal ("Cabut izin pengukuran"): clears the cookie, re-shows banner, strict CSP, 0 stub hits.
 // 6. Pixel ID rotation in DB: re-accept -> rotate meta_pixel_id -> reload home -> STRICT CSP (no stub origin!) AND 0 stub hits AND banner reappears!
 // Seed: tests/ui/seeds/public-pixels.seed.ts — run: pnpm ui:run tests/ui/public-pixels.spec.ts PIXEL_TEST_STUB_ORIGIN=http://127.0.0.1:47127 (scripts/ui-run.sh; docs/ui-runs.md).
 // HYG-AUDIT-61 round 2: runs under node like the other specs (scripts/ui-run.sh); the spec itself serves the loopback provider stub
@@ -25,7 +25,6 @@ if (!process.env.RUN_UI) {
 
 async function run() {
   const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
-  const BOOKING_BASE = process.env.BOOKING_BASE!;
   const STUB_ORIGIN = process.env.PIXEL_TEST_STUB_ORIGIN!;
   const ADMIN_DB_URL = (process.env.ADMIN_DB_URL ?? process.env.BOOKING_OTP_DB_URL)!;
   const OUT = process.env.UI_OUT_DIR ?? process.argv[2];
@@ -35,6 +34,7 @@ async function run() {
     treatmentSlug: string;
     branchSlug: string;
   };
+  const CLINIC = `http://${seed.slug}.${process.env.CLINIC_BASE}`; // the clinic's own address (scripts/ui-run.sh)
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
   const flow = report.flow as [string, unknown][];
@@ -141,7 +141,7 @@ async function run() {
   async function measure(page: BrowserPage, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       };
     });
     // Targets are judged on the consent banner this spec owns; names on the whole page.
@@ -154,13 +154,16 @@ async function run() {
   try {
     const ctx = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.61" } });
     const page = (await ctx.newPage()) as unknown as BrowserPage;
-    (page as unknown as { on(e: string, cb: (m: { type(): string; text(): string }) => void): void }).on("console", (m) => {
-      if (m.type() === "error") (report.console as string[]).push(m.text());
+    // Chromium writes a 404 of a page to the console by itself: accepted only for the addresses this spec opens to be refused.
+    const refused = new Set<string>();
+    (page as unknown as { on(e: string, cb: (m: { type(): string; text(): string; location(): { url: string } }) => void): void }).on("console", (m) => {
+      if (m.type() !== "error" || (/status of 404/.test(m.text()) && refused.has(m.location().url))) return;
+      (report.console as string[]).push(`${m.text()} ${m.location().url}`);
     });
 
-    // 1. Before consent on /{slug} -> banner shown, strict 'self'-only CSP, 0 stub hits
+    // 1. Before consent on  -> banner shown, strict 'self'-only CSP, 0 stub hits
     await resetStubHits();
-    const rHome = await page.goto(`${BOOKING_BASE}/${seed.slug}?keluhan=jerawat#frag`, { waitUntil: "networkidle" });
+    const rHome = await page.goto(`${CLINIC}/?keluhan=jerawat#frag`, { waitUntil: "networkidle" });
     const hHome = rHome?.headers() ?? {};
     const hHomeArr = (await rHome?.headersArray()) ?? [];
     const cspHeadersHome = hHomeArr.filter((h) => h.name.toLowerCase() === "content-security-policy");
@@ -186,11 +189,11 @@ async function run() {
 
     // 2. Refusal ("Tolak") -> hides banner, strict CSP, 0 stub hits; withdraw refusal re-shows banner
     await page.setViewportSize({ width: 1180, height: 900 });
-    await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
     await resetStubHits();
     await page.getByRole("button", { name: "Tolak" }).click();
     await page.waitForLoadState("networkidle");
-    const rAfterTolak = await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    const rAfterTolak = await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
     if (String(rAfterTolak?.headers()["content-security-policy"] ?? "").includes(STUB_ORIGIN)) {
       throw new Error("CSP unlocked stub after Tolak refusal");
     }
@@ -202,7 +205,7 @@ async function run() {
     flow.push(["refusal_tolak_strict_csp_zero_hits", true]);
 
     // 3. Accept consent (Terima) -> exact Meta-only wire contract (1 GET /meta/tr, exact 6 allowlisted params,
-    //    empty Referer & Cookie headers), per-tenant Path=/{slug} cookie set, and clicks/scroll emit ZERO extra beacons!
+    //    empty Referer & Cookie headers), the cookie of this host set, and clicks/scroll emit ZERO extra beacons!
     await resetStubHits();
     await page.getByRole("button", { name: "Terima" }).click();
     await page.waitForLoadState("networkidle");
@@ -212,11 +215,11 @@ async function run() {
     if (settledAcceptHits.length !== 1) {
       throw new Error(`Expected exact 1 Meta-only hit, got ${settledAcceptHits.length}: ${JSON.stringify(settledAcceptHits)}`);
     }
-    assertMetaBeacon(settledAcceptHits[0], "123456789012345", `${BOOKING_BASE}/${seed.slug}`);
+    assertMetaBeacon(settledAcceptHits[0], "123456789012345", `${CLINIC}/`);
     const cookiesAfterAccept = await ctx.cookies();
-    const consentCookie = cookiesAfterAccept.find((c: { name: string; path: string }) => c.name === "cd_pub_consent");
-    if (!consentCookie || consentCookie.path !== `/${seed.slug}`) {
-      throw new Error(`Expected per-tenant Path=/${seed.slug} cookie, got ${JSON.stringify(consentCookie)}`);
+    const consentCookie = cookiesAfterAccept.find((c: { name: string; path: string }) => c.name === "__Host-cd_pub_consent");
+    if (!consentCookie || consentCookie.path !== "/") {
+      throw new Error(`Expected the cookie of this host alone (__Host-, Path=/), got ${JSON.stringify(consentCookie)}`);
     }
     // Verify scroll/interaction emits ZERO automatic extra events
     await resetStubHits();
@@ -230,7 +233,7 @@ async function run() {
 
     // 4. Eligible branch detail strips query/hash BEFORE beacon; nonexistent branch receives strict 'self'-only CSP!
     await resetStubHits();
-    const rBranch = await page.goto(`${BOOKING_BASE}/${seed.slug}/cabang/${seed.branchSlug}?keluhan=jerawat#secret`, { waitUntil: "networkidle" });
+    const rBranch = await page.goto(`${CLINIC}/cabang/${seed.branchSlug}?keluhan=jerawat#secret`, { waitUntil: "networkidle" });
     const branchCsp = String(rBranch?.headers()["content-security-policy"] ?? "");
     if (!branchCsp.includes(`connect-src 'self' ${STUB_ORIGIN}`) || branchCsp.includes(`script-src 'self' 'nonce-` + " " + STUB_ORIGIN)) {
       throw new Error(`Expected connect-only stub CSP on consented branch detail: ${branchCsp}`);
@@ -247,7 +250,7 @@ async function run() {
     const branchParams = branchMeta ? new URL(branchMeta.url, STUB_ORIGIN).searchParams : null;
     if (
       !branchMeta ||
-      branchParams?.get("dl") !== `${BOOKING_BASE}/${seed.slug}/cabang/${seed.branchSlug}` ||
+      branchParams?.get("dl") !== `${CLINIC}/cabang/${seed.branchSlug}` ||
       branchParams?.get("rl") !== "" ||
       branchMeta.referer !== "" ||
       branchHits.some((h) => h.url.includes("jerawat") || h.url.includes("secret") || h.referer.includes("jerawat"))
@@ -257,7 +260,9 @@ async function run() {
 
     // r3 Finding #3: Nonexistent AND hidden/expired branch detail URLs MUST receive strict 'self'-only CSP & 0 hits!
     await resetStubHits();
-    const rMissingBranch = await page.goto(`${BOOKING_BASE}/${seed.slug}/cabang/cabang-tidak-ada`, { waitUntil: "networkidle" });
+    refused.add(`${CLINIC}/cabang/cabang-tidak-ada`);
+    const rMissingBranch = await page.goto(`${CLINIC}/cabang/cabang-tidak-ada`, { waitUntil: "networkidle" });
+    if (rMissingBranch?.status() !== 404) throw new Error(`Nonexistent branch answered ${rMissingBranch?.status()}`);
     const missingBranchCsp = String(rMissingBranch?.headers()["content-security-policy"] ?? "");
     if (missingBranchCsp.includes(STUB_ORIGIN) || missingBranchCsp.includes("facebook") || missingBranchCsp.includes("google-analytics")) {
       throw new Error(`Nonexistent 404 branch widened CSP: ${missingBranchCsp}`);
@@ -272,7 +277,9 @@ async function run() {
         [seed.tenantId, seed.branchSlug],
       );
       await resetStubHits();
-      const rHiddenBranch = await page.goto(`${BOOKING_BASE}/${seed.slug}/cabang/${seed.branchSlug}`, { waitUntil: "networkidle" });
+      refused.add(`${CLINIC}/cabang/${seed.branchSlug}`);
+      const rHiddenBranch = await page.goto(`${CLINIC}/cabang/${seed.branchSlug}`, { waitUntil: "networkidle" });
+      if (rHiddenBranch?.status() !== 404) throw new Error(`Hidden branch answered ${rHiddenBranch?.status()}`);
       const hiddenBranchCsp = String(rHiddenBranch?.headers()["content-security-policy"] ?? "");
       if (hiddenBranchCsp.includes(STUB_ORIGIN) || hiddenBranchCsp.includes("facebook") || hiddenBranchCsp.includes("google-analytics")) {
         throw new Error(`Hidden/expired branch widened CSP: ${hiddenBranchCsp}`);
@@ -285,6 +292,8 @@ async function run() {
       );
       await hideAdmin.end();
     }
+    // With its only branch hidden the clinic served nothing, and that answer is remembered for 5 seconds (hosts/index.ts TTL_MS).
+    await new Promise((r) => setTimeout(r, 5_500));
 
     // r3 Finding #2: If URL scrubbing throws (history.replaceState blocked), loader MUST abort with 0 hits!
     const abortCtx = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.62" } });
@@ -296,29 +305,33 @@ async function run() {
       };
     });
     await resetStubHits();
-    await abortPage.goto(`${BOOKING_BASE}/${seed.slug}?keluhan=sensitif`, { waitUntil: "networkidle" });
+    const rAbort = await abortPage.goto(`${CLINIC}/?keluhan=sensitif`, { waitUntil: "networkidle" });
+    if (rAbort?.status() !== 200) throw new Error(`The home did not open: ${rAbort?.status()}`);
     await new Promise((r) => setTimeout(r, 300));
     if ((await fetchStubHits()).length !== 0) throw new Error("Loader fired beacon even though URL scrubbing threw!");
     await abortCtx.close();
 
     flow.push(["eligible_branch_beacon_redacted_missing_branch_strict_csp_abort_on_scrub_fail", { hits: branchHits.length }]);
 
-    // 5. Prohibited routes INCLUDING /{slug}/cabang directory and /{slug}/booking + Back AND Forward -> strict CSP & 0 hits!
-    await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    // 5. Prohibited routes INCLUDING /cabang directory and /booking + Back AND Forward -> strict CSP & 0 hits!
+    await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
     await resetStubHits();
     await page.getByRole("link", { name: "Lihat Perawatan" }).first().click();
     await page.waitForLoadState("networkidle");
     if ((await fetchStubHits()).length !== 0) throw new Error("Pixel leaked via navigation onto /perawatan");
 
     for (const prohibitedPath of [
-      `/${seed.slug}/cabang`,
-      `/${seed.slug}/perawatan/${seed.treatmentSlug}`,
-      `/${seed.slug}/dokter`,
-      `/${seed.slug}/booking`,
-      `/${seed.slug}/kebijakan-privasi`,
+      `/cabang`,
+      `/perawatan/${seed.treatmentSlug}`,
+      `/dokter`,
+      `/booking`,
+      `/kebijakan-privasi`,
     ]) {
       await resetStubHits();
-      const resp = await page.goto(`${BOOKING_BASE}${prohibitedPath}`, { waitUntil: "networkidle" });
+      const closed = prohibitedPath === "/dokter"; // the seed's clinic shows no doctors: a true 404 (modules/public-site/shown.ts)
+      if (closed) refused.add(`${CLINIC}${prohibitedPath}`);
+      const resp = await page.goto(`${CLINIC}${prohibitedPath}`, { waitUntil: "networkidle" });
+      if (resp?.status() !== (closed ? 404 : 200)) throw new Error(`Prohibited route ${prohibitedPath} answered ${resp?.status()}`);
       const csp = resp?.headers()["content-security-policy"] ?? "";
       if (csp.includes(STUB_ORIGIN) || csp.includes("facebook") || csp.includes("googletagmanager")) {
         throw new Error(`Prohibited route ${prohibitedPath} unlocked third-party CSP: ${csp}`);
@@ -337,7 +350,7 @@ async function run() {
     flow.push(["zero_pixel_requests_and_strict_csp_on_prohibited_routes_back_forward", true]);
 
     // 6. Withdrawal ("Cabut izin pengukuran") clears cookie, reloads, re-shows banner, strict CSP, 0 stub hits
-    await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
     await resetStubHits();
     await page.getByRole("button", { name: "Cabut izin pengukuran" }).click();
     await page.waitForLoadState("networkidle");
@@ -356,7 +369,7 @@ async function run() {
       await admin.end();
     }
     await resetStubHits();
-    const rRotated = await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    const rRotated = await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
     const rotCsp = rRotated?.headers()["content-security-policy"] ?? "";
     if (rotCsp.includes(STUB_ORIGIN) || rotCsp.includes("facebook") || rotCsp.includes("google-analytics")) {
       throw new Error(`Proxy widened CSP after pixel ID rotation: ${rotCsp}`);
@@ -389,7 +402,7 @@ async function run() {
         [seed.tenantId],
       );
       await resetStubHits();
-      await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       await page.getByRole("region", { name: "Izin pengukuran iklan" }).waitFor();
       await page.getByRole("button", { name: "Terima" }).click();
       await page.waitForLoadState("networkidle");
@@ -399,7 +412,7 @@ async function run() {
       if (ga4OnlyHits.length !== 1) {
         throw new Error(`Expected exact 1 GA4-only hit, got ${ga4OnlyHits.length}: ${JSON.stringify(ga4OnlyHits)}`);
       }
-      assertGa4Beacon(ga4OnlyHits[0], "G-TESTGA4999", `${BOOKING_BASE}/${seed.slug}`);
+      assertGa4Beacon(ga4OnlyHits[0], "G-TESTGA4999", `${CLINIC}/`);
 
       // 8b. Dual-provider (Meta + GA4)
       await admin3.query(
@@ -407,7 +420,7 @@ async function run() {
         [seed.tenantId],
       );
       await resetStubHits();
-      await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       await page.getByRole("region", { name: "Izin pengukuran iklan" }).waitFor();
       await page.getByRole("button", { name: "Terima" }).click();
       await page.waitForLoadState("networkidle");
@@ -422,18 +435,18 @@ async function run() {
       if (!dualMeta || !dualGa4) {
         throw new Error(`Expected 1 Meta + 1 GA4 dual hit, got ${JSON.stringify(dualHits)}`);
       }
-      assertMetaBeacon(dualMeta, "222333444555666", `${BOOKING_BASE}/${seed.slug}`);
-      assertGa4Beacon(dualGa4, "G-TESTGA4999", `${BOOKING_BASE}/${seed.slug}`);
+      assertMetaBeacon(dualMeta, "222333444555666", `${CLINIC}/`);
+      assertGa4Beacon(dualGa4, "G-TESTGA4999", `${CLINIC}/`);
 
       // 8c. r4 Finding #1 (A -> B -> A) & (disable -> re-enable): persisted pixel_config_revision advances on every
       //     effective change so returning to the exact same ID NEVER revives an old cookie or old banner token!
-      const dualCookieBeforeBounce = (await ctx.cookies()).find((c: { name: string }) => c.name === "cd_pub_consent");
+      const dualCookieBeforeBounce = (await ctx.cookies()).find((c: { name: string }) => c.name === "__Host-cd_pub_consent");
       if (!dualCookieBeforeBounce) throw new Error("Expected active dual consent cookie before A->B->A test");
       // Bounce A -> B -> A
       await admin3.query(`update public_sites set meta_pixel_id = '777888999000111' where tenant_id = $1`, [seed.tenantId]);
       await admin3.query(`update public_sites set meta_pixel_id = '222333444555666' where tenant_id = $1`, [seed.tenantId]);
       await resetStubHits();
-      const rAba = await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      const rAba = await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       if (String(rAba?.headers()["content-security-policy"] ?? "").includes(STUB_ORIGIN)) {
         throw new Error("A -> B -> A revived old consent CSP!");
       }
@@ -447,7 +460,7 @@ async function run() {
       await admin3.query(`update public_sites set meta_pixel_id = null, ga_measurement_id = null where tenant_id = $1`, [seed.tenantId]);
       await admin3.query(`update public_sites set meta_pixel_id = '222333444555666', ga_measurement_id = 'G-TESTGA4999' where tenant_id = $1`, [seed.tenantId]);
       await resetStubHits();
-      const rDisableReenable = await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      const rDisableReenable = await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       if (String(rDisableReenable?.headers()["content-security-policy"] ?? "").includes(STUB_ORIGIN)) {
         throw new Error("disable -> re-enable revived old consent CSP!");
       }
@@ -456,11 +469,11 @@ async function run() {
 
       // 8d. r4 Finding #2: Stale tab submitting an old banner MUST NOT erase a newer tab's valid choice!
       const staleTab = (await ctx.newPage()) as unknown as BrowserPage;
-      await staleTab.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      await staleTab.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       await staleTab.getByRole("region", { name: "Izin pengukuran iklan" }).waitFor();
       // Rotate pixel -> fresh tab accepts new pixel -> stale tab submits old banner -> fresh tab choice MUST survive!
       await admin3.query(`update public_sites set meta_pixel_id = '333444555666777', ga_measurement_id = null where tenant_id = $1`, [seed.tenantId]);
-      await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       await resetStubHits();
       await page.getByRole("button", { name: "Terima" }).click();
       await page.waitForLoadState("networkidle");
@@ -470,9 +483,9 @@ async function run() {
       await staleTab.waitForLoadState("networkidle");
       // Reload in fresh tab: newer "Terima" choice MUST still be active (beacon still fires for 333444555666777)!
       await resetStubHits();
-      await page.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+      await page.goto(`${CLINIC}/`, { waitUntil: "networkidle" });
       const survivedHits = await waitForStubHits(1);
-      assertMetaBeacon(survivedHits[0], "333444555666777", `${BOOKING_BASE}/${seed.slug}`);
+      assertMetaBeacon(survivedHits[0], "333444555666777", `${CLINIC}/`);
       await (staleTab as unknown as { close(): Promise<void> }).close();
     } finally {
       await admin3.end();

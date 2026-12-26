@@ -5,18 +5,23 @@
 // everything succeeds. HYG-AUDIT-22 Tukar Sesi: each run also seeds an approved dearer swap on B's second session (B's FO
 // asks, B's doctor approves); A can neither ask a swap on B's session nor bill (Tagih Selisih) B's difference, and the
 // Paket & Saldo swap states of B's patient are not found for A. Synthetic data (MIG-2).
-import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import {
   cancelPackage, decideSubstitution, packageContents, patientPackages, releaseSession, requestSubstitution, reserveSession, searchPatients, sessionSubstitutions,
   setPackageContents, topUpBalance,
 } from "../../../src/modules/packages/packages";
 import { addBeneficiary, packageSharing, removeBeneficiary, setPackageSharing } from "../../../src/modules/packages/sharing/sharing";
+import { myShift } from "../../../src/modules/cashier/shifts/shifts";
+import { addMachine, chooseMachines, openDays, paymentMachines, saveSlips, setMachine, shiftMachines } from "../../../src/modules/cashier/machines/machines";
+import { addPlatform, createOffer, endOffer, switchPlatform, voucherPlatforms } from "../../../src/modules/promo/platforms";
+import { createLevel, endLevel, joinMember, memberLevels, patientMember } from "../../../src/modules/promo/members";
 import { cancelInstalmentSchedule, instalmentSchedules, setInstalmentSchedule } from "../../../src/modules/packages/schedules/schedules";
+import { promoItems } from "../../../src/modules/promo/offers";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -38,17 +43,12 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;
 type Seed = { name: string; mrn: string; patient: string; pkg: string; version: string; versionName: string; visit: string; session: string; service: string; draft: string;
-  item: string; beneficiary: string; child2: string; schedule: string; service2: string; substitution: string };
+  item: string; beneficiary: string; child2: string; schedule: string; service2: string; substitution: string; level: string; levelName: string; platform: string; platformName: string; offer: string; machine: string; machineName: string; receipt: string; shift: string };
 const latest = new Map<string, Seed>();
 const templates = new Map<string, { item: string; version: string; versionName: string; service: string; service2: string }>();
 async function victim(env: IsolationEnv): Promise<Seed> {
@@ -90,7 +90,8 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const { invoiceId } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { patientId: patient }));
   await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoiceId, [{ itemId: tpl!.item, quantity: 1 }]));
   await as(env, t, b, "fo_cashier", (db) => receivePayment(db, k(), invoiceId, [{ method: "cash", amount: 100_000, cashTendered: 100_000 }]));
-  await as(env, t, b, "fo_cashier", (db) => topUpBalance(db, k(), patient, null, { method: "cash", amount: 50_000, cashTendered: 50_000 }));
+  const { receipt_id: receipt } = await as(env, t, b, "fo_cashier", (db) => topUpBalance(db, k(), patient, null, { method: "edc", amount: 50_000 }));
+  const shift = (await as(env, t, b, "fo_cashier", (db) => myShift(db as never, null)))!.id;
   const pkg = (await env.owner.query(`select id from packages where invoice_id = $1`, [invoiceId])).rows[0].id as string;
   const fo = (await env.owner.query(`select s.id from staff s join staff_roles r on r.staff_id = s.id where s.tenant_id = $1 and r.role = 'fo_cashier' limit 1`, [t])).rows[0].id;
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
@@ -128,8 +129,17 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const { substitutionId: substitution } = await as(env, t, b, "fo_cashier", (db) => requestSubstitution(db, k(), session2, tpl!.service2, "Seed"));
   await as(env, t, b, "doctor", (db) => decideSubstitution(db, k(), substitution, true, null));
   env.victimSecret(substitution);
+  // MF-5: a member level of B
+  const levelName = `Rahasia ${t.slice(0, 6)} ${n}`;
+  const level = await as(env, t, b, "owner", (db) => createLevel(db as never, k(), { name: levelName, deposit: 10_000, percent: 5, days: 30, itemIds: [] }));
+  const platformName = `Rahasia ${t.slice(-6)} ${n}`;
+  const platform = await as(env, t, b, "owner", (db) => addPlatform(db as never, k(), platformName));
+  const offer = await as(env, t, b, "owner", (db) => createOffer(db as never, k(), { platformId: platform, name: `Penawaran ${platformName}`, itemId: tpl.service2, price: 1_000 }));
+  const machineName = `EDC Rahasia ${t.slice(-6)} ${n}`;
+  const machine = await as(env, t, b, "owner", (db) => addMachine(db as never, k(), { kind: "edc", branchId: b, name: machineName, bank: null, usualDays: 1, feePercent: 0.7 }));
+  for (const x of [level, levelName, platform, platformName, offer, machine, machineName]) env.victimSecret(x);
   const r = { name, mrn: row.mrn as string, patient, pkg, version: tpl.version, versionName: tpl.versionName, visit, session, service: tpl.service, draft,
-    item: tpl.item, beneficiary, child2, schedule, service2: tpl.service2, substitution };
+    item: tpl.item, beneficiary, child2, schedule, service2: tpl.service2, substitution, level, levelName, platform, platformName, offer, machine, machineName, receipt, shift };
   latest.set(t, r);
   return r;
 }
@@ -149,6 +159,58 @@ export default defineCases(
     const swaps = await asMine(env, "fo_cashier", (db) => sessionSubstitutions(db as never, v.patient).then((x) => JSON.parse(JSON.stringify(x)), (e) => (e instanceof CommandError ? e.code : Promise.reject(e))));
     return asMine(env, "owner", (db) => patientPackages(db as never, v.patient).then((x) => ok({ packages: x, swaps }), (e) => Promise.resolve(notFound(e)).then((r) => ({ ...r, body: { swaps } }))));
   }),
+  // MW-13: the card to print reads the same packages of one patient
+  route("/kasir/paket-saldo/[patientId]/kartu", "not-found", marker, (env, v) => asMine(env, "fo_cashier", (db) => patientPackages(db as never, v.patient).then(ok, notFound))),
+  // MF-5: Jadi Member of B's patient, and the levels of B
+  route("/kasir/paket-saldo/[patientId]/member", "not-found", (env) => latest.get(env.victim.tenantId)?.levelName ?? "", (env, v) => asMine(env, "fo_cashier", (db) => patientMember(db as never, v.patient).then(ok, notFound))),
+  route("/katalog/member", "filtered", (env) => latest.get(env.victim.tenantId)?.levelName ?? "", (env) => asMine(env, "owner", (db) => memberLevels(db as never)).then(ok)),
+  route("/katalog/member/baru", "filtered", () => "Layanan Rahasia Paket", (env) => asMine(env, "owner", (db) => promoItems(db as never)).then(ok)),
+  {
+    kind: "action",
+    id: "app/(app)/katalog/member/actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.levelName ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const attempts = {
+        create: await outcome(asMine(env, "owner", (db) => createLevel(db as never, crypto.randomUUID(), { name: `Coba ${v.levelName}`.slice(0, 40), deposit: 10_000, percent: 5, days: 30, itemIds: [v.service] }))),
+        end: await outcome(asMine(env, "owner", (db) => endLevel(db as never, v.level))),
+      };
+      return { attempts, body: { ...attempts, read: await asMine(env, "owner", (db) => memberLevels(db as never)) } };
+    },
+  },
+  // MF-7: the machines of B: not listed, not changed, not chosen for a payment, no slip on them
+  route("/keuangan/mesin", "filtered", (env) => latest.get(env.victim.tenantId)?.machineName ?? "", (env) => asMine(env, "owner", (db) => paymentMachines(db as never)).then(ok)),
+  {
+    kind: "action",
+    id: "app/(app)/keuangan/mesin/actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.machineName ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const attempts = {
+        choose: await outcome(asMine(env, "owner", (db) => chooseMachines(db as never, v.receipt, [{ seq: 1, machine: v.machine }]))),
+        shift: await outcome(asMine(env, "owner", (db) => shiftMachines(db as never, v.shift))),
+        slip: await outcome(asMine(env, "fo_cashier", (db) => saveSlips(db as never, crypto.randomUUID(), v.shift, [{ machineId: v.machine, total: 1, reason: "coba" }]))),
+        set: await outcome(asMine(env, "owner", (db) => setMachine(db as never, v.machine, { active: false }))),
+      };
+      return { attempts, body: { ...attempts, read: await asMine(env, "owner", (db) => paymentMachines(db as never)), days: await asMine(env, "owner", (db) => openDays(db as never, null)) } };
+    },
+  },
+  // MF-6: the voucher platforms of B, and their offers
+  route("/katalog/voucher-platform", "filtered", (env) => latest.get(env.victim.tenantId)?.platformName ?? "", (env) => asMine(env, "owner", (db) => voucherPlatforms(db as never)).then(ok)),
+  {
+    kind: "action",
+    id: "app/(app)/katalog/voucher-platform/actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.platformName ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const attempts = {
+        switch: await outcome(asMine(env, "owner", (db) => switchPlatform(db as never, v.platform, false))),
+        offer: await outcome(asMine(env, "owner", (db) => createOffer(db as never, crypto.randomUUID(), { platformId: v.platform, name: "Coba penawaran", itemId: v.service, price: 900 }))),
+        end: await outcome(asMine(env, "owner", (db) => endOffer(db as never, v.offer))),
+      };
+      return { attempts, body: { ...attempts, read: await asMine(env, "owner", (db) => voucherPlatforms(db as never)) } };
+    },
+  },
   // Isi Paket: B's package version (its id is the marker) is not found in the caller's tenant.
   route("/kasir/paket-saldo/isi-paket", "not-found", (env) => latest.get(env.victim.tenantId)?.version ?? "",
     (env, v) => asMine(env, "owner", (db) => packageContents(db as never, v.version).then(ok, notFound))),
@@ -164,6 +226,7 @@ export default defineCases(
         release: await outcome(asMine(env, "fo_cashier", (db) => releaseSession(db as never, k(), v.session))),
         reserve: await outcome(asMine(env, "fo_cashier", (db) => reserveSession(db as never, k(), v.pkg, v.visit))),
         topUp: await outcome(asMine(env, "fo_cashier", (db) => topUpBalance(db as never, k(), v.patient, null, { method: "cash", amount: 1_000, cashTendered: 1_000 }))),
+        member: await outcome(asMine(env, "fo_cashier", (db) => joinMember(db as never, k(), v.patient, null, v.level, { method: "cash", amount: 10_000, cashTendered: 10_000 }))),
         // a sold version's contents are frozen even for B: the attempt is on a fresh unsold version of B (seeded below)
         contents: await outcome(asMine(env, "owner", (db) => setPackageContents(db as never, k(), v.draft, [{ serviceItemId: v.service, count: 1 }]))),
         // T-082 (before the cancel, on an active package): B's sharing switch and B's beneficiaries. As B the release above freed

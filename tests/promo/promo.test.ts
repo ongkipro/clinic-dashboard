@@ -33,6 +33,7 @@ import { setTaxProfile } from "../../src/modules/tax/tax";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 import { stepUpForTests } from "../support/step-up";
+import { png } from "../support/png";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -104,20 +105,11 @@ async function issue(by: P, lines: { item: string; qty?: number; promo?: string;
   const br = by.branch ? {} : { branchId: A.b1 };
   const { invoiceId } = await as(by, (db) => openKasirInvoice(db, key(), o.counter ? { counter: true, ...br } : { patientId: pid, ...br }));
   const r = await as(by, (db) => issueKasirInvoice(db, key(), invoiceId, lines.map((x) => ({ itemId: x.item, quantity: x.qty ?? 1,
-    ...(x.promo ? { promoCode: x.promo } : {}), ...(x.discount !== undefined ? { discount: x.discount } : {}) }))));
+    ...(x.promo ? { promoCode: x.promo } : {}), ...(x.discount !== undefined ? { discount: x.discount, why: { reason: "setia" } } : {}) }))));
   return { invoiceId, r, pid };
 }
 const pay = (by: P, inv: string, amount: number) => as(by, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount, cashTendered: amount }]));
 
-function png(): Buffer {
-  const b = Buffer.alloc(80);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(640, 16);
-  b.writeUInt32BE(240, 20);
-  return b;
-}
 async function credential(t: T, p: P, branch: string) {
   for (const [kind, b] of [["str", null], ["sip", branch]] as const) {
     const id = (await h.admin.query(
@@ -365,9 +357,9 @@ describe("the usage lifecycle (BILL-36)", () => {
     const a = await issue(FO, [{ item: serum, promo: c.code }]);
     await pay(FO, a.invoiceId, 900_000);
     const l = await line(a.invoiceId);
-    await as(FO, (db) => requestRefund(db, key(), l.id, { amount: 400_000, reason: "Sebagian dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), l.id, { amount: 400_000, reason: "Sebagian dikembalikan" }));
     expect((await usage(a.invoiceId)).state).toBe("consumed");
-    await as(FO, (db) => requestRefund(db, key(), l.id, { amount: 500_000, reason: "Sisanya dikembalikan" }));
+    await as(OWN, (db) => requestRefund(db, key(), l.id, { amount: 500_000, reason: "Sisanya dikembalikan" }));
     expect([(await usage(a.invoiceId)).state, (await usage(a.invoiceId)).release_code]).toEqual(["released", "refunded_full"]);
     const b = await issue(FO, [{ item: serum, promo: c.code }]);
     await pay(FO, b.invoiceId, 900_000);

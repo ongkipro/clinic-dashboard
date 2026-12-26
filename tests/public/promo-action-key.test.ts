@@ -1,6 +1,6 @@
 // HYG-AUDIT-22 /situs/promo "Simpan Kode Promo", by behaviour. The key was `promo-create-${useId()}-${n}`, the same on every page load,
 // so a later visit re-sent a used key and was refused. Now the form posts a per-mount UUID (remounted when n moves) and the action
-// keeps n after an unknown outcome (the retry replays), moves n after every known answer and requires a UUID key.
+// keeps n after an unknown outcome (the retry replays) or a refusal before the database, moves n after every answer of the database and requires a UUID key.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const create = vi.hoisted(() => vi.fn());
@@ -8,7 +8,9 @@ const version = vi.hoisted(() => vi.fn());
 const set = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+// redirect throws in Next.js: the code after it never runs
+const redirect = vi.hoisted(() => vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }));
+vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({
     kind: "ok",
@@ -23,6 +25,7 @@ vi.mock("../../src/modules/promo/promo", () => ({ createPromoCode: create, setPr
 const { CommandError } = await import("../../src/lib/command");
 const { createPromoAction, quotaPromoAction, togglePromoAction, versionPromoAction } = await import("../../src/app/(app)/situs/promo/actions");
 
+const PROMO = "00000000-0000-7000-8000-0000000000dd";
 const form = (key: string) => {
   const f = new FormData();
   f.set("idempotencyKey", key);
@@ -39,40 +42,51 @@ const form = (key: string) => {
 beforeEach(() => { create.mockReset(); version.mockReset(); set.mockReset(); });
 
 describe("Simpan Kode Promo key rule (HYG-AUDIT-22)", () => {
-  it("sends the form key, keeps n after an unknown outcome, moves n (and saved) after known answers", async () => {
+  it("sends the form key, keeps n after an unknown outcome, opens the saved code, moves n after a refusal", async () => {
     const key = crypto.randomUUID();
     create.mockRejectedValueOnce(new Error("Connection terminated unexpectedly"));
-    const s1 = await createPromoAction({ n: 1, saved: 0 }, form(key));
-    expect(s1).toMatchObject({ n: 1, saved: 0 });
+    const s1 = await createPromoAction({ n: 1 }, form(key));
+    expect(s1).toMatchObject({ n: 1 });
     expect(s1.error).toMatch(/Belum pasti tersimpan/);
     expect(create.mock.calls[0][1]).toBe(key);
 
-    create.mockResolvedValueOnce(undefined);
-    const s2 = await createPromoAction(s1, form(key));
-    expect(create.mock.calls[1][1]).toBe(key);
-    expect(s2).toMatchObject({ n: 2, saved: 1 });
-    expect(s2.ok).toMatch(/MEMBER10 tersimpan/);
+    // AU-money-21: the save opens the code; a second press sends the same key and lands on the same code
+    create.mockResolvedValue(PROMO);
+    for (const call of [1, 2]) {
+      await expect(createPromoAction(s1, form(key))).rejects.toThrow(`REDIRECT /situs/promo/${PROMO}?tersimpan=1`);
+      expect(create.mock.calls[call][1]).toBe(key);
+    }
 
     create.mockRejectedValueOnce(Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "promo_code_taken" }));
-    const s3 = await createPromoAction(s2, form(crypto.randomUUID()));
-    expect(s3).toMatchObject({ n: 3, saved: 1 });
+    const s3 = await createPromoAction(s1, form(crypto.randomUUID()));
+    expect(s3).toMatchObject({ n: 2 });
     expect(s3.error).toBe("Kode promo ini sudah dipakai. Pilih kode lain.");
     // review L3: the form's values come back with an unknown outcome and a refusal (to fill the form again), never with a save
     expect(s1.values).toMatchObject({ code: ["MEMBER10"], quota: ["50"], itemIds: ["00000000-0000-7000-8000-0000000000cc"], branchIds: [] });
-    expect(s2.values).toBeUndefined();
     expect(s3.values?.code).toEqual(["MEMBER10"]);
   });
 
   it("refuses a form without a UUID key (the old useId key) before any command", async () => {
-    const s = await createPromoAction({ n: 4, saved: 2 }, form("promo-create-_R_abc_-0"));
-    expect(s).toMatchObject({ n: 5, saved: 2 });
+    const s = await createPromoAction({ n: 4 }, form("promo-create-_R_abc_-0"));
+    expect(s).toMatchObject({ n: 5 });
     expect(s.error).toBeDefined();
     expect(create).not.toHaveBeenCalled();
   });
 });
 
+// Outside review 029: after an unclear sending the key is the one to keep, whatever the form says next.
+it("a refusal before the database keeps n in every promo form", async () => {
+  const bad = (k: string, v: string) => { const f = form(crypto.randomUUID()); f.set("promoId", PROMO); f.set(k, v); return f; };
+  for (const [act, f] of [[createPromoAction, bad("quota", "0")], [createPromoAction, bad("code", "x")], [createPromoAction, bad("discountValue", "0")],
+    [versionPromoAction, bad("discountValue", "0")], [quotaPromoAction, bad("quota", "0")]] as const) {
+    const s = await act({ n: 3 }, f);
+    expect(s).toMatchObject({ n: 3, error: expect.any(String), values: { validFrom: ["2026-12-01"] } });
+    expect(s).not.toHaveProperty("unknown");
+  }
+  expect([create, version, set].flatMap((x) => x.mock.calls)).toEqual([]);
+});
+
 // HYG-AUDIT-48: Ubah Syarat (a new version), Ubah Kuota and Aktifkan/Nonaktifkan follow the same key rule, and each answer is shown.
-const PROMO = "00000000-0000-7000-8000-0000000000dd";
 describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
   it("Ubah Syarat sends the terms as a new version under the form key; an unknown outcome keeps n", async () => {
     const key = crypto.randomUUID();
@@ -87,7 +101,6 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
     version.mockResolvedValueOnce("v2");
     const s2 = await versionPromoAction(s1, f);
     expect(s2).toMatchObject({ n: 4, ok: expect.stringMatching(/Syarat baru tersimpan/) });
-    expect(s2.values).toBeUndefined();
   });
 
   it("Ubah Syarat refuses bad terms with n moved and no command", async () => {
@@ -95,8 +108,24 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
     f.set("promoId", PROMO);
     f.set("validTo", "2026-11-01");
     const s = await versionPromoAction({ n: 1 }, f);
-    expect(s).toMatchObject({ n: 2, error: "Rentang tanggal berlaku tidak valid." });
+    expect(s).toMatchObject({ n: 1, error: "Tanggal terakhir tidak boleh sebelum tanggal mulai." });
     expect(version).not.toHaveBeenCalled();
+  });
+
+  it("an amount that is no whole rupiah is refused, never read as another one", async () => {
+    for (const [field, value] of [["maxDiscount", "50000.00"], ["maxDiscount", "50.00"], ["maxDiscount", "."], ["minSpend", "50000.5"], ["discountValue", "1.5"]]) {
+      const f = form(crypto.randomUUID());
+      f.set("promoId", PROMO);
+      f.set(field, value);
+      expect((await versionPromoAction({ n: 1 }, f)).error, `${field} ${value}`).toBeDefined();
+    }
+    expect(version).not.toHaveBeenCalled();
+    const f = form(crypto.randomUUID());
+    f.set("promoId", PROMO);
+    f.set("maxDiscount", "50.000");
+    version.mockResolvedValueOnce("v2");
+    await versionPromoAction({ n: 1 }, f);
+    expect(version.mock.calls[0][3]).toMatchObject({ maxDiscount: 50_000, minSpend: null });
   });
 
   it("Ubah Kuota sends only the quota; below the uses answers the copy", async () => {
@@ -110,7 +139,7 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
     set.mockRejectedValueOnce(Object.assign(new CommandError("ERR_INVALID_INPUT"), { reason: "quota_below_used" }));
     expect(await quotaPromoAction({ n: 1 }, f)).toMatchObject({ n: 2, error: "Kuota tidak boleh di bawah jumlah yang sudah terpakai." });
     f.set("quota", "0");
-    expect(await quotaPromoAction({ n: 2 }, f)).toMatchObject({ n: 3, error: "Kuota harus 1–1.000.000." });
+    expect(await quotaPromoAction({ n: 2 }, f)).toMatchObject({ n: 2, error: "Kuota harus 1 sampai 1.000.000." });
     expect(set).toHaveBeenCalledTimes(2);
   });
 
@@ -130,8 +159,8 @@ describe("Ubah Syarat, Ubah Kuota, Aktifkan (HYG-AUDIT-48)", () => {
   it("ERR_IDEMPOTENCY_CONFLICT keeps n (and the key) on create, Ubah Syarat and Ubah Kuota (review M1)", async () => {
     const conflict = () => new CommandError("ERR_IDEMPOTENCY_CONFLICT");
     create.mockRejectedValueOnce(conflict());
-    const c = await createPromoAction({ n: 2, saved: 1 }, form(crypto.randomUUID()));
-    expect(c).toMatchObject({ n: 2, saved: 1, error: expect.stringMatching(/Muat ulang/) });
+    const c = await createPromoAction({ n: 2 }, form(crypto.randomUUID()));
+    expect(c).toMatchObject({ n: 2, error: expect.stringMatching(/Muat ulang/) });
     const f = form(crypto.randomUUID());
     f.set("promoId", PROMO);
     version.mockRejectedValueOnce(conflict());

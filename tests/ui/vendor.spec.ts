@@ -5,6 +5,7 @@
 // clinic app; an IP outside the allowlist sees the refused screen. Runs on request:
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor.spec.ts out-dir
 // Seed: tests/ui/seeds/vendor.seed.ts — run: pnpm ui:run tests/ui/vendor.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
+// Breaks: function vendor_console_tenants (ERROR_HOOK, scripts/ui-break.mjs).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -63,7 +64,7 @@ async function run() {
   async function measure(page: Page, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       };
     });
     Object.assign((report.layout as Record<string, object>)[key], await targets(page, "body"));
@@ -75,7 +76,7 @@ async function run() {
         for (const zoom of [1, 2]) {
           await page.setViewportSize({ width: w, height: 900 });
           await page.goto(`${VENDOR}${path}`);
-          await page.locator("main").first().waitFor();
+          await page.locator("main:visible").first().waitFor();
           await page.getByRole("heading", { name: wait }).first().waitFor();
           if (zoom === 2) await zoom200(page);
           const shoot = (zoom === 1 && (w === 390 || w === 1180 || w === 1440)) || (zoom === 2 && w === 390);
@@ -120,10 +121,12 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
-    await page.getByRole("heading", { name: "Tenant" }).waitFor();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
+    await page.waitForURL(`${VENDOR}/vendor`);
+    await page.getByRole("heading", { name: "Beranda", level: 1 }).waitFor();
     await cspOf(page, "after-enrol");
 
     // Cookies: host-only __Host-vendor.*, Secure, SameSite=Strict, HttpOnly.
@@ -132,9 +135,9 @@ async function run() {
     flow.push(["vendor cookies are __Host- Secure SameSite=Strict HttpOnly", cookies.length > 0 && cookies.every((c) => c.name.startsWith("__Host-vendor.") && c.secure && c.sameSite === "Strict" && c.httpOnly && c.path === "/" && !c.domain.startsWith("."))]);
 
     // Tenant table: hostile name shown as text.
-    await layouts(page, [["/vendor/tenant", "Tenant", "tenant"]]);
+    await layouts(page, [["/vendor/tenant", "Klinik", "tenant"]]);
     await page.goto(`${VENDOR}/vendor/tenant`);
-    const main = await page.locator("main").innerText();
+    const main = await page.locator("main:visible").innerText();
     const injected = await page.evaluate(() => document.querySelectorAll("main img, main script, main iframe").length);
     flow.push(["hostile tenant name renders as text", main.includes(seed.hostile) && injected === 0]);
     flow.push(["platform page shows no patient or staff data", !/pasien|nomor hp|telepon/i.test(main)]);
@@ -142,7 +145,7 @@ async function run() {
     // HYG-AUDIT-50 Profil › IP allowlist editor: the range holding the caller's address is marked; removing it (the only one) is
     // refused after the confirm; a narrower covering range is added.
     type L = Locator & { getByRole(r: string, o?: object): L; filter(o: object): L; getByLabel(t: string): L };
-    await page.goto(`${VENDOR}/vendor/profil`);
+    await page.goto(`${VENDOR}/vendor/profil?bagian=jaringan`);
     const ranges = page.getByRole("list", { name: "Rentang alamat terdaftar" }) as L;
     const mine = ranges.getByRole("listitem").filter({ hasText: "203.0.113.0/24" });
     flow.push(["allowlist: the caller's range is marked Alamat Anda saat ini", (await mine.innerText()).includes("Alamat Anda saat ini")]);
@@ -162,8 +165,8 @@ async function run() {
     await add.getByLabel("Rentang alamat (CIDR)").fill("203.0.113.0/25");
     await add.getByLabel("Nama rentang").fill("Kantor vendor lantai 2");
     await add.getByRole("button", { name: "Tambah Rentang" }).click();
-    await page.waitForURL(/\/vendor\/profil\?ok=rentang$/);
-    await page.locator("main").getByText("Rentang alamat ditambahkan.").waitFor();
+    await page.waitForURL(/\/vendor\/profil\?bagian=jaringan&ok=rentang$/);
+    await page.locator("main:visible").getByText("Rentang alamat ditambahkan.").waitFor();
     flow.push(["allowlist: Tambah Rentang adds a covering range", (await ranges.getByRole("listitem").count()) === 2 && (await ranges.innerText()).includes("203.0.113.0/25")]);
     await cspOf(page, "profil");
 
@@ -184,7 +187,7 @@ async function run() {
         execSync(`${process.env.ERROR_HOOK} fix`);
       }
       await page.getByRole("button", { name: "Coba Lagi" }).click();
-      await page.locator("main").getByText(seed.hostile).first().waitFor();
+      await page.locator("main:visible").getByText(seed.hostile).first().waitFor();
       expectingRenderError = false;
       flow.push(["error state recovers with Coba Lagi", true]);
     }
@@ -227,8 +230,8 @@ async function run() {
     await px.getByLabel("Email").fill(seed.ownerEmail);
     await px.getByLabel("Kata sandi").fill(PASSPHRASE);
     await px.getByRole("button", { name: "Masuk" }).click();
-    await px.locator("main").getByText("Masuk hanya dari jaringan kantor yang diizinkan").waitFor();
-    const refused = await px.locator("main").innerText();
+    await px.locator("main:visible").getByText("Masuk hanya dari jaringan kantor yang diizinkan").waitFor();
+    const refused = await px.locator("main:visible").innerText();
     const xCookies = (await ctxX.cookies()).map((c) => c.name);
     flow.push(["sign-in from outside the allowlist is refused", refused.includes("Masuk hanya dari jaringan kantor yang diizinkan") && xCookies.every((c) => !c.includes("session_token") && !c.includes("two_factor"))]);
     await measure(px, "refused-390", "refused-390");
@@ -245,6 +248,7 @@ async function run() {
 
     // Sign out ends only the vendor session.
     await page.goto(`${VENDOR}/vendor/tenant`);
+    await page.getByLabel(/^Menu akun/).click(); // the account menu of the header holds Keluar
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.waitForURL(`${VENDOR}/vendor/masuk`);
     flow.push(["Keluar returns to the vendor sign-in", true]);

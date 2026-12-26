@@ -4,7 +4,8 @@
 // (env -i) that names none of them, and no nightly run (a spec header's VAR=value arguments) may pass one. A name src starts
 // reading fails here until it is classified.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -20,22 +21,25 @@ const walk = (d: string): string[] =>
 const OUTSIDE = [
   // The operations alert webhook (OBSERVABILITY.md).
   "ALERT_WEBHOOK_CHAT_ID", "ALERT_WEBHOOK_URL",
-  // The S3-compatible object store (src/lib/object-store/config.ts OBJECT_STORE_VARS).
+  // The S3-compatible object store (src/lib/object-store/config.ts OBJECT_STORE_VARS), and the bucket of the audit log copies at the same provider.
+  "AUDIT_COPY_BUCKET",
   "OBJECT_STORE_ACCESS_KEY_ID", "OBJECT_STORE_BUCKET", "OBJECT_STORE_ENDPOINT", "OBJECT_STORE_PATH_STYLE", "OBJECT_STORE_REGION",
   "OBJECT_STORE_SECRET_ACCESS_KEY",
   // Cloudflare Turnstile: the server's siteverify call, and the widget script the browser loads.
   "TURNSTILE_SECRET_KEY", "TURNSTILE_SITE_KEY",
+  // Cloudflare for SaaS: own domains of clinics (src/modules/public-site/domains/adapter.ts).
+  "CF_SAAS_TOKEN", "CF_SAAS_ZONE_ID",
   // The Meta WhatsApp Cloud API (src/modules/messaging/cloud/config.ts WHATSAPP_VARS).
   "WHATSAPP_APP_SECRET", "WHATSAPP_GRAPH_VERSION", "WHATSAPP_OTP_ACCESS_TOKEN", "WHATSAPP_OTP_PHONE_NUMBER_ID", "WHATSAPP_VERIFY_TOKEN",
 ];
 // Harness-set values, database URLs, deployment labels, limits and switches: none makes an outside call.
 const INTERNAL = [
   "AFTERCARE_OTP_SECRET", "ALERT_DEDUPE_SECONDS", "ALERT_MAX_PER_HOUR", "ALERT_SOURCE", "ALLOW_INSECURE_APP_URL", "APP_DATABASE_URL",
-  "APP_HOST", "APP_RELEASE_DIGEST", "APP_URL", "AUTH_DATABASE_URL", "BETTER_AUTH_SECRET", "BOOKING_HOST", "DATABASE_URL", "DB_LOCAL",
+  "APP_HOST", "APP_RELEASE_DIGEST", "APP_URL", "AUTH_DATABASE_URL", "BETTER_AUTH_SECRET", "BOOKING_HOST", "CLINIC_CNAME_TARGET", "CLINIC_SITE_DOMAIN", "DATABASE_URL", "DB_LOCAL",
   "DEPLOY_ENV", "EXECUTOR_DATABASE_URL", "HEALTH_PROBE_TOKEN", "HOSTNAME", "IMPORT_HMAC_SECRET", "KEK_FILE", "NEXT_RUNTIME", "NODE_ENV",
   "OPS_BACKUP_MAX_AGE_HOURS", "OPS_OUTBOX_BACKLOG_SECONDS", "OPS_WORKER_FAILING_SECONDS", "OPS_WORKER_STALE_SECONDS",
-  "PIXEL_CONSENT_SECRET", "PIXEL_TEST_STUB_ORIGIN", "PORT", "PUBLIC_BOOKING_HMAC_SECRET", "SITE_HOST", "TRUSTED_IP_HEADER", "USER",
-  "VENDOR_DATABASE_URL", "VENDOR_HOST", "VENDOR_URL", "VITEST", "WORKER_BOOKING_PURGE_GRACE_MINUTES", "WORKER_DAILY_INTERVAL_MS",
+  "PIXEL_CONSENT_SECRET", "PIXEL_TEST_STUB_ORIGIN", "PORT", "PUBLIC_BOOKING_HMAC_SECRET", "SITE_DOMAIN_ADAPTER", "SITE_HOST", "SITE_PROBE_SECRET", "TRUSTED_IP_HEADER", "USER",
+  "OPERATOR_DATABASE_URL", "VENDOR_DATABASE_URL", "VENDOR_HOST", "VENDOR_URL", "VITEST", "WORKER_BOOKING_PURGE_GRACE_MINUTES", "WORKER_DAILY_INTERVAL_MS",
   "WORKER_FAST_INTERVAL_MS", "WORKER_HEARTBEAT_FILE", "WORKER_ID", "WORKER_MAINTENANCE_INTERVAL_MS", "WORKER_MAX_EXPORTS_PER_TICK",
   "WORKER_ONCE", "WORKER_OUTBOX_LEASE_SECONDS", "WORKER_OUTBOX_LIMIT",
   // RESIDENCY_<KIND>_PROVIDER / _REGION / _COUNTRY (residency/config.ts envKey): labels the deployment declares.
@@ -46,6 +50,7 @@ const COMPUTED = new Set([
   "src/app/vendor/_lib/server.ts", // env(name), called with literals (read below)
   "src/lib/object-store/config.ts", // OBJECT_STORE_VARS
   "src/modules/messaging/cloud/config.ts", // WHATSAPP_VARS
+  "src/modules/public-site/hosts/index.ts", // turnstileKeys: TURNSTILE_SITE_KEY_<n>, TURNSTILE_SECRET_KEY_<n> (dropped by the TURNSTILE_ pattern)
   "src/modules/platform/residency/config.ts", // envKey: RESIDENCY_${kind}_${field}
 ]);
 
@@ -113,7 +118,7 @@ describe("ui-run.sh keeps browser runs off outside services", () => {
     expect(INTERNAL.filter((n) => pattern.test(n.replace("*", "KIND_PROVIDER"))), "OUTSIDE_ENV drops a harness name").toEqual([]);
     const drop = script.indexOf("for v in $(compgen -e); do if [[ $v =~ $OUTSIDE_ENV ]]; then unset \"$v\"; fi; done");
     expect(drop).toBeGreaterThan(0);
-    const dbs = script.indexOf("unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL EXECUTOR_DATABASE_URL\n");
+    const dbs = script.indexOf("unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL OPERATOR_DATABASE_URL EXECUTOR_DATABASE_URL\n");
     expect(dbs, "the caller's database URLs are dropped right after").toBeGreaterThan(drop);
     for (const later of ['pnpm run build > "$OUT/build.log"', 'pnpm exec vitest run --config tests/ui/seeds/vitest.config.ts "$SEED"', 'server.js > "$OUT/server.log"', '"$SPEC" "$OUT" >']) {
       expect(script.indexOf(later), later).toBeGreaterThan(dbs);
@@ -125,6 +130,24 @@ describe("ui-run.sh keeps browser runs off outside services", () => {
       env: { PATH: process.env.PATH, NODE_ENV: "test", OBJECT_STORE_ENDPOINT: "http://outside.invalid", WHATSAPP_OTP_ACCESS_TOKEN: "x", ALERT_WEBHOOK_URL: "x", TURNSTILE_SITE_KEY: "x", APP_URL: "http://localhost:1" },
     });
     expect(left.trim().split("\n")).toEqual(["APP_URL"]);
+  });
+
+  // Not about the environment, but about the same script: the lines that name the evidence folder, run by bash twice with the clock stopped.
+  it("gives two runs of one spec in one second an evidence folder each", () => {
+    const lines = script.split("\n").filter((l) => /^(RUNS|OUT)=/.test(l)).join("\n");
+    const base = mkdtempSync(join(tmpdir(), "ui-run-out-"));
+    try {
+      const run = () => execFileSync("bash", ["-c", `set -euo pipefail\ndate() { echo 1; }\nROOT=/nonexistent NAME=kasir\n${lines}\necho "$OUT"`], {
+        encoding: "utf8", env: { PATH: process.env.PATH, NODE_ENV: "test", UI_RUN_OUT: `${base}/runs` } }).trim();
+      const dirs = [run(), run()];
+      expect(new Set(dirs).size).toBe(2);
+      for (const d of dirs) {
+        expect(d.startsWith(`${base}/runs/kasir-1`)).toBe(true);
+        expect(statSync(d).isDirectory()).toBe(true);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("starts the server from an allow-list that names no outside service", () => {

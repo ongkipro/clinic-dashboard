@@ -2,8 +2,8 @@
 // 1440 and 200 % text. The list shows the owner-decision gates (Q-13 unconfirmed, Q-16 undecided at this phase, BILL-33 set by fixture), the
 // billed clinic with its counts; the detail shows invoices (proration, outstanding), the unknown attempt (rc / state only — no provider text,
 // no payment instruction), the review item and the note form. Vendor finance records a support reference (the attempt stays unknown), files
-// a fee change by keyboard; the same person sees no Setujui; another platform owner approves (it is not applied: "menunggu diterapkan
-// sistem"); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
+// a fee change by keyboard; the same person sees no Setujui; another platform owner approves (the page says that the
+// worker applies it); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
 // Runs on request: RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-tagihan.spec.ts out-dir
 // Seed: tests/ui/seeds/vendor-tagihan.seed.ts — run: pnpm ui:run tests/ui/vendor-tagihan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -57,7 +57,7 @@ async function cspOf(page: Page, where: string) {
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest("[role=region]")).slice(0, 3)
         .map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}`),
     };
@@ -90,9 +90,11 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
   secrets.set(email, secret);
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${VENDOR}/vendor/tenant`);
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
+  await page.waitForURL(`${VENDOR}/vendor`);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 403") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -115,26 +117,29 @@ try {
   const fin = await open(seed.vendor.fin);
   await fin.p.goto(`${VENDOR}/vendor/tagihan`);
   await fin.p.getByRole("heading", { name: "Tagihan Server" }).waitFor();
-  const l0 = await fin.p.locator("main").innerText();
-  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", /Pemetaan status lunas AutoLaris belum dikonfirmasi/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
-    && /Status pajak vendor sudah dikonfirmasi/.test(l0)
+  const l0 = await fin.p.locator("main:visible").innerText();
+  flow.push(["the list names the owner gates (Q-13 unconfirmed; BILL-33 treatment and vendor tax status set by fixture) and the billed clinic", (await fin.p.locator('main:visible [data-decision="settlement_rule"][data-done="false"]').count()) === 1
+    && /Status lunas dari AutoLaris/.test(l0) /* HYG-AUDIT-1 dropped the "(Q-13)" code from the copy */
+    && (await fin.p.locator('main:visible [data-decision="tax_status"][data-done="true"]').count()) === 1
     && /PT Klinik Tagihan Sintetis/.test(l0) && !leak(await fin.p.content())]);
   await layouts(fin.p, "/vendor/tagihan", "Tagihan Server", "list");
   await fin.p.goto(`${VENDOR}${detail}`);
   await fin.p.getByRole("heading", { name: "PT Klinik Tagihan Sintetis" }).waitFor();
-  const d0 = await fin.p.locator("main").innerText();
+  await fin.p.locator("main:visible summary").filter({ hasText: /tagihan selesai$/ }).first().click(); // paid invoices are folded
+  const d0 = await fin.p.locator("main:visible").innerText();
   flow.push(["the detail: invoices with proration and outstanding, the unknown attempt (state, no provider text / instruction), the review item",
     d0.includes(first.number) && /Prorata/.test(d0) && /Hasil belum pasti/.test(d0) && /Hasil pembuatan pembayaran belum pasti/.test(d0) && !leak(await fin.p.content())]);
   flow.push(["the reminders sent are listed (Pengingat terkirim) and the paid invoice reads Lunas", /Pengingat terkirim: /.test(d0) && /Lunas/.test(d0)]);
   await layouts(fin.p, detail, "PT Klinik Tagihan Sintetis", "detail");
   // Terbitkan Tagihan: everything due is already issued → the notice says so truthfully (no false "diterbitkan"); invoice count unchanged
-  const before = await fin.p.locator("main").innerText();
+  const before = await fin.p.locator("main:visible").innerText();
   const count = (t: string) => (t.match(/VND-\d{6}-\d{4,}/g) ?? []).length;
   await fin.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  // G-15: two-step action; the first click asks, the confirm inside the group runs it.
-  await fin.p.getByRole("group", { name: "Terbitkan Tagihan" }).getByRole("button", { name: "Terbitkan Tagihan" }).click();
+  // G-15: two-step action; the first click asks in a dialog, the confirm inside it runs it.
+  await fin.p.waitForTimeout(600); // a second press at the same place within 450 ms is no press (components/ui/layer-press.ts)
+  await fin.p.getByRole("dialog", { name: "Terbitkan Tagihan" }).getByRole("button", { name: "Terbitkan Tagihan" }).click();
   await fin.p.getByText("Tidak ada tagihan yang jatuh waktu terbit.").first().waitFor();
-  const afterIssue = await fin.p.locator("main").innerText();
+  const afterIssue = await fin.p.locator("main:visible").innerText();
   flow.push(["Terbitkan Tagihan with nothing due says so (no false issued); the invoice count is unchanged", !/tagihan diterbitkan/.test(afterIssue)
     && count(afterIssue) === count(before)]);
   const note = fin.p.getByRole("form", { name: "Catat referensi dukungan" });
@@ -142,7 +147,7 @@ try {
   await note.getByLabel("Ringkasan jawaban").fill("Dukungan AutoLaris sedang memeriksa transaksi ini");
   await note.getByRole("button", { name: "Catat Referensi" }).click();
   await fin.p.getByText("Referensi dukungan dicatat.").first().waitFor();
-  const d1 = await fin.p.locator("main").innerText();
+  const d1 = await fin.p.locator("main:visible").innerText();
   flow.push(["the support note is recorded and the attempt stays unknown (no status change)", /Referensi dukungan CS-AL-2026-0042/.test(d1) && /Hasil belum pasti/.test(d1)]);
   // keyboard: fee change (amount, month, reason, Enter)
   const fee = fin.p.getByRole("form", { name: "Ajukan perubahan biaya" });
@@ -155,7 +160,7 @@ try {
   await fin.p.keyboard.type("Penyesuaian biaya server sesuai kontrak");
   await fin.p.keyboard.press("Enter");
   await fin.p.getByText("Pengajuan perubahan biaya dikirim.").first().waitFor();
-  const pend = fin.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first();
+  const pend = fin.p.locator("main:visible li").filter({ hasText: "Perubahan biaya server" }).first();
   flow.push(["keyboard: the fee change is filed (Menunggu persetujuan); its requester sees no Setujui", /Menunggu persetujuan/.test(await pend.innerText())
     && (await pend.getByRole("button", { name: "Setujui" }).count()) === 0]);
   // a waiver filed and cancelled by the requester
@@ -165,29 +170,29 @@ try {
   await wv.getByLabel("Alasan").fill("Kompensasi gangguan layanan uji");
   await wv.getByRole("button", { name: "Ajukan Pembebasan" }).click();
   await fin.p.getByText("Pengajuan pembebasan dikirim.").first().waitFor();
-  const w = fin.p.locator("main li").filter({ hasText: "Pembebasan / kredit tagihan" }).first();
+  const w = fin.p.locator("main:visible li").filter({ hasText: "Pembebasan / kredit tagihan" }).first();
   await w.getByRole("button", { name: "Batalkan Pengajuan" }).click();
   await w.getByRole("group", { name: "Batalkan Pengajuan" }).getByRole("button", { name: "Batalkan Pengajuan" }).click(); // G-15 confirm
   await fin.p.getByText("Pengajuan dibatalkan.").first().waitFor();
-  flow.push(["the requester cancels own waiver request (Dibatalkan)", /Dibatalkan/.test(await fin.p.locator("main li").filter({ hasText: "Pembebasan / kredit tagihan" }).first().innerText())]);
+  flow.push(["the requester cancels own waiver request (Dibatalkan)", /Dibatalkan/.test(await fin.p.locator("main:visible li").filter({ hasText: "Pembebasan / kredit tagihan" }).first().innerText())]);
   await fin.c.close();
-  // another platform owner approves; not applied
+  // another platform owner approves; the worker applies it (none runs beside this spec), so the page says that it will
   const po2 = await open(seed.vendor.po2);
   await po2.p.goto(`${VENDOR}${detail}`);
-  const q = po2.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first();
+  const q = po2.p.locator("main:visible li").filter({ hasText: "Perubahan biaya server" }).first();
   await q.getByRole("button", { name: "Setujui" }).click();
   // HYG-AUDIT-50: Setujui asks first, naming the amount and the effective month
   await q.getByRole("group", { name: "Setujui" }).getByText(/^Setujui perubahan biaya server Rp.* mulai .*\?/).waitFor();
   await q.getByRole("group", { name: "Setujui" }).getByRole("button", { name: "Setujui" }).click();
-  await po2.p.getByText("Pengajuan disetujui.").first().waitFor();
-  flow.push(["another platform owner approves; it is not applied by the console (menunggu diterapkan sistem)",
-    /menunggu diterapkan sistem/.test(await po2.p.locator("main li").filter({ hasText: "Perubahan biaya server" }).first().innerText())]);
+  await po2.p.getByText(/^Pengajuan disetujui\.$/).first().waitFor();
+  flow.push(["another platform owner approves; the page says that it is applied by itself",
+    /Akan diterapkan otomatis dalam beberapa menit\./.test(await po2.p.locator("main:visible li").filter({ hasText: "Perubahan biaya server" }).first().innerText())]);
   await po2.c.close();
   // the auditor reads with no forms
   const aud = await open(seed.vendor.aud);
   await aud.p.goto(`${VENDOR}${detail}`);
   await aud.p.getByRole("heading", { name: "PT Klinik Tagihan Sintetis" }).waitFor();
-  flow.push(["the vendor auditor reads the detail with no forms or action buttons", (await aud.p.locator("main form").count()) === 0
+  flow.push(["the vendor auditor reads the detail with no forms or action buttons", (await aud.p.locator("main:visible form").count()) === 0
     && (await aud.p.getByRole("button", { name: /Setujui|Tolak|Batalkan|Ajukan|Catat|Terbitkan/ }).count()) === 0 && !leak(await aud.p.content())]);
   await layouts(aud.p, detail, "PT Klinik Tagihan Sintetis", "detail-auditor");
   await aud.c.close();

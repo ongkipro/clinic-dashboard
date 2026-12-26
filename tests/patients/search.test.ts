@@ -218,6 +218,27 @@ describe("rate limit, abuse alert and no query text anywhere", () => {
   });
 });
 
+describe("Punya wali (AU-front-22)", () => {
+  it("finds who has a guardian, also by the guardian's name, and names the guardian only then; the filter can be kept; other clinics see nothing", async () => {
+    const child = await phoned(A, "Anak Berwali", "+6281277003344");
+    await phoned(A, "Dewasa Mandiri", "+6281277003345");
+    for (const [name, relation] of [["Ibu Sekar Uji", "ibu"], ["Pak Wira Uji", "ayah"]]) await h.admin.query(`insert into guardians (tenant_id, patient_id, guardian_name, relation) values ($1, $2, $3, $4)`, [A.tenantId, child, name, relation]);
+    const find = async (p: P, q: string, f = {}) => (await rows(as(p, (db) => searchPatients(db, q, f)))).rows;
+    expect((await find(FO, "", { has_guardian: true })).map((r) => [r.id, r.guardian])).toEqual([[child, { name: "Pak Wira Uji", relation: "ayah" }]]);
+    expect((await find(FO, "sekar", { has_guardian: true })).map((r) => r.id)).toEqual([child]);
+    expect(await find(FO, "sekar")).toEqual([]); // the guardian's name is found with the filter only
+    expect((await find(FO, "Dewasa Mandiri", { has_guardian: true }))).toEqual([]);
+    expect((await find(FO, "Anak Berwali"))[0]).not.toHaveProperty("guardian");
+    expect(await find(BFO, "", { has_guardian: true })).toEqual([]);
+    expect(await code(as(MK, (db) => searchPatients(db, "", { has_guardian: true })))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(FO, (db) => searchPatients(db, "", { has_guardian: "ya" } as never)))).toBe("ERR_INVALID_INPUT");
+    const s = await as(FO, (db) => saveSegment(db, key(), "Punya wali", { has_guardian: true }));
+    expect(await as(FO, (db) => mySegments(db))).toMatchObject([{ filters: { has_guardian: true } }]);
+    await as(FO, (db) => deleteSegment(db, key(), s.segmentId));
+    await clearLog(FO);
+  });
+});
+
 describe("saved segments", () => {
   it("save, list own, overwrite by name, delete own; filters validated and never a query; another staff's and tenant's invisible", async () => {
     const s = await as(FO, (db) => saveSegment(db, key(), "Datang 30 hari", { last_visit: "30d", branch_id: A.b1 }));
@@ -225,7 +246,7 @@ describe("saved segments", () => {
     expect(await as(FO, (db) => mySegments(db))).toMatchObject([{ id: s.segmentId, name: "Datang 30 hari", filters: { last_visit: "90d" } }]);
     expect(await as(FO2, (db) => mySegments(db))).toEqual([]);
     expect(await as(BFO, (db) => mySegments(db))).toEqual([]);
-    for (const bad of [{ q: "Rina" }, {}, { last_visit: "1y" }, { branch_id: B.b1 }, { visiting_now: "ya" }]) {
+    for (const bad of [{ q: "Rina" }, {}, { last_visit: "1y" }, { branch_id: B.b1 }, { visiting_now: "ya" }, { has_guardian: "ya" }]) {
       expect(await code(as(FO, (db) => saveSegment(db, key(), "Salah", bad as never))), JSON.stringify(bad)).toBe("ERR_INVALID_INPUT");
     }
     expect(await code(as(FO2, (db) => deleteSegment(db, key(), s.segmentId)))).toBe("ERR_NOT_FOUND");

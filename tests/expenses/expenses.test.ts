@@ -9,8 +9,10 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
-import { expenseBranchTotals, expenseReceipt, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses";
+import { expenseBranchTotals, expenseReceipt, listExpenses, readExpense, recordExpense, reverseExpense, saveExpenseCategory, unpostedExpenses } from "../../src/modules/expenses/expenses";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
+import { runOutboxBatch } from "../../src/workers/outbox";
 import { recordPayment, reversePayable } from "../../src/modules/purchasing/payables/payables";
 import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -217,6 +219,20 @@ describe("validation, roles, readers, tenants", () => {
     expect(await why(as(MGR, (db) => reverseExpense(db, key(), r2.expenseId, "Coba")))).toMatch(/^ERR_FORBIDDEN/);
   });
 
+  it("one expense by its id alone, whatever its date: the same readers; another branch's or tenant's id is not found", async () => {
+    const old = await rec(MGR2, { funding: "bank", amount: 412_000, businessDate: wib(-40) }, null);
+    const read = (p: P, id: string) => as(p, (db) => readExpense(db, id));
+    for (const p of [OWN, FIN, AU, MGR2]) {
+      const r = await read(p, old.expenseId);
+      expect([r.e.id, Number(r.e.amount), r.e.branch.id, r.d.role], p.role).toEqual([old.expenseId, 412_000, A.b2, p.role]);
+      expect([r.e.recorded_by, r.e.recorded_as], "who recorded it, by name (0318)").toEqual([(await h.admin.query(`select display_name n from staff where id = $1`, [MGR2.staffId])).rows[0].n, "manager"]);
+    }
+    expect(await why(read(MGR, old.expenseId)), "a manager at another branch").toBe("ERR_NOT_FOUND:");
+    expect(await why(read(BOWN, old.expenseId)), "another tenant's owner").toBe("ERR_NOT_FOUND:");
+    for (const p of [AP, PUR, FO]) expect(await why(read(p, old.expenseId)), p.role).toBe("ERR_NOT_FOUND:");
+    expect(await why(read(OWN, crypto.randomUUID()))).toBe("ERR_NOT_FOUND:");
+  });
+
   it("categories: owner and finance only; unique names; never deleted; tenants: B sees nothing of A and cannot reverse A's expense", async () => {
     expect(await why(as(MGR, (db) => saveExpenseCategory(db, key(), null, { name: "Listrik" })))).toMatch(/^ERR_FORBIDDEN/);
     expect(await why(as(FIN, (db) => saveExpenseCategory(db, key(), null, { name: "transportasi" })))).toBe("ERR_VERSION_CONFLICT:category_name_taken");
@@ -227,5 +243,34 @@ describe("validation, roles, readers, tenants", () => {
     expect(await why(as(BOWN, (db) => reverseExpense(db, key(), r.expenseId, "Lintas")))).toBe("ERR_NOT_FOUND:expense not found");
     expect((await as(BOWN, (db) => listExpenses(db, { from: today(), to: today() }))).rows).toEqual([]);
     expect(await why(as(BOWN, (db) => expenseReceipt(db, r.expenseId)))).toBe("ERR_NOT_FOUND:receipt not found");
+  });
+});
+
+describe("what the ledger does not have yet (MW-4, 0464)", () => {
+  it("the page's total is the ledger account plus what waits; after the posting nothing waits and both agree, a cancelled expense too", async () => {
+    const d = wib(-3);
+    const day = { from: d, to: d };
+    const waits = (by: P, o = {}) => as(by, (db) => unpostedExpenses(db, { ...day, ...o }));
+    const ledger = async (to = d) => Number((await h.admin.query(`select coalesce(sum(l.debit - l.credit), 0) s from journal_lines l join journal_entries j on j.id = l.entry_id join ledger_accounts a on a.id = l.account_id
+      where j.tenant_id = $1 and j.business_date between $2 and $3 and a.key = 'branch_expense'`, [A.tenantId, d, to])).rows[0].s);
+    const page = async () => (await as(FIN, (db) => listExpenses(db, day))).rows.filter((r) => r.state === "recorded").reduce((s, r) => s + Number(r.amount), 0);
+    const post = async () => { while ((await runOutboxBatch(app, [ledgerPostingConsumer], { worker: "mw4", limit: 200, leaseSeconds: 5 }))[0].done > 0); };
+    const { expenseId } = await rec(FIN, { funding: "bank", amount: 300_000, businessDate: d });
+    await rec(MGR2, { funding: "petty_cash", amount: 40_000, businessDate: d, receipt: receipt(9) });
+    expect(await waits(FIN)).toEqual({ count: 2, amount: 340_000 });
+    expect(await waits(MGR2)).toEqual({ count: 1, amount: 40_000 }); // a manager: the active branch
+    expect(await waits(FIN, { funding: "bank" })).toEqual({ count: 1, amount: 300_000 });
+    expect(await waits(BOWN)).toEqual({ count: 0, amount: 0 });
+    expect(await why(waits(FO))).toMatch(/^ERR_FORBIDDEN/);
+    expect(await page()).toBe((await ledger()) + 340_000);
+    await post();
+    expect([await waits(FIN), await page()]).toEqual([{ count: 0, amount: 0 }, await ledger()]);
+    // cancelled later: the page drops it from its own day, the ledger takes it off on the day of the cancelling (the page says so)
+    const before = await ledger(today());
+    await as(OWN, (db) => reverseExpense(db, key(), expenseId, "Salah catat"));
+    expect(await waits(FIN)).toEqual({ count: 1, amount: -300_000 });
+    expect(await page()).toBe(40_000);
+    await post();
+    expect([await waits(FIN), await ledger(), await ledger(today())]).toEqual([{ count: 0, amount: 0 }, 340_000, before - 300_000]);
   });
 });

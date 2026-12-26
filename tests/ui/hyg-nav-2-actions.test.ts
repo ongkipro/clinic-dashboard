@@ -8,14 +8,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[] }));
+const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[], args: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", () => ({
   withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) =>
-    fn({ query: async (sql: string) => { io.sql.push(sql); return { rows: [] }; } }),
+    fn({ query: async (sql: string, args?: unknown[]) => { io.sql.push(sql); io.args.push(args); return { rows: [] }; } }),
 }));
 
 const T = "00000000-0000-4000-8000-000000000001";
@@ -45,6 +45,16 @@ describe("Gudang & Depot actions — PH / PU only, before any command (review r1
       expect(io.sql, role).toEqual([]);
     }
   });
+  it("a treatment-room depot is created with its room; another kind never carries one, and a made-up room is refused (d-start)", async () => {
+    const { createDepotAction } = await import("../../src/app/(app)/stok/depot/actions");
+    io.ctx = ctx("pharmacist", "b1");
+    const sent = async (over: Record<string, string>) => { io.sql = []; io.args = []; const r = await createDepotAction({}, form({ ...create, ...over, ...rendered("pharmacist", "b1") })); return { r, args: JSON.stringify(io.args) }; };
+    expect((await sent({ kind: "ruang", room: "ruang satu" })).r.error).toBe("Pilih ruang tindakan dari daftar.");
+    expect(io.sql).toEqual([]);
+    // the command sends a fingerprint of what it was asked: the room counts for a treatment-room depot only
+    expect((await sent({ kind: "ruang", room: U(61) })).args).not.toBe((await sent({ kind: "ruang" })).args);
+    expect((await sent({ kind: "apotek", room: U(61) })).args).toBe((await sent({ kind: "apotek" })).args);
+  });
   it("pharmacist and purchasing reach the depot commands", async () => {
     const { createDepotAction, moveAction } = await import("../../src/app/(app)/stok/depot/actions");
     for (const [role, b] of [["pharmacist", "b1"], ["purchasing", ""]] as const) {
@@ -65,12 +75,13 @@ describe("HYG-009 B2-1: a form rendered in another context (or without one) is r
     const depot = await import("../../src/app/(app)/stok/depot/actions");
     const paket = await import("../../src/app/(app)/layanan/paket/actions");
     const gabung = await import("../../src/app/(app)/pasien/gabung/actions");
+    const batal = await import("../../src/app/(app)/pasien/gabung/batal/[id]/actions");
     const calls: [string, string, string | undefined, (c: Record<string, string>) => Promise<{ error?: string }>][] = [
       ["depot create", "pharmacist", "b1", (c) => depot.createDepotAction({}, form({ name: "Apotek Baru", kind: "apotek", branch: "", key: U(41), ...c }))],
       ["depot move", "pharmacist", "b1", (c) => depot.moveAction({}, form({ from: U(51), to: U(52), batch: U(53), quantity: "1", key: U(42), ...c }))],
       ["paket sharing", "owner", undefined, (c) => paket.sharingAction({}, form({ item: U(61), key: U(43), enabled: "1", reason: "Keluarga inti", ...c }))],
       ["gabung merge", "records_officer", "b1", (c) => gabung.mergeAction({}, form({ pair_a: U(71), pair_b: U(72), survivor: U(71), reason: "Data ganda pendaftaran", key: U(44), ...c }))],
-      ["gabung unmerge", "records_officer", "b1", (c) => gabung.unmergeAction({}, form({ merge: U(73), reason: "Ternyata pasien berbeda", key: U(45), ...c }))],
+      ["gabung unmerge", "records_officer", "b1", (c) => batal.undoAction({}, form({ merge: U(73), reason: "Ternyata pasien berbeda", key: U(45), do: "batal", ...c }))],
     ];
     for (const [what, role, branch, call] of calls) {
       io.ctx = ctx(role, branch);
@@ -83,6 +94,22 @@ describe("HYG-009 B2-1: a form rendered in another context (or without one) is r
   });
 });
 
+describe("Gabung: a refusal gives back what was chosen, so the record to keep never turns back to Pasien A", () => {
+  it("merge returns the survivor and the reason, the undo the reason and the answers", async () => {
+    const gabung = await import("../../src/app/(app)/pasien/gabung/actions");
+    const batal = await import("../../src/app/(app)/pasien/gabung/batal/[id]/actions");
+    io.ctx = ctx("records_officer", "b1");
+    const c = rendered("records_officer", "b1");
+    const merge = await gabung.mergeAction({}, form({ pair_a: U(71), pair_b: U(72), survivor: U(72), reason: "singkat", key: U(44), ...c }));
+    expect(merge).toMatchObject({ survivor: U(72), reason: "singkat", n: 0 });
+    expect(merge.error).toBeTruthy();
+    const undo = await batal.undoAction({}, form({ merge: U(73), reason: "singkat", key: U(45), do: "batal", row: `visit:${U(74)}`, [`who:visit:${U(74)}`]: "merged", ...c }));
+    expect(undo).toMatchObject({ reason: "singkat", answers: { [`visit:${U(74)}`]: "merged" }, n: 0 });
+    expect(undo.error).toBeTruthy();
+    expect(io.sql).toEqual([]);
+  });
+});
+
 describe("SharingForm: a fresh idempotency key per completed attempt (review r1 P1)", () => {
   it("the key input is inside the keyed form (remounted on each completed attempt), never held by the outer component", async () => {
     const { readFileSync } = await import("node:fs");
@@ -91,22 +118,18 @@ describe("SharingForm: a fresh idempotency key per completed attempt (review r1 
     const outer = src.slice(src.indexOf("export function SharingForm"));
     expect(outer).not.toMatch(/useState\(\(\) => crypto\.randomUUID\(\)\)/);
     expect(outer).toMatch(/<form action=\{act\} key=\{`s\$\{s\.n \?\? 0\}`\}[^>]*>\s*<ContextFields ctx=\{ctx\} \/><Key \/>/);
+    expect(src).toContain("components/ui/form-key\"");
   });
   it("two mounts of the key field draw two different keys (what a completed attempt's remount does); enable → disable → enable runs in the browser flow", async () => {
     const React = await import("react");
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const src = readFileSync(join(import.meta.dirname, "../../src/app/(app)/layanan/paket/forms.tsx"), "utf8");
-    expect(src).toMatch(/function Key\(\) \{\n  const \[k\] = useState\(\(\) => crypto\.randomUUID\(\)\);\n  return <input type="hidden" name="key" value=\{k\} \/>;/);
-    // the same component shape, mounted twice: two keys
-    function Key() { const [k] = React.useState(() => crypto.randomUUID()); return React.createElement("input", { type: "hidden", name: "key", value: k, readOnly: true }); }
+    const { Key } = await import("../../src/components/ui/form-key");
     const v = (h: string) => /value="([^"]+)"/.exec(h)![1];
     expect(v(renderToStaticMarkup(React.createElement(Key)))).not.toBe(v(renderToStaticMarkup(React.createElement(Key))));
   });
 });
 
 describe("Gabung ?ok=: literal codes only (review r1 P2)", () => {
-  it("merged / unmerged render their notice; __proto__, constructor, toString, unknown and repeated values render nothing", async () => {
+  it("merged renders its notice; __proto__, constructor, toString, unknown and repeated values render nothing", async () => {
     io.ctx = ctx("records_officer", "b1");
     const page = (await import("../../src/app/(app)/pasien/gabung/page")).default;
     const body = async (ok: unknown) => {
@@ -115,8 +138,7 @@ describe("Gabung ?ok=: literal codes only (review r1 P2)", () => {
       return renderToStaticMarkup((await b.type(b.props)) as never);
     };
     expect(await body("merged")).toContain("Data pasien digabung.");
-    expect(await body("unmerged")).toContain("Penggabungan dibatalkan.");
-    for (const bad of ["__proto__", "constructor", "toString", "hasOwnProperty", "x", ["merged", "merged"]]) {
+    for (const bad of ["unmerged", "__proto__", "constructor", "toString", "hasOwnProperty", "x", ["merged", "merged"]]) {
       const out = await body(bad);
       expect(out, String(bad)).not.toContain('role="status" class="m-0 rounded');
       expect(out, String(bad)).not.toMatch(/Data pasien digabung\.|Penggabungan dibatalkan\./);

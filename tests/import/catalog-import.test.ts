@@ -4,6 +4,7 @@
 // nothing, a refused row rolls the whole file back and names its row. Through the server actions for roles, the stale context
 // and the key; only the request layer is replaced (requestContext, appPool). Another tenant's codes and branches are unknown.
 // Synthetic data (MIG-2).
+import { AsyncResource } from "node:async_hooks";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -142,10 +143,19 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
     expect(await versionsOf("SRM-IMP2")).toEqual([]);
   });
 
+  it("AU-goods-11: after new services the answer leads to those without a category; without a service it does not", async () => {
+    const r = await apply(OWN, csv("layanan,LYN-BARU,Layanan Tanpa Kategori,jasa kena pajak,Jasa kecantikan,200000,,"));
+    expect(r.error).toBeUndefined();
+    expect(r.link).toEqual({ label: "Lengkapi Layanan", href: "/layanan?kategori=none" });
+    const p = await apply(OWN, csv("produk,PRD-BARU,Produk Impor Saja,barang kena pajak,Barang,10000,,"));
+    expect(p.error).toBeUndefined();
+    expect(p.link).toBeUndefined();
+  });
+
   it("the same file again under a new key changes nothing (no new versions, no new price rows)", async () => {
     const d = await dry(OWN, FILE);
     expect(d.catalog!.counts).toEqual({ create: 0, update: 0, unchanged: 3, prices: 0 });
-    expect(await apply(OWN, FILE)).toMatchObject({ ok: expect.stringMatching(/0 item baru, 0 item diperbarui \(versi baru\), 0 harga cabang diubah; 3 item tetap/) });
+    expect(await apply(OWN, FILE)).toMatchObject({ ok: expect.stringMatching(/0 item baru, 0 item diperbarui, 0 harga cabang diubah; 3 item tetap/) });
     expect((await as(OWN, (db) => itemVersions(db, facial))).length).toBe(2);
     expect((await as(OWN, (db) => priceRows(db, facial))).length).toBe(1);
   });
@@ -158,6 +168,46 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
     expect((await as(OWN, (db) => itemVersions(db, facial)))[0].normalPrice).toBe(550_000);
   });
 
+  it("updates several items at once: each new version follows its own item's last one and keeps that item's other fields", async () => {
+    const make = (code: string, over: object) => as(OWN, (db) => publish(db, { kind: "product", code }, { name: `Produk ${code}`, tax_category: "taxable_goods", tax_basis: `Dasar ${code}`, normal_price: 1_000, ...over }, "Produk baru"));
+    const ids = [(await make("MANY-1", { min_dp_pct: null })).itemId, (await make("MANY-2", { commission_scope: ["performer"] })).itemId, (await make("MANY-3", {})).itemId];
+    await as(OWN, (db) => publish(db, { itemId: ids[1] }, { name: "Produk MANY-2", tax_category: "taxable_goods", tax_basis: "Dasar MANY-2", normal_price: 1_500, commission_scope: ["performer"] }, "Harga"));
+    const before = await Promise.all(ids.map((i) => as(OWN, (db) => itemVersions(db, i))));
+    expect((await apply(OWN, csv("produk,MANY-3,Produk MANY-3,,,3300,,", "produk,MANY-1,Produk Satu Baru,,,1100,,", "produk,MANY-2,Produk MANY-2,,,2200,,"))).ok).toMatch(/3 item diperbarui/);
+    const own = new Set(["id", "version", "state", "name", "normalPrice", "reason", "createdAt", "decidedAt", "referencedAt"]);
+    const same = (v: object) => Object.fromEntries(Object.entries(v).filter(([k]) => !own.has(k)));
+    for (const [n, i] of ids.entries()) {
+      const now = await as(OWN, (db) => itemVersions(db, i));
+      expect([now[0].version, now[0].state, now[0].name, now[0].normalPrice]).toEqual([before[n][0].version + 1, "active", ["Produk Satu Baru", "Produk MANY-2", "Produk MANY-3"][n], [1_100, 2_200, 3_300][n]]);
+      expect(same(now[0])).toEqual(same(before[n][0]));
+    }
+  });
+
+  it("an item somebody else changes right after the import read it is refused with everything else, also when it is not the first one", async () => {
+    const make = (code: string) => as(OWN, (db) => publish(db, { kind: "product", code }, { name: `Produk ${code}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 }, "Produk baru"));
+    const [one, two] = [(await make("RACE-1")).itemId, (await make("RACE-2")).itemId];
+    const items = [["RACE-1", 2], ["RACE-2", 3]].map(([code, rowNo]) => ({ rowNo: rowNo as number, kind: "product" as const, code: code as string, name: `Produk ${code}`, taxCategory: null, taxBasis: null, normalPrice: 2_000, prices: [] }));
+    let edited = 0;
+    // another request, so outside the import's own context
+    const edit = AsyncResource.bind(() => as(AP, (other) => publish(other, { itemId: two }, { name: "Produk RACE-2", tax_category: "taxable_goods", tax_basis: "Diubah orang lain", normal_price: 1_700 }, "Diubah saat impor")));
+    const run = as(OWN, async (db) => {
+      const query = db.query.bind(db) as (...a: unknown[]) => Promise<unknown>;
+      db.query = (async (...a: unknown[]) => {
+        const r = await query(...a);
+        if (edited === 0 && typeof a[0] === "string" && a[0].includes("item_id = any($1")) {
+          edited++;
+          await edit();
+        }
+        return r;
+      }) as never;
+      try { return await applyCatalogImport(db, crypto.randomUUID(), items, true, { create: 0, update: 2, unchanged: 0, prices: 0 }); } finally { db.query = query as never; }
+    });
+    await expect(run).rejects.toMatchObject({ code: "ERR_VERSION_CONFLICT", rowNo: 3 });
+    expect(edited).toBe(1);
+    expect((await as(OWN, (db) => itemVersions(db, two))).map((v) => [v.version, v.normalPrice, v.taxBasis])).toEqual([[2, 1_700, "Diubah orang lain"], [1, 1_000, "Barang"]]);
+    expect(await as(OWN, (db) => itemVersions(db, one))).toHaveLength(1);
+  });
+
   it("dry-run refusals: unknown branch code (another tenant's too), kind mismatch, new item without tax, material branch price", async () => {
     const r = await dry(OWN, csv(
       "produk,P-X1,Produk X,barang kena pajak,Barang,1000,KB1,900", // B's branch code: unknown here
@@ -166,6 +216,23 @@ describe("GAP-07 catalog import: dry run, then one keyed apply", () => {
       "bahan,P-X3,Bahan X,barang kena pajak,Bahan,1000,KA1,900",
     ));
     expect(r.issues!.map((i) => `${i.rowNo}:${i.code}`)).toEqual(["2:unknown_branch_code", "3:kind_mismatch", "4:missing_tax", "5:material_no_branch_price"]);
+  });
+
+  it("LEDGER-21: a new service without a tax category starts taxable and not reviewed; one of the two alone, and a PKP clinic, are refused", async () => {
+    const one = csv("layanan,LAY-PJK,Layanan Tanpa Pajak,,,75000,,");
+    expect((await dry(OWN, csv("layanan,LAY-PJ2,Layanan Bebas,jasa medis,,75000,,"))).issues!.map((i) => i.code)).toEqual(["missing_tax"]);
+    // Only the fact matters here (tax_profile_set needs approved tax advice first): the guard is off for these two updates, as in m8-flow.test.ts.
+    await h.admin.query("alter table tenants disable trigger tenants_tax_guard");
+    try {
+      await h.admin.query(`update tenants set is_pkp = true, pkp_effective_from = current_date + 30 where id = $1`, [OWN.tenantId]);
+      expect((await dry(OWN, one)).issues!.map((i) => i.code)).toEqual(["missing_tax"]);
+    } finally {
+      await h.admin.query(`update tenants set is_pkp = false, pkp_effective_from = null where id = $1`, [OWN.tenantId]);
+      await h.admin.query("alter table tenants enable always trigger tenants_tax_guard");
+    }
+    expect((await apply(OWN, one)).error).toBeUndefined();
+    const v = (await h.admin.query(`select v.tax_category, v.tax_basis from catalog_versions v join catalog_items i on i.id = v.item_id where i.tenant_id = $1 and i.code = 'LAY-PJK'`, [OWN.tenantId])).rows;
+    expect(v).toEqual([{ tax_category: "taxable_service", tax_basis: "Belum ditinjau bagian pajak klinik" }]);
   });
 });
 
@@ -206,7 +273,7 @@ describe("GAP-07 catalog import: roles (IAM-11) and tenant isolation", () => {
     const f = csv("produk,ST-1,Produk Stale,barang kena pajak,Barang,1000,,");
     expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID(), synthetic: "on" }, true))).toMatchObject({ error: STALE_CONTEXT });
     expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: "bukan-kunci", synthetic: "on" }))).toMatchObject({ error: expect.stringMatching(/kedaluwarsa/) });
-    expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/sintetis/) });
+    expect(await act.applyCatalogAction({}, await form(OWN, { sheet: f, key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/data contoh/) });
     expect(await versionsOf("ST-1")).toEqual([]);
   });
 

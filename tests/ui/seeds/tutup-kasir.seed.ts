@@ -2,7 +2,7 @@
 // T-085 browser check seed (synthetic; run by scripts/ui-run.sh): a clinic with two branches; owner, finance, two managers
 // and three FO/cashiers at Kemang, an auditor, an admin pusat; a product with stock. Shifts: Rina's open shift (float Rp200.000, two cash
 // sales and one EDC sale); Doni's shift waiting for a manager (short Rp15.000); Sari's shift escalated to the owner (over Rp60.000); a
-// closed shift of Rina from earlier. Writes $UI_OUT/seed.json.
+// closed shift of Rina from earlier; a visit of patient Dewi with a confirmed selection and no tagihan (PLAN rank 2). Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 import { it } from "vitest";
@@ -13,6 +13,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
 import { saveItem } from "../../../src/modules/inventory/stock";
+import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { createHarness, testPool } from "../../rls/harness";
 
@@ -36,7 +37,7 @@ it("seeds the T-085 browser check", { timeout: 300_000 }, async () => {
   const people: Record<string, { email: string; staffId: string; acc: string; role: string }> = {};
   for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["fin", "finance", "Lina Keuangan"], ["mgr", "manager", "Budi Manajer"], ["mgr2", "manager", "Dewi Manajer"],
     ["fo", "fo_cashier", "Rina Kasir"], ["fo2", "fo_cashier", "Doni Kasir"], ["fo3", "fo_cashier", "Sari Kasir"], ["au", "auditor", "Tari Auditor"],
-    ["ap", "admin_pusat", "Sinta Admin Pusat"], ["ph", "pharmacist", "apt. Maya"]] as const) {
+    ["ap", "admin_pusat", "Sinta Admin Pusat"], ["ph", "pharmacist", "apt. Maya"], ["bc", "bc", "Nia Konsultan"]] as const) {
     const email = `${key}.t085@klinik-sintetis.test`;
     const u = await auth.createStaffAccount({ email, name, password });
     const { staffId } = await createMembership(ownerPool, { tenantId: t, accountId: u.id, displayName: name });
@@ -47,7 +48,8 @@ it("seeds the T-085 browser check", { timeout: 300_000 }, async () => {
   const as = async <R>(key: string, fn: (db: pg.PoolClient) => Promise<R>) =>
     withTenantContext(appPool, await resolveContext(appPool, people[key].acc, { tenantId: t, actingRole: people[key].role, activeBranchId: WIDE.includes(people[key].role) ? undefined : b1 }), fn);
   const k = () => crypto.randomUUID();
-  const serum = (await as("own", (db) => publish(db, { kind: "product", code: "TK-SRM" }, { name: "Serum Vitamin C", tax_category: "non_object", tax_basis: "Barang", normal_price: 100_000 } as never, "Produk"))).itemId;
+  const serumItem = (await as("own", (db) => publish(db, { kind: "product", code: "TK-SRM" }, { name: "Serum Vitamin C", tax_category: "non_object", tax_basis: "Barang", normal_price: 100_000 } as never, "Produk")));
+  const serum = serumItem.itemId;
   await as("ph", (db) => saveItem(db, k(), null, { catalogItemId: serum, unit: "pcs", storage: "ruang", highValue: false, active: true }));
   const sell = async (who: string, qty: number, method: "cash" | "edc" = "cash") => {
     const { invoiceId } = await as(who, (db) => openKasirInvoice(db, k(), { counter: true }));
@@ -72,8 +74,18 @@ it("seeds the T-085 browser check", { timeout: 300_000 }, async () => {
   const esc = (await h.admin.query(`select id from cash_shifts where cashier_id = $1 and state = 'open'`, [people.fo3.staffId])).rows[0].id as string;
   const ec = await as("fo3", (db) => submitShiftCount(db, k(), esc, { countedCash: 160_000, reason: "Uang lebih belum jelas" }));
   const escApproval = (await h.admin.query(`select approval_id from cash_shift_counts where id = $1`, [ec.countId])).rows[0].approval_id as string;
+  // Dewi: the selection is confirmed at the counter, nobody billed it yet.
+  const x = crypto.randomUUID().replace(/-/g, "");
+  const dewi = (await h.admin.query(
+    `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation, education,
+                           marital_status, registered_branch_id, created_by, created_as)
+     values ($1, 'RM-0000000085001', 'Dewi Lestari', '1992-04-01', 'female', 'nik', $3, $4, 'islam', 'Karyawan', 's1', 'kawin', $2, $5, 'fo_cashier') returning id`,
+    [t, b1, `v1.1.${x}.${x}.${x}`, (x + x).slice(0, 43), people.fo.staffId])).rows[0].id as string;
+  const visit = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+    [t, b1, dewi, people.fo.staffId])).rows[0].id as string;
+  await as("bc", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: serumItem.versionId, quantity: "1" }] }));
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, shifts: { old, open, waiting, esc },
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, visit, shifts: { old, open, waiting, esc },
     approvals: { waiting: waitingApproval, esc: escApproval }, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();

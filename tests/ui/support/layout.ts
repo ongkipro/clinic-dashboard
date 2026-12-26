@@ -80,19 +80,27 @@ function probe({ scope }: Probe, sentence: typeof sentenceLink): Targets {
     let [top, left, bottom, right] = [r.top, r.left, r.bottom, r.right];
     for (const p of ["::before", "::after"]) {
       const ps = getComputedStyle(box, p);
-      if (ps.content === "none" || ps.display === "none" || ps.position !== "absolute" || getComputedStyle(box).position === "static") continue;
+      if (ps.content === "none" || ps.display === "none" || ps.position !== "absolute") continue;
+      // of a static box it is laid out in the nearest positioned ancestor: the link or button stretched over its row (rows.tsx data-stretch)
+      const loose = getComputedStyle(box).position === "static";
+      const base = loose ? box.offsetParent : box;
+      if (!base || (loose && (base === document.body || ps.pointerEvents === "none"))) continue;
+      const b = base.getBoundingClientRect();
       const px = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
-      top = Math.min(top, r.top + px(ps.top));
-      bottom = Math.max(bottom, r.bottom - px(ps.bottom));
-      left = Math.min(left, r.left + px(ps.left));
-      right = Math.max(right, r.right - px(ps.right));
+      top = Math.min(top, b.top + px(ps.top));
+      bottom = Math.max(bottom, b.bottom - px(ps.bottom));
+      left = Math.min(left, b.left + px(ps.left));
+      right = Math.max(right, b.right - px(ps.right));
     }
     const pe = box.parentElement;
     const parent = pe?.getBoundingClientRect();
     const bordered = pe ? parseFloat(getComputedStyle(pe).borderTopWidth) > 0 || parseFloat(getComputedStyle(pe).borderBottomWidth) > 0 : false;
     if (parent && bordered && parent.height - (bottom - top) <= 2 && parent.height >= bottom - top) [top, bottom] = [parent.top, parent.bottom];
-    const h = Math.round(bottom - top);
-    const w = Math.round(right - left);
+    // A switch or checkbox of ours is a button inside its label: a press anywhere on the label turns it, so the label is the target when it is larger.
+    const wrap = ["switch", "checkbox", "radio"].includes(e.getAttribute("role") ?? "") ? e.closest("label") : null;
+    const lb = wrap && input.labels?.[0] === wrap ? wrap.getBoundingClientRect() : null;
+    const h = Math.round(Math.max(bottom - top, lb?.height ?? 0));
+    const w = Math.round(Math.max(right - left, lb?.width ?? 0));
     const clinical = /--target-clinical/.test(e.className.toString()) || /--target-clinical/.test(track?.className.toString() ?? "");
     const need = clinical ? 52 : track && !compact && !coarse ? 24 : floor;
     sizes.push(h);
@@ -125,3 +133,30 @@ export async function targets(p: object, scope = "main, [role=dialog]"): Promise
 
 // The runner's and the specs' rule for a layout entry (see the header).
 export const targetBad = (v: { under?: string[]; touch?: { under: string[] } }) => (v.under?.length ?? 0) > 0 || (v.touch?.under.length ?? 0) > 0;
+
+// Owner's audit of 25 Dec 2026 (AU-people-settings-5): at 1180 px a table lost its last column in a scroll box and a figure broke in two ("Rp73.84" over
+// "6"). Named here: each box of the page with more in it than it shows sideways, and each word or amount written over two lines.
+export type WordAt = { word: string; tops: readonly number[] };
+export const brokenWords = (words: readonly WordAt[]) => words.filter((w) => w.tops.some((t) => Math.abs(t - w.tops[0]) > 4)).map((w) => w.word);
+function cutProbe(broken: typeof brokenWords): string[] {
+  const seen = (e: Element) => e.checkVisibility() && e.getBoundingClientRect().width > 4 && !e.closest(".sr-only, [aria-hidden=true], pre, code, textarea, option");
+  const boxes = [...document.querySelectorAll<HTMLElement>("main [data-slot=table-box], main [data-slot=table-container], main table")].map((e) => (e.tagName === "TABLE" ? e.parentElement! : e));
+  const wide = [...new Set(boxes)].filter((e) => seen(e) && e.scrollWidth > e.clientWidth + 2).map((e) => `${e.closest("[aria-label]")?.getAttribute("aria-label") ?? "table"} +${e.scrollWidth - e.clientWidth}px`);
+  const words: { word: string; tops: number[] }[] = [];
+  for (const main of document.querySelectorAll("main")) {
+    const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+      if (!n.parentElement || !seen(n.parentElement)) continue;
+      for (const m of n.data.matchAll(/[\p{L}\d.,]{4,}/gu)) {
+        if (m[0].length > 24) continue; // typed junk or an address, not a word
+        if (n.data[m.index - 1] === "\u00ad" || n.data[m.index + m[0].length] === "\u00ad") continue; // a syllable break we wrote ourselves (the steps of a visit)
+        const r = document.createRange();
+        r.setStart(n, m.index);
+        r.setEnd(n, m.index + m[0].length);
+        words.push({ word: m[0], tops: [...r.getClientRects()].filter((c) => c.width > 1).map((c) => c.top) });
+      }
+    }
+  }
+  return [...wide, ...broken(words)].slice(0, 8);
+}
+export const cuts = (p: object): Promise<string[]> => (p as Page).evaluate<string[]>(`(${cutProbe})(${brokenWords})`);

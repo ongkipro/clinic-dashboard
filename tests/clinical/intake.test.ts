@@ -289,7 +289,7 @@ describe("authority, lifecycle and the visit step", () => {
     for (const t of ["intakes", "intake_facts", "skin_observations"]) await expect(h.admin.query(`truncate ${t} cascade`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid in ('intakes'::regclass, 'intake_facts'::regclass, 'skin_observations'::regclass) and not tgisinternal order by 1`)).rows;
     expect(trig.map((r) => `${r.tgname}:${r.tgenabled}`)).toEqual([
-      "intake_facts_guard:A", "intake_facts_no_truncate:A", "intakes_guard:A", "intakes_no_truncate:A", "skin_observations_guard:A", "skin_observations_no_truncate:A"]);
+      "intake_facts_guard:A", "intake_facts_no_truncate:A", "intakes_guard:A", "intakes_no_truncate:A", "intakes_previsit_checked:A", "skin_observations_guard:A", "skin_observations_no_truncate:A"]);
   });
 
   it("audit and events carry ids and codes only", async () => {
@@ -334,7 +334,7 @@ describe("readers on the wall clock (plan r1 P1-3)", () => {
 
   it("vendor class clinical; helpers not executable by app, vendor or operator; cross-tenant reads nothing", async () => {
     const kinds = (await h.admin.query(`select table_name, support_class from support_object_kinds where table_name in ('public.intakes','public.intake_facts','public.skin_observations') order by 1`)).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical"]);
+    expect(kinds.map((k) => k.support_class)).toEqual(["never", "never", "never"]); // 0226 (ACCESS-23)
     for (const f of ["intakes_guard()", "intake_parts_guard()", "intake_history(uuid,uuid,uuid)", "intake_actor_visit(uuid)", "intake_draft(uuid)"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [r, `public.${f}`])).rows[0].ok, `${r} ${f}`).toBe(false);

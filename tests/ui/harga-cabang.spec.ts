@@ -9,6 +9,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targetBad, targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/harga-cabang.spec.ts out-dir
 
@@ -60,8 +61,10 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
@@ -69,7 +72,7 @@ async function measure(page: Page, key: string, shot?: string) {
     const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       // Diagnostic (HYG-AUDIT-49 W11): which controls are under 44 px, so a baseline is told apart from a changed control.
       small: ctl.filter((e) => Math.round(e.getBoundingClientRect().height) < 44 && !(["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label")))
@@ -92,7 +95,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -108,8 +111,10 @@ const browser = await chromium.launch();
 let current: Page | null = null;
 try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
-  const main = (p: Page) => p.locator("main").innerText();
-  const section = (p: Page, h: string) => p.locator("main section").filter({ has: p.getByRole("heading", { name: h, exact: true }) }).innerText();
+  const main = (p: Page) => p.locator("main:visible").innerText();
+  const section = (p: Page, h: string) => p.locator("main:visible section").filter({ has: p.getByRole("heading", { name: h, exact: true }) }).innerText();
+  // One table for all branches; a branch's row in the price table and in the history, as text.
+  const rowOf = async (p: Page, table: string, branch: string) => (await p.locator("main:visible").getByRole("table", { name: table }).getByRole("row").filter({ hasText: branch }).allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join("\n");
   const later = (days: number, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() + days * 86_400_000));
 
   // The Owner.
@@ -119,8 +124,8 @@ try {
   o.on("console", onConsole);
   await signIn(o, seed.people.owner.email);
   await o.goto(`${BASE}/katalog`);
-  await o.getByRole("heading", { name: "Katalog & Harga" }).waitFor();
-  flow.push(["Katalog links to Harga Cabang", (await o.locator("main").getByRole("link", { name: "Harga Cabang", exact: true }).count()) === 1]);
+  await o.getByRole("heading", { name: "Produk & Bahan" }).waitFor();
+  flow.push(["Katalog links to Harga Cabang", (await o.locator("main:visible").getByRole("link", { name: "Harga Cabang", exact: true }).count()) === 1]);
   await layouts(o, "/katalog/harga-cabang", "list");
   await layouts(o, `/katalog/harga-cabang/${seed.facial}`, "item");
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
@@ -131,7 +136,7 @@ try {
   await o.getByLabel("Alasan").fill("Coba gratis");
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   // The form's own alert (Next's route announcer is a role=alert too).
-  const formAlert = o.locator("main form p[role=alert]");
+  const formAlert = o.locator("main:visible form p[role=alert]");
   await formAlert.first().waitFor();
   flow.push(["a price of 0 is refused with its message", (await formAlert.first().innerText()).includes("minimal Rp1")]);
   // Rp450,000 at Makassar from today: in effect at once. After the refusal the form still shows and
@@ -144,10 +149,11 @@ try {
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   await o.getByText("Harga cabang tersimpan.").waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const mks = await section(o, "Cabang Makassar");
-  const kmg = await section(o, "Cabang Kemang");
-  flow.push(["the Owner's price from today is in effect at Makassar at once; Kemang keeps the normal price", mks.includes("Rp450.000 (harga khusus)") && mks.includes("Berlaku") && kmg.includes("Rp500.000 (harga normal)")]);
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const mks = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const mksPast = await rowOf(o, "Riwayat harga", "Cabang Makassar");
+  const kmg = await rowOf(o, "Harga per cabang", "Cabang Kemang");
+  flow.push(["the Owner's price from today is in effect at Makassar at once; Kemang keeps the normal price", mks.includes("Rp450.000 Harga khusus") && mksPast.includes("Berlaku") && kmg.includes("Rp500.000 Harga normal")]);
   // A scheduled return to the normal price from a later date (00:00 in WITA), then cancelled.
   const future = later(10, "Asia/Makassar");
   await pickOption(o.getByLabel("Cabang", { exact: true }), seed.makassar);
@@ -165,33 +171,40 @@ try {
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   await o.getByText("Harga cabang dijadwalkan kembali ke harga normal.").waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const sched = await section(o, "Cabang Makassar");
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const sched = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const schedRows = await rowOf(o, "Riwayat harga", "Cabang Makassar");
   const [y, mo, d] = future.split("-").map(Number);
   const futureLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, d)));
-  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 Makassar: kembali ke harga normal`) && sched.includes("Terjadwal")]);
+  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 Makassar: kembali ke harga normal`) && schedRows.includes("Terjadwal")]);
   await o.screenshot({ path: `${OUT}/scheduled-1440.png`, fullPage: true });
   await o.setViewportSize({ width: 390, height: 900 });
   await measure(o, "scheduled-390", "scheduled-390");
   await o.setViewportSize({ width: 1440, height: 900 });
   // HYG-AUDIT-49: Batalkan asks first (naming branch, price and date); "Ya, Batalkan" cancels.
-  const cancel = o.locator("main").getByRole("form", { name: /^Batalkan jadwal/ }).first();
+  const cancel = o.locator("main:visible").getByRole("form", { name: /^Batalkan jadwal/ }).first();
   await cancel.getByRole("button", { name: "Batalkan", exact: true }).click();
   await cancel.getByRole("button", { name: "Ya, Batalkan" }).click();
   // The cancelled row is no longer scheduled, so its form (and message) leaves with the revalidation.
-  await o.locator("main section").filter({ has: o.getByRole("heading", { name: "Cabang Makassar", exact: true }) }).getByText("Dibatalkan", { exact: true }).waitFor();
+  await o.locator("main:visible").getByRole("table", { name: "Riwayat harga" }).getByText("Dibatalkan", { exact: true }).waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await o.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  const after = await section(o, "Cabang Makassar");
-  flow.push(["the Owner cancels the schedule; the price in effect stays", after.includes("Dibatalkan") && after.includes("Tidak ada perubahan terjadwal") && after.includes("Rp450.000 (harga khusus)")]);
+  await o.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  const after = await rowOf(o, "Harga per cabang", "Cabang Makassar");
+  const afterRows = await rowOf(o, "Riwayat harga", "Cabang Makassar");
+  flow.push(["the Owner cancels the schedule; the price in effect stays", afterRows.includes("Dibatalkan") && after.includes("Tidak ada") && after.includes("Rp450.000 Harga khusus")]);
   // The list and the Master Layanan tab.
   await o.goto(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}`);
   await o.getByRole("heading", { name: "Harga Cabang" }).waitFor();
   const list = await main(o);
-  await o.goto(`${BASE}/layanan/${seed.facial}`);
+  // The search keeps the branch and answers with the items that match.
+  await o.goto(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}&cari=tidak-ada`);
+  await o.getByText('Tidak ada item yang cocok dengan "tidak-ada".').waitFor();
+  await o.getByRole("link", { name: "Hapus Filter" }).click();
+  await o.waitForURL(`${BASE}/katalog/harga-cabang?cabang=${seed.makassar}`);
+  await o.goto(`${BASE}/layanan/${seed.facial}?tab=harga`);
   await o.getByRole("heading", { name: "Harga Cabang", exact: true }).waitFor();
   const tab = await section(o, "Harga Cabang");
-  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur harga cabang", list.includes("Cabang Makassar: Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur harga cabang")]);
+  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur harga cabang", list.includes("Cabang Makassar") && !list.includes("Cabang Kemang") && list.includes("Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur harga cabang")]);
   await o.screenshot({ path: `${OUT}/layanan-tab-1440.png`, fullPage: true });
   await oCtx.close();
 
@@ -201,7 +214,7 @@ try {
   ap.on("console", onConsole);
   await signIn(ap, seed.people.ap.email);
   await ap.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await ap.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
+  await ap.getByRole("heading", { name: "Harga per cabang" }).waitFor();
   const apPage = await main(ap);
   flow.push(["Admin Pusat sees the prices but no form or cancel (owner only)", apPage.includes("Rp450.000") && apPage.includes("hanya dapat diubah oleh Owner") && (await ap.getByRole("button", { name: "Simpan Harga" }).count()) === 0 && (await ap.getByRole("button", { name: /Batalkan/ }).count()) === 0]);
   await ap.screenshot({ path: `${OUT}/admin-pusat-1440.png`, fullPage: true });
@@ -219,15 +232,15 @@ try {
   flow.push(["the cashier reads the branch price on the item and gets Lihat harga cabang", foTab.includes("Rp450.000 (harga khusus)") && foTab.includes("Lihat harga cabang")]);
   // Review r1 (Argon, P3): the cashier cannot open Master Layanan, so the item page links to Katalog.
   await f.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
-  await f.getByRole("heading", { name: "Cabang Makassar" }).waitFor();
-  flow.push(["the cashier's price page links to Katalog, not to Master Layanan", (await f.locator("main").getByRole("link", { name: "Buka item di Katalog" }).count()) === 1 && (await f.locator("main").getByRole("link", { name: "Buka di Master Layanan" }).count()) === 0]);
+  await f.getByRole("heading", { name: "Harga per cabang" }).waitFor();
+  flow.push(["the cashier's price page links to Katalog, not to Master Layanan", (await f.locator("main:visible").getByRole("link", { name: "Buka item di Katalog" }).count()) === 1 && (await f.locator("main:visible").getByRole("link", { name: "Buka di Master Layanan" }).count()) === 0]);
   await f.screenshot({ path: `${OUT}/cashier-390.png`, fullPage: true });
   await fCtx.close();
 } catch (e) {
   report.error = String(e).split("\n").slice(0, 3).join(" ");
   if (current) {
     await current.screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => {});
-    report.failureText = await current.locator("main").innerText().catch(() => "");
+    report.failureText = await current.locator("main:visible").innerText().catch(() => "");
   }
   process.exitCode = 1;
 } finally {

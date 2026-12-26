@@ -6,8 +6,8 @@
 // - action={fn}, a function by its type: React renders a Server Action as a POST, and a client function as a javascript: URL
 //   with a listener that replays the submit after hydration;
 // - method="get" and listed in GET_FORMS with its field names: filters and selections only. A password, a code, an email, or a
-//   patient's name, No. RM or phone must not go there (PR-76: a patient query travels in the body; ListPage's search on Paket &
-//   Saldo still does: HYG-AUDIT-106).
+//   patient's name, No. RM or phone must not go there (PR-76: a patient query travels in the body). ListPage's search is
+//   such a GET: LIST_SEARCHES names every caller and what its text is (HYG-AUDIT-106).
 // A bare form, a string `action` without a method (action="/masuk" is a GET), a function `action` not written exactly `action`
 // (React drops `ACTION={fn}`, and the form is bare), a spread, any other method value, `formMethod`, a string `formAction`, a
 // form's `method` or `action` or a button's `formAction` written twice (attribute names in any case: which one counts depends on
@@ -34,7 +34,7 @@
 // src renders or passes to a component in src (it is not read, and a JavaScript file there is not type-checked:
 // `createElement(F, { action: "/masuk" })`); what a listed field holds (the list pins its name, not an input's type or what is
 // typed in it); and a form package installed after this test.
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
@@ -66,30 +66,52 @@ const REPO = repo(ROOT);
 const OVERRIDES: ts.CompilerOptions = { noUncheckedIndexedAccess: true, noEmit: true, incremental: false };
 
 /** The GET forms of src, per file in source order: the names of the fields each one puts in the address. A component tag is
- *  listed as <Tag>: <FormDateRangePicker> sends dari and sampai (src/components/ui/form-date.tsx), <HiddenContext> the booking's
- *  layanan, cabang, dokter, mulai, intent and sumber (booking/view.tsx); <Button>, <PrimaryAction>, <Link> and <Search> (an icon)
+ *  listed as <Tag>: <FormDateRangePicker> sends dari and sampai (src/components/ui/form-date-range.tsx), <HiddenContext> the booking's
+ *  layanan, cabang, dokter, mulai, intent and sumber (booking/view.tsx); <FilterFields>, <Button>, <PrimaryAction>, <Link> and <Search> (an icon)
  *  send none. */
 const GET_FORMS: Record<string, string[]> = {
-  "src/app/(app)/audit/internal/view.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/audit/page.tsx": ["<Button> <FormDateRangePicker> <Link> aksi id objek sebagai sesi staf"], // row ids; sesi is a vendor support session's id
-  "src/app/(app)/kasir/jual-cepat/page.tsx": ["<Button> cabang cari"], // a product's name or code
-  "src/app/(app)/kasir/paket-saldo/isi-paket/page.tsx": ["<Button> versi"],
-  "src/app/(app)/keuangan/biaya/page.tsx": ["<FormDateRangePicker> cabang dana kategori"],
-  "src/app/(app)/keuangan/buku-besar/page.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/keuangan/kewajiban/page.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/keuangan/mutasi/view.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/keuangan/pajak/page.tsx": ["masa"],
-  "src/app/(app)/laporan/_components/report-view.tsx": ["<FormDateRangePicker> {k}"], // the report's own filters, kept
-  "src/app/(app)/laporan/atribusi/page.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/laporan/audit/page.tsx": ["<FormDateRangePicker> cabang"],
-  "src/app/(app)/stok/kartu/page.tsx": ["cabang item"],
+  "src/app/(app)/audit/internal/aktivitas/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang jenis tampil"],
+  "src/app/(app)/audit/internal/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
+  "src/app/(app)/audit/page.tsx": ["<FilterFields> <FormDateRangePicker> aksi id objek sebagai sesi staf"], // row ids; sesi is a vendor support session's id
+  "src/app/(app)/jadwal/terdampak/page.tsx": ["<Button> <Search> cabang dari sampai sebab"], // sebab is a staff, room or device row id
+  "src/app/(app)/kasir/product-search.tsx": ["<Button> <Search> cabang cari"], // a product's name or code
+  "src/app/(app)/kasir/rekap/page.tsx": ["<Button> cabang hari"], // a branch and a day
+  "src/app/(app)/kasir/tutup/page.tsx": ["<FilterFields> cabang kasir status tanggal"], // a branch, a cashier's row id, a state and a day
+  "src/app/(app)/keuangan/biaya/@daftar/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang dana kategori"],
+  "src/app/(app)/keuangan/buku-besar/mulai/page.tsx": ["<Button> bulan"],
+  "src/app/(app)/keuangan/buku-besar/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> bagian cabang jenis"], // jenis=manual: only what a person wrote
+  "src/app/(app)/keuangan/buku-besar/akun/[akun]/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang"],
+  "src/app/(app)/keuangan/kas-kecil/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang"],
+  "src/app/(app)/keuangan/tutup-bulan/page.tsx": ["bulan"],
+  "src/app/(app)/keuangan/kewajiban/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang"],
+  "src/app/(app)/keuangan/mutasi/view.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang mesin metode struk"], // a machine's row id, a method and a receipt number; <PeriodNotice> is a sentence and sends nothing
+  "src/app/(app)/keuangan/pajak/page.tsx": ["<Button> masa"],
+  "src/app/(app)/keuangan/period-bar.tsx": ["<FormDateRangePicker> cabang"], // the branch the page already shows, kept
+  "src/app/(app)/keuangan/rekon/bank/page.tsx": ["bulan"],
+  "src/app/(app)/laporan/_components/report-filter.tsx": ["<Button> <FormDateRangePicker> cabang {k}"], // every report, Atribusi and Laporan Audit; {k}: a grouping or a view the page already shows, codes
+  "src/app/(app)/lead/@daftar/page.tsx": ["<BranchChoice> <FilterFields> lingkup tahap", "<BranchChoice> <FilterFields> <SecondTrack> <SuccessNotice> alasan lingkup segmen tampilan"], // a stage, a view, whose work and a reason, all codes; <BranchChoice> sends cabang
+  "src/app/(app)/otomasi/page.tsx": ["<FilterFields> bagian skenario status"], // the page part, a scenario and a state, all codes
+  "src/app/(app)/pasien/[id]/hasil/page.tsx": ["<Button> <Field> sebelum sesudah {...}"], // two photo ids
+  "src/app/(app)/pasien/[id]/rencana/page.tsx": ["<Button> <Field> <SheetDate> {...}"], // the first day proposed
+  "src/app/(app)/pembelian/po/@daftar/page.tsx": ["<FilterFields> cabang cari status"], // the search and the branch the page already shows, and a state
+  "src/app/(app)/persetujuan/@daftar/page.tsx": ["<FilterFields> bulan jenis status", "<FilterFields> jenis"], // a month, an approval type and a state
+  "src/app/(app)/privasi/permintaan/view.tsx": ["<FilterFields> <StatusBadge> dari hak status"], // from a patient or from a person who is no patient, a right and a state, all codes
+  "src/app/(app)/staf/@daftar/page.tsx": ["<FilterFields> segmen status", "<FilterFields> segmen status", "<FilterFields> cabang cari status"], // the page part and a state of an invitation or a credential; the search the page already shows (a colleague's name or role, no patient)
+  "src/app/(app)/staf/kehadiran/rekap/page.tsx": ["<Field> <FilterFields> bulan cabang staf {...}"], // PF-1: a month, a branch and a staff member; no patient
+  "src/app/(app)/staf/target/page.tsx": ["<FilterFields> cabang periode tampil"], // a branch the page already shows, a month, and everyone or not
+  "src/app/(app)/stok/kartu/page.tsx": ["<CardPeriodFields> cabang item"], // the period: <FormDateRangePicker>, dari and sampai
+  "src/app/(app)/stok/racik/formula/[id]/buat/page.tsx": ["<Button> <Field> jumlah {...}"], // how much to make
+  "src/app/(app)/templat/surat/@daftar/page.tsx": ["<FilterFields> <FormDateRangePicker> pasien"], // the period, and the patient's row id; the name is searched by POST
+  "src/app/(dev)/dev/templat/page.tsx": ["<FilterFields> bc"],
   "src/app/(public)/[slug]/booking/view.tsx": [
     "<PrimaryAction> cabang dokter layanan sumber",
-    "cabang dokter langkah layanan sumber tanggal",
+    "<FollowChoice> cabang dokter langkah layanan sumber tanggal",
     "<HiddenContext> <PrimaryAction> langkah mulai tanggal",
   ],
-  "src/app/vendor/audit/page.tsx": ["<Link> dari hasil peran sampai tenant"],
-  "src/components/templates/templates.tsx": ["<Search> {k} {p.search.name}", "kolom"], // ListPage's search and column picker
+  "src/app/vendor/pemulihan/ajukan/page.tsx": ["klinik"],
+  "src/app/vendor/tenant/tenant-list.tsx": ["<Search> cari status"], // the vendor's list of clinics: a clinic's name or code, and a state code; no patient
+  "src/app/vendor/audit/page.tsx": ["<Link> dari hasil lihat orang peran sampai tenant"],
+  "src/components/templates/templates.tsx": ["{k} {p.search.name}"], // ListPage's search
 };
 
 type Form = { at: string; how: "post" | "function" | "get" | "unproven"; fields: string };
@@ -246,8 +268,48 @@ function getForms(found: ReturnType<typeof scanRepo>) {
 
 /** Every tag of src with a form="…" attribute (it joins a form elsewhere in the page), per file: its field, or <Tag>. */
 const LINKED: Record<string, string[]> = {
-  "src/app/(app)/jadwal/forms.tsx": ["start"], // a slot radio of Simpan janji and Ubah jadwal (action={act}, action={actR})
-  "src/app/(app)/pemeriksaan/forms.tsx": ["<Button>"], // the SOAP form's second submit (action={act})
+  // Janji Baru: which free control is used, in a card of its own (the booking form, action={act})
+  "src/app/(app)/jadwal/baru/control.tsx": ["control", "control"],
+  // Hitung Stok: the rows of the table belong to one form (action={act})
+  "src/app/(app)/stok/forms.tsx": ["{`t:${line}`}", "{`w:${line}`}", "{`c:${line}`}", "{`m:${line}`}", "{`n:${line}`}"],
+  // Janji Baru: the patient (searched or picked) and the service stand in their own cards; a slot radio there and in Ubah Jadwal (action={act})
+  "src/app/(app)/jadwal/bersama/fit-slots.tsx": ["part"], // the hours of several services, posted from onSubmit
+  "src/app/(app)/jadwal/bersama/friends.tsx": ["part"], // one hour for all friends, posted from onSubmit
+  "src/app/(app)/jadwal/bersama/whole.tsx": ["<FitSlots>"],
+  "src/app/(app)/jadwal/rangkaian/form.tsx": ["<CourseRows>"], // a row per session, posted from onSubmit
+  "src/app/(app)/jadwal/rangkaian/rows.tsx": ["part", "<CourseRows>"],
+  "src/app/(app)/jadwal/janji-forms.tsx": ["start", "patient", "patient", "<ControlChoices>", "version", "services", "<FitSlots>", "<Slots>", "<Slots>"],
+  "src/app/(app)/lead/[id]/janji/form.tsx": ["<Slots>"], // the same hour list
+  // the version of the text the SOAP form or the letter draft shows, for its sign form (StepUpSign, action={act}); the SOAP form's further submits (action={act})
+  "src/app/(app)/pemeriksaan/forms.tsx": ["shown", "<Button>"], // beside the signature
+  "src/app/(app)/pemeriksaan/parts.tsx": ["<Button>"], // Simpan of the foot, in view beside every part
+  // form="": the PDF of a handed-over copy belongs to no form and is never sent; the browser reads its SHA-256 (pdf-hash.ts)
+  "src/app/(app)/privasi/permintaan/forms.tsx": ["<FileInput>"],
+};
+
+/** Every `search={…}` a page hands to ListPage, a GET whose text lands in the address, with what that text is (HYG-AUDIT-106). A patient
+ *  search is a Server Action form instead: Daftar Pasien, the top search, Paket & Saldo (kasir/paket-saldo/search.tsx). */
+const LIST_SEARCHES: Record<string, string> = {
+  "src/app/(app)/jadwal/dokter/page.tsx": "a doctor's display name, no patient",
+  "src/app/(app)/katalog/promo/page.tsx": "a promo code or a catalog item's name",
+  "src/app/(app)/katalog/harga/page.tsx": "a catalog item's name or code",
+  "src/app/(app)/katalog/harga-cabang/page.tsx": "a catalog item's name or code",
+  "src/app/(app)/katalog/page.tsx": "a catalog item's name or code",
+  "src/app/(app)/laporan/kamus-kpi/view.tsx": "a figure's name or a word of its definition (static text)",
+  "src/app/(app)/layanan/page.tsx": "a service's name or code",
+  "src/app/(app)/pembelian/pemasok/page.tsx": "a supplier company's name or its business contact, no patient",
+  "src/app/(app)/pembelian/penerimaan/page.tsx": "a delivery note, a supplier company, a stock item or a batch number, no patient",
+  "src/app/(app)/pembelian/po/@daftar/page.tsx": "a PO number, a supplier's name or a stock item",
+  "src/app/(app)/pembelian/retur/page.tsx": "a supplier company, a stock item or a batch number, no patient",
+  "src/app/(app)/pembelian/utang/@daftar/page.tsx": "an invoice number, a supplier company or a stock item, no patient",
+  "src/app/(app)/staf/bayaran/tarif/page.tsx": "a staff member's name, a role or a branch, no patient",
+  "src/app/(app)/pembelian/utang/rekening/page.tsx": "a supplier company's name or its bank account number, no patient",
+  "src/app/(app)/staf/@daftar/page.tsx": "a staff member's display name or a role, on an owner and manager page; no patient",
+  "src/app/(app)/stok/depot/page.tsx": "a stock item's name or a batch number, no patient",
+  "src/app/(app)/stok/item/page.tsx": "a stock item's name or code",
+  "src/app/(app)/stok/penarikan/page.tsx": "a batch number or a stock item's name, no patient",
+  "src/app/(dev)/dev/templat/page.tsx": "the template's sample, synthetic rows",
+  "src/app/(dev)/dev/bagian/page.tsx": "the parts gallery, synthetic rows",
 };
 
 describe("HYG-AUDIT-105: before hydration a form posts, replays, or is a listed filter", () => {
@@ -268,6 +330,13 @@ describe("HYG-AUDIT-105: before hydration a form posts, replays, or is a listed 
 
   it("the GET forms and their fields are the listed filters", () => {
     expect(getForms(found)).toEqual(GET_FORMS);
+  });
+
+  it("HYG-AUDIT-106: every ListPage search is decided, and none asks for a patient", () => {
+    const calls = REPO.fileNames.map((name) => ({ file: relative(ROOT, name), text: readFileSync(name, "utf8") })).filter((x) => /<ListPage\b/.test(x.text))
+      .map((x) => ({ file: x.file, props: [...x.text.matchAll(/\ssearch=\{(.*)/g)].map((m) => m[1]) })).filter((x) => x.props.length > 0);
+    expect(calls.map((x) => x.file).sort()).toEqual(Object.keys(LIST_SEARCHES).sort());
+    for (const x of calls) for (const p of x.props) expect(p, x.file).not.toMatch(/pasien|no\. ?rm|\bhp\b|telepon|whatsapp/i);
   });
 
   it("tells planted forms apart", () => {

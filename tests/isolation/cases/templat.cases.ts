@@ -7,10 +7,10 @@
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
-  correctLetter, createLetter, getLetter, getTemplate, letterOptions, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
+  correctLetter, createLetter, getLetter, getTemplate, letterOptions, lettersBetween, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
 } from "../../../src/modules/documents/documents";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { defineCases, type IsolationEnv } from "../case";
+import { type IsolationCase, defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -43,7 +43,7 @@ async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, role, fn);
 
 let runs = 0;
-const latest = new Map<string, { name: string; template: string; version: string; visit: string; letter: string; draft: string }>();
+const latest = new Map<string, { name: string; patient: string; template: string; version: string; visit: string; letter: string; draft: string }>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -66,7 +66,7 @@ async function victim(env: IsolationEnv) {
   await doc((db) => signLetter(db, crypto.randomUUID(), letter, stepUpForTests()));
   const { letterId: draft } = await doc((db) => createLetter(db, crypto.randomUUID(), visit, tpl.version));
   for (const s of [name, patient, visit, letter, draft, tpl.template, tpl.version]) env.victimSecret(s);
-  const out = { name, template: tpl.template, version: tpl.version, visit, letter, draft };
+  const out = { name, patient, template: tpl.template, version: tpl.version, visit, letter, draft };
   latest.set(t, out);
   return out;
 }
@@ -118,16 +118,20 @@ export default defineCases(
       return asMine(env, "admin_pusat", (db) => getTemplate(db as never, v.template).then(ok, notFound));
     },
   },
-  {
+  // The list is a slot of its own beside the open record (list-record.tsx): @daftar on the list's address, its default on a record's.
+  ...["/templat/surat", "/templat/surat/@daftar", "/templat/surat/@daftar#default"].map((id): IsolationCase => ({
     kind: "route",
-    id: "/templat/surat",
+    id,
     expect: "filtered",
     marker,
     async run(env) {
-      await victim(env);
-      return asMine(env, "doctor", (db) => listLetters(db as never).then(ok));
+      const v = await victim(env);
+      // the list as it opens, the letters of one patient, and those of a period (0580)
+      return asMine(env, "doctor", async (db) => ok([
+        await listLetters(db as never), await listLetters(db as never, { patientId: v.patient }), await lettersBetween(db as never, "2020-01-01", "2199-12-31"),
+      ]));
     },
-  },
+  })),
   {
     kind: "route",
     id: "/templat/surat/[id]",

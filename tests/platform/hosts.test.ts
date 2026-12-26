@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { indexable, robotsTxt, siteMeta, siteOrigin, sitemapXml } from "../../src/app/klinikmu/_site";
 import {
   canonicalPath,
+  clinicRoute,
   hostConfigFromEnv,
   isPublicSitePath,
   RESERVED_SEGMENTS,
@@ -17,26 +18,28 @@ const cfg = { app: "app.example.test", booking: "booking.example.test", vendor: 
 const allowed = (host: string, path: string) => resolveRequest(cfg, host, path).allow;
 
 // Host-routing probes: paths need not exist. "/api/v1/staff/visits" is synthetic (no such route, DEC-137); it stands for any staff API path.
-const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta",
+const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta", "/api/v1/activity",
   "/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci", "/api/auth/sign-in/email", "/api/auth/two-factor/verify-totp"];
-const PUBLIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/aftercare/abc", "/api/v1/public/otp", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock",
-  `/media/public/klinik-a/${"a".repeat(64)}.webp`]; // HYG-AUDIT-10 public hero photo / logo
+// What the booking host still serves (spec/08-DOMAIN-ROUTING.md DOM-3), and the pages that left it for the clinics' own addresses.
+const PUBLIC = ["/aftercare/abc", "/api/v1/public/aftercare", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock"];
+const CLINIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/api/v1/public/booking/otp", "/api/v1/public/booking/verify",
+  "/api/v1/public/pixel-consent", "/api/v1/public/doctor-photo/klinik-a/dr-sinta", `/media/public/klinik-a/${"a".repeat(64)}.webp`];
 const VENDOR = ["/vendor", "/vendor/tenant", "/api/v1/vendor/tenants"];
 
 describe("host resolver", () => {
   it("app host serves staff routes and refuses public and vendor routes", () => {
     for (const p of STAFF) expect(allowed(cfg.app, p), p).toBe(true);
-    for (const p of [...PUBLIC, ...VENDOR]) expect(allowed(cfg.app, p), p).toBe(false);
+    for (const p of [...PUBLIC, ...CLINIC, ...VENDOR]) expect(allowed(cfg.app, p), p).toBe(false);
   });
 
   it("booking host serves public routes and refuses staff and vendor routes", () => {
     for (const p of PUBLIC) expect(allowed(cfg.booking, p), p).toBe(true);
-    for (const p of [...STAFF, ...VENDOR]) expect(allowed(cfg.booking, p), p).toBe(false);
+    for (const p of [...STAFF, ...CLINIC, ...VENDOR]) expect(allowed(cfg.booking, p), p).toBe(false);
   });
 
   it("vendor host serves vendor routes only; vendor routes are refused on every other host", () => {
     for (const p of VENDOR) expect(allowed(cfg.vendor, p), p).toBe(true);
-    for (const p of [...STAFF, ...PUBLIC]) expect(allowed(cfg.vendor, p), p).toBe(false);
+    for (const p of [...STAFF, ...PUBLIC, ...CLINIC]) expect(allowed(cfg.vendor, p), p).toBe(false);
     for (const h of [cfg.app, cfg.booking, "evil.test"]) {
       for (const p of VENDOR) expect(allowed(h, p), `${h}${p}`).toBe(false);
     }
@@ -55,8 +58,7 @@ describe("host resolver", () => {
     expect(allowed(cfg.booking, "/aftercare/")).toBe(false);
     expect(allowed(cfg.booking, "/aftercare/abc")).toBe(true);
     expect(allowed(cfg.booking, "/api/v1/publicx")).toBe(false);
-    // HYG-AUDIT-10: only files under /media/public/; the bare folders, look-alikes and a tenant slug "media" are refused
-    for (const p of ["/media", "/media/public", "/media/public/", "/media/publicx/a/b.png", "/media/perawatan"]) expect(allowed(cfg.booking, p), p).toBe(false);
+    for (const h of [cfg.app, cfg.booking, cfg.vendor]) expect(allowed(h, "/.well-known/security.txt"), h).toBe(false); // only a clinic's own address asks there
     expect(allowed(cfg.app, `/media/public/klinik-a/${"a".repeat(64)}.png`)).toBe(false);
   });
 
@@ -116,10 +118,38 @@ describe("host resolver", () => {
     folders.delete("layout"); // layout file, not a segment
     // Top-level app routes outside the groups (the paired queue display, T-048) are staff-host pages too.
     for (const e of readdirSync(new URL("../../src/app/", import.meta.url), { withFileTypes: true })) {
-      if (e.isDirectory() && !e.name.startsWith("(") && !["api", "vendor"].includes(e.name)) folders.add(e.name);
+      if (e.isDirectory() && !/^\(|\./.test(e.name) && !["api", "vendor"].includes(e.name)) folders.add(e.name);
     }
     expect(folders.has("layar-antrean")).toBe(true);
     expect([...folders].filter((f) => !RESERVED_SEGMENTS.has(f))).toEqual([]);
+  });
+
+  // HYG-AUDIT-97: Next matches routes exactly, so a first segment that is no slug can only reach the public /{slug} routes.
+  it("app host refuses the crawl files of a clinic's site like its pages", () => {
+    for (const path of ["/klinik-sehat/robots.txt", "/klinik-sehat/sitemap.xml", "/Klinik-Sehat/robots.txt"]) {
+      expect(resolveRequest(cfg, cfg.app, path), path).toEqual({ allow: false, reason: "route belongs to another host" });
+    }
+    for (const p of ["/klinik-sehat/robots.txt/", "/klinik-sehat/ROBOTS.TXT/", "/klinik-sehat/sitemap.xml/"]) expect(resolveRequest(cfg, cfg.app, p).allow, p).toBe(false);
+    expect(resolveRequest(cfg, cfg.app, "/situs/robots.txt").allow).toBe(true); // a staff route is not a clinic's address
+  });
+
+  it("app host: a first segment without the slug shape is refused; staff paths and static assets are not", () => {
+    for (const p of ["/ads.txt", "/.env", "/wp_login", "/wp_login/x", "/Masuk", "/masuk.php", "/a.b/perawatan", "/klinik\u00e9",
+      "/klinik%C3%A9", "/-a", "/a-", `/${"a".repeat(65)}`, "/_next/image", "/_next/data/x/saya.json", "/favicon.ico"]) {
+      expect(resolveRequest(cfg, cfg.app, p), p).toEqual({ allow: false, reason: "not an app-host route" });
+    }
+    for (const p of [...STAFF, "/masuk/", "/_next/static/chunks/a.js", "/pasien/ABC_123.x", `/${"a".repeat(64)}/x`]) expect(allowed(cfg.app, p), p).toBe(true);
+    for (const s of RESERVED_SEGMENTS) expect(s).toMatch(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/); // every route folder is reserved (above)
+  });
+
+  it("no host serves /favicon.ico while the build has no icon (HYG-AUDIT-97)", () => {
+    for (const h of Object.values(cfg)) expect(allowed(h, "/favicon.ico"), h).toBe(false);
+  });
+
+  it("the manifest of the home screen is served on the app host alone", () => {
+    expect(allowed(cfg.app, "/manifest.webmanifest")).toBe(true);
+    for (const h of [cfg.booking, cfg.vendor]) expect(allowed(h, "/manifest.webmanifest")).toBe(false);
+    expect(allowed(cfg.app, "/manifest.webmanifest/x")).toBe(false);
   });
 
   it("development-only /dev pages are refused in production on every host", () => {
@@ -158,15 +188,11 @@ describe("host resolver", () => {
     }
   });
 
-  it("startup: SITE_HOST with a loopback-IP HOSTNAME is refused; 0.0.0.0, localhost and names are fine (DEC-219)", () => {
+  it("startup: a loopback-IP HOSTNAME is always refused, because clinics are served through a rewrite; 0.0.0.0, localhost and names are fine", () => {
     for (const h of ["127.0.0.1", "127.1.2.3", "::1", "[::1]"]) {
-      expect(siteHostnameError({ SITE_HOST: "site.test", HOSTNAME: h }), h).toContain(`HOSTNAME=${h} with SITE_HOST set`);
-      expect(siteHostnameError({ HOSTNAME: h }), `${h} without SITE_HOST`).toBeUndefined();
-      expect(siteHostnameError({ SITE_HOST: "", HOSTNAME: h }), `${h} with SITE_HOST empty`).toBeUndefined();
+      for (const env of [{ SITE_HOST: "site.test", HOSTNAME: h }, { HOSTNAME: h }]) expect(siteHostnameError(env), h).toContain(`HOSTNAME=${h}: serve on`);
     }
-    for (const h of ["0.0.0.0", "localhost", "app.internal", "10.0.0.5", "", undefined]) {
-      expect(siteHostnameError({ SITE_HOST: "site.test", HOSTNAME: h }), String(h)).toBeUndefined();
-    }
+    for (const h of ["0.0.0.0", "localhost", "app.internal", "10.0.0.5", "", undefined]) expect(siteHostnameError({ HOSTNAME: h }), String(h)).toBeUndefined();
   });
 
   it("indexing: only DEPLOY_ENV=production lets search engines in; unset or unknown stays noindex", () => {
@@ -191,7 +217,7 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
       expect(onSite(p), p).toBe(true);
     }
     // No icon on the site host: /favicon.ico would otherwise fall through to the /{slug} route (two slug lookups).
-    const refused = [...INTERNAL, "/favicon.ico", "/_next/static/", "/Keamanan", "/KEBIJAKAN-PRIVASI", "/keamanan/x", "/keamanan//", "/kebijakan", "/privasi",
+    const refused = [...CLINIC, ...INTERNAL, "/favicon.ico", "/_next/static/", "/Keamanan", "/KEBIJAKAN-PRIVASI", "/keamanan/x", "/keamanan//", "/kebijakan", "/privasi",
       "/Ajukan-Demo", "/ajukan-demo/x", "/ajukan-demo//", "/klinikmu/ajukan-demo", "/api/v1/site/pengajuan", "/api/v1/site", "/api/v1/site/", `${SITE_API}/`,
       `${SITE_API}/x`, "/API/v1/site/ajukan-demo", "/api/v1/site/Ajukan-Demo", "/index.html", "/_next/image", "/_next/data/x/keamanan.json",
       "/api/auth/sign-in/email", ...STAFF.filter((p) => p !== "/"), ...PUBLIC, ...VENDOR];
@@ -251,7 +277,8 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
     expect(siteRoute("/robots.txt")).toBe("/klinikmu/robots.txt");
     expect(siteRoute("/sitemap.xml")).toBe("/klinikmu/sitemap.xml");
     // The endpoint is served as itself, never rewritten.
-    for (const p of ["", "//", "/klinikmu", "/Keamanan", "/keamanan//", "/x", SITE_API]) expect(siteRoute(p), p).toBeUndefined();
+    for (const p of SITE_PAGES) expect(siteRoute(p), p).toBe(p === "/" ? "/klinikmu" : `/klinikmu${p}`);
+    for (const p of ["", "//", "/klinikmu", "/fitur/x", "/fitur/rekam-medis/x", "/Fitur", "/Keamanan", "/keamanan//", "/x", SITE_API]) expect(siteRoute(p), p).toBeUndefined();
   });
 
   it("origin, metadata and crawl files come from SITE_HOST and DEPLOY_ENV only", () => {
@@ -275,6 +302,24 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
   });
 });
 
+describe("what a clinic's own host serves (DOM-3)", () => {
+  const media = `/media/public/klinik-a/${"a".repeat(64)}.webp`;
+  it("its pages without the slug, its crawl files, its pictures, the three public writes and static files", () => {
+    for (const [p, kind, to] of [["/", "page", "/klinik-a"], ["/booking", "page", "/klinik-a/booking"], ["/dokter/dr-sinta", "page", "/klinik-a/dokter/dr-sinta"],
+      ["/robots.txt", "file", "/klinik-a/robots.txt"], ["/sitemap.xml", "file", "/klinik-a/sitemap.xml"], [media, "media", media],
+      ["/api/v1/public/booking/otp", "api", "/api/v1/public/booking/otp"], ["/_next/static/chunks/a.js", "asset", "/_next/static/chunks/a.js"]]) {
+      expect(clinicRoute(p, "klinik-a"), p).toEqual({ kind, path: p, to });
+    }
+  });
+  it("nothing else: every app, vendor, site and booking-host route, another clinic's path or picture, other spellings", () => {
+    for (const p of [...STAFF.filter((x) => x !== "/"), ...PUBLIC, ...VENDOR, "/klinikmu", "/ajukan-demo", SITE_API, "/api/health", "/manifest.webmanifest", "/favicon.ico", "/dev/galeri",
+      "/klinik-a", "/klinik-b/booking", "/klinik-b", media.replace("klinik-a", "klinik-b"), "/api/v1/public/doctor-photo/klinik-b/dr-sinta", "/media/public/klinik-a/x.png",
+      "/Booking", "/booking/x", "/dokter/..", "/%2e%2e/masuk", "//booking", "/_next/image", "/_next/data/x.json", "/.well-known/security.txt"]) {
+      expect(clinicRoute(p, "klinik-a"), p).toBeUndefined();
+    }
+  });
+});
+
 describe("proxy: the bare root per host (G-23, HYG-AUDIT-2)", () => {
   it("vendor host / redirects 308 to /vendor; booking host / stays a refused 404", async () => {
     Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test", SITE_HOST: "site.test" });
@@ -287,6 +332,18 @@ describe("proxy: the bare root per host (G-23, HYG-AUDIT-2)", () => {
     const booking = await proxy(req("booking.test"));
     expect(booking.status).toBe(404);
     expect(booking.headers.get("location")).toBeNull();
+  });
+});
+
+describe("proxy: files somebody sent (HYG-AUDIT-43)", () => {
+  // Next keeps the header of the proxy over the one of the route, so the proxy itself has to say it for each of these addresses.
+  it.each(["keuangan/biaya/bukti", "keuangan/kas-kecil/slip", "privasi/bukti", "kepatuhan/berkas", "kepatuhan/dokumen/berkas", "logbook/alat/berkas", "pasien/foto", "pasien/hasil/gambar", "cek-online/foto",
+    "keluhan/foto", "pesan/foto", "pembelian/aturan-obat/berkas", "pembelian/transfer/berkas", "pembelian/utang/berkas", "situs/pratinjau/berkas", "staf/berkas", "staf/bukti", "stok/item/berkas", "saya/foto"])("/%s runs nothing", async (path) => {
+    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test", SITE_HOST: "site.test" });
+    const { proxy } = await import("../../src/proxy");
+    const { NextRequest } = await import("next/server");
+    const r = await proxy(new NextRequest(new URL(`http://app.test/${path}/00000000-0000-0000-0000-000000000000`), { headers: { host: "app.test" } }));
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
   });
 });
 
@@ -399,5 +456,78 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
     expect((await proxy(req("app.test", "/klinikmu"))).status).toBe(404);
     expect((await proxy(req("vendor.test", "/"))).status).toBe(308);
     expect((await proxy(req("booking.test", "/"))).status).toBe(404);
+  });
+});
+
+describe("proxy: the page of a refused address (ACCOUNT-FLOWS G1 to G5)", () => {
+  const HOSTS = { app: "app.test", booking: "booking.test", vendor: "vendor.test", site: "site.test" };
+  const load = async () => {
+    vi.resetModules();
+    Object.assign(process.env, { APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, SITE_HOST: HOSTS.site });
+    const { proxy } = await import("../../src/proxy");
+    const { NextRequest } = await import("next/server");
+    return (host: string, path: string, init: { method?: string; accept?: string; headers?: Record<string, string> } = {}) =>
+      proxy(new NextRequest(new URL(`http://${host}${path}`), { method: init.method ?? "GET", headers: { host, accept: init.accept ?? "text/html,*/*;q=0.8", ...init.headers } }));
+  };
+  const page = async (r: Response) => {
+    const nonce = /style-src 'nonce-([^']+)'/.exec(r.headers.get("content-security-policy") ?? "")?.[1];
+    const body = await r.text();
+    expect(nonce).toBeTruthy();
+    expect(body).toContain(`<style nonce="${nonce}">`);
+    return body.replaceAll(nonce!, "NONCE");
+  };
+
+  it("a browser gets one page per host, the same bytes for every reason, never the address", async () => {
+    const open = await load();
+    const refused = {
+      app: ["/klinik-a", "/vendor", "/vendor/tenant", "/%76endor", "/klinik-a/booking", "/ads.txt", "/x%2Fy", "/klinikmu"],
+      vendor: ["/masuk", "/saya", "/tidak-ada", "/klinik-a", "/x%2Fy"],
+      booking: ["/", "/masuk", "/vendor", "/klinik-a/xyz", "/login", "/x%2Fy"],
+      site: ["/masuk", "/vendor", "/xyz", "/klinikmu"],
+    };
+    for (const [kind, paths] of Object.entries(refused)) {
+      const seen = new Set<string>();
+      for (const p of paths) {
+        const r = await open(HOSTS[kind as keyof typeof HOSTS], p);
+        expect([r.status, r.headers.get("x-host-policy"), r.headers.get("cache-control"), r.headers.get("x-robots-tag")], `${kind}${p}`).toEqual([404, "refused", "no-store", "noindex, nofollow"]);
+        seen.add(await page(r));
+      }
+      expect(seen.size, kind).toBe(1);
+      const html = [...seen][0];
+      expect(html).toContain("<h1>Halaman tidak ditemukan</h1>");
+      expect(html).not.toMatch(/<script|\sstyle="|https?:|url\(/);
+      if (kind === "booking") expect(html).not.toMatch(/klinikmu/i);
+    }
+  });
+
+  it("everything a browser does not open stays a 404 without a body: API, asset, write, Server Action; an unknown host gets the patients' page", async () => {
+    const open = await load();
+    const bare = [
+      await open(HOSTS.app, "/api/v1/vendor/x", { accept: "application/json" }),
+      await open(HOSTS.app, "/favicon.ico", { accept: "image/avif,image/webp,*/*" }),
+      await open(HOSTS.vendor, "/vendor/tenant", { method: "POST" }),
+      await open(HOSTS.site, "/", { headers: { "next-action": "abc" } }),
+      await open(HOSTS.app, "/klinik-a", { method: "HEAD" }),
+    ];
+    for (const r of bare) {
+      expect([r.status, r.headers.get("x-host-policy")]).toEqual([404, "refused"]);
+      expect(await r.text()).toBe("");
+    }
+    // The same page as a clinic that is not there (h-routing), so it names nobody.
+    const unknown = await open("unknown.test", "/");
+    expect([unknown.status, unknown.headers.get("x-host-policy")]).toEqual([404, "refused"]);
+    expect(await unknown.text()).not.toMatch(/KlinikMu|href=/);
+  });
+
+  it("the words people type for the sign-in lead there on the app host alone, and no clinic can own them", async () => {
+    const open = await load();
+    for (const [path, to] of [["/login", "/masuk"], ["/Login/", "/masuk"], ["/signin", "/masuk"], ["/lupa-password", "/masuk/bantuan"], ["/reset-password", "/masuk/bantuan"], ["/daftar", "/masuk/bantuan"], ["/register", "/masuk/bantuan"]]) {
+      const r = await open(HOSTS.app, `${path}?email=a@b.id`);
+      expect([r.status, r.headers.get("location")], path).toEqual([308, `http://app.test${to}`]);
+      const word = path.replaceAll("/", "").toLowerCase();
+      expect(RESERVED_SEGMENTS.has(word), word).toBe(true);
+      for (const h of [HOSTS.booking, HOSTS.vendor, HOSTS.site]) expect((await open(h, `/${word}`)).status, `${h}/${word}`).toBe(404);
+    }
+    for (const p of ["/daftar/x", "/constructor", "/masuk"]) expect((await open(HOSTS.app, p)).headers.get("location"), p).toBeNull();
   });
 });

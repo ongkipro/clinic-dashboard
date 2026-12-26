@@ -1,4 +1,4 @@
-// Audit Internal (UX-53, PR-63, PR-72): DEL-2 isolation case for /audit/internal.
+// Rincian Audit (UX-53, PR-63, PR-72): DEL-2 isolation case for /audit/internal/rincian and the figures of Audit Internal.
 import { loadAuditInternalIn, todayJakarta } from "../../../src/app/(app)/audit/internal/data";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
@@ -74,7 +74,7 @@ async function victim(env: IsolationEnv): Promise<string> {
   );
   const disc = 17_100 + n * 13;
   await as(env, t, b, "fo_cashier", (db) =>
-    issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount: disc }]),
+    issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: item!, quantity: 1, discount: disc, why: { reason: "setia" } }]),
   );
   const invNum = (await env.owner.query(`select number from invoices where id = $1`, [invoiceId])).rows[0].number as string;
   env.victimSecret(invNum);
@@ -86,7 +86,7 @@ const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId) ?? "";
 
 export default defineCases({
   kind: "route",
-  id: "/audit/internal",
+  id: "/audit/internal/rincian",
   expect: "not-found",
   marker,
   async run(env) {

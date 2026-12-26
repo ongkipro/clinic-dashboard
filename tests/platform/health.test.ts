@@ -14,16 +14,28 @@ beforeAll(async () => {
   h = await createHarness();
   const appRole = await h.createLoginRole("NOSUPERUSER NOBYPASSRLS", ["clinic_app"]);
   appPool = await openAppPool({ connectionString: h.urlAs(appRole), max: 2 });
-}, 120_000);
+}, 300_000);
 
 afterAll(async () => {
   await appPool?.end();
   await h?.close();
-}, 60_000);
+}, 300_000);
 
 describe("database health probe (OBS-3)", () => {
   it("returns ok: true on a healthy unbound clinic_app pool", async () => {
     await expect(probeDatabase(async () => appPool)).resolves.toEqual({ ok: true });
+  });
+
+  it("returns ok: false on a server still in recovery (a restore paused at its target refuses every write; HYG-AUDIT-119)", async () => {
+    const probe = (recovering: boolean) => {
+      const client = {
+        on: () => {}, removeListener: () => {}, release: () => {},
+        query: async (q: string) => ({ rows: /pg_is_in_recovery\(\)/.test(q) ? [{ ok: !recovering }] : /^SELECT/.test(q) ? [{ ok: 1 }] : [] }),
+      };
+      return probeDatabase(async () => ({ connect: async () => client }) as unknown as pg.Pool);
+    };
+    expect(await probe(true)).toEqual({ ok: false });
+    expect(await probe(false)).toEqual({ ok: true });
   });
 
   it("returns ok: false cleanly when pool creation rejects without leaking error text", async () => {

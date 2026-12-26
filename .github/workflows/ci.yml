@@ -1,6 +1,9 @@
 # CI (DEL-2): install, typecheck, lint (incl. tenant-literal rule), unit + integration
 # tests against PostgreSQL 16, isolation gate, build, audit, traceability, and one
 # image per run with its digest recorded.
+#
+# Jobs: checks and eight test shards side by side, then release, then `verify`, the one result to require on main.
+# Anchors (&name, reused as *name) keep each action pin, the PostgreSQL service and the environment written once.
 name: ci
 
 on:
@@ -18,11 +21,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  # Needs no database.
+  checks:
     runs-on: ubuntu-24.04
-    # `pnpm test` alone takes 23-25 minutes, and over 28 on a slow runner (run 51228484032).
-    timeout-minutes: 45
-    services:
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm audit --prod
+      - run: pnpm docs:check
+      - run: pnpm docs:promotion
+
+  # `pnpm test` in eight parts, each on a runner and a PostgreSQL of its own. Vitest puts every test file in exactly one part.
+  test:
+    name: test (${{ matrix.shard }}/8)
+    runs-on: ubuntu-24.04
+    # The whole suite in one job took 14-22 minutes with 5,425 tests (runs 51241909970 and 51228484032); it now has over 10,000.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    services: &postgres
       postgres:
         image: postgres:16.15-bookworm
         env:
@@ -37,33 +72,38 @@ jobs:
           --init
           --health-cmd "pg_isready -U clinic -d clinic_dashboard -t 2"
           --health-interval 2s --health-timeout 3s --health-retries 30
-    env:
+    env: &database
       NEXT_TELEMETRY_DISABLED: "1"
       # Superuser of the throwaway CI service: tests create databases and roles.
       TEST_DATABASE_URL: postgres://clinic:clinic_ci_only@127.0.0.1:5432/clinic_dashboard
       DATABASE_URL: postgres://clinic:clinic_ci_only@127.0.0.1:5432/clinic_dashboard
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: package.json
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
       - run: pnpm db:migrate
-      # `pnpm test` runs every suite (db, rls, isolation, auth, platform incl. the HTTP
-      # host test against a standalone build) and the pgBackRest restore drill.
-      - run: pnpm test
+      # Together the shards run every suite (db, rls, isolation, auth, platform incl. the HTTP host test against a
+      # standalone build) and the pgBackRest restore drill, which runs once: in the shard that holds backup.test.ts.
+      - run: pnpm test "--shard=${SHARD}/${SHARDS}"
         env:
           RUN_BACKUP_DRILL: "1"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+
+  # After the checks and tests, so an image digest is recorded only for a commit that passed them.
+  release:
+    needs: [checks, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services: *postgres
+    env: *database
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
       - run: pnpm build
-      - run: pnpm audit --prod
-      - run: pnpm docs:check
-      - run: pnpm docs:promotion
       - name: Build release image once
         run: docker build -t "clinic-dashboard:${{ github.sha }}" .
       - name: Image migration check (migrations run from the exact built release image)
@@ -80,3 +120,19 @@ jobs:
           name: image-digest
           path: image-digest.json
           if-no-files-found: error
+
+  # Fails when any job above failed, was cancelled or was skipped. A new job must be added to `needs`
+  # (tests/platform/ci-workflow.test.ts).
+  verify:
+    if: ${{ always() }}
+    needs: [checks, test, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job succeeded
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

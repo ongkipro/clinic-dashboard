@@ -48,25 +48,62 @@ function controlledInputs(text: string, file = "scan.tsx"): { key: string; inRes
   return found;
 }
 
+const ANGKA_AWAL = "safe: its form stops the reset (onReset preventDefault)";
+const TAMPILAN = "safe: the form stops the reset (onReset preventDefault): the choices stay on the screen beside their preview";
+const NOTICE = "safe: an onSubmit form that posts to the console route; no form action, no reset";
 const KNOWN: Record<string, string> = {
+  "src/app/(app)/staf/dokter-forms.tsx checked={on.includes(x.plan_id)}": "safe: its form stops the reset (onReset preventDefault); Pilih Semua sets the same state",
+  "src/app/(app)/staf/kehadiran/forms.tsx checked={absent}": "safe: its form stops the reset (onReset preventDefault); another stay clears it",
+  "src/app/(app)/laporan/pasien-hilang/forms.tsx checked={on.has(r.id)}": "safe: its form stops the reset (onReset preventDefault); hidden fields of the same state are sent",
+  "src/app/(app)/laporan/pasien-hilang/forms.tsx checked={rows.length > 0 && picked.length === rows.length}": "safe: the same form",
+  "src/app/(app)/stok/akan-habis/forms.tsx checked={!off.has(r.id)}": "safe: its form stops the reset (onReset preventDefault)",
+  "src/app/(app)/pasien/[id]/hasil/maker.tsx checked={eyes}": "safe: outside the form; the picture on the screen is what is sent",
+  "src/app/(app)/pesan/answer.tsx checked={on}": "safe: outside every form; the times go into the reply",
+  "src/app/(public)/aftercare/[token]/online-check.tsx checked={red.includes(k)}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/(app)/_impor/sheet-view.tsx checked={synthetic}": "safe: the apply form stops the reset (onReset preventDefault, HYG-AUDIT-96)",
+  "src/app/(app)/pengaturan/cabang/copy-form.tsx checked={n > 0 && !off.has(p.id)}": "safe: its form stops the reset (onReset preventDefault); what is sent are hidden fields of the same state",
   "src/app/(app)/pasien/impor/view.tsx checked={synthetic}": "safe: its form stops the reset (onReset preventDefault, HYG-AUDIT-62)",
+  "src/app/(app)/situs/dokter/forms.tsx checked={showPhoto}": "safe: an onSubmit form that calls its action in a transition; no form action, no reset",
+  'src/app/(app)/situs/tampilan/form.tsx checked={cover === "foto"}': TAMPILAN,
+  'src/app/(app)/situs/tampilan/form.tsx checked={cover === "gambar"}': TAMPILAN,
+  "src/app/(app)/situs/tampilan/form.tsx checked={mood === m.value}": TAMPILAN,
+  "src/app/(app)/situs/tampilan/form.tsx checked={steps}": TAMPILAN,
+  "src/app/(app)/situs/alamat/forms.tsx checked={shape === x.key}": "safe: its form stops the reset (onReset preventDefault)",
+  "src/app/(app)/situs/sambungan-api/forms.tsx checked={kind === k}": "safe: its form stops the reset (onReset preventDefault); after a new key it is drawn again from the state",
+  "src/app/(app)/situs/sambungan-api/forms.tsx checked={scopes.includes(s)}": "safe: its form stops the reset (onReset preventDefault); after a new key it is drawn again from the state",
+  "src/app/(app)/jadwal-staf/cetak/tick.tsx checked={shown}": "safe: outside every form; the choice goes into the address",
+  "src/app/(app)/situs/forms.tsx checked={remove}": "safe: its form (Teks situs) stops the reset (onReset keepTyped)",
+  "src/app/(app)/jadwal/baru/control.tsx checked={ticked.includes(x.id)}": "safe: part of Janji Baru (janji-forms.tsx): useSend's onSubmit prevents React's own submission, so no reset",
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={answer === k}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={hold}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={r.on}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={useKit}": ANGKA_AWAL,
+  "src/app/(app)/layanan/angka-awal/form.tsx checked={usePairs}": ANGKA_AWAL,
+  "src/app/(app)/jadwal/janji-forms.tsx checked={x === picked}": "safe: every form with the hour list (Janji Baru, Ubah Jadwal, Janji dari Lead) posts from onSubmit, so no reset",
+  "src/app/(app)/antrean/places.tsx checked={o === picked}": "safe: outside every form; Pasien Datang tanpa janji posts the place in a hidden field",
+  "src/app/(app)/jadwal/bersama/friends.tsx checked={x === picked}": "safe: outside the form; Ubah Jadwal of friends posts its hidden fields from onSubmit, so no reset",
+  "src/app/(app)/jadwal/bersama/fit-slots.tsx checked={x === picked}": "safe: outside the form; Janji Baru and Ubah Jadwal of a whole visit post its hidden fields from onSubmit, so no reset",
+  "src/app/(app)/jadwal/janji-forms.tsx checked={p.id === who}": "safe: the same list, who does it; its answer is posted by the hour",
+  "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.agreed}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
+  "src/app/(app)/pemeriksaan/_media/area.tsx checked={value.noFace}": "safe: used only in Ambil Foto (photos.tsx), an onSubmit form that posts the state; no form action, no reset",
+  "src/app/vendor/sesi/open-session.tsx checked={chosen.has(k.table)}": "safe: an onSubmit form that posts the state; no form action, no reset",
+  "src/app/vendor/tenant/[id]/closure.tsx checked={without}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/templat/actions.tsx checked={activate}": "safe: an onSubmit form that posts the state; no form action, no reset",
   "src/app/vendor/tim/team-view.tsx checked={picked.includes(r)}": "safe: not in a form; Ubah Peran posts the state",
-  "src/app/(app)/katalog/forms.tsx checked={dp}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "normal"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "price"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/keluhan/forms.tsx checked={kind === k}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/layanan/forms.tsx checked={dp}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
-  "src/app/(app)/pendampingan/forms.tsx checked={isSame}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer (no name: only the screen diverges)",
-  "src/app/(app)/pendampingan/forms.tsx checked={none}": "HYG-AUDIT-103: the form is not keyed on n, so it survives every answer",
-  "src/app/(app)/pengaturan/editor.tsx checked={k === o.k}": "HYG-AUDIT-103: rendered by Field in the SettingEditor form, not keyed on n: it stays mounted after a refusal (a save closes it)",
-  "src/app/(app)/pengaturan/editor.tsx checked={on}": "HYG-AUDIT-103: rendered by Field in the SettingEditor form, not keyed on n: it stays mounted after a refusal (a save closes it)",
-  "src/app/(app)/persetujuan-tindakan/forms.tsx checked={signer === v}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/privasi/forms.tsx checked={cross}": "HYG-AUDIT-103: survives only an unknown outcome (its action keeps n there)",
-  'src/app/(app)/satusehat/forms.tsx checked={mode === "resolve"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  'src/app/(app)/satusehat/forms.tsx checked={mode === "unresolvable"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
-  "src/app/(app)/satusehat/forms.tsx checked={sure}": "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
+  "src/app/(app)/pendampingan/forms.tsx checked={isSame}": "safe: its form stops the reset (onReset preventDefault)",
+  "src/app/(app)/persetujuan-tindakan/forms.tsx checked={signer === v}": "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",
+  'src/app/(app)/satusehat/forms.tsx checked={mode === "resolve"}': "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",
+  'src/app/(app)/satusehat/forms.tsx checked={mode === "unresolvable"}': "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={personal === false}': NOTICE,
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={personal === true}': NOTICE,
+  'src/app/vendor/gangguan/[id]/actions.tsx checked={told}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={audience === "all"}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={audience === "chosen"}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={kind === k}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={parts.includes(p)}': NOTICE,
+  'src/app/vendor/gangguan/notice-form.tsx checked={picked.includes(c.id)}': NOTICE,
 };
 
 describe("HYG-AUDIT-96: no controlled checkbox or radio in a form React resets after its action", () => {
@@ -98,4 +135,12 @@ describe("HYG-AUDIT-96: no controlled checkbox or radio in a form React resets a
     // defaultChecked is never listed; checked is, in or out of a form.
     expect(controlledInputs('const x = <><input defaultChecked={a} /><input checked={b} onChange={f} /></>;').map((c) => c.key)).toEqual(["scan.tsx checked={b}"]);
   });
+});
+
+// Batalkan Impor keeps its key after an unknown outcome (keep), so the reason has to stay too: put back to the first one, the retry was
+// refused as "dikirim dengan alasan lain", or recorded a reason nobody chose.
+it("Batalkan Impor keeps the chosen reason together with its key", () => {
+  const src = readFileSync(join(ROOT, "src/app/(app)/pasien/impor/view.tsx"), "utf8");
+  const form = /<form [^\n]*setConfirm\(false\); action\(f\);[^\n]*/.exec(src)?.[0];
+  expect(form).toContain("onReset={(e) => e.preventDefault()}");
 });

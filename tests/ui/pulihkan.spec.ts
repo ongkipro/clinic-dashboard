@@ -52,7 +52,7 @@ async function run() {
         await ready();
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         const k = `${key}-${w}${zoom === 2 ? "@200%" : ""}`;
-        (report.layout as Record<string, unknown>)[k] = await page.evaluate(() => ({ overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth) }));
+        (report.layout as Record<string, unknown>)[k] = await page.evaluate(() => ({ overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth) }));
         Object.assign((report.layout as Record<string, object>)[k], await targets(page));
         await page.screenshot({ path: `${OUT}/${shot}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
       }
@@ -75,11 +75,13 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(seed.password);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 
-    const detail = `${BASE}/staf/${seed.people.fo.staffId}`;
+    const detail = `${BASE}/staf/${seed.people.fo.staffId}?bagian=akses`;
     await page.goto(detail);
     const trigger = page.getByRole("button", { name: "Pulihkan Akses" });
     await measure(page, "staf-detail", "pulihkan-detail", () => trigger.waitFor());
@@ -126,12 +128,15 @@ async function run() {
     await p2.setViewportSize({ width: 390, height: 844 });
     await p2.reload();
     await named.waitFor();
-    flow.push(["link page names the person and clinic", (await p2.locator("main").innerText()).includes("PT Klinik Pulih Sintetis")]);
+    flow.push(["link page names the person and clinic", (await p2.locator("main:visible").innerText()).includes("PT Klinik Pulih Sintetis")]);
     await p2.getByLabel("Kata sandi baru").fill(NEW_PASSPHRASE);
     await p2.getByLabel("Ulangi kata sandi").fill(NEW_PASSPHRASE);
-    await p2.getByRole("button", { name: "Pulihkan Akses" }).click();
+    await p2.getByRole("button", { name: "Simpan Kata Sandi" }).click();
     await p2.waitForURL(/\/masuk\?pulihkan=selesai/);
     await p2.getByText(/Akses dipulihkan\./).waitFor();
+    // The recovery page stays in the document, hidden (Activity). Its form is still there until the action's refresh remounts the
+    // page empty (no token), and "Ulangi kata sandi" also matches "Kata sandi": wait until the form has gone.
+    await p2.getByLabel(/Ulangi/).waitFor({ state: "detached" });
     await p2.screenshot({ path: `${OUT}/masuk-pulih-390.png`, fullPage: true });
     flow.push(["used → Masuk with confirmation", true]);
     await p2.getByLabel("Email").fill(seed.people.fo.email);
@@ -139,7 +144,7 @@ async function run() {
     await p2.getByRole("button", { name: "Masuk" }).click();
     // Review Minor-3: the one-time holder notice comes before the app.
     await p2.waitForURL(`${BASE}/masuk/dipulihkan`);
-    const notice = p2.getByText(/Akses akun Anda dipulihkan pada .* oleh Owner\. Bila bukan Anda yang meminta, segera hubungi Owner\./);
+    const notice = p2.getByText(/Akses akun Anda dipulihkan pada .* oleh Owner\. Bukan Anda yang meminta\? Segera hubungi Owner\./);
     await measure(p2, "dipulihkan", "dipulihkan", () => notice.waitFor());
     await p2.setViewportSize({ width: 390, height: 844 });
     flow.push(["holder sees the one-time recovery notice", true]);
@@ -150,13 +155,13 @@ async function run() {
     await p2.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
     flow.push(["notice shown once", true]);
     await p2.goto(link);
-    await p2.getByText(/Tautan pemulihan tidak berlaku\./).waitFor();
+    await p2.getByText(/Tautan pemulihan ini tidak berlaku lagi\./).waitFor();
     flow.push(["link used once (neutral message)", true]);
 
     // 3. Post-use review: the Owner sees it in Log Audit.
     await page.goto(`${BASE}/audit`);
-    await page.locator("main h1, main h2").first().waitFor();
-    flow.push(["Log Audit lists Akses dipulihkan", (await page.locator("main").innerText()).includes("Akses dipulihkan")]);
+    await page.locator("main:visible h1, main:visible h2").first().waitFor();
+    flow.push(["Log Audit lists Akses dipulihkan", (await page.locator("main:visible").innerText()).includes("Akses dipulihkan")]);
     await page.goto(detail);
     // The section streams in (Suspense): wait for it rather than sampling the first paint.
     flow.push(["detail offers Pulihkan Akses again", await page.getByRole("button", { name: "Pulihkan Akses" }).waitFor().then(() => true, () => false)]);

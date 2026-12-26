@@ -9,6 +9,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -59,14 +60,16 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
@@ -92,7 +95,7 @@ async function layouts(page: Page, path: string, name: string) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
       const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
@@ -101,7 +104,7 @@ async function layouts(page: Page, path: string, name: string) {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`); // drop the injected 200 % style before the next step (review r1 P2-3)
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -138,41 +141,34 @@ try {
   flow.push(["owner: filtered-empty offers a reset", (await o.locator("main:visible a[href='/staf?segmen=kredensial']").count()) > 0]);
   await o.screenshot({ path: `${OUT}/filtered-empty-1440.png`, fullPage: true });
 
-  // Owner records an SIPP for Ners Citra on Senopati (Tambah Kredensial sheet).
-  await o.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
+  // Owner records an SIPP for Ners Citra on Senopati (Tambah Kredensial, its own page since N07).
+  await o.goto(`${BASE}/staf/${seed.people.citra.staffId}?bagian=izin`);
   await o.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
-  flow.push(["detail: blocked notice for a clinical staff member without credentials", (await main(o)).includes("Kredensial belum diverifikasi")]);
-  await o.getByRole("button", { name: "Tambah Kredensial" }).click();
-  const sheet = o.getByRole("dialog");
-  // Where the sheet sits after each step (a sheet pushed off-screen by an input would hide its button).
-  const box = async (step: string) => (report.sheet as unknown[]).push([step, await sheet.evaluate((e: Element) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), innerHeight, getComputedStyle(e).transform]; })]);
-  report.sheet = [];
+  flow.push(["detail: blocked notice for a clinical staff member without credentials", (await main(o)).includes("Izin belum lengkap untuk")]);
+  await o.getByRole("link", { name: "Tambah Kredensial" }).click();
+  await o.waitForURL(/\/kredensial\/baru$/);
+  const sheet = o.locator("main:visible");
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).waitFor();
-  await o.waitForTimeout(600);
-  await box("open");
-  flow.push(["sheet: Simpan Kredensial fully inside the viewport", await sheet.getByRole("button", { name: "Simpan Kredensial" }).evaluate((e: Element) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })]);
   // Profession options follow the kind (review r1 P1-2): SIPP offers Perawat only.
   await pickOption(sheet.getByLabel("Jenis"), "sipp");
   // Profesi is a FormSelect (a trigger button, its options in a listbox while open), so read the open list (HYG-AUDIT-70).
   await sheet.getByLabel("Profesi").click();
   await o.locator('[role="option"]').first().waitFor();
   const profs = (await o.locator('[role="option"]').allInnerTexts()).map((t: string) => t.trim()).join("|");
-  await o.locator('[role="option"]').first().click(); // closes the list on the only (current) option; Escape would also close the sheet
-  flow.push(["sheet: SIPP offers only Perawat", profs === "Perawat"]);
+  await o.locator('[role="option"]').first().click(); // closes the list on the only (current) option
+  flow.push(["form: SIPP offers only Perawat", profs === "Perawat"]);
   await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("SIPP-CITRA-SNP");
   await sheet.getByLabel("Penerbit").fill("Dinas Kesehatan Jakarta Selatan");
   await pickOption(sheet.getByLabel("Cabang"), { label: "Cabang Senopati" });
   await sheet.getByLabel("Berlaku sejak").fill("2025-01-01");
   await sheet.getByLabel(/^Berlaku sampai/).fill("2030-01-01");
-  await box("filled");
-  // A viewport shot: a full-page shot resizes the viewport, and the drawer (vaul) re-anchors to the resized visual viewport and is
-  // left below the fold, so Simpan was "outside of the viewport" (HYG-AUDIT-70). The fixed sheet is all in the viewport anyway.
   await o.screenshot({ path: `${OUT}/tambah-1440.png` });
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
-  await sheet.getByText("Kredensial dicatat. Menunggu verifikasi Penanggung Jawab Klinik.").waitFor();
+  await sheet.getByText("Izin dicatat. Yang boleh memeriksanya sudah diberi tahu lewat lonceng.").waitFor();
   flow.push(["owner: an SIPP recorded pending", true]);
-  // A second credential from the same open sheet, without a reload (review r1 P1-2: a fresh key per attempt).
+  // A second credential from the same page, without a reload (review r1 P1-2: a fresh key per attempt).
+  await sheet.getByRole("button", { name: "Tambah Lagi" }).click();
   await pickOption(sheet.getByLabel("Jenis"), "str");
   await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("STR-CITRA-0003");
@@ -180,18 +176,18 @@ try {
   await sheet.getByLabel("Berlaku sejak").fill("2024-01-01");
   await sheet.getByLabel(/^Berlaku sampai/).fill("");
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
-  await o.waitForTimeout(1500);
+  await sheet.getByText("Izin dicatat. Yang boleh memeriksanya sudah diberi tahu lewat lonceng.").waitFor();
   const second = await sheet.innerText();
-  flow.push(["owner: a second record in the same sheet succeeds", second.includes("Kredensial dicatat") && !second.includes("isi berbeda")]);
-  await o.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
+  flow.push(["owner: a second record from the same page succeeds", second.includes("Izin dicatat") && !second.includes("isi berbeda")]);
+  await o.goto(`${BASE}/staf/${seed.people.citra.staffId}?bagian=izin`);
   await o.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
   const citra = await main(o);
   flow.push(["detail: the new SIPP shows Senopati and waits", citra.includes("SIPP · SIPP-CITRA-SNP") && citra.includes("Cabang Senopati") && citra.includes("Menunggu verifikasi")]);
   flow.push(["detail: the STR recorded second is listed too", citra.includes("STR · STR-CITRA-0003")]);
   // The Owner may not verify dr. Budi while Kemang has a facility head: the reason in words, no buttons (review r1 P2-1).
-  await o.goto(`${BASE}/staf/${seed.people.budi.staffId}`);
+  await o.goto(`${BASE}/staf/${seed.people.budi.staffId}?bagian=izin`);
   await o.getByRole("heading", { name: "dr. Budi", level: 1 }).waitFor();
-  flow.push(["owner: no Verifikasi for dr. Budi, the reason in words", (await main(o)).includes("Penanggung Jawab Klinik cabang ini yang memverifikasi.")
+  flow.push(["owner: no Verifikasi for dr. Budi, the reason in words", (await main(o)).includes("Penanggung Jawab Klinik cabang ini yang memeriksanya.")
     && (await o.getByRole("button", { name: "Verifikasi", exact: true }).count()) === 0]);
   await oCtx.close();
 
@@ -205,9 +201,9 @@ try {
   await ready(f, "Kredensial");
   const fl = await main(f);
   flow.push(["facility head: sees Kemang staff only", fl.includes("dr. Budi") && fl.includes("dr. Ayu") && !fl.includes("Ners Citra")]);
-  await f.goto(`${BASE}/staf/${seed.people.budi.staffId}`);
+  await f.goto(`${BASE}/staf/${seed.people.budi.staffId}?bagian=izin`);
   await f.getByRole("heading", { name: "dr. Budi", level: 1 }).waitFor();
-  await layouts(f, `/staf/${seed.people.budi.staffId}`, "detail");
+  await layouts(f, `/staf/${seed.people.budi.staffId}?bagian=izin`, "detail");
   await f.getByRole("button", { name: "Tolak", exact: true }).click();
   await f.getByLabel("Alasan penolakan").waitFor();
   await f.screenshot({ path: `${OUT}/tolak-390.png`, fullPage: true }).catch(() => undefined);
@@ -215,13 +211,13 @@ try {
   // The decision re-renders the page (revalidatePath): the buttons disappear with the pending state.
   await f.getByRole("button", { name: "Verifikasi", exact: true }).click();
   await f.getByRole("button", { name: "Verifikasi", exact: true }).waitFor({ state: "detached" });
-  await f.goto(`${BASE}/staf/${seed.people.budi.staffId}`);
+  await f.goto(`${BASE}/staf/${seed.people.budi.staffId}?bagian=izin`);
   await f.getByRole("heading", { name: "dr. Budi", level: 1 }).waitFor();
   const budi = await main(f);
   flow.push(["facility head: dr. Budi's STR verified", budi.includes("Terverifikasi")]);
-  flow.push(["detail: an STR alone is not a complete set (blocked notice stays)", budi.includes("Kredensial belum diverifikasi")]);
+  flow.push(["detail: an STR alone is not a complete set (blocked notice stays)", budi.includes("Izin belum lengkap untuk")]);
   // Suspends dr. Ayu's SIP: the badge and the blocked notice follow at once.
-  await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}`);
+  await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}?bagian=izin`);
   await f.getByRole("heading", { name: "dr. Ayu", level: 1 }).waitFor();
   flow.push(["detail: the SIP shows its end date and the 60/30/7 reminder note", (await main(f)).includes("Pengingat masa berlaku dikirim 60, 30 dan 7 hari")]);
   await f.getByRole("button", { name: "Tangguhkan" }).first().click();
@@ -229,10 +225,10 @@ try {
   await f.getByRole("button", { name: "Tangguhkan Kredensial" }).click();
   // The form remounts closed once the credential is suspended (keyed by state): no stale open form.
   await f.getByRole("button", { name: "Tangguhkan Kredensial" }).waitFor({ state: "detached" });
-  await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}`);
+  await f.goto(`${BASE}/staf/${seed.people.ayu.staffId}?bagian=izin`);
   await f.getByRole("heading", { name: "dr. Ayu", level: 1 }).waitFor();
   const ayu = await main(f);
-  flow.push(["facility head: suspended at once, blocked notice shown", ayu.includes("Ditangguhkan") && ayu.includes("Kredensial belum diverifikasi")]);
+  flow.push(["facility head: suspended at once, blocked notice shown", ayu.includes("Ditangguhkan") && ayu.includes("Izin belum lengkap untuk")]);
   await f.screenshot({ path: `${OUT}/ditangguhkan-1440.png`, fullPage: true });
   await fCtx.close();
 
@@ -246,7 +242,7 @@ try {
   await ready(m, "Kredensial");
   const ml = await main(m);
   flow.push(["manager: own branch only, view only", ml.includes("Ners Citra") && !ml.includes("dr. Ayu") && !ml.includes("dr. Budi")]);
-  await m.goto(`${BASE}/staf/${seed.people.citra.staffId}`);
+  await m.goto(`${BASE}/staf/${seed.people.citra.staffId}?bagian=izin`);
   await m.getByRole("heading", { name: "Ners Citra", level: 1 }).waitFor();
   flow.push(["manager: no Tambah, Verifikasi or Tangguhkan", (await m.getByRole("button", { name: /Tambah Kredensial|Verifikasi|Tangguhkan/ }).count()) === 0]);
   await mCtx.close();

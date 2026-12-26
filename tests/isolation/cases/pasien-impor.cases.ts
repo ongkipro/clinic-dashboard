@@ -11,9 +11,11 @@ import {
   stageForApproval,
   formatDryRunReconciliationCsv,
   listImportBatches,
+  rollbackImportBatch,
 } from "../../../src/modules/import";
 import { assignRole, createMembership } from "../../../src/modules/org/identity";
 import { testPool } from "../../rls/harness";
+import { leavesAlone } from "../as-staff";
 import { defineCases, type IsolationEnv } from "../case";
 
 const asJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
@@ -173,8 +175,21 @@ export default defineCases(
       await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [env.actor.tenantId]);
       const approved = await victimApproved(env);
       const vk = await victimKeyed(env);
+      // Batalkan Impor: a batch of B that B itself applied, so that only the clinic can refuse the rollback.
+      const appliedB = await victimApproved(env);
+      await applyApproved(executor(env), {
+        tenantId: env.victim.tenantId, actorStaffId: await ensureImportOwner(env, env.victim.tenantId), batchId: appliedB.batchId, validationRevision: appliedB.validationRevision,
+        manifestSha256: appliedB.validatedManifestSha256, dek: appliedB.dek, env: importEnv,
+      });
+      // PF-3: a later file names a patient of an earlier import by its hash; B's patient is known to B only.
+      const hash = (await env.owner.query(`select source_key_hash as h from source_id_map where tenant_id = $1 and batch_id = $2 and entity = 'patients'`, [env.victim.tenantId, appliedB.batchId])).rows[0].h as string;
+      const known = (await asImportOwner(env, env.actor.tenantId, (db) => db.query(`select import_known_patients('legacy_isolasi', array[$1]) as k`, [hash]))).rows[0].k as string[];
+      const rollback = await leavesAlone(env, `select state, (select count(*)::int from patients p where p.tenant_id = b.tenant_id) as patients from import_batches b where id = $1`, [appliedB.batchId],
+        () => execOutcome(asImportOwner(env, env.actor.tenantId, (db) => rollbackImportBatch(db, appliedB.batchId, "owner_cancelled"))));
       const keyedRun = await stageKeyed(env, env.actor.tenantId, env.actor.branchId, actorOwner, vk);
       const attempts = {
+        rollback,
+        known: known.includes(hash) ? "done" : "not_seen",
         // Same key, same file, the caller's own tenant: a replay of B's batch only as B; as A a new batch of A ("not_seen").
         stageKey: keyedRun.replayed && keyedRun.batchId === vk.batchId ? "done" : keyedRun.batchId !== vk.batchId && !keyedRun.replayed ? "not_seen" : "leaked",
         approve,

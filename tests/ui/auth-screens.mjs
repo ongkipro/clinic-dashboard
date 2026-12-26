@@ -36,16 +36,34 @@ const alertIn = (page, text) => page.locator("main").getByRole("alert").filter({
 const SIGN_IN_GAP = 4_000;
 const browser = await chromium.launch();
 try {
+  // A step without what it works on goes to /masuk; the layout pass below gives each step what it needs: a session for the
+  // enrolment and lock screens, the challenge cookie of a sign-in that still owes its code for /verifikasi.
+  // Its own client address: this extra sign-in does not use up the flow's three per 10 s.
+  const anon = await browser.newPage({ extraHTTPHeaders: { "x-real-ip": "203.0.113.77" } });
+  for (const path of ["/verifikasi", "/aktifkan-2fa", "/terkunci"]) {
+    await anon.goto(BASE + path);
+    report.flow.push([`${path} without a sign-in goes to /masuk`, await anon.waitForURL(`${BASE}/masuk`).then(() => true, () => false)]);
+  }
+  await anon.getByLabel("Email").fill(EMAIL);
+  await anon.getByLabel("Kata sandi").fill(PASSPHRASE);
+  await anon.getByRole("button", { name: "Masuk" }).click();
+  await anon.waitForURL((u) => !u.pathname.startsWith("/masuk") && u.pathname !== "/");
+  const signedIn = await anon.context().storageState();
+  await anon.close();
+  const owesCode = { cookies: [{ name: "better-auth.two_factor", value: "x", domain: new URL(BASE).hostname, path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }], origins: [] };
+  const state = { "/verifikasi": owesCode, "/aktifkan-2fa": signedIn, "/terkunci": signedIn };
+
   // Layout at each width and at 200% text.
   for (const path of ["/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci"]) {
     for (const w of [390, 820, 1180, 1440]) {
       for (const zoom of [1, 2]) {
-        const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+        const page = await browser.newPage({ viewport: { width: w, height: 900 }, storageState: state[path] });
         page.on("console", (m) => m.type() === "error" && report.console.push(`${path} ${m.text()}`));
         await page.goto(BASE + path);
+        if (new URL(page.url()).pathname !== path) throw new Error(`${path} at ${w} opened ${page.url()}`);
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         const m = await page.evaluate(() => ({
-          overflowX: document.documentElement.scrollWidth - innerWidth,
+          overflowX: document.documentElement.scrollWidth - document.documentElement.offsetWidth,
           h1: document.querySelector("h1")?.textContent,
           lang: document.documentElement.getAttribute("lang"),
         }));
@@ -83,7 +101,7 @@ try {
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await pause(SIGN_IN_GAP);
   await page.keyboard.press("Enter"); // keyboard submit
-  await page.waitForURL(BASE + "/");
+  await page.waitForURL(BASE + "/aktifkan-2fa"); // a doctor without an authenticator yet
   report.flow.push(["signed in", page.url()]);
 
   await page.goto(BASE + "/aktifkan-2fa");
@@ -91,10 +109,11 @@ try {
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent()).trim();
   report.flow.push(["enrol secret shown", secret.length >= 16]);
-  report.flow.push(["backup codes", await page.getByRole("list", { name: "Kode cadangan" }).locator("li").count()]);
   await page.screenshot({ path: `${OUT}/aktifkan-2fa-step2-390.png`, fullPage: true });
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(BASE + "/");
   report.flow.push(["enrolled", page.url()]);
 
@@ -115,7 +134,7 @@ try {
   allow401 = 0;
   await page.getByLabel("Kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Verifikasi" }).click();
-  await page.waitForURL(BASE + "/");
+  await page.waitForURL((u) => !/^\/(masuk|verifikasi)/.test(u.pathname)); // the last page of this person in this tab, else home (masuk/after.ts)
   report.flow.push(["verified", page.url()]);
 
   // Keyboard: focus order on /masuk.
@@ -128,17 +147,22 @@ try {
   report.flow.push(["tab order", order]);
 
   // Unlock screen: wrong password message, then server redirect.
+  // The screen is for a locked session only: the page locks it the way the covered page does (components/shell/activity.tsx).
+  await page.goto(BASE + "/masuk"); // stays where it is, also for somebody who is signed in
+  report.flow.push(["the session locks", await page.evaluate(() => fetch("/api/v1/activity", { method: "DELETE" }).then((r) => r.ok))]);
   await page.goto(BASE + "/terkunci");
+  await page.locator("form input[name=akun]").waitFor({ state: "attached" }); // whose lock it is arrives after the form; before that no password is tried
   await page.getByLabel("Kata sandi").fill("salah salah salah 1");
   await page.getByRole("button", { name: "Buka Kunci" }).click();
   await alertIn(page, "Kata sandi salah.").waitFor();
   report.flow.push(["unlock wrong", await page.locator("main").getByRole("alert").textContent()]);
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Buka Kunci" }).click();
-  await page.waitForURL(BASE + "/"); // unlockAction redirects home (the T-006 "Hello world!" placeholder is gone since T-013)
+  await page.waitForURL((u) => !u.pathname.startsWith("/terkunci")); // to the page this person was on, else home (lib/return-to.ts)
   report.flow.push(["unlock ok", page.url()]);
   await ctx.close();
 } catch (e) {
+  for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${OUT}/stopped-here-${i}.png`, fullPage: true }).catch(() => {});
   report.error = String(e).split("\n")[0];
   process.exitCode = 1; // HYG-010 C-01: a failed flow fails the runner (the report is kept)
 } finally {

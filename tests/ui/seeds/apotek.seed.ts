@@ -1,5 +1,6 @@
 // HYG-AUDIT-61: in-repo seed for tests/ui/apotek.spec.ts (pnpm ui:run; not part of pnpm test).
 // Wave 10 copy of /data/tmp/clinic-dashboard/t065-ui/seed.test.ts: signing now verifies a real step-up, so the seed uses stepUpForTests().
+import { queuedBeforeGate } from "../../support/product-gate";
 import { stepUpForTests } from "../../support/step-up";
 import { openExam } from "../../../src/modules/clinical/exam/exam";
 // T-065 browser check seed (synthetic; run by scripts/ui-run.sh). A live clinic, one branch: a
@@ -102,10 +103,12 @@ it("seeds the T-065 browser check", { timeout: 300_000 }, async () => {
   await as("doc", (db) => addPrescriptionItem(db, k(), rx, { catalogVersionId: cream.version, quantity: "1", signa: "Oleskan tipis 2x sehari pada area merah", externalUse: true, kfaCode: "93012345" }));
   await as("doc", (db) => signPrescription(db, k(), rx, stepUpForTests()));
   const draft = (await as("doc", (db) => createPrescription(db, k(), b))).prescriptionId;
-  await as("doc", (db) => addPrescriptionItem(db, k(), draft, { catalogVersionId: serum.version, quantity: "1", signa: "1x sehari pagi" }));
+  await as("doc", (db) => addPrescriptionItem(db, k(), draft, { catalogVersionId: serum.version, quantity: "1", externalUse: false, signa: "1x sehari pagi" }));
   const c = await visit("Citra Dewi");
   await as("fo", (db) => confirmSelection(db, k(), c, { items: [{ catalogVersionId: serum.version, quantity: "1" }] }));
   await h.admin.query(`update visits set payment = 'in_progress' where id = $1`, [c]);
+  // No bill in this seed: the items are rows from before 0232 (a newer one waits for its paid bill; that way is produk-obat.spec.ts).
+  await queuedBeforeGate(h.admin, (await h.admin.query(`select id from dispensings`)).rows.map((r) => r.id as string));
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, visits: { a, b, c }, authUrl, appUrl, db: h.dbName }));
   await pool.end();

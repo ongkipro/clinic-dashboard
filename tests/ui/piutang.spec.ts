@@ -11,6 +11,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -23,7 +24,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; dewi: string; ayu: string; sari: string; nina: string; invFacial: string; invSerum: string; cashRefund: string; cashApproval: string; rcv: string; rcv2: string; invReturn: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; dewi: string; ayu: string; sari: string; nina: string; invFacial: string; invSerum: string; cashRefund: string; cashApproval: string; rcv: string; rcv2: string; invReturn: string; invPair: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -61,14 +62,16 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
-  await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+  await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
+  await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+  await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
     return {
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+      overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       // Text squeezed to a sliver: a block narrower than four characters of its own font that breaks onto more than
       // three lines (one letter per line at 200 %); visually hidden text (sr-only) is not laid out for reading.
       squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
@@ -79,7 +82,7 @@ async function measure(page: Page, key: string, shot?: string) {
         return !e.classList.contains("sr-only") && cs.display !== "inline" && r.width > 0 && r.width < 4 * em && r.height > 3 * lh && (e.textContent ?? "").trim().length > 4;
       }).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}:${(e.textContent || "").trim().slice(0, 30)}`),
       // when the page scrolls sideways, name what sticks out anywhere in the document (no tolerance)
-      overflowBy: document.documentElement.scrollWidth > innerWidth
+      overflowBy: document.documentElement.scrollWidth > document.documentElement.offsetWidth
         ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth).slice(0, 4).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 50)}@${e.getBoundingClientRect().right.toFixed(1)}`)
         : [],
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
@@ -93,7 +96,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
-      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
       if (prep) await prep();
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForTimeout(150);
@@ -103,7 +106,7 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.getByRole("heading", { level: 1 }).waitFor(); await loaded(page);
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -132,22 +135,26 @@ try {
   // FO: the receivables, aging filters, the refunds and Siap.
   const fo = await open("fo", "203.0.113.231");
   await fo.p.goto(`${BASE}/piutang`);
-  await fo.p.getByText(/Total piutang terbuka/).waitFor();
+  await fo.p.getByText(/Total belum lunas/).filter({ visible: true }).waitFor();
   const l0 = await main(fo.p);
-  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total piutang terbuka\s*Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
+  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total belum lunas\s*Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
   await layouts(fo.p, "/piutang", "piutang");
   await fo.p.goto(`${BASE}/piutang?umur=31-60`);
-  await fo.p.getByText(/45 hari/).waitFor();
+  await fo.p.locator("main:visible").getByText(/45 hari/).filter({ visible: true }).first().waitFor(); // the table and the compact rows are both in the page
   const l1 = await main(fo.p);
   await fo.p.goto(`${BASE}/piutang?umur=%3E90`);
   await fo.p.getByText("Tidak ada piutang yang cocok dengan filter.").waitFor();
   flow.push(["aging 31-60 shows the 45-day receivable only; >90 is filtered-empty with Hapus Filter",
-    (l1.match(/Sari Wulandari/g) ?? []).length === 1 && /Rp150\.000 sisa/.test(l1) && (await fo.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1]);
+    (l1.match(/Sari Wulandari/g) ?? []).length === 1 && /Rp150\.000/.test(l1) && (await fo.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1]);
+  // DECIDED-q-ux UX-4: under the page's own tabs these choices are one button that names the chosen one, never a second track
+  await fo.p.getByRole("button", { name: /^Umur: / }).click();
+  flow.push(["UX4D-08: the filtered-empty list keeps its status and age choices", (await fo.p.getByRole("menuitem").count()) === 6]);
+  await fo.p.keyboard.press("Escape");
   await layouts(fo.p, "/piutang?umur=%3E90", "piutang-kosong");
   await fo.p.goto(`${BASE}/piutang?lihat=refund`);
   await fo.p.getByText(/Ayu Pratiwi/).first().waitFor();
   const r0 = await main(fo.p);
-  flow.push(["Refund lists Ayu's cash refund Diajukan", /Ayu Pratiwi[\s\S]*Rp333\.000[\s\S]*Tunai \(perlu persetujuan\)[\s\S]*Diajukan/.test(r0)]);
+  flow.push(["Refund lists Ayu's cash refund Diajukan", /Ayu Pratiwi[\s\S]*Rp333\.000[\s\S]*Uang ke pasien[\s\S]*Diajukan/.test(r0)]);
   await layouts(fo.p, "/piutang?lihat=refund", "refund");
 
   // Ajukan Refund: the picker, then Dewi's facial to the balance (paid at once).
@@ -160,9 +167,10 @@ try {
   await fo.p.getByRole("form", { name: "Ajukan refund" }).waitFor();
   await layouts(fo.p, `/piutang/refund/baru?tagihan=${seed.invFacial}`, "refund-form", async () => { await fo.p.getByRole("form", { name: "Ajukan refund" }).waitFor(); });
   const rf = fo.p.getByRole("form", { name: "Ajukan refund" });
-  flow.push(["Tujuan defaults to Saldo pasien; Tunai names who approves", (await rf.getByRole("button", { name: "Refund ke Saldo" }).count()) === 1
-    && await (async () => { await rf.getByLabel("Tunai").check(); const t = await rf.innerText(); await rf.getByLabel("Saldo pasien").check(); return /Refund tunai perlu persetujuan Owner\./.test(t); })()]);
+  flow.push(["Tujuan defaults to Saldo pasien; Uang names who approves", (await rf.getByRole("button", { name: "Refund ke Saldo" }).count()) === 1
+    && await (async () => { await rf.getByLabel("Uang", { exact: true }).check(); const t = await rf.innerText(); await rf.getByLabel("Saldo pasien", { exact: true }).check(); return /Pengembalian uang perlu persetujuan Owner\./.test(t); })()]);
   // HYG-AUDIT-39 (REVIEW-W7 B1/M1): Enter in Jumlah only opens the question (no refund posted); an edit closes it again.
+  await rf.getByLabel(/^Pasien\s*Pasien berubah/).check(); // 0249: a cause is asked, none is preselected
   await rf.getByLabel("Alasan").fill("Pasien batal perawatan"); // a valid form, so an un-intercepted Enter would post
   const amt = rf.getByLabel("Jumlah", { exact: true });
   const yes = rf.getByRole("button", { name: "Ya, Refund ke Saldo" });
@@ -178,7 +186,7 @@ try {
   await rf.getByRole("button", { name: "Ya, Refund ke Saldo" }).click(); // HYG-AUDIT-39 confirm step
   await fo.p.getByRole("heading", { name: "Refund Rp600.000", level: 1 }).waitFor();
   const rd = await main(fo.p);
-  flow.push(["the balance refund is Dibayar at once (Ke saldo pasien)", /Dibayar/.test(rd) && /Ke saldo pasien/.test(rd) && /Alasan: Pasien batal perawatan/.test(rd)]);
+  flow.push(["the balance refund goes in at once: Masuk saldo (Saldo pasien)", /Masuk saldo/.test(rd) && /Saldo pasien/.test(rd) && /Alasan\s+Pasien batal perawatan/.test(rd)]);
 
   // HYG-AUDIT-96 (form reset): Tunai and "Barang kembali utuh" on Lina's handed serum, sent without a reason. The empty reason is
   // refused before the database, so the form keeps n (not remounted) and React resets it in place: both choices must survive, or the
@@ -186,18 +194,20 @@ try {
   await fo.p.goto(`${BASE}/piutang/refund/baru?tagihan=${seed.invReturn}`);
   const rr = fo.p.getByRole("form", { name: "Ajukan refund" });
   await rr.waitFor();
-  await rr.getByLabel("Tunai").check();
-  await rr.getByLabel(/Barang kembali utuh/).check();
-  await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).click();
-  await rr.getByRole("alert").filter({ hasText: "Tulis alasan (3–500 karakter)." }).waitFor();
+  await rr.getByLabel(/^Pasien\s*Pasien berubah/).check();
+  await rr.getByLabel("Uang", { exact: true }).check();
+  await fo.p.waitForTimeout(500); // scrolling brings the box to the place of the last press: within 450 ms that is one press (layer-press.ts 1)
+  await rr.getByLabel(/Pasien mengembalikan barangnya/).check();
+  await rr.getByRole("button", { name: "Ajukan Refund Uang" }).click();
+  await rr.getByRole("alert").filter({ hasText: "Tulis alasan (3 sampai 500 huruf)." }).waitFor();
   const kept = {
-    tunai: await rr.getByLabel("Tunai").isChecked(),
-    notSaldo: !(await rr.getByLabel("Saldo pasien").isChecked()),
-    returned: await rr.getByLabel(/Barang kembali utuh/).isChecked(),
-    cashButton: (await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).count()) === 1,
+    tunai: await rr.getByLabel("Uang", { exact: true }).isChecked(),
+    notSaldo: !(await rr.getByLabel("Saldo pasien", { exact: true }).isChecked()),
+    returned: await rr.getByLabel(/Pasien mengembalikan barangnya/).isChecked(),
+    cashButton: (await rr.getByRole("button", { name: "Ajukan Refund Uang" }).count()) === 1,
   };
   await rr.getByLabel("Alasan").fill("Kemasan rusak, pasien mengembalikan serum");
-  await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).click();
+  await rr.getByRole("button", { name: "Ajukan Refund Uang" }).click();
   await fo.p.waitForURL(/\/piutang\/refund\/[0-9a-f-]{36}$/);
   await fo.p.getByRole("heading", { name: "Refund Rp333.000", level: 1 }).waitFor();
   const lr = await main(fo.p);
@@ -216,11 +226,36 @@ try {
     }
   }
   report.linaRefund = { kept, stored };
-  flow.push(["HYG-AUDIT-96: Tunai and Barang kembali utuh survive the refused empty reason; the resend is a cash refund waiting for approval with 1 unit returned", {
+  flow.push(["HYG-AUDIT-96: Uang and Pasien mengembalikan barangnya survive the refused empty reason; the resend is a cash refund waiting for approval with 1 unit returned", {
     ...kept,
-    cashPath: /Tunai · diajukan/.test(lr) && !/Ke saldo pasien/.test(lr) && /Refund tunai perlu persetujuan/.test(lr) && /Alasan: Kemasan rusak/.test(lr),
+    cashPath: /Uang ke pasien/.test(lr) && /Diajukan/.test(lr) && !/Saldo pasien/.test(lr) && /Refund ini perlu persetujuan orang lain/.test(lr) && /Alasan\s+Kemasan rusak/.test(lr),
     storedCashReturned: stored?.destination === "cash" && stored?.state === "requested" && stored?.delivered === true && stored?.returned_quantity === 1,
   }]);
+
+  // 0634: a second refund of the same item is refused in words that say what to do; the one who asked takes the request back while nobody decided it
+  await fo.p.goto(`${BASE}/piutang/refund/baru?tagihan=${seed.invPair}`);
+  const again = fo.p.getByRole("form", { name: "Ajukan refund" });
+  const askOne = async () => {
+    await again.waitFor();
+    await again.getByLabel(/^Pasien\s*Pasien berubah/).check(); await again.getByLabel("Uang", { exact: true }).check();
+    await again.getByLabel(/^Jumlah/).first().fill("100000"); await again.getByLabel("Alasan").fill("Pasien minta sebagian uangnya");
+    await again.getByRole("button", { name: "Ajukan Refund Uang" }).click();
+  };
+  await askOne();
+  await fo.p.waitForURL(/\/piutang\/refund\/[0-9a-f-]{36}$/);
+  const waiting = fo.p.url();
+  await fo.p.goto(`${BASE}/piutang/refund/baru?tagihan=${seed.invPair}`);
+  await askOne();
+  const told = again.getByRole("alert").filter({ hasText: "masih punya refund yang belum selesai" }); await told.waitFor();
+  const words = await told.innerText();
+  await fo.p.goto(waiting);
+  const take = fo.p.getByRole("form", { name: "Tarik refund" }); await take.waitFor();
+  await layouts(fo.p, new URL(waiting).pathname, "refund-withdraw", async () => { await fo.p.getByRole("form", { name: "Tarik refund" }).waitFor(); });
+  await take.getByRole("button", { name: "Tarik Refund" }).click();
+  await fo.p.waitForTimeout(600); // one place pressed twice within 450 ms is one press
+  await take.getByRole("button", { name: /^Ya/ }).click();
+  await take.waitFor({ state: "detached" });
+  flow.push(["0634: one refund at a time, refused in words; Tarik Refund by the one who asked ends the request", /Selesaikan atau tarik refund itu dulu/.test(words) && /Pengajuannya ditarik/.test(await main(fo.p))]);
 
   // Siap Dijadikan Piutang: Nina's visit converts.
   await fo.p.goto(`${BASE}/piutang?lihat=siap`);
@@ -246,7 +281,8 @@ try {
   flow.push(["the collection: Sisa Rp300.000, a KW receipt in Riwayat pembayaran", /Sisa\s*Rp300\.000/.test(await main(fo.p)) && /KW-KMG-[^\n]*Tunai/.test(await main(fo.p))]);
   // Ajukan Hapus Buku on the 45-day receivable.
   await fo.p.goto(`${BASE}/piutang/${seed.rcv2}`);
-  const wf = fo.p.getByRole("form", { name: "Ajukan hapus buku" });
+  await fo.p.getByRole("button", { name: "Ajukan Hapus Buku" }).click(); // the reason and the send button sit in the confirm dialog
+  const wf = fo.p.getByRole("alertdialog").getByRole("form", { name: "Ajukan hapus buku" });
   await wf.getByLabel("Alasan").fill("Pasien pindah ke luar negeri");
   await wf.getByRole("button", { name: "Ajukan Hapus Buku" }).click();
   await fo.p.getByText(/Hapus buku sudah diajukan/).waitFor();
@@ -258,7 +294,7 @@ try {
   await approve(own.p, seed.cashApproval);
   await own.p.goto(`${BASE}/persetujuan`);
   await own.p.getByRole("heading", { level: 1 }).waitFor();
-  await own.p.getByRole("list", { name: "Permintaan menunggu" }).locator("li").filter({ hasText: "Hapus piutang" }).first().locator("a").click();
+  await own.p.getByRole("table", { name: "Permintaan menunggu" }).getByRole("row").filter({ hasText: "Hapus piutang" }).first().getByRole("link").first().click();
   await own.p.getByRole("button", { name: "Setujui" }).first().waitFor();
   await own.p.getByRole("button", { name: "Setujui" }).first().click();
   await own.p.waitForTimeout(1500);
@@ -266,16 +302,22 @@ try {
   await own.p.getByRole("heading", { name: /^Piutang Sari Wulandari/, level: 1 }).waitFor();
   flow.push(["the approved write-off: Dihapus buku Rp150.000, no action left", /Dihapus buku/.test(await main(own.p)) && (await own.p.getByRole("form").count()) === 0]);
   await own.p.goto(`${BASE}/piutang/${seed.rcv}`);
-  const of = own.p.getByRole("form", { name: "Hapus buku piutang" });
+  await own.p.getByRole("button", { name: "Hapus Buku Rp300.000" }).click(); // opens the confirm dialog, posts nothing
+  const of = own.p.getByRole("alertdialog").getByRole("form", { name: "Hapus buku piutang" });
   await of.getByLabel(/Alasan/).fill("Hilang");
-  await of.getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
   await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click(); // HYG-AUDIT-39 confirm step
-  await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 karakter." }).waitFor();
+  await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 huruf." }).waitFor();
   const refused = true;
-  await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByLabel(/Alasan/).fill("Pasien tidak dapat dihubungi tiga bulan");
-  await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
-  await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click();
-  await own.p.getByRole("region", { name: "Terima pembayaran" }).waitFor({ state: "detached" });
+  // the refusal keeps the dialog open with the typed reason; closed and opened again it is still there
+  const keptReason = (await of.getByLabel(/Alasan/).inputValue()) === "Hilang";
+  await of.getByRole("button", { name: "Batal" }).click();
+  await own.p.getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
+  flow.push(["the write-off dialog keeps the reason after a refusal and after Batal", keptReason && (await of.getByLabel(/Alasan/).inputValue()) === "Hilang"]);
+  await of.getByLabel(/Alasan/).fill("Pasien tidak dapat dihubungi tiga bulan");
+  await own.p.waitForTimeout(600); // one place pressed twice within 450 ms is one press (components/ui/layer-press.ts)
+  await own.p.locator("[data-rest]").first().waitFor({ state: "detached" });
+  await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click();
+  await own.p.locator("main:visible").getByText("Dihapus buku", { exact: true }).filter({ visible: true }).first().waitFor();
   await own.p.goto(`${BASE}/piutang/${seed.rcv}`);
   await own.p.getByRole("heading", { name: /^Piutang Sari Wulandari/, level: 1 }).waitFor();
   const w1 = await main(own.p);
@@ -288,7 +330,7 @@ try {
   await fo2.p.goto(`${BASE}/piutang/refund/${seed.cashRefund}`);
   await fo2.p.getByRole("form", { name: "Bayar refund" }).waitFor();
   await layouts(fo2.p, `/piutang/refund/${seed.cashRefund}`, "refund-detail", async () => { await fo2.p.getByRole("form", { name: "Bayar refund" }).waitFor(); });
-  await fo2.p.getByRole("form", { name: "Bayar refund" }).getByRole("button", { name: "Bayar Refund" }).click();
+  await fo2.p.getByRole("form", { name: "Bayar refund" }).getByRole("button", { name: "Catat Sudah Dibayar" }).click();
   // Paid: the form's section leaves on revalidation (the Dibayar badge is the answer).
   await fo2.p.getByRole("form", { name: "Bayar refund" }).waitFor({ state: "detached" });
   await fo2.p.goto(`${BASE}/piutang/refund/${seed.cashRefund}`);
@@ -299,16 +341,16 @@ try {
   // Admin pusat: no access (PR-63).
   const ap = await open("ap", "203.0.113.234", true);
   await ap.p.goto(`${BASE}/piutang`);
-  await ap.p.getByText("Anda tidak memiliki akses ke piutang dan refund.").waitFor();
+  await ap.p.getByText("Anda tidak memiliki akses ke piutang dan refund.").filter({ visible: true }).waitFor();
   await ap.p.goto(`${BASE}/piutang/${seed.rcv}`);
-  await ap.p.getByText("Anda tidak memiliki akses ke piutang dan refund.").waitFor();
+  await ap.p.getByText("Anda tidak memiliki akses ke piutang dan refund.").filter({ visible: true }).waitFor();
   flow.push(["admin pusat has no access to Piutang & Refund (list and detail)", !/Sari Wulandari/.test(await main(ap.p))]);
   await ap.c.close();
 
   // Auditor: masked, no actions.
   const au = await open("au", "203.0.113.235", true);
   await au.p.goto(`${BASE}/piutang`);
-  await au.p.getByText(/Total piutang terbuka/).waitFor();
+  await au.p.getByText(/Total belum lunas/).filter({ visible: true }).waitFor();
   const a1 = await main(au.p);
   flow.push(["the auditor reads the receivables masked with no action", !/Sari Wulandari|Nina Kartika/.test(a1) && /Rp333\.000/.test(a1)
     && (await au.p.getByRole("link", { name: "Ajukan Refund" }).count()) === 0]);

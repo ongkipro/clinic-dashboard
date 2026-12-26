@@ -29,7 +29,7 @@ type Page = {
 };
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => ({
-    overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+    overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
     wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}:${(e.textContent || "").slice(0, 30)}`),
   }));
   Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -49,7 +49,7 @@ try {
   await p.getByRole("button", { name: "Masuk" }).click();
   await p.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   await p.goto(`${BASE}/stok/item/${seed.item}`);
-  await p.getByRole("link", { name: "Lacak penerima" }).click();
+  await p.getByRole("link", { name: "Lacak Penerima" }).click();
   await p.waitForURL(new RegExp(`lacak=${seed.batch}`));
   const panel = p.locator("details").filter({ hasText: "Penerima batch ini" }).first();
   await panel.waitFor();

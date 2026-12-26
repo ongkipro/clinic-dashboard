@@ -12,12 +12,12 @@
 //     Both answers are in the body.
 // route kind "not-found". Owner and admin_pusat are routed elsewhere by the loader (ROUTE_FOR), so the case uses the manager, the page's reader.
 import { cabangIn } from "../../../src/app/(app)/ringkasan/cabang/load";
-import { withTenantContext } from "../../../src/db/rls/context";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { receiveCosted } from "../../../src/modules/inventory/costing/costing";
 import { saveItem, setLevel } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -40,12 +40,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 
 type Seed = { branch: string; item: string };
 const seeded = new Map<string, Seed>();
@@ -81,9 +76,9 @@ export default defineCases({
     const mine = env.actor.tenantId === env.victim.tenantId;
     // B's manager is assigned to the dedicated branch; A's manager to A's own branch, and asks with B's branch id as its active branch
     return as(env, env.actor.tenantId, mine ? v.branch : env.actor.branchId, "manager", async (db) => {
-      const byBranch = await cabangIn(db, "manager", v.branch, {});
+      const byBranch = await cabangIn(db, "manager", v.branch);
       if (byBranch.kind === "not-found") {
-        const own = await cabangIn(db, "manager", env.actor.branchId, {});
+        const own = await cabangIn(db, "manager", env.actor.branchId);
         return { status: 404, body: JSON.parse(JSON.stringify({ own })) };
       }
       if (byBranch.kind !== "ok" || byBranch.state.kind !== "ok") throw new Error(`unexpected ${byBranch.kind}/${"state" in byBranch ? byBranch.state.kind : ""}`);

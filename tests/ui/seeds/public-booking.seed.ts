@@ -72,6 +72,9 @@ it("seeds the public booking browser check", { timeout: 300_000 }, async () => {
     const pub = await publishPublicSite(db);
     if (!pub.ok) throw new Error(`publish failed: ${pub.reason}`);
   });
+  // OWN_DOMAIN=www.<name>.localhost: the same booking on the clinic's own domain, as the worker leaves it (browsers take Secure cookies on http only there).
+  if (process.env.OWN_DOMAIN) await h.admin.query(`insert into site_hostnames (tenant_id, kind, name, domain, state, is_main, wanted_main, proof, proof_seen_at, probe_ok_at, activated_at)
+    values ($1, 'own', $2, $2, 'active', true, true, $3, now(), now(), now())`, [tenantId, process.env.OWN_DOMAIN, "x".repeat(32)]);
   writeFileSync(`${process.env.UI_OUT}/seed.json`, JSON.stringify({ slug, treatmentSlug: "facial-oksigen", treatmentName: "Facial Oksigen", branchSlug, tenantId, slotDate, appUrl, authUrl, db: h.dbName }));
   await app.end(); await ownerPool.end();
 });

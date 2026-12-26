@@ -18,6 +18,7 @@ import {
   toTreatmentCard,
   toTreatmentJsonLd,
   toTreatmentMeta,
+  wordsRefused,
   type TreatmentSource,
 } from "../../src/modules/public-site/rules/rules";
 import {
@@ -298,6 +299,20 @@ describe("T-123 legal templates & canonical PublicSiteDto guards", () => {
     if (!badMedia.ok) expect(badMedia.gateReason).toBe("invalid_media");
   });
 
+  it("ACCESS-30: the privacy text names WhatsApp and the person in charge, never an email place; without a number nothing is published", () => {
+    const vars = { "klinik.nama": "Klinik Mawar", "klinik.alamat": "Jl. Senopati 10", "klinik.kontak": "+6281234567890", "klinik.email": "WhatsApp +6281234567890", "vendor.nama": "PT Platform Klinik Nusantara" };
+    const text = renderLegalTemplate(DEFAULT_LEGAL_TEMPLATES["kebijakan-privasi"], vars);
+    expect(text).toContain("Petugas Pelindungan Data kami lewat WhatsApp +6281234567890");
+    for (const body of Object.values(DEFAULT_LEGAL_TEMPLATES)) expect(body).not.toContain("klinik.email");
+    const build = (kontak: string) => buildPublicSiteDto({
+      brand: "Klinik Mawar", slug: "klinik-mawar", accent: null, heroPhoto: null, oneLine: null, now: new Date("2026-11-24T05:00:00Z"), counselApproved: true, tariffListAllowed: false,
+      sections: { treatments: true, branches: true, doctors: false }, treatments: [], templateVars: { ...vars, "klinik.kontak": kontak },
+      branches: [{ slug: "senopati", name: "Cabang Senopati", city: "Jakarta", timezone: "Asia/Jakarta", address: "Jl. Senopati 10", mapUrl: null, whatsapp: null, hours: [], publishFrom: "2026-01-01", publishUntil: null }],
+    });
+    expect(build("Kontak klinik (belum diisi)")).toMatchObject({ ok: false, gateReason: "no_contact" });
+    expect(build("+6281234567890").ok).toBe(true);
+  });
+
   it("overlays live branch publish windows and reason-free closures, cascading removed branches from treatments", () => {
     const sampleTreatment = {
       slug: "facial-oksigen",
@@ -393,5 +408,19 @@ describe("T-123 legal templates & canonical PublicSiteDto guards", () => {
     expect(overlaid.treatments[0].branchSlugs).toEqual(["senopati"]);
     expect(overlaid.treatments[0].branchTariffs.map((x) => x.branchSlug)).toEqual(["senopati"]);
     expect(applyLiveBranchOverlay(built.dto, new Set(), [])).toBeNull();
+  });
+});
+
+describe("words refused while they are written (AU-growth-vendor-9)", () => {
+  const s = { name: "Facial", purpose: null, performedBy: null, downtime: null, contraindications: null, heroAlt: null, caption: null, priceNote: null, publishPrice: false };
+  it("names the field, the word and the rule as staff read them, for every text and only for them", () => {
+    expect(wordsRefused(s as never)).toEqual([]);
+    for (const [f, label] of [["name", "Nama perawatan"], ["purpose", "Tujuan tindakan"], ["downtime", "Masa pemulihan"], ["caption", "Keterangan foto"], ["heroAlt", "Isi foto untuk pembaca layar"]])
+      expect(wordsRefused({ ...s, [f]: "Hasil terbaik untuk kulit" } as never).join(" "), f).toMatch(new RegExp(`^${label}: "[^"]*terbaik`));
+  });
+  it("the price note counts only while the price is shown", () => {
+    const note = { ...s, priceNote: "termurah se-Jakarta" };
+    expect(wordsRefused(note as never)).toEqual([]);
+    expect(wordsRefused({ ...note, publishPrice: true } as never)[0]).toMatch(/^Catatan harga: /);
   });
 });

@@ -1,30 +1,26 @@
 // T-024 Done-when (PR-58, TEN-13, PR-60 expired grant): the onboarding grant is created when
 // the tenant enters onboarding and ends at go-live or day 30 (renewable once by the Owner);
-// it opens configuration kinds only — a patient record is denied and audited; invitations
-// prepared under it are drafts the Owner confirms; Level 2 roles and vendor accounts are
-// never invitable (self-invite as Owner refused and audited).
+// it opens configuration kinds only — a patient record is denied and audited. The vendor
+// prepares no staff invitations any more (owner question 35, 0241): nobody may call the three
+// draft functions, the kind is outside the grant, and what was drafted stays as history.
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
+import { APP_GROUP_ROLE, VENDOR_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
-import { createAuth } from "../../src/auth/server";
 import { CommandError } from "../../src/lib/command";
 import { assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { acceptWithNewAccount, lookupInvite } from "../../src/modules/org/staff/staff";
-import { confirmDraft, declineDraft, draftInvitation, grantStatus, onboardingAccess, renewGrant } from "../../src/modules/vendor/onboarding/onboarding";
+import { invite } from "../../src/modules/org/staff/staff";
+import { GRANT_KINDS, grantStatus, onboardingAccess, renewGrant } from "../../src/modules/vendor/onboarding/onboarding";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { advanceTenant } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testClient, testPool } from "../rls/harness";
 import { clearGoLiveBlockers, completeVendorProfile } from "./go-live-ready";
-import { PASSPHRASE } from "../auth/helpers";
 
 let h: Harness;
 let app: pg.Pool;
 let owner: pg.Pool;
 let consoleDb: pg.Pool;
-let authPool: pg.Pool;
-let auth: ReturnType<typeof createAuth>;
 let n = 0;
 const IP = "203.0.113.10";
 const caller = (accountId: string): VendorCaller => ({ accountId, ip: IP, mfaAt: new Date() });
@@ -77,6 +73,15 @@ const asOwner = async <R>(c: Clinic, fn: (db: pg.PoolClient) => Promise<R>) =>
 const asAdmin = async <R>(c: Clinic, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, c.adminAcc, { tenantId: c.tenantId, actingRole: "admin_pusat" }), fn);
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof CommandError ? e.code : (e as { code?: string }).code ?? String(e)));
+// A draft from before 0241: the console cannot write one any more.
+async function oldDraft(c: Clinic, email = `lama${++n}@klinik-sintetis.test`): Promise<string> {
+  return (await h.admin.query(`insert into onboarding_invitation_drafts (tenant_id, email, display_name, roles, branch_ids, drafted_by)
+     values ($1, $2, 'Orang Lama', '{marketing}', '{}', (select id from vendor_staff where account_id = $3)) returning id`, [c.tenantId, email, ONB])).rows[0].id as string;
+}
+// The three closed functions, called as the application roles would: src/ holds no caller any more.
+const draftInvitation = (tok: string, c: Clinic, d: { email: string; name: string; roles: string[]; branchIds: string[] }) =>
+  consoleDb.query(`select vendor_console_onboarding_invite($1, $2, $3, $4, $5, $6, $7)`, [tok, IP, c.tenantId, d.email, d.name, d.roles, d.branchIds]);
+const drafts = async (c: Clinic) => (await h.admin.query(`select count(*)::int n from onboarding_invitation_drafts where tenant_id = $1`, [c.tenantId])).rows[0].n as number;
 // Moves the grant clock back (test-only, with the guard trigger off).
 async function ageGrant(tenantId: string, days: number) {
   await h.admin.query(`alter table onboarding_grants disable trigger onboarding_grants_guard`);
@@ -94,8 +99,6 @@ beforeAll(async () => {
   app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 4 });
   owner = testPool({ connectionString: h.ownerUrl(), max: 2 });
   consoleDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 3 }, VENDOR_GROUP_ROLE);
-  authPool = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 3 }, AUTH_GROUP_ROLE);
-  auth = createAuth({ pool: authPool, baseURL: "http://app.test", secret: randomBytes(32).toString("base64"), roles: async () => [], rateLimit: false, sleep: async () => {} });
   const c = await owner.connect();
   try {
     PO = await account();
@@ -110,7 +113,6 @@ beforeAll(async () => {
   poTok = await session(PO); onbTok = await session(ONB); finTok = await session(FIN);
 });
 afterAll(async () => {
-  await authPool?.end();
   await consoleDb?.end();
   await owner?.end();
   await app?.end();
@@ -183,7 +185,7 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
     }
   });
 
-  it("a draft that waited on the clinic's staff lock past expiry is refused (the grant is judged after the lock)", { timeout: 30_000 }, async () => {
+  it("an access check that waited on the clinic's staff lock past expiry is refused (the grant is judged after the lock)", { timeout: 30_000 }, async () => {
     const c = await clinic();
     await h.admin.query(`alter table onboarding_grants disable trigger onboarding_grants_guard`);
     await h.admin.query(`update onboarding_grants set expires_at = clock_timestamp() + interval '2 seconds' where tenant_id = $1`, [c.tenantId]);
@@ -193,11 +195,9 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
     try {
       await hold.query("begin");
       await hold.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [c.tenantId]);
-      const pending = draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `tunggu${++n}@klinik-sintetis.test`, name: "Orang Menunggu", roles: ["marketing"], branchIds: [] });
+      const pending = onboardingAccess(consoleDb, as(onbTok), c.tenantId, "catalog");
       for (let i = 0; i < 200 && !(await h.admin.query(`select 1 from pg_locks where locktype = 'advisory' and not granted`)).rowCount; i++) await new Promise((r) => setTimeout(r, 25));
-      // The draft holds a share lock on the grant row (its first check), so the grant row
-      // cannot be updated now. Expire it by time instead: the grant was set to end 2 s
-      // after this test started; wait past that before releasing the lock.
+      // The grant was set to end 2 s after this test started; wait past that before releasing the lock.
       await new Promise((r) => setTimeout(r, 2_500));
       await hold.query("commit");
       expect(await pending).toMatchObject({ ok: false, reason: "grant_not_active" });
@@ -205,8 +205,7 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
       await hold.query("rollback").catch(() => undefined);
       await hold.end();
     }
-    expect((await h.admin.query(`select count(*)::int n from onboarding_invitation_drafts where tenant_id = $1`, [c.tenantId])).rows[0].n).toBe(0);
-    expect(await lastAction()).toMatchObject({ action: "onboarding_write", outcome: "denied", reason_code: "grant_not_active" });
+    expect(await lastAction()).toMatchObject({ action: "onboarding_read", outcome: "denied", reason_code: "grant_not_active" });
   });
 
   it("a renewal that waited on a vendor transaction holding the grant past expiry is refused (review round 2)", { timeout: 30_000 }, async () => {
@@ -230,43 +229,23 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
     expect((await h.admin.query(`select count(*)::int n from audit_events where tenant_id = $1 and reason_code = 'onboarding_grant_renewed'`, [c.tenantId])).rows[0].n).toBe(0);
   });
 
-  it("drafting and the Owner's renewal at the same time never deadlock (one lock order)", { timeout: 30_000 }, async () => {
+  it("access checks and the Owner's renewal at the same time never deadlock (one lock order)", { timeout: 30_000 }, async () => {
     const c = await clinic();
     for (let i = 0; i < 5; i++) {
       const results = await Promise.allSettled([
-        draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `paralel${++n}@klinik-sintetis.test`, name: "Orang Paralel", roles: ["marketing"], branchIds: [] }),
+        onboardingAccess(consoleDb, as(onbTok), c.tenantId, "catalog"),
         asOwner(c, (db) => renewGrant(db)),
-        draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `paralel${++n}@klinik-sintetis.test`, name: "Orang Paralel", roles: ["marketing"], branchIds: [] }),
+        onboardingAccess(consoleDb, as(onbTok), c.tenantId, "branding"),
       ]);
       for (const r of results) {
         if (r.status === "rejected") expect((r.reason as { code?: string }).code, String(r.reason)).not.toBe("40P01");
       }
+      expect(results.filter((r) => r.status === "fulfilled" && (r.value as { ok?: boolean }).ok === true)).toHaveLength(2);
     }
-    expect((await h.admin.query(`select count(*)::int n from onboarding_invitation_drafts where tenant_id = $1`, [c.tenantId])).rows[0].n).toBe(10);
+    expect((await h.admin.query(`select count(*)::int n from vendor_actions where tenant_id = $1 and action = 'onboarding_read' and outcome = 'success'`, [c.tenantId])).rows[0].n).toBe(10);
   });
 
-  it("a draft whose logging waited on the tenant's audit lock past expiry is not written (final re-check)", { timeout: 30_000 }, async () => {
-    const c = await clinic();
-    await h.admin.query(`alter table onboarding_grants disable trigger onboarding_grants_guard`);
-    await h.admin.query(`update onboarding_grants set expires_at = clock_timestamp() + interval '2 seconds' where tenant_id = $1`, [c.tenantId]);
-    await h.admin.query(`alter table onboarding_grants enable trigger onboarding_grants_guard`);
-    const hold = testClient({ connectionString: h.ownerUrl() });
-    await hold.connect();
-    try {
-      await hold.query("begin");
-      await hold.query(`select pg_advisory_xact_lock(hashtextextended('audit:' || $1::text, 0))`, [c.tenantId]);
-      const pending = draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `audit${++n}@klinik-sintetis.test`, name: "Orang Audit", roles: ["marketing"], branchIds: [] });
-      for (let i = 0; i < 200 && !(await h.admin.query(`select 1 from pg_locks where locktype = 'advisory' and not granted`)).rowCount; i++) await new Promise((r) => setTimeout(r, 25));
-      await new Promise((r) => setTimeout(r, 2_500));
-      await hold.query("commit");
-      expect(await pending).toMatchObject({ ok: false, reason: "grant_not_active" });
-    } finally {
-      await hold.end();
-    }
-    expect((await h.admin.query(`select count(*)::int n from onboarding_invitation_drafts where tenant_id = $1`, [c.tenantId])).rows[0].n).toBe(0);
-  });
-
-  it("access then invite in one vendor transaction while the Owner renews: no deadlock (review round 4)", { timeout: 30_000 }, async () => {
+  it("two access checks in one vendor transaction while the Owner renews: no deadlock (review round 4)", { timeout: 30_000 }, async () => {
     const c = await clinic();
     const vendorTx = await consoleDb.connect();
     try {
@@ -276,9 +255,8 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
       // 2. The Owner's renewal now waits on staff_access (held by the vendor), not on the row.
       const renewal = code(asOwner(c, (db) => renewGrant(db)));
       for (let i = 0; i < 200 && !(await h.admin.query(`select 1 from pg_locks where locktype = 'advisory' and not granted`)).rowCount; i++) await new Promise((r) => setTimeout(r, 25));
-      // 3. The same vendor transaction drafts an invitation: it already holds both locks.
-      const d = (await vendorTx.query(`select vendor_console_onboarding_invite($1, $2, $3, $4, 'Orang Satu Transaksi', '{marketing}', '{}') as r`, [onbTok, IP, c.tenantId, `satu${++n}@klinik-sintetis.test`])).rows[0].r;
-      expect(d).toMatchObject({ ok: true });
+      // 3. The same vendor transaction asks again: it already holds both locks.
+      expect((await vendorTx.query(`select vendor_console_onboarding_access($1, $2, $3, 'imports') as r`, [onbTok, IP, c.tenantId])).rows[0].r).toMatchObject({ ok: true });
       await vendorTx.query("commit");
       expect(await renewal).toBe("ok");
     } finally {
@@ -379,7 +357,7 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
     ];
     const before = await count();
     expect(await onboardingAccess(consoleDb, as("x".repeat(40)), c.tenantId, "patient_record")).toMatchObject({ ok: false, reason: "no_session" });
-    expect(await draftInvitation(consoleDb, as("x".repeat(40)), c.tenantId, { email: "a@klinik-sintetis.test", name: "Orang", roles: ["marketing"], branchIds: [] })).toMatchObject({ ok: false, reason: "no_session" });
+    await expect(draftInvitation("x".repeat(40), c, { email: "a@klinik-sintetis.test", name: "Orang", roles: ["marketing"], branchIds: [] })).rejects.toMatchObject({ code: "42501" });
     expect(await count()).toEqual(before);
   });
 });
@@ -387,7 +365,7 @@ describe("the grant is judged at the moment of use (review round 1)", () => {
 describe("scenario PR-58 onboarding grant boundary", () => {
   it("with an active grant, opening a patient's medical record (or any clinical kind) is denied and audited; configuration kinds are allowed", async () => {
     const c = await clinic();
-    for (const kind of ["patient_record", "clinical_note", "photo", "consent", "prescription", "whatsapp_message", "balance", "x"]) {
+    for (const kind of ["patient_record", "clinical_note", "photo", "consent", "prescription", "whatsapp_message", "balance", "staff_invitations", "x"]) {
       expect(await onboardingAccess(consoleDb, as(onbTok), c.tenantId, kind), kind).toMatchObject({ ok: false, reason: "not_in_grant" });
     }
     const denied = (await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and outcome = 'denied' and action = 'approval' order by seq`, [c.tenantId])).rows.map((r) => r.reason_code);
@@ -405,7 +383,7 @@ describe("scenario PR-58 onboarding grant boundary", () => {
     expect(lastTwo).toEqual(["not_in_grant", `not_in_grant_${k28}`]);
     const lastAudit = (await h.admin.query(`select reason_code from audit_events where tenant_id = $1 order by seq desc limit 2`, [c.tenantId])).rows.map((r) => r.reason_code);
     expect(lastAudit).toEqual(["not_in_grant", `not_in_grant_${k28}`]);
-    for (const kind of ["branches", "catalog", "staff_invitations", "imports", "branding", "templates"]) {
+    for (const kind of GRANT_KINDS) {
       expect(await onboardingAccess(consoleDb, as(onbTok), c.tenantId, kind), kind).toMatchObject({ ok: true });
     }
   });
@@ -422,69 +400,46 @@ describe("scenario PR-58 onboarding grant boundary", () => {
   });
 });
 
-describe("draft invitations (TEN-13)", () => {
-  it("scenario PR-58 self-invite: an onboarding specialist inviting their own account as Owner is refused and audited", async () => {
+describe("the software company prepares no staff invitations (owner question 35, 0241)", () => {
+  const input = (c: Clinic, roles = ["marketing"]) => ({ email: `baru${++n}@klinik-sintetis.test`, name: "Orang Baru", roles, branchIds: [c.branchId] });
+  const invitations = async (c: Clinic) => (await h.admin.query(`select count(*)::int n from staff_invitations where tenant_id = $1`, [c.tenantId])).rows[0].n as number;
+
+  it("no console role may draft one, whatever the role asked for, with an active grant and a fresh step-up", async () => {
     const c = await clinic();
-    const own = (await h.admin.query(`select email from auth_user where id = $1`, [ONB])).rows[0].email;
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: own, name: "Sari Onboarding", roles: ["owner"], branchIds: [] })).toMatchObject({ ok: false, reason: "role_not_assignable" });
-    expect(await lastAction()).toMatchObject({ action: "onboarding_invite", outcome: "denied", reason_code: "role_not_assignable", tenant_id: c.tenantId });
-    // Even with a Level 3 role, a vendor account's email is refused (TEN-13).
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: own.toUpperCase(), name: "Sari Onboarding", roles: ["marketing"], branchIds: [] })).toMatchObject({ ok: false, reason: "vendor_account" });
-    expect((await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and outcome = 'denied' order by seq desc limit 2`, [c.tenantId])).rows.map((r) => r.reason_code).sort()).toEqual(["role_not_assignable", "vendor_account"]);
-    for (const role of ["owner", "admin_pusat", "finance", "facility_head", "records_officer", "auditor"]) {
-      expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `l2${++n}@klinik-sintetis.test`, name: "Orang Level Dua", roles: ["marketing", role], branchIds: [c.branchId] }), role).toMatchObject({ ok: false, reason: "role_not_assignable" });
+    for (const tok of [onbTok, poTok, finTok]) for (const roles of [["marketing"], ["doctor"], ["owner"]]) {
+      await expect(draftInvitation(tok, c, input(c, roles)), roles[0]).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/permission denied for function vendor_console_onboarding_invite/) });
     }
-    expect((await h.admin.query(`select count(*)::int n from onboarding_invitation_drafts where tenant_id = $1`, [c.tenantId])).rows[0].n).toBe(0);
+    expect([await drafts(c), await invitations(c)]).toEqual([0, 0]);
   });
 
-  it("a draft has no token; the Owner confirms it into a normal invitation the invitee accepts; Admin Pusat cannot confirm", async () => {
+  it("and the function itself refuses and audits, should a later migration grant it again: the kind is outside the grant", async () => {
     const c = await clinic();
-    const e = `dokter${++n}@klinik-sintetis.test`;
-    const d = await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: e, name: "Dokter Baru", roles: ["doctor"], branchIds: [c.branchId] });
-    expect(d.ok).toBe(true);
-    const draftId = (d as { data: { id: string } }).data.id;
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: e, name: "Dokter Baru", roles: ["doctor"], branchIds: [c.branchId] })).toMatchObject({ ok: false, reason: "draft_open" });
-    // Not a staff invitation yet: nothing to accept.
-    expect((await h.admin.query(`select count(*)::int n from staff_invitations where tenant_id = $1 and email = $2`, [c.tenantId, e])).rows[0].n).toBe(0);
-    expect(await asOwner(c, (db) => grantStatus(db))).toMatchObject({ drafts: [{ id: draftId, email: e, roles: ["doctor"], drafted_by: "Sari Onboarding" }] });
-    expect(await code(asAdmin(c, (db) => confirmDraft(db, draftId)))).toBe("ERR_FORBIDDEN");
-    const { invitationId, token } = await asOwner(c, (db) => confirmDraft(db, draftId));
-    expect((await h.admin.query(`select invited_by, roles, state from staff_invitations where id = $1`, [invitationId])).rows[0]).toEqual({ invited_by: c.ownerStaff, roles: ["doctor"], state: "pending" });
-    expect((await h.admin.query(`select state, invitation_id from onboarding_invitation_drafts where id = $1`, [draftId])).rows[0]).toEqual({ state: "confirmed", invitation_id: invitationId });
-    expect(await code(asOwner(c, (db) => confirmDraft(db, draftId)))).toBe("ERR_NOT_FOUND");
-    expect(await lookupInvite(app, token)).toMatchObject({ email: e, roles: ["doctor"] });
-    expect(await acceptWithNewAccount(app, auth, token, PASSPHRASE)).toMatchObject({ tenantId: c.tenantId });
-    expect((await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and reason_code = 'onboarding_draft_confirmed'`, [c.tenantId])).rows).toHaveLength(1);
+    const d = input(c);
+    // As the database owner, who may execute every function: only the body is left to say no.
+    const r = (await h.admin.query(`select vendor_console_onboarding_invite($1, $2, $3, $4, $5, $6, $7) as r`, [onbTok, IP, c.tenantId, d.email, d.name, d.roles, d.branchIds])).rows[0].r;
+    expect(r).toMatchObject({ ok: false, code: "ERR_FORBIDDEN", reason: "not_in_grant" });
+    expect(await lastAction()).toMatchObject({ action: "onboarding_write", outcome: "denied", reason_code: "not_in_grant_staff_invitations", tenant_id: c.tenantId });
+    expect((await h.admin.query(`select reason_code from audit_events where tenant_id = $1 order by seq desc limit 1`, [c.tenantId])).rows[0].reason_code).toBe("not_in_grant_staff_invitations");
+    expect([await drafts(c), await invitations(c)]).toEqual([0, 0]);
   });
 
-  it("declined by the Owner; another tenant's Owner can neither see nor decide it; a draft whose email became a vendor account is not confirmed", async () => {
+  it("an old draft can be confirmed or declined by nobody; its own Owner still reads it, another clinic's Owner does not", async () => {
     const c = await clinic();
     const other = await clinic();
-    const d1 = ((await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `cs${++n}@klinik-sintetis.test`, name: "CS Pusat", roles: ["central_cs"], branchIds: [] })) as { data: { id: string } }).data.id;
-    expect(await asOwner(other, (db) => grantStatus(db))).toMatchObject({ drafts: [] });
-    expect(await code(asOwner(other, (db) => confirmDraft(db, d1)))).toBe("ERR_NOT_FOUND");
-    expect(await code(asOwner(other, (db) => declineDraft(db, d1)))).toBe("ERR_NOT_FOUND");
-    await asOwner(c, (db) => declineDraft(db, d1));
-    expect((await h.admin.query(`select state from onboarding_invitation_drafts where id = $1`, [d1])).rows[0].state).toBe("declined");
-    expect(await code(asOwner(c, (db) => declineDraft(db, d1)))).toBe("ERR_NOT_FOUND");
-    // The email turns into a vendor staff account after drafting: confirming is refused.
-    const e2 = `nanti${++n}@vendor-sintetis.test`;
-    const d2 = ((await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: e2, name: "Calon Vendor", roles: ["marketing"], branchIds: [] })) as { data: { id: string } }).data.id;
-    const acc = await account(true, e2);
-    const op = await owner.connect();
-    try {
-      await createVendorStaff(op, caller(PO), acc, "Calon Vendor", ["support"]);
-    } finally {
-      op.release();
+    const d = await oldDraft(c);
+    for (const act of [(db: pg.PoolClient): Promise<unknown> => db.query(`select onboarding_draft_confirm($1, $2)`, [d, "x".repeat(64)]), (db: pg.PoolClient): Promise<unknown> => db.query(`select onboarding_draft_decline($1)`, [d])]) {
+      for (const [who, at] of [[asOwner, c], [asAdmin, c], [asOwner, other]] as const) expect(await code(who(at, act))).toBe("42501");
     }
-    expect(await code(asOwner(c, (db) => confirmDraft(db, d2)))).toBe("ERR_FORBIDDEN");
+    expect((await h.admin.query(`select state, invitation_id from onboarding_invitation_drafts where id = $1`, [d])).rows[0]).toEqual({ state: "draft", invitation_id: null });
+    expect(await invitations(c)).toBe(0);
+    expect(await asOwner(c, (db) => grantStatus(db))).toMatchObject({ drafts: [{ id: d, roles: ["marketing"], drafted_by: "Sari Onboarding" }] });
+    expect(await asOwner(other, (db) => grantStatus(db))).toMatchObject({ drafts: [] });
   });
 
-  it("an email that becomes a vendor account after the Owner confirmed cannot accept the invitation (TEN-13)", async () => {
+  it("an email that becomes a vendor account after the Owner invited it cannot accept the invitation (TEN-13)", async () => {
     const c = await clinic();
     const e = `kemudian${++n}@vendor-sintetis.test`;
-    const d = ((await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: e, name: "Calon Vendor Dua", roles: ["marketing"], branchIds: [] })) as { data: { id: string } }).data.id;
-    const { token } = await asOwner(c, (db) => confirmDraft(db, d));
+    await asOwner(c, (db) => invite(db, { email: e, name: "Calon Vendor Dua", roles: ["marketing"], branchIds: [] }));
     const acc = await account(true, e);
     const op = await owner.connect();
     try {
@@ -496,29 +451,13 @@ describe("draft invitations (TEN-13)", () => {
     // memberships_vendor_guard (IAM-10) refuses it — the message pins the cause.
     await expect(app.query(`select * from staff_invite_accept($1, $2)`, [hash, acc])).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/membership not allowed for this account/) });
     expect((await h.admin.query(`select count(*)::int n from memberships where tenant_id = $1 and account_id = $2`, [c.tenantId, acc])).rows[0].n).toBe(0);
-    expect(token).toBeTruthy();
-  });
-
-  it("drafting needs an active grant covering invitations, the step-up, valid input and this tenant's branches", async () => {
-    const c = await clinic();
-    const other = await clinic();
-    const ok = { email: `x${++n}@klinik-sintetis.test`, name: "Orang Baru", roles: ["nurse"], branchIds: [c.branchId] };
-    expect(await draftInvitation(consoleDb, as(await session(ONB, "30 minutes")), c.tenantId, ok)).toMatchObject({ ok: false, reason: "totp_not_verified" });
-    expect(await draftInvitation(consoleDb, as(finTok), c.tenantId, ok)).toMatchObject({ ok: false, reason: "role_not_held" });
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { ...ok, branchIds: [other.branchId] })).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { ...ok, branchIds: [] })).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { ...ok, email: "bukan email" })).toMatchObject({ ok: false, code: "ERR_INVALID_INPUT" });
-    const ownerEmail = (await h.admin.query(`select email from auth_user where id = $1`, [c.ownerAcc])).rows[0].email;
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, { ...ok, email: ownerEmail })).toMatchObject({ ok: false, reason: "already_member" });
-    await ageGrant(c.tenantId, 31);
-    expect(await draftInvitation(consoleDb, as(onbTok), c.tenantId, ok)).toMatchObject({ ok: false, reason: "grant_not_active" });
   });
 });
 
 describe("history and privileges", () => {
   it("grants only end or renew once; drafts are decided once; no application role reads either table", async () => {
     const c = await clinic();
-    const d = ((await draftInvitation(consoleDb, as(onbTok), c.tenantId, { email: `h${++n}@klinik-sintetis.test`, name: "Orang Riwayat", roles: ["marketing"], branchIds: [] })) as { data: { id: string } }).data.id;
+    const d = await oldDraft(c);
     for (const q of [`update onboarding_grants set expires_at = expires_at + interval '90 days' where tenant_id = '${c.tenantId}'`,
       `delete from onboarding_grants where tenant_id = '${c.tenantId}'`,
       `update onboarding_invitation_drafts set roles = '{owner}' where id = '${d}'`,
@@ -530,7 +469,7 @@ describe("history and privileges", () => {
       `update onboarding_invitation_drafts set roles = '{doctor}' where id = '${d}'`]) {
       await expect(h.admin.query(q), q).rejects.toMatchObject({ code: "42501" });
     }
-    await asOwner(c, (db) => declineDraft(db, d));
+    await h.admin.query(`update onboarding_invitation_drafts set state = 'declined', decided_at = now(), decided_by_staff = $2 where id = $1`, [d, c.ownerStaff]);
     await expect(h.admin.query(`update onboarding_invitation_drafts set state = 'declined', decided_at = now() where id = $1`, [d])).rejects.toMatchObject({ code: "42501" });
     await expect(h.admin.query(`update onboarding_invitation_drafts set state = 'confirmed' where id = $1`, [d])).rejects.toMatchObject({ code: expect.stringMatching(/42501|23514/) });
     for (const t of ["onboarding_grants", "onboarding_invitation_drafts"]) {
@@ -538,6 +477,9 @@ describe("history and privileges", () => {
       await expect(consoleDb.query(`select 1 from ${t} limit 1`)).rejects.toMatchObject({ code: "42501" });
     }
     await expect(app.query(`select vendor_console_onboarding_access('a','b',null,'catalog')`)).rejects.toMatchObject({ code: "42501" });
-    await expect(consoleDb.query(`select onboarding_draft_confirm($1, $2)`, [d, "0".repeat(64)])).rejects.toMatchObject({ code: "42501" });
+    for (const pool of [app, consoleDb]) {
+      await expect(pool.query(`select onboarding_draft_confirm($1, $2)`, [d, "0".repeat(64)])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query(`select onboarding_draft_decline($1)`, [d])).rejects.toMatchObject({ code: "42501" });
+    }
   });
 });

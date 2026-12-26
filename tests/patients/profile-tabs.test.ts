@@ -8,11 +8,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
+import { CommandError } from "../../src/lib/command";
+import { flagComplaint, takeComplaint } from "../../src/modules/clinical/complaints/complaints";
+import { openComplaintHandler } from "../../src/modules/clinical/complaints/followed";
 import { openExam, saveExam } from "../../src/modules/clinical/exam/exam";
+import { patientCautions } from "../../src/modules/clinical/intake/intake";
+import { listMedia } from "../../src/modules/clinical/media/media";
+import { patientPlans } from "../../src/modules/clinical/plans/plans";
+import { patientProgress } from "../../src/modules/clinical/progress/progress";
+import { sessionsLeft } from "../../src/modules/packages/sessions-left";
+import { PROFILE_READERS as ROLES } from "../../src/modules/patients/profile";
+import { lastSessions } from "../../src/modules/treatment/record";
 import { addRecordAddendum, signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { mergePatients, unmergePatients } from "../../src/modules/patients/merge/merge";
-import { contactView, CONTACT_MASKED, loadTabs, type Tabs } from "../../src/app/(app)/pasien/[id]/tabs";
+import { CAUTION_READERS, contactView, CONTACT_MASKED, loadTabs, NURSES, overviewParts, profileTabs, tabOf, type Tabs } from "../../src/app/(app)/pasien/[id]/tabs";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
 
@@ -71,6 +81,7 @@ const R: Partial<Record<Role, P>> = {};
 let BFO: P; let BOWN: P; let BFIN: P; let BDOC: P;
 let patientId: string;
 let examId: string;
+let visitId: string;
 
 beforeAll(async () => {
   h = await createHarness();
@@ -78,7 +89,7 @@ beforeAll(async () => {
   owner = testPool({ connectionString: h.ownerUrl(), max: 2 });
   A = await tenant();
   B = await tenant();
-  for (const r of ["owner", "finance", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "records_officer", "facility_head", "pharmacist"] as Role[]) {
+  for (const r of ["owner", "finance", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist", "admin_pusat", "records_officer", "facility_head", "pharmacist"] as Role[]) {
     R[r] = await person(A, r);
   }
   BFO = await person(B, "fo_cashier");
@@ -95,6 +106,7 @@ beforeAll(async () => {
     `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - interval '1 day') returning id`,
     [A.tenantId, A.b1, patientId, R.fo_cashier!.staffId],
   )).rows[0].id as string;
+  visitId = visit;
   ({ examId } = await as(R.doctor!, (db) => openExam(db, key(), visit)));
   await as(R.doctor!, (db) => saveExam(db, key(), examId, {
     subjective: "Jerawat di dagu", objective: "Papul di dagu", assessment: "Akne vulgaris ringan", plan_note: "Kontrol dua minggu", icd10_codes: ["L70.0"], vitals: {},
@@ -110,17 +122,17 @@ afterAll(async () => {
 describe("Profil Pasien 360° tabs per role (07)", () => {
   it("each role gets exactly the tabs its readers admit", async () => {
     const expected: Partial<Record<Role, Record<string, string>>> = {
-      owner: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      finance: { visits: "none", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "none" },
-      manager: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      fo_cashier: { visits: "ok", records: "none", prescriptions: "none", packages: "ok", invoices: "ok", conversations: "ok" },
-      central_cs: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "ok" },
-      bc: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "ok" },
-      doctor: { visits: "ok", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      nurse: { visits: "ok", records: "none", prescriptions: "none", packages: "none", invoices: "none", conversations: "none" },
-      records_officer: { visits: "none", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      facility_head: { visits: "none", records: "ok", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
-      pharmacist: { visits: "none", records: "none", prescriptions: "ok", packages: "none", invoices: "none", conversations: "none" },
+      owner: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      finance: { visits: "none", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "none" },
+      manager: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      fo_cashier: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "ok", paidNotDone: "ok", invoices: "ok", conversations: "ok" },
+      central_cs: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "ok" },
+      bc: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "ok" },
+      doctor: { visits: "ok", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      nurse: { visits: "ok", records: "none", treatments: "none", prescriptions: "none", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      records_officer: { visits: "none", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      facility_head: { visits: "none", records: "ok", treatments: "ok", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
+      pharmacist: { visits: "none", records: "none", treatments: "none", prescriptions: "ok", packages: "none", paidNotDone: "none", invoices: "none", conversations: "none" },
     };
     for (const [role, want] of Object.entries(expected)) expect(kinds(await tabs(R[role as Role]!, patientId)), role).toEqual(want);
   });
@@ -158,6 +170,72 @@ describe("Profil Pasien 360° tabs per role (07)", () => {
     expect(await recordViews(examId)).toBe(before + 2); // the two doctor opens above
   });
 
+  it("only the open tab is read: the overview and the other tabs open no record, Rekam Medis does", async () => {
+    const before = await recordViews(examId);
+    const show = (role: Role, section?: string) => { const t = tabOf(profileTabs(role), section); return as(R[role]!, (db) => loadTabs(db, role, patientId, R[role]!.branch ?? null, t.sections)); };
+    expect((await show("doctor")).records.kind).toBe("none");
+    expect((await show("doctor", "persetujuan")).records.kind).toBe("none");
+    const money = await show("fo_cashier", "tagihan");
+    expect([money.packages.kind, money.invoices.kind, money.visits.kind]).toEqual(["ok", "ok", "none"]);
+    expect(await recordViews(examId)).toBe(before);
+    expect((await show("doctor", "resep")).records.kind).toBe("ok");
+    expect(await recordViews(examId)).toBe(before + 1);
+    // An address that names a section of another role opens the overview and reads no record.
+    expect((await show("fo_cashier", "rekam-medis")).records.kind).toBe("none");
+  });
+
+  it("the tabs of a role hold each of its sections once, the overview first; an unknown section opens the overview", () => {
+    const of = (role: Role) => profileTabs(role).map((t) => `${t.label}: ${t.sections.join(" ")}`);
+    expect(of("doctor")).toEqual(["Ringkasan: ringkasan dokter-utama catatan-layanan", "Kunjungan: kunjungan", "Rencana: rencana rutinitas", "Rekam Medis: rekam-medis tindakan resep surat salinan", "Foto & Dokumen: foto", "Paket & Saldo: paket-saldo", "Persetujuan: persetujuan", "Data Diri: data-diri wali"]);
+    expect(of("manager")).toEqual(["Ringkasan: ringkasan dokter-utama catatan-layanan bc-pendamping", "Kunjungan: kunjungan", "Paket & Tagihan: paket-saldo belum-dikerjakan tagihan voucher", "Persetujuan: persetujuan", "Komunikasi: komunikasi", "Data Diri: data-diri wali halaman-pasien sumber diajak-oleh"]);
+    // A role without a card of its own opens on the civil data.
+    expect(of("records_officer")[0]).toBe("Ringkasan: ringkasan data-diri wali");
+    expect(of("pharmacist")[0]).toBe("Ringkasan: ringkasan data-diri wali");
+    const withLog = ROLES.filter((r) => profileTabs(r).some((t) => t.sections.includes("riwayat-akses")));
+    expect(withLog).toEqual(["owner", "facility_head"]);
+    const tabs = profileTabs("fo_cashier");
+    expect(tabOf(tabs, "tagihan").id).toBe("paket-saldo");
+    for (const x of [undefined, "", "rekam-medis", "constructor"]) expect(tabOf(tabs, x).id).toBe("ringkasan");
+  });
+
+  it("AU-front-5: every saved address opens the tab that holds its section, also where it moved to Data Diri", () => {
+    for (const role of ROLES) {
+      const tabs = profileTabs(role), all = tabs.flatMap((t) => t.sections);
+      expect(new Set(all).size, role).toBe(all.length);
+      for (const s of all) expect(tabOf(tabs, s).sections, `${role} ${s}`).toContain(s);
+      expect(all, role).toContain("data-diri");
+      expect(tabs[0].id, role).toBe("ringkasan");
+    }
+    expect(tabOf(profileTabs("fo_cashier"), "halaman-pasien").label).toBe("Data Diri");
+  });
+
+  it("AU-front-5: a card of the overview stands only for a role its reader already admits; the others are refused by the database", async () => {
+    const admitted = async (role: Role, fn: (db: pg.PoolClient) => Promise<unknown>) => as(R[role]!, fn).then(() => true, (e) => { if (e instanceof CommandError) return false; throw e; });
+    for (const role of ROLES.filter((r) => R[r])) {
+      const cards = overviewParts(role), nurse = NURSES.includes(role);
+      const progress = await admitted(role, (db) => patientProgress(db, patientId)), last = await admitted(role, (db) => lastSessions(db, visitId));
+      const plans = await admitted(role, (db) => patientPlans(db, patientId)), left = await admitted(role, (db) => sessionsLeft(db, [patientId]));
+      const photos = await admitted(role, (db) => listMedia(db, patientId));
+      expect([role, cards.includes("tindakan-terakhir")]).toEqual([role, nurse ? last : progress]);
+      expect([role, cards.includes("rencana-ringkas")]).toEqual([role, (plans && role !== "fo_cashier") || (nurse && left)]); // the desk opens the plan in its own tab
+      if (cards.includes("foto-terakhir")) expect([role, photos]).toEqual([role, true]);
+      expect([role, CAUTION_READERS.includes(role)]).toEqual([role, await admitted(role, (db) => patientCautions(db, patientId))]);
+      const t = await tabs(R[role]!, patientId);
+      expect([role, cards.includes("paket-tagihan")]).toEqual([role, t.invoices.kind === "ok" && t.packages.kind === "ok"]);
+      if (cards.includes("kunjungan-terakhir")) expect([role, t.visits.kind]).toEqual([role, "ok"]);
+    }
+  });
+
+  it("AU-front-5: an open complaint names its handler only to whoever may read it; the desk learns only that there is one", async () => {
+    expect(await as(R.fo_cashier!, (db) => openComplaintHandler(db, patientId))).toBeNull();
+    const { taskId } = await as(R.doctor!, (db) => flagComplaint(db, key(), { patientId, kind: "klinis", source: "staff_flag", summary: "Kemerahan rahasia", triage: "kuning" }));
+    await as(R.facility_head!, (db) => takeComplaint(db, key(), taskId));
+    const name = (await h.admin.query(`select display_name from staff where id = $1`, [R.facility_head!.staffId])).rows[0].display_name as string;
+    expect(await as(R.nurse!, (db) => openComplaintHandler(db, patientId))).toMatchObject({ id: taskId, work: { by: name } });
+    for (const role of ["fo_cashier", "manager", "central_cs"] as Role[]) expect(await as(R[role]!, (db) => openComplaintHandler(db, patientId)), role).toEqual({ id: null, work: null });
+    for (const p of [BFO, BDOC]) expect(await as(p, (db) => openComplaintHandler(db, patientId)), p.role).toBeNull();
+  });
+
   it("another tenant's owner, finance, doctor and FO get nothing for this patient id on any tab", async () => {
     const empty = (t: Tabs) => Object.entries(t).every(([, v]) => v.kind === "none" || v.kind === "unavailable"
       || (v.kind === "ok" && (Array.isArray(v.data) ? v.data.length === 0 : "rows" in (v.data as object) ? (v.data as { rows: unknown[] }).rows.length === 0 : false)));
@@ -171,7 +249,8 @@ describe("Profil Pasien 360° tabs per role (07)", () => {
   });
 
   it("FO without an active branch: the cashier tabs say so instead of failing", async () => {
-    const t = await as(R.fo_cashier!, (db) => loadTabs(db, "fo_cashier", patientId, null));
+    const fo = R.fo_cashier!, ctx = await resolveContext(app, fo.acc, { tenantId: fo.tenantId, actingRole: "fo_cashier", activeBranchId: fo.branch });
+    const t = await withTenantContext(app, { ...ctx, activeBranchId: undefined }, (db) => loadTabs(db, "fo_cashier", patientId, null));
     expect(t.invoices.kind).toBe("unavailable");
   });
 

@@ -1,11 +1,11 @@
 // T-129 + HYG-024 (PR-87, 19 §3, TEN-17): DEL-2 cross-tenant isolation cases for
-// /vendor/integrasi, /vendor/audit, and modules/vendor/console/audit.export.
+// /vendor/audit, and modules/vendor/console/audit.export.
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { VENDOR_GROUP_ROLE } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { exportVendorActionsCsv } from "../../../src/modules/vendor/console/audit.export";
-import { listVendorActions, readIntegrations } from "../../../src/modules/vendor/console/console";
+import { listVendorActions } from "../../../src/modules/vendor/console/console";
 import { cancelLifecycle, decideLifecycle, listLifecycle, requestLifecycle } from "../../../src/modules/vendor/lifecycle/lifecycle";
 import { defineCases, type IsolationEnv, type Json } from "../case";
 
@@ -118,7 +118,7 @@ async function seedVictimAction(env: IsolationEnv): Promise<void> {
   );
 }
 
-// HYG-AUDIT-2 G-04 (Detail Tenant › Siklus Hidup): a support account asks tenant B's exit once per victim; the request id and
+// HYG-AUDIT-2 G-04 (Detail Klinik › Siklus Hidup): a support account asks tenant B's exit once per victim; the request id and
 // its reason are B secrets. `/vendor/tenant/[id]` itself is an exempt platform page (surfaces.ts), so the lifecycle reader is
 // checked inside the `/vendor/audit` case, whose actor filter is the same tenant id: as A the list is empty and names neither
 // B nor the request; as B (positive control) it returns the request. The decide / cancel entry points never touch a billing
@@ -161,29 +161,6 @@ async function lifecycleChecks(env: IsolationEnv, vc: VendorCtx): Promise<Json> 
 }
 
 export default defineCases(
-  {
-    kind: "route",
-    id: "/vendor/integrasi",
-    expect: "filtered",
-    marker: (env) => env.victim.legalName,
-    async run(env) {
-      await seedVictimAction(env);
-      return withVendorCtx(env, async (vc) => {
-        // clinic_app must never have EXECUTE on vendor_console_integrations
-        await env.app.query(`select vendor_console_integrations($1, $2, $3::uuid)`, [vc.supTok, IP, env.victim.tenantId]).then(
-          () => {
-            throw new Error("clinic_app unexpectedly executed vendor_console_integrations");
-          },
-          (e: { code?: string }) => {
-            if (e.code !== "42501") throw e;
-          },
-        );
-        const r = await readIntegrations(vc.db, { token: vc.supTok, ip: IP }, env.actor.tenantId);
-        if (!r.ok) return { status: 403, body: JSON.parse(JSON.stringify(r)) as Json };
-        return { status: 200, body: JSON.parse(JSON.stringify(r.data)) as Json };
-      });
-    },
-  },
   {
     kind: "route",
     id: "/vendor/audit",

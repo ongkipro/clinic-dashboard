@@ -30,6 +30,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { credentialValid, decideCredential, recordCredential } from "../../../src/modules/org/licences/licences";
 import { createHarness, type Harness } from "../../../tests/rls/harness";
 import { stepUpForTests } from "../../../tests/support/step-up";
+import { pngNaming } from "../../support/whole-png";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
 
@@ -53,15 +54,7 @@ async function person(role: Role, name: string): Promise<P> {
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
 const key = () => crypto.randomUUID();
-function png(w: number, hgt: number, salt = 0): Buffer {
-  const b = Buffer.alloc(80 + salt);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8);
-  b.write("IHDR", 12, "latin1");
-  b.writeUInt32BE(w, 16);
-  b.writeUInt32BE(hgt, 20);
-  return b;
-}
+const png = pngNaming;
 
 let OWN: P; let AP: P; let FH: P; let DOC: P; let NUR: P; let BC: P; let FO: P; let RO: P;
 let toxin: string; let filler: string; let peel: string;

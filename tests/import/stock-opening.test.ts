@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import type { ActingContext } from "../../src/modules/org/identity";
 import { wibDay as day } from "../support/dates";
+import { meet } from "../support/held";
 
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
@@ -210,7 +211,7 @@ describe("GAP-07 opening stock import: roles, branches and tenants", () => {
     expect(await dry(OWN, csv(`GEL-AWAL,R-1,${day(300)},1,40,`))).toMatchObject({ error: expect.stringMatching(/^Hanya Apoteker atau Pembelian/) });
     expect(await act.applyStockAction({}, await form(PH, { sheet: csv(`GEL-AWAL,R-1,${day(300)},1,40,`), key: crypto.randomUUID(), synthetic: "on" }, true))).toMatchObject({ error: STALE_CONTEXT });
     expect(await act.applyStockAction({}, await form(PH, { sheet: csv(`GEL-AWAL,R-1,${day(300)},1,40,`), key: "x", synthetic: "on" }))).toMatchObject({ error: expect.stringMatching(/kedaluwarsa/) });
-    expect(await act.applyStockAction({}, await form(PH, { sheet: csv(`GEL-AWAL,R-1,${day(300)},1,40,`), key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/sintetis/) });
+    expect(await act.applyStockAction({}, await form(PH, { sheet: csv(`GEL-AWAL,R-1,${day(300)},1,40,`), key: crypto.randomUUID() }))).toMatchObject({ error: expect.stringMatching(/data contoh/) });
     expect(await batchCount(A, "R-%")).toBe(0);
   });
 
@@ -218,6 +219,14 @@ describe("GAP-07 opening stock import: roles, branches and tenants", () => {
     const r = await dry(PH, csv(`GEL-AWAL,PB-1,${day(300)},1,40,`), A.b2);
     expect(r.stock).toBeTruthy(); // planned at its active branch b1
     await expect(as(PH, (db) => db.query(`select stock_opening_open($1)`, [A.b2]))).rejects.toThrow(/^ERR_FORBIDDEN/);
+  });
+
+  it("the same sheet applied twice at the same moment (two keys): the stock comes in once", async () => {
+    const rows = (readStockSheet(csv(`GEL-AWAL,TW-1,${day(300)},1,40,`)) as unknown as { rows: never[] }).rows;
+    const out = await meet(h.admin, A.tenantId, () => [PU, PU].map((p) => as(p, (db) => applyStockImport(db, crypto.randomUUID(), A.b1, rows, { rows: 1, newItems: 0, valueIdr: "40" })).then(() => "ok", (e) => (e as { code: string }).code)));
+    expect(out.filter((x) => x === "ok")).toHaveLength(1);
+    expect(out.find((x) => x !== "ok")).toMatch(/^ERR_/); // told, not a crash
+    expect(await batchCount(A, "TW-%")).toBe(1);
   });
 
   it("cross-tenant: A's codes are unknown to B; A's purchasing cannot name B's branch; nothing of B moves", async () => {

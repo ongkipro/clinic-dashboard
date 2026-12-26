@@ -9,13 +9,13 @@
 //     A's own branch and no reader is asked about B; nothing of B (amount, shift id, branch id and name, cashier name) appears in either answer A receives (the 404 body carries the ?cabang= one).
 // route kind "not-found": the by-id selector answers 404 for another tenant's shift.
 import { summaryIn } from "../../../src/app/(app)/hari-ini/ringkasan/load";
-import { withTenantContext } from "../../../src/db/rls/context";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
-import { getShift, myShift, openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
+import { myShift, openShift, submitShiftCount } from "../../../src/modules/cashier/shifts/shifts";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { asStaff } from "../as-staff";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -37,12 +37,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   accOf.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
-  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
-  const acc = await member(env, tenantId, branchId, role);
-  const ctx = await resolveContext(env.app, acc, { tenantId, actingRole: role, activeBranchId: role === "owner" ? undefined : branchId });
-  return withTenantContext(env.app, ctx, (db) => fn(db as never));
-}
+const as = asStaff(member);
 
 let runs = 0;
 type Seed = { shift: string; amount: number; cashier: string };
@@ -62,7 +57,8 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   // the FO's previous open shift (if any) is closed first with an exact count; then a fresh shift with one sale of a unique amount (qty × 10.007)
   const mine = await as(env, t, b, "fo_cashier", (db) => myShift(db));
   if (mine && mine.state === "open") {
-    const exp = (await as(env, t, b, "fo_cashier", (db) => getShift(db, mine.id))).expected.find((e) => e.method === "cash")!.expected;
+    // read by the test's own connection: the cashier of an open shift is never told it (0197)
+    const exp = Number((await env.owner.query(`select expected from cash_shift_expected($1, $2) where method = 'cash'`, [t, mine.id])).rows[0].expected);
     await as(env, t, b, "fo_cashier", (db) => submitShiftCount(db, k(), mine.id, { countedCash: exp }));
   }
   const { shiftId } = await as(env, t, b, "fo_cashier", (db) => openShift(db, k(), { openingFloat: 0 }));

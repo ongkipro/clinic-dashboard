@@ -11,8 +11,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({ ctx: null as unknown, sql: [] as string[], calls: [] as string[], rows: ((): unknown[] => []) as (sql: string) => unknown[], fail: null as null | { code: string } }));
+vi.mock("next/server", async (load) => ({ ...(await load<typeof import("next/server")>()), connection: async () => undefined }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", () => ({
@@ -49,36 +50,35 @@ describe("models", () => {
     expect(m.utilization(null)).toBe("Belum ada jadwal kerja");
     expect(m.PERIOD.test("2026-13")).toBe(false);
   });
-  it("Jadwal Saya: every day of the window, leave marked, appointments by Jakarta day in time order, breaks hidden", async () => {
+  it("Jadwal Saya: every day of the window, leave marked, appointments by the day of their own branch in time order, breaks hidden", async () => {
     const m = await import("../../src/app/(app)/saya/jadwal/model");
     const d = m.mySchedule({
       from: "2026-11-20", to: "2026-11-22",
-      shifts: [{ date: "2026-11-20", starts: "09:00", ends: "17:00", kind: "work", branch: "A" }, { date: "2026-11-20", starts: "12:00", ends: "13:00", kind: "break", branch: "A" }],
+      shifts: [{ date: "2026-11-20", starts: "09:00", ends: "17:00", kind: "work", branch: "A", timezone: "Asia/Jakarta" }, { date: "2026-11-20", starts: "12:00", ends: "13:00", kind: "break", branch: "A", timezone: "Asia/Jakarta" }],
       leave: [{ from: "2026-11-21", to: "2026-11-21", kind: "sick", branch: "A" }],
       appointments: [
-        { startsAt: new Date("2026-11-20T05:00:00Z"), endsAt: new Date("2026-11-20T06:00:00Z"), service: "Facial", patient: "P2", state: "booked" },
-        { startsAt: new Date("2026-11-20T02:00:00Z"), endsAt: new Date("2026-11-20T03:00:00Z"), service: "Peeling", patient: "P1", state: "booked" },
-        { startsAt: new Date("2026-11-21T17:30:00Z"), endsAt: new Date("2026-11-21T18:00:00Z"), service: "X", patient: "P3", state: "booked" }, // 22 Nov WIB
+        { startsAt: new Date("2026-11-20T05:00:00Z"), endsAt: new Date("2026-11-20T06:00:00Z"), service: "Facial", patient: "P2", state: "booked", id: "P2", branch: "A", timezone: "Asia/Jakarta" },
+        { startsAt: new Date("2026-11-20T02:00:00Z"), endsAt: new Date("2026-11-20T03:00:00Z"), service: "Peeling", patient: "P1", state: "booked", id: "P1", branch: "B", timezone: "Asia/Jayapura" },
+        { startsAt: new Date("2026-11-21T17:30:00Z"), endsAt: new Date("2026-11-21T18:00:00Z"), service: "X", patient: "P3", state: "booked", id: "P3", branch: "A", timezone: "Asia/Jakarta" }, // 22 Nov WIB
+        { startsAt: new Date("2026-11-21T15:30:00Z"), endsAt: new Date("2026-11-21T16:00:00Z"), service: "X", patient: "P4", state: "booked", id: "P4", branch: "B", timezone: "Asia/Jayapura" }, // 22 Nov WIT, still 21 Nov WIB
       ],
     });
     expect(d.map((x) => x.date)).toEqual(["2026-11-20", "2026-11-21", "2026-11-22"]);
     expect(d[0].shifts).toHaveLength(1);
     expect(d[0].appointments.map((a) => a.patient)).toEqual(["P1", "P2"]);
     expect(d[1].leave).toEqual({ kind: "sick", branch: "A" });
-    expect(d[2].appointments.map((a) => a.patient)).toEqual(["P3"]);
+    expect(d[2].appointments.map((a) => a.patient)).toEqual(["P4", "P3"]);
   });
-  it("Notifikasi: subject links only for pages that exist, never for a malformed id", async () => {
-    const { subjectHref } = await import("../../src/app/(app)/saya/notifikasi/links");
+  it("Notifikasi: subject links only for a role the page admits, never for a malformed id (that each page exists: tests/notifications/links.test.ts)", async () => {
+    const { subjectLink } = await import("../../src/app/(app)/saya/notifikasi/links");
     const id = "00000000-0000-4000-8000-000000000099";
-    expect(subjectHref("approval", id)).toBe(`/persetujuan/${id}`);
-    expect(subjectHref("staff_credential", id)).toBe("/staf?segmen=kredensial");
-    expect(subjectHref("tenant_lifecycle", id)).toBeNull();
-    expect(subjectHref("approval", "../x")).toBeNull();
-    // every by-id link lands on an existing [id] page (no dead links)
-    for (const kind of ["approval", "clinical_request", "complaint_task", "clinical_incident", "patient"]) {
-      const dir = subjectHref(kind, id)!.replace(id, "[id]");
-      expect(existsSync(join(ROOT, "src/app/(app)", dir, "page.tsx")), dir).toBe(true);
-    }
+    const href = (subjectKind: string, role: string, subjectId = id) => subjectLink({ type: "x", subjectKind, subjectId, branchId: null }, { role }).href;
+    expect(href("approval", "owner")).toBe(`/persetujuan/${id}`);
+    expect(href("approval", "fo_cashier")).toBeNull();
+    expect(href("staff_credential", "facility_head")).toBe("/staf?segmen=kredensial");
+    expect(href("staff_credential", "nurse")).toBeNull();
+    expect(href("tenant_lifecycle", "owner")).toBeNull();
+    expect(href("approval", "owner", "../x")).toBeNull();
   });
   it("Tampilan: the switch writes the device key and toggles the reduce-transparency class DESIGN.md styles", async () => {
     const p = await import("../../src/app/(app)/saya/tampilan/prefs");
@@ -103,16 +103,15 @@ describe("models", () => {
     p.applyStoredReduce(s, root);
     expect(classes.size).toBe(0);
     const layout = readFileSync(join(ROOT, "src/app/(app)/layout.tsx"), "utf8");
-    expect(layout).toMatch(/<Shell \{\.\.\.data\.context\}><ApplyTampilan \/>/);
+    expect(layout).toMatch(/<Shell \{\.\.\.data\.context\}>\s*<ApplyTampilan \/>/);
   });
   it("Matriks: every approval type once, with its approvers in words and the tuning setting", async () => {
     const { matrix, TYPE_SETTING } = await import("../../src/app/(app)/persetujuan/matriks/model");
     const { APPROVAL_TYPES } = await import("../../src/modules/approvals/inbox");
     const { SETTING_BY_KEY } = await import("../../src/modules/settings/registry");
     const rows = matrix();
-    expect(rows.map((r) => r.type).sort()).toEqual(Object.keys(APPROVAL_TYPES).sort());
+    expect(rows.map((r) => r.type).sort()).toEqual(Object.keys(APPROVAL_TYPES).filter((x) => x !== "record_late_correction").sort()); // nobody can ask for one since 0169
     expect(rows.find((r) => r.type === "write_off")).toMatchObject({ approvers: "Owner", setting: null });
-    expect(rows.find((r) => r.type === "record_late_correction")!.approvers).toBe("Perekam Medis, Penanggung Jawab Klinik");
     for (const k of Object.values(TYPE_SETTING)) expect(SETTING_BY_KEY.get(k)?.kind, k).toBe("value");
   });
   it("Survei: weighted totals; no survey has no average (never 0)", async () => {
@@ -127,7 +126,7 @@ describe("models", () => {
     const { parseRupiah } = await import("../../src/app/(app)/staf/target/parse");
     expect(parseRupiah("Rp1.500.000")).toBe(1_500_000);
     expect(parseRupiah("1500000")).toBe(1_500_000);
-    for (const bad of ["1,5 juta", "-5", "1.5e6", "", "abc"]) expect(parseRupiah(bad), bad).toBeNaN();
+    for (const bad of ["500000.00", "500.00", ".", "1,5 juta", "-5", "1.5e6", "", "abc"]) expect(parseRupiah(bad), bad).toBeNaN();
   });
 });
 
@@ -141,7 +140,23 @@ describe("pages (server-rendered with fake context and database)", () => {
     expect(out).toContain("November 2026");
     expect(out).toContain("Rp30.000.000");
     expect(out).toContain("75% dari target");
-    expect(out).toContain("3 dari 5 rencana terpilih penuh");
+    expect(out).toContain("3 rencana terpilih penuh, target 5");
+  });
+  it("Target Saya: without a sales target the treatments and the commission lead, never \"Rp0\" as the headline (AU-people-settings-29)", async () => {
+    const me = (o: Record<string, unknown>, s: Record<string, unknown>) => (q: string) => (q.includes("target_mine") ? [{ r: { staff_id: "s", staff: "dr. Dua", is_bc: false, target: null, closing_value_actual: 0, branch_closing_value: null,
+      plans_actual: 0, attainment_bps: null, period: "2026-11", period_kind: "bulanan", period_start: "", period_end: "", ...o,
+      scorecard: { completed_services: 0, executed_minutes: 0, rostered_minutes: 0, utilization_bps: 5000, commission_gross: 0, commission_adjustments: 0, commission_net: 0, ...s } } }] : []);
+    const page = async () => text(await render(await import("../../src/app/(app)/saya/target/page"), sp()));
+    io.ctx = ctx("doctor", "b1");
+    io.rows = me({}, { completed_services: 12, commission_net: 450_000 });
+    const doctor = await page();
+    expect(doctor).toContain("12 tindakan");
+    expect(doctor).toContain("Komisi bersih Rp450.000");
+    expect(doctor).not.toMatch(/Rp0|closing|Target belum/);
+    io.rows = me({}, {});
+    const none = await page();
+    expect(none).toContain("Belum ada hasil");
+    expect(none).not.toContain("Rp0");
   });
   it("Target Saya: a role without own target (database refuses) gets the permission state", async () => {
     io.ctx = ctx("owner");
@@ -152,29 +167,93 @@ describe("pages (server-rendered with fake context and database)", () => {
     const row = (name: string, bc: boolean) => ({ staff_id: `00000000-0000-4000-8000-00000000000${bc ? 1 : 2}`, staff: name, is_bc: bc, target: null, closing_value_actual: 0,
       branch_closing_value: null, plans_actual: 0, attainment_bps: null, scorecard: { completed_services: 0, executed_minutes: 0, rostered_minutes: 0, utilization_bps: 5000, commission_gross: 0, commission_adjustments: 0, commission_net: 0 } });
     io.ctx = ctx("owner");
-    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "owner", period: "2026-11", period_kind: "bulanan", branch_id: null, can_set: true, rows: [row("BC Satu", true), row("Dokter Dua", false)] } }] : []);
+    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "owner", period: "2026-11", period_kind: "bulanan", branch_id: null, can_set: true, rows: [row("BC Satu", true), row("Dokter Dua", false)] } }] : s.includes("to_regprocedure") ? [{ t: false }] : []);
     const out = await render(await import("../../src/app/(app)/staf/target/page"), sp());
-    expect(io.sql).toEqual(["select target_list($1, $2) as r"]);
+    expect(io.sql).toContain("select target_list($1, $2) as r");
     expect(text(out)).toContain("BC Satu");
-    expect(text(out)).toContain("Target belum ditetapkan");
-    expect((out.match(/Tetapkan Target/g) ?? []).length).toBe(1);
-    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "manager", period: "2026-11", period_kind: "bulanan", branch_id: "b1", can_set: false, rows: [row("BC Satu", true)] } }] : []);
+    expect(text(out)).toContain("Belum ada");
+    // the table and the phone list hold the same rows (one is display:none): one button per BC in each, none for the doctor
+    expect(out.match(/aria-label="Tetapkan Target untuk [^"]*"/g)).toEqual(Array(2).fill('aria-label="Tetapkan Target untuk BC Satu"'));
+    // nobody worked yet: the scorecard keeps to who has work or a target, everyone behind the filter (AU-people-settings-28)
+    expect(text(out)).not.toContain("Dokter Dua");
+    expect(text(out)).toContain("2 lainnya belum punya hasil atau target");
+    expect(text(await render(await import("../../src/app/(app)/staf/target/page"), sp({ tampil: "semua" })))).toContain("Dokter Dua");
+    io.rows = (s) => (s.includes("target_list") ? [{ r: { role: "manager", period: "2026-11", period_kind: "bulanan", branch_id: "b1", can_set: false, rows: [row("BC Satu", true)] } }] : s.includes("to_regprocedure") ? [{ t: false }] : []);
     const m = await render(await import("../../src/app/(app)/staf/target/page"), sp());
     expect(m).not.toContain("Tetapkan Target");
     expect(text(m)).toContain("hanya lihat");
   });
-  it("Notifikasi: list of the caller's notifications; open ones get Tandai Selesai; empty open list offers Semua", async () => {
+  it("Notifikasi: rows are grouped per WIB day, newest first, under Hari ini, Kemarin or the date", async () => {
+    const { byDay } = await import("../../src/app/(app)/saya/notifikasi/days");
+    const at = (iso: string) => ({ createdAt: new Date(iso) });
+    const now = new Date("2026-11-20T18:00:00Z"); // 21 Nov 01.00 WIB
+    const rows = [at("2026-11-20T17:30:00Z"), at("2026-11-20T16:59:00Z"), at("2026-11-19T17:00:00Z"), at("2026-11-19T16:59:00Z")];
+    expect(byDay(rows, now).map((d) => [d.label, d.rows.length])).toEqual([["Hari ini", 1], ["Kemarin", 2], ["Kamis, 19 November 2026", 1]]);
+    expect(byDay(rows, now).flatMap((d) => d.rows)).toEqual(rows);
+    expect(byDay([], now)).toEqual([]);
+  });
+  it("Notifikasi: list of the caller's notifications; open ones get Tandai Selesai; an empty open list says all is done", async () => {
+    // The two counts of the page come from one query of their own.
+    const notices = (rows: Record<string, unknown>[], counts = { work: rows.length, news: 0 }) => (s: string) =>
+      s.includes("count(*) filter") ? [counts] : s.includes("from notifications") ? rows.map((r) => ({ news: false, is_open: !r.acknowledged_at && !r.settled_at, ...r })) : [];
     io.ctx = ctx("facility_head", "b1");
-    io.rows = (s) => (s.includes("from notifications") ? [
+    io.rows = notices([
       { id: "00000000-0000-4000-8000-000000000031", type: "credential_expiry", label: "STR/SIP hampir habis masa berlaku", subject_kind: "staff_credential", subject_id: "00000000-0000-4000-8000-000000000032", branch_id: "b1", created_at: new Date("2026-11-19T03:00:00Z"), acknowledged_at: null },
-    ] : []);
+    ]);
     const out = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
     expect(io.sql.every((s) => s.includes("from notifications"))).toBe(true);
     expect(text(out)).toContain("STR/SIP hampir habis masa berlaku");
     expect(out).toContain('href="/staf?segmen=kredensial"');
     expect(text(out)).toContain("Tandai Selesai");
-    io.rows = () => [];
-    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp()))).toContain("Tidak ada notifikasi yang belum selesai.");
+    // Rank 13: a decided request of the person says what it was about and opens their own request; a subject of another branch says where.
+    const REQ = "00000000-0000-4000-8000-000000000041";
+    const base = { created_at: new Date("2026-11-19T03:00:00Z"), acknowledged_at: null };
+    io.ctx = ctx("fo_cashier", "b1");
+    (io.ctx as { active: { branches: unknown[] } }).active.branches = [{ id: "b1", name: "Cabang Satu" }, { id: "b2", name: "Cabang Dua" }];
+    io.rows = (s) => s.includes("own_requests") ? [{ id: REQ, source: "approval", kind: "refund_exception", state: "declined", amount: "1250000", decision_reason: "Bukti belum ada", about: null }] : notices([
+      { ...base, id: "00000000-0000-4000-8000-000000000033", news: true, type: "request_declined", label: "Permintaan Anda ditolak", subject_kind: "approval", subject_id: REQ, branch_id: "b2" },
+      { ...base, id: "00000000-0000-4000-8000-000000000034", type: "complaint_layanan", label: "Keluhan layanan baru", subject_kind: "complaint_task", subject_id: "00000000-0000-4000-8000-000000000042", branch_id: "b2" },
+    ])(s);
+    const own = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(own).toContain(`href="/saya/permintaan/${REQ}"`);
+    expect(text(own)).toContain("Refund · Rp1.250.000 · Bukti belum ada");
+    expect(own).not.toContain('href="/keluhan/');
+    expect(text(own)).toContain("Untuk membukanya, pindah dulu ke Cabang Dua. Pindah Cabang");
+    // Semua: an open row says so in a word, a finished one names who closed it and has nothing left to press.
+    io.rows = notices([
+      { ...base, id: "00000000-0000-4000-8000-000000000035", type: "complaint_layanan", label: "Masih terbuka", subject_kind: "approval", subject_id: REQ, branch_id: "b1" },
+      { ...base, id: "00000000-0000-4000-8000-000000000036", type: "complaint_layanan", label: "Sudah ditutup", subject_kind: "approval", subject_id: REQ, branch_id: "b1", acknowledged_at: new Date("2026-11-19T04:00:00Z"), acknowledged_by: "s2", acknowledged_as: "manager", ack_name: "Staf Dua" },
+      { ...base, id: "00000000-0000-4000-8000-000000000037", type: "intake_ready", label: "Langkahnya sudah dikerjakan", subject_kind: "visit", subject_id: REQ, branch_id: "b1", settled_at: new Date("2026-11-19T05:00:00Z") },
+      { ...base, id: "00000000-0000-4000-8000-000000000038", type: "request_approved", label: "Sudah dibuka", subject_kind: "approval", subject_id: REQ, branch_id: "b1", news: true, is_open: false },
+    ]);
+    const both = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "semua" }));
+    const [open, done] = [both.slice(both.indexOf("Masih terbuka"), both.indexOf("Sudah ditutup")), both.slice(both.indexOf("Sudah ditutup"))];
+    expect(open).toContain("Belum selesai");
+    expect(open).toContain("Tandai Selesai");
+    expect(text(done)).toContain("Selesai, ditandai Staf Dua 19 Nov 2026");
+    expect(text(done)).toContain("Selesai, sudah dikerjakan 19 Nov 2026"); // 0288: settled by the step itself, nobody marked it
+    expect(text(done)).toMatch(/Sudah dibuka.*Sudah dibaca/); // news: read by this person, never "Selesai"
+    expect(done).not.toMatch(/Belum selesai|Belum dibaca|Tandai/);
+    expect(both.match(/data-open="true"/g)).toHaveLength(1);
+    // More than the page shows: it says so.
+    io.rows = notices(Array.from({ length: 101 }, (_, i) => ({ ...base, id: `n${i}`, type: "x", label: "Banyak", subject_kind: "x", subject_id: REQ, branch_id: null })));
+    const many = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(text(many)).toContain("Menampilkan 100 notifikasi terbaru.");
+    expect(many.match(/data-open="true"/g)).toHaveLength(100);
+    // Kabar: its own part with its own words; one press reads all of it, and there is nothing to mark as done.
+    io.rows = notices([{ ...base, id: "00000000-0000-4000-8000-000000000039", news: true, type: "request_approved", label: "Permintaan Anda disetujui", subject_kind: "approval", subject_id: REQ, branch_id: "b1" }], { work: 0, news: 1 });
+    const kabar = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "kabar" }));
+    expect(text(kabar)).toContain("Tandai Semua Dibaca");
+    expect(text(kabar)).toContain("Tandai Dibaca");
+    expect(kabar).not.toContain("Tandai Selesai");
+    io.rows = notices([], { work: 0, news: 1 });
+    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp()))).toContain("Semua pekerjaan sudah selesai. Kabar baru ada di Kabar.");
+    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "kabar" })))).toContain("Tidak ada kabar baru.");
+    io.rows = notices([]);
+    const none = await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp());
+    expect(text(none)).toContain("Semua notifikasi sudah selesai.");
+    expect(text(none)).not.toMatch(/Hapus Filter|Tandai Selesai/);
+    expect(text(await render(await import("../../src/app/(app)/saya/notifikasi/page"), sp({ tampilan: "semua" })))).toContain("Belum ada notifikasi.");
   });
   it("Matriks Persetujuan: owner and Admin Pusat only; reads only setting values in force", async () => {
     io.ctx = ctx("finance");
@@ -214,21 +293,23 @@ describe("pages (server-rendered with fake context and database)", () => {
     io.rows = (s) => (s.includes("survey_summary") ? [{ r: [] }] : s.includes("survey_list") ? [{ r: { role: "manager", rows: [] } }] : []);
     expect(text(await render(await import("../../src/app/(app)/lead/survei/page"), sp()))).toContain("Belum ada survei pada periode ini.");
   });
-  it("Jadwal Saya: own rows only (staff_id = app_staff_id()); performer appointments through the calendar reader at the active branch", async () => {
-    io.ctx = ctx("doctor", "b1");
-    io.rows = (s) => (s.includes("appointments_window") ? [{ w: { appointments: [], performers: [] } }] : []);
+  it("Jadwal Saya: own rows only (staff_id = app_staff_id()); performer appointments through the calendar reader at every own branch", async () => {
+    const c = ctx("doctor", "b1");
+    const at = (id: string, name: string, timezone: string) => ({ id, name, timezone });
+    io.ctx = { ...c, active: { ...c.active, branches: [at("b1", "Cabang Satu", "Asia/Jakarta"), at("b2", "Cabang Dua", "Asia/Makassar")] } };
+    io.rows = (s) => (s.includes("appointments_window") ? [{ w: { appointments: [], performers: [] } }] : s.includes("outages_mine") ? [{ r: [] }] : []);
     const out = text(await render(await import("../../src/app/(app)/saya/jadwal/page")));
     expect(out).toContain("Belum ada jadwal untuk 14 hari ke depan.");
     const own = io.sql.filter((s) => /from staff_(shifts|leave)/.test(s));
     expect(own).toHaveLength(2);
     for (const s of own) expect(s).toContain("staff_id = app_staff_id()");
-    expect(io.sql.some((s) => s.includes("appointments_window"))).toBe(true);
+    expect(io.sql.filter((s) => s.includes("appointments_window"))).toHaveLength(2);
     // populated (review r1 residual): the caller's own appointment is shown, another performer's patient never is
     const appt = (performer: string, patient: string, hour: number) => ({ id: `${performer}-${hour}`, state: "booked", starts_at: new Date(Date.now() + (24 + hour) * 3_600_000).toISOString(),
       ends_at: new Date(Date.now() + (25 + hour) * 3_600_000).toISOString(), hold_until: null, no_show_from: new Date().toISOString(), channel: "phone", patient_id: "p",
       patient_name: patient, patient_mrn: "RM", service_name: "Facial", version_id: "v", performer_id: performer, performer_name: "x", rooms: [], devices: [] });
     io.rows = (s) => (s.includes("appointments_window") ? [{ w: { appointments: [appt("00000000-0000-4000-8000-000000000021", "Pasien Sendiri", 1),
-      appt("00000000-0000-4000-8000-000000000099", "Pasien Dokter Lain", 2)], performers: [] } }] : []);
+      appt("00000000-0000-4000-8000-000000000099", "Pasien Dokter Lain", 2)], performers: [] } }] : s.includes("outages_mine") ? [{ r: [] }] : []);
     const pop = text(await render(await import("../../src/app/(app)/saya/jadwal/page")));
     expect(pop).toContain("Pasien Sendiri");
     expect(pop).not.toContain("Pasien Dokter Lain");
@@ -255,7 +336,8 @@ describe("server actions refuse a form rendered in another context before any wr
     const base = { staff: "00000000-0000-4000-8000-000000000031", period: "2026-11", key: "00000000-0000-4000-8000-000000000041", closing: "5.000.000" };
     for (const [what, c] of variants("owner", "")) {
       io.sql = [];
-      expect(await setTargetAction({}, form({ ...base, ...c })), what).toEqual({ error: STALE_CONTEXT, n: 1 });
+      // refused before the database: the form keeps its key (n) and what was typed (HYG-AUDIT-96)
+      expect(await setTargetAction({}, form({ ...base, ...c })), what).toEqual({ error: STALE_CONTEXT, n: 0, values: { closing: "5.000.000", plans: "" } });
       expect(io.sql, what).toEqual([]);
     }
     io.sql = [];
@@ -286,22 +368,26 @@ describe("server actions refuse a form rendered in another context before any wr
 });
 
 describe("redirects and static pages", () => {
-  it("Koreksi Rekam Medis opens Persetujuan filtered to late record corrections (a type the inbox knows)", async () => {
+  it("Koreksi Rekam Medis opens Persetujuan, where an old late correction still stands (a type the inbox knows)", async () => {
     const { APPROVAL_TYPES } = await import("../../src/modules/approvals/inbox");
     const page = (await import("../../src/app/(app)/persetujuan/koreksi/page")).default;
-    expect(() => page()).toThrow("redirect /persetujuan?jenis=record_late_correction");
+    expect(() => page()).toThrow(/^redirect \/persetujuan$/);
     expect(APPROVAL_TYPES.record_late_correction.approverRoles).toEqual(["records_officer", "facility_head"]);
   });
   it("Tindak Lanjut opens the Lead segment the lead page renders", async () => {
     const page = (await import("../../src/app/(app)/lead/tindak-lanjut/page")).default;
     expect(() => page()).toThrow("redirect /lead?segmen=tindak-lanjut");
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync(join(ROOT, "src/app/(app)/lead/page.tsx"), "utf8")).toContain('sp.segmen === "tindak-lanjut"');
+    expect(readFileSync(join(ROOT, "src/app/(app)/lead/@daftar/page.tsx"), "utf8")).toContain('sp.segmen === "tindak-lanjut"');
   });
-  it("Bantuan and Tampilan render without any data access", async () => {
+  it("Tampilan reads no data; Bantuan reads only the person's own waiting Owner grants, for its switch links", async () => {
     const b = text(renderToStaticMarkup((await import("../../src/app/(app)/saya/bantuan/page")).default() as never));
     expect(b).toContain("Ctrl + K");
     expect(b).not.toMatch(/Keranjang|Checkout|Pesanan|Pembeli|Pengiriman/);
+    // The links stream in after the static text, so their read ends after the render.
+    await vi.waitFor(() => expect(io.sql.length).toBeGreaterThan(0));
+    expect([...new Set(io.sql)]).toEqual(["select * from role_owner_grants_mine()"]);
+    io.sql = [];
     const t = renderToStaticMarkup((await import("../../src/app/(app)/saya/tampilan/page")).default() as never);
     expect(text(t)).toContain("Kurangi transparansi");
     expect(t).toContain('role="switch"');
@@ -310,7 +396,7 @@ describe("redirects and static pages", () => {
 });
 
 describe("nav coverage (T-130 batch 1)", () => {
-  const BATCH = ["/saya/target", "/staf/target", "/saya/jadwal", "/saya/notifikasi", "/saya/tampilan", "/saya/bantuan", "/persetujuan/koreksi", "/persetujuan/matriks", "/lead/tindak-lanjut", "/lead/survei"];
+  const BATCH = ["/saya/target", "/staf/target", "/saya/jadwal", "/saya/notifikasi", "/saya/tampilan", "/saya/bantuan", "/persetujuan/matriks", "/lead/tindak-lanjut", "/lead/survei"];
   it("every route of the batch is a nav page and now has its page.tsx", async () => {
     const nav = await import("../../src/components/shell/nav");
     const hrefs = new Set([...nav.NAV.flatMap((g) => g.pages), ...nav.SAYA].map((p) => p.href));

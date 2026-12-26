@@ -54,14 +54,16 @@ async function run() {
     await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
-    await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
+    await page.getByLabel("Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
+    await page.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click(); // step 3 of the enrolment
+    await page.getByRole("button", { name: "Selesai" }).click();
     await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   }
   async function measure(page: Page, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
       return {
-        overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth),
       };
     });
     Object.assign((report.layout as Record<string, object>)[key], await targets(page));
@@ -90,16 +92,18 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE}/saya/peran`);
     await page.getByRole("button", { name: "Terima Peran Owner" }).waitFor();
-    await page.locator("main").getByText("Anda hanya memiliki satu peran").waitFor();
-    const before = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    await page.locator("main:visible").getByText("Anda hanya memiliki satu peran").waitFor();
+    const before = (await page.locator("main:visible").innerText()).replace(/\s+/g, " ");
     report.before = before.slice(0, 400);
     flow.push(["grant shows who granted it; Owner not yet a role", before.includes("Ibu Ratna Pemilik Klinik") && before.includes("menunjuk Anda sebagai Owner") && before.includes("Anda hanya memiliki satu peran")]);
     await page.getByRole("button", { name: "Terima Peran Owner" }).click();
     // The page re-renders with Owner in the role list and no grant left.
-    await page.locator("main").getByText("Keuangan").first().waitFor();
+    await page.locator("main:visible").getByText("Keuangan").first().waitFor();
     await page.getByRole("button", { name: /^Owner/ }).first().waitFor();
-    const after = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    const after = (await page.locator("main:visible").innerText()).replace(/\s+/g, " ");
     flow.push(["after Terima, Owner is a role to switch to and the grant is gone", after.includes("Owner") && after.includes("Keuangan") && !after.includes("Terima Peran Owner") && !after.includes("Anda hanya memiliki satu peran")]);
+    // The answered card is gone; what the answer did stays on the page.
+    flow.push(["the answer's message outlives its card", after.includes("Peran Owner aktif. Pilih Owner di daftar peran untuk memakainya.")]);
     await measure(page, "accepted-390", "accepted-390");
     await ctx.close();
 
@@ -113,11 +117,11 @@ async function run() {
     const sheet = po.getByRole("dialog", { name: "Undang Staf" });
     await sheet.getByLabel("Nama").fill("Staf Baru Sintetis");
     await sheet.getByLabel("Email").fill(`baru.${Date.now()}@klinik-sintetis.test`);
-    await sheet.getByLabel("Keuangan", { exact: true }).check();
+    await sheet.getByRole("checkbox", { name: /^Keuangan/ }).check();
     await sheet.getByRole("button", { name: "Buat Undangan" }).click();
     await sheet.getByLabel("Tautan undangan").waitFor();
     const drawer = (await sheet.innerText()).replace(/\s+/g, " ");
-    flow.push(["invitation link with send-it-personally guidance", drawer.includes("Kirim tautan ini langsung ke orangnya") && drawer.includes("hanya bisa dipakai sekali")]);
+    flow.push(["invitation link with send-it-personally guidance", drawer.includes("Kirim langsung ke orangnya") && drawer.includes("Hanya bisa dipakai sekali")]);
     await po.screenshot({ path: `${OUT}/invite-390.png`, fullPage: true });
     await ctxO.close();
   } catch (e) {
