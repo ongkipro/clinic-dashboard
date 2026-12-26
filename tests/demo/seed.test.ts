@@ -543,7 +543,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     } finally {
       await thirdDb.close();
     }
-  }, 300_000);
+  }, 600_000); // 286 s on a slow CI runner
 
   it("seeds an empty migrated staging database completely, verifies credentials & valid PNG/PDF read-backs, and writes 0600 file", async () => {
     const credsPath = join(tempDir, "staging-credentials-1.json");
@@ -681,7 +681,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
       await vendorVerifyPool.end().catch(() => {});
       await authVerifyPool.end().catch(() => {});
     }
-  }, 300_000);
+  }, 600_000); // 286 s on a slow CI runner
 
   it("resolves context and returns non-empty role home data for EVERY one of the 16 clinic roles", async () => {
     const [b1, b2] = firstSummary.branches.map((b) => b.id);
@@ -924,5 +924,5 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(creds2.accounts[0].password).not.toBe(creds1.accounts[0].password);
 
     appPool = await openAppPool({ connectionString: h.urlAs(appLogin), max: 4 }, APP_GROUP_ROLE);
-  }, 420_000);
+  }, 600_000);
 });

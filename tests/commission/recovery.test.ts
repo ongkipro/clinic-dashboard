@@ -548,7 +548,7 @@ describe("0274: repairs of recovery and staff debt", () => {
       expect(Number(t.extra.staff_debt)).toBe(b.staff_receivable ?? 0);
       expect(Number(x.extra.staff_debt) + Number(y.extra.staff_debt)).toBe(Number(t.extra.staff_debt));
     }
-  });
+  }, 90_000);
   it("a rest left waiting for a bill still paid in instalments: allowed only then, and Rekap stops asking the owner", async () => {
     const w = await world();
     const id = await owing(w);

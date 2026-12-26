@@ -122,7 +122,7 @@ beforeAll(async () => {
   }
   const state = server.exitCode !== null || server.signalCode !== null ? `exited (code ${server.exitCode}, signal ${server.signalCode})` : "still running, not answering";
   throw new Error(`next start did not come up on 127.0.0.1:${PORT} after ${Date.now() - started} ms: ${state}\n--- server output ---\n${output}`);
-}, 180_000);
+}, 600_000); // a whole production build beside other tests: 163 s on one CI runner, over 180 s on another (runs 52005660550, 52006842434)
 
 afterAll(async () => {
   if (server && server.exitCode === null) {
