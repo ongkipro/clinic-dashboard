@@ -6,12 +6,13 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 
 ## Now
 
-State of 2026-12-27, 00:20 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
+State of 2026-12-27, 04:45 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- `main` = `57205b92` (PR 44), with migrations to `0186`. **Nothing of the work below is in `main` until its pull request is merged.** Production is not deployed,
-  nothing of this branch is on staging, and `RELEASE.md` is `DRAFT`.
-- Branch `audit-integ` holds the system review and rebuild of 2026-12-15 to 2026-12-27: about 4,160 changed files against `main`, migrations to `0646`
+- `main` = `e4c36d58` (PR 45, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
+  same tree, run `52010238706`. Three runs before it failed on tests and on the restore drill script, not on the app: a test that took more locks than a default PostgreSQL has, a time limit
+  too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed, staging runs an older `main`, and `RELEASE.md` is `DRAFT`.
+- PR 45 brought the system review and rebuild of 2026-12-15 to 2026-12-27 (branch `audit-integ`): about 4,150 changed files, migrations `0187` to `0646`
   (645 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
   (`DEC-259` to `DEC-366`), money and clinical corrections, the new look, the vendor console, own addresses of clinic sites, custom site designs,
   the public API and the website of KlinikMu (`DEC-230` to `DEC-234`, `DEC-256` to `DEC-258`).
@@ -20,7 +21,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   run on four cores against a PostgreSQL with a password, as on a CI runner: the longest took 9 minutes of the 30 allowed. That run found two faults the usual local run hides (repaired:
   `0645_ledger_post_meets`, and two test files that signed in as the owner without a password).
 - **Browser.** The same tree: all 110 planned runs of the browser specs (`scripts/ui-nightly.sh`) without a failure, on a local machine; the nightly workflow itself has not run on this
-  branch. `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
+  code yet. `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
   Produk Belum Ditagih for a prescription medicine.
 - **Dependencies.** `pnpm audit --prod` finds nothing. With the development tools one moderate finding stays: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
 - **Outside review.** The reviewer is another AI model behind a command line, not a person. By the review map of 27 December, 00:15, it had read the present text of 2,380 of 2,402 database
@@ -37,8 +38,8 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   a paid choice of one visit can be marked free on a visit open at the same time at another branch, and the paid money stays held and refundable; a prescription medicine billed by hand in two
   lines for one hand-over is linked to one of them, the other stays "paid, not delivered"; a hand-over named on another visit's bill brings its cost and no revenue.
 
-Next, in this order: the closing round ends (gates on one commit: typecheck, lint, Vitest, isolation, migration chain, build, browser specs, `pnpm docs:check` with the documentation
-repository); a clean branch, one pull request here and one in the documentation repository; a green nightly run. Deploy, DNS and live providers only on the owner's word.
+Next, in this order: a green nightly browser run on `main`; the open checklist of `HYG-AUDIT-53`, `HYG-AUDIT-54` and `T-131`; then the go-live hardening. Deploy, DNS and live providers only on
+the owner's word.
 
 ### Before 2026-12-25 (history)
 

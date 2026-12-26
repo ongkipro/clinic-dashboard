@@ -107,8 +107,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (643 files, `0000`–`0644`, some numbers unused, on branch `audit-integ` on 2026-12-27), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0644_owner_link_two_people.sql` is
+All of `drizzle/` from `0000_uuid_v7.sql` (645 files, `0000`–`0646`, some numbers unused, on `main` on 2026-12-27), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0646_one_price_below_one_rupiah.sql` is
 the last today).
 
 How they are applied, and what was measured on 2026-12-27 (local throwaway databases, synthetic data, nothing deployed):
@@ -156,7 +156,7 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
   DELETE/TRUNCATE), the `account_recovery_issue` / `_cancel` / `_lookup` / `_use` definers and their helpers, and two notification types.
   A previous image never calls them; grants already written stay as history (an open one simply expires).
 
-Migrations of the December 2026 rebuild (`0187` to `0644`, branch `audit-integ`; expand-only by `tests/db/expand-only.test.ts` with its listed exceptions). What an operator has to know:
+Migrations of the December 2026 rebuild (`0187` to `0646`, PR 45; expand-only by `tests/db/expand-only.test.ts` with its listed exceptions). What an operator has to know:
 
 - **Statistics first.** After a logical restore or a large import, and before `0622` runs on a database that already holds bills, run `ANALYZE;`. Without statistics the money
   functions and the reconciliation can take minutes instead of seconds.
