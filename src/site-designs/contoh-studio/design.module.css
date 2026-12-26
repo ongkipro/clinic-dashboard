@@ -1,0 +1,132 @@
+/* Contoh Studio: editorial magazine design tokens and layout helpers.
+   Every colour uses a site token or color-mix with --tint. No web font, no @import, no url(). */
+
+.studio {
+  --site-width: 1280px;
+  --site-head: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif;
+  --site-head-weight: 400;
+  --site-head-track: -0.025em;
+  --site-h1: clamp(2.25rem, 1.3rem + 3.6vw, 4.5rem);
+  --site-h2: clamp(1.625rem, 1.2rem + 1.6vw, 2.75rem);
+  --site-h3: clamp(1.25rem, 1.08rem + 0.55vw, 1.5rem);
+  --site-r-card: 0px;
+  --site-r-photo: 0px;
+  --site-r-button: 0px;
+  --site-gap: clamp(3.75rem, 7vw, 6.5rem);
+  --site-ground: color-mix(in oklab, var(--tint) 3%, var(--bg));
+  --site-card: transparent;
+  --site-card-line: 0px solid transparent;
+  --site-card-top: 1px solid var(--separator);
+  --site-card-shadow: none;
+  --site-card-pad: 1.5rem 0;
+}
+
+.coverTitle {
+  font-family: var(--site-head);
+  font-weight: var(--site-head-weight);
+  font-size: clamp(2.125rem, 1.05rem + 4.8vw, 5.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.display {
+  font-family: var(--site-head);
+  font-weight: var(--site-head-weight);
+  letter-spacing: var(--site-head-track);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.kicker {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label-2);
+}
+
+.numeral {
+  font-family: var(--site-head);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--tint-ink);
+}
+
+.tocLink {
+  transition: background-color var(--t-hover) ease, color var(--t-hover) ease;
+}
+
+@media (hover: hover) {
+  .tocLink:hover {
+    background-color: color-mix(in oklab, var(--tint) 4%, var(--bg));
+  }
+}
+
+.coverArt {
+  background-color: var(--tint);
+}
+
+.artPlane1 {
+  fill: color-mix(in oklab, var(--tint) 82%, var(--bg));
+}
+
+.artPlane2 {
+  fill: color-mix(in oklab, var(--tint) 60%, var(--bg));
+}
+
+.artPlane3 {
+  fill: color-mix(in oklab, var(--tint) 24%, var(--bg));
+}
+
+.artPlaneWhite {
+  fill: color-mix(in oklab, var(--tint) 8%, var(--bg));
+}
+
+.artStrokeLight {
+  stroke: color-mix(in oklab, var(--tint) 18%, var(--bg));
+  fill: none;
+}
+
+.artStrokeMid {
+  stroke: color-mix(in oklab, var(--tint) 48%, var(--bg));
+  fill: none;
+}
+
+/* Steps: horizontal hairlines on phone, vertical hairlines between three columns on desktop. */
+.stepItem {
+  border-top: 1px solid var(--separator);
+  padding-top: 1.5rem;
+}
+
+.stepItem:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+@media (min-width: 900px) {
+  .stepItem {
+    border-top: 0;
+    padding-top: 0;
+    padding-right: 2rem;
+  }
+
+  .stepItem:not(:first-child) {
+    border-left: 1px solid var(--separator);
+    padding-left: 2rem;
+  }
+
+  .stepItem:last-child {
+    padding-right: 0;
+  }
+}
+
+.cautionBand {
+  border-top: 1px solid var(--separator);
+  border-left: 2px solid var(--warning);
+  padding-top: 1.5rem;
+  padding-left: 1.25rem;
+}

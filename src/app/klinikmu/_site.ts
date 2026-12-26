@@ -3,18 +3,32 @@
 import type { Metadata } from "next";
 import { SITE_PAGES } from "../../lib/hosts";
 
+export type SitePath = (typeof SITE_PAGES)[number];
+
 // The version of /kebijakan-privasi; HYG-AUDIT-94 stores it with each application's consent. Change it with the text.
-export const SITE_PRIVACY_VERSION = "2026-12-15";
+export const SITE_PRIVACY_VERSION = "2026-12-25";
 
 // Plain <a> full-document links on purpose (as the tenant site does): every site page is its own per-request response with a
 // fresh CSP nonce and no-store, never an RSC prefetch or a client-side navigation through the rewrite.
-export const LINKS = { home: "/", keamanan: "/keamanan", privasi: "/kebijakan-privasi", demo: "/ajukan-demo" } as const;
+export const LINKS = {
+  home: "/", fitur: "/fitur", jadwal: "/fitur/jadwal-booking", rekam: "/fitur/rekam-medis", kasir: "/fitur/kasir-paket", stok: "/fitur/stok-apotek",
+  komisi: "/fitur/komisi-keuangan", pesan: "/fitur/pesan-pasien", siapa: "/untuk-siapa", situs: "/situs-klinik", keamanan: "/keamanan", biaya: "/biaya",
+  mulai: "/cara-mulai", tentang: "/tentang", tanya: "/tanya-jawab", kontak: "/kontak", privasi: "/kebijakan-privasi", demo: "/ajukan-demo",
+} as const satisfies Record<string, SitePath>;
 
-export const PRIMARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--tint)] px-5 text-center text-[1rem] font-semibold text-[var(--on-tint)] no-underline hover:bg-[var(--tint-pressed)]";
-export const SECONDARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-center text-[1rem] font-semibold text-[var(--label)] no-underline hover:bg-[var(--surface-2)]";
-export const CARD = "rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5";
+// Who builds KlinikMu: only what stands on teman.asia (read 25 Dec 2026). The contracting party is another matter: Profil Vendor (_shell.tsx).
+export const MAKER = { name: "TEMAN", legalName: "CV Teknologi Memakmurkan Negeri", place: "Malang, Jawa Timur", url: "https://teman.asia" } as const;
+
+// The DESIGN.md button states as plain classes: Button (src/components/ui) would send its client code to pages that need none.
+const BUTTON =
+  "inline-flex min-h-11 max-w-full items-center justify-center rounded-[var(--radius-field)] border px-[20px] py-2 text-center text-[1rem] font-semibold no-underline transition-colors duration-[var(--dur-press)] active:duration-0";
+export const PRIMARY = `${BUTTON} border-transparent bg-[var(--tint)] text-[var(--on-tint)] hover:bg-[var(--tint-pressed)] active:bg-[var(--tint-active)] aria-busy:bg-[var(--tint-active)]`;
+export const SECONDARY = `${BUTTON} border-[var(--support-border)] bg-[var(--surface)] text-[var(--label)] hover:bg-[var(--sidebar-hover)] active:bg-[var(--pressed)]`;
+// A page title follows the phone's width, so a long word is not cut in two at 200 % text.
+export const H1 = "m-0 text-[clamp(1.5rem,8.2vw,2rem)] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]";
+export const PAPER = "rounded-[var(--radius-group)] border border-[var(--border)] bg-[var(--surface)]";
+export const CARD = `${PAPER} p-[16px] min-[700px]:p-5`;
+export const MEASURE = "mx-auto w-full max-w-[1200px] px-4 min-[700px]:px-6";
 
 type Env = Partial<Record<string, string>>;
 
@@ -37,11 +51,17 @@ export function signInUrl(env: Env = process.env): string | undefined {
   }
 }
 
+// The demo request form, for a person at the staff sign-in whose clinic has no account; undefined while the site is off.
+export const demoUrl = (env: Env = process.env): string | undefined => {
+  const origin = siteOrigin(env);
+  return origin && `${origin}${LINKS.demo}`;
+};
+
 // Search engines index the site only when DEPLOY_ENV is exactly "production": unset or unknown stays noindex (fails closed).
 export const indexable = (env: Env = process.env) => env.DEPLOY_ENV === "production";
 
 // Title (55–70 characters, " - KlinikMu"), description (120–155, a full stop), canonical and Open Graph per page.
-export function siteMeta(path: (typeof SITE_PAGES)[number], title: string, description: string, env: Env = process.env): Metadata {
+export function siteMeta(path: SitePath, title: string, description: string, env: Env = process.env): Metadata {
   const origin = siteOrigin(env);
   return {
     title,

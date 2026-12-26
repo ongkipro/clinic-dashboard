@@ -1,0 +1,162 @@
+import type { ReactNode } from "react";
+import type { SiteInfo } from "../_contract";
+import { FOOT, siteButton, TEXT_LINK, WRAP } from "./style";
+
+export type SiteFrameProps = {
+  site: SiteInfo;
+  cover?: ReactNode;
+  children: ReactNode;
+};
+
+/** Shared page shell: header (it stays in view from 700 px; a phone keeps the room for the page), full-width cover + main content, footer, and mobile booking bar. */
+export function SiteFrame({ site, cover, children }: SiteFrameProps) {
+  const onPhone = site.branches.length > 2 ? "max-[699px]:hidden" : ""; // on a phone, many branches are names that lead to their own page
+  // One branch with the clinic's own name and nothing beside it would only repeat the line above.
+  const branches = site.branches.filter((b) => site.branches.length > 1 || b.name !== site.brand || b.address || b.whatsapp);
+  return (
+    <>
+      <a href="#isi" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-40 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-[var(--site-r-button)] focus:bg-white focus:px-5 focus:font-semibold focus:text-tint-ink focus:outline-2 focus:outline-offset-2 focus:outline-[var(--ring)]">
+        Langsung ke isi
+      </a>
+      <header className="z-30 border-b border-[var(--separator)] bg-white min-[700px]:sticky min-[700px]:top-0">
+        {/* from 700 px the menu takes its room first and a long name wraps beside it */}
+        <div
+          className={`${WRAP} flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 min-[700px]:grid min-[700px]:auto-cols-auto min-[700px]:grid-flow-col min-[700px]:grid-cols-[minmax(min(9rem,25%),1fr)] min-[700px]:py-3`}
+        >
+          <a
+            href={site.home}
+            className="inline-flex min-h-[44px] min-w-0 items-center gap-2.5 text-[1.0625rem] font-semibold leading-tight text-[var(--label)] no-underline hover:text-tint-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+          >
+            {site.logo ? (
+              <img src={site.logo} alt="" className="h-9 w-auto shrink-0 object-contain" />
+            ) : null}
+            <span className="[overflow-wrap:anywhere]">{site.brand}</span>
+          </a>
+
+          {site.menu.length > 0 ? (
+            <nav
+              aria-label="Navigasi situs klinik"
+              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 min-[700px]:w-auto min-[700px]:justify-end min-[700px]:gap-x-5"
+            >
+              {site.menu.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  aria-current={item.current ? "page" : undefined}
+                  className={
+                    item.current
+                      ? "inline-flex min-h-[44px] items-center px-1 text-[0.9375rem] font-semibold text-tint-ink underline decoration-2 underline-offset-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                      : "inline-flex min-h-[44px] items-center px-1 text-[0.9375rem] font-medium text-[var(--label-2)] no-underline transition-colors hover:text-tint-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                  }
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          ) : null}
+
+          {site.book ? (
+            <a
+              href={site.book}
+              className={siteButton("outline", "hidden shrink-0 min-[700px]:inline-flex")}
+            >
+              Buat Janji
+            </a>
+          ) : null}
+        </div>
+      </header>
+
+      <main id="isi" tabIndex={-1} className="flex-1 bg-white outline-none">
+        {cover}
+        {children}
+      </main>
+
+      <footer
+        className={`border-t border-[var(--separator)] ${FOOT} text-[var(--label)]`}
+      >
+        <div className={`${WRAP} py-12 min-[700px]:py-14`}>
+          <div className="grid gap-10 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <div className="min-w-0">
+              <p className="flex min-h-[44px] items-center text-[1.125rem] font-semibold text-[var(--label)] [overflow-wrap:anywhere]">
+                {site.brand}
+              </p>
+              {site.line ? (
+                <p className="max-w-[42ch] text-[0.9375rem] leading-relaxed text-[var(--label-2)]">
+                  {site.line}
+                </p>
+              ) : null}
+            </div>
+
+            {branches.length > 0 ? (
+              <div className={`grid min-[700px]:grid-cols-2 min-[700px]:gap-6 ${onPhone ? "gap-1" : "gap-6"}`}>
+                {branches.map((branch) => (
+                  <div key={branch.slug} className="min-w-0">
+                    <a
+                      href={branch.href}
+                      className="inline-flex min-h-[44px] items-center font-semibold text-[var(--label)] no-underline hover:text-tint-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                    >
+                      {branch.name}
+                    </a>
+                    {branch.address ? (
+                      <p className={`max-w-[42ch] text-[0.9375rem] leading-relaxed text-[var(--label-2)] ${onPhone}`}>
+                        {branch.address}
+                      </p>
+                    ) : null}
+                    {branch.whatsapp ? (
+                      <a
+                        href={branch.whatsapp.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`${TEXT_LINK} ${onPhone}`}
+                      >
+                        {branch.whatsapp.label}
+                      </a>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {site.legal.length > 0 ? (
+            <nav
+              aria-label="Informasi kebijakan"
+              className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-[var(--separator)] pt-6"
+            >
+              {site.legal.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="inline-flex min-h-[44px] items-center text-[0.875rem] font-medium text-[var(--label-2)] no-underline transition-colors hover:text-tint-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          ) : null}
+        </div>
+      </footer>
+
+      {site.book ? (
+        <nav
+          aria-label="Buat janji atau hubungi klinik"
+          className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--separator)] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
+        >
+          <a href={site.book} className={siteButton("default", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-1 text-center [overflow-wrap:normal]")}>
+            Buat Janji
+          </a>
+          {site.whatsapp ? (
+            <a
+              href={site.whatsapp.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={siteButton("outline", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-1 text-center [overflow-wrap:normal]")}
+            >
+              WhatsApp
+            </a>
+          ) : null}
+        </nav>
+      ) : null}
+    </>
+  );
+}

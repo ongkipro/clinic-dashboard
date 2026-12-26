@@ -4,7 +4,6 @@
 // Pure server components: plain HTML POST forms with equal-weight Tolak / Terima buttons (no dark pattern, works without JS).
 export type PixelConsentBannerProps = {
   clinicName: string;
-  slug: string;
   action: string;
   returnTo: string;
   privacyHref: string;
@@ -17,7 +16,6 @@ const btnCls =
 
 export function PixelConsentBanner({
   clinicName,
-  slug,
   action,
   returnTo,
   privacyHref,
@@ -44,7 +42,6 @@ export function PixelConsentBanner({
         Baca Kebijakan Privasi
       </a>
       <form action={action} method="post" className="flex flex-wrap gap-3">
-        <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="kembali" value={returnTo} />
         <input type="hidden" name="t" value={presentationToken} />
         <button type="submit" name="pilihan" value="tolak" className={btnCls}>
@@ -59,12 +56,10 @@ export function PixelConsentBanner({
 }
 
 export function PixelConsentWithdraw({
-  slug,
   action,
   returnTo,
   choice,
 }: {
-  slug: string;
   action: string;
   returnTo: string;
   choice: "terima" | "tolak";
@@ -80,7 +75,6 @@ export function PixelConsentWithdraw({
           : "Pengukuran iklan pihak ketiga dinonaktifkan pada perangkat ini."}
       </span>
       <form action={action} method="post">
-        <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="kembali" value={returnTo} />
         <button
           type="submit"

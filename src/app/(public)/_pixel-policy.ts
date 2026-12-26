@@ -1,16 +1,17 @@
 // Public pixel policy, HMAC-bound consent cookie, single-authority CSP, and safe loader helpers (PR-39, UX-51; T-127 r2).
 // Closes all 5 R3 review findings (t127/R3-REVIEW-r1-pi-sol.md):
+// Paths here are the internal ones, /{slug}/...: the slug is put in front by src/proxy.ts and the gate from the clinic of the request's host (DOM-1).
 // 1. Eligible ONLY on /{slug} (home) and /{slug}/cabang/{branch} (branch detail) — NEVER on /{slug}/cabang directory,
 //    /perawatan, /dokter, /booking, /aftercare, or policy routes.
 // 2. Fail-closed signing secret across ALL environments (zero hardcoded fallback secret anywhere).
-// 3. Per-tenant cookie path scoping (Path=/{slug}) so Tenant A withdrawal or consent never affects Tenant B.
+// 3. A __Host- cookie: one clinic, one host, so Tenant A withdrawal or consent never affects Tenant B; the signed slug is checked as well.
 // 4. Single final Content-Security-Policy header in src/proxy.ts verified against live pixelConfigFingerprint when a
 //    valid "terima" cookie is present (failing closed to strict 'self'-only CSP on rotation/unpublish/suspension).
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { RESERVED_SEGMENTS } from "../../lib/hosts";
 import { envOf } from "../../modules/platform/residency";
 
-export const PIXEL_CONSENT_COOKIE = "cd_pub_consent";
+export const PIXEL_CONSENT_COOKIE = "__Host-cd_pub_consent"; // the prefix keeps a sibling subdomain from planting one (DOM-8)
 export const PIXEL_POLICY_VERSION = "2026-11-v1";
 export const PIXEL_CONSENT_TTL_SEC = 180 * 24 * 3600; // 180 days
 export const PIXEL_BANNER_TOKEN_TTL_SEC = 3600; // 1 hour presentation token window
@@ -109,8 +110,9 @@ export function isPixelEligiblePath(rawPath: string, slug: string): boolean {
   return isPublicSlug(slug) && eligibleSlugFromPath(rawPath) === slug;
 }
 
+// `rawPath` as the visitor sees it, without the slug: "/" or "/cabang/{branch}"; null for every other page.
 export function redactedPublicPath(rawPath: string, slug: string): string | null {
-  if (!isPixelEligiblePath(rawPath, slug)) return null;
+  if (!rawPath.startsWith("/") || !isPixelEligiblePath(rawPath === "/" ? `/${slug}` : `/${slug}${rawPath}`, slug)) return null;
   const pathOnly = rawPath.split(/[?#]/, 1)[0] ?? "";
   const seg = pathOnly.split("/").slice(1);
   if (seg.at(-1) === "") seg.pop();
@@ -334,30 +336,29 @@ export function verifyBannerPresentationToken(
   );
 }
 
-// Per-tenant cookie path scoping (Path=/{slug}) so Tenant A's cookie or withdrawal never crosses into Tenant B.
-export function buildSetConsentCookieHeader(slug: string, value: string, secure = true): string {
+export function buildSetConsentCookieHeader(value: string): string {
   return [
     `${PIXEL_CONSENT_COOKIE}=${value}`,
-    `Path=/${encodeURIComponent(slug)}`,
+    "Path=/",
     `Max-Age=${PIXEL_CONSENT_TTL_SEC}`,
     "HttpOnly",
     "SameSite=Lax",
-    ...(secure ? ["Secure"] : []),
+    "Secure",
   ].join("; ");
 }
 
-export function buildClearConsentCookieHeader(slug: string, secure = true): string {
+export function buildClearConsentCookieHeader(): string {
   return [
     `${PIXEL_CONSENT_COOKIE}=`,
-    `Path=/${encodeURIComponent(slug)}`,
+    "Path=/",
     "Max-Age=0",
     "HttpOnly",
     "SameSite=Lax",
-    ...(secure ? ["Secure"] : []),
+    "Secure",
   ].join("; ");
 }
 
-// Single final Content-Security-Policy authority for BOOKING_HOST.
+// Single final Content-Security-Policy authority for the pages patients open.
 export function publicBaseCsp(nonce: string): string {
   return [
     "default-src 'self'",
@@ -420,7 +421,7 @@ export function publicConsentedPixelCsp(
   ].join("; ");
 }
 
-// Single CSP resolver called by src/proxy.ts for every BOOKING_HOST request.
+// Single CSP resolver called by src/proxy.ts for every page of a clinic host.
 // When liveConfig is supplied (or required by proxy), verifies pixelConfigFingerprint against live DB config;
 // missing/rotated/unpublished configs fail closed to strict publicBaseCsp(nonce).
 export function resolveBookingHostCsp(opts: {

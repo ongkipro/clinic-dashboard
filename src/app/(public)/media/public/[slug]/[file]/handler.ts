@@ -6,6 +6,7 @@
 import type pg from "pg";
 import type { ConfiguredObjects } from "../../../../../../lib/object-store";
 import { readPublicMedia } from "../../../../../../modules/public-site/media";
+import { logFailure } from "../../../../../../lib/log";
 
 export const MEDIA_CACHE = "public, max-age=31536000, immutable";
 export const MEDIA_CSP = "default-src 'none'; sandbox";
@@ -24,7 +25,7 @@ export async function handlePublicMediaGet(slug: string, file: string, o: { db: 
       },
     });
   } catch (e) {
-    console.error("public_media_serve_failed", e instanceof Error ? e.name : "unknown");
+    logFailure("public_media_serve_failed", e);
     return new Response(null, { status: 500, headers: { "cache-control": "no-store" } });
   }
 }

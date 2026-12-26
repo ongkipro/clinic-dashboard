@@ -1,0 +1,68 @@
+/* KlinikMu's own site only (src/app/klinikmu/layout.tsx): the clinic drawing and its light. Colours come from the tokens; a room wears the
+   colour of its subject (.f1 to .f4, tokens.css). Everything is complete without motion. */
+.km-room {
+  --art-main: var(--c);
+  --art-mid: color-mix(in oklab, var(--c) 45%, var(--surface));
+  --art-soft: color-mix(in oklab, var(--c) 20%, var(--surface));
+  --art-tone: color-mix(in oklab, var(--c) 12%, var(--surface));
+  --art-wall: color-mix(in oklab, var(--c) 7%, var(--surface));
+}
+.km-room > svg { display: block; width: 100%; height: auto; }
+.km-light { opacity: 0.75; transition: opacity 0.2s; }
+a.km-room { transition: background-color var(--t-hover); }
+a.km-room:is(:active, :focus-visible) { background: var(--c-soft); }
+@media (hover: hover) {
+  a.km-room:hover { background: var(--c-soft); --art-wall: color-mix(in oklab, var(--c) 16%, var(--surface)); }
+  a.km-room:hover .km-light { opacity: 1; }
+  a.km-room:hover .km-name { text-decoration: underline; text-underline-offset: 4px; }
+}
+a.km-room:focus-visible { outline-offset: -4px; --art-wall: color-mix(in oklab, var(--c) 16%, var(--surface)); }
+a.km-room:focus-visible .km-light { opacity: 1; }
+
+/* The clinic: a roof wider than the walls, rooms divided by walls, and the pavement. */
+.km-house { --wall: color-mix(in oklab, var(--tint) 82%, var(--surface)); }
+.km-roof { height: 14px; margin-inline: -10px; border-radius: 7px 7px 2px 2px; background: var(--wall); }
+.km-rooms { display: grid; gap: 4px; padding: 0 4px 4px; background: var(--wall); }
+.km-pavement { height: 6px; margin-inline: -16px; border-radius: 3px; background: var(--tint-done); }
+
+/* The lamps go on once, room after room, when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .km-house .km-light { animation: km-lamp 0.5s var(--spring) backwards; }
+  .km-rooms > :nth-child(2) .km-light { animation-delay: 0.12s; }
+  .km-rooms > :nth-child(3) .km-light { animation-delay: 0.24s; }
+  .km-rooms > :nth-child(4) .km-light { animation-delay: 0.36s; }
+  .km-rooms > :nth-child(5) .km-light { animation-delay: 0.48s; }
+  .km-rooms > :nth-child(6) .km-light { animation-delay: 0.6s; }
+  @keyframes km-lamp { from { opacity: 0; } }
+}
+@media (forced-colors: active) {
+  .km-room > svg { display: none; }
+  .km-rooms { border: 1px solid CanvasText; }
+}
+
+/* One choice, one view (_parts.tsx Pick). Without :has() every view stays visible. */
+.km-opt { transition: background-color var(--t-hover); }
+@media (hover: hover) { .km-opt:hover { background: var(--surface-2); } }
+.km-opt:has(:checked) { border-color: var(--tint); background: var(--tint-soft); color: var(--tint-ink); }
+.km-opt:has(:focus-visible) { outline: 3px solid var(--tint); outline-offset: 2px; }
+.km-opt input:focus-visible { outline: none; }
+@supports selector(:has(*)) {
+  .km-pick:not(:has(.km-k1:checked)) > .km-v1 { display: none; }
+  .km-pick:not(:has(.km-k2:checked)) > .km-v2 { display: none; }
+  .km-pick:not(:has(.km-k3:checked)) > .km-v3 { display: none; }
+  .km-pick:not(:has(.km-k4:checked)) > .km-v4 { display: none; }
+  .km-pick:not(:has(.km-k5:checked)) > .km-v5 { display: none; }
+  .km-pick:not(:has(.km-k6:checked)) > .km-v6 { display: none; }
+  .km-pick:not(:has(.km-k7:checked)) > .km-v7 { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .km-view { animation: km-view 0.18s ease-out; }
+  @keyframes km-view { from { opacity: 0; } }
+}
+@media (forced-colors: active) { .km-opt:has(:checked) { outline: 2px solid Highlight; } }
+
+/* /biaya on paper: only the list of questions (km-print). */
+@media print {
+  body:has(.km-print) :is(header, footer, main > section:not(:has(.km-print))) { display: none; }
+  body:has(.km-print) main > section { padding-block: 0; }
+}

@@ -1,27 +1,29 @@
 "use client";
 // The Ajukan Demo form (HYG-AUDIT-94, RES2 §3.3.4). A plain POST form to /api/v1/site/ajukan-demo, so it works without JavaScript
 // (the endpoint answers with a 303 back to the page). After hydration it sends the same urlencoded body with fetch and asks for
-// JSON, so a refused field keeps everything typed: the message names the field, which gets focus. Each answer re-renders the
+// JSON, so a refused field keeps everything typed: the message stands at the field, which gets focus. Each answer re-renders the
 // Turnstile widget, because the server spends a token when it checks it. Success loads the thank-you state in place of the form.
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { NativeSelect } from "../../../components/ui/native-select";
 import { SITE_API } from "../../../lib/hosts";
 import { BRANCH_BANDS, BRANCH_LABEL, DEMO_ROLES, ROLE_LABEL } from "../../../modules/vendor/demo/labels";
 import { TurnstileWidget } from "../../(public)/[slug]/booking/turnstile";
 import { CARD, LINKS, PRIMARY, SITE_PRIVACY_VERSION } from "../_site";
 
 export type Galat = "verifikasi" | "versi" | "data" | "batas" | "gagal";
-export type FormError = { galat: Galat; kolom: string | null } | null;
+export type FormError = { galat: Galat | "putus"; kolom: string | null } | null; // "putus": no answer came, only ever set in the browser
 
 const FIELD_MESSAGE: Record<string, string> = {
-  nama: "Isi nama Anda, 2–120 karakter.",
+  nama: "Isi nama Anda, 2 sampai 120 huruf.",
   peran: "Pilih peran Anda di klinik.",
-  klinik: "Isi nama klinik, 2–120 karakter.",
-  kota: "Isi kota klinik, 2–80 karakter.",
+  klinik: "Isi nama klinik, 2 sampai 120 huruf.",
+  kota: "Isi kota klinik, 2 sampai 80 huruf.",
   cabang: "Pilih jumlah cabang.",
   whatsapp: "Nomor WhatsApp belum benar. Pakai nomor seluler Indonesia, misalnya 0812 3456 7890.",
   email: "Email belum benar. Periksa lagi, atau kosongkan kolom ini.",
-  sistem: "Sistem yang dipakai sekarang paling banyak 120 karakter.",
-  catatan: "Catatan paling banyak 1.000 karakter.",
+  sistem: "Sistem yang dipakai sekarang paling banyak 120 huruf.",
+  catatan: "Catatan paling banyak 1.000 huruf.",
   setuju: "Centang persetujuan untuk dihubungi tim KlinikMu.",
 };
 
@@ -30,25 +32,28 @@ function errorMessage(e: NonNullable<FormError>): string {
   if (e.galat === "verifikasi") return "Verifikasi keamanan belum berhasil. Selesaikan verifikasi di atas tombol Kirim Pengajuan, lalu kirim lagi.";
   if (e.galat === "versi") return "Kebijakan privasi baru saja diperbarui. Muat ulang halaman ini, baca versi terbarunya, lalu kirim lagi.";
   if (e.galat === "batas") return "Batas pengajuan untuk saat ini sudah tercapai. Coba lagi nanti.";
-  return "Pengajuan belum terkirim karena gangguan di sistem kami. Coba kirim lagi.";
+  if (e.galat === "putus") return "Koneksi terputus, jadi belum pasti pengajuan Anda sampai. Kirim lagi: pengajuan yang sama hanya tercatat sekali.";
+  return "Ada gangguan di sistem kami, jadi belum pasti pengajuan Anda sampai. Kirim lagi: pengajuan yang sama hanya tercatat sekali.";
 }
 
 const INPUT =
   "min-h-11 w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1rem] text-[var(--label)] aria-[invalid=true]:border-[var(--danger)]";
-const HELP = "m-0 text-[0.875rem] leading-snug text-[var(--label-2)]";
+const SELECT = "min-h-11 rounded-[var(--radius-field)] text-[length:1rem] shadow-none";
+const HELP = "m-0 text-[0.9375rem] leading-snug text-[var(--label-2)]";
 // The database's plain-address rule (drizzle/0185 site_demo_applications_email_check), in either case: the browser stops the same
 // addresses the endpoint would refuse. Written for the `v` flag the browser compiles `pattern` with (`-` escaped in a class).
 const EMAIL_PATTERN = "[A-Za-z0-9._+\\-]+@([A-Za-z0-9\\-]+\\.)+[A-Za-z]{2,}";
 const ALERT_ID = "pengajuan-galat";
 
-function Field({ id, label, optional, help, children }: { id: string; label: string; optional?: boolean; help?: string; children: ReactNode }) {
+function Field({ id, label, optional, help, alert, children }: { id: string; label: string; optional?: boolean; help?: string; alert?: ReactNode; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-1.5">
-      <label htmlFor={id} className="text-[0.9375rem] font-medium text-[var(--label)]">
+      <label htmlFor={id} className="text-[1rem] font-medium text-[var(--label)]">
         {label}
         {optional && <span className="font-normal text-[var(--label-2)]"> (opsional)</span>}
       </label>
       {children}
+      {alert}
       {help && (
         <p id={`${id}-bantuan`} className={HELP}>
           {help}
@@ -90,7 +95,7 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
       }
       if (json?.galat) next = { galat: json.galat, kolom: json.kolom ?? null };
     } catch {
-      // a network failure keeps the generic message
+      next = { galat: "putus", kolom: null }; // sent, no answer: the database keeps the same application once (0438)
     }
     setError(next);
     setRound((r) => r + 1);
@@ -104,34 +109,42 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
     return { id: `pengajuan-${name}`, name, "aria-invalid": refused || undefined, "aria-describedby": by || undefined };
   };
 
+  // After a send in place the message stands at the refused field, which has focus: above the form it would be out of view. On a page
+  // that loads with a refusal (the plain post) it stands above the form, where the page opens.
+  const at = round > 0 && error?.galat === "data" && error.kolom && error.kolom in FIELD_MESSAGE ? error.kolom : null;
+  const alert = error && (
+    <p
+      id={ALERT_ID}
+      ref={alertRef}
+      role="alert"
+      tabIndex={-1}
+      className="m-0 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-4 py-3 text-[1rem] leading-relaxed text-[var(--danger)]"
+    >
+      {errorMessage(error)}
+    </p>
+  );
+
   return (
     <form ref={formRef} method="post" action={SITE_API} onSubmit={submit} className={`${CARD} grid min-w-0 gap-5`}>
       {/* The privacy policy version this page shows: the endpoint refuses another one, so the consent is stored with the version read. */}
       <input type="hidden" name="versi" value={SITE_PRIVACY_VERSION} />
-      <div className="rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-4 py-3 text-[0.9375rem] leading-relaxed">
-        <p className="m-0 font-semibold text-[var(--label)]">Jangan kirim data pasien</p>
+      <div className="rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-4 py-3 text-[1rem] leading-relaxed">
+        <p className="m-0 flex items-start gap-2 font-semibold text-[var(--label)]">
+          <TriangleAlert aria-hidden="true" className="mt-[0.28em] size-4 shrink-0 text-[var(--warning)]" />
+          Jangan kirim data pasien
+        </p>
         <p className="m-0 mt-1 text-[var(--label-2)]">
-          Formulir ini hanya untuk data Anda dan klinik Anda. Jangan menulis nama, nomor telepon atau kondisi pasien di kolom mana pun.
+          Formulir ini hanya untuk data Anda dan klinik Anda. Nama, nomor telepon, atau kondisi pasien jangan ditulis di sini, termasuk di kolom Catatan.
         </p>
       </div>
 
-      {error && (
-        <p
-          id={ALERT_ID}
-          ref={alertRef}
-          role="alert"
-          tabIndex={-1}
-          className="m-0 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-4 py-3 text-[0.9375rem] leading-relaxed text-[var(--danger)]"
-        >
-          {errorMessage(error)}
-        </p>
-      )}
+      {!at && alert}
 
-      <Field id="pengajuan-nama" label="Nama Anda">
+      <Field id="pengajuan-nama" alert={at === "nama" && alert} label="Nama Anda">
         <input {...control("nama")} required minLength={2} maxLength={120} autoComplete="name" placeholder="Masukkan nama lengkap" className={INPUT} />
       </Field>
-      <Field id="pengajuan-peran" label="Peran Anda di klinik">
-        <select {...control("peran")} required defaultValue="" className={INPUT}>
+      <Field id="pengajuan-peran" alert={at === "peran" && alert} label="Peran Anda di klinik">
+        <NativeSelect {...control("peran")} required defaultValue="" className={SELECT}>
           <option value="" disabled>
             Pilih peran
           </option>
@@ -140,32 +153,32 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
               {ROLE_LABEL[r]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
-      <Field id="pengajuan-klinik" label="Nama klinik">
+      <Field id="pengajuan-klinik" alert={at === "klinik" && alert} label="Nama klinik">
         <input {...control("klinik")} required minLength={2} maxLength={120} autoComplete="organization" placeholder="Contoh: Klinik Cantik Sejahtera" className={INPUT} />
       </Field>
-      <div className="grid min-w-0 gap-5 min-[700px]:grid-cols-2">
-        <Field id="pengajuan-kota" label="Kota">
+      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-5">
+        <Field id="pengajuan-kota" alert={at === "kota" && alert} label="Kota">
           <input {...control("kota")} required minLength={2} maxLength={80} autoComplete="address-level2" placeholder="Contoh: Jakarta" className={INPUT} />
         </Field>
-        <Field id="pengajuan-cabang" label="Jumlah cabang">
-          <select {...control("cabang")} required defaultValue="" className={INPUT}>
+        <Field id="pengajuan-cabang" alert={at === "cabang" && alert} label="Jumlah cabang">
+          <NativeSelect {...control("cabang")} required defaultValue="" className={SELECT}>
             <option value="" disabled>
-              Pilih jumlah cabang
+              Pilih jumlah
             </option>
             {BRANCH_BANDS.map((b) => (
               <option key={b} value={b}>
                 {BRANCH_LABEL[b]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
-      <Field id="pengajuan-whatsapp" label="Nomor WhatsApp" help="Nomor seluler Indonesia, misalnya 0812 3456 7890.">
+      <Field id="pengajuan-whatsapp" alert={at === "whatsapp" && alert} label="Nomor WhatsApp" help="Nomor seluler Indonesia yang aktif di WhatsApp.">
         <input {...control("whatsapp", true)} type="tel" inputMode="tel" required maxLength={24} autoComplete="tel" placeholder="Contoh: 0812 3456 7890" className={INPUT} />
       </Field>
-      <Field id="pengajuan-email" label="Email" optional>
+      <Field id="pengajuan-email" alert={at === "email" && alert} label="Email" optional>
         <input
           {...control("email")}
           type="email"
@@ -176,19 +189,21 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
           className={INPUT}
         />
       </Field>
-      <Field id="pengajuan-sistem" label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, lembar kerja atau catatan manual.">
+      <Field id="pengajuan-sistem" alert={at === "sistem" && alert} label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, spreadsheet atau catatan manual.">
         <input {...control("sistem", true)} maxLength={120} placeholder="Tulis aplikasi atau cara mencatat" className={INPUT} />
       </Field>
-      <Field id="pengajuan-catatan" label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 karakter.">
+      <Field id="pengajuan-catatan" alert={at === "catatan" && alert} label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 huruf.">
         <textarea {...control("catatan", true)} maxLength={1000} rows={4} placeholder="Contoh: jadwal dan kasir untuk dua cabang" className={`${INPUT} py-2 leading-relaxed`} />
       </Field>
 
-      <div className="grid min-w-0 gap-1">
-        <label className="flex min-h-11 min-w-0 items-start gap-3 py-2.5 text-[0.9375rem] leading-snug text-[var(--label)]">
-          <input {...control("setuju")} type="checkbox" value="ya" required className="size-5 shrink-0 accent-[var(--tint)]" />
+      {/* The box and the texts share one grid, so the privacy line stands under the consent at every size of the box. */}
+      <div className="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+        <label className="col-span-2 grid min-h-11 min-w-0 grid-cols-subgrid items-start py-2.5 text-[1rem] leading-snug text-[var(--label)]">
+          <input {...control("setuju")} type="checkbox" value="ya" required className="size-5! accent-[var(--tint)]" />
           <span>Saya setuju dihubungi tim KlinikMu tentang demo ini</span>
         </label>
-        <p className={`${HELP} pl-8`}>
+        {at === "setuju" && <div className="col-span-2">{alert}</div>}
+        <p className={`${HELP} col-start-2`}>
           Cara kami memakai data pengajuan ada di{" "}
           <a href={LINKS.privasi} className="text-[var(--tint)] underline underline-offset-4">
             Kebijakan Privasi
@@ -207,7 +222,7 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
       )}
 
       <div>
-        <button type="submit" aria-disabled={busy || undefined} className={`${PRIMARY} w-full cursor-pointer border-0 min-[700px]:w-auto`}>
+        <button type="submit" aria-disabled={busy || undefined} aria-busy={busy || undefined} className={`${PRIMARY} w-full cursor-pointer min-[700px]:w-auto`}>
           {busy ? "Mengirim…" : "Kirim Pengajuan"}
         </button>
       </div>

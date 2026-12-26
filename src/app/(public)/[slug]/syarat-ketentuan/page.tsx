@@ -1,47 +1,21 @@
-// Public terms & conditions page (/{slug}/syarat-ketentuan; PR-64, UX-51; T-123).
+// Terms of a clinic, as published (PR-64, UX-51). Always our page, never a design's.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell } from "../_shared";
+import { LegalPage, legalMeta, loadPublicSite } from "../_shared";
 
-// Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
+// Drawn on every request (nonce, live closures). The 404 of what is not public comes from the proxy (sitePageShown): this page is streamed as a 200.
 export const instant = false;
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
+type Props = { params: Promise<{ slug: string }> };
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
-  const { slug } = await params;
-  const resolved = await loadPublicSite(slug);
-  if (resolved.state !== "published") return NEUTRAL_NOT_FOUND_META;
-  return {
-    title: `Syarat & Ketentuan — ${resolved.dto.brand}`,
-    description: `Syarat dan ketentuan layanan informasi daring ${resolved.dto.brand}.`,
-    referrer: "no-referrer",
-  };
+  return legalMeta((await params).slug, "syarat-ketentuan");
 }
 
-export default async function TermsPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+export default async function Page({ params }: Props) {
   await connection();
-  const { slug } = await params;
-  const resolved = await loadPublicSite(slug);
-  if (resolved.state !== "published") notFound();
-
-  const page = resolved.dto.legalPages["syarat-ketentuan"];
-  return (
-    <PublicShell site={resolved.dto} active="legal" cta={{ page: null }}>
-      <article className="grid max-w-[720px] gap-4">
-        <h1 className="m-0 text-[2rem] font-bold tracking-tight">Syarat &amp; Ketentuan</h1>
-        <div className="grid gap-3 whitespace-pre-line text-[0.9375rem] leading-relaxed text-[var(--label-2)]">
-          {page.body}
-        </div>
-      </article>
-    </PublicShell>
-  );
+  const site = await loadPublicSite((await params).slug);
+  if (site.state !== "published") notFound();
+  return <LegalPage site={site} kind="syarat-ketentuan" />;
 }
