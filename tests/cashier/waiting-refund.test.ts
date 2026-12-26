@@ -401,6 +401,22 @@ describe("goodwill and the manager's limit", () => {
     });
   });
 
+  it("one price: less than one rupiah apart for a unit (0646)", async () => {
+    const c = await patientWith(2, [[1, 0], [1, 0]]); const db = w.h.admin;
+    await db.query("begin");
+    try {
+      await db.query("alter table invoice_lines disable trigger user, drop constraint invoice_lines_amounts_check, drop constraint invoice_lines_tax_check");
+      for (const [one, two, same] of [
+        [[100_000, 3], [100_000, 3], true], [[100_000, 3], [33_333, 1], true], [[100_000, 3], [33_334, 1], true], [[100_000, 3], [100_002, 3], true],
+        [[100_000, 3], [100_003, 3], false], [[100_000, 3], [100_004, 3], false], [[100_000, 1], [100_001, 1], false], [[0, 1], [100_000, 1], false],
+        [[0, 1], [1, 2], false], [[0, 1], [0, 3], true], [[1, 3], [4, 3], false], [[1, 3], [3, 3], true],
+      ] as const) {
+        for (const [i, [total, quantity]] of [one, two].entries()) await db.query("update invoice_lines set line_total = $2, quantity = $3 where id = $1", [c.lines[i], total, quantity]);
+        expect([one, two, (await db.query("select line_group_one_price($1, $2) o", [w.A.tenantId, c.lines])).rows[0].o]).toEqual([one, two, same]);
+      }
+    } finally { await db.query("rollback"); }
+  });
+
   it("the clinic's own role asks none of the helpers of 0634", async () => {
     const own = (await sql(`select oid::regprocedure::text f, has_function_privilege('clinic_app', oid, 'execute') app, coalesce((select bool_or(a.grantee = 0) from aclexplode(proacl) a), proacl is null) everyone
       from pg_proc where pronamespace = 'public'::regnamespace and proname = any($1)`, [["units_paid", "line_group_one_price", "line_units_counted", "line_group_unpaid", "line_group_take", "line_group_busy", "line_group_vat", "refunds_alone", "balance_moves_alone", "invoice_lines_rebill",

@@ -4509,6 +4509,13 @@
       "when": 1798100645000,
       "tag": "0645_ledger_post_meets",
       "breakpoints": true
+    },
+    {
+      "idx": 646,
+      "version": "7",
+      "when": 1798100646000,
+      "tag": "0646_one_price_below_one_rupiah",
+      "breakpoints": true
     }
   ]
 }

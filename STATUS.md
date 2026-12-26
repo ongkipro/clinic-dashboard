@@ -11,8 +11,8 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
 
 - `main` = `57205b92` (PR 44), with migrations to `0186`. **Nothing of the work below is in `main` until its pull request is merged.** Production is not deployed,
   nothing of this branch is on staging, and `RELEASE.md` is `DRAFT`.
-- Branch `audit-integ` holds the system review and rebuild of 2026-12-15 to 2026-12-27: about 4,160 changed files against `main`, migrations to `0645`
-  (644 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
+- Branch `audit-integ` holds the system review and rebuild of 2026-12-15 to 2026-12-27: about 4,160 changed files against `main`, migrations to `0646`
+  (645 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
   (`DEC-259` to `DEC-366`), money and clinical corrections, the new look, the vendor console, own addresses of clinic sites, custom site designs,
   the public API and the website of KlinikMu (`DEC-230` to `DEC-234`, `DEC-256` to `DEC-258`).
 - **Tests, measured on one unchanged tree** (27 December, after `0645`): types, lint, production build, migration chain, image build with its migration check, `pnpm docs:check` with
@@ -25,7 +25,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
 - **Dependencies.** `pnpm audit --prod` finds nothing. With the development tools one moderate finding stays: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
 - **Outside review.** The reviewer is another AI model behind a command line, not a person. By the review map of 27 December, 00:15, it had read the present text of 2,380 of 2,402 database
   functions in full, and of 190 of 229 server action and route files. Not read in full: 268 of 893 other `.ts` files and nearly all pages (`.tsx`), which are read by risk. The money
-  migrations `0634` to `0643` are closed. `0644` and `0645` were read and passed on 27 December. Repairs of the closing round made after its last packets have tests and were not read again.
+  migrations `0634` to `0643` are closed. `0644` and `0645` were read and passed on 27 December. The last packet found one fault: two unit prices of a service up to Rp2 apart counted as one price (repaired in `0646`). Repairs of the closing round made after its last packets have tests and were not read again.
 - **Security audit.** The database, the routes and actions, and sign-in, console and public entry were checked by AI agents in this closing round, on local copies; what they proved wrong is repaired. The host steps, headers against the real proxy, and the checklist TSK-083 belong to go-live.
 - **Not checked by a person outside the project.** The rules in `DEC-235` to `DEC-255` and `DEC-262` to `DEC-366` come from regulations, sources and use read by AI agents. No lawyer, tax adviser,
   accountant, doctor, pharmacist or authority looked at them. Each clinic's own responsible person switches on what the law puts on the clinic.
