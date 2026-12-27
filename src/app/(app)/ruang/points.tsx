@@ -36,7 +36,7 @@ export function TreatmentPoints({ ctx, data, item, name, factor }: { ctx: Render
           <PointsView points={done.points} label="Titik yang dikerjakan" />
           {gaps.map((g) => (
             <p key={`${g.item_id}:${g.unit}`} role="note" className="m-0 text-sm text-warning [overflow-wrap:anywhere]">
-              {`${g.name}: jumlah di titik ${doseText(g.micro, g.unit)}, bahan yang dicatat ${doseText(g.used, g.unit)}. Periksa mana yang benar. Stok tidak berubah dari catatan titik.`}
+              {`${g.name ?? p.products.find((x) => x.id === g.item_id)?.name ?? "Bahan"}: jumlah di titik ${doseText(g.micro, g.unit)}, bahan yang dicatat ${doseText(g.used, g.unit)}. Periksa mana yang benar. Stok tidak berubah dari catatan titik.`}
             </p>
           ))}
           <p className={muted}>{done.reason ? `Dikoreksi ${done.saved_by} ${moment(done.saved_at, tz)}. Alasan: ${done.reason}` : `Dicatat ${done.saved_by} ${moment(done.saved_at, tz)}.`}</p>
