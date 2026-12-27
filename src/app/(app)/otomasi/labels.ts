@@ -10,7 +10,7 @@ export const SCENARIOS: [string, string, string][] = [
   ["rencana", "Rencana perawatan yang belum dipilih", "hari setelah kunjungan"],
   ["isi_ulang", "Isi ulang kosmetik", "hari sebelum perkiraan habis"],
 ];
-export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"], ["ulasan", "Ajakan ulasan"]]);
+export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"], ["ulasan", "Ajakan ulasan"], ["janji_baru", "Konfirmasi janji baru"]]);
 // P27 (rulebook 188): care or promo, and the WhatsApp template each one uses (the names automation_scan_tenant looks for).
 export const HELP: Record<string, string> = {
   kepuasan: "Menyebut tanggal kunjungan dan cabang. Berhenti bila pasien menolak pesan.",
@@ -18,6 +18,7 @@ export const HELP: Record<string, string> = {
   rencana: "Promo.", isi_ulang: "Promo. Hanya untuk kosmetik yang lama pakainya sudah diisi di Master Item, bukan obat atau alat.", ulang_tahun: "Promo.",
 };
 export const TEMPLATES: [string, string, string][] = [
+  ["janji_baru", "Perawatan", "konfirmasi_janji"],
   ["pengingat", "Perawatan", "pengingat_janji"], ["aftercare", "Perawatan", "tindak_lanjut_perawatan"], ["kepuasan", "Perawatan", "survei_kunjungan"],
   ["belum_jadwal", "Perawatan", "kontrol_dokter"], ["rencana", "Promo", "rencana_perawatan"], ["isi_ulang", "Promo", "isi_ulang_produk"],
   ["ulang_tahun", "Promo", "sapaan_ulang_tahun"], ["ulasan", "Promo", "ajakan_ulasan"],
@@ -25,7 +26,7 @@ export const TEMPLATES: [string, string, string][] = [
 // what outbound_params fills in, in this order
 const NAME_PLACE = "{{1}} nama pasien, {{2}} cabang";
 export const FIELDS: Record<string, string> = {
-  pengingat: "{{1}} nama pasien, {{2}} klinik, cabang, hari dan jam janji", aftercare: `${NAME_PLACE}, {{3}} tanggal kunjungan`, kepuasan: `${NAME_PLACE}, {{3}} tanggal kunjungan`,
+  janji_baru: "{{1}} nama pasien, {{2}} klinik, cabang, hari dan jam janji", pengingat: "{{1}} nama pasien, {{2}} klinik, cabang, hari dan jam janji", aftercare: `${NAME_PLACE}, {{3}} tanggal kunjungan`, kepuasan: `${NAME_PLACE}, {{3}} tanggal kunjungan`,
   belum_jadwal: `${NAME_PLACE}, {{3}} tanggal kunjungan`, rencana: NAME_PLACE, isi_ulang: NAME_PLACE, ulang_tahun: NAME_PLACE, ulasan: NAME_PLACE,
 };
 export const ONE_FIELD = "Bila templat promo hanya punya satu isian, {{1}} berisi cabang, bukan nama pasien.";

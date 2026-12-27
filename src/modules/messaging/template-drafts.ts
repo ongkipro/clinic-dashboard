@@ -8,7 +8,8 @@ export function templateTitle(name: string): string {
   return TEMPLATE_DRAFTS.find((t) => t.name === name)?.label ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 export const TEMPLATE_DRAFTS: readonly TemplateDraft[] = [
-  { name: "pengingat_janji", category: "utility", label: "Pengingat janji", body: "Halo {{1}}, kami mengingatkan janji Anda di {{2}}. Bila perlu mengubah jadwal, balas pesan ini." },
+  { name: "konfirmasi_janji", category: "utility", label: "Konfirmasi janji baru", body: "Halo {{1}}, janji Anda sudah kami catat di {{2}}. Balas UBAH JADWAL bila waktunya perlu diganti." },
+  { name: "pengingat_janji", category: "utility", label: "Pengingat janji", body: "Halo {{1}}, kami mengingatkan janji Anda di {{2}}. Balas KONFIRMASI untuk hadir atau UBAH JADWAL untuk mengganti waktu." },
   { name: "tindak_lanjut_perawatan", category: "utility", label: "Aftercare", body: "Halo {{1}}, terima kasih sudah datang ke {{2}} pada {{3}}. Bagaimana keadaan Anda sekarang? Bila ada yang terasa tidak nyaman, balas pesan ini atau telepon klinik." },
   { name: "survei_kunjungan", category: "utility", label: "Survei kunjungan", body: "Halo {{1}}, terima kasih sudah datang ke {{2}} pada {{3}}. Berapa nilai Anda untuk pelayanan kami, dari 1 sampai 5? Balas dengan angkanya." },
   { name: "kontrol_dokter", category: "utility", label: "Kontrol yang diminta dokter", body: "Halo {{1}}, dokter meminta Anda datang kontrol setelah kunjungan ke {{2}} pada {{3}}. Balas pesan ini untuk memilih jadwalnya." },

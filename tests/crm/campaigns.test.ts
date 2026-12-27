@@ -210,7 +210,7 @@ describe("a segment is put away, only a WhatsApp campaign is scheduled", () => {
     const seg = (await as(MKT, (db) => saveSegment(db, key(), { name: `Segmen ${++seq}`, rules: { sex: "female" } }))).segmentId;
     expect(await as(MKT, (db) => scheduleCampaign(db, key(), c, { segmentId: seg, templateId: promoTpl, scheduledFor: today() })).then(() => "ok", (e) => e.reason)).toBe("not_whatsapp");
   });
-  it("the seven ready drafts are saved as they stand, with the fields the automation fills", async () => {
+  it("the eight ready drafts are saved as they stand, with the fields the automation fills", async () => {
     expect(["promo_bulan_ini", "sapaan_ulang_tahun"].map(templateTitle)).toEqual(["Promo bulan ini", "Ucapan ulang tahun"]); // Kampanye names a template in words
     expect(TEMPLATE_DRAFTS.map((t) => t.name)).toEqual(TEMPLATES_USED.map(([, , name]) => name).filter((x) => x !== "ajakan_ulasan"));
     const names = async () => (await h.admin.query(`select name from wa_templates where tenant_id = $1 and name = any($2) order by name`, [A.tenantId, TEMPLATE_DRAFTS.map((t) => t.name)])).rows.map((x) => x.name as string);

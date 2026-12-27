@@ -306,7 +306,7 @@ export const followups = pgTable(
 // Appointment reminders (PR-69; T-095, migration 0110, DEC-107): one H-1 and one same-day reminder per appointment, queued through the T-094
 // outbound queue by the unbound reminder scan; the patient's Konfirmasi confirms the appointment, Ubah Jadwal opens a CS follow-up. A reply is
 // recorded once and is final. Ids and codes only (the reply text stays sealed in messages, W-10).
-export const REMINDER_KINDS = ["h1", "same_day"] as const;
+export const REMINDER_KINDS = ["h1", "same_day", "booked"] as const; // booked: the confirmation of a new booking (0649)
 // auto_h<k>: the answer row of a pengingat scenario message (H-k), written when the patient replies (0193, HYG-AUDIT-118)
 export type ReminderKind = (typeof REMINDER_KINDS)[number] | `auto_h${number}`;
 export const REMINDER_REPLIES = ["confirm", "reschedule"] as const;

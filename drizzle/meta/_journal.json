@@ -4530,6 +4530,13 @@
       "when": 1798100648000,
       "tag": "0648_plan_session_timing",
       "breakpoints": true
+    },
+    {
+      "idx": 649,
+      "version": "7",
+      "when": 1798100649000,
+      "tag": "0649_booking_confirmation",
+      "breakpoints": true
     }
   ]
 }
