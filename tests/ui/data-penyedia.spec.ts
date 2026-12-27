@@ -95,7 +95,7 @@ try {
   await save.waitFor();
   flow.push(["after a reload the data stands and the page holds no key", (await of("Nama penyedia").inputValue()) === "Penyedia Uji" && (await form.getByLabel("Biaya QRIS dalam persen").inputValue()) === "0,7" && !(await p.content()).includes(KEY)
     && /Terakhir disimpan .* oleh Ibu Pemilik/.test(await form.innerText())]);
-  flow.push(["online payment is still off", (await p.locator("main").innerText()).includes("Belum ada pembayaran online yang aktif.")]);
+  flow.push(["online payment is still off", (await p.locator("main:visible").innerText()).includes("Belum ada pembayaran online yang aktif.")]);
   await layouts("tersimpan");
   await form.getByLabel("Mode").click();
   await p.getByRole("option", { name: "Pembayaran sungguhan (production)" }).click();
@@ -106,7 +106,7 @@ try {
 
   p = await open("203.0.113.122", seed.finance);
   await p.goto(PAGE);
-  await p.locator("main").getByText(/pengaturan pembayaran/i).first().waitFor();
+  await p.locator("main:visible").getByText(/pengaturan pembayaran/i).first().waitFor();
   flow.push(["finance gets no form", (await p.getByRole("form", { name: "Data penyedia" }).count()) === 0]);
 } catch (e) {
   report.error = String(e).split("\n").slice(0, 4).join(" ");
