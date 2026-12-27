@@ -9,7 +9,7 @@ export const THUMB_SIDE = 480;
 
 type Source = { draw: CanvasImageSource; width: number; height: number; close(): void };
 
-async function decode(file: Blob): Promise<Source> {
+export async function decode(file: Blob): Promise<Source> {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
     return { draw: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
@@ -27,7 +27,7 @@ async function decode(file: Blob): Promise<Source> {
   }
 }
 
-const toBlob = (c: HTMLCanvasElement, type: string, q: number) => new Promise<Blob | null>((ok) => c.toBlob(ok, type, q));
+export const toBlob = (c: HTMLCanvasElement, type: string, q: number) => new Promise<Blob | null>((ok) => c.toBlob(ok, type, q));
 
 async function encode(src: Source, side: number, webpQ: number, jpegQ: number): Promise<{ blob: Blob; width: number; height: number }> {
   const scale = Math.min(1, side / Math.max(src.width, src.height));

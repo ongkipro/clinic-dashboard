@@ -5,7 +5,7 @@ import { PintuKhususScene } from "../../../../components/art/scenes";
 import { formatPhone } from "../../../../lib/phone";
 import { siteIdentity } from "../../../klinikmu/_shell";
 import { demoUrl } from "../../../klinikmu/_site";
-import { EntryFrame } from "../../entry-frame";
+import { ClinicFrame } from "../../clinic-frame";
 import { type HelpCase, HelpCases } from "../../help";
 import s from "../../entry.module.css";
 
@@ -61,7 +61,7 @@ export default async function BantuanPage() {
     },
   ];
   return (
-    <EntryFrame
+    <ClinicFrame
       wide
       scene={<PintuKhususScene className="block h-auto w-full" />}
       aside={<><p className={s.line}>Kami bantu Anda masuk lagi.</p><p>Data klinik yang sudah disimpan tetap ada.</p></>}
@@ -75,6 +75,6 @@ export default async function BantuanPage() {
       }
     >
       <HelpCases cases={cases} />
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

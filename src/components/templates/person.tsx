@@ -20,6 +20,12 @@ export function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+/** The clinic's mark: the initials of its name without the words nearly every clinic has ("PT Klinik Estetika Nusantara" → "EN"). */
+export function clinicInitials(clinic: string): string {
+  const own = clinic.replace(/\b(PT|CV|Klinik)\b\.?/gi, " ").trim();
+  return initialsOf(own || clinic);
+}
+
 /** The name; with `role` (the role as the page shows it beside the name) its own bracket "(Dokter)" is only read aloud. */
 export function PersonName({ name, role }: { name: string; role?: string }) {
   const [shown, rest] = role ? splitName(name, role) : [name, ""];

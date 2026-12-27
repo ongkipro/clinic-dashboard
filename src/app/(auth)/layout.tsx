@@ -4,20 +4,22 @@
 // nonce onto every script.
 import type { Metadata, Viewport } from "next";
 import { FieldCheck } from "../../components/ui/field-check";
-import { APP_ICONS } from "../../lib/icons";
 import { PRODUCT } from "../../lib/product";
 import { connection } from "next/server";
+import { deviceLook, lookIcons } from "../../modules/org/sign-in-look/device";
 
 export const instant = false;
 
-export const metadata: Metadata = {
-  title: { template: `%s · ${PRODUCT}`, default: `Masuk · ${PRODUCT}` },
-  robots: { index: false, follow: false },
-  ...APP_ICONS,
-};
+// The clinic this browser belongs to names the tab and gives its icon (DEC-368).
+export async function generateMetadata(): Promise<Metadata> {
+  const name = (await deviceLook())?.name ?? PRODUCT;
+  return { title: { template: `%s · ${name}`, default: `Masuk · ${name}` }, robots: { index: false, follow: false }, ...(await lookIcons()) };
+}
 
-// The entry pages stand on the tinted frame; the browser bar continues it.
-export const viewport: Viewport = { themeColor: "#F0FAFE" };
+// The entry pages stand on the tinted frame; the browser bar continues it, and stays white beside the colour of a clinic.
+export async function generateViewport(): Promise<Viewport> {
+  return { themeColor: (await deviceLook()) ? "#FFFFFF" : "#F0FAFE" };
+}
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
   await connection();

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { getAuth } from "../../../auth/instance";
 import { PintuKhususScene } from "../../../components/art/scenes";
 import { AccountCue } from "../account-cue";
-import { EntryFrame } from "../entry-frame";
+import { ClinicFrame } from "../clinic-frame";
 import { afterSignIn } from "../masuk/after";
 import { SignOutLink } from "../sign-out-link";
 import { hasAuthenticator, needsSession } from "../step-guard";
@@ -16,7 +16,7 @@ export default async function Aktifkan2faPage() {
   await needsSession(getAuth, "/masuk", "/terkunci");
   const on = await hasAuthenticator(getAuth, false);
   return (
-    <EntryFrame scene={<PintuKhususScene className="block h-auto w-full" />} footer={on ? undefined : <SignOutLink prompt="Belum bisa sekarang?" />}>
+    <ClinicFrame scene={<PintuKhususScene className="block h-auto w-full" />} footer={on ? undefined : <SignOutLink prompt="Belum bisa sekarang?" />}>
       {on ? <AlreadyOn home="/masuk/dipulihkan" security="/saya/keamanan" /> : (
         <EnrolForm
           title="Aktifkan verifikasi dua langkah"
@@ -30,6 +30,6 @@ export default async function Aktifkan2faPage() {
           home="/masuk/dipulihkan"
         />
       )}
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

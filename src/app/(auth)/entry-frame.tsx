@@ -1,6 +1,8 @@
 // The one frame of every way in, on both hosts (ACCOUNT-FLOWS.md 7): sign-in, code, authenticator, invitation, recovery, help. The drawing is
 // decoration and comes from the page: on the console always from vendor/_lib/scene.tsx (tests/vendor/scene-csp.test.ts).
 import { Flower2, Shield } from "lucide-react";
+import type { CSSProperties } from "react";
+import { clinicInitials } from "../../components/templates/person";
 import { PRODUCT } from "../../lib/product";
 import s from "./entry.module.css";
 
@@ -11,19 +13,26 @@ const WORDS = {
 } as const;
 
 /** `title` and `lead` stand above the children; a step whose title changes in the browser leaves them out and renders EntryHead itself.
+ *  `clinic`: name, colour and logo of the clinic this browser belongs to (clinic-frame.tsx), never on the console.
  *  `aside` replaces the two lines under the drawing (from 1024 px). `footer`: the quiet links under a hairline. `wide`: for reading. */
-export function EntryFrame({ surface = "app", scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
+export type EntryClinic = { name: string; accent: string | null; logo: string | null };
+export function EntryFrame({ surface = "app", clinic, scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; clinic?: EntryClinic | null; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
   const { Icon, sub, line, more } = WORDS[surface];
   return (
-    <main className={s.frame}>
+    <main className={s.frame} style={clinic?.accent ? ({ "--tint": clinic.accent } as CSSProperties) : undefined}>
       <div className={s.side}>
         <p className={s.mark}>
-          <span className={s.markIcon}>
-            <Icon aria-hidden="true" strokeWidth={2} />
-          </span>
-          <span>
-            {PRODUCT}
-            {sub && <small>{sub}</small>}
+          {clinic?.logo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a small picture behind the clinic's key; the image optimiser would keep a copy
+            <img className={s.markLogo} src={clinic.logo} alt="" />
+          ) : (
+            <span className={s.markIcon} aria-hidden="true">
+              {clinic ? clinicInitials(clinic.name) : <Icon strokeWidth={2} />}
+            </span>
+          )}
+          <span className={s.markName}>
+            {clinic?.name ?? PRODUCT}
+            {clinic ? <small>memakai {PRODUCT}</small> : sub && <small>{sub}</small>}
           </span>
         </p>
         <div className={`${s.scene} rise`}>{scene}</div>

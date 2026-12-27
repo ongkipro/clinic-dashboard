@@ -51,7 +51,7 @@ export const SUPPORT_KIND_LABEL: Record<string, string> = {
   prescription_items: "Isi resep", prescriptions: "Resep", procedure_consent_items: "Rincian persetujuan tindakan", procedure_consents: "Persetujuan tindakan",
   processors: "Pemroses data", promo_code_versions: "Versi kode promo", promo_codes: "Kode promo", promo_usages: "Pemakaian promo",
   public_api_access: "Kesiapan sambungan API", public_api_bookings: "Langkah booking lewat API", public_api_counts: "Hitungan panggilan API", public_api_keys: "Kunci akses API",
-  public_booking_intents: "Permintaan booking online", public_site_media: "Gambar situs klinik", photo_versions: "Foto staf dan produk", public_site_versions: "Versi situs klinik",
+  public_booking_intents: "Permintaan booking online", public_site_media: "Gambar situs klinik", photo_versions: "Foto staf dan produk", sign_in_looks: "Tampilan halaman masuk", public_site_versions: "Versi situs klinik",
   public_sites: "Situs klinik", public_web_fields: "Isi halaman situs", purchase_order_lines: "Rincian order pembelian",
   purchase_order_requests: "Permintaan pembelian", purchase_orders: "Order pembelian", queue_displays: "Layar antrean", queue_tickets: "Nomor antrean",
   receipts: "Struk", receivable_collections: "Penagihan piutang", receivable_lines: "Rincian piutang", receivables: "Piutang pasien",

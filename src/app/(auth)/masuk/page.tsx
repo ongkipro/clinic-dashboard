@@ -3,10 +3,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { getAuth } from "../../../auth/instance";
 import { ResepsiPagiScene } from "../../../components/art/scenes";
-import { EntryFrame } from "../entry-frame";
+import { ClinicFrame } from "../clinic-frame";
 import { EntryNotice } from "../entry-notice";
 import { demoUrl } from "../../klinikmu/_site";
+import { deviceLook } from "../../../modules/org/sign-in-look/device";
 import { afterSignIn } from "./after";
+import { forgetClinicAction } from "./clinic-actions";
 import { SignInForm } from "./sign-in-form";
 import { StillIn } from "./still-in";
 import s from "../auth.module.css";
@@ -45,16 +47,21 @@ async function Greeting() {
   return words(`Selamat ${h < 4 ? "malam" : h < 11 ? "pagi" : h < 15 ? "siang" : h < 18 ? "sore" : "malam"}.`);
 }
 
-export default function MasukPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function MasukPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const demo = demoUrl();
+  const look = await deviceLook();
   return (
-    <EntryFrame
+    <ClinicFrame
       scene={<ResepsiPagiScene className="block h-auto w-full" />}
       aside={<Suspense fallback={words("Selamat datang di klinik Anda.")}><Greeting /></Suspense>}
       title="Masuk"
       lead="Gunakan akun dari undangan klinik Anda."
-      footer={
-        demo && (
+      footer={look ? (
+          <form action={forgetClinicAction} className={frame.other}>
+            <span>Bukan klinik Anda?</span>
+            <button type="submit" className={s.secondary}>Pakai tampilan KlinikMu</button>
+          </form>
+        ) : demo && (
           <p>
             Klinik Anda belum memakai KlinikMu? <a href={demo}>Ajukan demo</a>
           </p>
@@ -73,6 +80,6 @@ export default function MasukPage({ searchParams }: { searchParams: Promise<Reco
       {/* G-30: a person coming from an invitation returns to it (afterSignIn, INVITE_RETURN_COOKIE; HYG-AUDIT-69: the token no longer rides
           in ?undangan=). /masuk/dipulihkan is the same way for a browser that got no answer. */}
       <SignInForm next={afterSignIn} home="/masuk/dipulihkan" />
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

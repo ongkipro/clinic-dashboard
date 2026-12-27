@@ -70,7 +70,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { initialsOf, PersonAvatar } from "../templates/person";
+import { clinicInitials, PersonAvatar } from "../templates/person";
 import { Tile } from "../ui/tile";
 import "../ui/layer-press";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -187,12 +187,6 @@ function useList(key: string): string[] {
   );
 }
 const EMPTY: string[] = [];
-
-// The clinic's mark: the initials of its name without the words nearly every clinic has ("PT Klinik Estetika Nusantara" → "EN").
-function clinicInitials(clinic: string): string {
-  const own = clinic.replace(/\b(PT|CV|Klinik)\b\.?/gi, " ").trim();
-  return initialsOf(own || clinic);
-}
 
 // The leading words every branch name shares, with their trailing space ("Klinik Estetika "
 // for "Klinik Estetika Kemang" / "Klinik Estetika Senopati"); "" when there is none or when it

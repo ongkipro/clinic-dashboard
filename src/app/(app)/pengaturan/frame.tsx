@@ -1,7 +1,7 @@
 // The settings page around every page of Pengaturan, as Volum's: the sections as a column at the left, the chosen one at the right. The
 // sections are the menu's (nav.ts listedUnder), so a role sees exactly the pages it may open; here they only get an icon and a subject.
 import {
-  Building2, CalendarCheck, ChartColumn, Coins, FileText, HeartHandshake, MessageSquare, Package, QrCode, ReceiptText, Settings, Sparkles, Stamp,
+  Building2, CalendarCheck, ChartColumn, Coins, FileText, HeartHandshake, LogIn, MessageSquare, Package, QrCode, ReceiptText, Settings, Sparkles, Stamp,
   Stethoscope, Store, Ticket, UserCog, Wallet,
 } from "lucide-react";
 import type { Role } from "../../../auth/policy";
@@ -19,7 +19,7 @@ const PARTS = new Set(["jam-operasional", "ruang-alat", "set-situs", "set-privas
 const LEADS: Record<string, string> = { "set-dokumen": "/templat/dokumen" };
 // Each run wears the colour of the area it sets (DESIGN.md Subjects), as the menu does.
 const GROUPS: [string, Subject, Record<string, React.ReactElement>][] = [
-  ["Klinik", "office", { "set-klinik": <Building2 />, [BRANCHES]: <Store />, "set-dokumen": <FileText /> }],
+  ["Klinik", "office", { "set-klinik": <Building2 />, [BRANCHES]: <Store />, "halaman-masuk": <LogIn />, "set-dokumen": <FileText /> }],
   ["Pelayanan", "care", { "set-layanan": <Sparkles />, "set-jadwal": <CalendarCheck />, "set-antrean": <Ticket />, "set-klinis": <Stethoscope />, "set-stok": <Package /> }],
   ["Uang", "office", { "set-uang": <Wallet />, pembayaran: <QrCode />, "set-pajak": <ReceiptText />, "set-komisi": <Coins /> }],
   ["Pesan ke pasien", "goods", { "set-komunikasi": <MessageSquare />, "set-crm": <HeartHandshake /> }],

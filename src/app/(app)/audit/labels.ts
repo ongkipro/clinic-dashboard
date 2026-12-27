@@ -169,6 +169,7 @@ const REASON_LABEL: Record<string, string> = {
   credential_verified_alone: "Memeriksa sendiri izin Penanggung Jawab Klinik", credential_proof_downloaded: "Mengunduh berkas pemeriksaan izin",
   credential_file_added: "Menambahkan berkas izin staf", credential_file_downloaded: "Membuka berkas izin staf", staff_phone_changed: "Nomor HP staf diubah",
   staff_photo_set: "Foto staf disimpan", staff_photo_removed: "Foto staf dihapus", item_photo_set: "Foto produk disimpan", item_photo_removed: "Foto produk dihapus",
+  sign_in_look_set: "Tampilan halaman masuk disimpan", sign_in_look_off: "Tampilan klinik di halaman masuk dimatikan", sign_in_link_renewed: "Tautan masuk klinik diganti",
   owner_grant_withdrawn: "Membatalkan permintaan menjadi Owner",
   evidence_approved: "Menyetujui bukti kepatuhan", evidence_rejected: "Menolak bukti kepatuhan", evidence_revoked: "Mencabut persetujuan bukti kepatuhan",
   role_grant_requested: "Mengajukan pemberian peran", role_grant_approved: "Menyetujui pemberian peran", role_grant_rejected: "Menolak pemberian peran",

@@ -3,15 +3,15 @@
 // it, clears it and posts it. Shows the person and the clinic for an open, unexpired link only; anything else shows one neutral message.
 import type { Metadata } from "next";
 import { PintuKhususScene } from "../../../../components/art/scenes";
-import { EntryFrame } from "../../entry-frame";
+import { ClinicFrame } from "../../clinic-frame";
 import { Recovery } from "./recovery";
 
 export const metadata: Metadata = { title: "Pulihkan Akses", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export default function PulihkanPage() {
   return (
-    <EntryFrame scene={<PintuKhususScene className="block h-auto w-full" />} title="Pulihkan akses">
+    <ClinicFrame scene={<PintuKhususScene className="block h-auto w-full" />} title="Pulihkan akses">
       <Recovery />
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

@@ -8,6 +8,7 @@ import type { Role } from "../../../auth/policy";
 import { landingFor } from "../../../components/shell/nav";
 import { switchTarget } from "../../../components/shell/switch-target";
 import { activeContext, ContextSwitchError, serializeSelection, STALE_CONTEXT, staleContext, type SwitchRequest, switchContext } from "./context";
+import { rememberClinic } from "../sign-in-look/device";
 import { appPool, CONTEXT_COOKIE, requestContext } from "./store";
 import { unsure } from "../../../lib/unsure";
 
@@ -41,6 +42,10 @@ export async function switchAction(_prev: SwitchState, form: FormData): Promise<
     path: "/",
     maxAge: 60 * 60 * 24 * 180,
   });
+  if (req.kind === "clinic") {
+    const there = await activeContext(await appPool(), rc.accountId, next, rc.sessionId);
+    if (there) await rememberClinic(there.context);
+  }
   // The question after a sign-in: from the clinic on to its branch, when there is one to choose, then to the page that was wanted.
   if (form.get("mulai") === "1" && req.kind === "clinic") {
     const there = await activeContext(await appPool(), rc.accountId, next, rc.sessionId);
