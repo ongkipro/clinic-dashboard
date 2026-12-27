@@ -134,7 +134,7 @@ BEGIN
        AND (pk.invoice_id IS NULL OR public.package_paid(pk) > 0) -- sold and nothing received yet: nothing to schedule
      GROUP BY pk.id, pk.tenant_id, s.service_item_id, cv.name, pk.created_at
     UNION ALL
-    SELECT 'plan', t.id, it.id, NULL, t.stage, greatest(0, CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0))::integer, NULL, -- toxin, filler, threads: one visit, whatever the amount
+    SELECT 'plan', t.id, it.id, NULL, t.stage, CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN greatest(0, t.qty - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0)) WHEN (v_states -> t.id::text ->> 'done')::numeric > 0 THEN 0 ELSE 1 END::integer, NULL, -- toxin, filler, threads: one visit, whatever the amount
            ((c.created_at AT TIME ZONE b.timezone)::date + 7 * (d.stage_weeks ->> t.stage::text)::integer), t.created_at
       FROM public.care_plans c
       JOIN public.branches b ON b.tenant_id = c.tenant_id AND b.id = c.branch_id
@@ -144,19 +144,16 @@ BEGIN
       LEFT JOIN LATERAL (SELECT pd.stage_weeks FROM public.plan_details pd WHERE pd.tenant_id = c.tenant_id AND pd.plan_id = c.id ORDER BY pd.recorded_at DESC, pd.id DESC LIMIT 1) d ON true
      WHERE v_states IS NOT NULL AND c.tenant_id = p_tenant AND c.state = 'active' AND c.patient_id = ANY (v_people)
        AND NOT public.consent_refused(t.tenant_id, t.plan_id, t.id) AND NOT public.contraindication_held(t.tenant_id, t.id) AND NOT public.plan_item_silent(t.tenant_id, t.id)),
-  stands AS ( -- what already stands for a service: to come, or here today and neither begun nor on a session kept for the visit
+  stands AS ( -- what already stands for a service (appointment_stands)
     SELECT i.item_id, i.kind, count(ap.id)::integer AS n, max((ap.starts_at AT TIME ZONE ab.timezone)::date) FILTER (WHERE ap.patient_id = ANY (v_people)) AS last_on
       FROM (SELECT DISTINCT src.item_id, src.kind FROM src) i
       JOIN public.catalog_versions cv ON cv.tenant_id = p_tenant AND cv.item_id = i.item_id
       JOIN public.appointments ap ON ap.tenant_id = p_tenant AND ap.catalog_version_id = cv.id AND ap.patient_id = ANY (CASE WHEN i.kind = 'package' THEN v_people || v_shared ELSE v_people END)
       JOIN public.branches ab ON ab.tenant_id = ap.tenant_id AND ab.id = ap.branch_id
-     WHERE public.appointment_live(ap) AND CASE WHEN ap.state <> 'arrived' THEN ap.ends_at > clock_timestamp()
-       ELSE EXISTS (SELECT 1 FROM public.visits v WHERE v.tenant_id = ap.tenant_id AND v.closed_at IS NULL
-                       AND (v.appointment_id = ap.id OR EXISTS (SELECT 1 FROM public.visit_joined_appointments j WHERE j.tenant_id = ap.tenant_id AND j.visit_id = v.id AND j.appointment_id = ap.id))
-                       AND NOT EXISTS (SELECT 1 FROM public.package_sessions s WHERE s.tenant_id = v.tenant_id AND s.reserved_visit_id = v.id AND s.service_item_id = i.item_id)
-                       AND NOT EXISTS (SELECT 1 FROM public.treatment_executions e JOIN public.plan_items t ON t.tenant_id = e.tenant_id AND t.id = e.plan_item_id
-                                         JOIN public.catalog_versions x ON x.tenant_id = t.tenant_id AND x.id = t.catalog_version_id
-                                        WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id AND x.item_id = i.item_id)) END
+     WHERE public.appointment_stands(ap) AND NOT (i.kind = 'package' AND ap.state = 'arrived' -- a session kept for this visit is no longer among those left of the package; for a plan the session counts only once it begins
+             AND EXISTS (SELECT 1 FROM public.visits v JOIN public.package_sessions s ON s.tenant_id = v.tenant_id AND s.reserved_visit_id = v.id AND s.service_item_id = i.item_id
+                          WHERE v.tenant_id = ap.tenant_id AND v.closed_at IS NULL
+                            AND (v.appointment_id = ap.id OR EXISTS (SELECT 1 FROM public.visit_joined_appointments j WHERE j.tenant_id = ap.tenant_id AND j.visit_id = v.id AND j.appointment_id = ap.id))))
      GROUP BY i.item_id, i.kind)
   SELECT q.kind, q.id, q.item_id, av.id, q.title, coalesce(av.name, ''), q.stage, q.left_n, coalesce(st.n, 0),
          least(q.left_n, greatest(0, (sum(q.left_n) OVER (PARTITION BY q.kind, q.item_id))::integer - coalesce(st.n, 0))), q.last_day,
@@ -226,7 +223,7 @@ BEGIN
         JOIN public.catalog_items it ON it.tenant_id = cv.tenant_id AND it.id = cv.item_id AND it.kind = 'service'
         CROSS JOIN LATERAL public.treatment_item_chain(t.tenant_id, t.id) k
         CROSS JOIN LATERAL (SELECT CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END AS qty) m -- visits: toxin, filler and threads go in at one, whatever the amount (planSessions)
-        CROSS JOIN LATERAL (SELECT coalesce(sum(public.treatment_item_units(e.tenant_id, e.visit_id, e.plan_item_id)), 0)::integer AS n, max((coalesce(e.finished_at, e.started_at) AT TIME ZONE b.timezone)::date) AS last_on
+        CROSS JOIN LATERAL (SELECT CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN coalesce(sum(public.treatment_item_units(e.tenant_id, e.visit_id, e.plan_item_id)), 0)::integer ELSE least(1, count(e.id))::integer END AS n, max((coalesce(e.finished_at, e.started_at) AT TIME ZONE b.timezone)::date) AS last_on
                               FROM public.treatment_executions e JOIN public.branches b ON b.tenant_id = e.tenant_id AND b.id = e.branch_id
                              WHERE e.tenant_id = t.tenant_id AND e.plan_item_id = ANY (k.items) AND (e.state <> 'finished' OR e.counted)) g
        WHERE NOT public.consent_refused(t.tenant_id, t.plan_id, t.id) AND NOT public.contraindication_held(t.tenant_id, t.id) AND NOT public.plan_item_silent(t.tenant_id, t.id)),
