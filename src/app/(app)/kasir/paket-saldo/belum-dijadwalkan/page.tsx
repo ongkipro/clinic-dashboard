@@ -11,7 +11,7 @@ import { PersonCell } from "../../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../../components/templates/rows";
 import { ListPage } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
-import { LinkTabs } from "../../../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../../../components/templates/own-tabs";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import type { PlanCounts, UnscheduledPlan } from "../../../../../modules/clinical/plans/plans";
 import type { UnscheduledPackage } from "../../../../../modules/packages/extension";
@@ -65,7 +65,7 @@ async function Body({ searchParams }: { searchParams?: Promise<Q> }) {
   const back = d.role === "bc" || d.role === "central_cs" ? { label: "Tindak Lanjut", href: "/lead/tindak-lanjut" } : { label: "Paket & Saldo", href: "/kasir/paket-saldo" };
   const plan = (await searchParams)?.daftar === "rencana";
   const here = "/kasir/paket-saldo/belum-dijadwalkan";
-  const tabs = <LinkTabs label="Yang belum dijadwalkan" items={[{ label: "Paket", href: here, active: !plan, count: d.total }, { label: "Rencana Dokter", href: `${here}?daftar=rencana`, active: plan, count: d.plans.total }]} />;
+  const tabs = <SecondTrack label="Yang belum dijadwalkan" short="Daftar" items={[{ label: "Paket", href: here, active: !plan, count: d.total }, { label: "Rencana Dokter", href: `${here}?daftar=rencana`, active: plan, count: d.plans.total }]} />;
   if (plan) return <Plans plans={d.plans} role={d.role} back={back} tabs={tabs} />;
   // What cannot wait stands first: the package that ends before its next session, then what is due, then by day.
   const rank = (x: UnscheduledPackage) => (tooLate(x) ? 0 : x.due ? 1 : 2);
