@@ -92,7 +92,7 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
         {rows.length === 0 ? (
           <ListEmpty title="Belum ada versi tersimpan.">Semua situs klinik sekarang memakai teks bawaan.</ListEmpty>
         ) : (
-          <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Riwayat versi dokumen">
+          <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsPairs}`} aria-label="Riwayat versi dokumen">
             {rows.map((r) => (
               <li key={r.id} className={s.card} data-kind={r.kind} data-version={r.version}>
                 <div className={s.header}>

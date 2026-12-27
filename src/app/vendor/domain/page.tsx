@@ -11,7 +11,7 @@ import { REASON_CONSOLE, STATE } from "../../../modules/public-site/domains/rule
 import { age, NO_NAME } from "../../../modules/vendor/home/labels";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { DetailsMenu } from "../_lib/details-menu";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, SiteTabs, whenWib } from "../_lib/shell";
+import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, SiteTabs, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { DomainActions } from "./actions";
 import { nextStep, SLOTS } from "./words";
@@ -56,8 +56,10 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
       <div className={s.page}>
         <PageHead href={HREF} lead="Domain milik klinik yang menjadi alamat situs dan booking mereka." />
         <SiteTabs roles={user.roles} here={HREF} />
-        {mode === "off" && <Attention>Pemasangan domain baru sedang ditutup. Domain yang aktif tetap melayani.</Attention>}
-        {slots >= SLOTS.warn && <Attention>{`${slots} dari ${SLOTS.max} tempat Turnstile terpakai. Rencanakan paket berikutnya sebelum penuh.`}</Attention>}
+        <Attentions items={[
+          mode === "off" && { text: "Pemasangan domain baru sedang ditutup. Domain yang aktif tetap melayani." },
+          slots >= SLOTS.warn && { text: `${slots} dari ${SLOTS.max} tempat Turnstile terpakai. Rencanakan paket berikutnya sebelum penuh.` },
+        ]} />
         {one && <p className={s.boxText}>{all[0] ? `Hanya domain ${all[0].clinic ?? NO_NAME}.` : "Klinik ini belum memakai domain sendiri."} <Link prefetch={false} className={s.inlineLink} href={HREF}>Tampilkan semua klinik</Link></p>}
         <section className={s.section} aria-label={tab.label}>
           {/* The page has its row of tabs already (SiteTabs), so the state is a filter button with its list. */}

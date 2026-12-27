@@ -37,7 +37,7 @@ function columns(branch: ((id: string) => string) | null, reasons: boolean, role
     ...(branch ? [{ id: "cabang", label: "Cabang", at: "t4" as const, cell: (r: UnusualRow) => <span className={PLACE}>{branch(r.branch_id)}</span> }] : []),
     { id: "pemohon", label: "Diminta atau dilakukan", cell: (r) => <Who p={r.by} /> },
     { id: "penyetuju", label: "Disetujui", cell: (r) => <Who p={r.ok} /> },
-    ...(reasons ? [{ id: "alasan", label: "Alasan", cell: (r: UnusualRow) => r.reason ?? "" }] : []),
+    ...(reasons ? [{ id: "alasan", label: "Alasan", cell: (r: UnusualRow) => r.reason || "-" }] : []),
     { id: "nilai", label: "Nilai", numeric: true, cell: (r) => value(r.amount) },
   ];
 }

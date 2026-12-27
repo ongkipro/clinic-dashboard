@@ -83,7 +83,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 badge={r.void_pending ? <StatusBadge tone="warning">Pembatalan diajukan</StatusBadge> : undefined} next={!r.void_pending && bill("Terima Pembayaran", w.name, href, i === 0 && q.ready.length === 0)} /></Found>;
             })}
           </RowList>
-          <Link href={`/kasir/terbuka${keep}`} className={`${buttonVariants({ variant: "ghost", size: "sm" })} justify-self-start no-underline`}>{q.open.length > unpaid.length ? `Lihat Semua (${q.open.length})` : "Buka Tagihan Terbuka"}</Link>
+          <Link href={`/kasir/terbuka${keep}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} justify-self-start no-underline`}>{q.open.length > unpaid.length ? `Lihat Semua (${q.open.length})` : "Buka Tagihan Terbuka"}</Link>
         </ListCard></Found>
       )}
       {/* P03: a product or medicine no bill has yet, also after the first bill was paid. The apotek hands it over once it is paid. */}

@@ -16,7 +16,7 @@ import type { Subject } from "../../../styles/tokens";
 import { DetailsMenu } from "./details-menu";
 import { initialsOf } from "./initials";
 import { MarkFrame } from "./mark";
-import { RailToggle } from "./rail";
+import { CurrentInView, RailToggle } from "./rail";
 import type { ConsoleUser, VendorRole } from "./server";
 import { ScreenBrand } from "./screen-brand";
 import { ConsoleSearch, type Found, SearchButton } from "./search";
@@ -256,6 +256,7 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
         {brand}
         <SearchButton place="side" />
         <nav className={s.navScroll} aria-label="Konsol Pengelola">
+          <CurrentInView at={current} />
           {navList}
         </nav>
         <UserMenu user={user} place="foot" />
@@ -358,26 +359,35 @@ export function PermissionState({ title, href, art }: { title: string; href?: st
 
 // "Perlu ditangani", as the strip of the clinic app's summary pages: one matter in one line, a link to its place when it has one (`goes`
 // says where, for a screen reader). An address on this page ("#...") is a plain anchor.
-export function Attention({ children, href, goes }: { children: React.ReactNode; href?: string; goes?: string }) {
+type Matter = { text: React.ReactNode; href?: string; goes?: string };
+function MatterLine({ text, href, goes }: Matter) {
+  if (!href) return <span>{text}</span>;
   const body = (
     <>
       <span>
-        {children}
+        {text}
         {goes && <span className="sr-only"> {goes}</span>}
       </span>
       <ChevronRight aria-hidden="true" />
     </>
   );
+  return href.startsWith("#") ? <a className={s.attentionLink} href={href}>{body}</a> : <Link prefetch={false} className={s.attentionLink} href={href}>{body}</Link>;
+}
+/** One strip for all matters of a page, never one box each; nothing when there is none. */
+export function Attentions({ items }: { items: (Matter | false)[] }) {
+  const matters = items.filter((x) => x !== false);
+  if (matters.length === 0) return null;
   return (
     <div className={s.attention} role="status">
       <p className={s.attentionTitle}>
         <TriangleAlert aria-hidden="true" />
         <span>Perlu ditangani</span>
       </p>
-      {!href ? <span>{children}</span> : href.startsWith("#") ? <a className={s.attentionLink} href={href}>{body}</a> : <Link prefetch={false} className={s.attentionLink} href={href}>{body}</Link>}
+      <div className={s.attentionItems}>{matters.map((m, i) => <MatterLine key={i} {...m} />)}</div>
     </div>
   );
 }
+export const Attention = ({ children, ...m }: Omit<Matter, "text"> & { children: React.ReactNode }) => <Attentions items={[{ text: children, ...m }]} />;
 
 // The one empty state of a console list: centred, one sentence, then why or what comes next, then at most one link (className s.plain).
 // `filtered`: the list has rows, this filter has none.

@@ -97,7 +97,7 @@ async function Body() {
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h4 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h4>
                   {t.request ? <StatusBadge tone={t.request.state === "open" ? "warning" : "neutral"}>{REQUEST_STATE[t.request.state] ?? "Menunggu dikeluarkan"}</StatusBadge>
-                    : t.blocker ? <StatusBadge tone={blockerTone(t.blocker)}>Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
+                    : t.blocker ? <StatusBadge tone={blockerTone(t.blocker)}>Belum bisa disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
                 </div>
                 {/* Audit V-R1 P2: the reason sits under the badge. */}
                 {t.blocker && <p className={muted}>{BLOCKER_LABEL[t.blocker]}</p>}

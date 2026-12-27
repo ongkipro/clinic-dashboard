@@ -111,7 +111,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           { id: "dibuka", label: "Dibuka", cell: (r) => <><Moment tz={tz} iso={r.opened_at} />{r.auto_opened && <span className="block text-xs text-muted-foreground">dibuka otomatis</span>}</> },
           { id: "ditutup", label: "Ditutup", cell: (r) => (r.closed_at ? <Moment tz={tz} iso={r.closed_at} /> : "Belum ditutup"), off: (r) => !r.closed_at },
           { id: "modal", label: "Modal awal", numeric: true, cell: (r) => noWrap(rp(r.opening_float)) },
-          ...(wide ? [{ id: "selisih", label: "Selisih", numeric: true, cell: (r: ShiftRow) => (r.difference == null ? "" : r.difference === 0 ? "Cocok" : noWrap(`${r.difference < 0 ? "−" : "+"}${rp(Math.abs(r.difference))}`)), off: (r: ShiftRow) => !r.difference }] : []),
+          ...(wide ? [{ id: "selisih", label: "Selisih", numeric: true, cell: (r: ShiftRow) => (r.difference == null ? "-" : r.difference === 0 ? "Cocok" : noWrap(`${r.difference < 0 ? "−" : "+"}${rp(Math.abs(r.difference))}`)), off: (r: ShiftRow) => r.difference == null }] : []),
           { id: "status", label: "Status", cell: (r) => (
             <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
               <StatusBadge tone={SHIFT_STATE[r.state].tone}>{SHIFT_STATE[r.state].label}</StatusBadge>

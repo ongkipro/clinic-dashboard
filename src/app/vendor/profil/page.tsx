@@ -153,7 +153,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       <div className={s.sectionHead}>
         <h2 id="identitas" className={s.sectionTitle}>Identitas</h2>
         <Link prefetch={false} href={tabHref("identitas", "profil")} className={s.primary}>
-          Ubah Profil
+          Ubah Identitas
         </Link>
       </div>
       <dl className={s.facts}>
@@ -236,12 +236,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       <div className={s.stack}>{body}</div>
       <div className={s.side}>
       <section className={s.section} aria-labelledby="gerbang">
-        <div className={s.sectionHead}>
-          <h2 id="gerbang" className={s.sectionTitle}>Syarat mulai beroperasi</h2>
-          <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>
-            Buka Penyiapan
-          </Link>
-        </div>
+        <h2 id="gerbang" className={s.sectionTitle}>Syarat mulai beroperasi</h2>
         {/* Two separate answers: vendor_go_live_blockers() never looks at the evidence, so its green line must not stand for it. */}
         <dl className={s.facts}>
           {fact("Profil dan lokasi data", (
@@ -262,6 +257,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
             ))}
           </ul>
         )}
+        <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>Buka Penyiapan</Link>
       </section>
       </div>
       </div>

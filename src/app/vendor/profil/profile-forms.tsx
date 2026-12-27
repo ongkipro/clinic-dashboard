@@ -110,7 +110,7 @@ export function ProfileForm({ values, placeholders, cancel }: { values: ProfileV
         run("profile-save", { fields, storage: null, reason: v("reason") }, "profil");
       }}
     >
-      <h2 id="ubah-profil" className={s.sectionTitle}>Ubah profil</h2>
+      <h2 id="ubah-profil" className={s.sectionTitle}>Ubah identitas</h2>
       <div className={s.row2}>
         {FIELDS.map((x) => (
           <div className={s.field} key={x.key}>

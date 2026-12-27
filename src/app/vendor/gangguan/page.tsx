@@ -9,7 +9,7 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import { CLINIC_LIMIT_HOURS, deadline, KIND_LABEL, STATE, TELL_CLINIC_HOURS, timeLeft } from "../../../modules/vendor/notices/labels";
 import { listNotices, type Notice } from "../../../modules/vendor/notices/notices";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, WhenCell, whenWib } from "../_lib/shell";
+import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, WhenCell, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { clinicsOf, endText, HREF, overdue } from "./words";
 
@@ -54,12 +54,14 @@ export default async function GangguanPage({ searchParams }: { searchParams: Pro
     <div className={s.page}>
       <PageHead href={HREF} title={TITLE} lead="Kabar dari KlinikMu yang tampil di aplikasi klinik, tanpa email atau WhatsApp."
         actions={writes && <Link prefetch={false} className={s.primary} href={`${HREF}/baru`}><Plus aria-hidden="true" className="size-4 shrink-0" />Buat Baru</Link>} />
-      {untold.map((n) => {
-        const left = timeLeft(deadline(n.known_at!, TELL_CLINIC_HOURS), now);
-        return <Attention key={n.id} href={`${HREF}/${n.id}#data-pribadi`} goes="Buka catatan data pribadi">{`Klinik belum dikabari soal data pribadi: ${n.title} (${left.text} dari ${TELL_CLINIC_HOURS} jam, batas klinik ${CLINIC_LIMIT_HOURS} jam).`}</Attention>;
-      })}
-      {stale.length > 0 && <Attention href={stale.length === 1 ? `${HREF}/${stale[0].id}` : HREF} goes="Buka">{stale.length === 1 ? `Waktu selesainya sudah lewat: ${stale[0].title}.` : `${stale.length} kabar sudah lewat waktu selesainya dan belum ditutup.`}</Attention>}
-      {forOwner.length > 0 && tab.key !== "draf" && <Attention href={`${HREF}?bagian=draf`} goes="Buka draf">{`${forOwner.length} draf untuk semua klinik menunggu Pemilik Platform.`}</Attention>}
+      <Attentions items={[
+        ...untold.map((n) => {
+          const left = timeLeft(deadline(n.known_at!, TELL_CLINIC_HOURS), now);
+          return { href: `${HREF}/${n.id}#data-pribadi`, goes: "Buka catatan data pribadi", text: `Klinik belum dikabari soal data pribadi: ${n.title} (${left.text} dari ${TELL_CLINIC_HOURS} jam, batas klinik ${CLINIC_LIMIT_HOURS} jam).` };
+        }),
+        stale.length > 0 && { href: stale.length === 1 ? `${HREF}/${stale[0].id}` : HREF, goes: "Buka", text: stale.length === 1 ? `Waktu selesainya sudah lewat: ${stale[0].title}.` : `${stale.length} kabar sudah lewat waktu selesainya dan belum ditutup.` },
+        forOwner.length > 0 && tab.key !== "draf" && { href: `${HREF}?bagian=draf`, goes: "Buka draf", text: `${forOwner.length} draf untuk semua klinik menunggu Pemilik Platform.` },
+      ]} />
       <section className={s.section} aria-label={tab.label}>
         <LinkTabs label="Bagian" items={tabs.map((t) => ({ label: t.label, href: t.key === "berlangsung" ? HREF : `${HREF}?bagian=${t.key}`, active: t.key === tab.key, count: all.filter(t.has).length }))} />
         {rows.length === 0 ? (

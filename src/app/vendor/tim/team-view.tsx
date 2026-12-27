@@ -13,7 +13,7 @@ import { LinkBox } from "../_lib/link-box";
 import { post } from "../_lib/post";
 import { RowMenu } from "../_lib/row-menu";
 import { VENDOR_ROLE_LABEL } from "../_lib/roles";
-import { REVIEW_EVERY_DAYS } from "./model";
+import { REVIEW_EVERY_DAYS, UNUSED_DAYS } from "./model";
 import type { VendorRole } from "../_lib/server";
 import { initialsOf } from "../_lib/initials";
 import s from "../_lib/console.module.css";
@@ -187,7 +187,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
   const seen = (m: Member, cell = false) => (
     <>
       {!cell ? m.seen : m.seen.split(", ").map((x, i) => <span key={i} className={i > 0 ? `${s.help} block` : undefined}>{x}</span>)}
-      {m.unused && m.state === "active" && <p className={s.help}>Tidak dipakai 45 hari</p>}
+      {m.unused && m.state === "active" && <p className={s.help}>{`Tidak dipakai lebih dari ${UNUSED_DAYS} hari`}</p>}
     </>
   );
   // Another platform owner confirms every 90 days (0400); one cannot confirm oneself.
