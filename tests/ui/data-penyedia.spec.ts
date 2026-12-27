@@ -1,6 +1,6 @@
 // Data Penyedia browser evidence (0655; Pengaturan ▸ Pembayaran Online): the owner types in what the payment provider gave.
 // A wrong field is named and what was typed stays, also the key; the save asks the authenticator code; after it the key field is empty and only says that a key
-// is stored; the page's HTML holds no key; another mode drops the old key and says so; finance does not get the form.
+// is stored; the page's HTML holds no key; another mode drops the old key and says so; the cashier does not get the form.
 // 390, 820, 1180, 1440 and 390 at 200 % text: no sideways scroll. No console error.
 // Seed: tests/ui/seeds/data-penyedia.seed.ts — run: pnpm ui:run tests/ui/data-penyedia.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -26,7 +26,7 @@ function totp(secret: string): string {
 async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!, OUT = process.argv[2], KEY = "SB-synthetic-browser-key-1";
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; owner: string; finance: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; owner: string; cashier: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -104,10 +104,10 @@ try {
   await form.getByText(/^Tersimpan /).waitFor({ state: "detached" });
   flow.push(["another mode drops the old key and says so", true]);
 
-  p = await open("203.0.113.122", seed.finance);
+  p = await open("203.0.113.122", seed.cashier);
   await p.goto(PAGE);
   await p.locator("main:visible").getByText(/pengaturan pembayaran/i).first().waitFor();
-  flow.push(["finance gets no form", (await p.getByRole("form", { name: "Data penyedia" }).count()) === 0]);
+  flow.push(["the cashier gets no form", (await p.getByRole("form", { name: "Data penyedia" }).count()) === 0]);
 } catch (e) {
   report.error = String(e).split("\n").slice(0, 4).join(" ");
   await p.screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => {});
