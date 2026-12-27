@@ -1394,6 +1394,7 @@ describe("functions (TEN-16)", () => {
     "visit_join_appointment(uuid,uuid)", // 0368: several appointments on one arrival
     "visit_same_day(uuid,uuid)",
     "package_unscheduled()", // 0376: Paket Belum Dijadwalkan
+    "plan_unscheduled()", // 0648: plans of a doctor without an appointment
     "visit_check_in(uuid)", // T-047: visits and Hari Ini (PR-7, DEC-057)
     "visit_close(uuid)",
     // 0574: the desk of the branch only (visit_actor, booking_branch), the tenant from the context; the report has the readers of report_clinic_cancellations

@@ -341,6 +341,9 @@
 
     .overlay-notice { animation: layer-in 0.12s ease-out backwards, layer-drop var(--t-release) var(--spring) backwards; }
 
+    /* A point placed on the face map settles on its place. */
+    .map-point { transform-box: fill-box; transform-origin: center; animation: map-point-in var(--t-menu) ease-out backwards; }
+
     /* Rows of an opened group: 20 ms apart, at most four steps. */
     .rise > * { animation: layer-in var(--t-menu) ease-out backwards, layer-rise var(--t-menu) var(--spring) backwards; }
     .rise > :nth-child(2) { animation-delay: 20ms; }
@@ -381,6 +384,7 @@
 @keyframes layer-in { from { opacity: 0; } }
 @keyframes layer-out { to { opacity: 0; } }
 @keyframes layer-grow { from { scale: 0.92; } }
+@keyframes map-point-in { from { opacity: 0; scale: 1.6; } }
 @keyframes layer-shrink { to { scale: 0.96; } }
 @keyframes layer-unfold {
   from { clip-path: inset(var(--from-top, 40%) var(--from-right, 0px) var(--from-bottom, 40%) var(--from-left, 80%) round 12px); }

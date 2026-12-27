@@ -2,6 +2,7 @@
 // packages: one ending in five days with three performed sessions (none, asked and answered corrections), one expired with its value on the
 // balance; then runs as the caller's own manager, cashier, doctor and owner: nothing of B is listed, found or changed. As B's staff (positive
 // control) everything succeeds. Synthetic data (MIG-2).
+import { unscheduledPlans } from "../../../src/modules/clinical/plans/plans";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
@@ -132,7 +133,7 @@ const route = (id: string, expect: "filtered" | "not-found", run: (env: Isolatio
 const read = (env: IsolationEnv, session: string) => asMine(env, "owner", (db) => sessionReversal(db, session).then((x) => x.patient?.name ?? null, () => null));
 
 export default defineCases(
-  route("/kasir/paket-saldo/belum-dijadwalkan", "filtered", (env) => asMine(env, "manager", async (db) => ok(await unscheduledPackages(db)))),
+  route("/kasir/paket-saldo/belum-dijadwalkan", "filtered", (env) => asMine(env, "manager", async (db) => ok({ ...(await unscheduledPackages(db)), plans: await unscheduledPlans(db) }))),
   route("/kasir/paket-saldo/akan-berakhir", "filtered", (env) => asMine(env, "manager", async (db) => ok(await expiringPackages(db)))),
   route("/kasir/paket-saldo/[patientId]/perpanjang/[packageId]", "not-found", (env, v) => asMine(env, "owner", (db) => packageExtension(db, v.pkg).then(ok, notFound))),
   route("/kasir/paket-saldo/koreksi-sesi/[sessionId]", "not-found", async (env, v) => {

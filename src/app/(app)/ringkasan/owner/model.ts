@@ -23,7 +23,7 @@ export type K9Detail = { state: "value"; windows: K9Windows } | { state: "unavai
 export type K7Note = "estimasi" | "biaya_belum_lengkap";
 export type Contribution = { amount: Amount; note?: K7Note };
 
-export type AttentionKey = "data_pasien" | "data_calon" | "kebocoran" | "persetujuan" | "belum_bayar" | "stok_klinis" | "selisih_transfer" | "lead_sla" | "survei_rendah" | "izin_praktik" | "usulan_pengingat" | "teks_situs" | "satusehat" | "kepatuhan";
+export type AttentionKey = "data_pasien" | "data_calon" | "kebocoran" | "persetujuan" | "belum_bayar" | "stok_klinis" | "selisih_transfer" | "lead_sla" | "survei_rendah" | "rencana_lewat" | "izin_praktik" | "usulan_pengingat" | "teks_situs" | "satusehat" | "kepatuhan";
 // A drill-down link is optional: with no built, authorized page that explains the value the view shows the value and no link (Sol decision 5).
 export type Attention = { key: AttentionKey; count: number; detail?: string; href?: string } | { key: AttentionKey; state: "unavailable"; reason: string; href?: string };
 
@@ -97,7 +97,7 @@ export const ATTENTION_LABEL: Record<AttentionKey, string> = {
   persetujuan: "persetujuan menunggu", belum_bayar: "kunjungan belum bayar sebelum hari ini", stok_klinis: "stok klinis menipis",
   selisih_transfer: "selisih kiriman stok belum selesai",
   // kepatuhan counts only evidence already EXPIRED: the register has no "expiring soon" window and the spec defines none, so "hampir habis" is not counted
-  lead_sla: "lead melewati batas respons", survei_rendah: "skor survei rendah belum ditindaklanjuti", izin_praktik: "staf dengan STR/SIP hampir atau sudah habis", usulan_pengingat: "usulan pengingat menunggu keputusan", teks_situs: "teks perawatan di situs menunggu pemeriksaan klinis", satusehat: "kiriman SATUSEHAT gagal", kepatuhan: "bukti kepatuhan sudah kedaluwarsa",
+  lead_sla: "lead melewati batas respons", survei_rendah: "skor survei rendah belum ditindaklanjuti", rencana_lewat: "rencana perawatan sudah waktunya tetapi belum punya janji", izin_praktik: "staf dengan STR/SIP hampir atau sudah habis", usulan_pengingat: "usulan pengingat menunggu keputusan", teks_situs: "teks perawatan di situs menunggu pemeriksaan klinis", satusehat: "kiriman SATUSEHAT gagal", kepatuhan: "bukti kepatuhan sudah kedaluwarsa",
 };
 export const K7_NOTE: Record<K7Note, string> = { estimasi: "Estimasi", biaya_belum_lengkap: "Biaya belum lengkap" };
 export const UNAVAILABLE = "Belum tersedia";

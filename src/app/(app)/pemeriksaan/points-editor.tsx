@@ -66,6 +66,15 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
   return (
     <div className="@container grid min-w-0 gap-3">
       <input type="hidden" name="points" value={JSON.stringify(rows.map((r) => ({ ...r, id: undefined })))} />
+      <div className="grid min-w-0 items-start gap-4 @min-[40rem]:grid-cols-[minmax(15rem,2fr)_minmax(0,3fr)]">
+        <div className="grid min-w-0 gap-2">
+          <FormSegmented value={template} onValueChange={setTemplate} aria-label="Gambar" className="grid grid-cols-2" options={Object.entries(MAP_LABEL).map(([value, label]) => ({ value, label }))} />
+          <svg viewBox="0 0 1000 1000" role="img" aria-label={`${MAP_LABEL[template]}: ${rows.filter((r) => r.template === template).length} titik`} onClick={tap} className={`${DRAWING} max-w-[22rem] cursor-crosshair`}>
+            <Outline template={template} />
+            {rows.map((r, i) => r.template === template && <Dot key={r.id} x={r.x} y={r.y} n={i + 1} picked={r.id === picked || chosen.includes(r.id)} />)}
+          </svg>
+          <p className="m-0 text-xs text-muted-foreground">{`Ketuk gambar untuk menambah titik.${products.length ? "" : noProducts}`}</p>
+          <Button type="button" variant="outline" onClick={() => add(500, 500)}>Tambah Titik</Button>
       {patterns.length > 0 && (
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-pt`} className={FIELD_LABEL}>Pola titik</label>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -77,15 +86,6 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
           </div>
           <p className="m-0 text-xs text-muted-foreground">Pola hanya mengisi nama dan letak titik. Dosisnya selalu Anda isi sendiri.</p></div>
       )}
-      <div className="grid min-w-0 items-start gap-4 @min-[40rem]:grid-cols-[15rem_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-2">
-          <FormSegmented value={template} onValueChange={setTemplate} aria-label="Gambar" className="grid grid-cols-2" options={Object.entries(MAP_LABEL).map(([value, label]) => ({ value, label }))} />
-          <svg viewBox="0 0 1000 1000" role="img" aria-label={`${MAP_LABEL[template]}: ${rows.filter((r) => r.template === template).length} titik`} onClick={tap} className={`${DRAWING} max-w-64 cursor-crosshair`}>
-            <Outline template={template} />
-            {rows.map((r, i) => r.template === template && <Dot key={r.id} x={r.x} y={r.y} n={i + 1} picked={r.id === picked || chosen.includes(r.id)} />)}
-          </svg>
-          <p className="m-0 text-xs text-muted-foreground">{`Ketuk gambar untuk menambah titik.${products.length ? "" : noProducts}`}</p>
-          <Button type="button" variant="outline" onClick={() => add(500, 500)}>Tambah Titik</Button>
         </div>
         {rows.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada titik.</p> : (
           <div className="grid min-w-0 gap-3">

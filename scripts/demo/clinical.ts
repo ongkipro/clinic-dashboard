@@ -71,9 +71,9 @@ export async function fillClinical({ as, rows, asset, tenantId, branchId, doctor
       await as("larasati", async (db) => {
         for (const plan of before) await closePlan(db, key(), exam.id, plan.id, "completed");
         const { planId } = await createPlan(db, key(), exam.id, "Jerawat Tenang, Bekas Memudar", "Radang jerawat ringan di dagu dan rahang, dengan bekas kecokelatan.");
-        await addPlanItem(db, key(), exam.id, planId, { stage: 1, catalog_version_id: peel, qty: 3 });
-        await addPlanItem(db, key(), exam.id, planId, { stage: 2, catalog_version_id: tone, qty: 2 });
-        await setPlanDetails(db, key(), exam.id, planId, { expected_result: "Radang berkurang dalam enam minggu, lalu bekasnya memudar perlahan. Hasil tiap orang berbeda.", stage_weeks: { "1": 0, "2": 8 } });
+        const { itemId: first } = await addPlanItem(db, key(), exam.id, planId, { stage: 1, catalog_version_id: peel, qty: 3 });
+        const { itemId: second } = await addPlanItem(db, key(), exam.id, planId, { stage: 2, catalog_version_id: tone, qty: 2 });
+        await setPlanDetails(db, key(), exam.id, planId, { expected_result: "Radang berkurang dalam enam minggu, lalu bekasnya memudar perlahan. Hasil tiap orang berbeda.", stage_weeks: { "1": 0, "2": 8 }, session_days: { [first]: 21, [second]: 28 } });
       }, branchId);
       out.plans++;
     }

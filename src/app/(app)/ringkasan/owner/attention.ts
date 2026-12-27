@@ -18,6 +18,7 @@
 //                 the staff_access lock (DEC-220).
 //   survei_rendah `followup_list('open','all','survey_low')` — a score of 2 or less opens this task for the branch manager; counted while it is open, on the list the link
 //                 opens. The reader lists ≤ 200, so a full page is unavailable.
+//   rencana_lewat `plan_unscheduled()` (0648) — running plans whose next session is due while the patient has no appointment ahead; the link opens that list.
 //   izin_praktik  `listStaff` + `listCredentials` with the status the Kredensial list shows: clinical staff whose STR/SIP has expired or ends within 60 days, exactly the
 //                 people the link lists (filter "Hampir atau sudah habis").
 //   usulan_pengingat  a pending automation_scenario_drafts row (at most one per clinic); teks_situs `site_texts_waiting()` (0578) — what marketing proposed or wrote and the
@@ -28,6 +29,7 @@ import { guarded } from "./guard";
 import { type Attention, type AttentionKey, deadlineAttention } from "./model";
 import { INBOX_LIMIT, listInbox } from "../../../../modules/approvals/inbox";
 import { register } from "../../../../modules/compliance/compliance";
+import { unscheduledPlans } from "../../../../modules/clinical/plans/plans";
 import { followupList } from "../../../../modules/crm/followups/followups";
 import { leadList } from "../../../../modules/crm/leads/leads";
 import { monitor } from "../../../../modules/integrations/satusehat/satusehat";
@@ -45,7 +47,7 @@ import type { Role } from "../../../../auth/policy";
 // does not offer it). /satusehat shows ONE branch, so its link opens the first branch that has a failure (the page switches branch). belum_bayar opens Hari Ini in the same way;
 // /kasir/terbuka lists unpaid bills of one branch, today's included, which is another population.
 const LINK: Partial<Record<AttentionKey, string>> = { persetujuan: "/persetujuan", kepatuhan: "/kepatuhan?status=expired", stok_klinis: "/stok/peringatan", selisih_transfer: "/pembelian/transfer", lead_sla: lateLeadsHref(),
-  survei_rendah: "/lead?segmen=tindak-lanjut&alasan=survey_low", izin_praktik: "/staf?segmen=kredensial&status=habis", usulan_pengingat: "/otomasi#usulan", teks_situs: siteTextsHref };
+  survei_rendah: "/lead?segmen=tindak-lanjut&alasan=survey_low", rencana_lewat: "/kasir/paket-saldo/belum-dijadwalkan?daftar=rencana", izin_praktik: "/staf?segmen=kredensial&status=habis", usulan_pengingat: "/otomasi#usulan", teks_situs: siteTextsHref };
 const LEAD_CAP = 200; // lead_list LIMIT 200 (0107): a full page may hide more
 const FOLLOWUP_CAP = 200; // followup_list LIMIT 200
 const none = (reason: string, key: AttentionKey): Attention => ({ key, state: "unavailable", reason });
@@ -122,6 +124,10 @@ export async function loadAttention(db: pg.ClientBase, role: Role, branchIds: st
   out.push(low === null ? none("Survei kepuasan belum dapat dibaca", "survei_rendah")
     : low.followups.length >= FOLLOWUP_CAP ? none(`Lebih dari ${FOLLOWUP_CAP - 1} skor rendah belum ditindaklanjuti; jumlah pastinya belum tersedia`, "survei_rendah")
     : count("survei_rendah", low.followups.length));
+
+  const plans = await guarded(db, "plans without appointment", () => unscheduledPlans(db));
+  out.push(plans === null ? none("Rencana perawatan yang belum dijadwalkan belum dapat dibaca", "rencana_lewat")
+    : { ...count("rencana_lewat", plans.due), detail: `${plans.running} rencana berjalan, ${plans.booked} sudah punya janji` });
 
   const permits = await guarded(db, "credentials", () => endingPermits(db));
   out.push(permits === null ? none("Izin praktik staf belum dapat dibaca", "izin_praktik") : count("izin_praktik", permits));

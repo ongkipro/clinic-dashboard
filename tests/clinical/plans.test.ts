@@ -1,8 +1,8 @@
 // CF-4 (0499): a plan until it is done. One reader for doctor, BC and front office; the doctor's weeks and expected result; Pikir Dulu and Jangan Ditawari Lagi;
 // a due stage without an appointment becomes a follow-up. Prices are the branch catalogue's, and the front office reads no clinical text.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { notePlanChoice, patientPlans, setGoals, setPlanDetails } from "../../src/modules/clinical/plans/plans";
-import { chosenTotal, nextStep, planText, planTotal, plusDays, tooClose } from "../../src/modules/clinical/plans/words";
+import { notePlanChoice, patientPlans, setGoals, setPlanDetails, unscheduledPlans } from "../../src/modules/clinical/plans/plans";
+import { chosenTotal, nextStep, planSessions, planText, planTotal, plusDays, tooClose } from "../../src/modules/clinical/plans/words";
 import { closePlan } from "../../src/modules/clinical/exam/exam";
 import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
 import { key, type P, roomWorld, why, type World } from "../treatment/room-world";
@@ -137,7 +137,55 @@ async function finishSigned(g: Awaited<ReturnType<World["ready"]>>) {
   await w.finish(w.DOC, await w.start(w.DOC, g.visit, g.items[0]));
 }
 
+describe("the time between sessions (0648)", () => {
+  it("the doctor sets it on an own draft for a service of this plan; it shows in the plan, the series and the list of the desk, and an old sender leaves it", async () => {
+    const { courseSources } = await import("../../src/modules/scheduling/course/course");
+    const { signRecord } = await import("../../src/modules/clinical/records/records");
+    const { STEP } = await import("../treatment/room-world");
+    const r = await w.ready([{ version: w.facial, qty: 3 }], { sign: false });
+    const other = await w.ready([{ version: w.facial, qty: 2 }], { sign: false });
+    const set = (p: P, d: object) => w.as(p, (db) => setPlanDetails(db, key(), r.examId, r.planId, { stage_weeks: { 1: 0 }, ...d }));
+    expect(await why(set(w.BC, { session_days: { [r.items[0]]: 21 } }))).toMatch(/^ERR_FORBIDDEN/);
+    for (const bad of [{ [r.items[0]]: 0 }, { [r.items[0]]: 366 }, { [other.items[0]]: 21 }, { x: 21 }]) expect(await why(set(w.DOC, { session_days: bad }))).toBe("ERR_INVALID_INPUT:session_days");
+    await set(w.DOC, { session_days: { [r.items[0]]: 21 } });
+    await set(w.DOC, {});
+    expect((await plans(w.DOC, r.pid)).plans[0].extra.session_days).toEqual({ [r.items[0]]: 21 });
+    const list = async (p: P) => w.as(p, (db) => unscheduledPlans(db));
+    expect((await list(w.FO)).rows.some((x) => x.id === r.planId)).toBe(false); // the doctor still writes it
+    await w.as(w.DOC, (db) => signRecord(db, key(), r.examId, STEP));
+    const row = (await list(w.FO)).rows.find((x) => x.id === r.planId);
+    expect(row).toMatchObject({ plan_item_id: r.items[0], left: 3, done: 0, qty: 3, due: true, stage: 1 });
+    expect(JSON.stringify(row)).not.toMatch(/Kondisi uji|dose/);
+    expect((await w.as(w.FO, (db) => courseSources(db, w.A.b1, r.pid))).sources.find((x) => x.id === r.items[0])).toMatchObject({ planDays: 21, open: 3 });
+    const c = await list(w.FO);
+    expect(c.running).toBe(c.booked + c.thinking + c.total);
+    const day = (await plans(w.FO, r.pid)).today;
+    await w.as(w.FO, (db) => notePlanChoice(db, key(), r.pid, r.planId, { kind: "think", until_on: plusDays(day, 5) }));
+    const after = await list(w.FO);
+    expect([after.rows.some((x) => x.id === r.planId), after.thinking]).toEqual([false, c.thinking + 1]);
+    for (const p of [w.DOC, w.NUR, w.PH]) expect(await why(list(p))).toMatch(/^ERR_FORBIDDEN/);
+    expect((await list(w.OWN)).running).toBeGreaterThanOrEqual(c.running);
+  });
+  it("a session that was given stands with its day", async () => {
+    const g = await w.ready([{ version: w.facial, qty: 3 }], { sign: false });
+    await finishSigned(g);
+    const d = await plans(w.DOC, g.pid);
+    expect(d.given[g.items[0]]).toEqual([d.today]);
+    expect(planSessions(d.plans[0], d.given, d.booked, d.today).map((s) => s.state)).toEqual(["done", "planned", "planned"]);
+  });
+});
+
 describe("words and sums", () => {
+  it("the time line: given, booked, planned from the distance, late when the day passed; the rest moves with it", () => {
+    const course = { id: "a", stage: 1, item_id: "x", version_id: "a", name: "Laser", kind: "service", qty: 4, once: true, unit_price: 1, line_total: 4, state: { done: 1, paid: 0, chosen: 0, rest: 3, ready: false, sessions: 0 } };
+    const p = { id: "p", title: "R", state: "active", created_at: "", items: [course], extra: { from: "2027-01-01", branch: "R1", stage_weeks: { 1: 0 }, session_days: { a: 14 } } } as never;
+    const booked = [{ item_id: "x", starts_at: "2027-01-20T02:00:00Z", on: "2027-01-20", branch: "R1" }];
+    const lines = (b: typeof booked, today: string) => planSessions(p, { a: ["2027-01-02"] }, b, today).map((s) => [s.state, s.on]);
+    expect(lines(booked, "2027-01-10")).toEqual([["done", "2027-01-02"], ["booked", "2027-01-20"], ["planned", "2027-02-03"], ["planned", "2027-02-17"]]);
+    expect(lines([], "2027-01-30")).toEqual([["done", "2027-01-02"], ["late", "2027-01-16"], ["planned", "2027-02-13"], ["planned", "2027-02-27"]]);
+    const bare = { ...(p as object), extra: { from: "2027-01-01", branch: "R1" }, items: [{ ...course, state: undefined, refused: true }, { ...course, id: "t", once: undefined, qty: 40, state: undefined }] } as never;
+    expect(planSessions(bare, {}, [], "2027-01-30")).toMatchObject([{ key: "t-1", of: 1, state: "planned", on: null }]); // 40 of a toxin is one visit; a refused item is no work
+  });
   const item = (id: string, stage: number, item_id = id) => ({ id, stage, item_id, version_id: id, name: `Item ${id}`, kind: "service", qty: 1, unit_price: 100_000, line_total: 100_000 });
   const plan = (extra: object, items = [item("a", 1, "x"), item("b", 2, "x")]) => ({ id: "p", title: "Rencana", state: "active", created_at: "", items, extra: { from: "2027-01-01", branch: "R1", ...extra } }) as never;
   it("says when a stage falls before the least number of days, or in the two weeks before the event", () => {

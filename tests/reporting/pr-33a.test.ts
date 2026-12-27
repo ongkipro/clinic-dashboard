@@ -618,7 +618,7 @@ type BoardAnswer = { today: string; timezone?: string; visits: VisitFact[] } | E
 const boardOf = (b: Exclude<BoardAnswer, Error>) => ({ now: "2026-11-19T05:00:00Z", timezone: b.timezone ?? "Asia/Jakarta", today: b.today, arrivals: [],
   visits: b.visits.map((x, i) => ({ id: `v${i}`, kind: "walk_in", checked_in_at: x.checkedIn, appointment_id: null, starts_at: null, patient_id: `p${i}`, patient_name: "Pasien Sintetis", patient_mrn: `RM-${1000000 + i}`,
     intake: "done", doctor: "done", selection: "done", consent: "done", payment: x.payment ?? "in_progress", preparation: "done", treatment: "done", dispensing: "done", blocker: null, closed_at: x.closed ?? null })) });
-function fakeDb(answers: { decide?: number; kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; lowSurveys?: number | Error; permits?: { staff: string; ends: string }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer; transfers?: (b: string) => { id: string }[] | Error }) {
+function fakeDb(answers: { decide?: number; kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; lowSurveys?: number; latePlans?: number; | Error; permits?: { staff: string; ends: string }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer; transfers?: (b: string) => { id: string }[] | Error }) {
   const calls: Call[] = [];
   const db = {
     calls,
@@ -641,6 +641,7 @@ function fakeDb(answers: { decide?: number; kpi?: (k: string, from: string, to: 
         return { rows: [{ r: { kpi: args[0], from: args[1], to: args[2], branch_id: args[3] ?? null, as_of: "x", rows: null, by_grp1: {}, by_grp2: {}, by_branch: {}, ...a } }] };
       }
       if (sql.includes("from approvals")) return { rows: Array.from({ length: answers.inbox ?? 0 }, (_, i) => ({ id: `a${i}`, type: "write_off", state: "pending", requested_at: new Date(), requester_name: null, requested_as: "finance", reason: null, amount_rupiah: null, branch_name: null, subject_kind: "x" })) };
+      if (sql.includes("plan_unscheduled")) return { rows: [{ r: { running: 4, booked: 2, thinking: 0, total: 2, due: answers.latePlans ?? 0, rows: [] } }] };
       if (sql.includes("followup_list")) {
         const n = args[0] === "open" && args[1] === "all" && args[2] === "survey_low" ? answers.lowSurveys ?? 0 : new Error("another list");
         if (n instanceof Error) throw n;
@@ -772,7 +773,10 @@ describe("Perlu ditangani: the six UX-20 items, each measured by an authorized r
     expect((await att({ transfers: (b) => (b === BR[0].id ? [x] : [x, y]) })).selisih_transfer).toEqual({ key: "selisih_transfer", count: 2, href: "/pembelian/transfer" });
     expect((await att({ transfers: (b) => (b === BR[1].id ? new CommandError("ERR_FORBIDDEN") : [x]) })).selisih_transfer).toMatchObject({ state: "unavailable" });
     const r = await summaryIn(fakeDb({}) as never, "owner", BR, {}, NOW);
-    expect(r.kind === "ok" && r.data.attention.map((a) => a.key)).toEqual(["data_pasien", "data_calon", "kebocoran", "persetujuan", "belum_bayar", "stok_klinis", "selisih_transfer", "lead_sla", "survei_rendah", "izin_praktik", "usulan_pengingat", "teks_situs", "satusehat", "kepatuhan"]);
+    expect(r.kind === "ok" && r.data.attention.map((a) => a.key)).toEqual(["data_pasien", "data_calon", "kebocoran", "persetujuan", "belum_bayar", "stok_klinis", "selisih_transfer", "lead_sla", "survei_rendah", "rencana_lewat", "izin_praktik", "usulan_pengingat", "teks_situs", "satusehat", "kepatuhan"]);
+  });
+  it("running plans whose next session is due without an appointment are counted, with how all plans stand (0648)", async () => {
+    expect((await att({ latePlans: 2 })).rencana_lewat).toEqual({ key: "rencana_lewat", count: 2, href: "/kasir/paket-saldo/belum-dijadwalkan?daftar=rencana", detail: "4 rencana berjalan, 2 sudah punya janji" });
   });
   it("a proposal for the reminders and texts of the site that wait for the owner are counted, each with the page that decides it (AU-growth-vendor-8)", async () => {
     const a = await att({ decide: 2 });

@@ -14,7 +14,7 @@ const { call } = refusals(CourseError, new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND"
 
 export type Source = {
   kind: "package" | "plan"; id: string; itemId: string; versionId: string | null; title: string | null; service: string; stage: number | null;
-  left: number; booked: number; open: number; lastDay: string | null; from: string; minDays: number | null; offered: boolean; owing: boolean; // owing: a package paid in part (0565)
+  left: number; booked: number; open: number; lastDay: string | null; from: string; minDays: number | null; planDays: number | null; offered: boolean; owing: boolean; // owing: a package paid in part (0565)
 };
 export type Busy = { id: string; from: Date; to: Date }; // the patient's own appointments
 export async function courseSources(db: pg.ClientBase, branchId: string, patientId: string): Promise<{ today: string; busy: Busy[]; sources: Source[] }> {
@@ -22,7 +22,7 @@ export async function courseSources(db: pg.ClientBase, branchId: string, patient
   return {
     today: r.today, busy: r.busy.map((x) => ({ id: x.id, from: new Date(x.from), to: new Date(x.to) })),
     sources: r.sources.map((x) => ({ kind: x.kind, id: x.id, itemId: x.item_id, versionId: x.version_id, title: x.title, service: x.service, stage: x.stage, left: x.left, booked: x.booked, open: x.open,
-      lastDay: x.last_day, from: x.from, minDays: x.min_days, offered: x.offered, owing: x.owing === true })),
+      lastDay: x.last_day, from: x.from, minDays: x.min_days, planDays: x.plan_days ?? null, offered: x.offered, owing: x.owing === true })),
   };
 }
 
