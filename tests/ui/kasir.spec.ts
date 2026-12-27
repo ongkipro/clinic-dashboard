@@ -278,6 +278,13 @@ try {
   flow.push(["Jual Cepat opens with her name and two tubes, and says what cannot be sold", (await askedForm.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value)) === "2"
     && /Permintaan Ayu Pratiwi dari Halaman Pasien/.test(askedFor) && /Tidak bisa dijual di sini sekarang: Masker Lama/.test(askedFor) && /RM-0000000072002/.test(askedFor)]);
   await layouts(fo.p, fo.p.url().replace(BASE, ""), "jual-dari-permintaan");
+  // a search on the server keeps the sale of the request
+  await fo.p.goto(`${fo.p.url()}&cari=Serum`);
+  await fo.p.getByRole("search").getByLabel("Cari produk").fill("Tabir");
+  await fo.p.getByRole("search").getByRole("button", { name: "Cari" }).click();
+  await fo.p.waitForURL(/cari=Tabir/);
+  await askedForm.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).waitFor();
+  flow.push(["searching keeps the request's products and her name", /permintaan=/.test(fo.p.url()) && /Permintaan Ayu Pratiwi dari Halaman Pasien/.test(await main(fo.p))]);
 
   // E1-17 / HYG-AUDIT-17: Jual Paket for Dewi (no visit on the tagihan) with Maya BC as the closing BC, at 390 and 1440.
   const paket = `/kasir/paket-saldo/${seed.dewi}`;

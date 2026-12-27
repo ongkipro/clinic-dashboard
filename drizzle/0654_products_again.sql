@@ -111,6 +111,7 @@ CREATE FUNCTION public.patient_page_reorder(p_token_hash text, p_session_hash te
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   g record := public.patient_page_writer(p_token_hash, p_session_hash);
+  v_people uuid[] := public.patient_cluster(g.tenant_id, public.patient_canonical(g.tenant_id, g.patient_id)); -- a merged record is the same person
   v_branch uuid;
   v_on date;
   v_note text;
@@ -133,7 +134,7 @@ BEGIN
   IF length(v_note) NOT BETWEEN 3 AND 500 THEN
     RAISE EXCEPTION 'ERR_INVALID_INPUT: note' USING ERRCODE = '22023';
   END IF;
-  SELECT * INTO r FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.command_key = p_key AND x.patient_id = g.patient_id;
+  SELECT * INTO r FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.command_key = p_key AND x.patient_id = ANY (v_people);
   IF r.id IS NOT NULL THEN -- the same press again: one request
     IF r.kind <> 'produk' OR r.branch_id IS DISTINCT FROM v_branch OR r.wish_on IS DISTINCT FROM v_on OR r.note IS DISTINCT FROM v_note
        OR (SELECT jsonb_object_agg(i.j ->> 'item_id', (i.j ->> 'quantity')::integer) FROM jsonb_array_elements(r.items) i(j))
@@ -142,7 +143,7 @@ BEGIN
     END IF;
     RETURN r.id;
   END IF;
-  SELECT b.j INTO v_here FROM jsonb_array_elements(public.patient_page_again(g.tenant_id, public.patient_cluster(g.tenant_id, public.patient_canonical(g.tenant_id, g.patient_id)), clock_timestamp())) b(j)
+  SELECT b.j INTO v_here FROM jsonb_array_elements(public.patient_page_again(g.tenant_id, v_people, clock_timestamp())) b(j)
    WHERE b.j ->> 'id' = v_branch::text;
   -- in the words of the clinic's own catalogue; an item that is not offered there now drops out and the whole is refused
   SELECT jsonb_agg(jsonb_build_object('item_id', o.j ->> 'item_id', 'code', o.j ->> 'code', 'name', o.j ->> 'name', 'quantity', (e.j ->> 'quantity')::integer) ORDER BY o.n) INTO v_items
@@ -153,10 +154,10 @@ BEGIN
   IF v_on IS NOT NULL AND v_on NOT BETWEEN public.safety_today(g.tenant_id, v_branch) AND public.safety_today(g.tenant_id, v_branch) + 30 THEN
     RAISE EXCEPTION 'ERR_INVALID_INPUT: wish_on' USING ERRCODE = '22023';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.patient_id = g.patient_id AND x.kind = 'produk' AND x.done_at IS NULL) THEN
+  IF EXISTS (SELECT 1 FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.patient_id = ANY (v_people) AND x.kind = 'produk' AND x.done_at IS NULL) THEN
     RAISE EXCEPTION 'ERR_VERSION_CONFLICT: product_waiting' USING ERRCODE = '55000';
   END IF;
-  IF (SELECT count(*) FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.patient_id = g.patient_id AND (x.done_at IS NULL OR x.created_at > clock_timestamp() - interval '1 hour')) >= 5 THEN
+  IF (SELECT count(*) FROM public.patient_page_requests x WHERE x.tenant_id = g.tenant_id AND x.patient_id = ANY (v_people) AND (x.done_at IS NULL OR x.created_at > clock_timestamp() - interval '1 hour')) >= 5 THEN
     RAISE EXCEPTION 'ERR_VERSION_CONFLICT: too_many' USING ERRCODE = '55000';
   END IF;
   INSERT INTO public.patient_page_requests (tenant_id, branch_id, patient_id, kind, wish_on, note, items, command_key)

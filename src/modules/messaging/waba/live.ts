@@ -47,6 +47,13 @@ export function createLiveWabaPort(cfg: Pick<WhatsappConfig, "graphVersion" | "a
   // the limit belongs to the portfolio, so every number says the same; before the first number Meta's lowest one counts
   const limitOf = (ps: Phone[]) => Math.max(0, ...ps.map((p) => LIMIT[word(p.whatsapp_business_manager_messaging_limit)] ?? 0)) || 250;
 
+  /** The number under this id in the clinic's account, and it is the telephone number we were told; else it is not theirs. */
+  const ofAccount = async (i: { metaWabaId: string; phoneNumberId: string; phoneNumber: string; accessToken: string }) => {
+    const p = (await phones(i.metaWabaId, i.accessToken)).find((x) => x.id === i.phoneNumberId);
+    if (!p || word(p.display_phone_number).replace(/\D/g, "") !== i.phoneNumber.replace(/\D/g, "")) throw new GraphRefusal("waba_number_unknown");
+    return p;
+  };
+
   return {
     // `code`: the id of the clinic's business portfolio at Meta (hosted signup answers with no code of its own)
     async exchangeCode({ code, onboardingChannel }) {
@@ -75,23 +82,20 @@ export function createLiveWabaPort(cfg: Pick<WhatsappConfig, "graphVersion" | "a
     async checkNumber(i) {
       // hosted signup opens numbers for the Cloud API only; one that stays in the WhatsApp Business app cannot be kept in Indonesia by us either
       if (i.isCoexistence) throw new GraphRefusal("waba_app_number");
-      const p = (await phones(i.metaWabaId, i.accessToken)).find((x) => x.id === i.phoneNumberId);
-      if (!p || word(p.display_phone_number).replace(/\D/g, "") !== i.phoneNumber.replace(/\D/g, "")) throw new GraphRefusal("waba_number_unknown");
+      await ofAccount(i);
     },
     // Safe to repeat after a lost answer: a number that is connected is only read. Storage in Indonesia first, since a registered number cannot change it.
     async registerNumber(i) {
       if (i.isCoexistence) throw new GraphRefusal("waba_app_number");
       const number = id("phone_number_id", i.phoneNumberId);
-      const read = async () => (await phones(i.metaWabaId, i.accessToken)).find((x) => x.id === number);
-      let p = await read();
-      if (!p) throw new GraphRefusal("waba_number_unknown");
+      let p = await ofAccount(i); // also here: not every caller asked checkNumber first
       const again = connected(p);
       if (!again) await post("storage", i.accessToken, `${number}/settings`, { storage_configuration: { status: "IN_COUNTRY_STORAGE_ENABLED", data_localization_region: "ID" } });
       const kept = ((await get("storage_read", i.accessToken, `${number}/settings`)) as { storage_configuration?: { status?: unknown; data_localization_region?: unknown } } | null)?.storage_configuration;
       if (kept?.status !== "IN_COUNTRY_STORAGE_ENABLED" || kept.data_localization_region !== "ID") throw new GraphRefusal("waba_storage");
       if (!again) {
         await post("register", i.accessToken, `${number}/register`, { messaging_product: "whatsapp", pin: i.pin });
-        p = (await read().catch(() => undefined)) ?? p; // it is registered; its state can be read later
+        p = (await ofAccount(i).catch(() => undefined)) ?? p; // it is registered; its state can be read later
       }
       return { registered: true, phoneNumberId: number, verifiedName: word(p.verified_name), displayNameStatus: nameOf(p), qualityRating: qualityOf(p) };
     },

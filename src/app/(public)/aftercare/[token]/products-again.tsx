@@ -38,15 +38,16 @@ export function ProductsAgain({ token, branches, today, last }: { token: string;
         </div>
       ) : <p className="m-0">Diambil di <strong>{here.name}</strong>{here.address ? `, ${here.address}` : ""}.</p>}
       <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] divide-y divide-[var(--separator)] p-0">
+        {/* aria-disabled, not disabled: a button that goes out under the finger would lose the keyboard's place in the list; `set` keeps the limits */}
         {here.items.map((i) => {
           const n = many[i.item_id] ?? 0;
           return (
             <li key={i.item_id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
               <span className="min-w-0 grow basis-40"><span className="block font-semibold">{i.name}</span><span className="block tabular-nums text-[var(--label-2)]">{rp(i.price)}</span></span>
               <span role="group" aria-label={`Jumlah ${i.name}`} className="flex items-center gap-2">
-                <Button type="button" variant="outline" className={round} aria-label={`Kurangi ${i.name}`} disabled={n === 0} onClick={() => set(i.item_id, n - 1)}><Minus aria-hidden className="size-4" /></Button>
+                <Button type="button" variant="outline" className={round} aria-label={`Kurangi ${i.name}`} aria-disabled={n === 0} onClick={() => set(i.item_id, n - 1)}><Minus aria-hidden className="size-4" /></Button>
                 <output aria-live="polite" className="min-w-8 text-center text-[1.125rem] font-semibold tabular-nums">{n}</output>
-                <Button type="button" variant="outline" className={round} aria-label={`Tambah ${i.name}`} disabled={n === MOST} onClick={() => set(i.item_id, n + 1)}><Plus aria-hidden className="size-4" /></Button>
+                <Button type="button" variant="outline" className={round} aria-label={`Tambah ${i.name}`} aria-disabled={n === MOST} onClick={() => set(i.item_id, n + 1)}><Plus aria-hidden className="size-4" /></Button>
               </span>
             </li>
           );
