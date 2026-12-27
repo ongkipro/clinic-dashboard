@@ -78,8 +78,7 @@ whole path), so ask engineering first.
 
 The clinic templates (`konfirmasi_janji`, `pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
 (Embedded Signup, T-089). With all five variables set, the worker's queue, the replies from Pesan and the photos patients send go
-through the Cloud API with the clinic's own token; messages that waited too long are skipped, never sent late (0451). Not built:
-the live Embedded Signup adapter (`WabaGraphPort`), so no clinic can get a real token yet, and its sends have nothing to go out with.
+through the Cloud API with the clinic's own token; messages that waited too long are skipped, never sent late (0451). A clinic is connected as in section 3a.
 
 ## 3. Application variables (Coolify runtime, app and worker; all five or none)
 
@@ -92,6 +91,31 @@ the live Embedded Signup adapter (`WabaGraphPort`), so no clinic can get a real 
 | `WHATSAPP_OTP_ACCESS_TOKEN` | — | the system-user token (Coolify secret) |
 
 A partial or malformed set refuses with the variable names (never values).
+
+## 3a. Connecting a clinic's own WhatsApp (DEC-374, `src/modules/messaging/waba/live.ts`)
+
+Built from Meta's documentation of 27 December 2026 and tested against recorded shapes only: **never tried against Meta**. The first real connection is a
+test with a number of our own (section 5).
+
+Once, by the owner, at Meta:
+
+1. The platform business is a **Tech Provider** (or Solution Partner) and the app has advanced access to `whatsapp_business_management` and
+   `whatsapp_business_messaging` (Meta's app review).
+2. Facebook Login for Business: a **configuration** of the variation WhatsApp Embedded Signup with those two rights only.
+3. The system user behind `WHATSAPP_OTP_ACCESS_TOKEN` also has `business_management`: with it the server fetches the token of a clinic that signed up. No
+   further variable is needed.
+4. App dashboard, WhatsApp, Quickstart, View onboarding: the **onboarding page URL** (hosted Embedded Signup). It is no secret; clinics get this link.
+
+For each clinic, by the KlinikMu team:
+
+1. Send the link. The clinic signs in at Meta, chooses or makes its business portfolio, WhatsApp account and number, and gives the rights. The number must not be
+   in use in a WhatsApp app: hosted signup opens numbers for the Cloud API only.
+2. Vendor console, the clinic, WhatsApp, Hubungkan WhatsApp: the clinic's **business portfolio ID** (webhook `account_update`, `PARTNER_ADDED`, or the clinic's Meta
+   business settings). The server asks Meta for the token and for the WhatsApp account the clinic opened to us, and subscribes our app.
+3. Tambah Nomor: the number and its ID. They are compared with Meta before anything is stored. The number is set to keep its messages in **Indonesia**
+   (local storage `ID`) before it is registered. One that was registered earlier without that is refused: deregister it at Meta, then Periksa Lagi. One with
+   two-step verification already on is refused by Meta until that is switched off, because the server sets its own PIN.
+4. The clinic adds a payment method to its WhatsApp account, and its templates (section 2) are made and approved.
 
 ## 4. Webhook
 

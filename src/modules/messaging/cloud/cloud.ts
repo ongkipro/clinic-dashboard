@@ -80,11 +80,14 @@ async function bounded(res: Response, max: number): Promise<Buffer> {
   return Buffer.concat(parts);
 }
 
-// Under vitest the adapter needs an injected (recorded) fetch: a developer shell with WHATSAPP_* set can never make a test call Meta.
-export function createCloudInboxPort(cfg: Pick<WhatsappConfig, "graphVersion">, injected?: Fetch): InboxPort {
+// Under vitest the adapters need an injected (recorded) fetch: a developer shell with WHATSAPP_* set can never make a test call Meta.
+export function graphFetch(injected?: Fetch): Fetch {
   if (!injected && process.env.VITEST) throw new CloudApiError("live_fetch_in_test", null);
-  const f: Fetch = injected ?? fetch;
-  async function call(op: string, url: string, init: RequestInit): Promise<unknown> {
+  return injected ?? fetch;
+}
+/** One request to Graph and its JSON answer; the error names the operation and the status only. */
+export function graphCaller(f: Fetch) {
+  return async function call(op: string, url: string, init: RequestInit): Promise<unknown> {
     let res: Response;
     try {
       res = await f(url, { ...init, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -100,7 +103,12 @@ export function createCloudInboxPort(cfg: Pick<WhatsappConfig, "graphVersion">, 
     } catch {
       throw new CloudApiError(op, res.status, "unknown");
     }
-  }
+  };
+}
+
+export function createCloudInboxPort(cfg: Pick<WhatsappConfig, "graphVersion">, injected?: Fetch): InboxPort {
+  const f = graphFetch(injected);
+  const call = graphCaller(f);
   return {
     // No retry here: a send is not idempotent at Meta. The error's outcome tells runOutboundDispatch what the queue does with the message.
     async sendMessage(i) {

@@ -11,7 +11,7 @@ import s from "../../_lib/console.module.css";
 export type WhatsappView = { state: string; connected: boolean; note: string | null; verification: string | null; limit: string | null;
   numbers: { id: string; name: string; phone: string; where: string; state: string; quality: { label: string; tone: StatusTone } | null }[]; free: { id: string; name: string }[]; brandFree: boolean };
 
-export function WhatsappSection({ tenantId, clinic, v, mayChange, connectable: installed, running }: { tenantId: string; clinic: string; v: WhatsappView; mayChange: boolean; connectable: boolean; running: boolean }) {
+export function WhatsappSection({ tenantId, clinic, v, mayChange, connectable: installed, appNumbers, running }: { tenantId: string; clinic: string; v: WhatsappView; mayChange: boolean; connectable: boolean; appNumbers: boolean; running: boolean }) {
   const { busy, run, setError, alert } = usePost();
   const [form, setForm] = useState<"connect" | "number" | "end" | null>(null);
   // one key for one filled form: a second press is the same request
@@ -46,9 +46,9 @@ export function WhatsappSection({ tenantId, clinic, v, mayChange, connectable: i
       {form === "connect" && (
         <form method="post" className={s.fieldset} aria-labelledby="whatsapp" onSubmit={(e) => run("waba-connect", { tenantId, key, code: text(e)("code") })}>
           <div className={s.field}>
-            <label className={s.label} htmlFor="wa-kode">Kode dari pendaftaran Meta</label>
-            <input className={s.input} id="wa-kode" name="code" minLength={4} maxLength={2000} placeholder="Tempel kodenya di sini" autoComplete="off" required autoFocus aria-describedby="wa-kode-bantuan" />
-            <p className={s.help} id="wa-kode-bantuan">Muncul setelah klinik masuk ke akun Meta-nya dan memberi izin. Kodenya cepat kedaluwarsa dan hanya sekali pakai.</p>
+            <label className={s.label} htmlFor="wa-bisnis">ID bisnis klinik di Meta</label>
+            <input className={s.input} id="wa-bisnis" name="code" inputMode="numeric" pattern="[0-9]{5,32}" maxLength={32} placeholder="Contoh: 942647313864044" autoComplete="off" required autoFocus aria-describedby="wa-bisnis-bantuan" />
+            <p className={s.help} id="wa-bisnis-bantuan">Klinik mendaftar dulu lewat tautan pendaftaran WhatsApp dari Meta. ID-nya ada di Setelan Bisnis Meta milik klinik, bagian Info Bisnis.</p>
           </div>
           {alert}
           <div className={s.actions}>{stop}<button type="submit" className={s.primary} aria-disabled={busy} aria-busy={busy}>Hubungkan</button></div>
@@ -75,7 +75,7 @@ export function WhatsappSection({ tenantId, clinic, v, mayChange, connectable: i
               {v.free.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </div>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="coexistence" value="1" className="mt-0.5" />Tetap dipakai di aplikasi WhatsApp Business</label>
+          {appNumbers && <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="coexistence" value="1" className="mt-0.5" />Tetap dipakai di aplikasi WhatsApp Business</label>}
           {alert}
           <div className={s.actions}>{stop}<button type="submit" className={s.primary} aria-disabled={busy} aria-busy={busy}>Tambah Nomor</button></div>
         </form>
