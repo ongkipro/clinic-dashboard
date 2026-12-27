@@ -27,16 +27,16 @@ import { drawIcons, drawLogo, PictureError } from "./pictures";
 const HEX = /^#[0-9A-F]{6}$/;
 const own = (file: string | null) => file && `/situs/pratinjau/berkas/${file}`; // the clinic's own pictures, also before anybody else sees them
 type Choice = "keep" | "site" | "none" | "new";
-type Drawn = { blobs: Blob[]; url: string } | null;
+type Drawn = { blobs: Blob[]; url: string; small: string } | null; // small: the last size, for the browser tab
 
 /** A picture the person just chose; its address is given back when another takes its place. */
 function useDrawn() {
   const [drawn, setDrawn] = useState<Drawn>(null);
-  useEffect(() => () => { if (drawn) URL.revokeObjectURL(drawn.url); }, [drawn]);
-  return [drawn, (blobs: Blob[] | null) => setDrawn(blobs && { blobs, url: URL.createObjectURL(blobs[0]) })] as const;
+  useEffect(() => () => { if (drawn) [drawn.url, drawn.small].forEach((u) => URL.revokeObjectURL(u)); }, [drawn]);
+  return [drawn, (blobs: Blob[] | null) => setDrawn(blobs && { blobs, url: URL.createObjectURL(blobs[0]), small: URL.createObjectURL(blobs[blobs.length - 1]) })] as const;
 }
 
-function Preview({ on, name, accent, logo, icon }: { on: boolean; name: string; accent: string; logo: string | null; icon: string | null }) {
+function Preview({ on, name, accent, logo, icon, tab }: { on: boolean; name: string; accent: string; logo: string | null; icon: string | null; tab: string | null }) {
   const shown = on ? name || "Nama klinik" : PRODUCT;
   const ours = MANIFEST_ICONS[0].src;
   const mark = on && icon ? icon : ours;
@@ -46,7 +46,7 @@ function Preview({ on, name, accent, logo, icon }: { on: boolean; name: string; 
       <div className="min-w-0 overflow-hidden rounded-[var(--radius-field)] border border-border bg-muted">
         <div className="flex min-w-0 items-end px-2 pt-2">
           <span className="flex min-w-0 max-w-[15rem] items-center gap-2 rounded-t-md bg-white px-3 py-1.5 text-xs text-[var(--label)]">
-            <img src={mark} alt="" className="size-4 shrink-0" />
+            <img src={on && tab ? tab : ours} alt="" className="size-4 shrink-0" />
             <span className="truncate">Masuk · {shown}</span>
           </span>
         </div>
@@ -56,7 +56,7 @@ function Preview({ on, name, accent, logo, icon }: { on: boolean; name: string; 
               {on && logo
                 ? <img src={logo} alt="" className="h-10 w-auto max-w-[8rem] shrink-0 object-contain" />
                 : on
-                  ? <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-field)] bg-[var(--tint)] text-[0.8125rem] font-semibold text-[var(--on-tint)]">{clinicInitials(shown)}</span>
+                  ? <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-field)] text-[0.8125rem] font-semibold text-[var(--on-tint)]" style={{ background: "linear-gradient(150deg, var(--s-main) 40%, var(--s-care))" }}>{clinicInitials(shown)}</span>
                   : <img src={ours} alt="" className="size-8 shrink-0 rounded-[var(--radius-field)]" />}
               <span className="grid min-w-0 text-base font-semibold leading-tight [overflow-wrap:anywhere]">
                 {shown}
@@ -86,27 +86,26 @@ function Colour({ hex, set, error }: { hex: string; set: (v: string) => void; er
   const check = valid ? checkAccent(hex) : null;
   const better = check && !check.ok ? check.suggestion : null;
   return (
-    <Field label="Warna utama" error={check && !check.ok ? undefined : error} help={
+    <Field label="Warna utama" error={check?.ok ? undefined : error} help={
       check?.ok ? `Tulisan putih di atasnya terbaca jelas, kontras ${contrast(hex, COLORS.bg).toFixed(1).replace(".", ",")} banding 1.`
-        : valid ? (
-          <span role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-[var(--warning)]">
-            <span className="min-w-0">Terlalu terang, tulisan putih di atasnya sulit dibaca.</span>
-            {better && <Button type="button" variant="outline" size="sm" onClick={() => set(better)}><span aria-hidden="true" className="size-4 rounded border border-border" style={{ background: better }} />Pakai {better}</Button>}
-          </span>
-        ) : `Kode warna, contoh ${COLORS.tint}.`
+        : valid ? <span className="text-[var(--warning)]">Terlalu terang, tulisan putih di atasnya sulit dibaca.{better && ` Pratinjau memakai ${better}.`}</span>
+        : `Kode warna, contoh ${COLORS.tint}.`
     }>{(c) => (
+      <div className="grid min-w-0 justify-items-start gap-2">
       <div className="flex min-w-0 max-w-xs items-center gap-2">
         {/* the picker only fills the field beside it; the field is what is posted */}
         <input type="color" aria-label="Pilih warna utama" value={valid ? hex.toLowerCase() : COLORS.tint.toLowerCase()} onChange={(e) => set(e.target.value.toUpperCase())}
           className="size-9 max-md:size-[44px] pointer-coarse:size-[44px] shrink-0 cursor-pointer rounded-md border border-input bg-background p-1" />
         <FormInput {...c} name="aksen" lock="hex" maxLength={7} value={hex} onChange={(e) => set(e.target.value.toUpperCase())} placeholder={COLORS.tint} required />
       </div>
+      {better && <Button type="button" variant="outline" size="sm" onClick={() => set(better)}><span aria-hidden="true" className="size-4 rounded border border-border" style={{ background: better }} />Pakai {better}</Button>}
+      </div>
     )}</Field>
   );
 }
 
-function PictureRow({ label, help, shown, state, busy, error, onFile, children }: {
-  label: string; help: string; shown: string | null; state: string; busy: boolean; error?: string; onFile: (f: File | undefined) => void; children?: React.ReactNode;
+function PictureRow({ label, help, shown, state, busy, locked, error, onFile, children }: {
+  label: string; help: string; shown: string | null; state: string; busy: boolean; locked: boolean; error?: string; onFile: (f: File | undefined) => void; children?: React.ReactNode;
 }) {
   const id = useId();
   return (
@@ -117,9 +116,10 @@ function PictureRow({ label, help, shown, state, busy, error, onFile, children }
           {shown && <img src={shown} alt="" className="h-12 w-auto max-w-[10rem] rounded-md border border-border bg-white object-contain p-1" />}
           <span className="min-w-0 text-sm text-muted-foreground">{state}</span>
         </div>
-        <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" onChange={(e) => onFile(e.currentTarget.files?.[0])} />
+        <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" disabled={locked} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined}
+          onChange={(e) => onFile(e.currentTarget.files?.[0])} />
         {busy && <p role="status" className={FIELD_HINT}>Menyiapkan gambar…</p>}
-        {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
+        {error && <p id={`${id}-e`} role="alert" className="m-0 text-sm text-destructive">{error}</p>}
         <div className="flex min-w-0 flex-wrap gap-2 empty:hidden">{children}</div>
       </div>
     </FormRow>
@@ -136,7 +136,8 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
   const [on, setOn] = useState(first || look.enabled);
   const [name, setName] = useState(look.now.name);
   const [hex, setHex] = useState((look.now.accent ?? COLORS.tint).toUpperCase());
-  const [logo, setLogo] = useState<Choice>(first && look.now.logo ? "site" : "keep");
+  const startLogo: Choice = first && look.now.logo ? "site" : "keep";
+  const [logo, setLogo] = useState<Choice>(startLogo);
   const [icon, setIcon] = useState<Choice>("keep");
   const [logoDrawn, drawnLogo] = useDrawn();
   const [iconDrawn, drawnIcon] = useDrawn();
@@ -144,10 +145,11 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
   const [error, setError] = useState<{ logo?: string; icon?: string }>({});
   const logoUrl = { keep: own(look.logo), site: own(look.now.logo), none: null, new: logoDrawn?.url ?? null }[logo];
   const iconUrl = icon === "new" ? (iconDrawn?.url ?? null) : icon === "keep" ? own(look.icon) : null;
+  const tabUrl = icon === "new" ? (iconDrawn?.small ?? null) : icon === "keep" ? own(look.icon48) : null;
   const accent = HEX.test(hex) ? readableAccent(hex).accent : COLORS.tint;
 
   async function pick(what: "logo" | "icon", file: Blob | undefined) {
-    if (!file) return;
+    if (!file || busy) return;
     setBusy(what);
     setError((e) => ({ ...e, [what]: undefined }));
     try {
@@ -164,8 +166,18 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
       setBusy(null);
     }
   }
+  // A choice without a file: the file field starts empty again, and what was wrong with the last file is gone.
+  const [turn, setTurn] = useState({ logo: 0, icon: 0 });
+  function choose(what: "logo" | "icon", v: Choice) {
+    (what === "logo" ? setLogo : setIcon)(v);
+    setError((e) => ({ ...e, [what]: undefined }));
+    setTurn((t) => ({ ...t, [what]: t[what] + 1 }));
+  }
   const iconFromLogo = async () => {
+    if (busy) return;
+    setBusy("icon");
     const from = logo === "new" ? logoDrawn?.blobs[0] : logoUrl ? await fetch(logoUrl).then((r) => (r.ok ? r.blob() : undefined), () => undefined) : undefined;
+    setBusy(null);
     if (from) await pick("icon", from);
     else setError((e) => ({ ...e, icon: "Logonya belum bisa dibaca. Coba lagi." }));
   };
@@ -182,8 +194,9 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
   const changed = first || !look.enabled ? [] : [
     look.now.name !== look.name && "nama",
     (look.now.accent ?? "").toUpperCase() !== (look.accent ?? "").toUpperCase() && "warna",
-    look.now.logo !== null && look.now.logo !== look.logo && "logo Situs Klinik",
   ].filter((x) => x !== false);
+  const newLogo = !first && look.enabled && look.logo !== null && look.now.logo !== null && look.now.logo !== look.logo && logo === "keep";
+  const touched = on !== (first || look.enabled) || name !== look.now.name || hex !== (look.now.accent ?? COLORS.tint).toUpperCase() || logo !== startLogo || icon !== "keep";
   return (
     <TwoStacks
       left={
@@ -192,24 +205,28 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
           <input type="hidden" name="seen" value={look.version} />
           <input type="hidden" name="tampil" value={on ? "on" : "off"} />
           <input type="hidden" name="logo" value={logo} />
+          <input type="hidden" name="logo_situs" value={look.now.logo ?? ""} />
           <input type="hidden" name="ikon" value={icon} />
           <FormSection title="Tampilan" description="Hanya Owner yang dapat mengubahnya."
             foot={<div className="grid min-w-0 gap-3"><FormNotice answer={state} /><FormFoot><Button type="submit" aria-disabled={pending || busy !== null || undefined} aria-busy={pending || undefined}>{pending ? "Menyimpan…" : "Simpan"}</Button></FormFoot></div>}>
             {changed.length > 0 && <p className="m-0 text-sm text-[var(--warning)] [grid-column:1/-1]">{`Sudah berubah sejak terakhir disimpan di sini: ${changed.join(", ")}. Halaman masuk memakainya setelah Anda menyimpan.`}</p>}
-            <FormRow label="Tampilkan identitas klinik" help="Bila mati, halaman masuk memakai tampilan KlinikMu.">
-              <Switch checked={on} onCheckedChange={setOn} aria-label="Tampilkan identitas klinik" />
+            {newLogo && <p className="m-0 text-sm text-[var(--warning)] [grid-column:1/-1]">Logo di Situs Klinik sudah diganti. Pilih Pakai Logo Situs Klinik untuk memakainya di sini.</p>}
+            <FormRow label="Tampilkan identitas klinik" help="Bila mati, halaman masuk memakai tampilan KlinikMu." htmlFor="tampil-klinik">
+              <Switch id="tampil-klinik" checked={on} onCheckedChange={setOn} />
             </FormRow>
-            <PictureRow label="Logo" help="JPEG, PNG, atau WebP. Latar transparan boleh. Dipakai juga sebagai logo di Situs Klinik setelah situs diterbitkan." shown={logoUrl}
+            <PictureRow key={`logo-${turn.logo}`} locked={busy !== null} label="Logo" help="JPEG, PNG, atau WebP. Latar transparan boleh. Dipakai juga sebagai logo di Situs Klinik setelah situs diterbitkan." shown={logoUrl}
               state={{ keep: look.logo ? "Terpasang" : "Belum ada. Yang tampil inisial klinik.", site: "Logo dari Situs Klinik", none: "Tanpa logo. Yang tampil inisial klinik.", new: "Logo baru, belum disimpan" }[logo]}
               busy={busy === "logo"} error={error.logo} onFile={(f) => void pick("logo", f)}>
-              {look.now.logo && logo !== "site" && look.now.logo !== look.logo && <Button type="button" variant="outline" size="sm" onClick={() => setLogo("site")}>Pakai Logo Situs Klinik</Button>}
-              {logoUrl && <Button type="button" variant="ghost" size="sm" onClick={() => setLogo("none")}>Tanpa Logo</Button>}
+              {look.now.logo && logo !== "site" && (logo !== "keep" || look.now.logo !== look.logo) && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => choose("logo", "site")}>Pakai Logo Situs Klinik</Button>}
+              {logoUrl && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("logo", "none")}>Tanpa Logo</Button>}
+              {logo !== startLogo && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("logo", startLogo)}>Batalkan</Button>}
             </PictureRow>
-            <PictureRow label="Ikon" help="Tampil di tab peramban dan di layar utama tablet atau HP. Paling bagus gambar persegi, minimal 512 piksel." shown={iconUrl}
+            <PictureRow key={`ikon-${turn.icon}`} locked={busy !== null} label="Ikon" help="Tampil di tab peramban dan di layar utama tablet atau HP. Paling bagus gambar persegi, minimal 512 piksel." shown={iconUrl}
               state={iconUrl ? (icon === "new" ? "Ikon baru, belum disimpan" : "Terpasang") : "Belum ada. Yang tampil ikon KlinikMu."}
               busy={busy === "icon"} error={error.icon} onFile={(f) => void pick("icon", f)}>
-              {logoUrl && <Button type="button" variant="outline" size="sm" onClick={() => void iconFromLogo()}>Buat dari Logo</Button>}
-              {iconUrl && <Button type="button" variant="ghost" size="sm" onClick={() => setIcon("none")}>Pakai Ikon KlinikMu</Button>}
+              {logoUrl && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void iconFromLogo()}>Buat dari Logo</Button>}
+              {iconUrl && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("icon", "none")}>Pakai Ikon KlinikMu</Button>}
+              {icon !== "keep" && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("icon", "keep")}>Batalkan</Button>}
             </PictureRow>
             <Field label="Nama klinik" error={state.fields?.nama} help="Nama yang sama dipakai di menu, struk, surat, dan pesan untuk pasien.">
               {(c) => <FormInput {...c} name="nama" value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={60} required autoComplete="off" />}
@@ -220,15 +237,15 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
       }
       right={<>
         <FormSection title="Pratinjau" stacked description="Belum dilihat staf sampai disimpan.">
-          <div className="@container min-w-0 [grid-column:1/-1]"><Preview on={on} name={name} accent={accent} logo={logoUrl} icon={iconUrl} /></div>
+          <div className="@container min-w-0 [grid-column:1/-1]"><Preview on={on} name={name} accent={accent} logo={logoUrl} icon={iconUrl} tab={tabUrl} /></div>
         </FormSection>
-        <LinkCard ctx={ctx} look={look} link={link} renew={renew} />
+        <LinkCard ctx={ctx} look={look} link={link} renew={renew} touched={touched} />
       </>}
     />
   );
 }
 
-function LinkCard({ ctx, look, link, renew: { state, action, pending } }: Shared & { link: string | null; renew: Run }) {
+function LinkCard({ ctx, look, link, touched, renew: { state, action, pending } }: Shared & { link: string | null; touched: boolean; renew: Run }) {
   return (
     <FormSection title="Tautan masuk klinik" stacked description="Buka sekali di setiap komputer atau tablet klinik. Setelah itu halaman masuk di perangkat itu memakai tampilan klinik. Perangkat yang pernah dipakai masuk juga mengingatnya.">
       <div className="grid min-w-0 gap-3 [grid-column:1/-1]">
@@ -237,12 +254,12 @@ function LinkCard({ ctx, look, link, renew: { state, action, pending } }: Shared
             <p className="m-0 min-w-0 rounded-[var(--radius-field)] border border-border bg-muted/50 px-3 py-2 text-sm [overflow-wrap:anywhere]" data-sign-in-link="">{link}</p>
             <div className="flex min-w-0 flex-wrap items-start gap-2">
               <CopyText text={link} name="tautan masuk" label="Salin Tautan" />
-              <form action={action} className="grid min-w-0 justify-items-start gap-3">
+              {touched ? <p className={FIELD_HINT}>Simpan dulu perubahan di atas, baru tautannya bisa diganti.</p> : <form action={action} className="grid min-w-0 justify-items-start gap-3">
                 <ContextFields ctx={ctx} />
                 <input type="hidden" name="seen" value={look.version} />
                 <ConfirmSubmit label="Ganti Tautan" variant="outline" pending={pending}
                   ask="Ganti tautan? Tautan lama dan perangkat yang memakainya kembali ke tampilan KlinikMu sampai ada staf yang masuk lagi di sana. Masuk tetap bisa." />
-              </form>
+              </form>}
             </div>
             <p className={FIELD_HINT}>Tautan ini hanya mengubah tampilan. Untuk masuk tetap perlu email, kata sandi, dan kode.</p>
           </>

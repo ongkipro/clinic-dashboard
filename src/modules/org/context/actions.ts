@@ -42,13 +42,10 @@ export async function switchAction(_prev: SwitchState, form: FormData): Promise<
     path: "/",
     maxAge: 60 * 60 * 24 * 180,
   });
-  if (req.kind === "clinic") {
-    const there = await activeContext(await appPool(), rc.accountId, next, rc.sessionId);
-    if (there) await rememberClinic(there.context);
-  }
+  const there = req.kind === "clinic" ? await activeContext(await appPool(), rc.accountId, next, rc.sessionId) : null;
+  if (there) await rememberClinic(there.context);
   // The question after a sign-in: from the clinic on to its branch, when there is one to choose, then to the page that was wanted.
   if (form.get("mulai") === "1" && req.kind === "clinic") {
-    const there = await activeContext(await appPool(), rc.accountId, next, rc.sessionId);
     redirect(there && !there.tenantWide && there.branches.length > 1 ? "/saya/cabang?mulai=1" : switchTarget(next.role as Role, form.get("from")));
   }
   // A role begins on its own first page: the page before may not be one of its pages (AU-people-settings-7).

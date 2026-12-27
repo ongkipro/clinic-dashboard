@@ -19,7 +19,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kunci: 
       return Response.json(
         { id: "/", name: look.name, short_name: look.name, lang: "id", start_url: "/", scope: "/", display: "standalone", background_color: "#FFFFFF", theme_color: "#FFFFFF",
           icons: look.icon && look.icon192 ? [own(look.icon192, 192), own(look.icon, 512)] : MANIFEST_ICONS },
-        { headers: { "content-type": "application/manifest+json", "cache-control": "no-store" } },
+        { headers: { "content-type": "application/manifest+json", "cache-control": "no-store", "x-content-type-options": "nosniff" } },
       );
     }
     const m = await pictureByKey(db, kunci, berkas);

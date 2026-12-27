@@ -71,9 +71,10 @@ export async function saveLookAction(_p: LookState, f: FormData): Promise<LookSt
   if (Object.keys(fields).length > 0) return { error: Object.values(fields)[0], fields };
   if (!Number.isSafeInteger(seen) || seen < 0) return { error: MESSAGES.ERR_VERSION_CONFLICT };
   const enabled = str(f, "tampil") === "on";
-  const [logo, ...icons] = await Promise.all(["logo_file", "ikon_512", "ikon_192", "ikon_48"].map((n) => picture(f, n)));
   return run(f, "halaman masuk", async (db) => {
     const now = await signInLook(db); // refuses everybody but the Owner before anything is written
+    if (now.version !== seen) throw new CommandError("ERR_VERSION_CONFLICT", "the look changed");
+    const [logo, ...icons] = await Promise.all(["logo_file", "ikon_512", "ikon_192", "ikon_48"].map((n) => picture(f, n)));
     if (name !== now.now.name || accent !== (now.now.accent ?? COLORS.tint).toUpperCase()) {
       const set = (await settingValue(db, "SET-1")) as Record<string, Value>;
       await changeSetting(db, { key: "SET-1", branchId: null, value: { ...set, ...(name !== now.now.name && { nama: name }), aksen: accent }, reason: "Diubah di Halaman Masuk" });
@@ -81,11 +82,22 @@ export async function saveLookAction(_p: LookState, f: FormData): Promise<LookSt
     const v: SignInLookSave = { seen, enabled };
     const choice = str(f, "logo");
     if (choice === "none") v.logo = null;
-    else if (choice === "site") v.logo = now.now.logo?.split(".")[0] ?? null;
-    else if (choice === "new" && logo) v.logo = await putSignInLogo(db, logo);
+    else if (choice === "site") {
+      if (!now.now.logo || str(f, "logo_situs") !== now.now.logo) throw new CommandError("ERR_VERSION_CONFLICT", "another logo than the one on the screen");
+      v.logo = now.now.logo.split(".")[0];
+    } else if (choice === "new") {
+      if (!logo) throw new CommandError("ERR_INVALID_INPUT", "broken");
+      v.logo = await putSignInLogo(db, logo);
+    }
     if (str(f, "ikon") === "none") v.icons = null;
-    else if (str(f, "ikon") === "new" && icons.every((b) => b !== null)) v.icons = await putSignInIcons(db, icons);
-    return { ...(await saveSignInLook(db, v)), enabled };
+    else if (str(f, "ikon") === "new") {
+      if (!icons.every((b) => b !== null)) throw new CommandError("ERR_INVALID_INPUT", "broken");
+      v.icons = await putSignInIcons(db, icons);
+    }
+    const saved = await saveSignInLook(db, v);
+    // Somebody changed SET-1 in between: the Owner approves only what the screen showed, so nothing is kept.
+    if (saved.name !== name || (saved.accent ?? COLORS.tint).toUpperCase() !== accent) throw new CommandError("ERR_VERSION_CONFLICT", "name or colour changed");
+    return { ...saved, enabled };
   }, enabled ? "Tersimpan. Halaman masuk klinik memakai tampilan ini." : "Tersimpan. Halaman masuk memakai tampilan KlinikMu.");
 }
 

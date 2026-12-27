@@ -81,7 +81,7 @@ BEGIN
   SELECT * INTO l FROM public.sign_in_look_of(a.tenant_id);
   v_now := public.clinic_look(a.tenant_id, clock_timestamp());
   RETURN jsonb_build_object('version', coalesce(l.version, 0), 'enabled', coalesce(l.enabled, false), 'key', l.link_key, 'name', l.name, 'accent', l.accent,
-    'logo', public.sign_in_file(a.tenant_id, l.logo_media_id), 'icon', public.sign_in_file(a.tenant_id, l.icon_media_id), 'set_at', l.set_at,
+    'logo', public.sign_in_file(a.tenant_id, l.logo_media_id), 'icon', public.sign_in_file(a.tenant_id, l.icon_media_id), 'icon48', public.sign_in_file(a.tenant_id, l.icon_48_media_id), 'set_at', l.set_at,
     'now', jsonb_build_object('name', v_now ->> 'clinic_name', 'accent', v_now ->> 'accent',
       'logo', (SELECT regexp_replace(s.logo, '^.*/', '') FROM public.public_sites s WHERE s.tenant_id = a.tenant_id)));
 END
@@ -176,12 +176,13 @@ BEGIN
     END IF;
   END IF;
   v_key := CASE WHEN l.link_key IS NULL OR p_new_link THEN replace(gen_random_uuid()::text, '-', '') ELSE l.link_key END;
-  v_now := public.clinic_look(a.tenant_id, clock_timestamp());
+  -- Another link changes only the link: name and colour stay as the Owner last approved them.
+  v_now := CASE WHEN p_new_link AND l.version IS NOT NULL THEN jsonb_build_object('clinic_name', l.name, 'accent', l.accent) ELSE public.clinic_look(a.tenant_id, clock_timestamp()) END;
   INSERT INTO public.sign_in_looks (tenant_id, version, enabled, name, accent, logo_media_id, icon_media_id, icon_192_media_id, icon_48_media_id, link_key, set_by)
   VALUES (a.tenant_id, p_seen + 1, p_enabled, v_now ->> 'clinic_name', v_now ->> 'accent', v_logo, v_icons[1], v_icons[2], v_icons[3], v_key, a.staff_id);
   PERFORM public.audit_append('settings_change', 'tenant', a.tenant_id, 'success',
     CASE WHEN p_new_link AND l.link_key IS NOT NULL THEN 'sign_in_link_renewed' WHEN p_enabled THEN 'sign_in_look_set' ELSE 'sign_in_look_off' END);
-  RETURN jsonb_build_object('version', p_seen + 1, 'key', v_key);
+  RETURN jsonb_build_object('version', p_seen + 1, 'key', v_key, 'name', v_now ->> 'clinic_name', 'accent', v_now ->> 'accent');
 END
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.sign_in_look_save(integer, boolean, text, text[], boolean) FROM PUBLIC;--> statement-breakpoint
@@ -207,7 +208,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     CROSS JOIN LATERAL public.sign_in_look_of(t.tenant_id) l
     JOIN public.tenants_registry r ON r.id = t.tenant_id AND r.lifecycle_state IN ('onboarding','live','suspended')
     JOIN public.public_site_media m ON m.tenant_id = l.tenant_id AND m.id IN (l.logo_media_id, l.icon_media_id, l.icon_192_media_id, l.icon_48_media_id)
-   WHERE l.link_key = p_key AND l.enabled AND m.sha256 = split_part(p_file, '.', 1)
+   WHERE l.link_key = p_key AND l.enabled AND public.sign_in_file(l.tenant_id, m.id) = p_file
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.sign_in_picture_by_key(text, text) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.sign_in_picture_by_key(text, text) TO clinic_app;--> statement-breakpoint

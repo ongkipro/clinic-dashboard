@@ -52,8 +52,6 @@
   border-radius: var(--radius-field);
   background: linear-gradient(150deg, var(--s-main) 40%, var(--s-care)); /* the mark of the menu */
   color: var(--on-tint);
-}
-.markIcon {
   font-size: 0.8125rem; /* the initials of a clinic without a logo */
 }
 .markLogo {

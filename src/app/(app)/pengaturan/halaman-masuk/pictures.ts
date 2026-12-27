@@ -1,15 +1,17 @@
 // Browser side: the logo and the icon of the sign-in pages, drawn again from the chosen file, so nothing the camera or a program wrote into it leaves the device.
 import { cutOff } from "../../../../lib/whole-image";
-import { SIGN_IN_ICON_SIDES, SIGN_IN_LOGO_SIDE } from "../../../../modules/org/sign-in-look/sizes";
+import { SIGN_IN_ICON_SIDES, SIGN_IN_LOGO_SIDE, SIGN_IN_PICTURE_MAX } from "../../../../modules/org/sign-in-look/sizes";
 import { COLORS } from "../../../../styles/tokens";
 import { decode, toBlob } from "../../pemeriksaan/_media/encode";
 
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const FILE_MAX = 20 * 1_048_576; // what a tablet can still open
 export class PictureError extends Error {}
 type Draw = { width: number; height: number; at(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void };
 
 async function open<T>(file: Blob, fn: (d: Draw) => Promise<T>): Promise<T> {
   if (!TYPES.has(file.type)) throw new PictureError("Pilih gambar JPEG, PNG, atau WebP. SVG belum bisa.");
+  if (file.size > FILE_MAX) throw new PictureError("Gambar ini lebih dari 20 MB. Pilih gambar yang lebih kecil.");
   const bad = new PictureError("Gambar ini tidak utuh atau tidak bisa dibaca. Pilih gambar lain.");
   if (cutOff(new Uint8Array(await file.arrayBuffer()))) throw bad;
   const src = await decode(file).catch(() => { throw bad; });
@@ -31,6 +33,7 @@ function canvas(width: number, height: number): [HTMLCanvasElement, CanvasRender
 async function png(c: HTMLCanvasElement): Promise<Blob> {
   const b = await toBlob(c, "image/png", 1);
   if (!b) throw new PictureError("Peramban ini tidak bisa menyiapkan gambar. Coba peramban lain.");
+  if (b.size > SIGN_IN_PICTURE_MAX) throw new PictureError("Gambar ini terlalu rumit untuk logo atau ikon. Pilih gambar yang lebih sederhana.");
   return b;
 }
 

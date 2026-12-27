@@ -16,8 +16,9 @@ const WORDS = {
  *  `clinic`: name, colour and logo of the clinic this browser belongs to (clinic-frame.tsx), never on the console.
  *  `aside` replaces the two lines under the drawing (from 1024 px). `footer`: the quiet links under a hairline. `wide`: for reading. */
 export type EntryClinic = { name: string; accent: string | null; logo: string | null };
-export function EntryFrame({ surface = "app", clinic, scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; clinic?: EntryClinic | null; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
+export function EntryFrame({ surface = "app", clinic: given, scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; clinic?: EntryClinic | null; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
   const { Icon, sub, line, more } = WORDS[surface];
+  const clinic = surface === "app" ? given : null;
   return (
     <main className={s.frame} style={clinic?.accent ? ({ "--tint": clinic.accent } as CSSProperties) : undefined}>
       <div className={s.side}>

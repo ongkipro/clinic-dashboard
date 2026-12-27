@@ -1,6 +1,7 @@
 // Migration 0647, DEC-368: the staff's sign-in pages in the look of the clinic. Who may set it, what the key opens before a sign-in and what it does not, another clinic and the
 // default untouched, the picture checks, the link and the cookie of a device, and what the pages draw. Synthetic data only.
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import type pg from "pg";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,6 +47,7 @@ let n = 0;
 type Rig = { t: string; b: string; staff: Record<string, string> };
 let A: Rig;
 let B: Rig;
+const reason = (p: Promise<unknown>) => p.then(() => "ok", (e: { reason?: string }) => e.reason);
 const why = (p: Promise<unknown>) => p.then(() => "ok", (e: Error & { code?: string }) => (e.code?.startsWith("ERR_") ? e.code : e.message));
 const as = <R>(r: Rig, role: Role, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, { tenantId: r.t, staffId: r.staff[role], roles: [role], allowedBranchIds: role === "manager" ? [r.b] : "*", ...(role === "manager" && { activeBranchId: r.b }) } as never, fn);
@@ -99,6 +101,7 @@ describe("who may set it", () => {
     for (const role of ["admin_pusat", "marketing", "manager"] as Role[]) {
       expect(await why(as(A, role, (db) => L.signInLook(db)))).toBe("ERR_FORBIDDEN");
       expect(await why(as(A, role, (db) => L.putSignInLogo(db, pngOf(9, 9, [1, 2, 3]), null)))).toBe("ERR_FORBIDDEN");
+      expect(await why(as(A, role, (db) => L.putSignInIcons(db, icons(1), null)))).toBe("ERR_FORBIDDEN");
       expect(await why(as(A, role, (db) => L.saveSignInLook(db, { seen: 0, enabled: true })))).toBe("ERR_FORBIDDEN");
     }
     expect((await as(A, "owner", (db) => L.signInLook(db))).version).toBe(0);
@@ -106,9 +109,13 @@ describe("who may set it", () => {
   it("no table right for anybody, no function for the console, history never changes", async () => {
     await save(A);
     for (const p of [app, vendor]) expect(await why(p.query(`select 1 from sign_in_looks`))).toMatch(/permission denied/);
-    expect(await why(vendor.query(`select sign_in_look_by_key(repeat('0', 32))`))).toMatch(/permission denied/);
-    expect(await why(app.query(`select sign_in_look_view()`))).not.toBe("ok");
-    expect(await why(app.query(`select sign_in_key_for(null)`))).not.toBe("ok");
+    const rights = (await h.admin.query(`select p.proname as f, has_function_privilege($1, p.oid, 'execute') as app, has_function_privilege($2, p.oid, 'execute') as vendor
+       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'sign\\_in\\_%' order by 1`, [APP_GROUP_ROLE, VENDOR_GROUP_ROLE])).rows;
+    expect(rights.map((r) => r.f)).toEqual(["sign_in_file", "sign_in_key_for", "sign_in_look_by_key", "sign_in_look_of", "sign_in_look_save", "sign_in_look_view", "sign_in_looks_guard", "sign_in_picture_by_key", "sign_in_picture_put"]);
+    expect(rights.filter((r) => r.vendor)).toEqual([]);
+    expect(rights.filter((r) => !r.app).map((r) => r.f)).toEqual(["sign_in_file", "sign_in_look_of", "sign_in_looks_guard"]);
+    for (const q of [`sign_in_look_view()`, `sign_in_key_for(null)`, `sign_in_look_save(0, true, null, null, false)`, `sign_in_picture_put('icon', repeat('0', 64), 'image/png', 1, null)`])
+      expect(await why(app.query(`select ${q}`)), q).toMatch(/ERR_FORBIDDEN/); // nobody bound
     expect(await why(h.admin.query(`update sign_in_looks set enabled = false where tenant_id = $1`, [A.t]))).toMatch(/ERR_IMMUTABLE/);
     expect(await why(h.admin.query(`delete from sign_in_looks where tenant_id = $1`, [A.t]))).toMatch(/ERR_IMMUTABLE/);
   });
@@ -130,7 +137,12 @@ describe("before the sign-in", () => {
     expect(await L.lookByKey(app, other.key)).toMatchObject({ name: "PT Klinik Pintu 2", logo: null, icon: null });
     const served = await file(key, nameOf(logo));
     expect([served.status, served.headers.get("content-type"), Buffer.from(await served.arrayBuffer()).equals(logo)]).toEqual([200, "image/png", true]);
-    expect((await file(other.key, nameOf(logo))).status).toBe(404); // A's picture under B's key
+    for (const p of pics) {
+      const r = await file(key, nameOf(p));
+      expect([r.status, Buffer.from(await r.arrayBuffer()).equals(p)]).toEqual([200, true]);
+    }
+    for (const p of [logo, ...pics]) expect((await file(other.key, nameOf(p))).status).toBe(404); // A's pictures under B's key
+    expect((await file(key, nameOf(logo).replace(".png", ".jpg"))).status).toBe(404);
 
     expect(await frame()).toContain("KlinikMu"); // a browser that knows no clinic
     expect(await frame()).not.toContain("Pintu");
@@ -138,6 +150,7 @@ describe("before the sign-in", () => {
     io.jar.set(device.LOOK_COOKIE, key);
     const html = await frame();
     expect(html).toContain("PT Klinik Pintu 1");
+    expect(html).toContain("memakai KlinikMu");
     expect(html).toContain(`/masuk/klinik/${key}/${nameOf(logo)}`);
     expect(html).toContain("--tint:#0A6E86");
     const meta = await device.lookIcons();
@@ -156,6 +169,7 @@ describe("before the sign-in", () => {
     nothing.push(await L.lookByKey(app, "0".repeat(32)), await L.lookByKey(app, "tidak-ada"), await L.lookByKey(app, A.t));
     const renewed = await save(A, { newLink: true });
     expect(renewed.key).not.toBe(key);
+    for (const k of [key, renewed.key]) expect(k).toMatch(/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/); // a random uuid: 122 bits
     nothing.push(await L.lookByKey(app, key));
     await save(A, { enabled: false });
     nothing.push(await L.lookByKey(app, renewed.key));
@@ -180,6 +194,7 @@ describe("before the sign-in", () => {
       expect(io.jar.get(device.LOOK_COOKIE)).toBe(k);
     }
     expect(answers[0]).toEqual(answers[1]);
+    expect(JSON.stringify(answers[0])).toMatch(/30[37].*"location","(https:\/\/app\.klinik-sintetis\.test)?\/masuk"/);
     expect(io.set[0].options).toMatchObject({ httpOnly: true, sameSite: "lax", secure: true, path: "/" });
     io.jar.clear();
     await openLink(new Request("http://x/"), { params: Promise.resolve({ kunci: "<script>" }) } as never);
@@ -197,14 +212,29 @@ describe("before the sign-in", () => {
   });
   it("the console never takes a clinic's look", async () => {
     io.jar.set(device.LOOK_COOKIE, (await save(A)).key);
-    const html = renderToStaticMarkup(createElement(EntryFrame, { surface: "vendor", scene: null, title: "Masuk" } as never));
+    const html = renderToStaticMarkup(createElement(EntryFrame, { surface: "vendor", clinic: { name: "Klinik Pintu", accent: "#7A2E52", logo: "/x.png" }, scene: null, title: "Masuk" } as never));
     expect(html).toContain("Konsol Pengelola");
     expect(html).not.toContain("Pintu");
     expect(html).not.toContain("style=");
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+    const uses = (dir: string) => files(dir).filter((f) => /\.tsx?$/.test(f) && /sign-in-look|clinic-frame|clinic_look/.test(readFileSync(f, "utf8")));
+    expect(uses("src/app/vendor")).toEqual([]);
+    // Presentation only (R8): the sign-in itself, the session and the choice of a clinic never read what a device remembers; the one place that touches it writes it, after the change.
+    expect([...uses("src/auth"), ...uses("src/modules").filter((f) => !f.startsWith("src/modules/org/sign-in-look/"))]).toEqual(["src/modules/org/context/actions.ts"]);
+    expect(readFileSync("src/modules/org/context/actions.ts", "utf8").match(/sign-in-look.*|rememberClinic\(.*/g)).toHaveLength(2);
   });
 });
 
 describe("one source of name, colour and logo", () => {
+  it("another link changes only the link: what Admin Pusat changed meanwhile still waits", async () => {
+    const before = await save(B);
+    const shown = await L.lookByKey(app, before.key);
+    await as(B, "admin_pusat", (db) => changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Nama Orang Lain", aksen: "#FFFF00" }, reason: "Uji tautan" }).catch(() =>
+      changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Nama Orang Lain", aksen: "#8A3B5E" }, reason: "Uji tautan" })));
+    const renewed = await save(B, { newLink: true });
+    expect(await L.lookByKey(app, renewed.key)).toEqual(shown);
+    expect((await as(B, "owner", (db) => L.signInLook(db))).now.name).toBe("Nama Orang Lain");
+  });
   it("a change by Admin Pusat waits until the Owner saves", async () => {
     const { key } = await save(A);
     await as(A, "admin_pusat", (db) => changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Klinik Ayu Pintu", aksen: "#8A3B5E" }, reason: "Uji nama" }));
@@ -228,6 +258,14 @@ describe("one source of name, colour and logo", () => {
     expect(await L.lookByKey(app, key)).toMatchObject({ logo: expect.stringMatching(/png$/), icon: expect.stringMatching(/png$/) });
     await save(A, { logo: null, icons: null });
     expect(await L.lookByKey(app, key)).toMatchObject({ logo: null, icon: null, icon48: null });
+    expect((await file(key, nameOf(pngOf(31, 11, [4, 5, 6])))).status).toBe(404); // a picture that was taken away
+  });
+  it("a logo Marketing puts on Situs Klinik waits too", async () => {
+    const { key } = await save(A, { logoFile: pngOf(21, 9, [1, 1, 1]) });
+    const { putSiteMedia } = await import("../../src/modules/public-site/media");
+    await as(A, "marketing", (db) => putSiteMedia(db, "logo", pngOf(22, 9, [2, 2, 2]), null));
+    expect((await L.lookByKey(app, key))!.logo).toBe(nameOf(pngOf(21, 9, [1, 1, 1])));
+    expect((await as(A, "owner", (db) => L.signInLook(db))).now.logo).toBe(nameOf(pngOf(22, 9, [2, 2, 2])));
   });
 });
 
@@ -237,10 +275,15 @@ describe("pictures", () => {
     expect(await why(save(A, { logoFile: svg }))).toBe("ERR_INVALID_INPUT");
     expect(await why(save(A, { iconFiles: [svg, svg, svg] }))).toBe("ERR_INVALID_INPUT");
     expect(await why(save(A, { iconFiles: [...icons(3)].reverse() }))).toBe("ERR_INVALID_INPUT");
-    expect(await why(save(A, { logoFile: Buffer.alloc(1_048_577, 1) }))).toBe("ERR_INVALID_INPUT");
+    const heavy = (side: number) => pngOf(side, side, [1, 2, 3], "x".repeat(1_048_576)); // whole pictures, only too large
+    expect(await reason(save(A, { logoFile: heavy(9) }))).toBe("size");
+    expect(await reason(save(A, { iconFiles: [heavy(512), ...icons(3).slice(1)] }))).toBe("size");
+    expect(await why(save(A, { logoFile: pngOf(9, 9, [1, 2, 3], "x".repeat(1_000_000)) }))).toBe("ok");
     const theirs = pngOf(77, 7, [9, 9, 9]);
     await save(B, { logoFile: theirs });
     expect(await why(save(A, { logo: nameOf(theirs).slice(0, 64) }))).toBe("ERR_NOT_FOUND");
+    await save(B, { iconFiles: icons(99) });
+    expect(await why(save(A, { icons: icons(99).map((p) => nameOf(p).slice(0, 64)) }))).toBe("ERR_NOT_FOUND");
   });
 });
 
@@ -254,10 +297,13 @@ describe("what a device remembers", () => {
     await device.rememberClinic(ctx(B));
     expect(io.jar.has(device.LOOK_COOKIE)).toBe(false); // never the clinic of the person before
     await h.admin.query(`insert into staff_invitations (tenant_id, email, display_name, roles, branch_ids, token_hash, expires_at, invited_by) values ($1, 'baru@klinik-sintetis.test', 'Baru', '{marketing}', '{}', $2, now() + interval '1 day', $3)`, [A.t, hashToken("undangan-uji"), A.staff.owner]);
+    await h.admin.query(`insert into staff_invitations (tenant_id, email, display_name, roles, branch_ids, token_hash, expires_at, invited_by) values ($1, 'baru@klinik-sintetis.test', 'Baru', '{marketing}', '{}', $2, now() + interval '1 day', $3)`, [B.t, hashToken("undangan-b"), B.staff.owner]);
     await device.rememberInvitation("undangan-lain");
     expect(io.jar.size).toBe(0);
     await device.rememberInvitation("undangan-uji");
     expect(io.jar.get(device.LOOK_COOKIE)).toBe(key);
+    await device.rememberInvitation("undangan-b"); // a clinic without a look of its own: not the clinic before
+    expect(io.jar.has(device.LOOK_COOKIE)).toBe(false);
   });
 });
 
@@ -289,7 +335,37 @@ describe("the form of Pengaturan", () => {
     expect(await version(B)).toBe(seen);
     expect(await L.lookByKey(app, io.jar.get(device.LOOK_COOKIE) ?? "0")).toBeNull(); // nothing was remembered by a refusal
   });
-  it("another link: the old one shows KlinikMu", async () => {
+  it("a chosen picture that did not arrive, a colour that is no colour and a site logo other than the one on the screen are refused; nothing is kept", async () => {
+    const seen = await version(B);
+    expect((await send(B, "owner", { seen, logo: "new" })).error).toContain("tidak terkirim utuh");
+    expect((await send(B, "owner", { seen, ikon: "new", ikon_512: icons(5)[0] })).error).toContain("tidak terkirim utuh");
+    expect((await send(B, "owner", { seen, logo: "new", logo_file: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") })).error).toContain("SVG belum bisa");
+    expect((await send(B, "owner", { seen, aksen: "red;}body{" })).fields?.aksen).toBeTruthy();
+    expect((await send(B, "owner", { seen, logo: "site", logo_situs: "lain.png", nama: "Klinik Tidak Jadi" })).error).toContain("sudah diubah");
+    const now = await as(B, "owner", (db) => L.signInLook(db));
+    expect([String(now.version), now.now.name]).toEqual([seen, "Klinik Bunga"]);
+    const better = (await send(B, "owner", { seen, aksen: "#FFC0CB" })).fields!.aksen.match(/#[0-9A-F]{6}/)![0];
+    expect((await send(B, "owner", { seen, aksen: better })).ok).toBeTruthy(); // the colour it offers is accepted
+    expect((await send(B, "owner", { seen: await version(B) })).ok).toBeTruthy();
+  });
+  it("the page draws the preview with the clinic's name and warns what waits", async () => {
+    const { SignInLookPanel } = await import("../../src/app/(app)/pengaturan/halaman-masuk/form");
+    const look = await as(B, "owner", (db) => L.signInLook(db));
+    const html = renderToStaticMarkup(createElement(SignInLookPanel, { ctx: { t: B.t, r: "owner", b: "" } as never, look: { ...look, now: { ...look.now, name: "Klinik Baru" } }, link: "https://app.klinik-sintetis.test/masuk/klinik/x" }));
+    expect(html).toContain("Pratinjau halaman masuk Klinik Baru");
+    expect(html).toContain("Sudah berubah sejak terakhir disimpan di sini: nama.");
+  });
+  it("another link: the old one shows KlinikMu; another role, clinic or an old page is refused", async () => {
+    const attempt = async (role: Role, v: Record<string, string>) => {
+      io.rc = { kind: "ok", active: { context: { tenantId: B.t, staffId: B.staff[role], roles: [role], actingRole: role, allowedBranchIds: "*" } } };
+      const g = new FormData();
+      for (const [k, x] of Object.entries({ ctx_t: B.t, ctx_r: role, ctx_b: "", seen: await version(B), ...v })) g.set(k, x);
+      return (await renewLinkAction({}, g)).error;
+    };
+    expect(await attempt("admin_pusat", {})).toContain("Hanya Owner");
+    expect(await attempt("marketing", {})).toContain("Hanya Owner");
+    expect(await attempt("owner", { ctx_t: A.t })).toBeTruthy();
+    expect(await attempt("owner", { seen: "1" })).toContain("sudah diubah");
     const old = (await as(B, "owner", (db) => L.signInLook(db))).key!;
     io.rc = { kind: "ok", active: { context: { tenantId: B.t, staffId: B.staff.owner, roles: ["owner"], actingRole: "owner", allowedBranchIds: "*" } } };
     const f = new FormData();

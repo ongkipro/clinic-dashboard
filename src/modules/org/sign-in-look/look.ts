@@ -12,7 +12,7 @@ import { SIGN_IN_ICON_SIDES, SIGN_IN_PICTURE_MAX } from "./sizes";
 export const LINK_KEY = /^[0-9a-f]{32}$/;
 const FILE = /^[0-9a-f]{64}\.(?:jpg|png|webp)$/;
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -25,7 +25,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 
 /** For the Owner. `now`: name, colour and logo of the clinic today; the rest is what the sign-in pages show since the last save (version 0: never saved). */
 export type SignInLookView = {
-  version: number; enabled: boolean; key: string | null; name: string | null; accent: string | null; logo: string | null; icon: string | null; set_at: string | null;
+  version: number; enabled: boolean; key: string | null; name: string | null; accent: string | null; logo: string | null; icon: string | null; icon48: string | null; set_at: string | null;
   now: { name: string; accent: string | null; logo: string | null };
 };
 export const signInLook = (db: pg.ClientBase): Promise<SignInLookView> => call(async () => (await db.query(`select sign_in_look_view() as r`)).rows[0].r);
@@ -57,9 +57,9 @@ export async function putSignInIcons(db: pg.ClientBase, files: readonly Buffer[]
   return out;
 }
 
-/** Name and colour are taken from the clinic's own settings by the database. `logo`, `icons`: hashes; left out keeps what is there, null takes it away. */
+/** Name and colour are taken from the clinic's own settings by the database, and answered; with `newLink` they stay as approved before. `logo`, `icons`: hashes; left out keeps what is there, null takes it away. */
 export type SignInLookSave = { seen: number; enabled: boolean; logo?: string | null; icons?: string[] | null; newLink?: boolean };
-export async function saveSignInLook(db: pg.ClientBase, v: SignInLookSave): Promise<{ version: number; key: string }> {
+export async function saveSignInLook(db: pg.ClientBase, v: SignInLookSave): Promise<{ version: number; key: string; name: string; accent: string | null }> {
   return call(async () => (await db.query(`select sign_in_look_save($1, $2, $3, $4, $5) as r`, [
     v.seen, v.enabled, v.logo === undefined ? null : (v.logo ?? ""), v.icons === undefined ? null : (v.icons ?? []), v.newLink ?? false,
   ])).rows[0].r);

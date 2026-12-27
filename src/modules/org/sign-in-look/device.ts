@@ -47,10 +47,10 @@ export async function rememberClinic(context: ActiveContext["context"]): Promise
     logFailure("sign_in_look_remember_failed", e);
   }
 }
+/** Only for an invitation that is open. A clinic without a look of its own forgets the one before. */
 export async function rememberInvitation(token: string): Promise<void> {
   try {
-    const key = await linkKeyFor(await appPool(), createHash("sha256").update(token).digest("hex"));
-    if (key) await rememberLook(key);
+    await rememberLook(await linkKeyFor(await appPool(), createHash("sha256").update(token).digest("hex")));
   } catch (e) {
     logFailure("sign_in_look_remember_failed", e);
   }
