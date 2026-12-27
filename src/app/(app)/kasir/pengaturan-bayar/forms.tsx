@@ -89,7 +89,7 @@ export function ProviderForm({ ctx, v, need, saved, keyDays }: { ctx: RenderedCo
         <Field label="Bank" optional error={wrong.bank_name}>{(c) => <input {...c} name="bank_name" defaultValue={v?.bankName ?? ""} maxLength={80} placeholder="Nama bank" autoComplete="off" className={FIELD_INPUT} />}</Field>
         <Field label="Nomor rekening" optional error={wrong.account_no}>{(c) => <FormInput {...c} name="account_no" lock="digitCode" defaultValue={v?.accountNo ?? ""} maxLength={30} placeholder="Angka saja" autoComplete="off" />}</Field>
         <Field label="Atas nama" optional error={wrong.account_name}>{(c) => <input {...c} name="account_name" defaultValue={v?.accountName ?? ""} maxLength={120} placeholder="Sama seperti di buku rekening" autoComplete="off" className={FIELD_INPUT} />}</Field>
-        <Field label="Uang masuk setelah berapa hari" optional help="0 berarti hari yang sama." error={wrong.settle_days}>{(c) => <FormInput {...c} name="settle_days" lock="digits" defaultValue={v?.settleDays ?? ""} maxLength={2} className="max-w-[8rem]" />}</Field>
+        <Field label="Uang masuk setelah berapa hari" optional help="0 berarti hari yang sama." error={wrong.settle_days}>{(c) => <FormInput {...c} name="settle_days" lock="digits" defaultValue={v?.settleDays ?? ""} maxLength={2} placeholder="1" className="max-w-[8rem]" />}</Field>
       </FormSection>
 
       <FormSection title="Perjanjian">

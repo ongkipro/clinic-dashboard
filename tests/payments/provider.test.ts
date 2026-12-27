@@ -58,7 +58,9 @@ describe("the data of the provider", () => {
     }
     const before = await row(w.A);
     expect(await w.as(OTHER, providerDetails)).toBeNull();
-    await save(OTHER, 0, { providerName: "Penyedia Lain" }, { secret_key: SECRET });
+    // the first save of a clinic has no row to wait for: two at once still make one
+    const first = () => why(save(OTHER, 0, { providerName: "Penyedia Lain" }, { secret_key: SECRET }));
+    expect((await Promise.all([first(), first()])).sort()).toEqual(["ERR_VERSION_CONFLICT:changed", "ok"]);
     expect(await row(w.A)).toEqual(before);
     expect((await row(w.B)).sealed.secret_key.v).not.toBe(before.sealed.secret_key.v);
     expect(await w.as(w.OWN, (db) => db.query("select 1 from payment_provider_details").then(() => "read", (e) => e.code))).toBe("42501");
@@ -67,10 +69,18 @@ describe("the data of the provider", () => {
     const raw = (p: object, keys: object = {}) => w.as(OTHER, (db) => db.query(`select payment_provider_save($1, $2, 1)`, [JSON.stringify(p), JSON.stringify(keys)]).then(() => "ok", (e) => e.message));
     const p = { provider_name: "Penyedia Lain", mode: "sandbox", channels: ["qris"], fees: {}, paper_state: "none" };
     for (const keys of [{ secret_key: SECRET }, { secret_key: 1 }, { secret_key: { v: "v1.1.a.b.c" } }]) expect(await raw(p, keys)).toBe("ERR_INVALID_INPUT: key");
+    for (const fees of [{ qris: { bps: "0", flat: "0" } }, { qris: 1 }]) expect(await raw({ ...p, fees })).toBe("ERR_INVALID_INPUT: fees");
+    for (const x of [{ provider_name: { x: 1 } }, { provider_name: "\t\n" }, { provider_name: "Nama\nLain" }, { settle_days: "1" }, { settle_days: 1.5 }, { agreement_on: "2026-02-31" }, { agreement_on: "besok" }, { agreement_on: "2101-01-01" }, { channels: [1] }, { note: 5 }])
+      expect(await raw({ ...p, ...x })).toBe("ERR_INVALID_INPUT: field");
     expect(await raw(p, { other: null })).toBe("ERR_INVALID_INPUT: shape");
     expect(await raw({ ...p, tenant_id: w.A.tenantId })).toBe("ERR_INVALID_INPUT: shape");
     for (const fees of [{ va: { bps: 1, flat: 0 } }, { qris: { bps: 1001, flat: 0 } }, { qris: { bps: -1, flat: 0 } }, { qris: { bps: 1.5, flat: 0 } }, { qris: { bps: 1 } }]) expect(await raw({ ...p, fees })).toBe("ERR_INVALID_INPUT: fees");
     for (const x of [{ mode: "live" }, { account_no: "12 34" }, { settle_days: 31 }, { channels: ["cash"] }, { provider_name: "" }]) expect(await raw({ ...p, ...x })).toBe("ERR_INVALID_INPUT: field");
+  });
+  it("a suspended clinic reads its data and changes nothing", async () => {
+    await w.h.admin.query(`update tenants_registry set lifecycle_state = 'suspended' where id = $1`, [w.B.tenantId]);
+    expect(await why(save(OTHER, 1))).toMatch(/^ERR_TENANT_SUSPENDED/);
+    expect((await w.as(OTHER, providerDetails))?.providerName).toBe("Penyedia Lain");
   });
   it("switches nothing on", async () => {
     expect((await w.h.admin.query(`select count(*)::int n from payment_port_configs`)).rows[0].n).toBe(0);
@@ -85,8 +95,12 @@ describe("the form", () => {
     expect(readProvider(form({ channel: ["va", "qris", "cash"], bps_qris: "0,7", flat_va: "Rp4.000", account_no: "123 456-7890", secret_key: ` ${SECRET} `, remove_webhook_secret: "on" }))).toEqual({
       keys: { secret_key: SECRET, webhook_secret: null }, x: expect.objectContaining({ channels: ["qris", "va"], fees: { qris: { bps: 70, flat: 0 }, va: { bps: 0, flat: 4000 } }, accountNo: "1234567890", merchantId: null }) });
   });
+  it("refuses a day that is none and a sign that cannot be typed", () => {
+    for (const o of [{ agreement_on: "2026-02-31" }, { merchant_id: "M\u00001" }, { note: "a\u0000b" }] as Record<string, string>[]) expect("fields" in readProvider(form(o))).toBe(true);
+    expect("x" in readProvider(form({ note: "baris satu\nbaris dua", agreement_on: "2026-12-27" }))).toBe(true);
+  });
   it("names every wrong field and repeats no key", () => {
-    const r = readProvider(form({ provider_name: "", mode: "toString", channel: "qris", bps_qris: "11", flat_qris: "-5", account_no: "12a", settle_days: "31", agreement_on: "2026-02-31", secret_key: "two words here", private_key: "short" }));
+    const r = readProvider(form({ provider_name: "", mode: "toString", channel: "qris", bps_qris: "11", flat_qris: "-5", account_no: "12a", settle_days: "31", agreement_on: "2101-01-01", secret_key: "two words here", private_key: "short" }));
     expect("fields" in r && Object.keys(r.fields).sort()).toEqual(["account_no", "agreement_on", "bps_qris", "flat_qris", "mode", "private_key", "provider_name", "secret_key", "settle_days"]);
     expect(JSON.stringify(r)).not.toContain("two words");
   });

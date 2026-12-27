@@ -32,11 +32,12 @@ export function bpsOf(s: string): number | null {
 export const percentText = (bps: number) => String(bps / 100).replace(".", ",");
 
 const text = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const day = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s && s >= "2000-01-01";
+const day = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s && s >= "2000-01-01" && s <= "2100-01-01";
 
 export type Read = { error: string; fields: Record<string, string> } | { x: ProviderInput; keys: Partial<Record<KeyName, string | null>> };
 export function readProvider(f: FormData): Read {
-  const t = (k: string) => text(f, k), long = (k: string, max: number) => t(k).length > max && `Paling banyak ${max} huruf.`;
+  const t = (k: string) => text(f, k), long = (k: string, max: number) => (t(k).length > max && `Paling banyak ${max} huruf.`)
+    || ((k === "note" ? /[^\P{Cc}\t\r\n]/u : /\p{Cc}/u).test(t(k)) && "Ada tanda yang tidak bisa disimpan. Ketik ulang.");
   const channels = CHANNELS.filter((c) => f.getAll("channel").includes(c));
   const fees = Object.fromEntries(channels.map((c) => [c, { bps: bpsOf(t(`bps_${c}`)), flat: t(`flat_${c}`) ? wholeOf(t(`flat_${c}`)) : 0 }]));
   const mode = t("mode") as ProviderInput["mode"], paper = t("paper_state") as ProviderInput["paperState"], account = t("account_no").replace(/[\s.-]/g, ""), days = t("settle_days") ? wholeOf(t("settle_days")) : null;
@@ -50,7 +51,7 @@ export function readProvider(f: FormData): Read {
       && (k === "private_key" ? "Isi private key tidak lengkap. Salin lagi dari penyedia." : "Kunci harus satu kata tanpa spasi, paling sedikit 6 huruf. Salin lagi dari penyedia.");
   }
   const bad = refusedFields({
-    provider_name: (t("provider_name").length < 2 || t("provider_name").length > 80) && "Tulis nama penyedia, 2 sampai 80 huruf.",
+    provider_name: (t("provider_name").length < 2 || t("provider_name").length > 80) && "Tulis nama penyedia, 2 sampai 80 huruf." || long("provider_name", 80),
     mode: !Object.hasOwn(MODE_LABEL, mode) && "Pilih mode.", merchant_id: long("merchant_id", 120), client_key: long("client_key", 300),
     ...Object.fromEntries(channels.flatMap((c) => [
       [`bps_${c}`, fees[c].bps === null && "Isi persen seperti 0,7. Paling besar 10."],

@@ -74,6 +74,9 @@ BEGIN
   IF a.role <> 'owner' THEN
     RAISE EXCEPTION 'ERR_FORBIDDEN: owner' USING ERRCODE = '42501';
   END IF;
+  IF NOT public.tenant_capability('configuration') THEN
+    RAISE EXCEPTION 'ERR_TENANT_SUSPENDED: the clinic cannot change this now' USING ERRCODE = '42501';
+  END IF;
   IF p IS NULL OR jsonb_typeof(p) <> 'object' OR p_keys IS NULL OR jsonb_typeof(p_keys) <> 'object' OR p_version IS NULL
      OR p - ARRAY['provider_name','merchant_id','client_key','mode','channels','fees','bank_name','account_no','account_name','settle_days','paper_state','agreement_no','agreement_on','note'] <> '{}'::jsonb
      OR p_keys - ARRAY['secret_key','webhook_secret','private_key'] <> '{}'::jsonb
@@ -87,7 +90,19 @@ BEGIN
       RAISE EXCEPTION 'ERR_INVALID_INPUT: key' USING ERRCODE = '22023';
     END IF;
   END LOOP;
-  n := jsonb_populate_record(NULL::public.payment_provider_details, p - 'channels');
+  -- text is text and the days are a whole number, before anything is read as a column
+  IF EXISTS (SELECT 1 FROM jsonb_each(p - '{channels,fees}'::text[]) f
+              WHERE jsonb_typeof(f.value) <> 'null' AND CASE f.key WHEN 'settle_days' THEN jsonb_typeof(f.value) <> 'number' OR (f.value #>> '{}') !~ '^[0-9]{1,2}$'
+                      WHEN 'agreement_on' THEN jsonb_typeof(f.value) <> 'string' OR (f.value #>> '{}') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                      ELSE jsonb_typeof(f.value) <> 'string' OR (f.key <> 'note' AND (f.value #>> '{}') ~ '[[:cntrl:]]') END)
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(p -> 'channels') c(j) WHERE jsonb_typeof(c.j) <> 'string') THEN
+    RAISE EXCEPTION 'ERR_INVALID_INPUT: field' USING ERRCODE = '22023';
+  END IF;
+  BEGIN
+    n := jsonb_populate_record(NULL::public.payment_provider_details, p - 'channels');
+  EXCEPTION WHEN data_exception THEN -- 2026-02-31
+    RAISE EXCEPTION 'ERR_INVALID_INPUT: field' USING ERRCODE = '22023';
+  END;
   SELECT coalesce(array_agg(DISTINCT c ORDER BY c), '{}') INTO n.channels FROM jsonb_array_elements_text(p -> 'channels') c;
   IF n.provider_name IS NULL OR n.provider_name <> btrim(n.provider_name) OR length(n.provider_name) NOT BETWEEN 2 AND 80 OR n.mode IS NULL OR n.mode NOT IN ('sandbox','production')
      OR n.paper_state IS NULL OR n.paper_state NOT IN ('none','in_progress','signed') OR NOT n.channels <@ ARRAY['qris','va','payment_link']
@@ -98,6 +113,7 @@ BEGIN
   -- a fee only for a chosen channel: hundredths of a percent and whole rupiah
   IF EXISTS (SELECT 1 FROM jsonb_each(n.fees) f
               WHERE NOT f.key = ANY (n.channels) OR jsonb_typeof(f.value) <> 'object' OR f.value - ARRAY['bps','flat'] <> '{}'::jsonb
+                 OR jsonb_typeof(f.value -> 'bps') IS DISTINCT FROM 'number' OR jsonb_typeof(f.value -> 'flat') IS DISTINCT FROM 'number'
                  OR coalesce(f.value ->> 'bps', '') !~ '^[0-9]{1,4}$' OR coalesce(f.value ->> 'flat', '') !~ '^[0-9]{1,6}$'
                  OR (f.value ->> 'bps')::integer > 1000 OR (f.value ->> 'flat')::integer > 100000) THEN
     RAISE EXCEPTION 'ERR_INVALID_INPUT: fees' USING ERRCODE = '22023';
@@ -119,7 +135,11 @@ BEGIN
   ON CONFLICT (tenant_id) DO UPDATE SET (provider_name, merchant_id, client_key, mode, channels, fees, bank_name, account_no, account_name, settle_days, paper_state, agreement_no,
                                          agreement_on, note, sealed, version, updated_by, updated_at)
     = (EXCLUDED.provider_name, EXCLUDED.merchant_id, EXCLUDED.client_key, EXCLUDED.mode, EXCLUDED.channels, EXCLUDED.fees, EXCLUDED.bank_name, EXCLUDED.account_no, EXCLUDED.account_name,
-       EXCLUDED.settle_days, EXCLUDED.paper_state, EXCLUDED.agreement_no, EXCLUDED.agreement_on, EXCLUDED.note, EXCLUDED.sealed, EXCLUDED.version, EXCLUDED.updated_by, EXCLUDED.updated_at);
+       EXCLUDED.settle_days, EXCLUDED.paper_state, EXCLUDED.agreement_no, EXCLUDED.agreement_on, EXCLUDED.note, EXCLUDED.sealed, EXCLUDED.version, EXCLUDED.updated_by, EXCLUDED.updated_at)
+    WHERE t.version = p_version;
+  IF NOT FOUND THEN -- the lock of tenant_actor_lock already keeps two saves apart; this holds without it
+    RAISE EXCEPTION 'ERR_VERSION_CONFLICT: changed' USING ERRCODE = '55000';
+  END IF;
   PERFORM public.audit_append('settings_change', 'payment_provider', a.tenant_id, 'success',
     CASE WHEN (d.account_no, d.account_name, d.bank_name) IS DISTINCT FROM (n.account_no, n.account_name, n.bank_name) AND d.tenant_id IS NOT NULL THEN 'payment_provider_account_changed'
          WHEN p_keys <> '{}'::jsonb OR v_dropped THEN 'payment_provider_keys_changed' ELSE 'payment_provider_saved' END);
