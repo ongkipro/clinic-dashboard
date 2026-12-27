@@ -195,7 +195,7 @@ BEGIN
          FROM public.course_sources_of(a.tenant_id, p_branch, p_patient) s), '[]'::jsonb));
 END
 $$;--> statement-breakpoint
--- Plans that run, by what comes next: a patient with a live appointment ahead is "booked", one who asked for time is "thinking", the rest waits for the desk.
+-- Plans that run, by what comes next: a plan with an appointment that stands for a service it still has to give is "booked", one who asked for time is "thinking", the rest waits for the desk.
 -- Counted from the first signed examination on; items refused, held or silenced are no work. No condition, note or dose leaves it.
 CREATE FUNCTION public.plan_unscheduled() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -232,7 +232,9 @@ BEGIN
       SELECT p.*, n.id AS plan_item_id, n.item_id, n.name AS service, n.stage, s.left_n, s.done, s.qty,
              greatest(p.made_on, coalesce(p.made_on + 7 * (p.stage_weeks ->> n.stage::text)::integer, p.made_on),
                       n.last_on + coalesce((p.session_days ->> n.id::text)::integer, r.min_days, 30)) AS due_on,
-             EXISTS (SELECT 1 FROM public.appointments ap WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (p.people) AND public.appointment_stands(ap)) AS booked,
+             EXISTS (SELECT 1 FROM public.appointments ap JOIN public.catalog_versions o ON o.tenant_id = ap.tenant_id AND o.id = ap.catalog_version_id
+                      WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (p.people) AND public.appointment_stands(ap)
+                        AND EXISTS (SELECT 1 FROM i x WHERE x.plan_id = p.id AND x.item_id = o.item_id AND x.left_n > 0)) AS booked,
              coalesce((SELECT q.until_on FROM public.plan_choice_notes q WHERE q.tenant_id = a.tenant_id AND q.plan_id = p.id AND q.kind = 'think' ORDER BY q.recorded_at DESC, q.id DESC LIMIT 1) > p.today, false) AS thinking
         FROM p JOIN n ON n.plan_id = p.id
         CROSS JOIN LATERAL (SELECT sum(x.left_n) AS left_n, sum(x.done) AS done, sum(x.qty) AS qty FROM i x WHERE x.plan_id = p.id) s

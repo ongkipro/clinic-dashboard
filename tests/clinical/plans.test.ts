@@ -182,6 +182,11 @@ describe("the time between sessions (0648)", () => {
       await w.h.admin.query(`update visits set appointment_id = $2, kind = 'booked' where id = $1`, [g.visit, id]);
     }));
     expect(await row()).toBeUndefined();
+    // an appointment for something else, a consultation or a service this plan does not have, does not schedule it
+    const other = (version: string) => w.guardOff("appointments", () => w.h.admin.query(`update appointments set catalog_version_id = $2 where patient_id = $1`, [g.pid, version]));
+    await other(w.laser);
+    expect(await row()).toMatchObject({ qty: 4, left: 4 });
+    await other(w.facial);
     expect((await plans(w.DOC, g.pid)).booked).toHaveLength(1);
     await w.finish(w.DOC, await w.start(w.DOC, g.visit, g.items[1]));
     expect((await plans(w.DOC, g.pid)).booked).toEqual([]);
