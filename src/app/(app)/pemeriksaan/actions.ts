@@ -344,7 +344,7 @@ async function plan(p: ExamState, f: FormData): Promise<ExamState> {
 }
 
 export async function itemAction(p: ExamState, f: FormData): Promise<ExamState> {
-  return keepTyped(await planItem(p, f), f, ["version", "stage", "qty", "dose", "dose_unit", "note"]);
+  return keepTyped(await planItem(p, f), f, ["plan", "version", "stage", "qty", "dose", "dose_unit", "note"]);
 }
 async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
   const plan = str(f, "plan");

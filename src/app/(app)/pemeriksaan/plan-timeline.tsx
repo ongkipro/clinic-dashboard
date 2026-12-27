@@ -14,9 +14,10 @@ const when = (s: PlanSession) => (s.on === null ? (s.state === "done" ? "Tanggal
 
 // Sessions of one item without a day say nothing apart: they stand as one line.
 type Row = PlanSession & { last: number };
+const itemOf = (s: PlanSession) => s.key.slice(0, s.key.lastIndexOf("-")); // two items may have one name
 const rowsOf = (sessions: PlanSession[]) => sessions.reduce<Row[]>((out, s) => {
   const p = out.at(-1);
-  if (p && s.on === null && p.on === null && s.state === "planned" && p.state === "planned" && s.n === p.last + 1 && s.name === p.name) p.last = s.n;
+  if (p && s.on === null && p.on === null && s.state === "planned" && p.state === "planned" && s.n === p.last + 1 && itemOf(s) === itemOf(p)) p.last = s.n;
   else out.push({ ...s, last: s.n });
   return out;
 }, []);

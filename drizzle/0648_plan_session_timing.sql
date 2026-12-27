@@ -39,6 +39,18 @@ BEGIN
   RETURN v_id;
 END
 $$;--> statement-breakpoint
+-- An appointment that still stands: it has not ended and nobody came yet, or the patient is here on an open visit and its treatment has not begun.
+CREATE FUNCTION public.appointment_stands(ap public.appointments) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT public.appointment_live(ap) AND CASE WHEN ap.state <> 'arrived' THEN ap.ends_at > clock_timestamp()
+    ELSE EXISTS (SELECT 1 FROM public.visits v WHERE v.tenant_id = ap.tenant_id AND v.closed_at IS NULL
+                    AND (v.appointment_id = ap.id OR EXISTS (SELECT 1 FROM public.visit_joined_appointments j WHERE j.tenant_id = ap.tenant_id AND j.visit_id = v.id AND j.appointment_id = ap.id))
+                    AND NOT EXISTS (SELECT 1 FROM public.treatment_executions e JOIN public.plan_items t ON t.tenant_id = e.tenant_id AND t.id = e.plan_item_id
+                                      JOIN public.catalog_versions x ON x.tenant_id = t.tenant_id AND x.id = t.catalog_version_id
+                                      JOIN public.catalog_versions o ON o.tenant_id = ap.tenant_id AND o.id = ap.catalog_version_id
+                                     WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id AND x.item_id = o.item_id)) END
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.appointment_stands(public.appointments) FROM PUBLIC;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.patient_plans(p_patient uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -79,7 +91,7 @@ BEGIN
          WHERE c.tenant_id = a.tenant_id AND c.state = 'active' AND c.patient_id = ANY (x.people) GROUP BY t.id) q), '{}'::jsonb),
     'booked', coalesce((SELECT jsonb_agg(jsonb_build_object('item_id', cv.item_id, 'starts_at', ap.starts_at, 'on', (ap.starts_at AT TIME ZONE b.timezone)::date, 'branch', b.name) ORDER BY ap.starts_at, ap.id)
         FROM public.appointments ap JOIN public.branches b ON b.tenant_id = ap.tenant_id AND b.id = ap.branch_id JOIN public.catalog_versions cv ON cv.tenant_id = ap.tenant_id AND cv.id = ap.catalog_version_id
-       WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (x.people) AND ap.state <> 'arrived' AND public.appointment_live(ap) AND ap.starts_at > clock_timestamp()), '[]'::jsonb),
+       WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (x.people) AND public.appointment_stands(ap)), '[]'::jsonb),
     'next', (SELECT jsonb_build_object('starts_at', ap.starts_at, 'branch', b.name) FROM public.appointments ap JOIN public.branches b ON b.tenant_id = ap.tenant_id AND b.id = ap.branch_id
               WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (x.people) AND ap.state <> 'arrived' AND public.appointment_live(ap) AND ap.starts_at > clock_timestamp() ORDER BY ap.starts_at LIMIT 1),
     'goals', CASE WHEN a.role <> 'fo_cashier' THEN (SELECT jsonb_strip_nulls(jsonb_build_object('hope', i.hope, 'event_name', i.event_name, 'event_on', i.event_on, 'budget_month', i.budget_month, 'said_on', i.created_at))
@@ -122,7 +134,7 @@ BEGIN
        AND (pk.invoice_id IS NULL OR public.package_paid(pk) > 0) -- sold and nothing received yet: nothing to schedule
      GROUP BY pk.id, pk.tenant_id, s.service_item_id, cv.name, pk.created_at
     UNION ALL
-    SELECT 'plan', t.id, it.id, NULL, t.stage, greatest(0, t.qty - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0))::integer, NULL,
+    SELECT 'plan', t.id, it.id, NULL, t.stage, least(greatest(0, t.qty - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0)), CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END)::integer, NULL, -- toxin, filler, threads: one visit, whatever the amount
            ((c.created_at AT TIME ZONE b.timezone)::date + 7 * (d.stage_weeks ->> t.stage::text)::integer), t.created_at
       FROM public.care_plans c
       JOIN public.branches b ON b.tenant_id = c.tenant_id AND b.id = c.branch_id
@@ -208,11 +220,12 @@ BEGIN
         LEFT JOIN LATERAL (SELECT pd.stage_weeks, pd.session_days FROM public.plan_details pd WHERE pd.tenant_id = c.tenant_id AND pd.plan_id = c.id ORDER BY pd.recorded_at DESC, pd.id DESC LIMIT 1) d ON true
        WHERE c.tenant_id = a.tenant_id AND c.state = 'active' AND (a.role IN ('owner','central_cs') OR c.branch_id = a.branch_id)),
     i AS MATERIALIZED (
-      SELECT p.id AS plan_id, t.id, t.stage, cv.item_id, cv.name, t.qty, least(t.qty, g.n) AS done, greatest(0, t.qty - g.n) AS left_n, g.last_on
+      SELECT p.id AS plan_id, t.id, t.stage, cv.item_id, cv.name, m.qty, least(m.qty, g.n) AS done, greatest(0, m.qty - g.n) AS left_n, g.last_on
         FROM p JOIN public.plan_items t ON t.tenant_id = a.tenant_id AND t.plan_id = p.id AND t.removed_at IS NULL
         JOIN public.catalog_versions cv ON cv.tenant_id = t.tenant_id AND cv.id = t.catalog_version_id
         JOIN public.catalog_items it ON it.tenant_id = cv.tenant_id AND it.id = cv.item_id AND it.kind = 'service'
         CROSS JOIN LATERAL public.treatment_item_chain(t.tenant_id, t.id) k
+        CROSS JOIN LATERAL (SELECT CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END AS qty) m -- visits: toxin, filler and threads go in at one, whatever the amount (planSessions)
         CROSS JOIN LATERAL (SELECT coalesce(sum(public.treatment_item_units(e.tenant_id, e.visit_id, e.plan_item_id)), 0)::integer AS n, max((coalesce(e.finished_at, e.started_at) AT TIME ZONE b.timezone)::date) AS last_on
                               FROM public.treatment_executions e JOIN public.branches b ON b.tenant_id = e.tenant_id AND b.id = e.branch_id
                              WHERE e.tenant_id = t.tenant_id AND e.plan_item_id = ANY (k.items) AND (e.state <> 'finished' OR e.counted)) g
@@ -222,7 +235,7 @@ BEGIN
       SELECT p.*, n.id AS plan_item_id, n.item_id, n.name AS service, n.stage, s.left_n, s.done, s.qty,
              greatest(p.made_on, coalesce(p.made_on + 7 * (p.stage_weeks ->> n.stage::text)::integer, p.made_on),
                       n.last_on + coalesce((p.session_days ->> n.id::text)::integer, r.min_days, 30)) AS due_on,
-             EXISTS (SELECT 1 FROM public.appointments ap WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (p.people) AND ap.state <> 'arrived' AND public.appointment_live(ap) AND ap.starts_at > clock_timestamp()) AS booked,
+             EXISTS (SELECT 1 FROM public.appointments ap WHERE ap.tenant_id = a.tenant_id AND ap.patient_id = ANY (p.people) AND public.appointment_stands(ap)) AS booked,
              coalesce((SELECT q.until_on FROM public.plan_choice_notes q WHERE q.tenant_id = a.tenant_id AND q.plan_id = p.id AND q.kind = 'think' ORDER BY q.recorded_at DESC, q.id DESC LIMIT 1) > p.today, false) AS thinking
         FROM p JOIN n ON n.plan_id = p.id
         CROSS JOIN LATERAL (SELECT sum(x.left_n) AS left_n, sum(x.done) AS done, sum(x.qty) AS qty FROM i x WHERE x.plan_id = p.id) s

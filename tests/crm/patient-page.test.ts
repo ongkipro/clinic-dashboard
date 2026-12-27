@@ -437,6 +437,32 @@ describe("Bayar DP from the page (0650)", () => {
     expect((await q(`select count(*)::int n from booking_deposits where appointment_id = $1`, [id]))[0].n).toBe(1);
     const desk = await w.as(w.FO, (db) => pageDeposits(db));
     expect(desk.slice(0, 2).map((x) => x.flag).sort()).toEqual(["paid_after_cash", "paid_after_expiry"]);
+    // the desk took the DP and the appointment has ended since: still money twice, not a payment after the hold
+    const third = await patient(), t = await open(third.id), gone = await held(third), tc = await payDeposit(w.app, t, gone);
+    await w.as(w.FO, (db) => receiveDeposit(db, key(), gone, { method: "transfer", details: { bank: "BCA", reference: "TRF123457" } } as never));
+    await guardOff("appointments", () => q(`update appointments set state = 'no_show', state_changed_by = $2, state_changed_at = now() where id = $1`, [gone, w.FO.staffId]));
+    expect(await practicePaid(w.app, t, tc)).toBe("flagged");
+    expect((await charge(tc)).review_flag).toBe("paid_after_cash");
+  });
+
+  it("the clinic changes its payment port: the open charge of the old one is closed and she pays with the new one", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt), old = await payDeposit(w.app, who, id);
+    await guardOff("payment_port_configs", () => q(`update payment_port_configs set active = false where tenant_id = $1`, [w.A.tenantId])).catch(() => q(`update payment_port_configs set active = false where tenant_id = $1`, [w.A.tenantId]));
+    await w.as(w.OWN, (db) => enableMockPort(db));
+    expect(await mine(who)).toMatchObject([{ due: 100_000, charge: null }]);
+    const now = await payDeposit(w.app, who, id);
+    expect(now).not.toBe(old);
+    expect((await charge(old)).state).toBe("expired");
+    expect(await practicePaid(w.app, who, now)).toBe("applied");
+    expect((await apt(id)).state).toBe("booked");
+  });
+
+  it("the desk list: another branch and another clinic see nothing of it, a doctor and Central CS are refused", async () => {
+    expect((await w.as(w.FO, (db) => pageDeposits(db))).length).toBeGreaterThan(0);
+    const there = await w.person(w.A, "fo_cashier", w.A.b2), B = await w.person(w.B, "owner");
+    expect(await w.as(there, (db) => pageDeposits(db))).toEqual([]);
+    expect(await w.as(B, (db) => pageDeposits(db))).toEqual([]);
+    for (const p of [w.DOC, CS]) expect(await why(w.as(p, (db) => pageDeposits(db))), p.role).toMatch(/^ERR_FORBIDDEN/);
   });
 
   it("only the patient's own booking behind her own session; never in production; the row refuses real money, deletion and a second payment", async () => {

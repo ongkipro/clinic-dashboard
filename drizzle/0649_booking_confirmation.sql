@@ -25,14 +25,16 @@ DECLARE
   v_out uuid;
   v_queued integer := 0;
   v_refused integer := 0;
-  v_ok uuid := public.automation_template(p_tenant, 'konfirmasi_janji', 'utility');
+  v_ok uuid;
 BEGIN
   IF public.app_tenant_id() IS NOT NULL THEN
     RAISE EXCEPTION 'reminder_scan runs on an unbound worker connection only' USING ERRCODE = '42501';
   END IF;
+  v_ok := public.automation_template(p_tenant, 'konfirmasi_janji', 'utility');
   -- 0649: the confirmation of a new booking, once per appointment, only while the clinic has the approved template konfirmasi_janji. New = made in the
   -- last 48 hours, so also after a hold that was paid a day later (a new time after a move is a new appointment), or its deposit came in the last 24 hours. Of several sessions made at once only the
-  -- first is confirmed; the others have their reminders. Nothing for an appointment within 30 minutes.
+  -- first is confirmed, also when that one has begun since; the others have their reminders. One whose own deposit came is confirmed by itself.
+  -- Nothing for an appointment within 30 minutes.
   IF v_ok IS NOT NULL THEN
     FOR ap IN SELECT a.* FROM public.appointments a
                JOIN public.tenants_registry tr ON tr.id = a.tenant_id AND tr.lifecycle_state IN ('onboarding','live','suspended')
@@ -41,11 +43,17 @@ BEGIN
                      OR EXISTS (SELECT 1 FROM public.booking_deposits d WHERE d.tenant_id = a.tenant_id AND d.appointment_id = a.id
                                    AND d.received_at > v_now - interval '24 hours' AND d.received_at <= v_now))
                 AND NOT EXISTS (SELECT 1 FROM public.appointment_reminders r WHERE r.tenant_id = a.tenant_id AND r.appointment_id = a.id)
-                AND NOT EXISTS (SELECT 1 FROM public.appointments s WHERE s.tenant_id = a.tenant_id AND s.patient_id = a.patient_id AND s.id <> a.id
-                                   AND s.state IN ('booked','confirmed') AND s.created_at BETWEEN a.created_at - interval '10 minutes' AND a.created_at + interval '10 minutes'
-                                   AND (s.starts_at, s.id) < (a.starts_at, a.id) AND s.starts_at > v_now)
+                AND (EXISTS (SELECT 1 FROM public.booking_deposits d WHERE d.tenant_id = a.tenant_id AND d.appointment_id = a.id AND d.received_at <= v_now)
+                     OR NOT EXISTS (SELECT 1 FROM public.appointments s WHERE s.tenant_id = a.tenant_id AND s.patient_id = a.patient_id AND s.id <> a.id
+                                   AND s.created_at BETWEEN a.created_at - interval '10 minutes' AND a.created_at + interval '10 minutes'
+                                   AND (s.starts_at, s.id) < (a.starts_at, a.id)
+                                   AND (s.state IN ('booked','confirmed') AND s.starts_at > v_now + interval '30 minutes'
+                                        OR EXISTS (SELECT 1 FROM public.appointment_reminders r WHERE r.tenant_id = s.tenant_id AND r.appointment_id = s.id AND r.kind = 'booked'))))
               ORDER BY a.created_at, a.id LOOP
       PERFORM pg_advisory_xact_lock(hashtextextended('staff_access:' || ap.tenant_id::text, 0));
+      -- read again behind the lock: another scan may have written it, or the appointment was cancelled meanwhile
+      SELECT * INTO ap FROM public.appointments x WHERE x.tenant_id = ap.tenant_id AND x.id = ap.id AND x.state IN ('booked','confirmed');
+      CONTINUE WHEN ap.id IS NULL OR EXISTS (SELECT 1 FROM public.appointment_reminders r WHERE r.tenant_id = ap.tenant_id AND r.appointment_id = ap.id);
       SELECT b.timezone INTO v_tz FROM public.branches b WHERE b.tenant_id = ap.tenant_id AND b.id = ap.branch_id;
       v_local := v_now AT TIME ZONE v_tz;
       CONTINUE WHEN v_local::time < time '07:00' OR v_local::time >= time '21:00';

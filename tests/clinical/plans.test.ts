@@ -166,6 +166,27 @@ describe("the time between sessions (0648)", () => {
     for (const p of [w.DOC, w.NUR, w.PH]) expect(await why(list(p))).toMatch(/^ERR_FORBIDDEN/);
     expect((await list(w.OWN)).running).toBeGreaterThanOrEqual(c.running);
   });
+  it("a dose service is one visit, whatever the amount, and a patient who is here for it is not without an appointment", async () => {
+    const { courseSources } = await import("../../src/modules/scheduling/course/course");
+    const g = await w.ready([{ version: w.toxin, qty: 40 }, { version: w.facial, qty: 3 }]);
+    const row = async () => (await w.as(w.OWN, (db) => unscheduledPlans(db))).rows.find((x) => x.id === g.planId);
+    expect(await row()).toMatchObject({ qty: 4, left: 4, done: 0 });
+    const open = async () => (await w.as(w.FO, (db) => courseSources(db, w.A.b1, g.pid))).sources.filter((x) => x.kind === "plan").map((x) => [x.id, x.open]);
+    expect((await open()).sort()).toEqual([[g.items[0], 1], [g.items[1], 3]].sort());
+    // checked in a while ago on an appointment for the facial
+    await w.guardOff("appointments", () => w.guardOff("visits", async () => {
+      const { id } = (await w.h.admin.query(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, state_changed_at, state_changed_by, channel, created_by, created_as)
+        values ($1, $2, $3, $4, $5, now() - interval '20 minutes', now() - interval '5 minutes', 'arrived', now(), $6, 'phone', $6, 'fo_cashier') returning id`, [w.A.tenantId, w.A.b1, g.pid, w.facial, w.DOC.staffId, w.FO.staffId])).rows[0];
+      await w.h.admin.query(`update visits set appointment_id = $2, kind = 'booked' where id = $1`, [g.visit, id]);
+    }));
+    expect(await row()).toBeUndefined();
+    expect((await plans(w.DOC, g.pid)).booked).toHaveLength(1);
+    await w.finish(w.DOC, await w.start(w.DOC, g.visit, g.items[1]));
+    expect((await plans(w.DOC, g.pid)).booked).toEqual([]);
+    expect(await row()).toMatchObject({ qty: 4, left: 3, done: 1 });
+    await w.finish(w.DOC, await w.start(w.DOC, g.visit, g.items[0]));
+    expect(await row()).toMatchObject({ qty: 4, left: 2, done: 2 });
+  });
   it("a session that was given stands with its day", async () => {
     const g = await w.ready([{ version: w.facial, qty: 3 }], { sign: false });
     await finishSigned(g);

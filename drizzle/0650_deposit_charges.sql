@@ -83,7 +83,7 @@ BEGIN
               FROM public.appointments ap JOIN public.catalog_versions v ON v.tenant_id = ap.tenant_id AND v.id = ap.catalog_version_id
               JOIN public.branches b ON b.tenant_id = ap.tenant_id AND b.id = ap.branch_id
               LEFT JOIN LATERAL (SELECT y.* FROM public.deposit_charges y WHERE y.tenant_id = ap.tenant_id AND y.appointment_id = ap.id
-                                    AND (y.state = 'paid' OR y.state = 'pending' AND y.expires_at > v_now) ORDER BY y.state = 'paid' DESC, y.created_at DESC LIMIT 1) c ON true
+                                    AND (y.state = 'paid' OR y.state = 'pending' AND y.expires_at > v_now AND EXISTS (SELECT 1 FROM public.payment_port_configs p WHERE p.tenant_id = y.tenant_id AND p.id = y.config_id AND p.active)) ORDER BY y.state = 'paid' DESC, y.created_at DESC LIMIT 1) c ON true
              WHERE ap.tenant_id = g.tenant_id AND ap.patient_id = ANY (public.patient_cluster(g.tenant_id, public.patient_canonical(g.tenant_id, g.patient_id)))
                AND ap.created_at > v_now - interval '400 days' AND (ap.state = 'held' AND ap.hold_until > v_now OR c.settled_at > v_now - interval '30 days')) x
      WHERE x.due IS NOT NULL OR x.state = 'paid'), '[]'::jsonb);
@@ -119,13 +119,13 @@ BEGIN
   IF v_amount IS NULL THEN
     RAISE EXCEPTION 'ERR_VERSION_CONFLICT: pay_off' USING ERRCODE = '55000';
   END IF;
-  -- an open charge whose time or amount no longer fits is closed, never changed
-  UPDATE public.deposit_charges SET state = 'expired' WHERE tenant_id = ap.tenant_id AND appointment_id = ap.id AND state = 'pending' AND (expires_at <= v_now OR amount <> v_amount);
+  c := public.payment_port_of(ap.tenant_id);
+  -- an open charge whose time, amount or payment port no longer fits is closed, never changed
+  UPDATE public.deposit_charges SET state = 'expired' WHERE tenant_id = ap.tenant_id AND appointment_id = ap.id AND state = 'pending' AND (expires_at <= v_now OR amount <> v_amount OR config_id <> c.id);
   SELECT x.id INTO v_id FROM public.deposit_charges x WHERE x.tenant_id = ap.tenant_id AND x.appointment_id = ap.id AND x.state = 'pending';
   IF v_id IS NOT NULL THEN
     RETURN v_id;
   END IF;
-  c := public.payment_port_of(ap.tenant_id);
   INSERT INTO public.deposit_charges (tenant_id, branch_id, appointment_id, config_id, provider, provider_account, environment, channel, amount, order_ref, expires_at, is_simulated)
   VALUES (ap.tenant_id, ap.branch_id, ap.id, c.id, c.provider, c.provider_account, c.environment, 'qris', v_amount,
           c.order_prefix || '-' || replace(public.uuid_generate_v7()::text, '-', ''), ap.hold_until, c.provider = 'mock')
@@ -188,7 +188,7 @@ BEGIN
     UPDATE public.appointments SET state = 'booked', hold_until = NULL WHERE tenant_id = ap.tenant_id AND id = ap.id;
     PERFORM public.patient_page_event(ap, 'AppointmentBooked', jsonb_build_object('catalog_version_id', ap.catalog_version_id, 'performer_staff_id', ap.performer_staff_id, 'channel', ap.channel));
   ELSE
-    v_flag := CASE WHEN ap.state IN ('booked','confirmed','arrived') THEN 'paid_after_cash' ELSE 'paid_after_expiry' END;
+    v_flag := CASE WHEN ap.state IN ('booked','confirmed','arrived') OR EXISTS (SELECT 1 FROM public.booking_deposits d WHERE d.tenant_id = ap.tenant_id AND d.appointment_id = ap.id) THEN 'paid_after_cash' ELSE 'paid_after_expiry' END;
   END IF;
   UPDATE public.deposit_charges SET state = 'paid', settled_at = v_now, review_flag = v_flag WHERE tenant_id = c.tenant_id AND id = c.id;
   PERFORM set_config('app.tenant_id', '', true);

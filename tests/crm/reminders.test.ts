@@ -463,11 +463,44 @@ describe("the confirmation of a new booking (0649)", () => {
     expect((await runReminderScan(worker, wib(84, 9, 0))).queued).toBe(0);
     // only the row the scan reads: its receipt is not this test's subject (replica skips the FK checks)
     await h.admin.query(`set session_replication_role = replica`);
-    await paused(["booking_deposits"], () => h.admin.query(`insert into booking_deposits (tenant_id, branch_id, appointment_id, patient_id, catalog_version_id, receipt_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as, received_at)
-      select tenant_id, branch_id, id, patient_id, catalog_version_id, gen_random_uuid(), 'transfer', 100000, 'exempt_medical', false, 100000, 0, 24, 'dp-konfirmasi', $2, 'fo_cashier', $3 from appointments where id = $1`, [a, FO.staffId, wib(84, 9, 30)]));
-    await h.admin.query(`reset session_replication_role`);
+    try {
+      await paused(["booking_deposits"], () => h.admin.query(`insert into booking_deposits (tenant_id, branch_id, appointment_id, patient_id, catalog_version_id, receipt_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as, received_at)
+        select tenant_id, branch_id, id, patient_id, catalog_version_id, gen_random_uuid(), 'transfer', 100000, 'exempt_medical', false, 100000, 0, 24, 'dp-konfirmasi', $2, 'fo_cashier', $3 from appointments where id = $1`, [a, FO.staffId, wib(84, 9, 30)]));
+    } finally { await h.admin.query(`reset session_replication_role`); }
     expect((await runReminderScan(worker, wib(84, 9, 35))).queued).toBe(1);
     expect(await kinds(a)).toEqual(["booked"]);
+  });
+
+  it("the second session stays without one when the first has begun; it gets its own when the first is too close to be confirmed", async () => {
+    const pt = await patient(A, "Pasien Dua Sesi");
+    const s = [await appointment(A, pt.id, wib(130, 14, 0), DOC, svc), await appointment(A, pt.id, wib(144, 14, 0), DOC, svc)];
+    await made(s, wib(130, 10, 0));
+    expect((await runReminderScan(worker, wib(130, 10, 5))).queued).toBe(1);
+    await runReminderScan(worker, wib(130, 14, 5));
+    expect((await kinds(s[0])).includes("booked")).toBe(true);
+    expect(await kinds(s[1])).toEqual([]);
+    const near = await patient(A, "Pasien Sesi Dekat");
+    const t = [await appointment(A, near.id, wib(150, 10, 20), DOC, svc), await appointment(A, near.id, wib(164, 10, 20), DOC, svc)];
+    await made(t, wib(150, 10, 0));
+    await runReminderScan(worker, wib(150, 10, 1));
+    expect((await kinds(t[0])).includes("booked")).toBe(false);
+    expect(await kinds(t[1])).toEqual(["booked"]);
+  });
+
+  it("two scans at once queue one message and both finish; a booking cancelled while they wait gets none", async () => {
+    const pt = await patient(A, "Pasien Dua Pemindai");
+    const a = await appointment(A, pt.id, wib(180, 9, 0), DOC, svc);
+    const gone = await appointment(A, (await patient(A, "Pasien Batal Saat Dipindai")).id, wib(181, 9, 0), DOC, svc);
+    await made([a, gone], wib(170, 9, 0));
+    // both scans have read their list and wait for the clinic's lock, held here
+    await h.admin.query("begin");
+    await h.admin.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [A.tenantId]);
+    const scans = [1, 2].map(() => worker.query(`select reminder_scan_tenant($1, $2) r`, [A.tenantId, wib(170, 9, 5)]).then((r) => r.rows[0].r.queued as number));
+    await expect.poll(async () => (await h.admin.query(`select count(*)::int n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0].n, { timeout: 5_000 }).toBe(2);
+    await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal', state_changed_by = $2, state_changed_at = now() where id = $1`, [gone, FO.staffId]));
+    await h.admin.query("commit");
+    expect((await Promise.all(scans)).sort()).toEqual([0, 1]);
+    expect([await kinds(a), await kinds(gone)]).toEqual([["booked"], []]);
   });
 });
 

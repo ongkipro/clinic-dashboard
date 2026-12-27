@@ -35,7 +35,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
-import { useTrackUnsaved, useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
+import { useTrackUnsaved, useUnsaved, useUnsavedRefusal, useUnsavedUnder } from "../../../components/ui/unsaved";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Key } from "../../../components/ui/form-key";
 import { Field } from "../../../components/ui/field";
@@ -330,12 +330,15 @@ export const CORRECT_TOTP_HINT = "6 angka dari aplikasi autentikator. Boleh koso
 // `ask`: asked once before signing (ConfirmSubmit), e.g. a visit without plan items, since signing locks the plan.
 export function StepUpSign({ action, label, hint, children, editor, ask }: {
   action: (p: SignState, f: FormData) => Promise<SignState>; label: string; hint: string; children: React.ReactNode;
-  editor?: { form: string; save: string }; ask?: string;
+  editor?: { form: string; save: string; /** other editors whose ids begin with `under` */ also?: { under: string; save: string } }; ask?: string;
 }) {
   const [s, act, pending] = useActionState<SignState, FormData>(action, {});
   const id = useId();
-  const waiting = useUnsaved(editor?.form ?? "") && !!editor;
-  const refusal = useUnsavedRefusal(editor?.form ?? "");
+  const own = useUnsaved(editor?.form ?? "") && !!editor;
+  const other = useUnsavedUnder(editor?.also?.under ?? ""); // a second editor on the page that the signature locks as well
+  const waiting = own || other !== undefined;
+  const editing = editor && (own || !other ? { form: editor.form, save: editor.save } : { form: other, save: editor.also!.save });
+  const refusal = useUnsavedRefusal(editing?.form ?? "");
   const box = useRef<HTMLFormElement>(null);
   const held = useRef(waiting);
   const focusInHold = useRef(false); // React fires no blur when the focused Simpan is removed with the box, so this stays set
@@ -356,7 +359,7 @@ export function StepUpSign({ action, label, hint, children, editor, ask }: {
           <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Simpan dulu supaya ikut ditandatangani.</p>
           {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
           {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
-          <Button type="submit" form={editor.form} variant="outline" className="justify-self-start">{editor.save}</Button>
+          <Button type="submit" form={editing!.form} variant="outline" className="justify-self-start">{editing!.save}</Button>
         </div>
       )}
       <TotpField id={id} hint={hint} />
@@ -377,7 +380,7 @@ export function SignExam({ ids, parts, items, late = false, closed = false }: { 
     items === 0 && !closed && "Belum ada item rencana perawatan. Setelah ditandatangani, rencana tidak dapat ditambah lagi di lembar ini.",
   ].filter(Boolean);
   return (
-    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan" }}
+    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan", also: { under: timingFormId(ids.exam), save: "Simpan Waktu" } }}
       ask={warn.length ? `${warn.join(" ")} Tetap tanda tangani?` : undefined}
       hint={"6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: " + (late ? "tidak ada masa koreksi, hanya adendum." : "koreksi dalam 2×24 jam, setelah itu hanya adendum.")}>
       <Hidden {...ids} /><input type="hidden" name="parts" value={parts} />
@@ -503,9 +506,11 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
             </div>
           ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
           {editable && (
-            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 border-t border-border pt-4">
+            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 border-t border-border pt-4"
+              // Saved without a point: the browser cannot show its message on a folded field, and the button would seem dead.
+              onInvalidCapture={(e) => { const fold = (e.target as HTMLElement).closest("details"); if (fold) fold.open = true; }}>
               <Hidden {...ids} /><Key /><input type="hidden" name="template" value={tpl} />
-              <p className={hintCls}>{pt ? "Titik sudah dipilih di gambar. Isi keterangannya." : "Ketuk gambar untuk memilih titik."}</p>
+              <p className={hintCls}>{pt ? "Titik sudah dipilih di gambar. Isi keterangannya." : "Ketuk gambar untuk memilih titik, atau isi posisinya dengan angka."}</p>
               <Disclosure summary="Posisi dengan angka">
               <div className="grid min-w-0 grid-cols-2 items-start gap-2 pt-1">
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`} className={FIELD_LABEL}>Posisi dari kiri</label>
@@ -640,8 +645,12 @@ export function PlanCard({ ids, plan, catalog, editable, consent, extra, goals, 
     </section>
   );
 }
+const timingFormId = (exam: string) => `waktu-${exam}-`;
 function DetailsForm({ ids, plan, stages, extra }: { ids: Ids; plan: Plan; stages: number[]; extra: PlanExtra }) {
   const [s, act] = useActionState<ExamState, FormData>(planDetailsAction, {});
+  const formId = `${timingFormId(ids.exam)}${plan.id}`;
+  const ref = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(formId, ref, s); // the signature locks the plan: it waits until the typed times are stored
   const typed = (k: string, now: string) => (s.error ? s.values?.[k] : undefined) ?? now;
   const courses = plan.items.filter((i) => i.once && !i.refused && !given(i)); // more than one visit
   const timed = Object.keys(extra.stage_weeks ?? {}).length > 0 || Object.keys(extra.session_days ?? {}).length > 0;
@@ -649,7 +658,7 @@ function DetailsForm({ ids, plan, stages, extra }: { ids: Ids; plan: Plan; stage
   const [weeks, setWeeks] = useState<Record<number, string>>({});
   return (
     <Disclosure summary={timed ? "Ubah waktu perawatan" : "Atur waktu perawatan"} open={!timed}>
-      <form action={act} key={`d${s.n ?? 0}`} aria-label="Waktu perawatan" className="grid min-w-0 gap-3 pt-2">
+      <form ref={ref} id={formId} action={act} key={`d${s.n ?? 0}`} aria-label="Waktu perawatan" className="grid min-w-0 gap-3 pt-2">
         <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan.id} />
         {stages.map((x) => {
           const now = typed(`week_${x}`, String(extra.stage_weeks?.[x] ?? "")), week = weeks[x] ?? now;
@@ -688,7 +697,7 @@ export function PointsToPlan({ ids, marks, plans, catalog }: { ids: Ids; marks: 
       {plans.length === 0 && <p className={hintCls}>Buat rencana dulu di bagian Rencana Perawatan, lalu dosis dari peta bisa dimasukkan ke sana.</p>}
       {totals.map((t) => {
         const can = catalog.some((c) => c.versionId === t.item_id && c.kind !== "material");
-        const has = plans.flatMap((p) => p.items.filter((i) => i.version_id === t.item_id && i.dose_unit === t.unit).map((i) => ({ plan: p.title, micro: i.dose_micro })));
+        const has = plans.flatMap((p) => p.items.filter((i) => !i.refused && i.version_id === t.item_id && i.dose_unit === t.unit).map((i) => ({ plan: p.title, micro: i.dose_micro })));
         const other = has.find((h) => h.micro !== t.micro);
         const text = `${t.name ?? "Tanpa nama produk"}, ${doseText(t.micro, t.unit)} di ${t.points} titik`;
         return (
@@ -710,13 +719,17 @@ function AddItem({ ids, plan, plans = [], catalog, next, summary = "Tambah item"
   // The unit is chosen, never proposed: "4 ml" of a toxin is another dose than "4 unit". Only a toxin has one unit it is always counted in.
   const [picked, setPicked] = useState<{ n?: number; version: string }>({ version: "" });
   const version = picked.n === s.n && picked.version ? picked.version : s.values?.version ?? start?.version ?? "";
+  // The dose from the map follows the map: what the doctor typed stands only for the total it was typed over, never for a later one.
+  const [dose, setDose] = useState<{ over?: string; text: string } | null>(null);
+  const [seen, setSeen] = useState(s.n ?? 0);
+  if ((s.n ?? 0) !== seen) { setSeen(s.n ?? 0); if (s.ok) setDose(null); }
   const of = catalog.find((c) => c.versionId === version);
   const toxin = !!of && isToxin(of);
   return (
     <Disclosure summary={summary}>
       <form action={act} key={`i${s.n ?? 0}`} aria-label="Tambah item rencana" className="grid min-w-0 gap-3 pt-2">
         <Hidden {...ids} /><Key />{plan || plans.length === 1 ? <input type="hidden" name="plan" value={plan ?? plans[0].id} /> : (
-          <Field label="Rencana">{(c) => <FormSelect {...c} name="plan" required defaultValue=""><option value="" disabled>Pilih rencana</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</FormSelect>}</Field>
+          <Field label="Rencana">{(c) => <FormSelect {...c} name="plan" required defaultValue={s.values?.plan ?? ""}><option value="" disabled>Pilih rencana</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</FormSelect>}</Field>
         )}
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`} className={FIELD_LABEL}>Item katalog</label>
           <FormCombobox id={`${id}-v`} name="version" required defaultValue={s.values?.version ?? start?.version ?? ""} onValueChange={(v) => setPicked({ n: s.n, version: v })} searchPlaceholder="Cari produk atau layanan…">
@@ -732,9 +745,9 @@ function AddItem({ ids, plan, plans = [], catalog, next, summary = "Tambah item"
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_9rem] gap-2">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`} className={FIELD_LABEL}>Dosis (opsional)</label>
-            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" defaultValue={s.values?.dose ?? start?.dose} placeholder="Contoh: 0,5" /></div>
+            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" value={dose && dose.over === start?.dose ? dose.text : start?.dose ?? ""} onChange={(e) => setDose({ over: start?.dose, text: e.target.value })} placeholder="Contoh: 0,5" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`} className={FIELD_LABEL}>Satuan</label>
-            <FormSelect id={`${id}-u`} name="dose_unit" key={toxin ? "toxin" : "other"} defaultValue={s.values?.dose_unit || start?.unit || (toxin ? "unit" : "")}>
+            <FormSelect id={`${id}-u`} name="dose_unit" key={toxin ? "toxin" : "other"} defaultValue={(s.values?.dose_unit ?? start?.unit) || (toxin ? "unit" : "")}>
               <option value="">Pilih satuan</option>
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect></div>

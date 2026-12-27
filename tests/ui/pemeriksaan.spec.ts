@@ -240,6 +240,11 @@ try {
   await mf.getByRole("button", { name: "Tambah Titik" }).click();
   await d.getByText("Titik tersimpan.").waitFor();
   const mf2 = d.getByRole("form", { name: "Tambah titik" });
+  await mf2.getByLabel("Keterangan titik").fill("Dahi");
+  await d.waitForTimeout(1700); // a button rests while its result stands (layer-press.ts)
+  await mf2.getByRole("button", { name: "Tambah Titik" }).click(); // no point chosen: the folded position opens and takes the focus
+  await mf2.getByLabel("Posisi dari kiri").waitFor();
+  const unfolded = await mf2.getByLabel("Posisi dari kiri").evaluate((el: HTMLElement) => el === document.activeElement);
   await mf2.getByLabel("Posisi dari kiri").fill("500");
   await mf2.getByLabel("Posisi dari atas").fill("300");
   await pickOption(mf2.getByRole("radiogroup", { name: "Jenis titik" }), "tindakan");
@@ -251,8 +256,22 @@ try {
   await d.getByRole("img", { name: /Peta Wajah depan: 2 titik/ }).waitFor();
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}?bagian=peta-foto`);
   await d.getByRole("img", { name: /Peta Wajah depan: 2 titik/ }).waitFor();
+  // From the map to the plan: a point added later changes the proposed dose of the open form, never the one typed over that total.
+  const total = d.getByRole("region", { name: "Dari peta ke rencana" });
+  await total.getByText("Masukkan ke rencana").first().click();
+  const doses = [await total.getByLabel("Dosis (opsional)").first().inputValue()];
+  const mf3 = d.getByRole("form", { name: "Tambah titik" });
+  await pickOption(mf3.getByRole("radiogroup", { name: "Jenis titik" }), "tindakan");
+  await mf3.getByLabel("Keterangan titik").fill("Pipi");
+  await mf3.getByLabel("Dosis titik").fill("0,5");
+  await pickOption(mf3.getByLabel("Satuan"), "ml");
+  await d.getByRole("img", { name: /Peta Wajah depan: 2 titik/ }).click({ position: { x: 90, y: 90 } });
+  await mf3.getByRole("button", { name: "Tambah Titik" }).click();
+  await d.getByRole("img", { name: /Peta Wajah depan: 3 titik/ }).waitFor();
+  doses.push(await total.getByLabel("Dosis (opsional)").first().inputValue());
+  flow.push(["the dose proposed for the plan follows the points of the map", doses[0] === "0,5" && doses[1] === "1"]);
   const marks = await d.locator("main:visible table").first().innerText();
-  flow.push(["face map: a tapped point and a keyboard point with a dose per point", tapped && marks.includes("Papul pipi kanan") && /Dahi[\s\S]*0,5 ml/.test(marks)]);
+  flow.push(["face map: a tapped point, a save without a point that asks for one, and a keyboard point with a dose per point", tapped && unfolded && marks.includes("Papul pipi kanan") && /Dahi[\s\S]*0,5 ml/.test(marks)]);
   await d.screenshot({ path: `${OUT}/peta-1440.png`, fullPage: true });
 
   // CLIN-012: a second plan in parallel with an item; live prices; Tanda Tangani disabled with its reason.
