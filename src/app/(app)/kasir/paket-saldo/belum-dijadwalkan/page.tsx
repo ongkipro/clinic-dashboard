@@ -28,7 +28,7 @@ const tooLate = (x: UnscheduledPackage) => x.due_on > x.last_day;
 const state = (x: UnscheduledPackage) => (tooLate(x) ? <StatusBadge tone="warning">Paket habis lebih dulu</StatusBadge> : x.due ? <StatusBadge tone="warning">Sudah waktunya</StatusBadge> : <StatusBadge tone="neutral">{`Waktunya ${day(x.due_on)}`}</StatusBadge>);
 
 const planState = (x: UnscheduledPlan) => (x.due ? <StatusBadge tone="warning">Sudah waktunya</StatusBadge> : <StatusBadge tone="neutral">{`Waktunya ${day(x.due_on)}`}</StatusBadge>);
-const progress = (x: UnscheduledPlan) => (x.done ? `${x.done} dari ${x.qty}` : `Belum mulai, ${x.qty} sesi`);
+const progress = (x: UnscheduledPlan) => `${x.done} dari ${x.qty}`;
 /** Where the plans stand, for the desk and for who watches over the clinic. */
 const standing = (c: PlanCounts) => `${c.running} rencana masih berjalan: ${c.booked} sudah punya janji, ${c.total} belum dijadwalkan${c.due ? ` (${c.due} sudah waktunya)` : ""}${c.thinking ? `, ${c.thinking} masih dipikirkan pasien` : ""}.`;
 function Plans({ plans, role, back, tabs }: { plans: PlanCounts & { rows: UnscheduledPlan[] }; role: string; back: { label: string; href: string }; tabs: React.ReactNode }) {
@@ -41,8 +41,8 @@ function Plans({ plans, role, back, tabs }: { plans: PlanCounts & { rows: Unsche
   };
   const columns: [DataColumn<UnscheduledPlan>, ...DataColumn<UnscheduledPlan>[]] = [
     { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient?.name ?? "Pasien"} detail={x.patient?.mrn} href={x.patient ? `/pasien/${x.patient.id}` : undefined} /> },
-    { id: "rencana", label: "Rencana", fill: true, cell: (x) => <>{x.title}<span className="block text-xs text-muted-foreground">{[x.doctor, wide && x.branch].filter(Boolean).join(" · ")}</span></> },
-    { id: "berikut", label: "Perawatan berikutnya", cell: (x) => <>{x.service}<span className="block text-xs text-muted-foreground">{`Tahap ${x.stage}`}</span></> },
+    { id: "rencana", label: "Rencana", cell: (x) => <>{x.title}<span className="block text-xs text-muted-foreground">{[x.doctor, wide && x.branch].filter(Boolean).join(" · ")}</span></> },
+    { id: "berikut", label: "Perawatan berikutnya", fill: true, cell: (x) => <>{x.service}<span className="block text-xs text-muted-foreground">{`Tahap ${x.stage}`}</span></> },
     { id: "maju", label: "Sesi selesai", cell: (x) => <span className="tabular-nums">{progress(x)}</span> },
     { id: "status", label: "Sesi berikutnya", cell: planState },
     { id: "aksi", label: "Aksi", numeric: true, cell: next },
@@ -52,7 +52,7 @@ function Plans({ plans, role, back, tabs }: { plans: PlanCounts & { rows: Unsche
       state={plans.rows.length ? { kind: "rows" } : { kind: "empty", message: "Semua rencana yang berjalan sudah punya janji berikutnya." }}>
       <TableOrRows label="Rencana belum dijadwalkan" from="64em" columns={columns} rows={plans.rows} rowKey={(x) => x.id}
         row={(x) => <WorkRow key={x.id} person name={x.patient?.name ?? "Pasien"} href={x.patient ? `/pasien/${x.patient.id}` : undefined} badge={planState(x)} next={next(x)}
-          detail={`${x.title} · ${x.service}, tahap ${x.stage} · ${progress(x)}${x.doctor ? ` · ${x.doctor}` : ""}${wide ? ` · ${x.branch}` : ""}`} />} />
+          detail={`${x.title} · ${x.service}, tahap ${x.stage} · ${progress(x)} sesi selesai${x.doctor ? ` · ${x.doctor}` : ""}${wide ? ` · ${x.branch}` : ""}`} />} />
       {plans.total > plans.rows.length && <p role="status" className="m-0 text-sm text-muted-foreground">{`Menampilkan ${plans.rows.length} rencana yang paling dulu waktunya.`}</p>}
     </ListPage>
   );
