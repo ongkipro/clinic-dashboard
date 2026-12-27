@@ -154,7 +154,7 @@ describe("the request", () => {
     const post = async (body: object) => (await handleAftercarePost(new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare", { method: "POST", body: JSON.stringify({ token: who.token, action: "products", ...body }),
       headers: { "content-type": "application/json", origin: "http://booking.localhost:3000", host: env.BOOKING_HOST, "sec-fetch-site": "same-origin", cookie: `${sessionCookie(who.token)}=${who.session}` } }), w.app, { env })).json();
     expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 9 }] })).toMatchObject({ ok: false, error: "Pilih dulu produknya, masing-masing 1 sampai 5 buah." });
-    for (const bad of [{ date: "2027-02-31" }, { date: "besok" }, { date: 5 }, { items: [{ item: cream, quantity: true }] }, { items: [{ item: cream, quantity: [2] }] }, { items: [{ item: "krim", quantity: 1 }] }, { items: [null] }])
+    for (const bad of [{ date: "2027-02-31" }, { date: "besok" }, { date: "0000-01-01" }, { date: 5 }, { items: [{ item: cream, quantity: true }] }, { items: [{ item: cream, quantity: [2] }] }, { items: [{ item: "krim", quantity: 1 }] }, { items: [null] }])
       expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 1 }], ...bad })).toMatchObject({ error: "Aksi tidak dikenali." });
     expect((await page(who)).requests).toEqual([]);
     expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 1 }], date: dayAt(1) })).toEqual({ ok: true });

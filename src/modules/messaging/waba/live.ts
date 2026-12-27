@@ -50,7 +50,8 @@ export function createLiveWabaPort(cfg: Pick<WhatsappConfig, "graphVersion" | "a
   /** The number under this id in the clinic's account, and it is the telephone number we were told; else it is not theirs. */
   const ofAccount = async (i: { metaWabaId: string; phoneNumberId: string; phoneNumber: string; accessToken: string }) => {
     const p = (await phones(i.metaWabaId, i.accessToken)).find((x) => x.id === i.phoneNumberId);
-    if (!p || word(p.display_phone_number).replace(/\D/g, "") !== i.phoneNumber.replace(/\D/g, "")) throw new GraphRefusal("waba_number_unknown");
+    const theirs = word(p?.display_phone_number).replace(/\D/g, "");
+    if (!p || !theirs || theirs !== i.phoneNumber.replace(/\D/g, "")) throw new GraphRefusal("waba_number_unknown");
     return p;
   };
 

@@ -66,7 +66,7 @@ const refusal = (e: PatientPageError) =>
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A day of the calendar: 2026-02-31 is none (JavaScript would read it as 3 March, the database refuses it). */
-const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+const isDay = (s: string) => /^2\d{3}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const text = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 /** The command a request asks for; null: not one of these, or not in its form. */
 function command(db: pg.Pool, who: { token: string; session: string | null }, action: string, b: Record<string, unknown>): null | (() => Promise<Partial<PageAnswer>>) {

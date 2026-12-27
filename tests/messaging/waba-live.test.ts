@@ -66,6 +66,8 @@ describe("a number", () => {
     const g = graph();
     expect(await why(createLiveWabaPort(cfg, g.f).registerNumber({ ...register, phoneNumber: "+6281300000999" }))).toBe("waba_number_unknown");
     expect(g.calls.every((c) => c.method !== "POST")).toBe(true);
+    // an account that shows no telephone number for the id proves nothing, also when none was typed
+    expect(await why(createLiveWabaPort(cfg, graph({ phone: { display_phone_number: "" } }).f).registerNumber({ ...register, phoneNumber: "+" }))).toBe("waba_number_unknown");
   });
   it("a second try after a lost answer registers nothing again", async () => {
     const g = graph();
