@@ -64,7 +64,7 @@ export function tooClose(p: PlanPart, goals?: Goals | null): string[] {
   const dated = stagesOf(p).flatMap((s) => { const day = stageDay(p.extra, s); return day ? [{ s, day }] : []; });
   for (const i of p.items) {
     const least = p.extra.min_days?.[i.id], days = p.extra.session_days?.[i.id];
-    if (least && days && days < least && i.qty > 1) out.push(`${i.name}: jarak antar sesi ${days} hari. Jarak paling singkat ${least} hari.`);
+    if (least && days && days < least && i.once) out.push(`${i.name}: jarak antar sesi ${days} hari. Jarak paling singkat ${least} hari.`);
   }
   for (const { s, day } of dated) {
     for (const i of p.items.filter((x) => x.stage === s && p.extra.min_days?.[x.id])) {

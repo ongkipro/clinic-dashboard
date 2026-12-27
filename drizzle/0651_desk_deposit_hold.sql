@@ -66,9 +66,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'ERR_VERSION_CONFLICT: slot_taken' USING ERRCODE = '55000';
   END IF;
-  -- 0651: a booking made by the clinic waits for its DP as long as an online one, and only when that DP is asked of this patient and may be taken.
-  IF v_is_hold AND p_channel <> 'online' AND v.booking_dp_enabled THEN
-    v_dp := coalesce((public.deposit_setting(p_branch, clock_timestamp())).enabled, false) AND public.deposit_due(v, p_patient) AND public.deposit_covered(a.tenant_id, v.booking_dp_amount);
+  -- 0651: a booking made by staff, on any channel, waits for its DP as long as one made by the patient, and only when that DP is asked of this patient and may be taken.
+  IF v_is_hold AND v.booking_dp_enabled THEN
+    v_dp := coalesce((public.deposit_setting(p_branch, clock_timestamp())).enabled AND public.deposit_due(v, p_patient) AND public.deposit_covered(a.tenant_id, v.booking_dp_amount), false);
     v_is_hold := v_dp;
   END IF;
   IF v_dp THEN

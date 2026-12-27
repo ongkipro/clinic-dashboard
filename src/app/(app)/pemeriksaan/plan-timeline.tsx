@@ -10,7 +10,7 @@ const LOOK = {
   planned: { icon: Circle, dot: "border-border bg-card text-muted-foreground", word: "Belum dijadwalkan" },
   late: { icon: Clock, dot: "border-warning bg-warning-soft text-warning", word: "Lewat waktunya, belum dijadwalkan" },
 } as const;
-const when = (s: PlanSession) => (s.on === null ? (s.state === "done" ? "Tanggal tidak tercatat" : "Waktu belum diisi") : `${s.state === "planned" ? "Sekitar " : ""}${shortDay(s.on)}`);
+const when = (s: PlanSession) => (s.on === null ? (s.state === "done" ? "Tanggal tidak tercatat" : "Waktu belum diisi") : `${s.state === "planned" || s.state === "late" ? "Sekitar " : ""}${shortDay(s.on)}`);
 
 // Sessions of one item without a day say nothing apart: they stand as one line.
 type Row = PlanSession & { last: number };

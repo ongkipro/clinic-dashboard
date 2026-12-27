@@ -144,6 +144,8 @@ describe("the time between sessions (0648)", () => {
     const { STEP } = await import("../treatment/room-world");
     const r = await w.ready([{ version: w.facial, qty: 3 }], { sign: false });
     const other = await w.ready([{ version: w.facial, qty: 2 }], { sign: false });
+    const dose = await w.ready([{ version: w.toxin, qty: 40 }], { sign: false }); // one visit: no distance between sessions
+    expect(await why(w.as(w.DOC, (db) => setPlanDetails(db, key(), dose.examId, dose.planId, { stage_weeks: {}, session_days: { [dose.items[0]]: 14 } })))).toBe("ERR_INVALID_INPUT:session_days");
     const set = (p: P, d: object) => w.as(p, (db) => setPlanDetails(db, key(), r.examId, r.planId, { stage_weeks: { 1: 0 }, ...d }));
     expect(await why(set(w.BC, { session_days: { [r.items[0]]: 21 } }))).toMatch(/^ERR_FORBIDDEN/);
     for (const bad of [{ [r.items[0]]: 0 }, { [r.items[0]]: 366 }, { [other.items[0]]: 21 }, { x: 21 }]) expect(await why(set(w.DOC, { session_days: bad }))).toBe("ERR_INVALID_INPUT:session_days");
@@ -186,6 +188,7 @@ describe("the time between sessions (0648)", () => {
     expect(await row()).toMatchObject({ qty: 4, left: 3, done: 1 });
     await w.finish(w.DOC, await w.start(w.DOC, g.visit, g.items[0]));
     expect(await row()).toMatchObject({ qty: 4, left: 2, done: 2 });
+    expect((await open()).map(([id]) => id)).toEqual([g.items[1]]);
   });
   it("a session that was given stands with its day", async () => {
     const g = await w.ready([{ version: w.facial, qty: 3 }], { sign: false });

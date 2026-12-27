@@ -26,8 +26,8 @@ BEGIN
   END IF;
   FOR k, w IN SELECT * FROM jsonb_each(coalesce(p -> 'session_days', '{}'::jsonb)) LOOP
     IF jsonb_typeof(w) <> 'number' OR w::text !~ '^[0-9]{1,3}$' OR w::text::integer NOT BETWEEN 1 AND 365
-       OR NOT EXISTS (SELECT 1 FROM public.plan_items t JOIN public.catalog_versions cv ON cv.tenant_id = t.tenant_id AND cv.id = t.catalog_version_id JOIN public.catalog_items it ON it.tenant_id = cv.tenant_id AND it.id = cv.item_id
-                       WHERE t.tenant_id = c.tenant_id AND t.plan_id = c.id AND t.id::text = k AND t.removed_at IS NULL AND it.kind = 'service') THEN
+       OR NOT EXISTS (SELECT 1 FROM public.plan_items t
+                       WHERE t.tenant_id = c.tenant_id AND t.plan_id = c.id AND t.id::text = k AND t.removed_at IS NULL AND public.plan_item_one_a_visit(t.tenant_id, t.id)) THEN -- a service given in several visits
       RAISE EXCEPTION 'ERR_INVALID_INPUT: session_days' USING ERRCODE = '22023';
     END IF;
   END LOOP;
@@ -134,7 +134,7 @@ BEGIN
        AND (pk.invoice_id IS NULL OR public.package_paid(pk) > 0) -- sold and nothing received yet: nothing to schedule
      GROUP BY pk.id, pk.tenant_id, s.service_item_id, cv.name, pk.created_at
     UNION ALL
-    SELECT 'plan', t.id, it.id, NULL, t.stage, least(greatest(0, t.qty - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0)), CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END)::integer, NULL, -- toxin, filler, threads: one visit, whatever the amount
+    SELECT 'plan', t.id, it.id, NULL, t.stage, greatest(0, CASE WHEN public.plan_item_one_a_visit(t.tenant_id, t.id) THEN t.qty ELSE 1 END - coalesce((v_states -> t.id::text ->> 'done')::numeric, 0))::integer, NULL, -- toxin, filler, threads: one visit, whatever the amount
            ((c.created_at AT TIME ZONE b.timezone)::date + 7 * (d.stage_weeks ->> t.stage::text)::integer), t.created_at
       FROM public.care_plans c
       JOIN public.branches b ON b.tenant_id = c.tenant_id AND b.id = c.branch_id
@@ -167,7 +167,7 @@ BEGIN
     LEFT JOIN stands st ON st.item_id = q.item_id AND st.kind = q.kind
     CROSS JOIN LATERAL (SELECT public.interval_last_on(p_tenant, p_patient, q.item_id, NULL) AS d) lo
     LEFT JOIN LATERAL (SELECT (d.session_days ->> q.id::text)::integer AS days FROM public.plan_items t JOIN public.plan_details d ON d.tenant_id = t.tenant_id AND d.plan_id = t.plan_id
-                        WHERE q.kind = 'plan' AND t.tenant_id = p_tenant AND t.id = q.id ORDER BY d.recorded_at DESC, d.id DESC LIMIT 1) pd ON true
+                        WHERE q.kind = 'plan' AND t.tenant_id = p_tenant AND t.id = q.id AND public.plan_item_one_a_visit(t.tenant_id, t.id) ORDER BY d.recorded_at DESC, d.id DESC LIMIT 1) pd ON true
     LEFT JOIN LATERAL public.interval_rule_here(p_tenant, p_branch, q.item_id, v_today) r ON true
    WHERE q.left_n > 0
    ORDER BY q.kind, q.stage NULLS FIRST, q.last_day NULLS LAST, q.created_at, q.id, q.item_id;
