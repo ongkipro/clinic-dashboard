@@ -39,7 +39,7 @@ import { EarlyNotice } from "./baru/early";
 import { cancelAction, confirmAction, createAction, type JadwalState, noShowAction, rescheduleAction, unansweredAction, slotsAction, type SlotState, waitlistAddAction } from "./actions";
 import { FindPatient, type Patient, patientLine } from "./forms";
 import { permitInvalidText, permitText } from "./janji-text";
-import { CHANNEL, CHOICE, dateText, dayTitle } from "./labels";
+import { CHANNEL, CHOICE, dateText, dayTitle, rupiah } from "./labels";
 import { Wishes } from "./tunggu/wishes";
 
 type Performer = { id: string; name: string };
@@ -180,7 +180,7 @@ export function WaitlistOffer({ ctx, branch, patient, item, performers = [] }: {
 }
 
 export function BookForm({ ctx, branch, tz, date, today, services, performers, performer = "", service = "", hour: asked = "", patient, canSearch, register, back, control, after }: {
-  ctx: RenderedContext; branch: string; tz: string; date: string; today: string; services: { versionId: string; itemId: string; name: string }[]; performers: Performer[]; performer?: string; service?: string; hour?: string; // chosen on Jadwal Dokter or Papan
+  ctx: RenderedContext; branch: string; tz: string; date: string; today: string; services: { versionId: string; itemId: string; name: string; dp?: { amount: number; newOnly: boolean } | null }[]; performers: Performer[]; performer?: string; service?: string; hour?: string; // chosen on Jadwal Dokter or Papan
   patient: Patient | null; canSearch: boolean; register: boolean; back: string; after?: { day: string; from: string }; control?: string; // the request of Permintaan Kontrol this booking is for
 }) {
   const [picked, setPicked] = useState<Patient | null>(patient);
@@ -200,6 +200,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
   // Patient, service and slot stand in their own cards above the form and join it by its id, so a refusal can take the user to them.
   const form = useId();
   const item = services.find((x) => x.versionId === version)?.itemId ?? "";
+  const dp = more.length === 0 ? services.find((x) => x.versionId === version)?.dp : null; // lazy: several services at once are booked without waiting for a DP (bookTogether)
   // Another service, performer or date has other slots: the chosen one is let go.
   const change = (set: (v: string) => void) => (v: string) => { set(v); setStart(""); };
   const patientCard = (
@@ -243,6 +244,15 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
               </FormSelect>
             )}
           </Field>
+          {dp && (
+            <label className="flex min-w-0 items-start gap-2 text-sm">
+              <input key={`${version}|${day === today}`} type="checkbox" name="dp" value="1" defaultChecked={day !== today} className="mt-0.5 size-5 shrink-0" />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="font-medium">{`Tahan jam sampai DP ${rupiah(dp.amount)} dibayar${dp.newOnly ? " (pasien baru)" : ""}`}</span>
+                <span className={FIELD_HINT}>Paling lama 24 jam dan selesai 2 jam sebelum janji. Bila janjinya sebentar lagi, waktunya hanya beberapa menit.</span>
+              </span>
+            </label>
+          )}
           <Field label="Catatan" optional help="Hanya untuk mengatur jadwal. Jangan tulis keluhan atau diagnosis.">{(c) => <input {...c} className={FIELD_INPUT} name="note" maxLength={500} placeholder="Contoh: minta ditelepon dulu" />}</Field>
           <FormNotice answer={s} solved={solved} />
         </FormSection>

@@ -77,6 +77,17 @@ describe("after the control appointment is saved", () => {
   });
 });
 
+describe("Tahan jam sampai DP dibayar (0651)", () => {
+  const services = [{ versionId: U(4), itemId: U(5), name: "Facial", dp: { amount: 150_000, newOnly: false } }];
+  const tick = (html: string) => /<input(?=[^>]*name="dp")[^>]*>/.exec(html)?.[0] ?? "";
+  it("offered only for a service with a DP; ticked for another day, not for today", () => {
+    expect(tick(form({ service: U(4) }))).toBe("");
+    const today = form({ services, service: U(4) }), later = form({ services, service: U(4), date: "2026-12-26" });
+    expect(today).toContain("Tahan jam sampai DP Rp150.000 dibayar");
+    expect([tick(today).includes("checked"), tick(later).includes("checked")]).toEqual([false, true]);
+  });
+});
+
 describe("the actions", () => {
   const good = { key: crypto.randomUUID(), branch: U(2), patient: U(7), version: U(4), channel: "phone", start: `2027-01-04T03:00:00.000Z|${U(3)}`, tz: "Asia/Jakarta" };
   it("Simpan Janji sends the ticked requests and says that they are settled", async () => {
@@ -87,6 +98,9 @@ describe("the actions", () => {
     expect(DONE["dibuat-kontrol"]).toMatch(/Permintaan kontrol/);
     await createAction({}, post(good)).catch(() => {});
     expect(io.to).toBe(`/jadwal/${U(20)}?hasil=dibuat`);
+    expect(io.book.mock.calls[1][2]).toMatchObject({ hold: false });
+    await createAction({}, post({ ...good, dp: "1" })).catch(() => {});
+    expect(io.book.mock.calls[2][2]).toMatchObject({ hold: true });
   });
   it("a request settled by somebody else: nothing booked, said so, and a new key", async () => {
     io.book.mockRejectedValue(new SafetyError("ERR_VERSION_CONFLICT", "control_closed"));

@@ -4544,6 +4544,13 @@
       "when": 1798100650000,
       "tag": "0650_deposit_charges",
       "breakpoints": true
+    },
+    {
+      "idx": 651,
+      "version": "7",
+      "when": 1798100651000,
+      "tag": "0651_desk_deposit_hold",
+      "breakpoints": true
     }
   ]
 }

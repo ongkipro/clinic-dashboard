@@ -36,7 +36,7 @@ export type JadwalData =
   | { kind: "choose"; branches: Branch[] }
   | {
       kind: "ok"; ctx: RenderedContext; role: string; write: boolean; search: boolean; branches: Branch[]; branch: Branch; view: View; day: string; days: string[];
-      today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
+      today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string; dp: { amount: number; newOnly: boolean } | null }[]; patient: Picked | null; openNew: boolean; nowMs: number;
       dp: DpRule | null; held: Record<string, { id: string; amount: number; opening: boolean }>; noShow: Record<string, DepositResult>; clinic: boolean;
       board: Board | null; // Papan: the day in columns
       fits: Openings | null; // Papan for one service (?layanan=): the starts where it can be booked
@@ -74,7 +74,7 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
     const write = WRITERS.includes(c.actingRole);
     const offered = new Set(await offeredServices(db, branch.id));
     const services = write
-      ? (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name }))
+      ? (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name, dp: r.bookingDpEnabled && r.bookingDpAmount ? { amount: r.bookingDpAmount, newOnly: r.bookingDpNewOnly } : null }))
       : [];
     // The branch's SET-10 value (setting_value_at: every tenant member reads active rows); a read failure shows no DP line, never a wrong one.
     let dp: DpRule | null = null;

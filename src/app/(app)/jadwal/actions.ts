@@ -425,7 +425,7 @@ export async function createAction(prev: JadwalState, f: FormData): Promise<Jadw
   const s = await write(prev, f, async (db, key) => {
     id = (await book(db, key, {
       branchId: str(f, "branch"), patientId: str(f, "patient"), versionId: str(f, "version"), startsAt: at, staffId: staff,
-      channel: str(f, "channel") as BookingChannel, note: str(f, "note") || null, controls,
+      channel: str(f, "channel") as BookingChannel, note: str(f, "note") || null, controls, hold: f.get("dp") === "1",
     })).appointmentId;
   }, `Janji dibuat untuk ${whenText(f, at)}.`);
   if (s.ok && id) redirect(`/jadwal/${id}?hasil=${controls.length > 0 ? "dibuat-kontrol" : "dibuat"}`);

@@ -22,6 +22,7 @@ import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { changeSetting } from "../../src/modules/settings/settings";
 import type { IsolationEnv } from "../isolation/case";
 import { ensureBookableSeed } from "../isolation/cases/public-booking.cases";
+import { book } from "../../src/modules/scheduling/booking/booking";
 import { addDays, code, dayAt, key, type P, packageWorld, type PackageWorld, why } from "../packages/package-world";
 
 let w: PackageWorld;
@@ -230,6 +231,23 @@ describe("DP for new patients only (DEPOSIT-10)", () => {
     expect(await w.as(w.FO, (db) => waiveDeposit(db, k, c, "Pasien langganan cabang lain"))).toEqual(r);
     expect(await apt(c)).toMatchObject({ state: "booked", hold_until: null });
     expect(await why(cash(c))).toBe("ERR_NOT_AVAILABLE:deposit_not_asked");
+  });
+  it("a booking made by the clinic can wait for its DP (0651): as long as an online one, only of who is asked for it, and only while DP is on", async () => {
+    const s = await service("DP-MEJA", { booking_dp_new_only: true });
+    const at = (n: number, h: string) => new Date(`${dayAt(n)}T${h}:00+07:00`);
+    const make = (pid: string, startsAt: Date, versionId = s.versionId, hold = true) => w.as(CS, (db) => book(db, key(), { branchId: w.A.b1, patientId: pid, versionId, startsAt, channel: "whatsapp", hold }));
+    await w.as(w.OWN, (db) => setServices(db, w.A.b1, [dp.itemId, w.facial, s.itemId]));
+    const known = await patient();
+    await w.visit(known, w.A.b1, "now() - interval '40 days'");
+    const r = await make(await patient(), at(4, "10:00"));
+    expect(r.state).toBe("held");
+    expect(Math.abs(r.holdUntil!.getTime() - Date.now() - 24 * H)).toBeLessThan(5 * MIN);
+    await cash(r.appointmentId); // the Kasir takes it and the time is hers
+    expect((await apt(r.appointmentId)).state).toBe("booked");
+    expect((await make(known, at(4, "11:00"))).state).toBe("booked"); // not asked of a patient who came before
+    expect((await make(await patient(), at(4, "12:00"), s.versionId, false)).state).toBe("booked"); // the front office lets it go
+    await rule(24, false);
+    try { expect((await make(await patient(), at(4, "13:00"))).state).toBe("booked"); } finally { await rule(); }
   });
   it("a new date the clinic asked for needs no DP", async () => {
     const a = await put(await patient(), soon(60));

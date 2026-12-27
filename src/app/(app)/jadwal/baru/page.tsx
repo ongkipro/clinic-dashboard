@@ -36,7 +36,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <PageTitle title="Janji Baru" subtitle={`Buat janji pasien di ${p.branch.name}.`} back={{ href: back, label: "Jadwal" }} />
       <div className="min-w-0 empty:hidden"><BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/baru" keep={{ tanggal: day, pasien: p.patient?.id }} /></div>
       {p.patient && <Suspense fallback={null}><OpenComplaint patient={p.patient.id} name={p.patient.fullName} /></Suspense>}
-      <BookForm key={`${p.branch.id}|${p.patient?.id ?? ""}`} control={typeof q.kontrol === "string" && UUID.test(q.kontrol) ? q.kontrol : undefined} ctx={p.ctx} branch={p.branch.id} tz={p.branch.timezone} date={day} today={p.today} services={p.services} performers={p.cal.performers} performer={p.cal.performers.find((x) => x.id === q.dokter)?.id} service={p.services.find((x) => x.versionId === q.layanan)?.versionId} hour={jam} canSearch={p.search}
+      <BookForm key={`${p.branch.id}|${p.patient?.id ?? ""}`} control={typeof q.kontrol === "string" && UUID.test(q.kontrol) ? q.kontrol : undefined} ctx={p.ctx} branch={p.branch.id} tz={p.branch.timezone} date={day} today={p.today} services={p.dp?.dp_booking ? p.services : p.services.map((x) => ({ ...x, dp: null }))} performers={p.cal.performers} performer={p.cal.performers.find((x) => x.id === q.dokter)?.id} service={p.services.find((x) => x.versionId === q.layanan)?.versionId} hour={jam} canSearch={p.search}
         after={after} register={REGISTER.includes(p.role)} back={back}
         patient={p.patient && { id: p.patient.id, mrn: p.patient.mrn, fullName: p.patient.fullName, birthYear: p.patient.birthYear, maskedPhone: p.patient.maskedPhone }} />
     </>
