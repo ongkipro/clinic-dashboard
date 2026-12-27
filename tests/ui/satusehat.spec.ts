@@ -123,7 +123,21 @@ try {
   const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
   const main = (p: Page) => p.locator("main:visible").innerText();
   // While nothing is sent the lists are closed under Persiapan (AU-clinical-11); after a save the page opens it by itself.
-  const prep = async (p: Page) => { await loaded(p); await hydrated(p); await p.locator("main:visible details > summary").filter({ hasText: "Persiapan" }).waitFor(); await p.evaluate(() => { for (const d of document.querySelectorAll("main details")) if (d.querySelector("summary")?.textContent?.trim() === "Persiapan") (d as HTMLDetailsElement).open = true; }); };
+  // Opened again when the page replaces itself or that part of it meanwhile (a slow runner, 27 Dec): done when it stands open twice in a row.
+  const prep = async (p: Page) => {
+    for (let i = 0, stood = 0; stood < 2; i++) {
+      if (i > 60) throw new Error("Persiapan does not stay open");
+      await loaded(p); await hydrated(p); await p.locator("main:visible details > summary").filter({ hasText: "Persiapan" }).waitFor();
+      const open = await p.evaluate(() => {
+        const own = [...document.querySelectorAll<HTMLDetailsElement>("main details")].filter((d) => d.querySelector("summary")?.textContent?.trim() === "Persiapan");
+        const was = own.length > 0 && own.every((d) => d.open);
+        for (const d of own) d.open = true;
+        return was;
+      }).catch(() => false); // the document was replaced under the question
+      stood = open ? stood + 1 : 0;
+      await p.waitForTimeout(200);
+    }
+  };
   const open = async (who: string, ip: string, totpRole = true) => {
     const c = await ctxOf(ip);
     const p = await c.newPage();

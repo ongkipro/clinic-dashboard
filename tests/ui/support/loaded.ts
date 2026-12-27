@@ -34,5 +34,5 @@ type Hydrating = { waitForFunction(f: (s: string) => boolean, a: string, o?: { t
 export async function hydrated(p: object, selector = 'nav[aria-label="Menu utama"] a[href], nav[aria-label="Menu utama"] button', ms = 20_000): Promise<void> {
   const page = p as Hydrating;
   await page.waitForFunction((s) => [...document.querySelectorAll(s)].some((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), selector, { timeout: ms });
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(null))); setTimeout(() => r(null), 1000); })); // a tab that is not drawn has no frames
 }

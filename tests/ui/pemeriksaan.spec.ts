@@ -428,9 +428,8 @@ try {
   await tab.close();
   const vf = d.getByRole("form", { name: "Verifikasi Obat yang sedang dipakai" });
   await vf.getByRole("button", { name: "Koreksi" }).click();
-  const refreshed = d.waitForResponse((r: { url(): string; request(): { method(): string } }) => r.request().method() === "POST" && r.url().includes("/pemeriksaan/"));
   await vf.getByRole("button", { name: "Simpan Koreksi" }).click(); // the same value once more
-  await (await refreshed).finished();
+  await d.getByText("Koreksi tersimpan.", { exact: true }).waitFor(); // not response.finished(): that has no time limit, and one nightly run waited there until it was stopped
   await d.waitForTimeout(500);
   const stillOlder = (await soap.getByLabel("Subjektif").inputValue()) === "Gatal ringan sejak seminggu";
   await part(d, "Tanda Tangan");
