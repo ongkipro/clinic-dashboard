@@ -87,13 +87,13 @@ function Colour({ hex, set, error }: { hex: string; set: (v: string) => void; er
   const better = check && !check.ok ? check.suggestion : null;
   return (
     <Field label="Warna utama" error={check && !check.ok ? undefined : error} help={
-      check?.ok ? `Tulisan putih di atasnya terbaca jelas, kontras ${contrast(hex, "#FFFFFF").toFixed(1).replace(".", ",")} banding 1.`
+      check?.ok ? `Tulisan putih di atasnya terbaca jelas, kontras ${contrast(hex, COLORS.bg).toFixed(1).replace(".", ",")} banding 1.`
         : valid ? (
           <span role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-[var(--warning)]">
             <span className="min-w-0">Terlalu terang, tulisan putih di atasnya sulit dibaca.</span>
             {better && <Button type="button" variant="outline" size="sm" onClick={() => set(better)}><span aria-hidden="true" className="size-4 rounded border border-border" style={{ background: better }} />Pakai {better}</Button>}
           </span>
-        ) : "Kode warna, contoh #0A6E86."
+        ) : `Kode warna, contoh ${COLORS.tint}.`
     }>{(c) => (
       <div className="flex min-w-0 max-w-xs items-center gap-2">
         {/* the picker only fills the field beside it; the field is what is posted */}
@@ -187,7 +187,7 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
   return (
     <TwoStacks
       left={
-        <form ref={form} onSubmit={submit} aria-label="Halaman masuk klinik" className="grid min-w-0">
+        <form ref={form} method="post" onSubmit={submit} aria-label="Halaman masuk klinik" className="grid min-w-0">
           <ContextFields ctx={ctx} />
           <input type="hidden" name="seen" value={look.version} />
           <input type="hidden" name="tampil" value={on ? "on" : "off"} />

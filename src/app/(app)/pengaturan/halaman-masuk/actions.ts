@@ -63,7 +63,7 @@ export async function saveLookAction(_p: LookState, f: FormData): Promise<LookSt
   const accent = str(f, "aksen").toUpperCase();
   const fields: Record<string, string> = {};
   if (name.length < 2 || name.length > 60) fields.nama = "Tulis nama klinik, 2 sampai 60 huruf.";
-  if (!/^#[0-9A-F]{6}$/.test(accent)) fields.aksen = "Warna harus tanda # diikuti 6 angka atau huruf A sampai F, contoh #0A6E86.";
+  if (!/^#[0-9A-F]{6}$/.test(accent)) fields.aksen = `Warna harus tanda # diikuti 6 angka atau huruf A sampai F, contoh ${COLORS.tint}.`;
   else {
     const c = checkAccent(accent);
     if (!c.ok) fields.aksen = `Warna ini terlalu terang, tulisan di atasnya sulit dibaca.${c.suggestion ? ` Yang terdekat dan terbaca: ${c.suggestion}.` : ""}`;

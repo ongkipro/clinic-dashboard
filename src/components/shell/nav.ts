@@ -278,7 +278,6 @@ export const NAV: readonly NavGroup[] = [
     // The list page: exactly the settings pages below that the role has.
     ["pengaturan", "Pengaturan", "/pengaturan", "O AP M FH PH"],
     ["set-klinik", "Klinik & Cabang", "/pengaturan/klinik", "O AP M", "pengaturan"],
-    ["halaman-masuk", "Halaman Masuk", "/pengaturan/halaman-masuk", "O", "pengaturan"],
     ["set-layanan", "Layanan & Harga", "/pengaturan/layanan", "O AP", "pengaturan"],
     ["set-uang", "Uang & Kasir", "/pengaturan/uang", "O AP", "pengaturan"],
     ["set-pajak", "Pajak", "/pengaturan/pajak", "O", "pengaturan"],
@@ -298,6 +297,7 @@ export const NAV: readonly NavGroup[] = [
     ["ruang-alat", "Ruang, Bed & Alat", "/pengaturan/cabang/ruang", "O AP M", "pengaturan"],
     ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O", "pengaturan"],
     ["matriks-persetujuan", "Matriks Persetujuan", "/persetujuan/matriks", "O AP", "pengaturan"],
+    ["halaman-masuk", "Halaman Masuk", "/pengaturan/halaman-masuk", "O", "pengaturan"], // 0647
   ]),
 ];
 

@@ -97,7 +97,7 @@ const CAPABILITY: Record<string, string | string[]> = {
   "biaya-rutin": ["Ledger, periods, exports", "Stock & purchasing"], // 0372: the readers of expenses
   "biaya": ["Ledger, periods, exports", "Stock & purchasing"], // the manager records branch costs (19:182 "Finance, manager")
   "audit-internal": "Audit log, data requests", "privasi": "Audit log, data requests", "status-backup": "Tenant data export",
-  "matriks-persetujuan": "Tenant/branch settings", "jam-operasional": "Tenant/branch settings", "ruang-alat": "Tenant/branch settings",
+  "matriks-persetujuan": "Tenant/branch settings", "jam-operasional": "Tenant/branch settings", "ruang-alat": "Tenant/branch settings", "halaman-masuk": "Tenant/branch settings",
   "target-staf": "Staff schedules", "kehadiran": "Staff attendance", "rekap-kehadiran": "Staff attendance", "kehadiran-saya": "Staff attendance", // 0480
   "rekap-bayaran": "Staff pay sheet", "bayaran-saya": "Staff pay sheet", // 0500
   "kasir": "Cashier & receipts", "jual-cepat": "Cashier & receipts", "tagihan-terbuka": "Cashier & receipts", "dp-pasien": "Cashier & receipts", "laporan-gratis": "Ledger, periods, exports", "laba-cabang": "Ledger, periods, exports", "pasien-hilang": "WhatsApp inbox", "laporan-paket": "Cashier & receipts", "nilai-alat": "Ledger, periods, exports", "laporan-pemakaian": "Stock & purchasing", "paket-saldo": "Cashier & receipts",

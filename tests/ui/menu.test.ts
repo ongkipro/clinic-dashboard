@@ -177,6 +177,7 @@ const NEW: Record<string, [href: string, roles: string]> = {
   "balasan-cepat": ["/pesan/balasan", "AP"], // S-people-13: Admin Pusat has no Pesan, the other roles have it as a tab there
   "pelaksana-komisi": ["/komisi/pelaksana", "F M"], // RULES-BUILD P10 (0255)
   "program-member": ["/katalog/member", "O AP MK"], // MF-5 (0517)
+  "halaman-masuk": ["/pengaturan/halaman-masuk", "O"], // 0647, DEC-368
   "voucher-platform": ["/katalog/voucher-platform", "O AP MK"], // MF-6 (0529)
   "mesin-pembayaran": ["/keuangan/mesin", "F O M"], // MF-7 (0538)
   "nomor-akun": ["/keuangan/ekspor/nomor-akun", "F O"], // MF-9 (0562)
@@ -334,7 +335,7 @@ describe("clinic menu", () => {
     }
     expect(listedUnder("owner", "laporan")).toHaveLength(16);
     expect(listedUnder("central_cs", "laporan").map((p) => p.id)).toEqual(["pasien-hilang", "laporan-marketing", "kamus-kpi"]);
-    expect(listedUnder("owner", "pengaturan")).toHaveLength(20);
+    expect(listedUnder("owner", "pengaturan")).toHaveLength(21);
     expect(tabs("admin_pusat", "whatsapp")).toEqual(["Pengingat & Aftercare", "Templat WhatsApp", "Balasan Cepat", "Nomor WhatsApp"]);
     expect(listedUnder("doctor", "laporan")).toEqual([]);
   });

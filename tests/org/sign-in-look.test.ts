@@ -197,7 +197,7 @@ describe("before the sign-in", () => {
   });
   it("the console never takes a clinic's look", async () => {
     io.jar.set(device.LOOK_COOKIE, (await save(A)).key);
-    const html = renderToStaticMarkup(createElement(EntryFrame, { surface: "vendor", scene: null, title: "Masuk", children: null }));
+    const html = renderToStaticMarkup(createElement(EntryFrame, { surface: "vendor", scene: null, title: "Masuk" } as never));
     expect(html).toContain("Konsol Pengelola");
     expect(html).not.toContain("Pintu");
     expect(html).not.toContain("style=");

@@ -1,6 +1,7 @@
 // Browser side: the logo and the icon of the sign-in pages, drawn again from the chosen file, so nothing the camera or a program wrote into it leaves the device.
 import { cutOff } from "../../../../lib/whole-image";
 import { SIGN_IN_ICON_SIDES, SIGN_IN_LOGO_SIDE } from "../../../../modules/org/sign-in-look/sizes";
+import { COLORS } from "../../../../styles/tokens";
 import { decode, toBlob } from "../../pemeriksaan/_media/encode";
 
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -48,7 +49,7 @@ export const drawIcons = (file: Blob): Promise<Blob[]> => open(file, async (d) =
   for (const side of SIGN_IN_ICON_SIDES) {
     const [c, g] = canvas(side, side);
     if (side > 48 || !square) {
-      g.fillStyle = "#FFFFFF";
+      g.fillStyle = COLORS.bg;
       g.fillRect(0, 0, side, side);
     }
     const room = square ? side : side * 0.88;
