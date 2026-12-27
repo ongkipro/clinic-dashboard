@@ -74,7 +74,7 @@ const GET_FORMS: Record<string, string[]> = {
   "src/app/(app)/audit/internal/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
   "src/app/(app)/audit/page.tsx": ["<FilterFields> <FormDateRangePicker> aksi id objek sebagai sesi staf"], // row ids; sesi is a vendor support session's id
   "src/app/(app)/jadwal/terdampak/page.tsx": ["<Button> <Search> cabang dari sampai sebab"], // sebab is a staff, room or device row id
-  "src/app/(app)/kasir/product-search.tsx": ["<Button> <Search> cabang cari"], // a product's name or code
+  "src/app/(app)/kasir/product-search.tsx": ["<Button> <Search> cabang cari permintaan"], // a product's name or code; the id of the request whose sale is open
   "src/app/(app)/kasir/rekap/page.tsx": ["<Button> cabang hari"], // a branch and a day
   "src/app/(app)/kasir/tutup/page.tsx": ["<FilterFields> cabang kasir status tanggal"], // a branch, a cashier's row id, a state and a day
   "src/app/(app)/keuangan/biaya/@daftar/page.tsx": ["<FilterFields> <FormDateRangePicker> <PeriodNotice> cabang dana kategori"],

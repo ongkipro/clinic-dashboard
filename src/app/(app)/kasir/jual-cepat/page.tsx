@@ -42,7 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {/* A bill of one branch: another branch starts an empty one. A search without a match keeps the chosen lines. */}
       <IssueForm tz={await activeZone()} key={`${d.branch.id}${d.request?.id ?? ""}`} buyer={d.request?.patient} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} initial={d.request?.lines.map((l) => ({ item_id: l.item_id, name: l.name, price: l.price, ended: l.ended, stock: l.stock, kind: "product" as const, quantity: l.quantity })) ?? []} options={d.items} label="Jual cepat" cari={cari}
-        finder={narrow ? <ProductSearch key={cari} branch={branch} cari={cari} note={cari ? "Kosongkan kotak cari untuk melihat semua produk lagi." : `Tampil ${CAP} produk pertama. Cari untuk menemukan yang lain.`} /> : undefined} />
+        finder={narrow ? <ProductSearch key={cari} branch={branch} cari={cari} request={d.request?.id} note={cari ? "Kosongkan kotak cari untuk melihat semua produk lagi." : `Tampil ${CAP} produk pertama. Cari untuk menemukan yang lain.`} /> : undefined} />
       {d.waits.length > there.length && <Disclosure summary={`Menunggu barang datang (${d.waits.length - there.length})`}><WaitList ctx={d.ctx} rows={d.waits.filter((w) => w.state === "waiting")} /></Disclosure>}
     </ListPage>
   );

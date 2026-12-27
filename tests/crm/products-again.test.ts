@@ -7,6 +7,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { aftercarePage, sessionCookie, verifyAftercareOtp } from "../../src/modules/crm/aftercare/aftercare";
 import { answerRequest, makePageLink, pageRequests, requestSale } from "../../src/modules/crm/patient-page/links";
 import { type Again, askProducts } from "../../src/modules/crm/patient-page/page";
+import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { code, dayAt, key, type P, packageWorld, type PackageWorld, why } from "../packages/package-world";
 
@@ -134,6 +135,14 @@ describe("the request", () => {
     for (const on of [dayAt(-1), dayAt(40)]) expect(await why(askProducts(w.app, other, key(), want(cream, 1, { wish_on: on })))).toBe("ERR_INVALID_INPUT:wish_on");
     expect(await why(askProducts(w.app, { ...other, session: "x".repeat(43) }, key(), want(cream)))).toBe("ERR_FORBIDDEN:session");
   });
+  it("a merged record is the same person: her open request counts, and the same press again gives it back", async () => {
+    const old = await patient(cream), kept = await patient(cream), k = key(), RO = await w.person(w.A, "records_officer");
+    const made = await askProducts(w.app, old.who, k, want(cream));
+    await w.as(RO, (db) => mergePatients(db, key(), kept.id, old.id, "Pasien yang sama, terdaftar dua kali"));
+    expect((await page(kept.who)).requests).toHaveLength(1);
+    expect(await why(askProducts(w.app, kept.who, key(), want(cream)))).toBe("ERR_VERSION_CONFLICT:product_waiting");
+    expect(await askProducts(w.app, kept.who, k, want(cream))).toBe(made);
+  });
   it("a branch or a product of another clinic is refused", async () => {
     const { who } = await patient(cream);
     expect(await why(askProducts(w.app, who, key(), want(cream, 1, { branch_id: w.B.b1 })))).toBe("ERR_VERSION_CONFLICT:product_gone");
@@ -145,6 +154,9 @@ describe("the request", () => {
     const post = async (body: object) => (await handleAftercarePost(new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare", { method: "POST", body: JSON.stringify({ token: who.token, action: "products", ...body }),
       headers: { "content-type": "application/json", origin: "http://booking.localhost:3000", host: env.BOOKING_HOST, "sec-fetch-site": "same-origin", cookie: `${sessionCookie(who.token)}=${who.session}` } }), w.app, { env })).json();
     expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 9 }] })).toMatchObject({ ok: false, error: "Pilih dulu produknya, masing-masing 1 sampai 5 buah." });
+    for (const bad of [{ date: "2027-02-31" }, { date: "besok" }, { date: "0000-01-01" }, { date: 5 }, { items: [{ item: cream, quantity: true }] }, { items: [{ item: cream, quantity: [2] }] }, { items: [{ item: "krim", quantity: 1 }] }, { items: [null] }])
+      expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 1 }], ...bad })).toMatchObject({ error: "Aksi tidak dikenali." });
+    expect((await page(who)).requests).toEqual([]);
     expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 1 }], date: dayAt(1) })).toEqual({ ok: true });
     expect(await post({ key: key(), branch: w.A.b1, items: [{ item: cream, quantity: 1 }] })).toMatchObject({ ok: false, again: true, error: "Permintaan produk Anda sebelumnya masih menunggu klinik." });
   });

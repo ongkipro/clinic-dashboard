@@ -65,25 +65,28 @@ const refusal = (e: PatientPageError) =>
   REFUSED[e.reason ?? ""] ?? (e.code === "ERR_NOT_FOUND" ? "Jadwal ini tidak ditemukan. Muat ulang halaman." : e.code === "ERR_INVALID_INPUT" ? "Isian belum lengkap. Periksa lagi." : "Klinik sedang tidak menerima perubahan lewat halaman ini. Hubungi klinik.");
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day of the calendar: 2026-02-31 is none (JavaScript would read it as 3 March, the database refuses it). */
+const isDay = (s: string) => /^2\d{3}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const text = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 /** The command a request asks for; null: not one of these, or not in its form. */
 function command(db: pg.Pool, who: { token: string; session: string | null }, action: string, b: Record<string, unknown>): null | (() => Promise<Partial<PageAnswer>>) {
   const id = text(b.appointment), key = text(b.key);
   const mine = ID.test(id), keyed = ID.test(key);
+  if (b.date !== undefined && b.date !== null && b.date !== "" && !isDay(text(b.date))) return null; // a day that is typed and is none is refused, never left out
   if (action === "confirm" && mine) return async () => { await confirmVisit(db, who, id); return {}; };
   if (action === "cancel" && mine) return async () => { await cancelVisit(db, who, id); return {}; };
   if (action === "pay" && mine) return async () => { await payDeposit(db, who, id); return {}; };
   if (action === "practice_paid" && ID.test(text(b.charge))) return async () => { await practicePaid(db, who, text(b.charge)); return {}; };
-  if (action === "slots" && mine && DAY.test(text(b.date)) && !Number.isNaN(Date.parse(text(b.date)))) return async () => ({ slots: await freeTimes(db, who, id, text(b.date)) });
+  if (action === "slots" && mine && isDay(text(b.date))) return async () => ({ slots: await freeTimes(db, who, id, text(b.date)) });
   if (action === "move" && mine && !Number.isNaN(Date.parse(text(b.start)))) return async () => { await moveVisit(db, who, id, text(b.start)); return {}; };
   if (action === "ask" && keyed && ["pindah", "batal", "tanya", "keluhan"].includes(text(b.kind))) {
-    const ask = { kind: text(b.kind) as Ask["kind"], ...(mine ? { appointment_id: id } : {}), ...(DAY.test(text(b.date)) ? { wish_on: text(b.date) } : {}), ...(["pagi", "siang", "sore"].includes(text(b.part)) ? { wish_part: text(b.part) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
+    const ask = { kind: text(b.kind) as Ask["kind"], ...(mine ? { appointment_id: id } : {}), ...(text(b.date) ? { wish_on: text(b.date) } : {}), ...(["pagi", "siang", "sore"].includes(text(b.part)) ? { wish_part: text(b.part) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
     return async () => { await askClinic(db, who, key, ask); return {}; };
   }
   if (action === "products" && keyed && ID.test(text(b.branch)) && Array.isArray(b.items) && b.items.length <= 10) {
-    const items = b.items.map((x: unknown) => { const i = (x ?? {}) as Record<string, unknown>; return { item_id: text(i.item), quantity: Number(i.quantity) }; });
-    const ask = { branch_id: text(b.branch), items, ...(DAY.test(text(b.date)) && !Number.isNaN(Date.parse(text(b.date))) ? { wish_on: text(b.date) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
+    const items = b.items.map((x: unknown) => { const i = (x ?? {}) as Record<string, unknown>; return { item_id: text(i.item), quantity: i.quantity as number }; });
+    if (items.some((i) => !ID.test(i.item_id) || !Number.isInteger(i.quantity))) return null;
+    const ask = { branch_id: text(b.branch), items, ...(text(b.date) ? { wish_on: text(b.date) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
     return async () => { await askProducts(db, who, key, ask); return {}; };
   }
   if (action === "answers" && keyed && b.answers && typeof b.answers === "object" && !Array.isArray(b.answers)) return async () => { await sendAnswers(db, who, key, b.answers as Answers); return {}; };
