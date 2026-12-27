@@ -229,11 +229,11 @@ describe("one source of name, colour and logo", () => {
   it("another link changes only the link: what Admin Pusat changed meanwhile still waits", async () => {
     const before = await save(B);
     const shown = await L.lookByKey(app, before.key);
-    await as(B, "admin_pusat", (db) => changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Nama Orang Lain", aksen: "#FFFF00" }, reason: "Uji tautan" }).catch(() =>
-      changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Nama Orang Lain", aksen: "#8A3B5E" }, reason: "Uji tautan" })));
+    await as(B, "admin_pusat", (db) => changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Nama Orang Lain", aksen: "#8A3B5E" }, reason: "Uji tautan" }));
     const renewed = await save(B, { newLink: true });
     expect(await L.lookByKey(app, renewed.key)).toEqual(shown);
-    expect((await as(B, "owner", (db) => L.signInLook(db))).now.name).toBe("Nama Orang Lain");
+    expect((await as(B, "owner", (db) => L.signInLook(db))).now).toMatchObject({ name: "Nama Orang Lain", accent: "#8A3B5E" });
+    expect(shown!.accent).not.toBe("#8A3B5E");
   });
   it("a change by Admin Pusat waits until the Owner saves", async () => {
     const { key } = await save(A);
@@ -308,10 +308,11 @@ describe("what a device remembers", () => {
 });
 
 describe("the form of Pengaturan", () => {
-  const send = (r: Rig, role: Role, v: Record<string, string | Buffer>) => {
+  const send = async (r: Rig, role: Role, v: Record<string, string | Buffer>) => {
+    const { now } = await as(r, "owner", (db) => L.signInLook(db));
     io.rc = { kind: "ok", active: { context: { tenantId: r.t, staffId: r.staff[role], roles: [role], actingRole: role, allowedBranchIds: "*" } } };
     const f = new FormData();
-    for (const [k, x] of Object.entries({ ctx_t: r.t, ctx_r: role, ctx_b: "", tampil: "on", logo: "keep", ikon: "keep", nama: "Klinik Bunga", aksen: "#7A2E52", ...v })) f.set(k, typeof x === "string" ? x : new Blob([new Uint8Array(x)]));
+    for (const [k, x] of Object.entries({ ctx_t: r.t, ctx_r: role, ctx_b: "", tampil: "on", logo: "keep", ikon: "keep", nama_lama: now.name, aksen_lama: now.accent ?? "", nama: "Klinik Bunga", aksen: "#7A2E52", ...v })) f.set(k, typeof x === "string" ? x : new Blob([new Uint8Array(x)]));
     return saveLookAction({}, f);
   };
   const version = async (r: Rig) => String((await as(r, "owner", (db) => L.signInLook(db))).version);
@@ -342,6 +343,7 @@ describe("the form of Pengaturan", () => {
     expect((await send(B, "owner", { seen, logo: "new", logo_file: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") })).error).toContain("SVG belum bisa");
     expect((await send(B, "owner", { seen, aksen: "red;}body{" })).fields?.aksen).toBeTruthy();
     expect((await send(B, "owner", { seen, logo: "site", logo_situs: "lain.png", nama: "Klinik Tidak Jadi" })).error).toContain("sudah diubah");
+    expect((await send(B, "owner", { seen, nama_lama: "Nama Sebelum Diubah Orang" })).error).toContain("sudah diubah");
     const now = await as(B, "owner", (db) => L.signInLook(db));
     expect([String(now.version), now.now.name]).toEqual([seen, "Klinik Bunga"]);
     const better = (await send(B, "owner", { seen, aksen: "#FFC0CB" })).fields!.aksen.match(/#[0-9A-F]{6}/)![0];

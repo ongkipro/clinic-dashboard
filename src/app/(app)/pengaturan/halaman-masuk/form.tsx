@@ -196,7 +196,7 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
     (look.now.accent ?? "").toUpperCase() !== (look.accent ?? "").toUpperCase() && "warna",
   ].filter((x) => x !== false);
   const newLogo = !first && look.enabled && look.logo !== null && look.now.logo !== null && look.now.logo !== look.logo && logo === "keep";
-  const touched = on !== (first || look.enabled) || name !== look.now.name || hex !== (look.now.accent ?? COLORS.tint).toUpperCase() || logo !== startLogo || icon !== "keep";
+  const touched = busy !== null || on !== (first || look.enabled) || name !== look.now.name || hex !== (look.now.accent ?? COLORS.tint).toUpperCase() || logo !== startLogo || icon !== "keep";
   return (
     <TwoStacks
       left={
@@ -205,6 +205,8 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
           <input type="hidden" name="seen" value={look.version} />
           <input type="hidden" name="tampil" value={on ? "on" : "off"} />
           <input type="hidden" name="logo" value={logo} />
+          <input type="hidden" name="nama_lama" value={look.now.name} />
+          <input type="hidden" name="aksen_lama" value={look.now.accent ?? ""} />
           <input type="hidden" name="logo_situs" value={look.now.logo ?? ""} />
           <input type="hidden" name="ikon" value={icon} />
           <FormSection title="Tampilan" description="Hanya Owner yang dapat mengubahnya."
@@ -219,14 +221,14 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
               busy={busy === "logo"} error={error.logo} onFile={(f) => void pick("logo", f)}>
               {look.now.logo && logo !== "site" && (logo !== "keep" || look.now.logo !== look.logo) && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => choose("logo", "site")}>Pakai Logo Situs Klinik</Button>}
               {logoUrl && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("logo", "none")}>Tanpa Logo</Button>}
-              {logo !== startLogo && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("logo", startLogo)}>Batalkan</Button>}
+              {(logo !== startLogo || error.logo) && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("logo", startLogo)}>Batalkan</Button>}
             </PictureRow>
             <PictureRow key={`ikon-${turn.icon}`} locked={busy !== null} label="Ikon" help="Tampil di tab peramban dan di layar utama tablet atau HP. Paling bagus gambar persegi, minimal 512 piksel." shown={iconUrl}
               state={iconUrl ? (icon === "new" ? "Ikon baru, belum disimpan" : "Terpasang") : "Belum ada. Yang tampil ikon KlinikMu."}
               busy={busy === "icon"} error={error.icon} onFile={(f) => void pick("icon", f)}>
               {logoUrl && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void iconFromLogo()}>Buat dari Logo</Button>}
               {iconUrl && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("icon", "none")}>Pakai Ikon KlinikMu</Button>}
-              {icon !== "keep" && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("icon", "keep")}>Batalkan</Button>}
+              {(icon !== "keep" || error.icon) && <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => choose("icon", "keep")}>Batalkan</Button>}
             </PictureRow>
             <Field label="Nama klinik" error={state.fields?.nama} help="Nama yang sama dipakai di menu, struk, surat, dan pesan untuk pasien.">
               {(c) => <FormInput {...c} name="nama" value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={60} required autoComplete="off" />}

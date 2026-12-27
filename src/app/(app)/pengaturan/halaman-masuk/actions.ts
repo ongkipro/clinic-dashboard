@@ -74,6 +74,8 @@ export async function saveLookAction(_p: LookState, f: FormData): Promise<LookSt
   return run(f, "halaman masuk", async (db) => {
     const now = await signInLook(db); // refuses everybody but the Owner before anything is written
     if (now.version !== seen) throw new CommandError("ERR_VERSION_CONFLICT", "the look changed");
+    // SET-1 changed since the page was drawn: this save would put the old name or colour back.
+    if (str(f, "nama_lama") !== now.now.name || str(f, "aksen_lama") !== (now.now.accent ?? "")) throw new CommandError("ERR_VERSION_CONFLICT", "name or colour changed");
     const [logo, ...icons] = await Promise.all(["logo_file", "ikon_512", "ikon_192", "ikon_48"].map((n) => picture(f, n)));
     if (name !== now.now.name || accent !== (now.now.accent ?? COLORS.tint).toUpperCase()) {
       const set = (await settingValue(db, "SET-1")) as Record<string, Value>;
