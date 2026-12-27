@@ -5,6 +5,7 @@ import { PintuKhususScene } from "../../../../components/art/scenes";
 import { formatPhone } from "../../../../lib/phone";
 import { siteIdentity } from "../../../klinikmu/_shell";
 import { demoUrl } from "../../../klinikmu/_site";
+import { deviceLook } from "../../../../modules/org/sign-in-look/device";
 import { ClinicFrame } from "../../clinic-frame";
 import { type HelpCase, HelpCases } from "../../help";
 import s from "../../entry.module.css";
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "Tidak Bisa Masuk" };
 export default async function BantuanPage() {
   await connection();
   const { phone, email } = await siteIdentity(); // a placeholder of the vendor profile is left out
-  const demo = demoUrl();
+  const demo = (await deviceLook()) ? null : demoUrl(); // a clinic's own page sells nothing
   const cases: HelpCase[] = [
     {
       id: "staf",
