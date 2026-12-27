@@ -17,6 +17,7 @@ import { mockInboxPort } from "../../../src/modules/messaging/inbox/mock";
 import { runOutboundDispatch } from "../../../src/modules/messaging/outbound/outbound";
 import { mockWabaGraphPort } from "../../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, startWabaSignup } from "../../../src/modules/messaging/waba/waba";
+import { saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { changeSetting } from "../../../src/modules/settings/settings";
 import { createHarness, testPool } from "../../rls/harness";
@@ -94,6 +95,23 @@ it("seeds the T-096 browser check", { timeout: 300_000 }, async () => {
   for (const [c, name] of [["UI-T3", "Laser Toning"], ["UI-T4", "Mikrodermabrasi"], ["UI-T5", "Masker Wajah"], ["UI-T6", "Terapi Cahaya"]]) more.push(await svc(c, name, "Bersihkan wajah dengan air biasa malam ini."));
   const code = await linkFor([facial, peel, ...more]); // six: the filter shows above five
   const plain = await svc("UI-KS", "Konsultasi Kulit", "Kontrol ulang bila perlu.");
+  // Minta Produk Lagi (0654): the patient of the code link took two cosmetics home a month ago
+  const ph = await person("pharmacist", b1);
+  const buyer = (await h.admin.query(`select patient_id p from visits where id = $1`, [code.visit])).rows[0].p as string;
+  for (const [c, name, price, no] of [["UI-KRM", "Krim Pelembap Malam", 145_000, "NA18200100123"], ["UI-SUN", "Tabir Surya SPF 50 PA++++", 210_000, "NA18200100124"]] as const) {
+    const item = (await as(own, (db) => publish(db, { kind: "product", code: c }, { name, tax_category: "non_object", tax_basis: "Barang", normal_price: price } as never, "Produk"))).itemId;
+    await as(ph, (db) => saveItem(db, k(), null, { catalogItemId: item, unit: "tube", storage: "ruang", highValue: false, active: true, registrationNo: no } as never));
+    await h.admin.query("set session_replication_role = replica");
+    await h.admin.query("alter table dispensings disable trigger dispensings_guard"); // the handover itself is tested in tests/pharmacy
+    try {
+      await h.admin.query(`insert into dispensings (tenant_id, branch_id, patient_id, invoice_line_id, stock_item_id, quantity, state, prepared_at, prepared_by, prepare_key, depot_id, handed_at, handed_by, hand_key, checks)
+        select $1, $2, $3, gen_random_uuid(), si.id, 1, 'handed', now() - interval '30 days', $5, $6, (select id from depots where branch_id = $2 and is_default), now() - interval '30 days', $5, $7, '{}'::jsonb from stock_items si where si.tenant_id = $1 and si.catalog_item_id = $4`,
+        [t, b1, buyer, item, ph.staffId, `pk-${k()}`, `hk-${k()}`]);
+    } finally {
+      await h.admin.query("alter table dispensings enable always trigger dispensings_guard");
+      await h.admin.query("set session_replication_role = origin");
+    }
+  }
   const empty = await linkFor([plain]);
   const locked = await linkFor([facial]);
   const expired = await linkFor([facial]);

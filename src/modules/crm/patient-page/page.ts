@@ -29,18 +29,22 @@ export type PageAppointment = {
 };
 export type AnswerKind = "allergy" | "medication" | "pregnancy" | "condition" | "skincare" | "prior_treatment" | "note";
 export type Answers = Partial<Record<AnswerKind, string>>;
-export type RequestKind = "pindah" | "batal" | "tanya" | "keluhan" | "datang"; // datang: the doctor asks her to come (Cek Kondisi Online, 0518)
+export type RequestKind = "pindah" | "batal" | "tanya" | "keluhan" | "datang" | "produk"; // datang: the doctor asks her to come (Cek Kondisi Online, 0518); produk: home products again (0654)
+export type AskedItem = { item_id: string; code: string; name: string; quantity: number };
+/** A branch where she can pick products up, and what she may ask for there, at the price of today. */
+export type AgainBranch = { id: string; name: string; address: string | null; items: { item_id: string; name: string; price: number }[] };
 export type PatientPageContent = {
   name: string; female: boolean; can_write: boolean; appointments: PageAppointment[];
   packages: { name: string; left: number; until: string | null }[];
   plan: { name: string; stage: number; qty: number; kind: string; done: number; from: string | null }[];
   products: { name: string; on: string; use: string | null; external: boolean; compounded: boolean; storage: "ruang" | "sejuk" | "dingin" | null; until: string | null }[];
+  again: AgainBranch[];
   /** Rutinitas di Rumah (0512) as the doctor or beauty consultant wrote it; what may no longer be used is already left out. */
   routine: Omit<RoutineLine, "id" | "medicine" | "stock_item_id" | "on" | "stopped">[];
   aftercare: { name: string; aftercare: string; on: string }[];
   receipts: { id: string; number: string; total: number; at: string; timezone: string; branch: string; body: string; void: boolean }[];
   answers: null | { answers: Answers; at: string; checked: boolean };
-  requests: { id: string; kind: RequestKind; note: string | null; wish_on: string | null; wish_part: string | null; at: string; done: boolean; answer: string | null }[];
+  requests: { id: string; kind: RequestKind; note: string | null; wish_on: string | null; wish_part: string | null; at: string; done: boolean; answer: string | null; items: AskedItem[] | null; branch: string | null }[];
 };
 export type PageSlot = { starts_at: string; time: string; same: boolean };
 
@@ -58,6 +62,8 @@ export const freeTimes = (db: pg.Pool, who: Who, appointment: string, date: stri
 export const moveVisit = (db: pg.Pool, who: Who, appointment: string, start: string) => runPage<string>(db, who, "patient_page_move($1, $2, $3, $4)", [appointment, start]);
 export type Ask = { kind: RequestKind; appointment_id?: string; wish_on?: string; wish_part?: string; note?: string };
 export const askClinic = (db: pg.Pool, who: Who, key: string, ask: Ask) => runPage<string>(db, who, "patient_page_ask($1, $2, $3, $4)", [key, JSON.stringify(ask)]);
+export type Again = { branch_id: string; items: { item_id: string; quantity: number }[]; wish_on?: string; note?: string };
+export const askProducts = (db: pg.Pool, who: Who, key: string, ask: Again) => runPage<string>(db, who, "patient_page_reorder($1, $2, $3, $4)", [key, JSON.stringify(ask)]);
 export const sendAnswers = (db: pg.Pool, who: Who, key: string, answers: Answers) => runPage<null>(db, who, "patient_page_answers($1, $2, $3, $4)", [key, JSON.stringify(answers)]);
 
 /** The DP of a held booking (0650). `due`: what can be paid here now. `charge`: the open payment, or the one that was paid. */

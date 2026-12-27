@@ -1719,6 +1719,7 @@ describe("functions (TEN-16)", () => {
     // 0650: the DP of a held booking from the page (simulated only), and the desk's list of it.
     "patient_page_payments(text,text)", "patient_page_pay(text,text,uuid)", "patient_page_pay_simulate(text,text,uuid)", "deposit_charge_desk()",
     "patient_page_ask(text,text,text,jsonb)",
+    "patient_page_reorder(text,text,text,jsonb)", "patient_page_request_sale(uuid)", // 0654: home products again; the sale of the own branch
     "patient_page_answers(text,text,text,jsonb)",
     "patient_page_make(text,uuid,text,text)",
     "patient_page_end(uuid)",

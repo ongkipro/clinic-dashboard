@@ -22,7 +22,7 @@ const CAP = 50; // kasir_counter_items LIMIT
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const cari = typeof sp.cari === "string" && sp.cari.trim() ? sp.cari.trim() : undefined;
-  const d = await loadCounter(typeof sp.cabang === "string" ? sp.cabang : undefined, cari);
+  const d = await loadCounter(typeof sp.cabang === "string" ? sp.cabang : undefined, cari, typeof sp.permintaan === "string" ? sp.permintaan : undefined);
   if (d.kind !== "ok") return <NotOkState d={d} title="Jual Cepat" page="/kasir/jual-cepat" />;
   if (!COUNTER.has(d.role)) return <NotOkState d={{ kind: "forbidden", role: d.role }} title="Jual Cepat" page="/kasir/jual-cepat" />;
   const keep = wide(d.role) ? `?cabang=${d.branch.id}` : "";
@@ -37,8 +37,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {d.pickups.length > 0 && <ListCard title="Resep menunggu tagihan" note="Sisa atau ulangan resep yang sudah diperiksa apoteker."><WaitingPickups key={d.branch.id} ctx={d.ctx} rows={d.pickups} /></ListCard>}
       {/* GF-1: what has come in is a task of now and stands above the products; who still waits stands folded under them */}
       {there.length > 0 && <div id="ditunggu" className="min-w-0 scroll-mt-20"><ListCard title="Barang yang ditunggu sudah ada" note="Kabari pasiennya, lalu tekan Sudah Dikabari."><WaitList ctx={d.ctx} rows={there} /></ListCard></div>}
+      {d.request && (
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm [overflow-wrap:anywhere]">{`Permintaan ${d.request.patient.name} dari Halaman Pasien sudah masuk ke tagihan.${d.request.gone.length ? ` Tidak bisa dijual di sini sekarang: ${d.request.gone.join(", ")}.` : ""}`}</p>
+      )}
       {/* A bill of one branch: another branch starts an empty one. A search without a match keeps the chosen lines. */}
-      <IssueForm tz={await activeZone()} key={d.branch.id} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} initial={[]} options={d.items} label="Jual cepat" cari={cari}
+      <IssueForm tz={await activeZone()} key={`${d.branch.id}${d.request?.id ?? ""}`} buyer={d.request?.patient} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} initial={d.request?.lines.map((l) => ({ item_id: l.item_id, name: l.name, price: l.price, ended: l.ended, stock: l.stock, kind: "product" as const, quantity: l.quantity })) ?? []} options={d.items} label="Jual cepat" cari={cari}
         finder={narrow ? <ProductSearch key={cari} branch={branch} cari={cari} note={cari ? "Kosongkan kotak cari untuk melihat semua produk lagi." : `Tampil ${CAP} produk pertama. Cari untuk menemukan yang lain.`} /> : undefined} />
       {d.waits.length > there.length && <Disclosure summary={`Menunggu barang datang (${d.waits.length - there.length})`}><WaitList ctx={d.ctx} rows={d.waits.filter((w) => w.state === "waiting")} /></Disclosure>}
     </ListPage>

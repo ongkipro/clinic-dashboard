@@ -83,6 +83,9 @@ it("seeds the T-072 browser check", { timeout: 300_000 }, async () => {
   const visit = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [t, b1, dewi, people.fo.staffId])).rows[0].id as string;
   await as("bc", (db) => confirmSelection(db, k(), visit, { items: [{ catalogVersionId: serum.version, quantity: "1" }] }));
+  // Minta Produk Lagi (0654): Ayu asked for two tubes and for one product the counter does not sell
+  await h.admin.query(`insert into patient_page_requests (tenant_id, branch_id, patient_id, kind, note, items, command_key) values ($1, $2, $3, 'produk', 'Diambil sepulang kerja', $4, $5)`,
+    [t, b1, ayu, JSON.stringify([{ item_id: sun.item, code: "KS-SUN", name: "Tabir Surya SPF 50", quantity: 2 }, { item_id: k(), code: "KS-LAMA", name: "Masker Lama", quantity: 1 }]), k()]);
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, visit, dewi, ayu, authUrl, appUrl, db: h.dbName }));
   await pool.end();

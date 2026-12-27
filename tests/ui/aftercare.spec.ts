@@ -132,6 +132,16 @@ try {
   await p.getByLabel("Cari panduan").fill("tidak ada yang cocok");
   await p.getByRole("button", { name: "Hapus Filter" }).click();
   flow.push(["Hapus Filter restores every treatment", /Chemical Peel[\s\S]*Facial Glow/.test(await main())]);
+  // Minta Produk Lagi (0654): choose, see what it comes to, send; then the page waits for the clinic and offers no second one
+  const again = p.getByRole("button", { name: "Tambah Krim Pelembap Malam" });
+  await again.click(); await again.click();
+  await p.getByRole("button", { name: "Tambah Tabir Surya SPF 50 PA++++" }).click();
+  flow.push(["products again: the sum of what is chosen, paid at the clinic", /Perkiraan Rp500\.000, dibayar saat mengambil/.test(await main())]);
+  for (const w of [390, 820, 1180, 1440]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(150); await measure(p, `minta-produk-${w}`, `minta-produk-${w}`); }
+  await p.getByRole("button", { name: "Kirim Permintaan" }).click();
+  await p.getByText("Permintaan produk Anda sudah terkirim.", { exact: false }).waitFor();
+  flow.push(["the request stands under Tulis ke Klinik with its products and the branch, waiting", /Minta produk\s*2 Krim Pelembap Malam, 1 Tabir Surya SPF 50 PA\+\+\+\+\. Diambil di Cabang Kemang\.[\s\S]*Menunggu klinik/.test(await main())
+    && (await p.getByRole("button", { name: "Tambah Krim Pelembap Malam" }).count()) === 0]);
   // empty: the defensive state (verified, no instruction to show)
   await p.goto(`${BASE}/aftercare/${L.empty}`);
   await p.getByLabel("Kode dari WhatsApp").fill(seed.knownCode);

@@ -62,6 +62,7 @@ export const patientPageRequests = pgTable("patient_page_requests", {
   wishOn: date("wish_on"),
   wishPart: text("wish_part"),
   note: text("note"),
+  items: jsonb("items").$type<{ item_id: string; code: string; name: string; quantity: number }[]>(), // kind produk (0654)
   commandKey: text("command_key").notNull(),
   createdAt: created(),
   doneAt: moment("done_at"),
@@ -78,9 +79,10 @@ export const patientPageRequests = pgTable("patient_page_requests", {
   unique("patient_page_requests_command_key").on(t.tenantId, t.commandKey),
   index("patient_page_requests_open_idx").on(t.tenantId, t.branchId, t.createdAt).where(sql`${t.doneAt} is null`),
   index("patient_page_requests_patient_idx").on(t.tenantId, t.patientId, t.createdAt),
-  check("patient_page_requests_check", sql`${t.kind} in ('pindah','batal','tanya','keluhan','datang') and (${t.kind} in ('pindah','batal')) = (${t.appointmentId} is not null)
-      and (${t.wishPart} is null or ${t.wishPart} in ('pagi','siang','sore')) and (${t.kind} = 'pindah' or num_nonnulls(${t.wishOn}, ${t.wishPart}) = 0)
-      and (${t.note} is null or length(btrim(${t.note})) between 3 and 500) and (${t.kind} in ('pindah','batal','datang') or ${t.note} is not null)
+  check("patient_page_requests_check", sql`${t.kind} in ('pindah','batal','tanya','keluhan','datang','produk') and (${t.kind} in ('pindah','batal')) = (${t.appointmentId} is not null)
+      and (${t.wishPart} is null or ${t.wishPart} in ('pagi','siang','sore')) and (${t.kind} = 'pindah' or ${t.wishPart} is null) and (${t.kind} in ('pindah','produk') or ${t.wishOn} is null)
+      and (${t.note} is null or length(btrim(${t.note})) between 3 and 500) and (${t.kind} in ('pindah','batal','datang','produk') or ${t.note} is not null)
+      and (${t.kind} = 'produk') = (${t.items} is not null) and (${t.items} is null or jsonb_typeof(${t.items}) = 'array' and jsonb_array_length(${t.items}) between 1 and 10)
       and num_nonnulls(${t.doneAt}, ${t.doneBy}, ${t.doneAs}) in (0, 3) and (${t.answer} is null or ${t.doneAt} is not null and length(btrim(${t.answer})) between 3 and 500)
       and ${t.commandKey} ~ ${KEY}`),
 ]);

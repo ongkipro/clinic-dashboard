@@ -15,10 +15,10 @@ const command = async (payload: Record<string, unknown>): Promise<PageAnswer> =>
 
 // two buttons side by side; with doubled text each takes its own line and no word is cut
 const beside = "min-h-[var(--target)] grow basis-[min(100%,8rem)] text-[1rem] [overflow-wrap:normal]";
-const area = "min-h-24 text-[1rem] leading-normal";
+export const area = "min-h-24 text-[1rem] leading-normal";
 
 /** Runs one command at a time; `done` is said after a success, then the page is read again. The key stays until the answer is known. */
-function useCommand(token: string) {
+export function useCommand(token: string) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [said, setSaid] = useState<{ error?: string; message?: string }>({});

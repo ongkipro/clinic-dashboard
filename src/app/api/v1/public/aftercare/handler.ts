@@ -8,7 +8,7 @@ import { isSameBookingOrigin } from "../../../../../lib/public-origin";
 import { sendAftercareOtp, sessionCookie, TOKEN, verifyAftercareOtp } from "../../../../../modules/crm/aftercare/aftercare";
 import { configuredInboxPort } from "../../../../../modules/messaging/cloud/cloud";
 import type { InboxPort } from "../../../../../modules/messaging/inbox/port";
-import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, PatientPageError, payDeposit, practicePaid, sendAnswers, type Answers, type Ask } from "../../../../../modules/crm/patient-page/page";
+import { askClinic, askProducts, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, PatientPageError, payDeposit, practicePaid, sendAnswers, type Answers, type Ask } from "../../../../../modules/crm/patient-page/page";
 import { logFailure } from "../../../../../lib/log";
 import type { OtpState, PageAnswer } from "../../../../(public)/aftercare/[token]/labels";
 import { FORM_MAX, limitedBody } from "../../../../../lib/limited-body";
@@ -57,6 +57,9 @@ const REFUSED: Record<string, string> = {
   no_appointment: "Pertanyaan ini diisi saat ada jadwal berikutnya.",
   note: "Tulis dulu pesan Anda, paling sedikit 3 huruf.",
   wish_on: "Tanggal itu tidak bisa dipilih.",
+  items: "Pilih dulu produknya, masing-masing 1 sampai 5 buah.",
+  product_gone: "Ada produk yang sudah tidak bisa diminta di cabang itu. Lihat daftar terbarunya di halaman ini.",
+  product_waiting: "Permintaan produk Anda sebelumnya masih menunggu klinik.",
 };
 const refusal = (e: PatientPageError) =>
   REFUSED[e.reason ?? ""] ?? (e.code === "ERR_NOT_FOUND" ? "Jadwal ini tidak ditemukan. Muat ulang halaman." : e.code === "ERR_INVALID_INPUT" ? "Isian belum lengkap. Periksa lagi." : "Klinik sedang tidak menerima perubahan lewat halaman ini. Hubungi klinik.");
@@ -77,6 +80,11 @@ function command(db: pg.Pool, who: { token: string; session: string | null }, ac
   if (action === "ask" && keyed && ["pindah", "batal", "tanya", "keluhan"].includes(text(b.kind))) {
     const ask = { kind: text(b.kind) as Ask["kind"], ...(mine ? { appointment_id: id } : {}), ...(DAY.test(text(b.date)) ? { wish_on: text(b.date) } : {}), ...(["pagi", "siang", "sore"].includes(text(b.part)) ? { wish_part: text(b.part) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
     return async () => { await askClinic(db, who, key, ask); return {}; };
+  }
+  if (action === "products" && keyed && ID.test(text(b.branch)) && Array.isArray(b.items) && b.items.length <= 10) {
+    const items = b.items.map((x: unknown) => { const i = (x ?? {}) as Record<string, unknown>; return { item_id: text(i.item), quantity: Number(i.quantity) }; });
+    const ask = { branch_id: text(b.branch), items, ...(DAY.test(text(b.date)) && !Number.isNaN(Date.parse(text(b.date))) ? { wish_on: text(b.date) } : {}), ...(text(b.note) ? { note: text(b.note) } : {}) };
+    return async () => { await askProducts(db, who, key, ask); return {}; };
   }
   if (action === "answers" && keyed && b.answers && typeof b.answers === "object" && !Array.isArray(b.answers)) return async () => { await sendAnswers(db, who, key, b.answers as Answers); return {}; };
   return null;

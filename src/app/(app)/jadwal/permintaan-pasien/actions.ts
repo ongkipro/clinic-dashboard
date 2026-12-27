@@ -3,7 +3,7 @@
 import { answerRequest } from "../../../../modules/crm/patient-page/links";
 import { type PaperState, runPaper, stay, str, UUID } from "../../pelimpahan/run";
 
-const reasons = { done_already: "Permintaan ini sudah diselesaikan orang lain. Muat ulang halaman.", answer: "Jawaban 3 sampai 500 huruf, atau kosongkan." };
+const reasons = { done_already: "Permintaan ini sudah diselesaikan orang lain. Muat ulang halaman.", answer: "Jawaban 3 sampai 500 huruf, atau kosongkan.", answer_needed: "Tulis jawabannya dulu. Pasien menunggu kabar apakah produknya sudah siap." };
 
 export async function answerRequestAction(p: PaperState, f: FormData): Promise<PaperState> {
   const [id, answer] = [str(f, "request"), str(f, "answer")];

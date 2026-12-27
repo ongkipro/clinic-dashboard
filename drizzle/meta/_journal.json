@@ -4565,6 +4565,13 @@
       "when": 1798100653000,
       "tag": "0653_waba_live_port",
       "breakpoints": true
+    },
+    {
+      "idx": 654,
+      "version": "7",
+      "when": 1798100654000,
+      "tag": "0654_products_again",
+      "breakpoints": true
     }
   ]
 }
