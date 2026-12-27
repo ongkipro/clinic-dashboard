@@ -21,7 +21,7 @@ import { onlineState } from "../../../../modules/clinical/online/checks";
 import { lineNotes, PARTS } from "../../../../modules/clinical/routine/words";
 import { OUTCOME, type OnlineState } from "../../../../modules/clinical/online/words";
 import { CAN_TEXT, depositText, paidText, QUESTIONS, REQUEST_TEXT, rp, STATE_TEXT } from "./labels";
-import { AskForm, Instructions, LeavePage, OnlineCheckForm, PayDeposit, PhoneNow, PrevisitForm, VisitActions } from "./opened";
+import { AskForm, Instructions, LeavePage, OnlineCheckForm, PayDeposit, PhoneNow, PrevisitForm, ProductsAgain, VisitActions } from "./opened";
 import { OtpFlow } from "./otp-flow";
 import "../../../../styles/site.css";
 import { readableAccent } from "../../../../styles/tokens";
@@ -124,6 +124,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
   const today = now.toLocaleDateString("en-CA", { timeZone: tz });
   const last = new Date(now.getTime() + 60 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz }); // the clinic's own horizon answers "no free time" past it
   const soon = new Date(now.getTime() + 14 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
+  const pickup = new Date(now.getTime() + 29 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const next = p.appointments[0] && new Date(p.appointments[0].starts_at).toLocaleDateString("en-CA", { timeZone: tz });
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -160,6 +161,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
               {p.requests.map((r) => (
                 <li key={r.id} className="grid gap-1">
                   <p className="m-0 font-semibold">{REQUEST_TEXT[r.kind]}</p>
+                  {r.items && <p className="m-0">{r.items.map((i) => `${i.quantity} ${i.name}`).join(", ")}. Diambil di {r.branch}{r.wish_on ? `, ${dayOf(r.wish_on)}` : ""}.</p>}
                   {r.note && <p className="m-0 whitespace-pre-line">{r.note}</p>}
                   <p className={quiet}>{at(r.at, tz, { day: "numeric", month: "long" })} · {r.done ? "Sudah ditangani" : "Menunggu klinik"}</p>
                   {r.answer && <p className="m-0 whitespace-pre-line rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3"><span className="font-semibold">Klinik: </span>{r.answer}</p>}
@@ -205,6 +207,12 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
                 <p className={quiet}>{[x.until && `Pakai sebelum ${dayOf(x.until)}`, x.storage && STORE_LABEL[x.storage], `diterima ${dayOf(x.on)}`].filter(Boolean).join(" · ")}</p>
               </li>
             ))}</ul>
+          </Card>
+        )}
+        {p.again.length > 0 && (
+          <Card id="lagi" name="Minta Produk Lagi" note="Produk hampir habis? Klinik menyiapkannya, Anda mengambil dan membayarnya di klinik.">
+            {p.requests.some((r) => r.kind === "produk" && !r.done) ? <p className="m-0">Permintaan produk Anda sudah terkirim. Tunggu jawaban klinik sebelum datang mengambilnya.</p>
+              : <ProductsAgain key={p.requests.find((r) => r.kind === "produk")?.id ?? "baru"} token={token} branches={p.again} today={today} last={pickup} />}
           </Card>
         )}
         {p.aftercare.length > 0 && <Card id="panduan" name="Panduan Setelah Perawatan"><Instructions items={p.aftercare.map((x) => ({ ...x, on: dayOf(x.on) }))} /></Card>}

@@ -184,9 +184,10 @@ const endDay = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "m
 type LineOpt = { stock?: { free: number; unit: string } | null; item_id: string; name: string; price: number | null; ended?: string | null; price_today?: number | null; kind?: string; selection_item_id?: string | null; plan_item_id?: string | null; dispensing_id?: string | null };
 // Both forms are Volum's two columns: what is sold at the left, the total and the one button at the right. `second`: the page has its main
 // button elsewhere.
-export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, touchUps = [], former = {}, offers = [], tz }: {
+export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, buyer: asked = null, touchUps = [], former = {}, offers = [], tz }: {
   tz: string;
   ctx: RenderedContext; branch: string | null; visit?: string; patient?: string | null; initial: (LineOpt & { quantity: number })[]; options?: CounterItem[]; label: string;
+  /** Jual Cepat for a request of the Halaman Pasien (0654): who asked */ buyer?: Buyer | null;
   finder?: React.ReactNode; cari?: string; second?: boolean; /** MW-12: a visit bill that may take a product nobody chose yet */ products?: boolean; touchUps?: TouchUpOption[]; /** per item the lower prices it had (P09) */ former?: Record<string, FormerPrice[]>; /** the promo codes that run here today */ offers?: PromoOffer[];
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(issueAction, {});
@@ -196,7 +197,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
   const [rows, setRows] = useState(() => initial.map((l, i) => ({ ...l, k: i, sq: l.quantity, ...fresh, promo: memberCode(offers ?? [], l.item_id) })));
   const patch = (k: number, p: Partial<(typeof rows)[number]>) => setRows((x) => x.map((y) => (y.k === k ? { ...y, ...p } : y)));
   // Jual Cepat only: the optional patient picked by the search above the lines (a visit bill names its patient itself).
-  const [buyer, setBuyer] = useState<Buyer | null>(null);
+  const [buyer, setBuyer] = useState<Buyer | null>(asked);
   const id = useId();
   const unit = (r: (typeof rows)[number]) => (r.listed ? Number(r.listed) : r.price);
   const total = rows.reduce((t, r) => t + (unit(r) ?? 0) * r.quantity, 0);

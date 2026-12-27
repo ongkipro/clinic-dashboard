@@ -5,7 +5,7 @@ import { runCommand } from "../../../lib/command";
 import { hashOf, newCode, newToken, otpHashOf } from "../aftercare/aftercare";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { refusals } from "../../refusals";
-import { PatientPageError, type Answers, type RequestKind } from "./page";
+import { PatientPageError, type Answers, type AskedItem, type RequestKind } from "./page";
 
 const { call, command } = refusals(PatientPageError, new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]));
 const one = <T>(db: pg.ClientBase, sql: string, args: unknown[]) => call(async () => (await db.query(`select ${sql} r`, args)).rows[0].r as T);
@@ -32,12 +32,16 @@ export const endPageLinks = async (db: pg.ClientBase, key: string, patient: stri
 
 export type PageRequest = {
   id: string; kind: RequestKind; at: string; branch: string; timezone: string; patient_id: string; patient_name: string; patient_mrn: string; wish_on: string | null; wish_part: "pagi" | "siang" | "sore" | null;
-  note: string | null; appointment_id: string | null; starts_at: string | null; service: string | null; appointment_open: boolean | null; done_at: string | null; done_by: string | null; answer: string | null;
+  note: string | null; appointment_id: string | null; starts_at: string | null; service: string | null; appointment_open: boolean | null; done_at: string | null; done_by: string | null; answer: string | null; items: AskedItem[] | null;
 };
 export const pageRequests = (db: pg.ClientBase, o: { done?: boolean; appointment?: string } = {}) => one<PageRequest[]>(db, "patient_page_request_list($1, $2)", [o.done ?? false, o.appointment ?? null]);
 export async function answerRequest(db: pg.ClientBase, key: string, request: string, answer: string) {
   await command(db, "patient_page_request_done", key, { request_id: request, answer }, `select patient_page_request_done($1, $2)::text r`, [request, answer]);
 }
+
+/** What the cashier sells after a request for products (0654): of the own branch only, null for another. */
+export type RequestSale = { patient: { id: string; name: string; mrn: string }; items: AskedItem[] };
+export const requestSale = (db: pg.ClientBase, request: string) => one<RequestSale | null>(db, "patient_page_request_sale($1)", [request]);
 
 export type PrevisitAnswers = null | { answers: Answers; at: string; checked: boolean };
 export const previsitAnswers = (db: pg.ClientBase, visit: string) => one<PrevisitAnswers>(db, "patient_previsit_read($1)", [visit]);

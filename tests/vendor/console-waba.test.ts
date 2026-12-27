@@ -7,11 +7,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VENDOR_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
-import { consoleWaba, consoleWabaCheck, consoleWabaConnect, consoleWabaEnd, consoleWabaNumber } from "../../src/modules/messaging/waba/console";
+import { parseWhatsappConfig, setWhatsappConfigForTests } from "../../src/modules/messaging/cloud/config";
+import { consoleWaba, consoleWabaCheck, consoleWabaConnect, consoleWabaEnd, consoleWabaNumber, wabaConnectable } from "../../src/modules/messaging/waba/console";
 import { fixtureToken } from "../../src/modules/messaging/waba/fixtures";
+import { createLiveWabaPort } from "../../src/modules/messaging/waba/live";
 import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
 import type { Result } from "../../src/modules/vendor/tenants/tenants";
 import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff";
+import { ACCESS, BUSINESS, ENV, graph, NUMBER, PHONE } from "../messaging/waba-graph";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -137,6 +140,24 @@ describe("the whole way on the mock", () => {
       expect(await why(consoleWabaConnect(desk, po, c.id, key(), "code-verified-2", p))).toBe("waba_live_missing");
     } finally { process.env.DEPLOY_ENV = "local"; }
     expect(p.calls).toEqual([]);
+  });
+  it("with WHATSAPP_* set production takes Meta's own answers: account, number and state, from the business id alone; a wrong number is refused before it is stored", async () => {
+    const c = await clinic(), g = graph(), live = createLiveWabaPort(parseWhatsappConfig(ENV)!, g.f);
+    process.env.DEPLOY_ENV = "production";
+    setWhatsappConfigForTests(parseWhatsappConfig(ENV));
+    try {
+      expect(wabaConnectable()).toBe(true);
+      expect(await why(consoleWabaConnect(desk, onb, c.id, key(), BUSINESS, live))).toBe("ok");
+      const own = { phoneNumber: PHONE, phoneNumberId: NUMBER, branchId: c.b1, isCoexistence: false };
+      for (const [o, reason] of [[{ phoneNumber: "+6281300000999" }, "waba_number_unknown"], [{ isCoexistence: true }, "waba_app_number"]] as const) expect(await why(consoleWabaNumber(desk, onb, c.id, key(), { ...own, ...o }, live))).toBe(reason);
+      expect(await count("wa_numbers", c)).toBe(0);
+      expect(await why(consoleWabaNumber(desk, onb, c.id, key(), own, live))).toBe("ok");
+      expect(await count("waba_routes", c)).toBe(1);
+      expect(await why(consoleWabaCheck(desk, sup, c.id, live))).toBe("ok");
+      expect((await view(sup, c)).waba).toMatchObject({ verification: "verified", limit: 250 });
+      expect((await h.admin.query(`select encrypted_token t from token_vault where tenant_id = $1`, [c.id])).rows[0].t).not.toContain(ACCESS);
+      expect(quiet.mock.calls.flat().map(String).join(" ")).not.toContain(ACCESS);
+    } finally { process.env.DEPLOY_ENV = "local"; setWhatsappConfigForTests(null); }
   });
 
   it("the end: with a reason, the owner is told, the clinic reads who did what; then it can be connected again", async () => {

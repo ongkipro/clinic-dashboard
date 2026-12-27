@@ -25,9 +25,10 @@ const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { links: { r
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [], thirdParty: [] };
 const flow = report.flow as [string, unknown][];
-type Locator = { first(): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
+type Locator = { first(): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; focus(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
   getAttribute(n: string): Promise<string | null> };
 type Page = {
+  keyboard: { press(k: string): Promise<void> };
   goto(u: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
@@ -132,6 +133,21 @@ try {
   await p.getByLabel("Cari panduan").fill("tidak ada yang cocok");
   await p.getByRole("button", { name: "Hapus Filter" }).click();
   flow.push(["Hapus Filter restores every treatment", /Chemical Peel[\s\S]*Facial Glow/.test(await main())]);
+  // Minta Produk Lagi (0654): choose, see what it comes to, send; then the page waits for the clinic and offers no second one
+  const again = p.getByRole("button", { name: "Tambah Krim Pelembap Malam" });
+  await again.click(); await again.click();
+  await p.getByRole("button", { name: "Tambah Tabir Surya SPF 50 PA++++" }).click();
+  // by keyboard down to none and back: the button that goes out keeps the focus
+  const less = p.getByRole("button", { name: "Kurangi Tabir Surya SPF 50 PA++++" });
+  await less.focus(); await p.keyboard.press("Enter"); await p.keyboard.press("Enter");
+  flow.push(["products again: at none the button is out and still has the focus", (await less.getAttribute("aria-disabled")) === "true" && (await p.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Kurangi Tabir Surya SPF 50 PA++++"]);
+  await p.getByRole("button", { name: "Tambah Tabir Surya SPF 50 PA++++" }).click();
+  flow.push(["products again: the sum of what is chosen, paid at the clinic", /Perkiraan Rp500\.000, dibayar saat mengambil/.test(await main())]);
+  for (const w of [390, 820, 1180, 1440]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(150); await measure(p, `minta-produk-${w}`, `minta-produk-${w}`); }
+  await p.getByRole("button", { name: "Kirim Permintaan" }).click();
+  await p.getByText("Permintaan produk Anda sudah terkirim.", { exact: false }).waitFor();
+  flow.push(["the request stands under Tulis ke Klinik with its products and the branch, waiting", /Minta produk\s*2 Krim Pelembap Malam, 1 Tabir Surya SPF 50 PA\+\+\+\+\. Diambil di Cabang Kemang\.[\s\S]*Menunggu klinik/.test(await main())
+    && (await p.getByRole("button", { name: "Tambah Krim Pelembap Malam" }).count()) === 0]);
   // empty: the defensive state (verified, no instruction to show)
   await p.goto(`${BASE}/aftercare/${L.empty}`);
   await p.getByLabel("Kode dari WhatsApp").fill(seed.knownCode);

@@ -266,6 +266,26 @@ try {
   flow.push(["the struk names the manual QRIS reference and amount", /QRIS \(Ref 412345678901\)\s*Rp222\.000/.test(await main(fo.p))]);
   report.qrisStruk = fo.p.url().replace(BASE, "");
 
+  // Minta Produk Lagi (0654): what a patient asked for from her own page is answered here and opens as a tagihan with her name on it.
+  await fo.p.goto(`${BASE}/jadwal/permintaan-pasien`);
+  await fo.p.getByRole("link", { name: "Jual di Kasir Ayu Pratiwi" }).waitFor();
+  flow.push(["the request names the products and the words of the patient", /2 Tabir Surya SPF 50, 1 Masker Lama/.test(await main(fo.p)) && /Diambil sepulang kerja/.test(await main(fo.p))]);
+  await layouts(fo.p, "/jadwal/permintaan-pasien", "permintaan-produk");
+  await fo.p.getByRole("link", { name: "Jual di Kasir Ayu Pratiwi" }).click();
+  const askedForm = fo.p.getByRole("form", { name: "Jual cepat" });
+  await askedForm.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).waitFor();
+  const askedFor = await main(fo.p);
+  flow.push(["Jual Cepat opens with her name and two tubes, and says what cannot be sold", (await askedForm.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).evaluate((e: Element) => (e as HTMLInputElement).value)) === "2"
+    && /Permintaan Ayu Pratiwi dari Halaman Pasien/.test(askedFor) && /Tidak bisa dijual di sini sekarang: Masker Lama/.test(askedFor) && /RM-0000000072002/.test(askedFor)]);
+  await layouts(fo.p, fo.p.url().replace(BASE, ""), "jual-dari-permintaan");
+  // a search on the server keeps the sale of the request
+  await fo.p.goto(`${fo.p.url()}&cari=Serum`);
+  await fo.p.getByRole("search").getByLabel("Cari produk").fill("Tabir");
+  await fo.p.getByRole("search").getByRole("button", { name: "Cari" }).click();
+  await fo.p.waitForURL(/cari=Tabir/);
+  await askedForm.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).waitFor();
+  flow.push(["searching keeps the request's products and her name", /permintaan=/.test(fo.p.url()) && /Permintaan Ayu Pratiwi dari Halaman Pasien/.test(await main(fo.p))]);
+
   // E1-17 / HYG-AUDIT-17: Jual Paket for Dewi (no visit on the tagihan) with Maya BC as the closing BC, at 390 and 1440.
   const paket = `/kasir/paket-saldo/${seed.dewi}`;
   const one: [string, string[]][] = [];

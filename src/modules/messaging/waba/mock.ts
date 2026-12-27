@@ -28,15 +28,21 @@ export function mockWabaGraphPort(o: { statusStep?: () => StatusStep } = {}): Wa
     async exchangeCode(i) {
       guard();
       calls.push("exchangeCode");
-      if (!isFixture(i.code)) throw new Error("unknown recorded code");
-      const r = EXCHANGE[i.code];
+      // the console sends the clinic's business id, as to Meta; the recorded codes name a scenario
+      const code = isFixture(i.code) ? i.code : FIXTURE_CODES.find((c) => EXCHANGE[c].metaBusinessId === i.code && EXCHANGE[c].tokenKind !== "bsp_api_key");
+      if (!code) throw new Error("unknown recorded code");
+      const r = EXCHANGE[code];
       known.set(r.metaWabaId, { verification: r.businessVerificationStatus, limit: r.portfolioMessagingLimit });
-      return { ...r, accessToken: fixtureToken(i.code) };
+      return { ...r, accessToken: fixtureToken(code) };
     },
     async subscribeApp() {
       guard();
       calls.push("subscribeApp");
       return { subscribed: true };
+    },
+    async checkNumber() {
+      guard();
+      calls.push("checkNumber");
     },
     async registerNumber(i) {
       guard();

@@ -11,7 +11,7 @@ import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { rupiah } from "../../tagihan/labels";
 import { type LifecycleRequestRow, listLifecycle } from "../../../../modules/vendor/lifecycle/lifecycle";
-import { consoleWaba, wabaConnectable } from "../../../../modules/messaging/waba/console";
+import { consoleWaba, wabaAppNumbers, wabaConnectable } from "../../../../modules/messaging/waba/console";
 import { NUMBER_STATE, WABA_STATE } from "../../../(app)/pesan/labels";
 import { clinicNames } from "../../../../modules/vendor/tenants/names";
 import { tenantDetail } from "../../../../modules/vendor/tenants/tenants";
@@ -133,7 +133,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
           />
         )}
         {waba && (
-          <WhatsappSection tenantId={t.id} clinic={name} connectable={wabaConnectable()} running={t.state === "onboarding" || t.state === "live"} mayChange={t.my_roles.some((r) => r === "platform_owner" || r === "onboarding")}
+          <WhatsappSection tenantId={t.id} clinic={name} connectable={wabaConnectable()} appNumbers={wabaAppNumbers()} running={t.state === "onboarding" || t.state === "live"} mayChange={t.my_roles.some((r) => r === "platform_owner" || r === "onboarding")}
             v={{ connected: waLive, state: waba.waba ? WABA_STATE[waba.waba.state] ?? "Belum terhubung" : "Belum terhubung",
               note: waLive && waba.waba?.restriction ? "Meta sedang membatasi WhatsApp klinik ini. Owner sudah diberi tahu." : !waLive && waba.waba?.end_note ? `Diputuskan karena: ${waba.waba.end_note}` : null,
               verification: waLive ? { unverified: "Belum", pending: "Sedang diperiksa Meta", verified: "Sudah" }[waba.waba!.verification] ?? null : null,

@@ -244,7 +244,9 @@ try {
   await d.waitForTimeout(1700); // a button rests while its result stands (layer-press.ts)
   await mf2.getByRole("button", { name: "Tambah Titik" }).click(); // no point chosen: the folded position opens and takes the focus
   await mf2.getByLabel("Posisi dari kiri").waitFor();
-  const unfolded = await mf2.getByLabel("Posisi dari kiri").evaluate((el: HTMLElement) => el === document.activeElement);
+  // the focus follows a frame after the field unfolds
+  let unfolded = false;
+  for (let i = 0; i < 20 && !unfolded; i++) { unfolded = await mf2.getByLabel("Posisi dari kiri").evaluate((el: HTMLElement) => el === document.activeElement); if (!unfolded) await d.waitForTimeout(50); }
   await mf2.getByLabel("Posisi dari kiri").fill("500");
   await mf2.getByLabel("Posisi dari atas").fill("300");
   await pickOption(mf2.getByRole("radiogroup", { name: "Jenis titik" }), "tindakan");

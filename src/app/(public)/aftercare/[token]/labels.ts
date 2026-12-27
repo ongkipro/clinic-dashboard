@@ -26,7 +26,7 @@ export const CAN_TEXT: Record<Exclude<Can, "self" | "deposit">, (hours: number) 
   late: (h) => `Jadwal ini kurang dari ${h} jam lagi, jadi perubahan lewat klinik. Kirim permintaan di bawah. Bila mendesak, hubungi klinik langsung.`,
 };
 export const STATE_TEXT: Record<PageAppointment["state"], string> = { held: "Menunggu DP", booked: "Terjadwal", confirmed: "Anda sudah memastikan datang" };
-export const REQUEST_TEXT: Record<RequestKind, string> = { pindah: "Minta pindah jadwal", batal: "Minta batal", tanya: "Pertanyaan", keluhan: "Keluhan", datang: "Dokter meminta Anda datang" };
+export const REQUEST_TEXT: Record<RequestKind, string> = { pindah: "Minta pindah jadwal", batal: "Minta batal", tanya: "Pertanyaan", keluhan: "Keluhan", datang: "Dokter meminta Anda datang", produk: "Minta produk" };
 export const PARTS = [{ value: "pagi", label: "Pagi" }, { value: "siang", label: "Siang" }, { value: "sore", label: "Sore" }];
 
 /** The questions before a visit, in the kinds of the intake (PR-9). `no`: the text that is stored for "Tidak", as the intake writes it. */

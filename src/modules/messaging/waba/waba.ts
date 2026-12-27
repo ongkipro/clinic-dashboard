@@ -1,4 +1,4 @@
-// WABA onboarding (PR-27, TD-20, TD-21, W-01…W-09; T-089, migration 0104, DEC-101). The app drives the Graph port (the mock by default; DEC-082),
+// WABA onboarding (PR-27, TD-20, TD-21, W-01…W-09; T-089, migration 0104, DEC-101). The app drives the Graph port (Meta once WHATSAPP_* is set, else the mock; DEC-374),
 // seals the business token and each number's two-step PIN with the tenant DEK (`waba.token`, `waba.pin`) and passes the recorded result to the
 // definers, which decide authority (owner, admin_pusat; configuration), state (TD-20) and the number cap (W-07). No secret plaintext ever reaches
 // SQL, a log, an event or a reply.
@@ -9,6 +9,7 @@ import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKey
 import { keysOf, requireKekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { bindDeployEnv } from "../../payments/payments";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import { configuredWabaPort, wabaPortKind } from "./live";
 import { mockWabaGraphPort } from "./mock";
 import type { OnboardingChannel, WabaGraphPort } from "./port";
 import { refusals } from "../../refusals";
@@ -19,7 +20,11 @@ export const { call } = refusals(WabaError, KNOWN);
 const TOKEN = "waba.token";
 const PIN = "waba.pin";
 let defaultPort: WabaGraphPort | null = null;
-const portOr = (p?: WabaGraphPort) => p ?? (defaultPort ??= mockWabaGraphPort());
+const portOr = (p?: WabaGraphPort) => p ?? (defaultPort ??= configuredWabaPort() ?? mockWabaGraphPort());
+const bindPort = async (db: pg.ClientBase) => {
+  await bindDeployEnv(db);
+  await db.query(`select set_config('app.waba_port', $1, true)`, [wabaPortKind()]);
+};
 
 // The tenant keys for the WABA secrets (r1 P1-1): the existing ones, else version 1 through waba_data_key_ensure (owner/admin_pusat).
 export async function ensureWabaTenantKeys(db: pg.ClientBase, r: KekRing, tenantId: string): Promise<TenantKeys> {
@@ -60,7 +65,7 @@ export async function startWabaSignup(db: pg.ClientBase, key: string, o: { onboa
 // Complete the signup: exchange the code, subscribe the app, seal the token, record it (TD-20 acceptance).
 export async function completeWabaSignup(db: pg.ClientBase, wabaId: string, code: string, o: { port?: WabaGraphPort; onboardingChannel?: OnboardingChannel } = {}) {
   await assertProductionGoLive(db);
-  await bindDeployEnv(db);
+  await bindPort(db);
   const port = portOr(o.port);
   const ex = await port.exchangeCode({ code, onboardingChannel: o.onboardingChannel ?? "cloud_api" });
   const sub = await port.subscribeApp({ metaWabaId: ex.metaWabaId, accessToken: ex.accessToken });
@@ -81,7 +86,7 @@ export type AddNumberResult =
 export async function addWaNumber(db: pg.ClientBase, key: string, wabaId: string,
   n: { branchId?: string | null; phoneNumber: string; phoneNumberId: string; isCoexistence?: boolean; historySyncEnabled?: boolean }, o: { port?: WabaGraphPort } = {}): Promise<AddNumberResult> {
   await assertProductionGoLive(db);
-  await bindDeployEnv(db);
+  await bindPort(db);
   const r = requireKekRing();
   const keys = await ensureWabaTenantKeys(db, r, await tenantOf(db));
   const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -121,7 +126,7 @@ export async function addWaNumber(db: pg.ClientBase, key: string, wabaId: string
 // Sync the WABA's status (verification, the portfolio limit, display names, quality) from the port.
 export async function syncWabaStatus(db: pg.ClientBase, wabaId: string, o: { port?: WabaGraphPort } = {}) {
   await assertProductionGoLive(db);
-  await bindDeployEnv(db);
+  await bindPort(db);
   const st = await wabaStatus(db);
   if (!st.waba || st.waba.id !== wabaId) throw new WabaError("ERR_NOT_FOUND", "waba not found");
   if (st.waba.state === "revoked") throw new WabaError("ERR_VERSION_CONFLICT", "waba_revoked");
@@ -135,7 +140,7 @@ export async function syncWabaStatus(db: pg.ClientBase, wabaId: string, o: { por
 // BSP fallback → Cloud API (W-09, TD-27): a new Embedded Signup code; the BSP token revoked, ids and routes kept.
 export async function migrateWabaToCloudApi(db: pg.ClientBase, wabaId: string, code: string, o: { port?: WabaGraphPort } = {}) {
   await assertProductionGoLive(db);
-  await bindDeployEnv(db);
+  await bindPort(db);
   const port = portOr(o.port);
   const ex = await port.exchangeCode({ code, onboardingChannel: "cloud_api" });
   await port.subscribeApp({ metaWabaId: ex.metaWabaId, accessToken: ex.accessToken });
