@@ -6,12 +6,15 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 
 ## Now
 
-State of 2026-12-27, 04:45 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
+State of 2026-12-27, 11:45 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- `main` = `e4c36d58` (PR 45, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
+- `main` = `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
   same tree, run `52010238706`. Three runs before it failed on tests and on the restore drill script, not on the app: a test that took more locks than a default PostgreSQL has, a time limit
-  too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed, staging runs an older `main`, and `RELEASE.md` is `DRAFT`.
+  too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed and `RELEASE.md` is `DRAFT`.
+- **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
+  and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
+  `stg-klinik.klinikmu.id`, which has no DNS record. No image of before `0184` can be put back on this database.
 - PR 45 brought the system review and rebuild of 2026-12-15 to 2026-12-27 (branch `audit-integ`): about 4,150 changed files, migrations `0187` to `0646`
   (645 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
   (`DEC-259` to `DEC-366`), money and clinical corrections, the new look, the vendor console, own addresses of clinic sites, custom site designs,
@@ -20,8 +23,8 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   and without the documentation repository, promotion check and code map clean; the eight Vitest shards with the restore drill, isolation and RLS without a failure. Each shard was also
   run on four cores against a PostgreSQL with a password, as on a CI runner: the longest took 9 minutes of the 30 allowed. That run found two faults the usual local run hides (repaired:
   `0645_ledger_post_meets`, and two test files that signed in as the owner without a password).
-- **Browser.** The same tree: all 110 planned runs of the browser specs (`scripts/ui-nightly.sh`) without a failure, on a local machine; the nightly workflow itself has not run on this
-  code yet. `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
+- **Browser.** The same tree: all 110 planned runs of the browser specs (`scripts/ui-nightly.sh`) without a failure, on a local machine; the nightly workflow on GitHub is green too
+  (run `52048452961`, on PR 47, which repaired two specs that waited without a limit). `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
   Produk Belum Ditagih for a prescription medicine.
 - **Dependencies.** `pnpm audit --prod` finds nothing. With the development tools one moderate finding stays: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
 - **Outside review.** The reviewer is another AI model behind a command line, not a person. By the review map of 27 December, 00:15, it had read the present text of 2,380 of 2,402 database
