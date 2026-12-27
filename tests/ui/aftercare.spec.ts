@@ -25,9 +25,10 @@ const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { links: { r
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [], thirdParty: [] };
 const flow = report.flow as [string, unknown][];
-type Locator = { first(): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
+type Locator = { first(): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; focus(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
   getAttribute(n: string): Promise<string | null> };
 type Page = {
+  keyboard: { press(k: string): Promise<void> };
   goto(u: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
