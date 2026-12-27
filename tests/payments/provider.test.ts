@@ -70,12 +70,13 @@ describe("the data of the provider", () => {
     const p = { provider_name: "Penyedia Lain", mode: "sandbox", channels: ["qris"], fees: {}, paper_state: "none" };
     for (const keys of [{ secret_key: SECRET }, { secret_key: 1 }, { secret_key: { v: "v1.1.a.b.c" } }]) expect(await raw(p, keys)).toBe("ERR_INVALID_INPUT: key");
     for (const fees of [{ qris: { bps: "0", flat: "0" } }, { qris: 1 }]) expect(await raw({ ...p, fees })).toBe("ERR_INVALID_INPUT: fees");
-    for (const x of [{ provider_name: { x: 1 } }, { provider_name: "\t\n" }, { provider_name: "Nama\nLain" }, { settle_days: "1" }, { settle_days: 1.5 }, { agreement_on: "2026-02-31" }, { agreement_on: "besok" }, { agreement_on: "2101-01-01" }, { channels: [1] }, { note: 5 }])
+    for (const x of [{ provider_name: { x: 1 } }, { provider_name: "\t\n" }, { provider_name: "Nama\nLain" }, { settle_days: "1" }, { settle_days: 1.5 }, { agreement_on: "2026-02-31" }, { agreement_on: "besok" }, { agreement_on: "2101-01-01" }, { channels: [1] }, { note: 5 }, { note: "a\u001bb" }])
       expect(await raw({ ...p, ...x })).toBe("ERR_INVALID_INPUT: field");
     expect(await raw(p, { other: null })).toBe("ERR_INVALID_INPUT: shape");
     expect(await raw({ ...p, tenant_id: w.A.tenantId })).toBe("ERR_INVALID_INPUT: shape");
     for (const fees of [{ va: { bps: 1, flat: 0 } }, { qris: { bps: 1001, flat: 0 } }, { qris: { bps: -1, flat: 0 } }, { qris: { bps: 1.5, flat: 0 } }, { qris: { bps: 1 } }]) expect(await raw({ ...p, fees })).toBe("ERR_INVALID_INPUT: fees");
     for (const x of [{ mode: "live" }, { account_no: "12 34" }, { settle_days: 31 }, { channels: ["cash"] }, { provider_name: "" }]) expect(await raw({ ...p, ...x })).toBe("ERR_INVALID_INPUT: field");
+    expect(await raw({ ...p, note: "satu\r\n\tdua" })).toBe("ok"); // a note may have lines
   });
   it("a suspended clinic reads its data and changes nothing", async () => {
     await w.h.admin.query(`update tenants_registry set lifecycle_state = 'suspended' where id = $1`, [w.B.tenantId]);

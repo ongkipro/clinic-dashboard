@@ -94,7 +94,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_each(p - '{channels,fees}'::text[]) f
               WHERE jsonb_typeof(f.value) <> 'null' AND CASE f.key WHEN 'settle_days' THEN jsonb_typeof(f.value) <> 'number' OR (f.value #>> '{}') !~ '^[0-9]{1,2}$'
                       WHEN 'agreement_on' THEN jsonb_typeof(f.value) <> 'string' OR (f.value #>> '{}') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                      ELSE jsonb_typeof(f.value) <> 'string' OR (f.key <> 'note' AND (f.value #>> '{}') ~ '[[:cntrl:]]') END)
+                      ELSE jsonb_typeof(f.value) <> 'string' OR (CASE f.key WHEN 'note' THEN translate(f.value #>> '{}', E'\t\r\n', '') ELSE f.value #>> '{}' END) ~ '[[:cntrl:]]' END)
      OR EXISTS (SELECT 1 FROM jsonb_array_elements(p -> 'channels') c(j) WHERE jsonb_typeof(c.j) <> 'string') THEN
     RAISE EXCEPTION 'ERR_INVALID_INPUT: field' USING ERRCODE = '22023';
   END IF;
