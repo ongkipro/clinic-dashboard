@@ -13,6 +13,7 @@ import { ack, openCount, raise } from "../../src/modules/notifications/notificat
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 const io = vi.hoisted(() => ({ rc: null as unknown, app: null as unknown, stored: [] as string[] }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: (_: string, v: string) => void io.stored.push(v), get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("../../src/modules/org/context/store", () => ({ CONTEXT_COOKIE: "clinic_context", requestContext: async () => io.rc, appPool: async () => io.app }));
