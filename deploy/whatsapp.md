@@ -30,6 +30,8 @@ PRIV-15); never add a treatment, diagnosis or product name to a template.
 |---|---|---|---|
 | `kode_otp` | Authentication | public booking OTP (PR-6) on the platform number | `{{1}}` = 6-digit code |
 | `pengingat_janji` | Utility | appointment reminder (PR-31, per clinic WABA) | `{{1}}` patient name, `{{2}}` "Klinik – Cabang, Senin 5 Januari 2027 pukul 10:00" |
+| `konfirmasi_janji` | Utility | one message when a booking is made (0649, per clinic WABA); optional: without it nothing is sent | as `pengingat_janji` |
+| `tagihan_kunjungan` | Utility | Kasir, Kirim Tagihan (PR-15, 0652, per clinic WABA); optional: without it Kasir says the template is missing | `{{1}}` patient name, `{{2}}` invoice number(s), `{{3}}` "Rp400.000", `{{4}}` "kasir Cabang Utama" |
 | `perawatan_anda` | Utility | aftercare link (PR-70, per clinic WABA) | `{{1}}` patient name, `{{2}}` "Klinik – Cabang", `{{3}}` link path `/aftercare/<token>` |
 
 **`kode_otp`** — Authentication templates have fixed, Meta-localised text (it cannot be typed). Choose: delivery **Copy code**,
@@ -47,6 +49,23 @@ Halo {{1}}, kami mengingatkan janji Anda di {{2}}. Balas KONFIRMASI untuk hadir 
 Quick-reply buttons: `Konfirmasi`, `Ubah Jadwal` (the webhook maps the tap to the appointment, T-095). Sample values for review:
 `Rina`, `Klinik Contoh – Cabang Utama, Senin 5 Januari 2027 pukul 10:00`.
 
+**`konfirmasi_janji`** (body, exact text):
+
+```
+Halo {{1}}, janji Anda sudah kami catat di {{2}}. Balas UBAH JADWAL bila waktunya perlu diganti.
+```
+
+Quick-reply button: `Ubah Jadwal`. No `Konfirmasi` button here: whether the patient comes is asked by the reminder. Sample values as above.
+
+**`tagihan_kunjungan`** (body, exact text):
+
+```
+Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Balas pesan ini bila ada yang ingin ditanyakan.
+```
+
+No link: no page shows a patient her unpaid bill until online payment of invoices exists (DEC-373). Sample values: `Rina`, `INV-0001`, `Rp400.000`,
+`kasir Cabang Utama`.
+
 **`perawatan_anda`** (body, exact text; replace `<BOOKING_HOST>` with the real booking host before submitting):
 
 ```
@@ -57,7 +76,7 @@ Sample values: `Rina`, `Klinik Contoh – Cabang Utama`, `/aftercare/contohtoken
 host, switch to a URL button with base `https://<BOOKING_HOST>/aftercare/{{1}}` — that needs a code change (the param today is the
 whole path), so ask engineering first.
 
-The clinic templates (`pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
+The clinic templates (`konfirmasi_janji`, `pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
 (Embedded Signup, T-089). With all five variables set, the worker's queue, the replies from Pesan and the photos patients send go
 through the Cloud API with the clinic's own token; messages that waited too long are skipped, never sent late (0451). Not built:
 the live Embedded Signup adapter (`WabaGraphPort`), so no clinic can get a real token yet, and its sends have nothing to go out with.

@@ -117,7 +117,7 @@ const wait = async (env: IsolationEnv, v: Seed) => {
 // and B's WhatsApp with the bill template (Kirim Tagihan WhatsApp; mock Graph port, never a live call).
 const BILL_TEMPLATES = [...RECORDED_TEMPLATES,
   { name: "tagihan_kunjungan", language: "id", category: "utility" as const, status: "approved" as const,
-    body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Rincian: {{5}}", paramCount: 5 }];
+    body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Balas pesan ini bila ada yang ingin ditanyakan.", paramCount: 4 }];
 let waSeq = 0;
 // The tenant's live WABA: reuse another case file's (aftercare/pesan keep state on it); connect one only when none is live.
 async function waba(env: IsolationEnv, t: string, b: string) {

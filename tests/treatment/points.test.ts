@@ -363,5 +363,11 @@ describe("sums", () => {
     expect(materialGaps([p(4_000_000, "unit", "i")], [{ item_id: "i", unit: "vial", amount: 1 }])).toEqual([]);
     expect(materialGaps([p(300_000, "ml", "i")], [{ item_id: "i", unit: "ml", amount: 0.3 }])).toEqual([]);
     expect(materialGaps([p(4_000_000, "unit", "i")], [{ item_id: "i", unit: "IU", amount: 6 }])).toMatchObject([{ used: 6_000_000 }]);
+    // points without a product: compared with the one material of that unit, not when there are two or a named point has it
+    const toxin = { item_id: "i", unit: "U", amount: 1 };
+    expect(materialGaps([p(8_000_000, "unit")], [toxin, { item_id: "g", unit: "pcs", amount: 2 }])).toMatchObject([{ item_id: "i", micro: 8_000_000, used: 1_000_000 }]);
+    expect(materialGaps([p(1_000_000, "unit")], [toxin])).toEqual([]);
+    expect(materialGaps([p(8_000_000, "unit")], [toxin, { item_id: "j", unit: "IU", amount: 7 }])).toEqual([]);
+    expect(materialGaps([p(1_000_000, "unit", "i"), p(8_000_000, "unit")], [toxin])).toEqual([]);
   });
 });

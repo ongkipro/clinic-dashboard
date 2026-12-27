@@ -4523,6 +4523,41 @@
       "when": 1798100647000,
       "tag": "0647_sign_in_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 648,
+      "version": "7",
+      "when": 1798100648000,
+      "tag": "0648_plan_session_timing",
+      "breakpoints": true
+    },
+    {
+      "idx": 649,
+      "version": "7",
+      "when": 1798100649000,
+      "tag": "0649_booking_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 650,
+      "version": "7",
+      "when": 1798100650000,
+      "tag": "0650_deposit_charges",
+      "breakpoints": true
+    },
+    {
+      "idx": 651,
+      "version": "7",
+      "when": 1798100651000,
+      "tag": "0651_desk_deposit_hold",
+      "breakpoints": true
+    },
+    {
+      "idx": 652,
+      "version": "7",
+      "when": 1798100652000,
+      "tag": "0652_bill_message_without_link",
+      "breakpoints": true
     }
   ]
 }

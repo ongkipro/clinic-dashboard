@@ -56,6 +56,7 @@ import { OldSystemLine } from "../../pasien/impor/old-system";
 import { cameFor } from "../came-for";
 import { ownRead } from "../own-read";
 import { PlanPoints } from "../points-plan";
+import { planSessions } from "../../../../modules/clinical/plans/words";
 import { RoutinePart } from "../../pasien/[id]/rutinitas-part";
 import { ExamSpots } from "../../ruang/test-spot";
 import { StageResults } from "../../pasien/[id]/perkembangan-part";
@@ -63,7 +64,7 @@ import { pointPatterns } from "../../../../modules/clinical/exam/patterns";
 import { loadSheet, READERS } from "../data";
 import { answerText, DOCTOR_QUESTION, doctorQuestions, isNotKnown } from "../safety";
 import { given, NOTHING_LEFT, nothingLeft } from "../../../../modules/clinical/exam/plan-state";
-import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyAll, VerifyFact } from "../forms";
+import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, OpenExam, PlanCard, PointsToPlan, SendToKasir, SignExam, SoapForm, VerifyAll, VerifyFact } from "../forms";
 import { MediaPanel, PhotoCount } from "../_media/panel";
 import { ResepPanel } from "../resep";
 import { rxUses } from "../../../../modules/pharmacy/pharmacy";
@@ -385,6 +386,7 @@ async function Body({ params, searchParams }: Props) {
             <Section id="peta-h" title="Peta Wajah & Tubuh">
               <FaceMap ids={ids} marks={exam.marks} catalog={d.catalog} editable={editable} />
               {editable && <PlanPoints ctx={d.ctx} exam={exam.id} marks={exam.marks} catalog={d.catalog} patterns={patterns} />}
+              {editable && planning && <PointsToPlan ids={ids} marks={exam.marks} plans={plans} catalog={d.catalog} />}
               <Suspense fallback={null}><PastSessions ctx={d.ctx} visit={visit.id} exam={editable ? exam.id : undefined} /></Suspense>
             </Section>
           )}
@@ -506,7 +508,8 @@ async function Body({ params, searchParams }: Props) {
           {plans.map((p) => {
             // The consent requirement per plan (17:130); only a plan with items needs one.
             const consent = d.consents && p.items.length > 0 && d.consents[p.id] ? CONSENT_STATE[d.consents[p.id]] : undefined;
-            return ids ? <PlanCard key={p.id} ids={ids} plan={p} catalog={d.catalog} editable={planning} consent={consent} extra={running?.plans.find((x) => x.id === p.id)?.extra} goals={running?.goals} />
+            const own = running?.plans.find((x) => x.id === p.id);
+            return ids ? <PlanCard key={p.id} ids={ids} plan={p} catalog={d.catalog} editable={planning} consent={consent} extra={own?.extra} goals={running?.goals} sessions={own && running ? planSessions(own, running.given, running.booked, running.today) : []} />
               : <PlanCard key={p.id} ids={{ ctx: d.ctx, visit: visit.id, exam: visit.id }} plan={p} catalog={d.catalog} editable={false} consent={consent} />;
           })}
           {d.consents && plans.some((p) => p.items.length > 0) && (

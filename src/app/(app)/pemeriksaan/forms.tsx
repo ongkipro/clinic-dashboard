@@ -24,7 +24,7 @@ import type { CatalogOption } from "./data";
 import {
   formatDose, formatVital, ICD10, ICD10_LIST_PATTERN, ICD10_MAX, isNegated, isToxin, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, templateFields, TEMPLATE_LABEL, templatesOf, UNIT_LABEL, VITALS,
 } from "./labels";
-import { Outline } from "./point-map";
+import { doseText, Outline } from "./point-map";
 import { soapFormId } from "./part-ids";
 import { conditionFrom, planTitle } from "./plan-name";
 import { isNotKnown } from "./safety";
@@ -35,11 +35,13 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
-import { useTrackUnsaved, useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
+import { useTrackUnsaved, useUnsaved, useUnsavedRefusal, useUnsavedUnder } from "../../../components/ui/unsaved";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Key } from "../../../components/ui/form-key";
 import { Field } from "../../../components/ui/field";
-import { type Goals, longDay, type PlanExtra, stageDay, tooClose } from "../../../modules/clinical/plans/words";
+import { type Goals, longDay, type PlanExtra, type PlanSession, plusDays, shortDay, stageDay, tooClose } from "../../../modules/clinical/plans/words";
+import { pointTotals } from "../../../modules/treatment/point-sums";
+import { PlanTimeline } from "./plan-timeline";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -328,12 +330,15 @@ export const CORRECT_TOTP_HINT = "6 angka dari aplikasi autentikator. Boleh koso
 // `ask`: asked once before signing (ConfirmSubmit), e.g. a visit without plan items, since signing locks the plan.
 export function StepUpSign({ action, label, hint, children, editor, ask }: {
   action: (p: SignState, f: FormData) => Promise<SignState>; label: string; hint: string; children: React.ReactNode;
-  editor?: { form: string; save: string }; ask?: string;
+  editor?: { form: string; save: string; /** other editors whose ids begin with `under` */ also?: { under: string; save: string } }; ask?: string;
 }) {
   const [s, act, pending] = useActionState<SignState, FormData>(action, {});
   const id = useId();
-  const waiting = useUnsaved(editor?.form ?? "") && !!editor;
-  const refusal = useUnsavedRefusal(editor?.form ?? "");
+  const own = useUnsaved(editor?.form ?? "") && !!editor;
+  const other = useUnsavedUnder(editor?.also?.under ?? ""); // a second editor on the page that the signature locks as well
+  const waiting = own || other !== undefined;
+  const editing = editor && (own || !other ? { form: editor.form, save: editor.save } : { form: other, save: editor.also!.save });
+  const refusal = useUnsavedRefusal(editing?.form ?? "");
   const box = useRef<HTMLFormElement>(null);
   const held = useRef(waiting);
   const focusInHold = useRef(false); // React fires no blur when the focused Simpan is removed with the box, so this stays set
@@ -354,7 +359,7 @@ export function StepUpSign({ action, label, hint, children, editor, ask }: {
           <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Simpan dulu supaya ikut ditandatangani.</p>
           {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
           {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
-          <Button type="submit" form={editor.form} variant="outline" className="justify-self-start">{editor.save}</Button>
+          <Button type="submit" form={editing!.form} variant="outline" className="justify-self-start">{editing!.save}</Button>
         </div>
       )}
       <TotpField id={id} hint={hint} />
@@ -375,7 +380,7 @@ export function SignExam({ ids, parts, items, late = false, closed = false }: { 
     items === 0 && !closed && "Belum ada item rencana perawatan. Setelah ditandatangani, rencana tidak dapat ditambah lagi di lembar ini.",
   ].filter(Boolean);
   return (
-    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan" }}
+    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan", also: { under: timingFormId(ids.exam), save: "Simpan Waktu" } }}
       ask={warn.length ? `${warn.join(" ")} Tetap tanda tangani?` : undefined}
       hint={"6 angka dari aplikasi autentikator. Boleh kosong bila Anda memasukkannya dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: " + (late ? "tidak ada masa koreksi, hanya adendum." : "koreksi dalam 2×24 jam, setelah itu hanya adendum.")}>
       <Hidden {...ids} /><input type="hidden" name="parts" value={parts} />
@@ -464,20 +469,20 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
         <FormSegmented value={view === "semua" ? "semua" : `lihat-${view}`} aria-labelledby={`${id}-vw`} className={PAIRS}
           onValueChange={(v) => { const next = v.replace(/^lihat-/, ""); setView(next); if (next !== "semua") setLayer(next); }}
           options={[{ value: "semua", label: "Semua" }, ...Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: `lihat-${k}`, label: v }))]} /></div>
-      <div className="grid min-w-0 gap-4 @min-[44rem]:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-4 @min-[44rem]:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
         <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${numbered.length} titik${view === "semua" ? "" : `, ${shown.length} dengan jenis ${LAYER_LABEL[view].toLowerCase()}`}`} onClick={place}
-          className={`aspect-square w-full max-w-[320px] rounded-[var(--radius-group)] border border-border bg-muted/40 ${editable ? "cursor-crosshair" : ""}`}>
+          className={`aspect-square w-full max-w-[440px] rounded-[var(--radius-group)] border border-border bg-muted/40 ${editable ? "cursor-crosshair" : ""}`}>
           <Outline template={tpl} />
           {shown.map((m) => {
             const k = LAYER_MARK[m.layer] ?? LAYER_MARK.tindakan;
             return (
-              <g key={m.id}>
+              <g key={m.id} className="map-point">
                 <circle cx={m.x} cy={m.y} r="26" fill={k.fill} stroke={k.stroke} strokeWidth="6" strokeDasharray={k.dash} />
                 <text x={m.x} y={m.y + 11} textAnchor="middle" fontSize="32" fontWeight="700" fill={k.text}>{m.n}</text>
               </g>
             );
           })}
-          {pt && <circle cx={pt.x} cy={pt.y} r="26" fill="none" stroke="var(--tint)" strokeWidth="8" />}
+          {pt && <circle key={`${pt.x}-${pt.y}`} cx={pt.x} cy={pt.y} r="26" fill="none" stroke="var(--tint)" strokeWidth="8" className="map-point" />}
         </svg>
         <div className="grid min-w-0 content-start gap-3">
           {shown.length > 0 ? (
@@ -501,15 +506,19 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
             </div>
           ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
           {editable && (
-            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 border-t border-border pt-4">
+            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 border-t border-border pt-4"
+              // Saved without a point: the browser cannot show its message on a folded field, and the button would seem dead.
+              onInvalidCapture={(e) => { const fold = (e.target as HTMLElement).closest("details"); if (fold) fold.open = true; }}>
               <Hidden {...ids} /><Key /><input type="hidden" name="template" value={tpl} />
-              <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisinya dengan angka 0 sampai 1000.</p>
-              <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
+              <p className={hintCls}>{pt ? "Titik sudah dipilih di gambar. Isi keterangannya." : "Ketuk gambar untuk memilih titik, atau isi posisinya dengan angka."}</p>
+              <Disclosure summary="Posisi dengan angka">
+              <div className="grid min-w-0 grid-cols-2 items-start gap-2 pt-1">
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`} className={FIELD_LABEL}>Posisi dari kiri</label>
                   <FormInput id={`${id}-x`} lock="digits" maxLength={4} name="x" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" /></div>
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`} className={FIELD_LABEL}>Posisi dari atas</label>
                   <FormInput id={`${id}-y`} lock="digits" maxLength={4} name="y" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" /></div>
               </div>
+              </Disclosure>
               <div className="grid min-w-0 content-start gap-1"><span id={`${id}-l`} className="text-sm font-medium text-foreground">Jenis titik</span>
                 <FormSegmented
                   name="layer"
@@ -592,8 +601,8 @@ export function NewPlan({ ids, assessment }: { ids: Ids; assessment: string | nu
   );
 }
 
-export function PlanCard({ ids, plan, catalog, editable, consent, extra, goals }: {
-  ids: Ids; plan: Plan; catalog: CatalogOption[]; editable: boolean; consent?: { tone: StatusTone; label: string }; extra?: PlanExtra; goals?: Goals | null;
+export function PlanCard({ ids, plan, catalog, editable, consent, extra, goals, sessions = [] }: {
+  ids: Ids; plan: Plan; catalog: CatalogOption[]; editable: boolean; consent?: { tone: StatusTone; label: string }; extra?: PlanExtra; goals?: Goals | null; /** Jadwal sesi, for the doctor */ sessions?: PlanSession[];
 }) {
   const total = plan.items.reduce((a, i) => a + (i.refused || i.held ? 0 : i.line_total ?? 0), 0); // what the patient refuses is not sold
   // A plan goes on over several visits: beside its total, what the patient still has to pay of it.
@@ -629,44 +638,101 @@ export function PlanCard({ ids, plan, catalog, editable, consent, extra, goals }
       {plan.items.some((i) => i.line_total != null) && <p className={hintCls}>Harga cabang hari ini. Harga dikunci saat tagihan dibuat.</p>}
       {extra?.expected_result && <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Hasil yang masuk akal: ${extra.expected_result}`}</p>}
       {extra && tooClose({ ...plan, extra }, goals).map((x) => <p key={x} className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{x}</p>)}
-      {editable && extra && plan.items.length > 0 && <DetailsForm ids={ids} plan={plan.id} stages={stages} extra={extra} />}
+      <PlanTimeline sessions={sessions} />
+      {editable && extra && plan.items.length > 0 && <DetailsForm ids={ids} plan={plan} stages={stages} extra={extra} />}
       {editable && <AddItem ids={ids} plan={plan.id} catalog={catalog} next={(stages.at(-1) ?? 1)} />}
       {editable && <ClosePlan ids={ids} plan={plan.id} title={plan.title} />}
     </section>
   );
 }
-function DetailsForm({ ids, plan, stages, extra }: { ids: Ids; plan: string; stages: number[]; extra: PlanExtra }) {
+const timingFormId = (exam: string) => `waktu-${exam}-`;
+function DetailsForm({ ids, plan, stages, extra }: { ids: Ids; plan: Plan; stages: number[]; extra: PlanExtra }) {
   const [s, act] = useActionState<ExamState, FormData>(planDetailsAction, {});
+  const formId = `${timingFormId(ids.exam)}${plan.id}`;
+  const ref = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(formId, ref, s); // the signature locks the plan: it waits until the typed times are stored
   const typed = (k: string, now: string) => (s.error ? s.values?.[k] : undefined) ?? now;
+  const courses = plan.items.filter((i) => i.once && !i.refused && !given(i)); // more than one visit
+  const timed = Object.keys(extra.stage_weeks ?? {}).length > 0 || Object.keys(extra.session_days ?? {}).length > 0;
+  // The day a typed week falls on, so the doctor plans in dates without counting.
+  const [weeks, setWeeks] = useState<Record<number, string>>({});
   return (
-    <Disclosure summary="Jadwal tahap dan hasil">
-      <form action={act} key={`d${s.n ?? 0}`} aria-label="Jadwal tahap dan hasil" className="grid min-w-0 gap-3 pt-2">
-        <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
+    <Disclosure summary={timed ? "Ubah waktu perawatan" : "Atur waktu perawatan"} open={!timed}>
+      <form ref={ref} id={formId} action={act} key={`d${s.n ?? 0}`} aria-label="Waktu perawatan" className="grid min-w-0 gap-3 pt-2">
+        <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan.id} />
+        {stages.map((x) => {
+          const now = typed(`week_${x}`, String(extra.stage_weeks?.[x] ?? "")), week = weeks[x] ?? now;
+          const day = /^\d{1,3}$/.test(week) && Number(week) <= 156 ? shortDay(plusDays(extra.from, 7 * Number(week))) : null;
+          return (
+            <Field key={x} label={`Tahap ${x} mulai minggu ke`} optional help={day ? `Mulai ${day}` : undefined}>
+              {(c) => <FormInput {...c} lock="digits" maxLength={3} name={`week_${x}`} defaultValue={now} onChange={(e) => setWeeks((w) => ({ ...w, [x]: e.target.value }))} placeholder={x === 1 ? "Contoh: 0 untuk hari ini" : "Contoh: 4"} />}
+            </Field>
+          );
+        })}
+        {courses.map((i) => {
+          const least = extra.min_days?.[i.id];
+          return (
+            <Field key={i.id} label={`Jarak sesi ${i.name} (hari)`} optional help={least ? `${i.qty} sesi. Jarak dari klinik paling singkat ${least} hari.` : `${i.qty} sesi. Klinik belum menetapkan jaraknya.`}>
+              {(c) => <FormInput {...c} lock="digits" maxLength={3} name={`days_${i.id}`} defaultValue={typed(`days_${i.id}`, String(extra.session_days?.[i.id] ?? ""))} placeholder={least ? `Contoh: ${least}` : "Contoh: 28"} />}
+            </Field>
+          );
+        })}
         <Field label="Hasil yang masuk akal" optional help="Tampil di profil pasien untuk dokter dan BC.">{(c) => <textarea {...c} name="expected_result" rows={2} maxLength={500} defaultValue={typed("expected_result", extra.expected_result ?? "")} placeholder="Contoh: Bekas jerawat lebih samar setelah 3 sesi, tidak hilang seluruhnya" className={FIELD_TEXTAREA} />}</Field>
-        <div className="grid min-w-0 grid-cols-2 gap-3">
-          {stages.map((x) => <Field key={x} label={`Tahap ${x} mulai minggu ke`} optional>{(c) => <FormInput {...c} lock="digits" maxLength={3} name={`week_${x}`} defaultValue={typed(`week_${x}`, String(extra.stage_weeks?.[x] ?? ""))} placeholder="Contoh: 4" />}</Field>)}
-        </div>
-        <p className={hintCls}>{`Dihitung dari ${longDay(extra.from)}, hari rencana dibuat. Saat minggunya tiba dan belum ada janji, pasien masuk Tindak Lanjut.`}</p>
+        <p className={hintCls}>{`Minggu dihitung dari ${longDay(extra.from)}, hari rencana dibuat. Setelah ditandatangani, rencana ini tampil di Belum Dijadwalkan supaya front office membuat janjinya.`}</p>
         <FormNotice answer={s} />
-        <Button type="submit" variant="outline">Simpan Jadwal</Button>
+        <SubmitButton variant="outline">Simpan Waktu</SubmitButton>
       </form>
     </Disclosure>
   );
 }
-function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog: CatalogOption[]; next: number }) {
+// From the map to the plan: what the treatment points add up to, per product and unit, as one item of a plan. The dose is the one the doctor put on the
+// points, never a proposal; the doctor names the plan and the stage and presses the button.
+export function PointsToPlan({ ids, marks, plans, catalog }: { ids: Ids; marks: Mark[]; plans: Plan[]; catalog: CatalogOption[] }) {
+  const totals = pointTotals(marks.flatMap((m) => (m.layer === "tindakan" && m.dose_micro != null
+    ? [{ template: m.template, x: m.x, y: m.y, label: m.label, dose_micro: m.dose_micro, dose_unit: m.dose_unit!, item_id: m.catalog_version_id ?? undefined, name: catalog.find((c) => c.versionId === m.catalog_version_id)?.name }] : [])));
+  if (totals.length === 0) return null;
+  return (
+    <section aria-label="Dari peta ke rencana" className="grid min-w-0 gap-2 border-t border-border pt-4">
+      <h3 className="m-0 text-sm font-semibold">Dari peta ke rencana</h3>
+      {plans.length === 0 && <p className={hintCls}>Buat rencana dulu di bagian Rencana Perawatan, lalu dosis dari peta bisa dimasukkan ke sana.</p>}
+      {totals.map((t) => {
+        const can = catalog.some((c) => c.versionId === t.item_id && c.kind !== "material");
+        const has = plans.flatMap((p) => p.items.filter((i) => !i.refused && i.version_id === t.item_id && i.dose_unit === t.unit).map((i) => ({ plan: p.title, micro: i.dose_micro })));
+        const other = has.find((h) => h.micro !== t.micro);
+        const text = `${t.name ?? "Tanpa nama produk"}, ${doseText(t.micro, t.unit)} di ${t.points} titik`;
+        return (
+          <div key={`${t.item_id}:${t.unit}`} className="grid min-w-0 gap-1 rounded-lg border border-border p-3">
+            <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{text}</p>
+            {has.length > 0 && <p className={other ? "m-0 text-sm text-warning" : hintCls}>{other ? `Dosis di ${other.plan} ${doseText(other.micro!, t.unit)}, berbeda dengan peta. Hapus itemnya dari rencana, lalu masukkan lagi.` : `Sudah ada di ${has[0].plan}.`}</p>}
+            {plans.length > 0 && !has.length && <AddItem ids={ids} plans={plans} catalog={catalog} next={1} summary="Masukkan ke rencana" start={{ version: can ? t.item_id : undefined, dose: formatDose(t.micro), unit: t.unit }} />}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+function AddItem({ ids, plan, plans = [], catalog, next, summary = "Tambah item", start }: {
+  ids: Ids; plan?: string; /** to choose from, when `plan` is not given */ plans?: Plan[]; catalog: CatalogOption[]; next: number; summary?: string; start?: { version?: string; dose: string; unit: string };
+}) {
   const [s, act, pending] = useActionState<ExamState, FormData>(itemAction, {});
   const id = useId();
   // The unit is chosen, never proposed: "4 ml" of a toxin is another dose than "4 unit". Only a toxin has one unit it is always counted in.
   const [picked, setPicked] = useState<{ n?: number; version: string }>({ version: "" });
-  const version = picked.n === s.n && picked.version ? picked.version : s.values?.version ?? "";
+  const version = picked.n === s.n && picked.version ? picked.version : s.values?.version ?? start?.version ?? "";
+  // The dose from the map follows the map: what the doctor typed stands only for the total it was typed over, never for a later one.
+  const [dose, setDose] = useState<{ over?: string; text: string } | null>(null);
+  const [seen, setSeen] = useState(s.n ?? 0);
+  if ((s.n ?? 0) !== seen) { setSeen(s.n ?? 0); if (s.ok) setDose(null); }
   const of = catalog.find((c) => c.versionId === version);
   const toxin = !!of && isToxin(of);
   return (
-    <Disclosure summary="Tambah item">
+    <Disclosure summary={summary}>
       <form action={act} key={`i${s.n ?? 0}`} aria-label="Tambah item rencana" className="grid min-w-0 gap-3 pt-2">
-        <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
+        <Hidden {...ids} /><Key />{plan || plans.length === 1 ? <input type="hidden" name="plan" value={plan ?? plans[0].id} /> : (
+          <Field label="Rencana">{(c) => <FormSelect {...c} name="plan" required defaultValue={s.values?.plan ?? ""}><option value="" disabled>Pilih rencana</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</FormSelect>}</Field>
+        )}
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`} className={FIELD_LABEL}>Item katalog</label>
-          <FormCombobox id={`${id}-v`} name="version" required defaultValue={s.values?.version ?? ""} onValueChange={(v) => setPicked({ n: s.n, version: v })} searchPlaceholder="Cari produk atau layanan…">
+          <FormCombobox id={`${id}-v`} name="version" required defaultValue={s.values?.version ?? start?.version ?? ""} onValueChange={(v) => setPicked({ n: s.n, version: v })} searchPlaceholder="Cari produk atau layanan…">
             <option value="" disabled>Pilih layanan, produk atau paket</option>
             {catalog.filter((c) => c.kind !== "material").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
           </FormCombobox></div>
@@ -679,9 +745,9 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_9rem] gap-2">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`} className={FIELD_LABEL}>Dosis (opsional)</label>
-            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" defaultValue={s.values?.dose} placeholder="Contoh: 0,5" /></div>
+            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" value={dose && dose.over === start?.dose ? dose.text : start?.dose ?? ""} onChange={(e) => setDose({ over: start?.dose, text: e.target.value })} placeholder="Contoh: 0,5" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`} className={FIELD_LABEL}>Satuan</label>
-            <FormSelect id={`${id}-u`} name="dose_unit" key={toxin ? "toxin" : "other"} defaultValue={s.values?.dose_unit || (toxin ? "unit" : "")}>
+            <FormSelect id={`${id}-u`} name="dose_unit" key={toxin ? "toxin" : "other"} defaultValue={(s.values?.dose_unit ?? start?.unit) || (toxin ? "unit" : "")}>
               <option value="">Pilih satuan</option>
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect></div>

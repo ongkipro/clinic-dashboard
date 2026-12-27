@@ -10,9 +10,13 @@ import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/i
 import { saveRoutine } from "../../src/modules/clinical/routine/routine";
 import { aftercarePage, hashOf, otpHashOf, sendAftercareOtp, verifyAftercareOtp } from "../../src/modules/crm/aftercare/aftercare";
 import { answerRequest, endPageLinks, makePageLink, pageRequests, pageStatus, previsitAnswers, type MadeLink } from "../../src/modules/crm/patient-page/links";
-import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, pageFromBooking, sendAnswers } from "../../src/modules/crm/patient-page/page";
+import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, pageFromBooking, payDeposit, payments, practicePaid, sendAnswers } from "../../src/modules/crm/patient-page/page";
 import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { getPublicBookingSlots, requestPublicBookingOtp, verifyPublicBookingOtpAndBook } from "../../src/modules/public-site/booking/db";
+import type { KekRing } from "../../src/lib/keys/envelope";
+import { setKekRingForTests } from "../../src/lib/keys/runtime";
+import { mockSecret, sign } from "../../src/modules/payments/mock";
+import { enableMockPort, pageDeposits, receiveMockWebhook } from "../../src/modules/payments/payments";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { changeSetting } from "../../src/modules/settings/settings";
 import type { IsolationEnv } from "../isolation/case";
@@ -363,5 +367,122 @@ describe("the address the page writes to", () => {
     expect((await (await post(confirm, { [c1.name]: c1.value })).json()).ok).toBe(true);
     expect((await apt(id)).state).toBe("confirmed");
     expect((await post({ action: "delete", token: t1 }, { [c1.name]: c1.value })).status).toBe(400);
+  });
+});
+
+describe("Bayar DP from the page (0650)", () => {
+  const RING: KekRing = { current: 1, keys: new Map([[1, Buffer.alloc(32, 9)]]) };
+  const held = async (who: { id: string }) => book(who.id, { st: "held" });
+  const mine = async (who: { token: string; session: string }) => payments(w.app, who);
+  const money = async () => (await q(`select (select count(*) from booking_deposits)::int d, (select count(*) from receipts)::int r, (select count(*) from payments)::int p`))[0];
+  const charge = async (id: string) => (await q(`select * from deposit_charges where id = $1`, [id]))[0];
+  const send = async (c: Record<string, unknown>, o: { state?: string; amount?: number; event?: string; bad?: boolean } = {}) => {
+    const raw = JSON.stringify({ event_id: o.event ?? `uji_${key()}`, order_ref: c.order_ref, state: o.state ?? "paid", amount: o.amount ?? Number(c.amount), provider: c.provider, provider_account: c.provider_account, environment: c.environment });
+    const secret = mockSecret(w.A.tenantId, String(c.provider_account), 1)!;
+    return receiveMockWebhook(w.app, raw, o.bad ? sign(Buffer.alloc(32, 1), raw) : sign(secret, raw));
+  };
+  beforeAll(async () => { setKekRingForTests(RING); process.env.DEPLOY_ENV = "local"; });
+  afterAll(() => setKekRingForTests(undefined));
+
+  it("without a payment port nothing can be paid here; with it the held booking shows its DP, and pressing twice opens one payment", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt);
+    expect(await mine(who)).toEqual([]);
+    expect(await why(payDeposit(w.app, who, id))).toBe("ERR_VERSION_CONFLICT:pay_off");
+    await w.as(w.OWN, (db) => enableMockPort(db));
+    expect(await mine(who)).toMatchObject([{ appointment_id: id, due: 100_000, charge: null }]);
+    const c = await payDeposit(w.app, who, id);
+    expect(await payDeposit(w.app, who, id)).toBe(c);
+    expect(await mine(who)).toMatchObject([{ charge: { id: c, amount: 100_000, state: "pending", flag: null } }]);
+    expect(await charge(c)).toMatchObject({ is_simulated: true, channel: "qris", state: "pending" });
+  });
+
+  it("paid: the time is booked and it is never money; the same answer again changes nothing", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt), before = await money();
+    const c = await payDeposit(w.app, who, id);
+    expect(await practicePaid(w.app, who, c)).toBe("applied");
+    expect(await apt(id)).toMatchObject({ state: "booked", by: null });
+    expect(await practicePaid(w.app, who, c)).toBe("duplicate");
+    expect((await send(await charge(c))).outcome).toBe("duplicate"); // another event about the same payment
+    expect(await money()).toEqual(before);
+    expect((await mine(who))[0]).toMatchObject({ due: null, charge: { state: "paid", flag: null } });
+    expect((await q(`select count(*)::int n from domain_events where type = 'AppointmentBooked' and aggregate_id = $1`, [id]))[0].n).toBe(1);
+    expect((await w.as(w.FO, (db) => pageDeposits(db))).find((x) => x.id === c)).toMatchObject({ patient: { id: pt.id, name: "Pasien Halaman" }, amount: 100_000, flag: null, simulated: true });
+    const aud = await w.person(w.A, "auditor"); // the auditor reads without a name
+    expect((await w.as(aud, (db) => pageDeposits(db))).find((x) => x.id === c)?.patient).toMatchObject({ name: null, mrn: expect.stringMatching(/^\*\*\*/) });
+    expect(await why(payDeposit(w.app, who, id))).toBe("ERR_VERSION_CONFLICT:not_scheduled");
+  });
+
+  it("a forged signature, another amount and a failed payment book nothing", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt), c = await charge(await payDeposit(w.app, who, id));
+    expect(await send(c, { bad: true })).toEqual({ status: 401, outcome: "rejected_signature" });
+    expect((await send(c, { amount: 1 })).outcome).toBe("rejected_amount");
+    expect((await apt(id)).state).toBe("held");
+    expect((await send(c, { state: "failed" })).outcome).toBe("applied");
+    expect((await apt(id)).state).toBe("held");
+    const again = await payDeposit(w.app, who, id); // she may try again
+    expect(again).not.toBe(c.id);
+    expect(await practicePaid(w.app, who, again)).toBe("applied");
+  });
+
+  it("paid after the time was let go, or after the desk took the DP: flagged for the desk, the appointment stays as it is", async () => {
+    const pt = await patient(), who = await open(pt.id), late = await held(pt), c = await payDeposit(w.app, who, late);
+    await guardOff("appointments", () => q(`update appointments set hold_until = now() - interval '1 minute' where id = $1`, [late]));
+    expect(await practicePaid(w.app, who, c)).toBe("flagged");
+    expect((await apt(late)).state).toBe("held");
+    expect((await mine(who)).find((x) => x.appointment_id === late)?.charge?.flag).toBe("paid_after_expiry");
+    expect(await why(payDeposit(w.app, who, late))).toBe("ERR_VERSION_CONFLICT:hold_expired");
+    const other = await patient(), o = await open(other.id), id = await held(other), oc = await payDeposit(w.app, o, id);
+    await w.as(w.FO, (db) => receiveDeposit(db, key(), id, { method: "transfer", details: { bank: "BCA", reference: "TRF123456" } } as never));
+    expect(await practicePaid(w.app, o, oc)).toBe("flagged");
+    expect((await q(`select count(*)::int n from booking_deposits where appointment_id = $1`, [id]))[0].n).toBe(1);
+    const desk = await w.as(w.FO, (db) => pageDeposits(db));
+    expect(desk.slice(0, 2).map((x) => x.flag).sort()).toEqual(["paid_after_cash", "paid_after_expiry"]);
+    // the desk took the DP and the appointment has ended since: still money twice, not a payment after the hold
+    const third = await patient(), t = await open(third.id), gone = await held(third), tc = await payDeposit(w.app, t, gone);
+    await w.as(w.FO, (db) => receiveDeposit(db, key(), gone, { method: "transfer", details: { bank: "BCA", reference: "TRF123457" } } as never));
+    await guardOff("appointments", () => q(`update appointments set state = 'no_show', state_changed_by = $2, state_changed_at = now() where id = $1`, [gone, w.FO.staffId]));
+    expect(await practicePaid(w.app, t, tc)).toBe("flagged");
+    expect((await charge(tc)).review_flag).toBe("paid_after_cash");
+  });
+
+  it("the clinic changes its payment port: the open charge of the old one is closed and she pays with the new one", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt), old = await payDeposit(w.app, who, id);
+    await guardOff("payment_port_configs", () => q(`update payment_port_configs set active = false where tenant_id = $1`, [w.A.tenantId])).catch(() => q(`update payment_port_configs set active = false where tenant_id = $1`, [w.A.tenantId]));
+    await w.as(w.OWN, (db) => enableMockPort(db));
+    expect(await mine(who)).toMatchObject([{ due: 100_000, charge: null }]);
+    const now = await payDeposit(w.app, who, id);
+    expect(now).not.toBe(old);
+    expect((await charge(old)).state).toBe("expired");
+    expect(await practicePaid(w.app, who, now)).toBe("applied");
+    expect((await apt(id)).state).toBe("booked");
+  });
+
+  it("the desk list: another branch and another clinic see nothing of it, a doctor and Central CS are refused", async () => {
+    expect((await w.as(w.FO, (db) => pageDeposits(db))).length).toBeGreaterThan(0);
+    const there = await w.person(w.A, "fo_cashier", w.A.b2), B = await w.person(w.B, "owner");
+    expect(await w.as(there, (db) => pageDeposits(db))).toEqual([]);
+    expect(await w.as(B, (db) => pageDeposits(db))).toEqual([]);
+    for (const p of [w.DOC, CS]) expect(await why(w.as(p, (db) => pageDeposits(db))), p.role).toMatch(/^ERR_FORBIDDEN/);
+  });
+
+  it("only the patient's own booking behind her own session; never in production; the row refuses real money, deletion and a second payment", async () => {
+    const pt = await patient(), who = await open(pt.id), id = await held(pt), c = await payDeposit(w.app, who, id);
+    const other = await open((await patient("Pasien Lain")).id);
+    expect(await why(payDeposit(w.app, other, id))).toBe("ERR_NOT_FOUND:appointment not found");
+    expect(await why(practicePaid(w.app, other, c))).toBe("ERR_NOT_FOUND:charge not found");
+    expect(await mine(other)).toEqual([]);
+    expect(await why(payDeposit(w.app, { ...who, session: other.session }, id))).toBe("ERR_FORBIDDEN:session");
+    process.env.DEPLOY_ENV = "production";
+    try {
+      expect(await why(practicePaid(w.app, who, c))).not.toBe("ok");
+      expect((await send(await charge(c))).status).toBe(404);
+    } finally { process.env.DEPLOY_ENV = "local"; }
+    expect((await apt(id)).state).toBe("held");
+    const raw = (sql: string) => q(sql, [c]).then(() => "ok", (e) => e.code);
+    expect(await raw(`delete from deposit_charges where id = $1`)).toBe("42501");
+    expect(await raw(`update deposit_charges set amount = 1 where id = $1`)).toBe("42501");
+    expect(await raw(`insert into deposit_charges (tenant_id, branch_id, appointment_id, config_id, provider, provider_account, environment, channel, amount, order_ref, expires_at, is_simulated)
+      select tenant_id, branch_id, appointment_id, config_id, provider, provider_account, environment, channel, amount, 'ABCDEF01-' || repeat('a', 32), expires_at, false from deposit_charges where id = $1`)).toBe("23514");
+    for (const p of [CS, w.DOC]) expect(await w.as(p, (db) => db.query(`select 1 from deposit_charges`)).then((r) => r.rowCount, (e) => e.code), p.role).toBe("42501");
   });
 });

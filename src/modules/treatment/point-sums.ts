@@ -19,13 +19,17 @@ export function pointTotals(points: Point[]): Total[] {
 
 // The units a stock item may be kept in that mean the same as a dose unit; any other (vial, pcs) cannot be compared.
 const SAME: Record<string, string> = { unit: "unit", units: "unit", u: "unit", iu: "unit", ml: "ml", mg: "mg", cm2: "cm2", helai: "helai" };
-/** The products whose points add up to another amount than the material counted, both in micro-units. A unit that cannot be compared is left out. */
+/** The products whose points add up to another amount than the material counted, both in micro-units. A unit that cannot be compared is left out.
+ *  Points without a product name belong to the one material of that unit no named point claims; with two of them nobody can tell, so nothing is said. */
 export function materialGaps(points: Point[], used: Used[]): (Total & { used: number })[] {
-  return pointTotals(points).flatMap((t) => {
-    if (!t.item_id) return [];
-    const same = used.filter((u) => u.item_id === t.item_id && SAME[u.unit.toLowerCase()] === t.unit);
-    if (same.length === 0) return [];
+  const totals = pointTotals(points);
+  return totals.flatMap((t) => {
+    const comparable = used.filter((u) => SAME[u.unit.toLowerCase()] === t.unit);
+    const free = new Set(comparable.map((u) => u.item_id).filter((id) => !totals.some((x) => x.item_id === id)));
+    const item = t.item_id ?? (free.size === 1 ? [...free][0] : undefined);
+    const same = comparable.filter((u) => u.item_id === item);
+    if (!item || same.length === 0) return [];
     const counted = same.reduce((n, u) => n + Math.round(u.amount * 1_000_000), 0);
-    return counted === t.micro ? [] : [{ ...t, used: counted }];
+    return counted === t.micro ? [] : [{ ...t, item_id: item, used: counted }];
   });
 }

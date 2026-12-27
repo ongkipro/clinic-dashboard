@@ -389,6 +389,121 @@ describe("T-095 a reply that cannot be applied is retried whole (supervisor 2026
   });
 });
 
+describe("the confirmation of a new booking (0649)", () => {
+  // made at a WIB instant of these tests' far days; the booking writers stamp the machine's clock
+  const made = (ids: string[], at: Date) => paused(["appointments"], () => h.admin.query(`update appointments set created_at = $2 where id = any($1)`, [ids, at]));
+  const kinds = async (apt: string) => (await rem(apt)).map((x) => x.kind);
+
+  it("nothing goes out before the clinic has the approved template", async () => {
+    const pt = await patient(B, "Pasien Tanpa Templat");
+    const a = await appointment(B, pt.id, wib(70, 14, 0), BOWN, bsvc);
+    await made([a], wib(60, 10, 0));
+    expect(await runReminderScan(worker, wib(60, 10, 5))).toEqual({ queued: 0, refused: 0 });
+    expect(await rem(a)).toEqual([]);
+  });
+
+  it("one message per new booking, with neutral fields; Ubah Jadwal opens the task of the front office; the reminders follow on their days", async () => {
+    await h.admin.query(`insert into wa_templates (tenant_id, waba_id, name, language, category, status, body, param_count, command_key)
+      select tenant_id, waba_id, 'konfirmasi_janji', language, 'utility', 'approved', 'Halo {{1}}, janji Anda sudah kami catat di {{2}}. Balas UBAH JADWAL bila waktunya perlu diganti.', 2, 'tpl-konfirmasi'
+        from wa_templates where tenant_id = $1 and name = 'pengingat_janji' limit 1`, [A.tenantId]);
+    const pt = await patient(A, "Pasien Janji Baru");
+    const a = await appointment(A, pt.id, wib(70, 14, 0), DOC, svc);
+    await made([a], wib(60, 22, 0));
+    expect((await runReminderScan(worker, wib(60, 22, 5))).queued).toBe(0); // made at night: it waits for 07:00
+    expect(await runReminderScan(worker, wib(61, 7, 0))).toEqual({ queued: 1, refused: 0 });
+    expect(await runReminderScan(worker, wib(61, 7, 5))).toEqual({ queued: 0, refused: 0 }); // once
+    const port = mockInboxPort();
+    const sent: { name?: string; params?: string[] }[] = [];
+    await runOutboundDispatch(worker, { now: wib(61, 7, 6), port: { ...port, sendMessage: async (i: Parameters<typeof port.sendMessage>[0]) => { sent.push(i as never); return port.sendMessage(i); } } });
+    expect(sent.map((x) => x.params)).toEqual([["Pasien Janji Baru", "Klinik Cantik Sintetis – Kemang, Senin 17 Maret 2031 pukul 14:00"]]);
+    expect(JSON.stringify(sent)).toContain("konfirmasi_janji");
+    expect(JSON.stringify(sent)).not.toMatch(/Facial|Glow/);
+    const [r] = await rem(a);
+    await deliver(inboundButton({ wabaId: WA.metaWabaId, phoneNumberId: WA.pn }, { id: `wamid.RM${++seq}`, from: pt.phone, text: "Ubah Jadwal", contextId: r.provider_message_id, at: Math.floor(wib(61, 8).getTime() / 1000) }));
+    const [after] = await rem(a);
+    expect(after).toMatchObject({ kind: "booked", reply: "reschedule" });
+    expect((await h.admin.query(`select step, role_queue, state from followups where id = $1`, [after.followup_id])).rows[0]).toEqual({ step: "booked", role_queue: "cs", state: "open" });
+    expect((await apState(a)).state).toBe("booked");
+    await runReminderScan(worker, wib(69, 16, 0));
+    expect(await kinds(a)).toEqual(["booked", "h1"]);
+  });
+
+  it("a booking for tomorrow gets the confirmation today and no second message; its same-day reminder stays", async () => {
+    const pt = await patient(A, "Pasien Besok");
+    const a = await appointment(A, pt.id, wib(76, 15, 0), DOC, svc);
+    await made([a], wib(75, 16, 30));
+    expect((await runReminderScan(worker, wib(75, 16, 35))).queued).toBe(1);
+    expect((await runReminderScan(worker, wib(75, 17, 0))).queued).toBe(0);
+    expect(await kinds(a)).toEqual(["booked"]);
+    expect((await runReminderScan(worker, wib(76, 12, 0))).queued).toBe(1);
+    expect(await kinds(a)).toEqual(["booked", "same_day"]);
+  });
+
+  it("several sessions at once: one message, for the first; an old booking, one within 30 minutes and one who asked for a call get none", async () => {
+    const pt = await patient(A, "Pasien Rangkaian");
+    const s = [await appointment(A, pt.id, wib(110, 9, 0), DOC, svc), await appointment(A, pt.id, wib(96, 9, 0), DOC, svc), await appointment(A, pt.id, wib(124, 9, 0), DOC, svc)];
+    await made(s, wib(80, 10, 0));
+    const old = await appointment(A, (await patient(A, "Pasien Janji Lama")).id, wib(97, 9, 0), DOC, svc);
+    await made([old], wib(78, 9, 0));
+    const soon = await appointment(A, (await patient(A, "Pasien Sebentar Lagi")).id, wib(80, 10, 20), DOC, svc);
+    const call = await patient(A, "Pasien Pilih Telepon");
+    const c = await appointment(A, call.id, wib(98, 9, 0), DOC, svc);
+    await made([soon, c], wib(80, 10, 0));
+    await as(FO, (db) => setPatientWishes(db, key(), call.id, A.b1, null, { staffId: null, closedRoom: false, noCalls: false, reminder: "phone", special: false, note: null }));
+    await runReminderScan(worker, wib(80, 10, 1));
+    expect(await Promise.all([...s, old, c].map(kinds))).toEqual([[], ["booked"], [], [], []]);
+    expect(await kinds(soon)).not.toContain("booked");
+    await runReminderScan(worker, wib(80, 10, 6));
+    expect(await Promise.all(s.map(kinds))).toEqual([[], ["booked"], []]);
+  });
+
+  it("a booking that waited for its deposit is confirmed when the deposit came, also after more than a day", async () => {
+    const a = await appointment(A, (await patient(A, "Pasien Bayar DP")).id, wib(99, 9, 0), DOC, svc);
+    await made([a], wib(82, 9, 0));
+    expect((await runReminderScan(worker, wib(84, 9, 0))).queued).toBe(0);
+    // only the row the scan reads: its receipt is not this test's subject (replica skips the FK checks)
+    await h.admin.query(`set session_replication_role = replica`);
+    try {
+      await paused(["booking_deposits"], () => h.admin.query(`insert into booking_deposits (tenant_id, branch_id, appointment_id, patient_id, catalog_version_id, receipt_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as, received_at)
+        select tenant_id, branch_id, id, patient_id, catalog_version_id, gen_random_uuid(), 'transfer', 100000, 'exempt_medical', false, 100000, 0, 24, 'dp-konfirmasi', $2, 'fo_cashier', $3 from appointments where id = $1`, [a, FO.staffId, wib(84, 9, 30)]));
+    } finally { await h.admin.query(`reset session_replication_role`); }
+    expect((await runReminderScan(worker, wib(84, 9, 35))).queued).toBe(1);
+    expect(await kinds(a)).toEqual(["booked"]);
+  });
+
+  it("the second session stays without one when the first has begun; it gets its own when the first is too close to be confirmed", async () => {
+    const pt = await patient(A, "Pasien Dua Sesi");
+    const s = [await appointment(A, pt.id, wib(130, 14, 0), DOC, svc), await appointment(A, pt.id, wib(144, 14, 0), DOC, svc)];
+    await made(s, wib(130, 10, 0));
+    expect((await runReminderScan(worker, wib(130, 10, 5))).queued).toBe(1);
+    await runReminderScan(worker, wib(130, 14, 5));
+    expect((await kinds(s[0])).includes("booked")).toBe(true);
+    expect(await kinds(s[1])).toEqual([]);
+    const near = await patient(A, "Pasien Sesi Dekat");
+    const t = [await appointment(A, near.id, wib(150, 10, 20), DOC, svc), await appointment(A, near.id, wib(164, 10, 20), DOC, svc)];
+    await made(t, wib(150, 10, 0));
+    await runReminderScan(worker, wib(150, 10, 1));
+    expect((await kinds(t[0])).includes("booked")).toBe(false);
+    expect(await kinds(t[1])).toEqual(["booked"]);
+  });
+
+  it("two scans at once queue one message and both finish; a booking cancelled while they wait gets none", async () => {
+    const pt = await patient(A, "Pasien Dua Pemindai");
+    const a = await appointment(A, pt.id, wib(180, 9, 0), DOC, svc);
+    const gone = await appointment(A, (await patient(A, "Pasien Batal Saat Dipindai")).id, wib(181, 9, 0), DOC, svc);
+    await made([a, gone], wib(170, 9, 0));
+    // both scans have read their list and wait for the clinic's lock, held here
+    await h.admin.query("begin");
+    await h.admin.query(`select pg_advisory_xact_lock(hashtextextended('staff_access:' || $1::text, 0))`, [A.tenantId]);
+    const scans = [1, 2].map(() => worker.query(`select reminder_scan_tenant($1, $2) r`, [A.tenantId, wib(170, 9, 5)]).then((r) => r.rows[0].r.queued as number));
+    await expect.poll(async () => (await h.admin.query(`select count(*)::int n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0].n, { timeout: 5_000 }).toBe(2);
+    await paused(["appointments"], () => h.admin.query(`update appointments set state = 'cancelled', state_reason = 'Batal', state_changed_by = $2, state_changed_at = now() where id = $1`, [gone, FO.staffId]));
+    await h.admin.query("commit");
+    expect((await Promise.all(scans)).sort()).toEqual([0, 1]);
+    expect([await kinds(a), await kinds(gone)]).toEqual([["booked"], []]);
+  });
+});
+
 describe("T-095 guards, definers and tenants", () => {
   it("the definers refuse a bound connection and foreign keys; the reminder table is guarded; tenants see only their rows", async () => {
     expect(await as(FO, (db) => db.query(`select reminder_scan(null)`)).then(() => "ok", (e) => `raw:${e.code}`)).toBe("raw:42501");

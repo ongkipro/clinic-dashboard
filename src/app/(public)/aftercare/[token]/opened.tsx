@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 export const AskForm = dynamic(() => import("./forms").then((m) => m.AskForm));
 export const Instructions = dynamic(() => import("./forms").then((m) => m.Instructions));
 export const LeavePage = dynamic(() => import("./forms").then((m) => m.LeavePage));
+export const PayDeposit = dynamic(() => import("./forms").then((m) => m.PayDeposit));
 export const PrevisitForm = dynamic(() => import("./forms").then((m) => m.PrevisitForm));
 export const VisitActions = dynamic(() => import("./forms").then((m) => m.VisitActions));
 export const OnlineCheckForm = dynamic(() => import("./online-check").then((m) => m.OnlineCheckForm));

@@ -168,8 +168,13 @@ export function planMoreFront(clinic: World, t: ReturnType<typeof timeline>) {
     if (first) {
       const { planId } = await as(doc, (db) => createPlan(db, key(), examId, p.plan!.title, p.plan!.condition), o);
       const items = new Map<string, string[]>();
-      for (const [code, qty, stage] of p.plan!.items) items.set(code, [...(items.get(code) ?? []), (await as(doc, (db) => addPlanItem(db, key(), examId, planId, { stage, catalog_version_id: version(code), qty }), o)).itemId]);
-      await as(doc, (db) => setPlanDetails(db, key(), examId, planId, { expected_result: p.plan!.expected, stage_weeks: p.plan!.weeks }), o);
+      const days: Record<string, number> = {}; // four weeks between the sessions of a course
+      for (const [code, qty, stage] of p.plan!.items) {
+        const { itemId } = await as(doc, (db) => addPlanItem(db, key(), examId, planId, { stage, catalog_version_id: version(code), qty }), o);
+        items.set(code, [...(items.get(code) ?? []), itemId]);
+        if (code.startsWith("SVC-") && qty > 1) days[itemId] = 28;
+      }
+      await as(doc, (db) => setPlanDetails(db, key(), examId, planId, { expected_result: p.plan!.expected, stage_weeks: p.plan!.weeks, session_days: days }), o);
       plans.set(p.key, { planId, items });
     }
     if (spots.has(p.key) && x.service?.startsWith("SVC-LASER")) {

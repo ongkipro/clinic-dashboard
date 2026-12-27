@@ -46,7 +46,7 @@ const STEP: StepUp = stepUpForTests();
 // the WhatsApp bill template (BILL-22): synced from the mock adapter for these tests only (the shared recorded list is T-090's)
 const BILL_TEMPLATES = [...RECORDED_TEMPLATES,
   { name: "tagihan_kunjungan", language: "id", category: "utility" as const, status: "approved" as const,
-    body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Rincian: {{5}}", paramCount: 5 }];
+    body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Balas pesan ini bila ada yang ingin ditanyakan.", paramCount: 4 }];
 
 async function tenant(name: string): Promise<T> {
   const tenantId = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
@@ -179,7 +179,7 @@ describe("T-094 Scenario PR-15 receivable (WhatsApp bill fallback)", () => {
     expect(await why(as(FO, (db) => sendWhatsappBill(db, key(), s.v)))).toBe("ERR_VERSION_CONFLICT:unbilled_addition");
     const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: pid, visitId: s.v }));
     await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: filler, quantity: 1, planItemId: itemId }]));
-    // the WhatsApp bill through the mock adapter: amount, reference, payment channel and a link — never the treatment name
+    // the WhatsApp bill through the mock adapter: amount, reference, payment channel, never the treatment name
     const { outboundId } = await as(FO, (db) => sendWhatsappBill(db, key(), s.v));
     const sent: { templateName: string; params: string[]; to: string }[] = [];
     const port = { ...mockInboxPort(), sendMessage: async (i: { kind: string; templateName?: string; params?: string[]; to: string }) => {
@@ -191,7 +191,8 @@ describe("T-094 Scenario PR-15 receivable (WhatsApp bill fallback)", () => {
     expect(sent[0].templateName).toBe("tagihan_kunjungan");
     expect(sent[0].params[0]).toBe("Pasien Tagihan WA");
     expect(sent[0].params[2]).toBe("Rp400.000");
-    expect(sent[0].params[4]).toBe(`/tagihan/${s.v}`);
+    expect(sent[0].params).toHaveLength(4); // no link: no page shows a patient her unpaid bill (0652)
+    expect(sent[0].params.join(" ")).not.toContain(s.v);
     expect(sent[0].params.join(" ")).not.toMatch(/Filler|Facial|Kondisi|Program/);
     expect((await h.admin.query(`select state from outbound_messages where id = $1`, [outboundId])).rows[0].state).toBe("sent");
     // the unpaid visit stays blocked

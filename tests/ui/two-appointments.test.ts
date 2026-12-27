@@ -90,10 +90,20 @@ describe("Hari Ini, what the desk has to act on", () => {
 
 describe("Belum Dijadwalkan", () => {
   const row = { id: "k1", patient: { id: "p1", name: "Dewi Lestari", mrn: "RM-000123" }, branch_id: "b", branch: "Cabang Tebet", name: "Paket Glow 5x", left: 3, last_on: null, last_day: "2027-06-01", due_on: "2026-12-20", due: true, not_started: true };
-  const page = async (role: string, rows: unknown[] = [row]) => {
-    load.packs = { kind: "ok", ctx, role, total: rows.length, due: rows.length, rows };
-    return draw((await import("../../src/app/(app)/kasir/paket-saldo/belum-dijadwalkan/page")).default() as never);
+  const plan = { id: "c1", patient: row.patient, branch_id: "b", branch: "Cabang Tebet", title: "Program Flek", doctor: "dr. Uji", plan_item_id: "i1", item_id: "s1", service: "Laser Toning", stage: 1, left: 2, done: 1, qty: 3, due_on: "2026-12-20", due: true };
+  const page = async (role: string, rows: unknown[] = [row], list?: string) => {
+    load.packs = { kind: "ok", ctx, role, total: rows.length, due: rows.length, rows, plans: { running: 3, booked: 1, thinking: 1, total: 1, due: 1, rows: [plan] } };
+    return draw((await import("../../src/app/(app)/kasir/paket-saldo/belum-dijadwalkan/page")).default({ searchParams: Promise.resolve(list ? { daftar: list } : {}) }) as never);
   };
+  it("the plans of the doctors are the second list: how they stand, and the way to all sessions at once (0648)", async () => {
+    const desk = await page("fo_cashier", [row], "rencana");
+    expect(desk).toContain("3 rencana masih berjalan: 1 sudah punya janji, 1 belum dijadwalkan (1 sudah waktunya), 1 masih dipikirkan pasien.");
+    expect(desk).toContain("/jadwal/rangkaian?cabang=b&amp;pasien=p1&amp;dari=plan_i1_s1");
+    expect(desk).toContain("1 dari 3");
+    expect(await page("bc", [row], "rencana")).not.toMatch(/\/jadwal\//);
+    expect(await page("owner", [row], "rencana")).toContain("Cabang Tebet");
+    expect(await page("fo_cashier")).toContain("?daftar=rencana");
+  });
   it("leads the desk to Janji Baru with the patient, and the BC, who does not book, to the patient", async () => {
     const desk = await page("fo_cashier");
     expect(desk).toContain("/jadwal/rangkaian?cabang=b&amp;pasien=p1&amp;dari=package_k1"); // FF-8: three sessions left, planned together

@@ -1,5 +1,6 @@
 // Paket & Saldo data (UX-13; T-076). The database decides who reads: owner, finance and the auditor tenant-wide (masked
 // for the auditor), manager and FO/cashier at their active branch; admin pusat only Isi Paket.
+import { unscheduledPlans } from "../../../../modules/clinical/plans/plans";
 import { payoutOptions } from "../../../../modules/cashier/refunds/refunds";
 import { vatPaidPart } from "../../../../modules/tax/balance-vat";
 import "server-only";
@@ -143,5 +144,5 @@ export async function loadExtension(patient: string, pkg: string) {
 }
 /** Who reads Belum Dijadwalkan (package_unscheduled). */
 export const PLANNERS = new Set(["owner", "manager", "fo_cashier", "central_cs", "bc"]);
-export const loadUnscheduled = () => frame(PLANNERS, (db) => unscheduledPackages(db));
+export const loadUnscheduled = () => frame(PLANNERS, async (db) => ({ ...(await unscheduledPackages(db)), plans: await unscheduledPlans(db) }));
 export const loadExpiring = () => frame(EXTENDERS, (db) => expiringPackages(db));

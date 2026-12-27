@@ -6,10 +6,11 @@ import { Button } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { stateText } from "../../../../modules/clinical/exam/plan-state";
 import { patientPlans } from "../../../../modules/clinical/plans/plans";
-import { type Goals, goalLines, shortDay, nextStep, type PlanPart, planTotal, plusDays, rupiah, stageDay, stagesOf, tooClose, unitWord } from "../../../../modules/clinical/plans/words";
+import { type Goals, goalLines, shortDay, nextStep, planSessions, type PlanPart, type PlanSession, planTotal, plusDays, rupiah, stageDay, stagesOf, tooClose, unitWord } from "../../../../modules/clinical/plans/words";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { ownRead } from "../../pemeriksaan/own-read";
 import { when } from "../../templat/labels";
+import { PlanTimeline } from "../../pemeriksaan/plan-timeline";
 import { SilentItem, ThinkFirst } from "./rencana-forms";
 
 const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground";
@@ -22,7 +23,7 @@ export async function PlansPart({ ctx, patient, books }: { ctx: RenderedContext;
     <div className="grid min-w-0 gap-6">
       {d.goals && <ul aria-label="Harapan pasien" className="m-0 grid min-w-0 list-none gap-1 p-0 text-sm">{goalLines(d.goals).map((x) => <li key={x} className="[overflow-wrap:anywhere]">{x}</li>)}</ul>}
       {d.next && <p className="m-0 text-sm">{`Janji berikutnya ${when(d.next.starts_at, d.timezone)}, ${d.next.branch}.`}</p>}
-      {d.plans.map((p) => <OnePlan key={p.id} p={p} ctx={ctx} patient={patient} today={d.today} goals={d.goals} />)}
+      {d.plans.map((p) => <OnePlan key={p.id} p={p} ctx={ctx} patient={patient} today={d.today} goals={d.goals} sessions={planSessions(p, d.given, d.booked, d.today)} />)}
       <div className="flex min-w-0 flex-wrap gap-2 border-t border-border pt-4">
         {books && !d.next && d.plans.some((p) => nextStep(p)) && <Button asChild><Link href={`/jadwal/baru?pasien=${patient}`} className="no-underline"><CalendarPlus aria-hidden="true" />Buat Janji Tahap Berikutnya</Link></Button>}
         {books && d.plans.some((p) => nextStep(p)?.items.some((i) => i.kind === "service" && i.qty - (i.state?.done ?? 0) > 1)) && <Button asChild variant="outline"><Link href={`/jadwal/rangkaian?pasien=${patient}`} prefetch={false} className="no-underline"><CalendarDays aria-hidden="true" />Jadwalkan Rangkaian</Link></Button>}
@@ -39,7 +40,7 @@ export function stepText(p: PlanPart, today: string): string {
   return `Langkah berikutnya, tahap ${step.stage}${step.day ? (step.day <= today ? ", sudah waktunya" : `, mulai ${shortDay(step.day)}`) : ""}: ${step.items.map((i) => i.name).join(", ")}`;
 }
 
-function OnePlan({ p, ctx, patient, today, goals }: { p: PlanPart; ctx: RenderedContext; patient: string; today: string; goals: Goals | null }) {
+function OnePlan({ p, ctx, patient, today, goals, sessions }: { p: PlanPart; ctx: RenderedContext; patient: string; today: string; goals: Goals | null; sessions: PlanSession[] }) {
   const step = nextStep(p);
   const total = planTotal(p);
   const close = tooClose(p, goals);
@@ -55,6 +56,7 @@ function OnePlan({ p, ctx, patient, today, goals }: { p: PlanPart; ctx: Rendered
         {stepText(p, today)}
       </p>
       {close.length > 0 && <ul aria-label="Jarak tahap" className="m-0 grid list-none gap-1 p-0 text-sm text-warning">{close.map((x) => <li key={x}>{x}</li>)}</ul>}
+      <PlanTimeline sessions={sessions} />
       {stagesOf(p).map((s) => {
         const day = stageDay(p.extra, s);
         return (

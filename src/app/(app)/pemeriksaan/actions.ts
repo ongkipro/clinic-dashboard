@@ -344,7 +344,7 @@ async function plan(p: ExamState, f: FormData): Promise<ExamState> {
 }
 
 export async function itemAction(p: ExamState, f: FormData): Promise<ExamState> {
-  return keepTyped(await planItem(p, f), f, ["version", "stage", "qty", "dose", "dose_unit", "note"]);
+  return keepTyped(await planItem(p, f), f, ["plan", "version", "stage", "qty", "dose", "dose_unit", "note"]);
 }
 async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
   const plan = str(f, "plan");
@@ -370,7 +370,7 @@ async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
 export async function planDetailsAction(p: ExamState, f: FormData): Promise<ExamState> {
   const plan = str(f, "plan");
   const expected = str(f, "expected_result");
-  const keep = (s: ExamState) => keepTyped(s, f, [...f.keys()].filter((k) => k === "expected_result" || k.startsWith("week_")));
+  const keep = (s: ExamState) => keepTyped(s, f, [...f.keys()].filter((k) => k === "expected_result" || k.startsWith("week_") || k.startsWith("days_")));
   if (!UUID.test(plan)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (expected && expected.length < 3) return keep(stay(p, { error: "Hasil yang masuk akal minimal 3 huruf." }));
   const weeks: Record<string, number> = {};
@@ -380,8 +380,15 @@ export async function planDetailsAction(p: ExamState, f: FormData): Promise<Exam
     if (!/^\d{1,3}$/.test(v) || Number(v) > 156) return keep(stay(p, { error: "Minggu mulai diisi 0 sampai 156." }));
     weeks[k.slice(5)] = Number(v);
   }
-  return keep(await run(p, f, "Tersimpan.", (db, key, exam) => setPlanDetails(db, key, exam, plan, { ...(expected && { expected_result: expected }), stage_weeks: weeks }),
-    { stage_order: "Tahap yang lebih akhir tidak boleh mulai lebih awal dari tahap sebelumnya." }));
+  const days: Record<string, number> = {};
+  for (const k of [...f.keys()].filter((x) => x.startsWith("days_") && UUID.test(x.slice(5)))) {
+    const v = str(f, k);
+    if (!v) continue;
+    if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > 365) return keep(stay(p, { error: "Jarak antar sesi diisi 1 sampai 365 hari." }));
+    days[k.slice(5)] = Number(v);
+  }
+  return keep(await run(p, f, "Tersimpan.", (db, key, exam) => setPlanDetails(db, key, exam, plan, { ...(expected && { expected_result: expected }), stage_weeks: weeks, session_days: days }),
+    { session_days: "Item rencana sudah berubah. Muat ulang halaman, lalu isi jaraknya lagi.", stage_order: "Tahap yang lebih akhir tidak boleh mulai lebih awal dari tahap sebelumnya." }));
 }
 
 export async function removeItemAction(p: ExamState, f: FormData): Promise<ExamState> {

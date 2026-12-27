@@ -715,7 +715,7 @@ describe("owner digest job on PostgreSQL (B1 + D)", () => {
       return loadAttention(db, "owner", [A.b1, A.b2], await kpi(db, { kpi: "k18", from: now, to: now }));
     });
     const screen = Object.fromEntries(att.map((x) => [x.key, "count" in x ? x.count : x.state]));
-    expect(screen).toEqual({ data_pasien: 0, data_calon: 0, kebocoran: 0, usulan_pengingat: 0, teks_situs: 0, persetujuan: 1, belum_bayar: 1, stok_klinis: 1, selisih_transfer: 0, lead_sla: 1, survei_rendah: 0, izin_praktik: 0, satusehat: 2, kepatuhan: 1 });
+    expect(screen).toEqual({ data_pasien: 0, data_calon: 0, kebocoran: 0, usulan_pengingat: 0, teks_situs: 0, persetujuan: 1, belum_bayar: 1, stok_klinis: 1, selisih_transfer: 0, lead_sla: 1, survei_rendah: 0, rencana_lewat: 0, izin_praktik: 0, satusehat: 2, kepatuhan: 1 });
   });
 
   it("schedule: opted out, non-live, not yet due and an invalid SET-37 value create nothing; the primary branch's zone decides", async () => {

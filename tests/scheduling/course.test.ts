@@ -12,6 +12,7 @@ import { addFriend, friendTimes } from "../../src/modules/scheduling/friends/fri
 import { different, sameTime } from "../../src/modules/scheduling/friends/same";
 import { addLeave, setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { companions, linkMarks, moveTogether } from "../../src/modules/scheduling/together/together";
+import { reserveToday } from "../../src/modules/packages/packages";
 import { checkIn, checkInFriends } from "../../src/modules/visits/visits";
 import { addDays, dayAt, key, type P, packageWorld, type PackageWorld, why } from "../packages/package-world";
 
@@ -100,6 +101,25 @@ describe("what can be scheduled", () => {
     await save(pid, r.sources[0], [0, 1, 2].map((k) => ({ startsAt: at(D(k), "13:00"), staffId: null })));
     expect((await sources(pid)).sources[0]).toMatchObject({ left: 3, booked: 3, open: 0 });
     expect((await sources(pid, w.FO2, w.A.b2)).sources).toEqual([]);
+  });
+  it("here today with a session of the package kept for it: the package has one less left, the plan still stands on this visit until it begins", async () => {
+    const a = await sold("Pasien Paket dan Rencana");
+    const { v: visit, items } = await w.visitWith(a.pid, w.A.b1, [w.facialV]);
+    await q(`alter table plan_items disable trigger plan_items_guard`);
+    await q(`update plan_items set qty = 3 where id = $1`, [items[0]]);
+    await q(`alter table plan_items enable always trigger plan_items_guard`);
+    for (const t of ["appointments", "visits"]) await q(`alter table ${t} disable trigger ${t}_guard`);
+    try {
+      const [ap] = await q(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, state_changed_at, state_changed_by, channel, created_by, created_as)
+        values ($1, $2, $3, $4, $5, now() - interval '40 minutes', now() - interval '5 minutes', 'arrived', now(), $6, 'phone', $6, 'fo_cashier') returning id`, [w.A.tenantId, w.A.b1, a.pid, w.facialV, w.DOC.staffId, w.FO.staffId]);
+      await q(`update visits set appointment_id = $2, kind = 'booked' where id = $1`, [visit, ap.id]);
+    } finally {
+      for (const t of ["appointments", "visits"]) await q(`alter table ${t} enable always trigger ${t}_guard`);
+    }
+    const read = async () => Object.fromEntries((await sources(a.pid)).sources.map((x) => [x.kind, [x.left, x.booked, x.open]]));
+    expect(await read()).toEqual({ package: [5, 1, 4], plan: [3, 1, 2] });
+    await on(w.FO, (db) => reserveToday(db, key(), a.pkg, visit, [w.facial]));
+    expect(await read()).toEqual({ package: [4, 0, 4], plan: [3, 1, 2] });
   });
 });
 

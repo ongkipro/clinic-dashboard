@@ -64,7 +64,7 @@ async function Body() {
       </RowList>
     </ListPage>
     {l.can_manage && connected && missing.length > 0 && (
-      <SectionCard id="draf-siap" title={`Draf siap untuk Otomasi (${missing.length})`} description="Pesan otomatis memakai templat ini. Nama, isian dan kalimatnya sudah disiapkan.">
+      <SectionCard id="draf-siap" title={`Draf siap pakai (${missing.length})`} description="Pesan otomatis dan tagihan dari Kasir memakai templat ini. Nama, isian dan kalimatnya sudah disiapkan.">
         <ul aria-label="Draf siap" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @min-[48em]:grid-cols-2">
           {missing.map((t) => (
             <li key={t.name} className="grid min-w-0 content-start justify-items-start gap-2 rounded-lg border border-border p-3">

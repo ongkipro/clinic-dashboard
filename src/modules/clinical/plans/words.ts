@@ -4,7 +4,7 @@ import { parseQtyId } from "../../import/sheet";
 import type { Plan, PlanItem } from "../exam/exam";
 
 export type PlanExtra = {
-  from: string; branch: string; stage_weeks?: Record<string, number>; expected_result?: string; think_until?: string; silent?: string[]; min_days?: Record<string, number>;
+  from: string; branch: string; stage_weeks?: Record<string, number>; /** days between the sessions of an item */ session_days?: Record<string, number>; expected_result?: string; think_until?: string; silent?: string[]; min_days?: Record<string, number>;
 };
 export type Goals = { hope?: string; event_name?: string; event_on?: string; budget_month?: number; said_on: string };
 export type PlanPart = Plan & { extra: PlanExtra };
@@ -29,10 +29,43 @@ export function nextStep(p: PlanPart): { stage: number; day: string | null; item
   return { stage, day: stageDay(p.extra, stage), items: open.filter((i) => i.stage === stage && !i.refused && !i.held && (i.state?.done ?? 0) < i.qty) };
 }
 
+export type Booked = { item_id: string; starts_at: string; on: string; branch: string };
+/** `late`: its day has passed and nothing is booked. `on` null: the doctor gave no time and the clinic no distance. */
+export type PlanSession = { key: string; name: string; stage: number; n: number; of: number; state: "done" | "booked" | "planned" | "late"; on: string | null; at?: string };
+/** Every session of the plan, given, booked or still to come. A planned day is an estimate: the week of its stage, or the distance after the session before it, whichever is later. */
+export function planSessions(p: PlanPart, given: Record<string, string[]>, booked: Booked[], today: string): PlanSession[] {
+  const free = [...booked];
+  const out: PlanSession[] = [];
+  for (const i of [...p.items].filter((x) => x.kind === "service").sort((a, b) => a.stage - b.stage)) {
+    const of = i.once ? i.qty : 1; // toxin, filler and threads go in at one visit, whatever the amount
+    const done = i.once ? Math.min(of, i.state?.done ?? 0) : Number((i.state?.done ?? 0) > 0);
+    const off = i.refused || i.held || p.extra.silent?.includes(i.id);
+    const gap = p.extra.session_days?.[i.id] ?? p.extra.min_days?.[i.id];
+    let before: string | null = null;
+    for (let n = 1; n <= of; n++) {
+      const row = { key: `${i.id}-${n}`, name: i.name, stage: i.stage, n, of };
+      if (n <= done) { before = given[i.id]?.[n - 1] ?? null; out.push({ ...row, state: "done", on: before }); continue; }
+      if (off) break;
+      const k = free.findIndex((b) => b.item_id === i.item_id);
+      if (k >= 0) { const [b] = free.splice(k, 1); before = b.on; out.push({ ...row, state: "booked", on: b.on, at: b.starts_at }); continue; }
+      const stage = stageDay(p.extra, i.stage);
+      const after: string | null = n > 1 && before && gap ? plusDays(before, gap) : null;
+      const on: string | null = n === 1 ? stage : after && stage && stage > after ? stage : after;
+      out.push({ ...row, state: on && on < today ? "late" : "planned", on });
+      before = on && on < today ? today : on; // what follows a late session moves with it
+    }
+  }
+  return out;
+}
+
 /** What falls too close: a treatment before its own least number of days, or a stage in the two weeks before the day the patient wants to look good. */
 export function tooClose(p: PlanPart, goals?: Goals | null): string[] {
   const out: string[] = [];
   const dated = stagesOf(p).flatMap((s) => { const day = stageDay(p.extra, s); return day ? [{ s, day }] : []; });
+  for (const i of p.items) {
+    const least = p.extra.min_days?.[i.id], days = p.extra.session_days?.[i.id];
+    if (least && days && days < least && i.once) out.push(`${i.name}: jarak antar sesi ${days} hari. Jarak paling singkat ${least} hari.`);
+  }
   for (const { s, day } of dated) {
     for (const i of p.items.filter((x) => x.stage === s && p.extra.min_days?.[x.id])) {
       const least = p.extra.min_days![i.id];

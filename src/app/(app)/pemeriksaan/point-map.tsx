@@ -13,11 +13,19 @@ export const OUTLINE: Record<string, string> = {
   body: "M500 40 a70 70 0 1 0 0.1 0 Z M420 190 h160 l60 300 h-50 l-30 -180 v280 l30 360 h-70 l-40 -330 l-40 330 h-70 l30 -360 v-280 l-30 180 h-50 Z",
 };
 
+// Lighter lines that help to find the place: hair line, brows, eyes, sides of the nose, lips, ears. The outline above never moves: stored points are measured on it.
+const FEATURES: Record<string, string> = {
+  face_front: "M262 300 C330 190 420 170 500 170 C580 170 670 190 738 300 M365 372 Q415 340 462 366 M538 366 Q585 340 635 372 M380 420 Q415 392 450 420 Q415 446 380 420 M550 420 Q585 392 620 420 Q585 446 550 420 M462 572 Q480 600 500 590 Q520 600 538 572 M430 690 Q465 668 500 680 Q535 668 570 690 M232 400 C196 390 196 500 244 520 M768 400 C804 390 804 500 756 520 M455 800 Q500 816 545 800",
+  face_left: "M322 300 C400 190 560 170 700 250 M318 380 Q360 352 408 378 M330 430 Q362 404 392 430 M600 430 C660 400 680 520 620 560 M352 706 Q392 684 440 700",
+  face_right: "M678 300 C600 190 440 170 300 250 M682 380 Q640 352 592 378 M670 430 Q638 404 608 430 M400 430 C340 400 320 520 380 560 M648 706 Q608 684 560 700",
+};
+
 export const DRAWING = "aspect-square w-full rounded-[var(--radius-group)] border border-border bg-muted/40";
 /** Seen from the front the patient's right stands at the viewer's left, from behind at the right: the drawing says so, a wrong side is a wrong injection. */
 export function Outline({ template }: { template: string }) {
   return (
     <>
+      {FEATURES[template] && <path d={FEATURES[template]} fill="none" stroke="var(--label-3)" strokeOpacity="0.55" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />}
       <path d={OUTLINE[template]} fill="none" stroke="var(--label-3)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
       {["face_front", "body", "neck", "body_back"].includes(template) && (
         <g fontSize="46" fill="var(--muted-foreground)">
@@ -29,7 +37,7 @@ export function Outline({ template }: { template: string }) {
 }
 export function Dot({ x, y, n, picked }: { x: number; y: number; n: number; picked?: boolean }) {
   return (
-    <g>
+    <g className="map-point">
       <circle cx={x} cy={y} r="26" fill="var(--tint)" stroke={picked ? "var(--label-1)" : "var(--tint)"} strokeWidth={picked ? 10 : 6} />
       <text x={x} y={y + 11} textAnchor="middle" fontSize="32" fontWeight="700" fill="var(--on-tint)">{n}</text>
     </g>

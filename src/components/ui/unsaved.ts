@@ -69,6 +69,11 @@ export function useUnsaved(id: string): boolean {
   return useSyncExternalStore(subscribe, () => unsaved.has(id), () => false);
 }
 
+/** The first editor whose id begins with `prefix` and shows edits that are not stored yet; an empty prefix finds none. */
+export function useUnsavedUnder(prefix: string): string | undefined {
+  return useSyncExternalStore(subscribe, () => (prefix ? [...unsaved.keys()].find((id) => id.startsWith(prefix)) : undefined), () => undefined);
+}
+
 /** The editor's last refusal, until its next successful answer (shown beside the control that waits for it). */
 export function useUnsavedRefusal(id: string): string | undefined {
   return useSyncExternalStore(subscribe, () => refused.get(id), () => undefined);

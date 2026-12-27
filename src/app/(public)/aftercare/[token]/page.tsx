@@ -10,7 +10,8 @@ import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { ClinicLine } from "../../../../components/clinic-line";
 import { EdgePage } from "../../../../components/edge-page";
 import { aftercarePage, sessionCookie } from "../../../../modules/crm/aftercare/aftercare";
-import type { PageAppointment, PatientPageContent } from "../../../../modules/crm/patient-page/page";
+import { payments, type PageAppointment, type PagePayment, type PatientPageContent } from "../../../../modules/crm/patient-page/page";
+import { logFailure } from "../../../../lib/log";
 import { appPool } from "../../../../modules/org/context/store";
 import { waNumber, zoneLabel } from "../../../../modules/public-site/links";
 import { openBooking, siteLogo } from "../../../../modules/public-site/patient-head";
@@ -19,8 +20,8 @@ import { STORE_LABEL } from "../../../(app)/apotek/labels";
 import { onlineState } from "../../../../modules/clinical/online/checks";
 import { lineNotes, PARTS } from "../../../../modules/clinical/routine/words";
 import { OUTCOME, type OnlineState } from "../../../../modules/clinical/online/words";
-import { CAN_TEXT, depositText, QUESTIONS, REQUEST_TEXT, STATE_TEXT } from "./labels";
-import { AskForm, Instructions, LeavePage, OnlineCheckForm, PhoneNow, PrevisitForm, VisitActions } from "./opened";
+import { CAN_TEXT, depositText, paidText, QUESTIONS, REQUEST_TEXT, rp, STATE_TEXT } from "./labels";
+import { AskForm, Instructions, LeavePage, OnlineCheckForm, PayDeposit, PhoneNow, PrevisitForm, VisitActions } from "./opened";
 import { OtpFlow } from "./otp-flow";
 import "../../../../styles/site.css";
 import { readableAccent } from "../../../../styles/tokens";
@@ -42,7 +43,6 @@ const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC
 const dayOf = (d: string) => day.format(new Date(`${d}T00:00:00Z`));
 const at = (iso: string, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...o, timeZone: tz }).format(new Date(iso));
 const clock = (iso: string, tz: string) => `${at(iso, tz, { timeStyle: "short" })} ${zoneLabel(tz)}`;
-const rp = (n: number) => `Rp${Number(n).toLocaleString("id-ID")}`;
 
 function Card({ id, name, note, children }: { id: string; name: string; note?: string; children: ReactNode }) {
   return (
@@ -56,7 +56,7 @@ function Card({ id, name, note, children }: { id: string; name: string; note?: s
   );
 }
 
-function Visit({ v, token, write, today, last }: { v: PageAppointment; token: string; write: boolean; today: string; last: string }) {
+function Visit({ v, pay, token, write, today, last }: { v: PageAppointment; pay?: PagePayment; token: string; write: boolean; today: string; last: string }) {
   return (
     <li className="grid gap-3">
       <div className="grid gap-1">
@@ -72,6 +72,9 @@ function Visit({ v, token, write, today, last }: { v: PageAppointment; token: st
           <p className="m-0 font-semibold">Sebelum datang{v.before.days ? `, mulai ${v.before.days} hari sebelumnya` : ""}</p>
           {v.before.text && <p className="m-0 whitespace-pre-line leading-relaxed">{v.before.text}</p>}
         </div>
+      )}
+      {pay?.charge?.state === "paid" ? <p className="m-0">{paidText(pay.charge)}</p> : pay?.due != null && write && v.hold_until && (
+        <PayDeposit key={pay.charge?.id ?? "dp"} token={token} p={pay} until={`${at(v.hold_until, v.timezone, { day: "numeric", month: "long" })}, ${clock(v.hold_until, v.timezone)}`} />
       )}
       {v.deposit ? <p className="m-0">{depositText(v.deposit)}</p> : v.can === "late" || v.can === "held" ? <p className="m-0">{CAN_TEXT[v.can](v.limit_hours)}</p> : <p className={quiet}>Bisa diubah atau dibatalkan di sini sampai {v.limit_hours} jam sebelumnya.</p>}
       {write && <VisitActions key={v.id} token={token} visit={v} today={today} last={last} />}
@@ -115,7 +118,7 @@ function OnlineCheck({ o, token, phone, write }: { o: OnlineState; token: string
   );
 }
 
-function Page_({ p, token, online, phone, book }: { p: PatientPageContent; token: string; online: OnlineState | null; phone: string | null; book: string | null }) {
+function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; pay: PagePayment[]; token: string; online: OnlineState | null; phone: string | null; book: string | null }) {
   const tz = p.appointments[0]?.timezone ?? "Asia/Jakarta";
   const now = new Date();
   const today = now.toLocaleDateString("en-CA", { timeZone: tz });
@@ -132,7 +135,7 @@ function Page_({ p, token, online, phone, book }: { p: PatientPageContent; token
               <a href={book} rel="noreferrer" className={`${buttonVariants()} min-h-[var(--target)] justify-self-start px-6 text-[1rem] font-semibold`}>Buat Janji</a>
             </>
           ) : <p className="m-0">Belum ada jadwal. Tulis ke klinik di bawah untuk membuat jadwal.</p>) : (
-            <ul className={list}>{p.appointments.map((v) => <Visit key={v.id} v={v} token={token} write={p.can_write} today={today} last={last} />)}</ul>
+            <ul className={list}>{p.appointments.map((v) => <Visit key={v.id} v={v} pay={pay.find((x) => x.appointment_id === v.id)} token={token} write={p.can_write} today={today} last={last} />)}</ul>
           )}
         </Card>
         {online && <OnlineCheck o={online} token={token} phone={phone} write={p.can_write} />}
@@ -235,6 +238,8 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
   const wa = waNumber(p.contact);
   const page = p.state === "verified" ? p.page : undefined;
   const book = page && page.appointments.length === 0 ? await openBooking(await appPool(), p.site_slug) : null;
+  // the DP part never closes the page: without it the visit says to ask the clinic
+  const pay = page && session ? await payments(await appPool(), { token, session }).catch((e) => { logFailure("patient_page: payments", e); return []; }) : [];
   const online = page ? await onlineState(await appPool(), { token, session }) : null;
   return (
     <main className={shell} style={accent} data-patient="">
@@ -245,7 +250,7 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
           {p.state === "verified" && !page && p.visit_date && <p className="m-0 text-[var(--label-2)]">Kunjungan {dayOf(p.visit_date)}</p>}
           {p.state !== "verified" && <p className="m-0 text-[var(--label-2)]">Jadwal, sisa sesi, panduan perawatan, dan struk Anda.</p>}
         </header>
-        {page ? <Page_ p={page} token={token} online={online} phone={p.contact ?? null} book={book} /> : p.state === "verified" ? (
+        {page ? <Page_ p={page} pay={pay} token={token} online={online} phone={p.contact ?? null} book={book} /> : p.state === "verified" ? (
           <section className={card}>{p.items?.length ? <Instructions items={p.items} /> : <p className="m-0">Belum ada panduan perawatan.</p>}</section>
         ) : p.state === "otp_locked" ? (
           <p role="alert" className={warning}>{warningIcon}Terlalu banyak percobaan. Coba lagi dalam 15 menit atau hubungi klinik.</p>

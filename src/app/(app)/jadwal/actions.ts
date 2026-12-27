@@ -423,9 +423,11 @@ export async function createAction(prev: JadwalState, f: FormData): Promise<Jadw
   const controls = f.getAll("control").filter((x): x is string => typeof x === "string" && UUID.test(x));
   let id = "";
   const s = await write(prev, f, async (db, key) => {
+    // only a service with a DP can wait for one (0651): without it `hold` is the short hold of SET-17, which nothing here would ever settle
+    const hold = f.get("dp") === "1" && (await db.query(`select 1 from catalog_versions where id = $1 and booking_dp_enabled`, [str(f, "version")])).rowCount === 1;
     id = (await book(db, key, {
       branchId: str(f, "branch"), patientId: str(f, "patient"), versionId: str(f, "version"), startsAt: at, staffId: staff,
-      channel: str(f, "channel") as BookingChannel, note: str(f, "note") || null, controls,
+      channel: str(f, "channel") as BookingChannel, note: str(f, "note") || null, controls, hold,
     })).appointmentId;
   }, `Janji dibuat untuk ${whenText(f, at)}.`);
   if (s.ok && id) redirect(`/jadwal/${id}?hasil=${controls.length > 0 ? "dibuat-kontrol" : "dibuat"}`);

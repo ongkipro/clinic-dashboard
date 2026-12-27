@@ -8,7 +8,7 @@ import { isSameBookingOrigin } from "../../../../../lib/public-origin";
 import { sendAftercareOtp, sessionCookie, TOKEN, verifyAftercareOtp } from "../../../../../modules/crm/aftercare/aftercare";
 import { configuredInboxPort } from "../../../../../modules/messaging/cloud/cloud";
 import type { InboxPort } from "../../../../../modules/messaging/inbox/port";
-import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, PatientPageError, sendAnswers, type Answers, type Ask } from "../../../../../modules/crm/patient-page/page";
+import { askClinic, cancelVisit, confirmVisit, freeTimes, leavePage, moveVisit, PatientPageError, payDeposit, practicePaid, sendAnswers, type Answers, type Ask } from "../../../../../modules/crm/patient-page/page";
 import { logFailure } from "../../../../../lib/log";
 import type { OtpState, PageAnswer } from "../../../../(public)/aftercare/[token]/labels";
 import { FORM_MAX, limitedBody } from "../../../../../lib/limited-body";
@@ -45,6 +45,8 @@ const REFUSED: Record<string, string> = {
   not_scheduled: "Jadwal ini sudah berubah. Lihat keadaan terbarunya di halaman ini.",
   ask_deposit: "Jadwal ini memakai DP, jadi klinik yang mengubahnya. Kirim permintaan ke klinik.",
   ask_late: "Batas mengubah sendiri sudah lewat. Kirim permintaan ke klinik.",
+  hold_expired: "Batas membayar DP sudah lewat, jamnya sudah dilepas. Buat janji lagi atau hubungi klinik.",
+  pay_off: "DP belum bisa dibayar di halaman ini. Hubungi klinik.",
   slot_taken: "Jam itu baru saja terisi. Pilih jam lain.",
   patient_overlap: "Anda sudah punya jadwal lain di jam itu. Pilih jam lain.",
   service_gone: "Layanan ini sedang tidak dibuka. Kirim permintaan ke klinik.",
@@ -68,6 +70,8 @@ function command(db: pg.Pool, who: { token: string; session: string | null }, ac
   const mine = ID.test(id), keyed = ID.test(key);
   if (action === "confirm" && mine) return async () => { await confirmVisit(db, who, id); return {}; };
   if (action === "cancel" && mine) return async () => { await cancelVisit(db, who, id); return {}; };
+  if (action === "pay" && mine) return async () => { await payDeposit(db, who, id); return {}; };
+  if (action === "practice_paid" && ID.test(text(b.charge))) return async () => { await practicePaid(db, who, text(b.charge)); return {}; };
   if (action === "slots" && mine && DAY.test(text(b.date)) && !Number.isNaN(Date.parse(text(b.date)))) return async () => ({ slots: await freeTimes(db, who, id, text(b.date)) });
   if (action === "move" && mine && !Number.isNaN(Date.parse(text(b.start)))) return async () => { await moveVisit(db, who, id, text(b.start)); return {}; };
   if (action === "ask" && keyed && ["pindah", "batal", "tanya", "keluhan"].includes(text(b.kind))) {
