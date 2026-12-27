@@ -17,8 +17,10 @@
 //   refund flow is T-078.
 // - deposit_charges (0650): the DP of a held booking, paid by the patient from the Halaman Pasien. Simulated only for now: a real one needs the receipt, the
 //   held DP and the books, written with the adapter of the chosen provider; the check deposit_charges_simulated refuses it until then.
+// - payment_provider_details (0655): what the owner typed in about the clinic's future provider; it switches nothing on. Its keys are sealed with the
+//   clinic's data key and no function gives them back. The application reads it only through payment_provider_view.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { invoiceLines, invoices, PAYMENT_ENVIRONMENTS, receipts } from "../cashier/schema";
 import { branches, staff, tenants } from "../org/schema";
 import { appointments } from "../scheduling/schema";
@@ -260,5 +262,41 @@ export const depositCharges = pgTable(
       and ${t.state} in (${inList(DEPOSIT_CHARGE_STATES)}) and (${t.state} = 'paid') = (${t.settledAt} is not null)
       and (${t.reviewFlag} is null or ${t.state} = 'paid' and ${t.reviewFlag} in (${inList(DEPOSIT_CHARGE_FLAGS)}))
       and ${t.orderRef} ~ '^[A-Z0-9]{6,12}-[0-9a-f]{32}$'`),
+  ],
+);
+
+export const PROVIDER_MODES = ["sandbox", "production"] as const;
+export const PAPER_STATES = ["none", "in_progress", "signed"] as const;
+export const paymentProviderDetails = pgTable(
+  "payment_provider_details",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    providerName: text("provider_name").notNull(),
+    merchantId: text("merchant_id"),
+    clientKey: text("client_key"),
+    mode: text("mode", { enum: PROVIDER_MODES }).notNull(),
+    channels: text("channels").array().notNull(),
+    fees: jsonb("fees").notNull(),
+    bankName: text("bank_name"),
+    accountNo: text("account_no"),
+    accountName: text("account_name"),
+    settleDays: integer("settle_days"),
+    paperState: text("paper_state", { enum: PAPER_STATES }).notNull(),
+    agreementNo: text("agreement_no"),
+    agreementOn: date("agreement_on"),
+    note: text("note"),
+    sealed: jsonb("sealed").notNull().default(sql`'{}'::jsonb`),
+    version: integer("version").notNull().default(1),
+    updatedBy: uuid("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "payment_provider_details_updated_by_fk", columns: [t.tenantId, t.updatedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("payment_provider_details_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("payment_provider_details_tenant_key").on(t.tenantId),
+    check("payment_provider_details_check", sql`${t.mode} in (${inList(PROVIDER_MODES)}) and ${t.paperState} in (${inList(PAPER_STATES)}) and ${t.channels} <@ array[${inList(PORT_CHANNELS)}]::text[]
+      and length(${t.providerName}) between 2 and 80 and ${t.settleDays} between 0 and 30 and ${t.accountNo} ~ '^[0-9]{5,30}$' and jsonb_typeof(${t.fees}) = 'object' and jsonb_typeof(${t.sealed}) = 'object' and ${t.version} >= 1`),
   ],
 );

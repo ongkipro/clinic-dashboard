@@ -4572,6 +4572,13 @@
       "when": 1798100654000,
       "tag": "0654_products_again",
       "breakpoints": true
+    },
+    {
+      "idx": 655,
+      "version": "7",
+      "when": 1798100655000,
+      "tag": "0655_payment_provider_details",
+      "breakpoints": true
     }
   ]
 }
