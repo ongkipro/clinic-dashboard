@@ -6,7 +6,7 @@ export const SUPPORT_KIND_LABEL: Record<string, string> = {
   aftercare_otp_sends: "Kiriman kode halaman perawatan", appointment_reminders: "Pengingat janji", appointments: "Janji", approvals: "Persetujuan",
   audit_events: "Log audit", automation_occurrences: "Pesan otomatis yang dijalankan", automation_scenario_drafts: "Draf otomasi",
   balance_accounts: "Saldo pasien", balance_entries: "Mutasi saldo pasien", balance_top_ups: "Isi saldo pasien", batch_holdings: "Stok per batch dan lokasi",
-  booking_deposits: "DP booking", branch_changes: "Perubahan data cabang", branch_closures: "Hari tutup cabang", branch_devices: "Alat cabang", branch_hours: "Jam buka cabang",
+  booking_deposits: "DP booking", deposit_charges: "DP dari Halaman Pasien", branch_changes: "Perubahan data cabang", branch_closures: "Hari tutup cabang", branch_devices: "Alat cabang", branch_hours: "Jam buka cabang",
   branch_paper_alerts: "Pengingat dokumen cabang", branch_papers: "Dokumen cabang", branch_prices: "Harga cabang", branch_services: "Layanan cabang",
   branches: "Cabang", breach_notices: "Pemberitahuan kebocoran data", breaches: "Kebocoran data", campaign_segments: "Kelompok penerima kampanye",
   campaigns: "Kampanye", care_plans: "Rencana tindakan", cash_shift_count_lines: "Rincian hitung kas", cash_shift_counts: "Hitung kas",

@@ -1,6 +1,6 @@
-// The seven texts the automation needs (AU-growth-vendor-12): name, category and fields as automation_scan_tenant and outbound_params (0317) want them, so a
-// clinic does not type them. No treatment, product or medicine is named (W-10); a promo text gets its last line with BERHENTI when it is saved. The invitation
-// for a review is not here: it needs the clinic's own link.
+// The texts the automation needs (AU-growth-vendor-12) and the bill of Kasir (0652): name, category and fields as
+// automation_scan_tenant and outbound_params want them, so a clinic does not type them. No treatment, product
+// or medicine is named (W-10); a promo text gets its last line with BERHENTI when it is saved. The invitation for a review is not here: it needs the clinic's own link.
 export type TemplateDraft = { name: string; category: "utility" | "marketing"; label: string; body: string };
 /** What a template is called where a person chooses or reads it; the name itself (promo_bulan_ini) is Meta's and stands only on /pesan/templat. */
 export function templateTitle(name: string): string {
@@ -16,4 +16,5 @@ export const TEMPLATE_DRAFTS: readonly TemplateDraft[] = [
   { name: "rencana_perawatan", category: "marketing", label: "Rencana perawatan yang belum dipilih", body: "Halo {{1}}, rencana perawatan Anda di {{2}} masih tersimpan. Ada yang ingin ditanyakan? Kami siap menjawab, tidak perlu terburu-buru." },
   { name: "isi_ulang_produk", category: "marketing", label: "Isi ulang kosmetik", body: "Halo {{1}}, persediaan produk Anda di rumah mungkin hampir habis. Balas pesan ini bila ingin kami siapkan lagi di {{2}}." },
   { name: "sapaan_ulang_tahun", category: "marketing", label: "Ucapan ulang tahun", body: "Selamat ulang tahun, {{1}}! Semoga Anda sehat dan bahagia selalu. Salam dari kami di {{2}}." },
+  { name: "tagihan_kunjungan", category: "utility", label: "Tagihan kunjungan", body: "Halo {{1}}, tagihan {{2}} sebesar {{3}} dapat dibayar di {{4}}. Balas pesan ini bila ada yang ingin ditanyakan." },
 ];
