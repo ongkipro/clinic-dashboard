@@ -93,6 +93,7 @@ const KNOWN: Record<string, string> = {
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "normal"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   'src/app/(app)/katalog/harga-cabang/forms.tsx checked={mode === "price"}': "HYG-AUDIT-103: latent: its action moves n on every answer, so the keyed form remounts instead of resetting",
   "src/app/(app)/pendampingan/forms.tsx checked={isSame}": "safe: its form stops the reset (onReset preventDefault)",
+  "src/app/(app)/kasir/pengaturan-bayar/forms.tsx checked={channels.includes(k)}": "safe: its form stops the reset (onReset preventDefault): a refusal keeps what was typed",
   "src/app/(app)/persetujuan-tindakan/forms.tsx checked={signer === v}": "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "resolve"}': "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",
   'src/app/(app)/satusehat/forms.tsx checked={mode === "unresolvable"}': "safe: its form stops the reset (onReset preventDefault, CW-3): an unclear answer keeps n, and the reset sent the other choice",

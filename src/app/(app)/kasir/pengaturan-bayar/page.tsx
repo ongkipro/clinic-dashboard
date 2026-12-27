@@ -2,7 +2,7 @@
 // environment, active channels, reference prefix. Only the simulated gateway exists on main: where it is active every QRIS / VA / Link
 // payment is marked SIMULASI and never enters revenue reports (BILL-29); a real provider is not available yet (said, never offered as a
 // button). The simulated port is switched on in Simulasi Pembayaran (owner, manager; never in production). Fees per method arrive with a
-// real provider. No secret or key version is shown.
+// real provider. No secret or key version is shown. Under it the owner types in the data of the provider the clinic chose (0655): kept, not switched on.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -17,13 +17,15 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { PengaturanFrame } from "../../pengaturan/frame";
 import { Main, pair } from "../frame";
 import { when } from "../labels";
+import { missing } from "../../../../modules/payments/provider-labels";
 import { loadPorts } from "./data";
+import { ProviderForm } from "./forms";
 import { CHANNEL_LABEL, ENV_LABEL, portStatus, PROVIDER_LABEL } from "./model";
 
 export const metadata: Metadata = { title: "Pembayaran Online · Kasir" };
 const note = "m-0 max-w-[70ch] text-sm text-muted-foreground";
 // A real provider is connected by the application team (its own task, never from this page); only the simulation is switched on here.
-const WHO = "Penyedia pembayaran dihubungkan oleh KlinikMu atas permintaan Owner, bukan dari halaman ini.";
+const WHO = "Isi data penyedia di bawah begitu ada. KlinikMu yang menghubungkannya, jadi menyimpan data belum menyalakan pembayaran online.";
 const STILL = "Pembayaran tunai, EDC, dan transfer tetap jalan di Kasir.";
 const Facts = ({ rows }: { rows: [string, string][] }) => (
   <dl className="m-0 grid min-w-0 divide-y divide-border text-sm">
@@ -75,6 +77,8 @@ async function Body() {
           </Disclosure>
         </FormSection>
       ))}
+      <ProviderForm ctx={p.ctx} v={p.details} need={missing(p.details)} saved={p.details && `${when(p.details.updatedAt)}${p.details.updatedBy ? ` oleh ${p.details.updatedBy}` : ""}`}
+        keyDays={Object.fromEntries(Object.entries(p.details?.keys ?? {}).map(([k, at]) => [k, when(at)]))} />
       </PengaturanFrame>
     </Main>
   );

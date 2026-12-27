@@ -9,13 +9,14 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 State of 2026-12-27, 11:45 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- `main` = `74d3345d` (PR 51), with migrations to `0652`. Before it `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
+- `main` = `71f187af` (PR 52), with migrations to `0654`. Before it `74d3345d` (PR 51), migrations to `0652`, and `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
   same tree, run `52010238706`. Three runs before it failed on tests and on the restore drill script, not on the app: a test that took more locks than a default PostgreSQL has, a time limit
   too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed and `RELEASE.md` is `DRAFT`.
 - After that, on 27 December: PR 50 (the clinic's own sign-in look, `0647`, `DEC-368`) and the branch `golive` (`0648` to `0652`, `DEC-369` to `DEC-373`): the time of a treatment plan and its list for the front office, one WhatsApp
   confirmation per booking, the DP on the Halaman Pasien with a simulated provider only, a desk booking that waits for its DP, and the WhatsApp bill without a link. No live provider, no deploy. Merged as PR 51 (`74d3345d`).
-- Branch `golive-2`, reviewed by an outside AI model and approved after repairs, 27 December, sent as a pull request: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
-  Halaman Pasien (`0654`, `DEC-375`). Still to build before real use: the adapter of the payment provider, once the owner has chosen one.
+- Branch `golive-2`, reviewed by an outside AI model and approved after repairs, 27 December, merged as PR 52: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
+  Halaman Pasien (`0654`, `DEC-375`).
+- Branch `pay-details`, reviewed by an outside AI model and approved after repairs, 27 December, sent as a pull request: the owner types in the data of the clinic's payment provider on Pembayaran Online (`0655`, `DEC-376`); its keys are sealed and nothing is switched on. Still to build before real use: the adapter of the payment provider, once the owner has chosen one.
 - **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
   and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
   `stg-klinik.klinikmu.id`, which has no DNS record. No image of before `0184` can be put back on this database.
