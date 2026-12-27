@@ -14,7 +14,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed and `RELEASE.md` is `DRAFT`.
 - After that, on 27 December: PR 50 (the clinic's own sign-in look, `0647`, `DEC-368`) and the branch `golive` (`0648` to `0652`, `DEC-369` to `DEC-373`): the time of a treatment plan and its list for the front office, one WhatsApp
   confirmation per booking, the DP on the Halaman Pasien with a simulated provider only, a desk booking that waits for its DP, and the WhatsApp bill without a link. No live provider, no deploy. Merged as PR 51 (`74d3345d`).
-- Local branch `golive-2`, not reviewed (REVIEW_REQUIRED), not pushed: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
+- Branch `golive-2`, reviewed by an outside AI model and approved after repairs, 27 December, sent as a pull request: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
   Halaman Pasien (`0654`, `DEC-375`). Still to build before real use: the adapter of the payment provider, once the owner has chosen one.
 - **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
   and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
