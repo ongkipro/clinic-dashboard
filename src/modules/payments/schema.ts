@@ -15,10 +15,13 @@
 //   among verified outcomes only, so a forged request never claims a real event id.
 // - payment_refunds: the port-level refund of a paid charge (idempotent by key; Σ ≤ the charge). The patient-facing
 //   refund flow is T-078.
+// - deposit_charges (0650): the DP of a held booking, paid by the patient from the Halaman Pasien. Simulated only for now: a real one needs the receipt, the
+//   held DP and the books, written with the adapter of the chosen provider; the check deposit_charges_simulated refuses it until then.
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { invoiceLines, invoices, PAYMENT_ENVIRONMENTS, receipts } from "../cashier/schema";
 import { branches, staff, tenants } from "../org/schema";
+import { appointments } from "../scheduling/schema";
 
 export const PORT_PROVIDERS = ["mock"] as const;
 export const PORT_CHANNELS = ["qris", "va", "payment_link"] as const;
@@ -218,5 +221,44 @@ export const paymentRefunds = pgTable(
     unique("payment_refunds_command_key").on(t.tenantId, t.commandKey),
     check("payment_refunds_check", sql`${t.amount} between 1 and ${sql.raw(MONEY)} and ${t.state} = 'succeeded' and ${KEY(t.commandKey)}
       and length(${t.providerRefundId}) between 1 and 80 and ${t.createdAs} in ('owner','manager')`),
+  ],
+);
+
+export const DEPOSIT_CHARGE_STATES = ["pending", "paid", "expired", "failed", "cancelled"] as const;
+export const DEPOSIT_CHARGE_FLAGS = ["paid_after_expiry", "paid_after_cash"] as const;
+export const depositCharges = pgTable(
+  "deposit_charges",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    appointmentId: uuid("appointment_id").notNull(),
+    configId: uuid("config_id").notNull(),
+    provider: text("provider", { enum: PORT_PROVIDERS }).notNull(),
+    providerAccount: text("provider_account").notNull(),
+    environment: text("environment", { enum: PAYMENT_ENVIRONMENTS }).notNull(),
+    channel: text("channel", { enum: PORT_CHANNELS }).notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    orderRef: text("order_ref").notNull(),
+    state: text("state", { enum: DEPOSIT_CHARGE_STATES }).notNull().default("pending"),
+    reviewFlag: text("review_flag", { enum: DEPOSIT_CHARGE_FLAGS }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    isSimulated: boolean("is_simulated").notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "deposit_charges_appointment_fk", columns: [t.tenantId, t.branchId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.branchId, appointments.id] }).onDelete("restrict"),
+    foreignKey({ name: "deposit_charges_config_fk", columns: [t.tenantId, t.configId], foreignColumns: [paymentPortConfigs.tenantId, paymentPortConfigs.id] }).onDelete("restrict"),
+    unique("deposit_charges_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("deposit_charges_order_ref_key").on(t.orderRef),
+    uniqueIndex("deposit_charges_one_pending").on(t.tenantId, t.appointmentId).where(sql`${t.state} = 'pending'`),
+    index("deposit_charges_appointment_idx").on(t.tenantId, t.appointmentId, t.createdAt),
+    check("deposit_charges_simulated", sql`${t.isSimulated} and ${t.provider} = 'mock' and ${t.environment} <> 'production'`),
+    check("deposit_charges_check", sql`${t.amount} between 1 and ${sql.raw(MONEY)} and ${t.channel} in (${inList(PORT_CHANNELS)})
+      and ${t.state} in (${inList(DEPOSIT_CHARGE_STATES)}) and (${t.state} = 'paid') = (${t.settledAt} is not null)
+      and (${t.reviewFlag} is null or ${t.state} = 'paid' and ${t.reviewFlag} in (${inList(DEPOSIT_CHARGE_FLAGS)}))
+      and ${t.orderRef} ~ '^[A-Z0-9]{6,12}-[0-9a-f]{32}$'`),
   ],
 );

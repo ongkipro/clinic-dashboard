@@ -43,6 +43,11 @@ export async function createCharge(db: pg.ClientBase, key: string, invoiceId: st
   return { ...out.result, replayed: out.replayed };
 }
 
+/** Kasir, DP: what patients paid from their page in the last 30 days (0650); a flagged one still needs somebody. */
+export type PageDeposit = { id: string; branch_id: string; patient: { id: string; name: string | null; mrn: string }; service: string; starts_at: string; amount: number; at: string;
+  flag: null | "paid_after_expiry" | "paid_after_cash"; simulated: boolean };
+export const pageDeposits = (db: pg.ClientBase) => call(async () => (await db.query(`select deposit_charge_desk() as r`)).rows[0].r as PageDeposit[]);
+
 export type Settle = { outcome: "applied" | "flagged" | "duplicate" | "rejected_amount"; state: string; receipt_id?: string; flag?: string | null };
 // Cek Status (the lost-webhook path, scenario 18): ask the adapter, settle through the one path.
 export async function pollCharge(db: pg.ClientBase, chargeId: string): Promise<Settle> {

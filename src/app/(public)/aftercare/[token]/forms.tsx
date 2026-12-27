@@ -7,8 +7,8 @@ import { Button } from "../../../../components/ui/button";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { Textarea } from "../../../../components/ui/textarea";
-import type { AnswerKind, Answers, PageAppointment, PageSlot, RequestKind } from "../../../../modules/crm/patient-page/page";
-import { PARTS, QUESTIONS, UNKNOWN, type PageAnswer } from "./labels";
+import type { AnswerKind, Answers, PageAppointment, PagePayment, PageSlot, RequestKind } from "../../../../modules/crm/patient-page/page";
+import { PARTS, QUESTIONS, rp, UNKNOWN, type PageAnswer } from "./labels";
 import { button, label, post, Say } from "./otp-flow";
 
 const command = async (payload: Record<string, unknown>): Promise<PageAnswer> => (await post<PageAnswer>(payload)) ?? { ok: false, unsure: true, error: "Koneksi terputus. Coba lagi." };
@@ -40,6 +40,30 @@ function useCommand(token: string) {
 const slotDay = (iso: string, tz: string) => new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: tz }).format(new Date(iso));
 
 const slotTime = (iso: string, tz: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: tz }).format(new Date(iso));
+
+/** The DP of a held booking: Bayar DP opens the payment, which stays open until the hold ends (0650). Simulated for now, and it says so. */
+export function PayDeposit({ token, p, until }: { token: string; p: PagePayment; until: string }) {
+  const { busy, said, run } = useCommand(token);
+  const c = p.charge;
+  return (
+    <div className="grid gap-3 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
+      <Say {...said} />
+      {c?.state === "pending" ? (
+        <>
+          <p className="m-0 font-semibold">Bayar <span className="tabular-nums">{rp(c.amount)}</span> dengan QRIS</p>
+          <p className="m-0">Bayar sebelum {until}. Setelah itu jamnya dilepas.</p>
+          <p className="m-0 text-[var(--label-2)]">Ini latihan. Kode QRIS asli belum ada dan tidak ada uang yang berpindah.</p>
+          <Button type="button" className={button} aria-disabled={busy} onClick={() => run({ action: "practice_paid", charge: c.id }, "Pembayaran latihan diterima.")}>{busy ? "Memeriksa…" : "Anggap Sudah Dibayar"}</Button>
+        </>
+      ) : (
+        <>
+          <p className="m-0">DP <strong className="tabular-nums">{rp(p.due ?? 0)}</strong> membuat jam ini pasti untuk Anda. DP dipotong dari tagihan saat Anda datang.</p>
+          <Button type="button" className={button} aria-disabled={busy} onClick={() => run({ action: "pay", appointment: p.appointment_id }, "")}>{busy ? "Membuka…" : "Bayar DP"}</Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Saya Datang, Ubah Jadwal and Batalkan of one appointment; a request to the clinic where the page may not change it itself. */
 export function VisitActions({ token, visit, today, last }: { token: string; visit: PageAppointment; today: string; last: string }) {

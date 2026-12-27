@@ -3,7 +3,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { activeZone } from "../../active-zone";
-import { ItemCell } from "../../../../components/templates/person";
+import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { Disclosure } from "../../../../components/ui/disclosure";
@@ -29,7 +29,7 @@ async function Body() {
   const { deposits, forfeited, corrections } = d.desk;
   const lead = d.role === "owner" || d.role === "manager";
   const place = (id: string) => (d.branches.length > 1 ? d.branches.find((b) => b.id === id)?.name : undefined);
-  const none = deposits.length === 0 && forfeited.length === 0 && corrections.length === 0;
+  const none = d.paid.length === 0 && deposits.length === 0 && forfeited.length === 0 && corrections.length === 0;
   return (
     <>
       <ListPage as="section" title={TITLE} subtitle="DP yang menunggu pilihan pasien, dokter, atau manajer."
@@ -40,6 +40,19 @@ async function Body() {
           <ul className={list}>{g.rows.map((x) => <DepositRow key={x.id} tz={tz} d={x} ctx={d.ctx} role={d.role} branch={place(x.branch_id)} />)}</ul>
         </ListCard>
       ))}
+      {d.paid.length > 0 && (
+        <ListCard title={`DP dari Halaman Pasien (${d.paid.length})`} note="30 hari terakhir. Pembayaran latihan: jamnya jadi pasti, tetapi tidak masuk kas, laporan, atau tagihan.">
+          <ul className={list}>{d.paid.map((x) => (
+            <li key={x.id} className={line}>
+              <PersonCell name={x.patient.name ?? "Pasien"} href={d.role === "auditor" ? undefined : `/pasien/${x.patient.id}`} detail={[x.patient.mrn, x.service, `jadwal ${when(x.starts_at, tz)}`, `dibayar ${when(x.at, tz)}`, place(x.branch_id)].filter(Boolean).join(" · ")} />
+              <span className={end}>
+                <StatusBadge tone={x.flag ? "warning" : "neutral"}>{x.flag === "paid_after_expiry" ? "Masuk setelah batas, hubungi pasien" : x.flag === "paid_after_cash" ? "Dibayar dua kali, hubungi pasien" : "Latihan"}</StatusBadge>
+                <span className="text-sm font-medium tabular-nums">{rp(x.amount)}</span>
+              </span>
+            </li>
+          ))}</ul>
+        </ListCard>
+      )}
       {forfeited.length > 0 && (
         <Disclosure summary={`DP hangus 12 bulan terakhir (${forfeited.length})`} className="rounded-[var(--radius-group)] border border-border bg-card px-[16px] py-1 min-[700px]:px-[24px]">
           <ul className={`${list} pb-3 pt-1`}>{forfeited.map((x) => (

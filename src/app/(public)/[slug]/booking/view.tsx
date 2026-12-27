@@ -739,7 +739,7 @@ function Confirmed({ state, wa }: { state: Extract<BookingViewState, { kind: "co
 
           {state.pageHref && (
             <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-4">
-              <p className="m-0 text-[1rem] text-[var(--label)]">Lihat, ubah, atau batalkan jadwal ini, dan jawab pertanyaan kesehatan sebelum datang.</p>
+              <p className="m-0 text-[1rem] text-[var(--label)]">{state.held ? "Lihat DP dan batas waktunya, dan jawab pertanyaan kesehatan sebelum datang." : "Lihat, ubah, atau batalkan jadwal ini, dan jawab pertanyaan kesehatan sebelum datang."}</p>
               <a href={state.pageHref} rel="noreferrer" className={siteButton("default", "min-h-[44px] justify-self-start")}>Buka Halaman Saya</a>
               <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Buka sekarang di perangkat ini, lalu simpan alamatnya. Tombol ini berlaku 1 jam.</p>
             </div>

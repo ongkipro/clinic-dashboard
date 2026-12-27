@@ -31,13 +31,13 @@ BEGIN
     RAISE EXCEPTION 'reminder_scan runs on an unbound worker connection only' USING ERRCODE = '42501';
   END IF;
   -- 0649: the confirmation of a new booking, once per appointment, only while the clinic has the approved template konfirmasi_janji. New = made in the
-  -- last 24 hours (a new time after a move is a new appointment), or its deposit came in the last 24 hours. Of several sessions made at once only the
+  -- last 48 hours, so also after a hold that was paid a day later (a new time after a move is a new appointment), or its deposit came in the last 24 hours. Of several sessions made at once only the
   -- first is confirmed; the others have their reminders. Nothing for an appointment within 30 minutes.
   IF v_ok IS NOT NULL THEN
     FOR ap IN SELECT a.* FROM public.appointments a
                JOIN public.tenants_registry tr ON tr.id = a.tenant_id AND tr.lifecycle_state IN ('onboarding','live','suspended')
               WHERE a.tenant_id = p_tenant AND a.state IN ('booked','confirmed') AND a.starts_at > v_now + interval '30 minutes' AND a.created_at <= v_now
-                AND (a.created_at > v_now - interval '24 hours'
+                AND (a.created_at > v_now - interval '48 hours'
                      OR EXISTS (SELECT 1 FROM public.booking_deposits d WHERE d.tenant_id = a.tenant_id AND d.appointment_id = a.id
                                    AND d.received_at > v_now - interval '24 hours' AND d.received_at <= v_now))
                 AND NOT EXISTS (SELECT 1 FROM public.appointment_reminders r WHERE r.tenant_id = a.tenant_id AND r.appointment_id = a.id)

@@ -1,18 +1,25 @@
 // The shared names and words of the Halaman Pasien: the API route, the server page and its client parts read them.
-import type { AnswerKind, Can, PageAppointment, PageSlot, RequestKind } from "../../../../modules/crm/patient-page/page";
+import type { AnswerKind, Can, PageAppointment, PagePayment, PageSlot, RequestKind } from "../../../../modules/crm/patient-page/page";
 
 // `at` orders the two actions' answers: the page shows the latest one (review r1 P3-1).
 export type OtpState = { step: "send" | "code" | "done"; message?: string; error?: string; blocked?: boolean; at?: number };
 /** The answer to a command of the page. `again`: the page as shown is out of date, read it again. `unsure`: it may have been saved; the same press may be repeated. */
 export type PageAnswer = { ok: boolean; error?: string; again?: boolean; unsure?: boolean; slots?: PageSlot[] };
 
-const rp = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
+export const rp = (n: number) => `${n < 0 ? "-" : ""}Rp${Math.abs(n).toLocaleString("id-ID")}`;
 /** What happens to a held DP when this appointment is changed now, before the patient asks for it. The clinic decides it, not the page. */
 export function depositText(d: NonNullable<PageAppointment["deposit"]>): string {
   const dp = `DP ${rp(Number(d.amount))}`;
   if (d.result === "moved_to_balance") return `Bila jadwal ini diubah sekarang, ${dp} masuk ke saldo Anda di klinik. Klinik yang mengubahnya untuk Anda.`;
   if (d.result === "forfeited") return `Batas mengubah jadwal sudah lewat. Bila dibatalkan atau dipindah sekarang, ${dp} menjadi hak klinik sesuai ketentuan saat Anda membayar. Kirim permintaan supaya klinik bisa memeriksanya dulu.`;
   return `Jadwal ini memakai ${dp}. Klinik memeriksa DP itu dulu, lalu memberi tahu Anda.`;
+}
+/** What was paid here, in words; a payment that came too late or twice is for the clinic to look at. */
+export function paidText(c: NonNullable<PagePayment["charge"]>): string {
+  const dp = `DP ${rp(Number(c.amount))}`;
+  if (c.flag === "paid_after_expiry") return `${dp} masuk setelah batasnya, jadi jamnya sudah dilepas. Hubungi klinik untuk memilih jam lain. Ini pembayaran latihan, tidak ada uang yang berpindah.`;
+  if (c.flag === "paid_after_cash") return `${dp} masuk dua kali. Hubungi klinik. Ini pembayaran latihan, tidak ada uang yang berpindah.`;
+  return `${dp} sudah dibayar, jam ini pasti untuk Anda. Ini pembayaran latihan, tidak ada uang yang berpindah.`;
 }
 export const CAN_TEXT: Record<Exclude<Can, "self" | "deposit">, (hours: number) => string> = {
   held: () => "Jam ini masih ditahan sampai DP dibayar. Untuk mengubahnya, hubungi klinik.",

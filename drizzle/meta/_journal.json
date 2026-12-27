@@ -4537,6 +4537,13 @@
       "when": 1798100649000,
       "tag": "0649_booking_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 650,
+      "version": "7",
+      "when": 1798100650000,
+      "tag": "0650_deposit_charges",
+      "breakpoints": true
     }
   ]
 }

@@ -444,7 +444,7 @@ describe("the confirmation of a new booking (0649)", () => {
     const s = [await appointment(A, pt.id, wib(110, 9, 0), DOC, svc), await appointment(A, pt.id, wib(96, 9, 0), DOC, svc), await appointment(A, pt.id, wib(124, 9, 0), DOC, svc)];
     await made(s, wib(80, 10, 0));
     const old = await appointment(A, (await patient(A, "Pasien Janji Lama")).id, wib(97, 9, 0), DOC, svc);
-    await made([old], wib(79, 9, 0));
+    await made([old], wib(78, 9, 0));
     const soon = await appointment(A, (await patient(A, "Pasien Sebentar Lagi")).id, wib(80, 10, 20), DOC, svc);
     const call = await patient(A, "Pasien Pilih Telepon");
     const c = await appointment(A, call.id, wib(98, 9, 0), DOC, svc);

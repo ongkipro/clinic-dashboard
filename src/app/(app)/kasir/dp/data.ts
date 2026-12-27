@@ -1,9 +1,10 @@
 // DP Perlu Diputuskan (P07): the desk of this role, and the DP of one visit for its bill pages.
 import "server-only";
 import { type DeskDeposit, depositDesk } from "../../../../modules/cashier/deposits/outcomes";
+import { pageDeposits } from "../../../../modules/payments/payments";
 import { frame, UUID } from "../data";
 
-export const loadDesk = () => frame(async (db) => ({ desk: await depositDesk(db, null) }));
+export const loadDesk = () => frame(async (db) => ({ desk: await depositDesk(db, null), paid: await pageDeposits(db) }));
 /** The DP of the booking this visit came from: still to be decided, or already moved to the balance on this visit. */
 export const loadVisitDeposit = async (visit: string) => {
   if (!UUID.test(visit)) return null;

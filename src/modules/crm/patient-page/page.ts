@@ -8,6 +8,8 @@ import { hashOf, newCode, newToken, otpHashOf, TOKEN } from "../aftercare/afterc
 import { clinicSiteConfig } from "../../public-site/hosts";
 import { logFailure } from "../../../lib/log";
 import { refusals } from "../../refusals";
+import { MockUnavailableError, mockSecret, sign } from "../../payments/mock";
+import { receiveMockWebhook } from "../../payments/payments";
 import { sha256Hex, withResidencyTx } from "../../public-site/booking/db";
 
 export class PatientPageError extends CommandError {
@@ -57,6 +59,22 @@ export const moveVisit = (db: pg.Pool, who: Who, appointment: string, start: str
 export type Ask = { kind: RequestKind; appointment_id?: string; wish_on?: string; wish_part?: string; note?: string };
 export const askClinic = (db: pg.Pool, who: Who, key: string, ask: Ask) => runPage<string>(db, who, "patient_page_ask($1, $2, $3, $4)", [key, JSON.stringify(ask)]);
 export const sendAnswers = (db: pg.Pool, who: Who, key: string, answers: Answers) => runPage<null>(db, who, "patient_page_answers($1, $2, $3, $4)", [key, JSON.stringify(answers)]);
+
+/** The DP of a held booking (0650). `due`: what can be paid here now. `charge`: the open payment, or the one that was paid. */
+export type PagePayment = {
+  appointment_id: string; due: number | null; service: string; timezone: string;
+  charge: null | { id: string; amount: number; state: "pending" | "paid"; flag: null | "paid_after_expiry" | "paid_after_cash"; expires_at: string; at: string | null };
+};
+export const payments = (db: pg.Pool, who: Who) => runPage<PagePayment[]>(db, who, "patient_page_payments($1, $2)", []);
+export const payDeposit = (db: pg.Pool, who: Who, appointment: string) => runPage<string>(db, who, "patient_page_pay($1, $2, $3)", [appointment]);
+/** Practice only: what the mock provider would send, signed here and taken in by the same door as a real one. The database refuses it in production. */
+export async function practicePaid(db: pg.Pool, who: Who, charge: string): Promise<string> {
+  const x = await runPage<{ tenant_id: string; kek_version: number; payload: Record<string, unknown> }>(db, who, "patient_page_pay_simulate($1, $2, $3)", [charge]);
+  const secret = mockSecret(x.tenant_id, String(x.payload.provider_account), x.kek_version);
+  if (!secret) throw new MockUnavailableError();
+  const raw = JSON.stringify(x.payload);
+  return (await receiveMockWebhook(db, raw, sign(secret, raw))).outcome;
+}
 
 /** The address of a page on the booking host; null without one (a developer's machine without hosts). */
 export function pageUrl(path: string, env: Partial<Record<string, string>> = process.env): string | null {

@@ -28,8 +28,8 @@ const ID = "0197f0a0-0000-7000-8000-000000000001";
 const ctx = { tenantId: ID } as never;
 const row = (o: Partial<DeskDeposit>): DeskDeposit => ({ id: ID, branch_id: ID, patient: { id: ID, name: "Sinta", mrn: "RM-1" }, amount: 200_000, method: "cash", service: "Laser", starts_at: null, appointment_id: ID, visit_id: ID,
   received_at: "2026-12-20T03:00:00Z", group: "waiting", cause: null, since: "2026-12-20T03:00:00Z", claimable: null, refund_id: null, refund_state: null, asked_at: null, due_at: null, refund_amount: null, care: null, forfeits: true, ...o });
-async function page(role: string, deposits: DeskDeposit[], forfeited: unknown[] = [], corrections: unknown[] = []) {
-  state.desk = { kind: "ok", ctx, role, branches: [{ id: ID, name: "Kemang" }], desk: { role, staff_id: ID, deposits, forfeited, corrections } };
+async function page(role: string, deposits: DeskDeposit[], forfeited: unknown[] = [], corrections: unknown[] = [], paid: unknown[] = []) {
+  state.desk = { kind: "ok", ctx, role, branches: [{ id: ID, name: "Kemang" }], paid, desk: { role, staff_id: ID, deposits, forfeited, corrections } };
   const main = DpPage() as ReactElement<{ children: ReactElement<{ children: ReactElement<{ children: ReactElement }> }> }>; // Main > Announcer > Suspense > Body
   const body = main.props.children.props.children.props.children as ReactElement;
   return html(await (body.type as () => Promise<ReactElement>)());
@@ -64,6 +64,12 @@ describe("DP Perlu Diputuskan", () => {
     expect([fo.includes("Tarik Catatan"), />Kendala klinik</.test(fo)]).toEqual([true, false]);
     expect([lead.includes("Tarik Catatan"), />Kendala klinik</.test(lead)]).toEqual([true, true]);
     expect(audit).not.toContain("<button");
+  });
+  it("a DP paid from the patient page: a practice payment is said to be one, a late or double one asks for a call", async () => {
+    const x = { id: ID, branch_id: ID, patient: { id: ID, name: "Sinta", mrn: "RM-1" }, service: "Laser", starts_at: "2026-12-29T03:00:00Z", amount: 100_000, at: "2026-12-27T03:00:00Z", flag: null, simulated: true };
+    const out = await page("fo_cashier", [], [], [], [x, { ...x, flag: "paid_after_expiry" }, { ...x, flag: "paid_after_cash" }]);
+    for (const t of ["DP dari Halaman Pasien (3)", "tidak masuk kas", "Latihan", "Masuk setelah batas", "Dibayar dua kali", "Rp100.000"]) expect(out, t).toContain(t);
+    expect(await page("auditor", [], [], [], [{ ...x, patient: { id: ID, name: null, mrn: "***1" } }])).not.toContain(`/pasien/${ID}`);
   });
   it("the auditor reads without a button and without a name", async () => {
     const out = await page("auditor", [row({ patient: { id: ID, name: null, mrn: "***1" } }), row({ group: "asked", refund_state: "requested", refund_amount: 200_000, due_at: "2026-12-27T03:00:00Z" })]);
