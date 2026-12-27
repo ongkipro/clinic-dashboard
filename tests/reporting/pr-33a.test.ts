@@ -618,7 +618,7 @@ type BoardAnswer = { today: string; timezone?: string; visits: VisitFact[] } | E
 const boardOf = (b: Exclude<BoardAnswer, Error>) => ({ now: "2026-11-19T05:00:00Z", timezone: b.timezone ?? "Asia/Jakarta", today: b.today, arrivals: [],
   visits: b.visits.map((x, i) => ({ id: `v${i}`, kind: "walk_in", checked_in_at: x.checkedIn, appointment_id: null, starts_at: null, patient_id: `p${i}`, patient_name: "Pasien Sintetis", patient_mrn: `RM-${1000000 + i}`,
     intake: "done", doctor: "done", selection: "done", consent: "done", payment: x.payment ?? "in_progress", preparation: "done", treatment: "done", dispensing: "done", blocker: null, closed_at: x.closed ?? null })) });
-function fakeDb(answers: { decide?: number; kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; lowSurveys?: number; latePlans?: number; | Error; permits?: { staff: string; ends: string }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer; transfers?: (b: string) => { id: string }[] | Error }) {
+function fakeDb(answers: { decide?: number; kpi?: (k: string, from: string, to: string) => KpiPayload | Error; inbox?: number; leads?: { sla_overdue: boolean }[]; lowSurveys?: number | Error; latePlans?: number; permits?: { staff: string; ends: string }[]; monitor?: (b: string) => Record<string, number> | Error; register?: { status: string }[]; board?: (b: string) => BoardAnswer; transfers?: (b: string) => { id: string }[] | Error }) {
   const calls: Call[] = [];
   const db = {
     calls,
