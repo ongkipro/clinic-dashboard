@@ -60,6 +60,8 @@ vi.mock("../../src/auth/instance", () => ({
   getAuth: async () => ({ checkSession: async () => m.session, ownSecurity: async () => ({ email: m.ownEmail }) }),
 }));
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => ({}) }));
+// The look of a clinic around the pages (0647) has its own test; here the frame is drawn at once.
+vi.mock("../../src/app/(auth)/clinic-frame", async () => ({ ClinicFrame: (await import("../../src/app/(auth)/entry-frame")).EntryFrame }));
 vi.mock("../../src/modules/org/staff/staff", () => ({
   lookupInvite: m.lookupInvite,
   lookupOwnerInvite: m.lookupOwnerInvite,

@@ -68,7 +68,7 @@ The rows of §2.1 to §2.17 are pages. The sidebar and the phone Menu show them 
 |  | Kepatuhan | Kepatuhan & Pendapat Ahli · Dokumen Cabang · Mutu Layanan · Rekap untuk Dinas · SATUSEHAT |
 | Staf & Pengaturan | Staf | Data Staf · Undangan · Surat Kompetensi Dokter · Target & Scorecard Staf · Pengguna & Akses |
 |  | Jadwal Praktik | Jadwal Praktik · Kehadiran · Rekap Kehadiran |
-|  | Pengaturan | Pengaturan · Klinik & Cabang · Layanan & Harga · Uang & Kasir · Pajak · Jadwal & Booking · Antrean · Komunikasi & Otomasi · CRM · Komisi · Stok · Klinis · Dokumen · Pengguna & Akses · Privasi · Situs Klinik · Laporan · Jam Operasional & Libur · Ruang, Bed & Alat · Pembayaran · Matriks Persetujuan |
+|  | Pengaturan | Pengaturan · Klinik & Cabang · Layanan & Harga · Uang & Kasir · Pajak · Jadwal & Booking · Antrean · Komunikasi & Otomasi · CRM · Komisi · Stok · Klinis · Dokumen · Pengguna & Akses · Privasi · Situs Klinik · Laporan · Jam Operasional & Libur · Ruang, Bed & Alat · Pembayaran · Matriks Persetujuan · Halaman Masuk |
 
 ### 2.1 Ringkasan
 
@@ -120,6 +120,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Layar Kehadiran | Kode 6 angka dan QR yang berganti setiap menit untuk satu cabang; tanpa nama orang | Paired display device | UX-33 ▸ Kehadiran | R1 |
 | Jam Operasional & Libur | Jam per cabang, hari libur, tutup khusus | Admin Pusat; also in the menu: owner, manager | UX-2 ▸ Jam | R1 |
 | Ruang, Bed & Alat | Kapasitas, kemampuan layanan, jadwal perawatan alat | Admin Pusat, manager; also in the menu: owner | UX-2 ▸ Ruang | R1 |
+| Halaman Masuk | Logo, ikon, nama dan warna klinik di halaman masuk staf, dengan pratinjau; tautan masuk klinik, salin dan ganti (DEC-368) | Owner | UX-2 ▸ Halaman Masuk | R1 |
 
 ### 2.4 Pasien (CRM)
 
@@ -340,7 +341,7 @@ Ganti Peran · Ganti Cabang · Ganti Klinik (when applicable) · Profil & Keaman
 
 ### 2.17 Pengaturan (settings menu)
 
-**Pengaturan** (`/pengaturan`) lists the group pages below, then the settings kept on a page of their own: Jam Operasional & Libur, Ruang, Bed & Alat, Pembayaran and Matriks Persetujuan, each for the roles of its row. One page per group of §5; each group page shows only the SET rows the acting role may change or draft (07 "Tenant/branch settings"). Groups: Klinik & Cabang · Layanan & Harga · Uang & Kasir · Pajak · Jadwal & Booking · Antrean · Komunikasi & Otomasi · CRM · Komisi · Stok · Klinis · Dokumen · Pengguna & Akses · Privasi · Situs Klinik · Laporan. Dokumen, Privasi and Situs Klinik held only a link: their addresses lead to Templat Dokumen, Privasi and Situs Klinik; the column names only Dokumen, and the number formats stand in Klinik & Cabang. Marketing has no Pengaturan: Situs Klinik is its own menu row. Each row shows current value, default and its source, bounds, effective date, history, Kembalikan ke default; drafts show "Menunggu persetujuan {peran}".
+**Pengaturan** (`/pengaturan`) lists the group pages below, then the settings kept on a page of their own: Jam Operasional & Libur, Ruang, Bed & Alat, Pembayaran, Matriks Persetujuan and Halaman Masuk, each for the roles of its row. One page per group of §5; each group page shows only the SET rows the acting role may change or draft (07 "Tenant/branch settings"). Groups: Klinik & Cabang · Layanan & Harga · Uang & Kasir · Pajak · Jadwal & Booking · Antrean · Komunikasi & Otomasi · CRM · Komisi · Stok · Klinis · Dokumen · Pengguna & Akses · Privasi · Situs Klinik · Laporan. Dokumen, Privasi and Situs Klinik held only a link: their addresses lead to Templat Dokumen, Privasi and Situs Klinik; the column names only Dokumen, and the number formats stand in Klinik & Cabang. Marketing has no Pengaturan: Situs Klinik is its own menu row. Each row shows current value, default and its source, bounds, effective date, history, Kembalikan ke default; drafts show "Menunggu persetujuan {peran}".
 
 Menu rows of the groups follow the same rule as the group page: a role sees a group in the menu exactly when it changes or drafts at least one SET row of that group (§5 "Changed by" and the drafting roles of 07 "Tenant/branch settings"). The Owner therefore has every group in which it changes a row (DEC-026); a role that only approves other roles' drafts in a group decides them in Persetujuan and has no menu row for that group.
 

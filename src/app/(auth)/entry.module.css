@@ -52,6 +52,19 @@
   border-radius: var(--radius-field);
   background: linear-gradient(150deg, var(--s-main) 40%, var(--s-care)); /* the mark of the menu */
   color: var(--on-tint);
+  font-size: 0.8125rem; /* the initials of a clinic without a logo */
+}
+.markLogo {
+  flex: none;
+  display: block;
+  width: auto;
+  height: 40px;
+  max-width: 128px;
+  object-fit: contain;
+}
+.markName {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .markIcon svg {
   width: 18px;
@@ -120,6 +133,12 @@
 }
 .foot p {
   margin: 0;
+}
+.other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
 }
 .foot a {
   display: inline-flex;

@@ -21,7 +21,7 @@ import { PlatformNotices } from "../../components/shell/platform-notices";
 import { PageTabs } from "../../components/shell/page-tabs";
 import { Shell } from "../../components/shell/shell";
 import { FieldCheck } from "../../components/ui/field-check";
-import { APP_ICONS } from "../../lib/icons";
+import { lookIcons } from "../../modules/org/sign-in-look/device";
 import { PRODUCT } from "../../lib/product";
 import { PAGE_HEADER, signInFor, unlockFor } from "../../lib/return-to";
 import { NoRole } from "../(auth)/no-role";
@@ -29,7 +29,10 @@ import { ApplyTampilan } from "./saya/tampilan/apply";
 
 export const instant = false;
 // A page names itself ("Stok"); the product name is added here. A layout below must not set a title: that would drop this template.
-export const metadata: Metadata = { title: { template: `%s · ${PRODUCT}`, default: PRODUCT }, robots: { index: false, follow: false }, ...APP_ICONS };
+// The icon is the one the clinic chose for its sign-in pages, so the tab does not change after the sign-in (DEC-368).
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: { template: `%s · ${PRODUCT}`, default: PRODUCT }, robots: { index: false, follow: false }, ...(await lookIcons()) };
+}
 
 async function Gated({ children }: { children: React.ReactNode }) {
   const data = await loadShell({ counts: true });

@@ -711,6 +711,8 @@ describe("2.17 the dashboard and report readers judge the actor on the wall cloc
     ["own_requests", async () => ["select * from own_requests()", []], ["nurse"]], // 0200 (approval_actor directly)
     ["photo_files", async () => ["select * from photo_files(null)", []], ["nurse"]], // 0636 (approval_actor directly)
     ["photo_open", async () => ["select * from photo_open(repeat('0', 64) || '.png')", []], ["nurse"]],
+    ["sign_in_look_view", async () => ["select sign_in_look_view()", []], ["owner"]], // 0647 (approval_actor directly)
+    ["sign_in_key_for", async () => ["select sign_in_key_for(null)", []], ["nurse"]],
     ["report_k27", async () => ["select report_k27(current_date, current_date, null)", []], ["manager"]],
     ["report_treatments", async () => ["select report_treatments(current_date, current_date, null)", []], ["manager"]], // 0236, with the four below
     ["report_treatment_stops", async () => ["select report_treatment_stops(current_date, current_date, null)", []], ["manager"]],

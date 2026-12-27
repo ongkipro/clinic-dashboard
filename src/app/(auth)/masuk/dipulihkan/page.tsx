@@ -8,7 +8,7 @@ import { Suspense } from "react";
 import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { PintuKhususScene } from "../../../../components/art/scenes";
-import { EntryFrame } from "../../entry-frame";
+import { ClinicFrame } from "../../clinic-frame";
 import { acknowledgeRecoveryAction } from "./actions";
 import { returnsToInvitation } from "./invite-return";
 import { recoveryNotice } from "./notice";
@@ -43,10 +43,10 @@ async function Notice() {
 
 export default function DipulihkanPage() {
   return (
-    <EntryFrame scene={<PintuKhususScene className="block h-auto w-full" />} title="Akses dipulihkan">
+    <ClinicFrame scene={<PintuKhususScene className="block h-auto w-full" />} title="Akses dipulihkan">
       <Suspense fallback={<p className={s.lead} aria-busy="true" />}>
         <Notice />
       </Suspense>
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

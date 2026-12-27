@@ -1362,6 +1362,14 @@ describe("functions (TEN-16)", () => {
     "photo_remove(text,uuid)",
     "photo_files(uuid[])",
     "photo_open(text)",
+    // 0647: the look of the staff's sign-in pages. View and writers: Owner of the bound clinic; the two *_by_key and sign_in_key_for with a token hash answer before the sign-in, only to who holds
+    // the 122-bit key or an open invitation (tests/org/sign-in-look.test.ts).
+    "sign_in_look_view()",
+    "sign_in_picture_put(text,text,text,integer,bytea)",
+    "sign_in_look_save(integer,boolean,text,text[],boolean)",
+    "sign_in_look_by_key(text)",
+    "sign_in_picture_by_key(text,text)",
+    "sign_in_key_for(text)",
     "site_web_review_source(uuid)",
     "processor_set_active(uuid,boolean)",
     "processor_upsert(uuid,jsonb)",

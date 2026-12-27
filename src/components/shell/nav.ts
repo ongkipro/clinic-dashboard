@@ -297,6 +297,7 @@ export const NAV: readonly NavGroup[] = [
     ["ruang-alat", "Ruang, Bed & Alat", "/pengaturan/cabang/ruang", "O AP M", "pengaturan"],
     ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O", "pengaturan"],
     ["matriks-persetujuan", "Matriks Persetujuan", "/persetujuan/matriks", "O AP", "pengaturan"],
+    ["halaman-masuk", "Halaman Masuk", "/pengaturan/halaman-masuk", "O", "pengaturan"], // 0647
   ]),
 ];
 

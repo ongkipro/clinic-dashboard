@@ -5,15 +5,15 @@
 // email), or says that another account is signed in and offers Keluar.
 import type { Metadata } from "next";
 import { DeretKlinikScene } from "../../../components/art/scenes";
-import { EntryFrame } from "../entry-frame";
+import { ClinicFrame } from "../clinic-frame";
 import { Invitation } from "./invitation";
 
 export const metadata: Metadata = { title: "Undangan", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export default function UndanganPage() {
   return (
-    <EntryFrame scene={<DeretKlinikScene className="block h-auto w-full" />}>
+    <ClinicFrame scene={<DeretKlinikScene className="block h-auto w-full" />}>
       <Invitation />
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

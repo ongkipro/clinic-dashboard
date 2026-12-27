@@ -650,6 +650,7 @@ Built on the branch `audit-integ` in December 2026, after the table above was wr
 | `visits/walk-in` | a real time, person and room for a patient without an appointment | none of its own |
 | `crm/surveys` | the patient answers the one question by the code on the receipt | `survey_links` (0597) |
 | `org` | a branch closed and opened again, how staff can be reached, the file of a licence | `branch_changes` (0588), `staff_contacts` (0575), `credential_files` (0576) |
+| `org/sign-in-look` | the staff's sign-in pages in the clinic's logo, icons, name and colour; read before the sign-in by the key of the clinic's link only (DEC-368) | `sign_in_looks` (0647) |
 | `org/photos` | portraits of staff and pictures of products inside the app, in versions | `photo_versions` (0636) |
 | `pharmacy/choices.ts` | a chosen treatment taken back before its bill is out, beside the choice and never over it | `selection_withdrawals` (0615) |
 | `patients/contact` | how a patient wants to be served, and every contact with her in one list | `patient_service_wishes`, `patient_contacts` (0545) |

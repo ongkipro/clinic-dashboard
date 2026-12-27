@@ -8,7 +8,7 @@ import { roleSource } from "../../../modules/org/identity";
 import { appPool } from "../../../modules/org/context/store";
 import { PintuKhususScene } from "../../../components/art/scenes";
 import { AccountCue } from "../account-cue";
-import { EntryFrame } from "../entry-frame";
+import { ClinicFrame } from "../clinic-frame";
 import { SignOutLink } from "../sign-out-link";
 import { clinicPage } from "../areas";
 import { whileLocked } from "../step-guard";
@@ -53,7 +53,7 @@ export default async function TerkunciPage({ searchParams }: { searchParams: Pro
   const asked = clinicPage((await searchParams).ke); // the page that was opened while the session was locked
   await whileLocked(getAuth, asked);
   return (
-    <EntryFrame
+    <ClinicFrame
       scene={<PintuKhususScene className="block h-auto w-full" />}
       title="Layar terkunci"
       lead={
@@ -72,6 +72,6 @@ export default async function TerkunciPage({ searchParams }: { searchParams: Pro
         </Suspense>
       </UnlockForm>
       <SignOutLink prompt="Bukan Anda?" label="Keluar dan masuk sebagai pengguna lain" />
-    </EntryFrame>
+    </ClinicFrame>
   );
 }

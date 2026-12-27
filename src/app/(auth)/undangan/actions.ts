@@ -20,6 +20,7 @@ import { AccountExistsError, PasswordPolicyError } from "../../../auth/server";
 import { appPool } from "../../../modules/org/context/store";
 import { CommandError } from "../../../lib/command";
 import { acceptInvite, acceptOwnerInvite, acceptOwnerWithNewAccount, acceptWithNewAccount, invitationCard, invitationReturn, lookupInvite, lookupOwnerInvite } from "../../../modules/org/staff/staff";
+import { rememberInvitation } from "../../../modules/org/sign-in-look/device";
 import { unsure } from "../../../lib/unsure";
 
 /** `done`: the account is made; the form then signs in by itself. */
@@ -62,6 +63,7 @@ export async function viewInvitationAction(token: unknown): Promise<InvitationVi
   if (!invited) return { kind: "gone" };
   const card = await invitationCard(pool, token);
   if (!card) return { kind: "gone" };
+  await rememberInvitation(token); // who holds the link sees the clinic's own look from here on
   const h = await headers();
   const auth = await getAuth();
   const now = await auth.checkSession(h, { activity: false });

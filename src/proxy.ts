@@ -80,6 +80,7 @@ const SANDBOXED_APP_PREFIXES = [
   "/privasi/bukti/",
   "/kepatuhan/berkas/",
   "/saya/foto/", // 0636: photos of staff and products
+  "/masuk/klinik/", // 0647: logo and icons of a clinic on its sign-in pages
   "/pasien/foto/", // HYG-AUDIT-43: clinical photos and documents (per-load audited)
   // Next keeps the header set here over the one of the route, so every address that serves a file somebody sent stands in this list.
   "/pasien/hasil/gambar/",

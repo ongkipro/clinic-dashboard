@@ -5,6 +5,7 @@
 // checked like the one of a locked screen, and what the person may see there is decided by that page as always.
 import { withTenantContext } from "../../../db/rls/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { rememberClinic } from "../../../modules/org/sign-in-look/device";
 import { clinicPage } from "../areas";
 import { returnsToInvitation } from "./dipulihkan/invite-return";
 import { recoveryNotice } from "./dipulihkan/notice";
@@ -20,6 +21,7 @@ export async function afterSignIn(memory: SignInMemory): Promise<SignInWay> {
   if (rc.kind === "redirect") return { to: rc.to === "/masuk" ? "/" : rc.to };
   if (rc.kind === "blocked") return { to: "/" };
   const { context, clinics, branches, tenantWide } = rc.active;
+  await rememberClinic(context); // the next sign-in on this device shows this clinic
   if (await withTenantContext(await appPool(), context, (db) => recoveryNotice(db))) return { to: "/masuk/dipulihkan" };
   // Somebody else's tab: neither their page nor the one they were on the way to.
   const other = typeof memory?.staff === "string" && memory.staff !== "" && memory.staff !== context.staffId;

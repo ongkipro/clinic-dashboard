@@ -54,3 +54,4 @@ export * from "../../modules/export/schema";
 export * from "../../modules/public-site/schema";
 export * from "../../modules/import/schema";
 export * from "../../modules/org/photos/schema";
+export * from "../../modules/org/sign-in-look/schema";
