@@ -47,7 +47,7 @@ export const qty = (n: number | null | undefined, unit?: string) => (n === null 
 export const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 /** The clinic's day of a moment (date() above takes a calendar date). */
 export const dayOf = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-export const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
+export const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))}\u00a0WIB`;
 /** Who may write a purchase order (po_save). */
 export const ORDERERS = new Set(["purchasing", "admin_pusat", "owner", "manager"]);
 /** What is on order already, so nobody orders it twice: "Sudah dipesan 40 pcs (PO-1)". A draft was not ordered yet. */

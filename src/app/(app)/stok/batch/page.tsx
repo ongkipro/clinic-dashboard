@@ -74,7 +74,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             { id: "kedaluwarsa", label: "Kedaluwarsa", cell: (b) => date(b.expiry) },
             { id: "jumlah", label: "Sisa", numeric: true, cell: (b) => qty(b.quantity, b.unit) },
             ...(trace ? [{ id: "lacak", label: "Penerima", cell: (b: Batch) => (b.state === "recalled"
-              ? <Link href={`${branchHref("/stok/batch", typeof q.cabang === "string" ? q.cabang : "", { lacak: b.id })}#lacak`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} aria-label={`Lacak penerima batch ${b.batch_no}`}>Lacak Penerima</Link>
+              ? <Link href={`${branchHref("/stok/batch", typeof q.cabang === "string" ? q.cabang : "", { lacak: b.id })}#lacak`} className={`${buttonVariants({ variant: "outline", size: "sm" })} whitespace-nowrap no-underline`} aria-label={`Lacak penerima batch ${b.batch_no}`}>Lacak Penerima</Link>
               : "Tidak perlu"), off: (b: Batch) => b.state !== "recalled" }] : []),
           ]} />
         )}

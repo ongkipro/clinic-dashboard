@@ -13,7 +13,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { JadwalKosongScene } from "../../../components/art/scenes";
 import { BranchSelect } from "../../../components/shell/branch-select";
-import type { DataColumn } from "../../../components/templates/data-table";
+import { type DataColumn, UntilTier } from "../../../components/templates/data-table";
 import { PersonCell } from "../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
@@ -63,14 +63,14 @@ function Day({ p, rows }: { p: Ready; rows: CalendarRow[] }) {
   const tz = p.branch.timezone;
   const columns: [DataColumn<CalendarRow>, ...DataColumn<CalendarRow>[]] = [
     { id: "waktu", label: "Waktu", cell: (a) => <span className="tabular whitespace-nowrap">{hours(a, tz)}</span> },
-    { id: "pasien", label: "Pasien", cell: (a) => <PersonCell name={a.patientName} detail={a.patientMrn} href={`/jadwal/${a.id}`} /> },
-    { id: "layanan", label: "Layanan", cell: (a) => <TwoLines main={a.serviceName} sub={withWhom(a)} />, fill: true },
+    { id: "pasien", label: "Pasien", cell: (a) => <PersonCell name={a.patientName} detail={<>{a.patientMrn}<UntilTier at="t3">{[a.serviceName, withWhom(a)].filter(Boolean).join(" · ")}</UntilTier></>} href={`/jadwal/${a.id}`} /> },
+    { id: "layanan", label: "Layanan", at: "t3", cell: (a) => <TwoLines main={a.serviceName} sub={withWhom(a)} />, fill: true },
     { id: "status", label: "Status", cell: (a) => <State a={a} now={p.nowMs} /> },
     { id: "aksi", label: "Aksi", numeric: true, cell: (a) => <Changes p={p} a={a} /> },
   ];
   return (
     <section aria-label={dayTitle(p.day)} className="min-w-0">
-      <TableOrRows label={`Janji ${dayTitle(p.day)}`} columns={columns} rows={rows} rowKey={(a) => a.id} from="48em" row={(a) => (
+      <TableOrRows label={`Janji ${dayTitle(p.day)}`} columns={columns} rows={rows} rowKey={(a) => a.id} row={(a) => (
         <WorkRow key={a.id} person name={a.patientName} href={`/jadwal/${a.id}`} lead={<When day={dayLabel(p.day)} hours={hours(a, tz)} />} badge={<State a={a} now={p.nowMs} />}
           detail={[a.patientMrn, a.serviceName, withWhom(a)].join(" · ")} next={<Changes p={p} a={a} />} />
       )} />

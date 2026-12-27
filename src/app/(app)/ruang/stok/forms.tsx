@@ -76,7 +76,7 @@ export function WithdrawRefill({ ctx, refill }: { ctx: RenderedContext; refill: 
     <form action={act} key={`w${s.n ?? 0}`} aria-label="Batalkan permintaan isi ruang" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="refill" value={refill} />
       <FormNotice answer={s} />
-      <SubmitButton variant="ghost" className="justify-self-start" pendingLabel="Membatalkan…">Batalkan Permintaan</SubmitButton>
+      <SubmitButton variant="outline" className="justify-self-start" pendingLabel="Membatalkan…">Batalkan Permintaan</SubmitButton>
     </form>
   );
 }

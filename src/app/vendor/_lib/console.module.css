@@ -1102,6 +1102,14 @@
   background: var(--surface);
   font-size: 0.875rem;
 }
+.attentionItems {
+  display: flex;
+  flex: 1 1 24rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+}
 .attentionTitle {
   display: inline-flex;
   align-items: center;
@@ -1970,6 +1978,12 @@ form:is(.form, .fieldset) > .actions:last-child {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
   }
 }
+/* Beside or below a long form: one column, or two; never three and one left over. */
+@container console (min-width: 40rem) and (max-width: 77.99rem) {
+  .cardsPairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .check {
   display: flex;
   align-items: center;
@@ -2121,6 +2135,14 @@ form:is(.form, .fieldset) > .actions:last-child {
 @media (hover: hover) {
   .quietLink:hover {
     text-decoration: underline;
+  }
+}
+/* In a table cell it stands alone, so a finger gets the full target. */
+@media (pointer: coarse) {
+  .table td .quietLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
   }
 }
 /* A pressed filter chip (on state of a toggle link). */

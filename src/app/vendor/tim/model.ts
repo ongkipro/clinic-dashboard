@@ -2,7 +2,7 @@
 import type { TeamMember } from "../../../modules/vendor/team/team";
 
 export const REVIEW_EVERY_DAYS = 90;
-const UNUSED_DAYS = 45;
+export const UNUSED_DAYS = 45;
 const DAY = 86_400_000;
 
 export const unused = (m: TeamMember, now: Date) => now.getTime() - Date.parse(m.last_seen ?? m.since) > UNUSED_DAYS * DAY;

@@ -8,7 +8,7 @@ import { type RecoveryRow, STATE } from "../../../modules/vendor/recovery/labels
 import { readRecoveries } from "../../../modules/vendor/recovery/recovery";
 import { PintuKhususScene } from "../_lib/scene";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import { ContactLine, WAY } from "./parts";
 import { ReviewButton, RowActions } from "./row-actions";
 import s from "../_lib/console.module.css";
@@ -75,8 +75,10 @@ export default async function RecoveryPage() {
           lead="Untuk Owner, akun di beberapa klinik, dan anggota tim yang tidak bisa masuk lagi. Staf satu klinik dipulihkan oleh Owner kliniknya."
           actions={<Link prefetch={false} className={s.primary} href={`${HREF}/ajukan`}>Ajukan Pemulihan</Link>}
         />
-        {r.data.approvers < 2 && <Attention href={owner ? "/vendor/tim" : undefined} goes="Buka Tim">{ONE_APPROVER}</Attention>}
-        {owner && review.length > 0 && <Attention href="#riwayat">{`${review.length} pemulihan sudah dipakai dan perlu ditinjau.`}</Attention>}
+        <Attentions items={[
+          r.data.approvers < 2 && { href: owner ? "/vendor/tim" : undefined, goes: "Buka Tim", text: ONE_APPROVER },
+          owner && review.length > 0 && { href: "#riwayat", text: `${review.length} pemulihan sudah dipakai dan perlu ditinjau.` },
+        ]} />
         {open.length === 0 && past.length === 0 ? (
           <ListEmpty title="Belum ada pemulihan akses.">Ajukan bila seorang Owner menghubungi KlinikMu karena lupa kata sandi atau kehilangan ponselnya.</ListEmpty>
         ) : (

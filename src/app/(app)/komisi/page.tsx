@@ -28,6 +28,7 @@ const TITLE = "Rekap Komisi";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 // The recipients of a draft are fixed when it is submitted (0102), so its figures are not Rp0; the batch itself shows them as they stand (0269).
+const paid = (b: BatchSummary) => (b.paid_at ? day(b.paid_at) : b.pay_on ? `${day(b.pay_on)}${overdue(b) ? " (sudah lewat)" : ""}` : "Belum ditentukan");
 const pending = (b: BatchSummary) => b.state === "draft" && b.recipients === 0;
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -80,12 +81,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {rows.length > 0 ? (
             <TableOrRows label="Batch komisi" rows={rows} rowKey={(b) => b.id} columns={[
-              { id: "bulan", label: "Bulan", cell: (b) => <ItemCell name={month(b.period)} code={<UntilTier at="t4">{[`Tutup ${closes(b.period_end)}`, b.submitted_by && `diajukan ${b.submitted_by}`].filter(Boolean).join(" · ")}</UntilTier>} href={`/komisi/batch/${b.id}`} /> },
+              { id: "bulan", label: "Bulan", cell: (b) => <ItemCell name={month(b.period)} code={<><UntilTier at="t4">{[`Tutup ${closes(b.period_end)}`, b.submitted_by && `diajukan ${b.submitted_by}`].filter(Boolean).join(" · ")}</UntilTier><UntilTier at="t3">{`Tanggal bayar: ${paid(b)}`}</UntilTier></>} href={`/komisi/batch/${b.id}`} /> },
               { id: "status", label: "Status", cell: (b) => <StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge> },
               { id: "tutup", label: "Tanggal tutup", at: "t4", cell: (b) => closes(b.period_end) },
               { id: "penerima", label: "Penerima", numeric: true, off: pending, cell: (b) => (pending(b) ? "Masih berubah" : b.recipients) },
               { id: "nilai", label: "Dibayarkan", numeric: true, off: pending, cell: (b) => (pending(b) ? "Belum pasti, lihat batch" : rp(Number(b.net_payable))) },
-              { id: "bayar", label: "Tanggal bayar", off: (b) => !b.paid_at && !b.pay_on, cell: (b) => (b.paid_at ? day(b.paid_at) : b.pay_on ? `${day(b.pay_on)}${overdue(b) ? " (sudah lewat)" : ""}` : "Belum ditentukan") },
+              { id: "bayar", label: "Tanggal bayar", at: "t3", off: (b) => !b.paid_at && !b.pay_on, cell: paid },
               { id: "pengaju", label: "Diajukan oleh", at: "t4", off: (b) => !b.submitted_by, cell: (b) => b.submitted_by ?? "Belum diajukan" },
             ]} row={(b) => (
               <WorkRow key={b.id} href={`/komisi/batch/${b.id}`} name={month(b.period)} badge={<StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge>}

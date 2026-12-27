@@ -21,6 +21,7 @@ import { loadAlerts } from "./data";
 
 export const metadata: Metadata = { title: "Peringatan Stok" };
 const TITLE = "Peringatan Stok";
+const ASK = "/stok/permintaan/baru?dari=menipis";
 const SECTIONS: [kind: StockAlertKind | "registration" | "tester", title: string, note: string, none: string][] = [
   ["low", "Di bawah minimum", "Batas minimum diatur per item di Master Item.", "Semua item di atas minimum."],
   ["near_expiry", "Mendekati atau lewat kedaluwarsa", "Batch yang perlu dipakai dulu atau dimusnahkan.", "Tidak ada batch yang mendekati kedaluwarsa."],
@@ -54,6 +55,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // the card with something that is out or may no longer be used comes first
   const urgent = (kind: string) => (kind === "tester" ? d.testers.some((t) => t.days_left < 0) : kind === "registration" ? d.registrations.some((r) => r.days_left < 0) : d.alerts.some((a) => a.kind === kind && (kind === "low" ? a.quantity <= 0 : kind === "vial_lapsed" || a.days_left! <= 0)));
   const count = (kind: string) => (kind === "tester" ? d.testers.length : kind === "registration" ? d.registrations.length : d.alerts.filter((a) => a.kind === kind).length);
+  const orders = ORDERERS.has(d.role), ask = ASKERS.has(d.role);
   // a kind with nothing in it is a sentence under the cards, not a card
   const calm = SECTIONS.filter(([kind]) => count(kind) === 0).map(([, , , none]) => none).join(" ");
   const sections = SECTIONS.filter(([kind]) => count(kind) > 0).sort(([a], [b]) => Number(urgent(b)) - Number(urgent(a)));
@@ -67,17 +69,17 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         const rows = d.alerts.filter((a) => a.kind === kind);
         return (
           <DashboardCell key={kind} span={span}>
-          <Section id={kind} title={`${title} (${count(kind)})`} description={kind === "near_expiry" && term ? `Diperingatkan ${term} sebelum kedaluwarsa.` : note}>
+          <Section id={kind} title={`${title} (${count(kind)})`} description={kind === "near_expiry" && term ? `Diperingatkan ${term} sebelum kedaluwarsa.` : note} link={kind === "low" && ask && !orders ? { href: ASK, label: "Minta Barang" } : undefined}>
             {kind !== "low" && d.role === "pharmacist" && rows.some((a) => a.kind === "vial_lapsed" || (a.days_left ?? 1) <= 0) && (
               <Link href={kind === "near_expiry" ? "/stok/pemusnahan" : `/stok/item/${rows[0].item_id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>{kind === "near_expiry" ? "Buka Pemusnahan" : "Buka Itemnya"}</Link>
             )}
             {/* N09: who may order fills a PO from this list, per branch: each item up to its target. GF-3: or ask another branch or Pembelian for them */}
-            {kind === "low" && (
-              <div className="flex min-w-0 flex-wrap gap-2 empty:hidden">
-                {ORDERERS.has(d.role) && shown.filter((b) => rows.some((a) => a.branch_id === b.id)).map((b) => (
+            {kind === "low" && orders && (
+              <div className="flex min-w-0 flex-wrap gap-2">
+                {shown.filter((b) => rows.some((a) => a.branch_id === b.id)).map((b) => (
                   <Link key={b.id} href={`/pembelian/po/baru?dari=menipis${wide ? `&cabang=${b.id}` : ""}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>{shown.length > 1 ? `Buat PO ${b.name}` : "Buat PO"}</Link>
                 ))}
-                {rows.length > 0 && ASKERS.has(d.role) && <Link href="/stok/permintaan/baru?dari=menipis" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Minta Barang</Link>}
+                {ask && <Link href={ASK} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Minta Barang</Link>}
               </div>
             )}
             {kind === "tester" ? (

@@ -2,7 +2,7 @@
 // The console's sidebar state: 256 px open or a 48 px icon rail. The layout reads it from a cookie, so the first paint is right
 // without an inline style or script (SEC-21 CSP); the button in the header changes it. Without a choice a tablet starts with the rail, by CSS alone.
 import { PanelLeft } from "lucide-react";
-import { createContext, useContext, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RAIL_COOKIE } from "./rail-cookie";
 import s from "./console.module.css";
 
@@ -28,6 +28,15 @@ export function RailFrame({ kept, children }: { kept: boolean | undefined; child
       <div className={s.frame} data-console="" data-rail={choice === undefined ? "auto" : choice ? "on" : undefined}>{children}</div>
     </Rail>
   );
+}
+
+/** The row of the page one is on stands in view after every page change: the menu is longer than a tablet on its side. */
+export function CurrentInView({ at }: { at: string }) {
+  const here = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    here.current?.parentElement?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+  return <span ref={here} hidden />;
 }
 
 export function RailToggle() {

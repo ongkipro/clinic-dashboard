@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { PintuKhususScene } from "../_lib/scene";
 import { listTeam } from "../../../modules/vendor/team/team";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { Attention, ConsoleShell, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { Attentions, ConsoleShell, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import { gaps, unused } from "./model";
 import { TeamView } from "./team-view";
 import s from "../_lib/console.module.css";
@@ -37,8 +37,10 @@ export default async function TimVendorPage({ searchParams }: { searchParams: Pr
     <ConsoleShell user={gate.user} current="/vendor/tim">
       <div className={s.page}>
         <PageHead href="/vendor/tim" lead="Orang KlinikMu yang bisa membuka konsol ini, perannya, dan kapan aksesnya terakhir dipakai." />
-        {due > 0 && <Attention>{`${due} anggota perlu diperiksa aksesnya. Buka menu di barisnya, lalu pilih Periksa Akses.`}</Attention>}
-        {gaps(r.data.staff).map((g) => <Attention key={g}>{g}</Attention>)}
+        <Attentions items={[
+          due > 0 && { text: `${due} anggota perlu diperiksa aksesnya. Buka menu di barisnya, lalu pilih Periksa Akses.` },
+          ...gaps(r.data.staff).map((text) => ({ text })),
+        ]} />
         <TeamView
           me={r.data.me}
           staff={r.data.staff.toSorted((a, b) => Number(b.state === "active") - Number(a.state === "active")).map((m) => ({ ...m, unused: unused(m, now), seen: m.last_seen ? whenWib(m.last_seen) : "Belum pernah", reviewed: m.reviewed_at ? whenWib(m.reviewed_at) : "Belum waktunya" }))}

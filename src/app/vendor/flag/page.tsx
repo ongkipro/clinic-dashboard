@@ -107,7 +107,7 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
       {catalogue.length > 0 && (
         <section className={s.section} aria-labelledby="klinik">
           <h2 id="klinik" className={s.sectionTitle}>Klinik dengan fitur khusus</h2>
-          {assignments.length === 0 ? <p className={s.boxMuted}>Belum ada klinik yang memakainya.</p> : (
+          {assignments.length === 0 ? <div className={s.box}><p className={s.boxMuted}>Belum ada klinik yang memakainya.</p></div> : (
             <><div className={s.tableWrap} role="region" aria-label="Klinik dengan fitur khusus" tabIndex={0}>
               <table className={s.table}>
                 <caption className="sr-only">Klinik dengan fitur khusus</caption>

@@ -10,7 +10,7 @@ import { KpiCard, KpiGrid } from "../../../components/dashboard/kpi-card";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { billingList, type BillingGates, type BillingTenantRow, type DecisionKind } from "../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { Attention, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
+import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { byDue, day, lateMessage, rupiah } from "./labels";
 import { KIND, nearPkpLimit, SETTINGS_HREF } from "./pengaturan/labels";
@@ -81,13 +81,11 @@ export default async function TagihanPage() {
     <div className={s.page}>
       <PageHead href={HREF} lead="Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya."
         actions={<Link prefetch={false} className={s.plain} href={SETTINGS_HREF}>Pajak & Rekening</Link>} />
-      {waiting > 0 && (
-        <Attention href={SETTINGS_HREF} goes="Buka Pajak & Rekening">{`${waiting} nilai penagihan belum lengkap.`}</Attention>
-      )}
-      {gates.pending_decisions > 0 && <Attention href={`${SETTINGS_HREF}#menunggu`} goes="Lihat pengajuan">{`${gates.pending_decisions} pengajuan nilai penagihan menunggu persetujuan.`}</Attention>}
-      {nearPkpLimit(r.data.billed_this_year, r.data.is_pkp) && (
-        <Attention href={SETTINGS_HREF} goes="Buka Pajak & Rekening">{`Tagihan tahun ini ${rupiah(r.data.billed_this_year)}, mendekati batas wajib PKP Rp4,8 miliar.`}</Attention>
-      )}
+      <Attentions items={[
+        waiting > 0 && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `${waiting} nilai penagihan belum lengkap.` },
+        gates.pending_decisions > 0 && { href: `${SETTINGS_HREF}#menunggu`, goes: "Lihat pengajuan", text: `${gates.pending_decisions} pengajuan nilai penagihan menunggu persetujuan.` },
+        nearPkpLimit(r.data.billed_this_year, r.data.is_pkp) && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `Tagihan tahun ini ${rupiah(r.data.billed_this_year)}, mendekati batas wajib PKP Rp4,8 miliar.` },
+      ]} />
       {tenants.length > 0 && (
         <KpiGrid label="Ringkasan tagihan server" cols={totalReviews + totalRequests > 0 ? 5 : 4}>
           <KpiCard id="klinik-ditagih" icon={Building2} subject="main" label="Klinik ditagih" value={count.format(tenants.length)} note="Kena biaya bulanan" />
