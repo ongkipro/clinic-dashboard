@@ -49,7 +49,7 @@ const cancel = async (receipt: string) => { const c = await ask(w.FO, receipt); 
 const shiftLine = async (shift: string, method: string) => { const r = (await sql(`select payments::int p, expected::bigint e from cash_shift_expected($1, $2) where method = $3`, [w.A.tenantId, shift, method]))[0]; return [Number(r?.p ?? 0), Number(r?.e ?? 0)]; };
 const account = async (k: string) => Number((await sql(`select coalesce(sum(l.debit - l.credit), 0) s from journal_lines l join ledger_accounts a on a.id = l.account_id where a.tenant_id = $1 and a.key = $2`, [w.A.tenantId, k]))[0].s);
 const ACCOUNTS = ["cash_shift", "bank", "gateway_clearing", "liability_paid_not_delivered", "liability_packages", "vat_payable"];
-const books = async () => Object.fromEntries(await Promise.all(ACCOUNTS.map(async (k) => [k, await account(k)])));
+const books = async () => Object.fromEntries(await Array.fromAsync(ACCOUNTS, async (k) => [k, await account(k)]));
 /** Drain the journal, then the sub-ledger must say the same. */
 async function agree() {
   for (let i = 0; i < 40; i++) {

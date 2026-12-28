@@ -4,10 +4,15 @@
 // so a concurrent build that rewrites .next cannot break the running server. Requests carry each host's Host header; refused
 // requests must get the proxy's 404 (x-host-policy: refused) before any route renders.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createAuth } from "../../src/auth/server";
+import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../src/db/rls/context";
+import { openAppPool } from "../../src/db/rls/pool";
+import { createHarness, type Harness } from "../rls/harness";
 
 const ROOT = join(import.meta.dirname, "../..");
 // HYG-011: a port the OS reports free (a random pick in 4000-5999 could collide with another
@@ -417,6 +422,98 @@ describe("the site host over HTTP (HYG-AUDIT-93)", { timeout: 90_000 }, () => {
         expect((await fetchRaw(host, path, { port: s.port })).status, `${host}${path}`).toBe(500);
       }
       expect(s.output()).toContain("HOSTNAME=127.0.0.1: serve on 0.0.0.0 or localhost");
+    } finally {
+      await s.stop();
+    }
+  });
+});
+
+// Go-live: the server as deploy/production/compose.yaml starts it (DEPLOY_ENV=production, https addresses, a database, a key file). Complete values serve; one
+// missing, demo or local value and nothing is served, the health check included, so Coolify never puts such a container in front of a clinic
+// (src/lib/production-config.ts; the whole list of values in tests/platform/production-config.test.ts).
+describe("the start in production mode", { timeout: 90_000 }, () => {
+  const secret = () => randomBytes(48).toString("base64");
+  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+  let h: Harness;
+  let env: Record<string, string>;
+  beforeAll(async () => {
+    h = await createHarness();
+    const [app, auth, vendor] = [await h.createLoginRole("", [APP_GROUP_ROLE]), await h.createLoginRole("", [AUTH_GROUP_ROLE]), await h.createLoginRole("", [VENDOR_GROUP_ROLE])];
+    const kek = join(SERVE, "kek-production-start");
+    writeFileSync(kek, `1:${randomBytes(32).toString("base64")}\ncurrent=1\n`, { mode: 0o400 });
+    env = {
+      DEPLOY_ENV: "production", HOSTNAME: "0.0.0.0", APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, CLINIC_SITE_DOMAIN: CLINICS, SITE_DOMAIN_ADAPTER: "off",
+      APP_URL: `https://${HOSTS.app}`, VENDOR_URL: `https://${HOSTS.vendor}`, TRUSTED_IP_HEADER: "cf-connecting-ip", KEK_FILE: kek,
+      APP_DATABASE_URL: h.urlAs(app), AUTH_DATABASE_URL: h.urlAs(auth), VENDOR_DATABASE_URL: h.urlAs(vendor),
+      BETTER_AUTH_SECRET: secret(), AFTERCARE_OTP_SECRET: secret(), IMPORT_HMAC_SECRET: secret(), PIXEL_CONSENT_SECRET: secret(), PUBLIC_BOOKING_HMAC_SECRET: secret(), SITE_PROBE_SECRET: secret(),
+    };
+  });
+  afterAll(() => h?.close());
+
+  async function start(change: Record<string, string | undefined> = {}) {
+    const port = await freePort();
+    const all: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), ...env, ...change };
+    for (const k of Object.keys(all)) if (all[k] === undefined) delete all[k];
+    const proc = spawn(process.execPath, [join(SERVE, "server.js")], { cwd: SERVE, env: all, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const keep = (b: Buffer) => void (output = (output + b.toString()).slice(-8192));
+    proc.stdout!.on("data", keep);
+    proc.stderr!.on("data", keep);
+    const exit = new Promise((r) => proc.once("exit", r));
+    for (let i = 0; i < 300 && proc.exitCode === null; i++) {
+      if (await fetchRaw(HOSTS.app, "/api/health", { port }).catch(() => undefined)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const stop = async () => { if (proc.exitCode === null && proc.signalCode === null) { proc.kill("SIGTERM"); await exit; } };
+    return { port, stop, output: () => output };
+  }
+
+  it("complete values: the health routes answer without details, and a sign-in gives only Secure, HttpOnly cookies of its own host", async () => {
+    const pool = await openAppPool({ connectionString: env.AUTH_DATABASE_URL, max: 1 }, AUTH_GROUP_ROLE);
+    const accounts = createAuth({ pool, baseURL: env.APP_URL, secret: env.BETTER_AUTH_SECRET, roles: async () => [] });
+    await accounts.createStaffAccount({ email: "mulai@klinik-sintetis.test", password: PASSWORD, name: "Staf Mulai" });
+    await pool.end();
+    const s = await start();
+    try {
+      for (const [path, status] of [["/api/health", 200], ["/api/health/db", 200]] as const) expect((await fetchRaw(HOSTS.app, path, { port: s.port })).status, `${path}\n${s.output()}`).toBe(status);
+      for (const path of ["/api/health/worker", "/api/health/backup"]) {
+        const r = await fetchRaw(HOSTS.app, path, { port: s.port });
+        expect(Object.keys(JSON.parse(r.body)).sort(), path).toEqual(["check", "status"]); // no reasons or counts without HEALTH_PROBE_TOKEN
+        expect(String(r.headers["cache-control"]), path).toContain("no-store");
+      }
+      const signIn = (host: string, path: string) => fetchRaw(host, path, { port: s.port, method: "POST", body: JSON.stringify({ email: "mulai@klinik-sintetis.test", password: PASSWORD }),
+        headers: { "content-type": "application/json", origin: `https://${host}`, "x-real-ip": "203.0.113.10" } });
+      const clinic = await signIn(HOSTS.app, "/api/auth/sign-in/email");
+      expect(clinic.status, clinic.body).toBe(200);
+      const cookies = clinic.headers["set-cookie"] ?? [];
+      expect(cookies.some((c) => c.startsWith("__Secure-better-auth.session_token="))).toBe(true);
+      const vendor = (await signIn(HOSTS.vendor, "/vendor/api/auth/sign-in/email")).headers["set-cookie"] ?? [];
+      expect(vendor.length).toBeGreaterThan(0);
+      for (const c of [...cookies, ...vendor]) {
+        expect(c).toMatch(/; Secure/i);
+        expect(c).toMatch(/; HttpOnly/i);
+        expect(c).toMatch(/; SameSite=(Lax|Strict)/i);
+        expect(c).not.toMatch(/; Domain=/i);
+      }
+      for (const c of vendor) expect(c).toMatch(/^__Host-vendor\..*SameSite=Strict/i);
+    } finally {
+      await s.stop();
+    }
+  });
+
+  it.each([
+    ["no booking secret", { PUBLIC_BOOKING_HMAC_SECRET: undefined }, "PUBLIC_BOOKING_HMAC_SECRET"],
+    ["the booking secret of a local run", { PUBLIC_BOOKING_HMAC_SECRET: "synthetic-public-booking-hmac-key-nonprod" }, "PUBLIC_BOOKING_HMAC_SECRET"],
+    ["the switch for insecure addresses", { ALLOW_INSECURE_APP_URL: "1" }, "ALLOW_INSECURE_APP_URL"],
+    ["no sign-in secret", { BETTER_AUTH_SECRET: undefined }, "BETTER_AUTH_SECRET"],
+  ] as const)("%s: nothing is served, and the log names the variable, never its value", async (_what, change, name) => {
+    const s = await start(change);
+    try {
+      for (const [host, path] of [[HOSTS.app, "/api/health"], [HOSTS.app, "/api/health/db"], [HOSTS.app, "/masuk"], [HOSTS.vendor, "/vendor/masuk"]] as const) {
+        expect((await fetchRaw(host, path, { port: s.port })).status, `${host}${path}`).toBe(500);
+      }
+      expect(s.output()).toContain(name);
+      expect(s.output()).not.toContain("hmac-key-nonprod");
     } finally {
       await s.stop();
     }

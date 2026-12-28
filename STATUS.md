@@ -6,10 +6,10 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 
 ## Now
 
-State of 2026-12-28, 00:15 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
+State of 2026-12-28, 10:50 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- `main` = `7387785e` (PR 53), with migrations to `0655`; its CI is green (run `52136131888`). Before it `71f187af` (PR 52), migrations to `0654`, `74d3345d` (PR 51), migrations to `0652`, and `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
+- `main` = `c355740b` (PR 54), with migrations to `0655`. Its pull request was green; the CI of `main` itself (run `52212173127`) failed in one test, `tests/cashier/deposit-hold-terms.test.ts`: two tests booked the same doctor and hour at some times of the day. A fault of the test, not of the app; repaired on branch `wave-28`. Before it `7387785e` (PR 53), CI green (run `52136131888`), `71f187af` (PR 52), migrations to `0654`, `74d3345d` (PR 51), migrations to `0652`, and `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
   same tree, run `52010238706`. Three runs before it failed on tests and on the restore drill script, not on the app: a test that took more locks than a default PostgreSQL has, a time limit
   too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed and `RELEASE.md` is `DRAFT`.
 - After that, on 27 December: PR 50 (the clinic's own sign-in look, `0647`, `DEC-368`) and the branch `golive` (`0648` to `0652`, `DEC-369` to `DEC-373`): the time of a treatment plan and its list for the front office, one WhatsApp
@@ -17,7 +17,9 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
 - Branch `golive-2`, reviewed by an outside AI model and approved after repairs, 27 December, merged as PR 52: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
   Halaman Pasien (`0654`, `DEC-375`).
 - Branch `pay-details`, reviewed by an outside AI model and approved after repairs, 27 December, merged as PR 53: the owner types in the data of the clinic's payment provider on Pembayaran Online (`0655`, `DEC-376`); its keys are sealed and nothing is switched on. Still to build before real use: the adapter of the payment provider, once the owner has chosen one.
-- Branch `polish-flows` (28 December, sent as a pull request; routine, no migration, no rule changed): the flows of `0648` to `0655` walked in a browser on a throwaway clinic, 390 and 1440, mock ports only (`tests/ui/alur-terbaru.spec.ts`), and what looked wrong there repaired.
+- Branch `polish-flows` (28 December, merged as PR 54; routine, no migration, no rule changed): the flows of `0648` to `0655` walked in a browser on a throwaway clinic, 390 and 1440, mock ports only (`tests/ui/alur-terbaru.spec.ts`), and what looked wrong there repaired.
+- Branch `wave-28` (28 December): that repair and one more test that depended on the weekday; no test starts a query on a busy client any more (needed for `pg` 9); `0656` (`DEC-377`): Permintaan
+  Pasien shows the bill made for a request; a production server without its secrets, or with demo values, refuses to serve (`src/lib/production-config.ts`); console pages and actions of the vendor proven against clinics without a support session.
 - **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
   and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
   `stg-klinik.klinikmu.id`, which has no DNS record. No image of before `0184` can be put back on this database.
@@ -41,7 +43,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   accountant, doctor, pharmacist or authority looked at them. Each clinic's own responsible person switches on what the law puts on the clinic.
 - **Not connected.** WhatsApp, SATUSEHAT, payment gateway, AutoLaris, e-mail and Cloudflare custom hostnames run on mock adapters or are switched off. No live call was made;
   `src/lib/sending.ts` says which senders have a caller: WhatsApp (queue and Pesan) sends as soon as all five `WHATSAPP_*` are set in an environment, SATUSEHAT and the daily digest have none.
-- **Not measured or not run.** `NFR-2` and `NFR-4` have probes and no filed result for this branch; booking reservation and treatment completion have no measurement of their own. Every browser spec
+- **Not measured or not run.** `NFR-2`, measured on 28 December on a local machine with a year at 100 visits a day (it names 300): booking p95 6 ms, finish of a treatment 37 ms, but Ringkasan Owner 3.1 s against a limit of 2 s (open, needs a migration). `NFR-4` passes on 43 of 43 pages. Every browser spec
   is in the nightly plan (`scripts/ui-nightly.sh`). The milestone scripts `check-scenarios.py` in the documentation repository still look for the paths from before the split.
 - **Known limits of the money rules** (books, reports and held money agree in each): with one service sold at two prices on one visit, a waiting refund also holds a treatment that could have started;
   a paid choice of one visit can be marked free on a visit open at the same time at another branch, and the paid money stays held and refundable; a prescription medicine billed by hand in two

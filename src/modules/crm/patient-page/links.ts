@@ -43,5 +43,14 @@ export async function answerRequest(db: pg.ClientBase, key: string, request: str
 export type RequestSale = { patient: { id: string; name: string; mrn: string }; items: AskedItem[] };
 export const requestSale = (db: pg.ClientBase, request: string) => one<RequestSale | null>(db, "patient_page_request_sale($1)", [request]);
 
+/** The bills made for requests for products (0656), newest first. `live`: not cancelled, emptied or paid back whole; `id` only for a role that may open the bill. */
+export type RequestBill = { request_id: string; id: string | null; number: string | null; live: boolean; state: "unpaid" | "part" | "paid" | "closed" | "cancel_asked" | "cancelled" | "emptied" | "refunded" };
+export const requestBills = (db: pg.ClientBase, requests: string[]) => (requests.length ? one<RequestBill[]>(db, "patient_page_request_bills($1::uuid[])", [requests]) : Promise.resolve([]));
+/** Called in the transaction of the sale, after its issue: a refusal takes the sale back with it. `seen`: the bill in force the desk was shown and wants a second one
+ *  beside; it is not part of what the key stands for, so the same press again finds its own bill. */
+export async function linkRequestBill(db: pg.ClientBase, key: string, request: string, invoice: string, seen: string | null) {
+  await command(db, "patient_page_request_bill", key, { request_id: request, invoice_id: invoice }, `select patient_page_request_bill($1, $2, $3)::text r`, [request, invoice, seen]);
+}
+
 export type PrevisitAnswers = null | { answers: Answers; at: string; checked: boolean };
 export const previsitAnswers = (db: pg.ClientBase, visit: string) => one<PrevisitAnswers>(db, "patient_previsit_read($1)", [visit]);

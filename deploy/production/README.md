@@ -215,6 +215,10 @@ Cloudflare's test secret keys, which always answer `example.com`, are refused), 
 bucket, all six or none, `deploy/object-storage.md`), `HEALTH_PROBE_TOKEN`, `ALERT_*`, `OPS_*`
 (`OPS_BACKUP_MAX_AGE_HOURS` defaults to 26 here, OBS-4).
 
+The app refuses to serve (every request 500, the health check included; its log names the variable, never the value) when one of the five signing
+secrets, a database address, `KEK_FILE` or `TRUSTED_IP_HEADER` is missing, a secret is short, repeated or a demo value, `APP_URL` or `VENDOR_URL` is
+not https, or `ALLOW_INSECURE_APP_URL` is set (`src/lib/production-config.ts`).
+
 `migrate` checks the database's environment marker before it migrates: a stack whose `DEPLOY_ENV` differs from the marker stops
 with nothing migrated (a staging stack pointed at the production database, drilled). On a fresh database it migrates, then
 `roles.sh` writes `platform_environment = production` (DEC-125).

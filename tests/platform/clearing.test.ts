@@ -24,7 +24,7 @@ afterAll(async () => {
 });
 
 const kinds = ["patient_search_log", "auth_session", "auth_verification", "auth_login_failure", "auth_rate_limit"];
-const counts = async () => Object.fromEntries(await Promise.all(kinds.map(async (t) => [t, (await h.admin.query(`select count(*)::int n from ${t}`)).rows[0].n])));
+const counts = async () => Object.fromEntries(await Array.fromAsync(kinds, async (t) => [t, (await h.admin.query(`select count(*)::int n from ${t}`)).rows[0].n]));
 
 it("removes old searches and ended sign-in rows, keeps the rest, and finds nothing the second time", async () => {
   const user = (await h.admin.query(`insert into auth_user (name, email) values ('S', 's@klinik-sintetis.test') returning id`)).rows[0].id;

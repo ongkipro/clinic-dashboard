@@ -509,7 +509,8 @@ describe("review: two at once, stale answers and odd values", () => {
     expect((await Promise.all([PH, PH2].map((p) => code(as(p, (db) => submitCount(db, key(), two, "Dua orang")))))).sort()).toEqual(["ERR_VERSION_CONFLICT", "ok"]);
     expect(await waiting(two)).toBe(1);
     // two approvers at once: the stock changes once
-    const both = await Promise.all([MGR, OWN].map((p) => code(as(p, async (db) => decideApproval(db, await approvalOf(two), true)))));
+    const asked = await approvalOf(two); // read once, before the race: the two approvers have a connection each, h.admin is one
+    const both = await Promise.all([MGR, OWN].map((p) => code(as(p, (db) => decideApproval(db, asked, true)))));
     expect(both.sort()).toEqual(["ERR_VERSION_CONFLICT", "ok"]);
     expect((await h.admin.query(`select quantity::int q from stock_batches where item_id = $1`, [it1])).rows).toEqual([{ q: 10 }]);
   });

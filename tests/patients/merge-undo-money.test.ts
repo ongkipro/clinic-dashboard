@@ -225,7 +225,7 @@ describe("a held DP", () => {
     const v = await view(m);
     expect(v.rows!.map((r) => [r.person, r.asked]).sort()).toEqual([["merged", false], ["survivor", false]]);
     await undo(m);
-    expect(await Promise.all([hers, his, used].map((d) => owner("booking_deposits", d)))).toEqual([dup, kept, kept]);
+    expect(await Array.fromAsync([hers, his, used], (d) => owner("booking_deposits", d))).toEqual([dup, kept, kept]);
     expect((await view(m)).counts).toEqual({ booking_deposit: 1 });
   });
   it("taken for an appointment booked on the kept data: the officer says whose; the appointment is named for the front desk; decided later, it is Sari's money", async () => {

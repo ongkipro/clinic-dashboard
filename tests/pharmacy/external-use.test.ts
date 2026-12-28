@@ -126,7 +126,7 @@ describe("in the pharmacy", () => {
       const rx = await rxOn(x.v);
       for (const [p, more] of what) await add(rx, p, more);
       await sign(rx);
-      const ids = await Promise.all(what.map(([p]) => waiting(x.v, p)));
+      const ids = await Array.fromAsync(what, ([p]) => waiting(x.v, p));
       await queuedBeforeGate(c.h.admin, ids);
       return { rx, ids };
     };

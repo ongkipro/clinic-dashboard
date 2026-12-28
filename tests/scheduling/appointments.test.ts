@@ -148,11 +148,11 @@ describe("Done-when: scenario PR-83 no-show without DP", () => {
     const pt = await patient(A);
     const id = await pastAppointment(A, A.b1, DOC2.staffId, pt, 60);
     const moneyTables = (await h.admin.query(`select table_name from information_schema.tables where table_schema = 'public' and table_name ~ '(payment|invoice|deposit|balance|ledger_entr)'`)).rows.map((r) => r.table_name as string);
-    const before = await Promise.all(moneyTables.map(async (t) => Number((await h.admin.query(`select count(*) from ${t}`)).rows[0].count)));
+    const before = await Array.fromAsync(moneyTables, async (t) => Number((await h.admin.query(`select count(*) from ${t}`)).rows[0].count));
     await as(FO, (db) => markNoShow(db, key(), id));
     expect(await stateOf(id)).toMatchObject({ state: "no_show", state_changed_by: FO.staffId });
     expect(await activeRes(id)).toBe(0);
-    const after = await Promise.all(moneyTables.map(async (t) => Number((await h.admin.query(`select count(*) from ${t}`)).rows[0].count)));
+    const after = await Array.fromAsync(moneyTables, async (t) => Number((await h.admin.query(`select count(*) from ${t}`)).rows[0].count));
     expect(after).toEqual(before);
     const ev = (await h.admin.query(`select type, payload from domain_events where aggregate_id = $1`, [id])).rows;
     expect(ev.map((e) => e.type)).toEqual(["AppointmentNoShow"]);

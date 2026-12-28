@@ -18,6 +18,7 @@ import {
   attributeAction, billAction, cancelChargeAction, chargeAction, chargeConsultationAction, exemptConsultationAction, findPatientAction, type FindState, issueAction,
   type KasirFormState, pollAction, receiveAction, receiveDepositAction, refundDepositAction, releaseAdditionAction, takeOffPromoAction, voidAction,
 } from "./actions";
+import { BILL } from "../jadwal/permintaan-pasien/labels";
 import { listable, ListedPriceFields } from "./listed-price-fields";
 import { day, dpBack, DP_NOT_IN_DRAWER, rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
@@ -182,12 +183,27 @@ function ProductTiles({ options, finder, cari, chosen, onAdd }: { options: Count
 // quantity of the prescription.
 const endDay = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 type LineOpt = { stock?: { free: number; unit: string } | null; item_id: string; name: string; price: number | null; ended?: string | null; price_today?: number | null; kind?: string; selection_item_id?: string | null; plan_item_id?: string | null; dispensing_id?: string | null };
+/** A second bill for one request of the Halaman Pasien (0656): said clearly, never refused in silence. It stands inside the form of the bill. */
+function RequestBilled({ bill, later }: NonNullable<KasirFormState["billed"]>) {
+  return (
+    <div role="alert" className="grid min-w-0 gap-3 rounded-lg border border-warning/40 bg-warning-soft p-3">
+      <div className="grid min-w-0 gap-1 text-sm [overflow-wrap:anywhere]">
+        <p className="m-0 font-medium">Permintaan ini sudah punya tagihan</p>
+        <p className="m-0"><Link href={`/kasir/${bill.id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center font-medium text-tint-ink underline underline-offset-4">{bill.number}</Link>{` · ${BILL[bill.state].label}`}</p>
+        <p className="m-0 text-xs text-muted-foreground">Tagihan baru belum dibuat. Buat tagihan kedua hanya bila pasien memang membeli lagi.</p>
+      </div>
+      {later && <input type="hidden" name="later" value={later} />}
+      <div><SubmitButton name="seen" value={bill.id ?? ""} variant="outline" pendingLabel="Memproses…">Tetap Buat Tagihan Kedua</SubmitButton></div>
+    </div>
+  );
+}
+
 // Both forms are Volum's two columns: what is sold at the left, the total and the one button at the right. `second`: the page has its main
 // button elsewhere.
-export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, buyer: asked = null, touchUps = [], former = {}, offers = [], tz }: {
+export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, buyer: asked = null, request, touchUps = [], former = {}, offers = [], tz }: {
   tz: string;
   ctx: RenderedContext; branch: string | null; visit?: string; patient?: string | null; initial: (LineOpt & { quantity: number })[]; options?: CounterItem[]; label: string;
-  /** Jual Cepat for a request of the Halaman Pasien (0654): who asked */ buyer?: Buyer | null;
+  /** Jual Cepat for a request of the Halaman Pasien (0654): who asked, and the request the bill is noted at (0656) */ buyer?: Buyer | null; request?: string;
   finder?: React.ReactNode; cari?: string; second?: boolean; /** MW-12: a visit bill that may take a product nobody chose yet */ products?: boolean; touchUps?: TouchUpOption[]; /** per item the lower prices it had (P09) */ former?: Record<string, FormerPrice[]>; /** the promo codes that run here today */ offers?: PromoOffer[];
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(issueAction, {});
@@ -301,6 +317,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
         </div>
       )}
       <FormNotice answer={s} />
+      {s.billed && <RequestBilled {...s.billed} />}
       {s.short && <ShortStock key={`s${s.n ?? 0}-${s.short.map((x) => x.itemId).join()}`} short={s.short} patient={patient ?? buyer?.id ?? null} onDrop={(ids) => setRows((x) => x.filter((r) => !ids.includes(r.item_id)))} />}
       <div className="grid min-w-0 gap-2">
         <SubmitButton variant={second ? "outline" : "default"} pendingLabel="Memproses…" aria-disabled={rows.length === 0} aria-describedby={rows.length === 0 ? `${id}-why` : undefined} className="w-full">Terbitkan Tagihan</SubmitButton>
@@ -317,6 +334,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
       <ContextFields ctx={ctx} /><Key />
       {branch && <input type="hidden" name="branch" value={branch} />}
       {visit && <input type="hidden" name="visit" value={visit} />}
+      {request && <input type="hidden" name="request" value={request} />}
       {(patient || buyer) && <input type="hidden" name="patient" value={patient ?? buyer!.id} />}
     </>
   );

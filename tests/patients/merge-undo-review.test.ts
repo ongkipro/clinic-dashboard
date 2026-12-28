@@ -20,7 +20,7 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => w?.close());
 
-const people = (n: number) => Promise.all(Array.from({ length: n }, (_, i) => w.patient(w.A, w.A.b1, `Pasien Uji ${i + 1}`)));
+const people = (n: number) => Array.fromAsync({ length: n }, (_, i) => w.patient(w.A, w.A.b1, `Pasien Uji ${i + 1}`));
 const merge = async (kept: string, dup: string) => (await w.as(RO, (db) => mergePatients(db, key(), kept, dup, REASON))).mergeId;
 const topUp = (pid: string, amount: number) => w.as(w.FO, (db) => topUpBalance(db, key(), pid, w.A.b1, { method: "cash", amount, cashTendered: amount } as never));
 const view = (m: string, choices: Choice[] = []) => w.as(RO, (db) => mergeView(db, m, choices));

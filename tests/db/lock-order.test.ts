@@ -246,7 +246,7 @@ describe("races", () => {
 
   it("many transactions in either order: none is lost, and the hash chain has no gap", async () => {
     const { tenantId } = await tenant();
-    const people = await Promise.all([0, 1, 2].map(() => person(tenantId, "owner")));
+    const people = await Array.fromAsync([0, 1, 2], () => person(tenantId, "owner"));
     const pool = testPool({ connectionString: appUrl, max: 10 });
     const results = await Promise.all(Array.from({ length: 120 }, async (_, i) => {
       const c = await pool.connect();

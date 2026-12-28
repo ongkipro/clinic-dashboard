@@ -108,12 +108,13 @@ async function dps(env: IsolationEnv) {
       return { pid, apt, d: deposit_id };
     };
     const come = async () => { const x = await one(); return { ...x, v: (await s.of("fo_cashier", (db) => checkIn(db, k(), x.apt))).visitId }; };
-    const miss = async () => {
+    // Yesterday's: on a day the branch is open (cabang.cases.ts leaves it Tuesday 10:00 to 11:00) a no-show with a DP waits for the last start of that day.
+    const miss = async (daysAgo = 1) => {
       const x = await one();
-      await guardOff(env, "appointments", () => env.owner.query(`update appointments set starts_at = now() - interval '2 minutes', ends_at = now() - interval '1 minute' where id = $1`, [x.apt]));
+      await guardOff(env, "appointments", () => env.owner.query(`update appointments set starts_at = now() - interval '2 minutes' - make_interval(days => $2), ends_at = now() - interval '1 minute' - make_interval(days => $2) where id = $1`, [x.apt, daysAgo]));
       return x;
     };
-    const arrived = await come(), noted = await come(), stopped = await come(), left = await come(), missed = await miss(), wrong = await miss(), move = await one(new Date(Date.now() + 3 * 3_600_000)), seen = await miss();
+    const arrived = await come(), noted = await come(), stopped = await come(), left = await come(), missed = await miss(), wrong = await miss(), move = await one(new Date(Date.now() + 3 * 3_600_000)), seen = await miss(0);
     await s.of("manager", (db) => stopVisit(db, k(), stopped.v, "clinic")); // waits for the patient's choice
     await s.of("fo_cashier", (db) => stopVisit(db, k(), noted.v, "doctor")); // waits for the doctor
     await s.of("fo_cashier", (db) => closeVisit(db, k(), left.v)); // stuck: nobody treated her
