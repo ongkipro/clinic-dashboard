@@ -210,7 +210,7 @@ async function unitTests() {
   describe("Row and KpiRow", () => {
     it("row: the badge sits beside the title inside the link; extra content that renders nothing takes no room", () => {
       const out = html(h(Row, { href: "/x", title: "Rina", subtitle: "RM-1", badge: h("b", null, "LUNAS"), children: h(() => null) }));
-      expect(out).toMatch(/Rina<\/span><b>LUNAS<\/b><\/span><span[^>]*>RM-1/);
+      expect(out).toMatch(/Rina<\/span><b>LUNAS<\/b><\/span><span[^>]*><span class="inline-block max-w-full [:is(td,th)_&]:whitespace-nowrap">RM-1<\/span>/); // the record number stays whole (whole.tsx)
       expect(out).toMatch(/<div class="[^"]*empty:hidden[^"]*"><\/div>/);
       expect(html(h(Row, { href: "/x", title: "Rina" }))).not.toContain("empty:hidden");
     });
