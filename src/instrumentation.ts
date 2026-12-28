@@ -8,6 +8,8 @@ import type { Instrumentation } from "next";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // go-live: a missing, short, demo or local value of a production server (it would otherwise be found by the first person who needs it)
+    (await import("./lib/production-config")).checkProductionConfig();
     // a broken key file would otherwise be found by the first patient whose identity number is saved
     (await import("./lib/keys/runtime")).kekRing();
     const { configuredObjects } = await import("./lib/object-store");

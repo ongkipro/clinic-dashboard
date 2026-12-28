@@ -1,5 +1,6 @@
 // What the books still miss (ledger_behind, 0626): Buku Besar says how many transactions wait, and a posting that failed ten times is told apart from a
 // fresh one on every finance page: it never comes in by itself, only the operator puts it back (0463). Synthetic data (MIG-2).
+import type pg from "pg";
 import { renderToReadableStream } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CloseCheck } from "../../src/modules/accounting/close/close";
@@ -51,6 +52,7 @@ async function failTenTimes() {
   }
   error.mockRestore();
 }
+const pidOf = async (c: pg.PoolClient) => (await c.query(`select pg_backend_pid() p`)).rows[0].p as number;
 const leaseOver = () => sql(`update event_receipts set lease_until = '-infinity' where done_at is null and consumer = 'ledger.posting'`);
 
 beforeAll(async () => {
@@ -130,8 +132,20 @@ describe("a posting that failed ten times", () => {
     const ids = (await sql(`select id from event_receipts where tenant_id = $1 and done_at is null and consumer = 'ledger.posting'`, [w.A.tenantId])).map((r) => r.id);
     const retry = `select event_receipts_retry('ledger.posting', $1::uuid[], 'Rani Pemilik Platform', 'uji', 'Aturan jurnal diperbaiki') n`;
     expect(await why(w.as(w.FIN, (db) => db.query(retry, [ids])))).toMatch(/42501/); // no role of the clinic
-    const twice = await Promise.allSettled([sql(retry, [ids]), sql(retry, [ids])]);
-    expect(twice.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    // two connections, both held at the same rows until both wait there: a real race, not two calls in one client's queue
+    const [one, two] = [await w.owner.connect(), await w.owner.connect()];
+    try {
+      const pids = [await pidOf(one), await pidOf(two)];
+      await sql("begin");
+      await sql(`select 1 from event_receipts where id = any($1::uuid[]) order by id for update`, [ids]);
+      const pressed = Promise.allSettled([one, two].map((c) => c.query(retry, [ids])));
+      try {
+        await vi.waitFor(async () => expect(await sql(`select 1 from pg_stat_activity where pid = any($1::int[]) and wait_event_type = 'Lock'`, [pids])).toHaveLength(2), { timeout: 10_000, interval: 20 });
+      } finally { await sql("commit"); }
+      const twice = await pressed;
+      expect(twice.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(twice.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "55000", message: "ERR_VERSION_CONFLICT: not_stuck" } });
+    } finally { one.release(); two.release(); }
     expect(await behind(w.FIN)).toMatchObject({ waiting: ids.length, stuck: 0 }); // fresh again
     await settle();
     expect(await behind(w.FIN)).toMatchObject({ waiting: 0 });

@@ -173,7 +173,7 @@ actual="$(psql_in "$dst" -c "$counts_sql")"
 
 echo "expected:"; echo "$expected"
 echo "restored:"; echo "$actual"
-echo "restore_rto_seconds=${rto_elapsed} (NFR-3 target <= 14400s)"
+echo "restore_rto_seconds=${rto_elapsed} (NFR-3 target <= 7200s)"
 if [ "$expected" != "$actual" ]; then
   echo "RESTORE DRILL FAILED: row counts or contents differ" >&2
   exit 1
@@ -182,8 +182,8 @@ if ! grep -q '^tenants|40|' <<<"$actual"; then
   echo "RESTORE DRILL FAILED: rows written after the backup were not replayed" >&2
   exit 1
 fi
-if [ "$rto_elapsed" -gt 14400 ]; then
-  echo "RESTORE DRILL FAILED: RTO ${rto_elapsed}s exceeded NFR-3 4h target" >&2
+if [ "$rto_elapsed" -gt 7200 ]; then
+  echo "RESTORE DRILL FAILED: RTO ${rto_elapsed}s exceeded the 2 h of NFR-3" >&2
   exit 1
 fi
 docker rm -f -v "$dst" >/dev/null

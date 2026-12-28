@@ -4579,6 +4579,13 @@
       "when": 1798100655000,
       "tag": "0655_payment_provider_details",
       "breakpoints": true
+    },
+    {
+      "idx": 656,
+      "version": "7",
+      "when": 1798100656000,
+      "tag": "0656_request_bill",
+      "breakpoints": true
     }
   ]
 }

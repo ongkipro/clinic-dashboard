@@ -2,6 +2,7 @@
 // the page, and the health answers before a visit. Written and read by definers only (page.ts for the patient, links.ts for the staff). Nothing is deleted.
 import { sql } from "drizzle-orm";
 import { check, date, foreignKey, index, jsonb, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { invoices } from "../../cashier/schema";
 import { branches, staff, tenants } from "../../org/schema";
 import { patients } from "../../patients/schema";
 import { appointments } from "../../scheduling/schema";
@@ -77,6 +78,7 @@ export const patientPageRequests = pgTable("patient_page_requests", {
   foreignKey({ name: "patient_page_requests_done_by_fk", columns: [t.tenantId, t.doneBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
   unique("patient_page_requests_tenant_id_id_key").on(t.tenantId, t.id),
   unique("patient_page_requests_command_key").on(t.tenantId, t.commandKey),
+  unique("patient_page_requests_tenant_branch_id_key").on(t.tenantId, t.branchId, t.id), // 0656
   index("patient_page_requests_open_idx").on(t.tenantId, t.branchId, t.createdAt).where(sql`${t.doneAt} is null`),
   index("patient_page_requests_patient_idx").on(t.tenantId, t.patientId, t.createdAt),
   check("patient_page_requests_check", sql`${t.kind} in ('pindah','batal','tanya','keluhan','datang','produk') and (${t.kind} in ('pindah','batal')) = (${t.appointmentId} is not null)
@@ -85,6 +87,27 @@ export const patientPageRequests = pgTable("patient_page_requests", {
       and (${t.kind} = 'produk') = (${t.items} is not null) and (${t.items} is null or jsonb_typeof(${t.items}) = 'array' and jsonb_array_length(${t.items}) between 1 and 10)
       and num_nonnulls(${t.doneAt}, ${t.doneBy}, ${t.doneAs}) in (0, 3) and (${t.answer} is null or ${t.doneAt} is not null and length(btrim(${t.answer})) between 3 and 500)
       and ${t.commandKey} ~ ${KEY}`),
+]);
+
+/** 0656 (DEC-377): the counter sale made for a request of kind produk. Written once, in the transaction of the sale; the state is the bill's own. */
+export const patientPageRequestBills = pgTable("patient_page_request_bills", {
+  id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  requestId: uuid("request_id").notNull(),
+  invoiceId: uuid("invoice_id").notNull(),
+  linkedBy: uuid("linked_by").notNull(),
+  linkedAs: text("linked_as").notNull(),
+  createdAt: created(),
+}, (t) => [
+  foreignKey({ name: "patient_page_request_bills_tenant_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+  foreignKey({ name: "patient_page_request_bills_request_fk", columns: [t.tenantId, t.branchId, t.requestId], foreignColumns: [patientPageRequests.tenantId, patientPageRequests.branchId, patientPageRequests.id] }).onDelete("restrict"),
+  foreignKey({ name: "patient_page_request_bills_invoice_fk", columns: [t.tenantId, t.branchId, t.invoiceId], foreignColumns: [invoices.tenantId, invoices.branchId, invoices.id] }).onDelete("restrict"),
+  foreignKey({ name: "patient_page_request_bills_linked_by_fk", columns: [t.tenantId, t.linkedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+  unique("patient_page_request_bills_tenant_id_id_key").on(t.tenantId, t.id),
+  unique("patient_page_request_bills_invoice_key").on(t.tenantId, t.invoiceId),
+  index("patient_page_request_bills_request_idx").on(t.tenantId, t.requestId, t.createdAt),
+  check("patient_page_request_bills_check", sql`${t.linkedAs} in ('fo_cashier','manager')`),
 ]);
 
 export const patientPrevisitAnswers = pgTable("patient_previsit_answers", {

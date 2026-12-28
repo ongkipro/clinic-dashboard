@@ -1720,6 +1720,7 @@ describe("functions (TEN-16)", () => {
     "patient_page_payments(text,text)", "patient_page_pay(text,text,uuid)", "patient_page_pay_simulate(text,text,uuid)", "deposit_charge_desk()",
     "patient_page_ask(text,text,text,jsonb)",
     "patient_page_reorder(text,text,text,jsonb)", "patient_page_request_sale(uuid)", // 0654: home products again; the sale of the own branch
+    "patient_page_request_bill(uuid,uuid,uuid)", "patient_page_request_bills(uuid[])", // 0656: which bill was made for that request
     "payment_provider_view()", "payment_provider_save(jsonb,jsonb,integer)", // 0655: the owner's data of the payment provider
     "patient_page_answers(text,text,text,jsonb)",
     "patient_page_make(text,uuid,text,text)",

@@ -451,10 +451,10 @@ describe("the confirmation of a new booking (0649)", () => {
     await made([soon, c], wib(80, 10, 0));
     await as(FO, (db) => setPatientWishes(db, key(), call.id, A.b1, null, { staffId: null, closedRoom: false, noCalls: false, reminder: "phone", special: false, note: null }));
     await runReminderScan(worker, wib(80, 10, 1));
-    expect(await Promise.all([...s, old, c].map(kinds))).toEqual([[], ["booked"], [], [], []]);
+    expect(await Array.fromAsync([...s, old, c], kinds)).toEqual([[], ["booked"], [], [], []]);
     expect(await kinds(soon)).not.toContain("booked");
     await runReminderScan(worker, wib(80, 10, 6));
-    expect(await Promise.all(s.map(kinds))).toEqual([[], ["booked"], []]);
+    expect(await Array.fromAsync(s, kinds)).toEqual([[], ["booked"], []]);
   });
 
   it("a booking that waited for its deposit is confirmed when the deposit came, also after more than a day", async () => {

@@ -234,25 +234,26 @@ describe("DP for new patients only (DEPOSIT-10)", () => {
   });
   it("a booking made by the clinic can wait for its DP (0651): as long as an online one, only of who is asked for it, and only while DP is on", async () => {
     const s = await service("DP-MEJA", { booking_dp_new_only: true, online_bookable: true });
+    // day 6: the other tests book 3 to 5 days from the present minute, and on day 4 those met these fixed hours at some times of the day
     const at = (n: number, h: string) => new Date(`${dayAt(n)}T${h}:00+07:00`);
     const make = (pid: string, startsAt: Date, versionId = s.versionId, hold = true, channel: "whatsapp" | "online" = "whatsapp") => w.as(CS, (db) => book(db, key(), { branchId: w.A.b1, patientId: pid, versionId, startsAt, channel, hold }));
     await w.as(w.OWN, (db) => setServices(db, w.A.b1, [dp.itemId, w.facial, s.itemId]));
     const known = await patient();
     await w.visit(known, w.A.b1, "now() - interval '40 days'");
-    const r = await make(await patient(), at(4, "10:00"));
+    const r = await make(await patient(), at(6, "10:00"));
     expect(r.state).toBe("held");
     expect(Math.abs(r.holdUntil!.getTime() - Date.now() - 24 * H)).toBeLessThan(5 * MIN);
     await cash(r.appointmentId); // the Kasir takes it and the time is hers
     expect((await apt(r.appointmentId)).state).toBe("booked");
-    expect((await make(known, at(4, "11:00"))).state).toBe("booked"); // not asked of a patient who came before
-    const online = await make(await patient(), at(4, "15:00"), s.versionId, true, "online"); // the channel changes nothing
+    expect((await make(known, at(6, "11:00"))).state).toBe("booked"); // not asked of a patient who came before
+    const online = await make(await patient(), at(6, "15:00"), s.versionId, true, "online"); // the channel changes nothing
     expect(online.state).toBe("held");
     expect(Math.abs(online.holdUntil!.getTime() - Date.now() - 24 * H)).toBeLessThan(5 * MIN);
-    expect((await make(await patient(), at(4, "12:00"), s.versionId, false)).state).toBe("booked"); // the front office lets it go
+    expect((await make(await patient(), at(6, "12:00"), s.versionId, false)).state).toBe("booked"); // the front office lets it go
     await rule(24, false);
     try {
-      expect((await make(await patient(), at(4, "13:00"))).state).toBe("booked");
-      expect((await make(await patient(), at(4, "14:00"), s.versionId, true, "online")).state).toBe("booked");
+      expect((await make(await patient(), at(6, "13:00"))).state).toBe("booked");
+      expect((await make(await patient(), at(6, "14:00"), s.versionId, true, "online")).state).toBe("booked");
     } finally { await rule(); }
   });
   it("a new date the clinic asked for needs no DP", async () => {
@@ -435,7 +436,7 @@ describe("an online booking that waits for its DP (DEPOSIT-11 and 12)", () => {
     await w.h.admin.query(`select set_config('app.tenant_id', $1, false)`, [w.A.tenantId]);
     const now = new Date("2026-06-01T03:00:00Z");
     const until = async (h: number) => ((await q(`select extract(epoch from booking_hold_until($1, $2) - $2::timestamptz)::float / 60 m`, [new Date(now.getTime() + h * H), now]))[0].m as number);
-    expect(await Promise.all([72, 26, 10, 2.1, 1, 0.1].map(until))).toEqual([1440, 1440, 480, 10, 10, 6]);
+    expect(await Array.fromAsync([72, 26, 10, 2.1, 1, 0.1], until)).toEqual([1440, 1440, 480, 10, 10, 6]);
     await w.h.admin.query(`select set_config('app.tenant_id', '', false)`);
   });
 });

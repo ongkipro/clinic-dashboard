@@ -27,7 +27,7 @@ function dice(seed: number) { // mulberry32: the same histories on every run
 
 async function history(seed: number, cancels: boolean) {
   const roll = dice(seed);
-  const ids = await Promise.all([0, 1, 2].map((i) => w.patient(w.A, w.A.b1, `Pasien Uji ${i + 1}`)));
+  const ids = await Array.fromAsync([0, 1, 2], (i) => w.patient(w.A, w.A.b1, `Pasien Uji ${i + 1}`));
   const merged: (string | null)[] = [null, null, null]; // the merge that person is in now
   const times = [0, 0, 0];
   const had = { overlap: false, short: false, again: false };
@@ -92,7 +92,7 @@ async function history(seed: number, cancels: boolean) {
     }
   }
   for (const i of roll(2) ? [1, 2] : [2, 1]) if (merged[i]) await undo(i);
-  return { seed, log, had, model: own, net, has: await Promise.all(ids.map((id) => w.balance(id))) };
+  return { seed, log, had, model: own, net, has: await Array.fromAsync(ids, (id) => w.balance(id)) };
 }
 
 describe("made-up histories", () => {

@@ -350,10 +350,10 @@ describe("PR-69: a redelivered reply", () => {
     const apts = [await appointment(A, pt.id, wib(28, 14), DOC, svc), await appointment(A, pt.id, wib(28, 16), DOC, svc)];
     await runAutomationScan(worker, wib(25, 9));
     for (const d of [25, 26]) await runOutboundDispatch(worker, { port: mockInboxPort(), now: wib(d, 9, 1) });
-    expect((await Promise.all(apts.map(outOf))).map(([o]) => o.state)).toEqual(["sent", "sent"]);
+    expect((await Array.fromAsync(apts, outOf)).map(([o]) => o.state)).toEqual(["sent", "sent"]);
     const ev = inboundText({ wabaId: WA.metaWabaId, phoneNumberId: WA.pn }, { id: mid(), from: pt.phone, text: "Konfirmasi", at: nowSec() });
     expect([await deliver(ev), await deliver(ev)].map((r) => r.outcomes)).toEqual([["processed"], ["duplicate"]]);
-    expect((await Promise.all(apts.map(apState))).map((x) => x.state).sort()).toEqual(["booked", "confirmed"]);
+    expect((await Array.fromAsync(apts, apState)).map((x) => x.state).sort()).toEqual(["booked", "confirmed"]);
   });
 });
 
@@ -554,7 +554,7 @@ describe("DEC-106: provider ids, recovery and batches", () => {
   });
 
   it("a claim takes one clinic's batch only; a worker that stops leaves at most that batch, and the rest is sent", async () => {
-    const a = await Promise.all(Array.from({ length: 25 }, () => queued(A, wib(110, 9))));
+    const a = await Array.fromAsync({ length: 25 }, () => queued(A, wib(110, 9)));
     const b = await queued(B, wib(110, 9));
     const claimed = (await worker.query(`select outbound_claim_tenant($1, $2, 20) r`, [A.tenantId, wib(110, 9)])).rows[0].r as { id: string; tenant_id: string }[];
     expect(claimed).toHaveLength(20);
@@ -563,9 +563,9 @@ describe("DEC-106: provider ids, recovery and batches", () => {
     // the worker died here; the next run sends the rest and never the 20 (they may have been sent)
     const port = mockInboxPort();
     expect(await runOutboundDispatch(worker, { port, now: wib(110, 9, 30) })).toEqual({ sent: 6, failed: 0 });
-    expect((await Promise.all(a.map(ob))).filter((x) => x.state === "sending").map((x) => x.id).sort()).toEqual(claimed.map((c) => c.id).sort());
+    expect((await Array.fromAsync(a, ob)).filter((x) => x.state === "sending").map((x) => x.id).sort()).toEqual(claimed.map((c) => c.id).sort());
     // more than one batch in one run
-    await Promise.all(Array.from({ length: 41 }, () => queued(A, wib(112, 9))));
+    await Array.fromAsync({ length: 41 }, () => queued(A, wib(112, 9)));
     expect(await runOutboundDispatch(worker, { port, now: wib(112, 9) })).toEqual({ sent: 41, failed: 0 });
   });
 
@@ -856,7 +856,7 @@ describe("PR-31: what the readers show", () => {
     const own = await person(C, "owner");
     await connect(C, own, "code-unverified-2");
     await limit(C, 10_000);
-    const ids = await Promise.all([1, 2, 3].map(() => queued(C, wib(160, 9))));
+    const ids = await Array.fromAsync([1, 2, 3], () => queued(C, wib(160, 9)));
     const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       expect(await runOutboundDispatch(worker, { port: failing(new CloudApiError("send", 503, "unknown")), now: wib(160, 9) })).toEqual({ sent: 0, failed: 0 });

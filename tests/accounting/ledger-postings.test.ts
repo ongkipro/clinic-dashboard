@@ -381,9 +381,8 @@ describe("a product handed over without a bill (rulebook 88)", () => {
   // 0639: K2, the journal and the reconciliation of one hand-over
   const seen = async (d: string) => {
     await drain();
-    const [k2, revenue] = await Promise.all([
-      h.admin.query(`select amount::int n from kpi_k2_facts($1) where source_id = $2`, [A.tenantId, d]),
-      h.admin.query(`select l.credit::int - l.debit::int n from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id where e.tenant_id = $1 and e.source_id = $2 and a.key = 'revenue_product'`, [A.tenantId, d])]);
+    const k2 = await h.admin.query(`select amount::int n from kpi_k2_facts($1) where source_id = $2`, [A.tenantId, d]);
+    const revenue = await h.admin.query(`select l.credit::int - l.debit::int n from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id where e.tenant_id = $1 and e.source_id = $2 and a.key = 'revenue_product'`, [A.tenantId, d]);
     return [k2.rows.map((x) => x.n), revenue.rows.map((x) => x.n), (await as(FIN, (db) => readRecon(db, period()))).items.filter((i) => i.ref.id === d).map((i) => [i.kind, i.difference])];
   };
   it("billed without its link: no sale is guessed; when finance names the line the sale follows, once, on the day of the hand-over", async () => {

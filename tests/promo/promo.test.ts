@@ -240,10 +240,10 @@ describe("scenario PR-77 and the atomic quota (Done-when)", () => {
 
   it("a burst of 6 parallel issues against quota 3 issues exactly 3", async () => {
     const c = await newCode(3, terms([serum]));
-    const invs = await Promise.all([FO, FO2, FO, FO2, FO, FO2].map(async (by) => {
+    const invs = await Array.fromAsync([FO, FO2, FO, FO2, FO, FO2], async (by) => {
       const pid = await patient(A, A.b1);
       return { by, inv: (await as(by, (db) => openKasirInvoice(db, key(), { patientId: pid }))).invoiceId };
-    }));
+    });
     const out = await Promise.all(invs.map((x) => why(as(x.by, (db) => issueKasirInvoice(db, key(), x.inv, [{ itemId: serum, quantity: 1, promoCode: c.code }])))));
     expect(out.filter((x) => x === "ok")).toHaveLength(3);
     expect(out.filter((x) => x === "ERR_VERSION_CONFLICT:promo_exhausted")).toHaveLength(3);

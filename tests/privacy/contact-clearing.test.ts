@@ -670,7 +670,7 @@ describe("repairs after the outside review (r-access)", () => {
     const ring = kekRing()!;
     const kept = await as(OWN, async (db) => {
       const keys = (await tenantKeys(db, A.tenantId))!;
-      return Promise.all(ids.map(async (id) => decryptField(ring, keys, "message.webhook_raw", (await h.admin.query(`select raw_payload_enc r from meta_webhook_receipts where provider_event_id = $1`, [id])).rows[0].r as string)));
+      return Array.fromAsync(ids, async (id) => decryptField(ring, keys, "message.webhook_raw", (await h.admin.query(`select raw_payload_enc r from meta_webhook_receipts where provider_event_id = $1`, [id])).rows[0].r as string));
     });
     for (const [i, own, other] of [[0, one, two], [1, two, one]] as const) {
       expect(kept[i]).toContain(own); expect(kept[i]).toContain(`Rahasia ${i}`); expect(kept[i]).toContain(ids[i]);

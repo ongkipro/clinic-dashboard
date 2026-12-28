@@ -888,7 +888,7 @@ describe("PR-37 and BILL-23: a written-off receivable earns no commission", () =
     // the collected share accrues the sales contributions (the patient's first visit: new patient too)
     expect(await earned(invoiceId)).toEqual({ "closing_bc:C": 25_000, "new_patient:R": 5_000 });
     // 0274: treated, billed and collected in parts: what each may still earn, the performer included; nothing once it is written off
-    const may = async () => Promise.all([C, REG, DOC].map(async (p) => (await h.admin.query(`select unpaid::int u, may_earn::int m from staff_open_instalments($1, $2) where invoice_id = $3`, [A.tenantId, p.staffId, invoiceId])).rows.map((r) => [r.u, r.m])));
+    const may = async () => Array.fromAsync([C, REG, DOC], async (p) => (await h.admin.query(`select unpaid::int u, may_earn::int m from staff_open_instalments($1, $2) where invoice_id = $3`, [A.tenantId, p.staffId, invoiceId])).rows.map((r) => [r.u, r.m]));
     expect(await may()).toEqual([[[1_500_000, 75_000]], [[1_500_000, 15_000]], [[1_500_000, 50_000]]]);
     await as(OWN, (db) => writeOffAsOwner(db, key(), rc.receivable_id, "Pasien tidak dapat dihubungi"));
     expect(total(await earned(invoiceId))).toBe(0);
