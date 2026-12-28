@@ -48,7 +48,7 @@ const INTERNAL = [
 // The only reads by a computed name. Each one's names are taken from the list or template next to it.
 const COMPUTED = new Set([
   "src/app/vendor/_lib/server.ts", // env(name), called with literals (read below)
-  "src/lib/object-store/config.ts", // OBJECT_STORE_VARS
+  "src/lib/object-store/config.ts", "src/lib/production-config.ts", // OBJECT_STORE_VARS
   "src/modules/messaging/cloud/config.ts", // WHATSAPP_VARS
   "src/modules/public-site/hosts/index.ts", // turnstileKeys: TURNSTILE_SITE_KEY_<n>, TURNSTILE_SECRET_KEY_<n> (dropped by the TURNSTILE_ pattern)
   "src/modules/platform/residency/config.ts", // envKey: RESIDENCY_${kind}_${field}

@@ -115,7 +115,7 @@ export const SUPPORT_KIND_LABEL: Record<string, string> = {
   complaint_subjects: "Perawatan yang dikeluhkan", complaint_contacts: "Catatan kontak keluhan", complaint_photos: "Foto keluhan",
   quick_replies: "Balasan cepat", conversation_notes: "Catatan staf pada percakapan",
   online_checks: "Cek kondisi dari rumah", online_check_photos: "Foto cek dari rumah", online_check_calls: "Telepon cek dari rumah", online_check_answers: "Jawaban cek dari rumah",
-  patient_pages: "Halaman pasien", patient_page_requests: "Permintaan dari halaman pasien", patient_previsit_answers: "Jawaban pasien sebelum datang",
+  patient_pages: "Halaman pasien", patient_page_requests: "Permintaan dari halaman pasien", patient_page_request_bills: "Tagihan dari permintaan produk", patient_previsit_answers: "Jawaban pasien sebelum datang",
   routine_costs: "Biaya rutin", routine_cost_months: "Bulan biaya rutin",
   device_cards: "Kartu alat", device_heads: "Kepala dan kartrid alat", device_counter_readings: "Pembacaan penghitung alat", device_repairs: "Rincian perbaikan alat", device_moves: "Pindah cabang alat", device_prices: "Harga dan cicilan alat", branch_practice_changes: "Pergantian dokter dan penanggung jawab", device_reports: "Laporan alat bermasalah", safety_alerts: "Peringatan keselamatan", temperature_places: "Tempat penyimpanan bersuhu", waste_handover_items: "Rincian serah terima limbah",
 };

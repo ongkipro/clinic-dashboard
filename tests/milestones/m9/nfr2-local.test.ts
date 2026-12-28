@@ -1,10 +1,12 @@
-// NFR-2, local baseline: how long a booking (p95 < 500 ms) and the finish of a treatment (p95 < 2 s) take with a year of rows in the clinic. Runs only when
+// NFR-2, local baseline: how long a booking (p95 < 500 ms), the finish of a treatment (p95 < 2 s) and the Owner's dashboard (p95 < 2 s) take with a year of rows in the clinic. Runs only when
 // asked, because it needs some minutes and about 2 GB in the test database:
-//   RUN_NFR2=1 TEST_DATABASE_URL=<scratch PostgreSQL> pnpm vitest run --reporter=verbose tests/milestones/m9/nfr2-local.test.ts     (NFR2_VISITS: visits in the year, 36500)
-// A local figure, never the staging result: one caller at a time, no network and no web server. Time counts from resolving the actor to the commit, through
+//   RUN_NFR2=1 TEST_DATABASE_URL=<scratch PostgreSQL> pnpm vitest run --reporter=verbose tests/milestones/m9/nfr2-local.test.ts     (NFR2_VISITS: visits in the year; 36500 is 100 a day, the 300 a day of NFR-2 is 109500)
+// A local figure, never the staging result: one caller at a time, no network and no web server. The one-minute load of the machine stands beside each figure: under load it is no result. Time counts from resolving the actor to the commit, through
 // the module functions the screens call. The year is one real visit (sale, exam, consent, material, treatment, booking) copied to other days with new ids, so
 // every table that visit writes to grows; triggers are off for the copy only. Synthetic data (MIG-2).
+import { loadavg } from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { leagueIn, summaryIn } from "../../../src/app/(app)/ringkasan/owner/load";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { createRule, decideRuleVersion } from "../../../src/modules/commission/commission";
@@ -20,8 +22,8 @@ import { finishTreatment, startTreatment } from "../../../src/modules/treatment/
 import { addDays, dayAt, key, packageWorld, type PackageWorld } from "../../packages/package-world";
 import { percentile } from "./nfr-probes.mjs";
 
-const RUNS = 200, YEAR = 365, VISITS = Number(process.env.NFR2_VISITS ?? 36_500), PATIENTS = 6_000, CHUNK = 5_000;
-const LIMIT = { booking: 500, finish: 2_000 };
+const RUNS = 200, DASHBOARDS = 20, YEAR = 365, VISITS = Number(process.env.NFR2_VISITS ?? 36_500), PATIENTS = 6_000, CHUNK = 5_000;
+const LIMIT = { booking: 500, finish: 2_000, dashboard: 2_000 };
 
 describe.skipIf(process.env.RUN_NFR2 !== "1")("NFR-2 local baseline with a year of data", () => {
   let w: PackageWorld;
@@ -30,7 +32,7 @@ describe.skipIf(process.env.RUN_NFR2 !== "1")("NFR-2 local baseline with a year 
   const doc = () => ({ ...w.DOC, branch: w.A.b1 });
   const report = (what: string, ms: number[], limit: number) => {
     const p = (n: number) => Math.round(percentile(ms, n)!);
-    console.log(`NFR-2 local ${what}: n=${ms.length} p50=${p(50)} ms p95=${p(95)} ms max=${p(100)} ms (limit p95 < ${limit} ms)`);
+    console.log(`NFR-2 local ${what}: n=${ms.length} p50=${p(50)} ms p95=${p(95)} ms max=${p(100)} ms (limit p95 < ${limit} ms; load ${loadavg()[0].toFixed(1)})`);
   };
 
   // One visit up to a started treatment with its material in the room; `finish` ends it.
@@ -139,6 +141,34 @@ describe.skipIf(process.env.RUN_NFR2 !== "1")("NFR-2 local baseline with a year 
     for (const t of ["visits", "appointments", "treatment_executions", "invoices"]) expect(copied[t], t).toBeGreaterThanOrEqual(VISITS);
   }, 3_600_000);
   afterAll(() => w?.close());
+
+  // The readers of the two pages, each in one transaction as the page runs them; what the server draws from them is not counted. The slowest calls are named.
+  it.each(["Ringkasan Owner", "Perbandingan Cabang"])("the Owner's dashboard: %s, for a day, a week and a month", async (page) => {
+    const branches = (await q(`select id, name from branches where tenant_id = $1 order by name`, [w.A.tenantId])) as Parameters<typeof leagueIn>[1];
+    const over: string[] = [];
+    for (const periode of ["hari", "minggu", "bulan"]) {
+      const ms: number[] = [], calls = new Map<string, number[]>();
+      for (let i = 0; i < DASHBOARDS; i++) {
+        const t = performance.now();
+        await w.as(w.OWN, async (db) => {
+          const timed = new Proxy(db, { get: (o, k) => (k !== "query" ? Reflect.get(o, k) : async (sql: string, args: unknown[] = []) => {
+            const at = performance.now();
+            try { return await o.query(sql, args); } finally {
+              const name = `${/\bfrom\s+(\w+)|select\s+(\w+)/i.exec(sql)?.slice(1).find(Boolean) ?? sql.slice(0, 30)} ${args.find((x) => /^k\d+$/.test(String(x))) ?? ""}`;
+              (calls.get(name) ?? calls.set(name, []).get(name)!).push(performance.now() - at);
+            }
+          }) });
+          expect((page === "Ringkasan Owner" ? await summaryIn(timed, "owner", branches, { periode }) : await leagueIn(timed, branches, { periode })).kind).toBe("ok");
+        });
+        ms.push(performance.now() - t);
+      }
+      report(`${page} (${periode})`, ms, LIMIT.dashboard);
+      const slow = [...calls].map(([name, x]) => ({ name, n: x.length / DASHBOARDS, ms: x.reduce((sum, y) => sum + y, 0) / DASHBOARDS })).sort((x, y) => y.ms - x.ms).slice(0, 5);
+      console.log(`  slowest per page: ${slow.map((x) => `${x.name.trim()} ${Math.round(x.ms)} ms in ${x.n}`).join(", ")}`);
+      if (percentile(ms, 95)! >= LIMIT.dashboard) over.push(periode);
+    }
+    expect(over).toEqual([]);
+  }, 1_800_000);
 
   it("a booking", async () => {
     const patients = [];

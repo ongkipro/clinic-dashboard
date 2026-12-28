@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TARGETS } from "../milestones/m9/nfr-probes.mjs";
 
 const drill = join(import.meta.dirname, "../../ops/pgbackrest/restore-drill.sh");
 const read = (p: string) => readFileSync(join(import.meta.dirname, "../..", p), "utf8");
@@ -25,6 +26,12 @@ describe("RELEASE.md last-resort restore commands", () => {
     expect(script).toMatch(/--type=immediate --target-action=promote/);
     expect(script).toMatch(/--type=time --target-action=promote/);
   });
+});
+
+// NFR-3 and DR-1 promise a recovery within 2 hours; the drill once allowed 4.
+it("the restore drill fails above the recovery time NFR-3 allows", () => {
+  const limits = [...read("ops/pgbackrest/restore-drill.sh").matchAll(/rto_elapsed" -gt (\d+)/g)].map((m) => Number(m[1]));
+  expect(limits).toEqual([TARGETS["NFR-3"].rto_seconds]);
 });
 
 // HYG-AUDIT-119: crash recovery empties pg_stat_archiver, so an earlier WAL gap can no longer be told apart; the probe asks for a backup
