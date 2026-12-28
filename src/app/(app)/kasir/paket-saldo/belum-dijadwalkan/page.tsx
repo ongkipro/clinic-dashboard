@@ -41,7 +41,7 @@ function Plans({ plans, role, back, tabs }: { plans: PlanCounts & { rows: Unsche
   };
   const columns: [DataColumn<UnscheduledPlan>, ...DataColumn<UnscheduledPlan>[]] = [
     { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient?.name ?? "Pasien"} detail={x.patient?.mrn} href={x.patient ? `/pasien/${x.patient.id}` : undefined} /> },
-    { id: "rencana", label: "Rencana", cell: (x) => <>{x.title}<span className="block text-xs text-muted-foreground">{[x.doctor, wide && x.branch].filter(Boolean).join(" · ")}</span></> },
+    { id: "rencana", label: "Rencana", cell: (x) => <div className="@t4/page:min-w-[10rem]">{x.title}<span className="block text-xs text-muted-foreground">{[x.doctor, wide && x.branch].filter(Boolean).join(" · ")}</span></div> },
     { id: "berikut", label: "Perawatan berikutnya", fill: true, cell: (x) => <>{x.service}<span className="block text-xs text-muted-foreground">{`Tahap ${x.stage}`}</span></> },
     { id: "maju", label: "Sesi selesai", cell: (x) => <span className="tabular-nums">{progress(x)}</span> },
     { id: "status", label: "Sesi berikutnya", cell: planState },

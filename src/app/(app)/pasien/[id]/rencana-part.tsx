@@ -81,7 +81,7 @@ function OnePlan({ p, ctx, patient, today, goals, sessions }: { p: PlanPart; ctx
           </div>
         );
       })}
-      <p className="m-0 flex max-w-[35em] flex-wrap justify-between gap-x-4 text-sm font-semibold"><span>Belum dibayar</span><span className="tabular-nums">{total === null ? "Harga belum lengkap" : rupiah(total)}</span></p>
+      <p className="m-0 flex flex-wrap justify-between gap-x-4 border-t border-border pt-3 text-sm font-semibold"><span>Belum dibayar</span><span className="tabular-nums">{total === null ? "Harga belum lengkap" : rupiah(total)}</span></p>
       {p.extra.think_until && <p className="m-0 text-sm">{`Pasien masih berpikir sampai ${shortDay(p.extra.think_until)}.`}</p>}
       {step && total !== 0 && <ThinkFirst ctx={ctx} patient={patient} plan={p.id} min={plusDays(today, 1)} max={plusDays(today, 180)} />}
     </section>

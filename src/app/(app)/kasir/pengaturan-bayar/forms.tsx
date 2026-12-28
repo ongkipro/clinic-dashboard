@@ -40,7 +40,7 @@ export function ProviderForm({ ctx, v, need, saved, keyDays }: { ctx: RenderedCo
         <Field label="Mode" help="Kunci uji coba dan kunci sungguhan berbeda. Mengganti mode menghapus kunci yang lama." error={wrong.mode}>
           {(c) => <FormSelect {...c} name="mode" defaultValue={v?.mode ?? "sandbox"}>{Object.entries(MODE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</FormSelect>}
         </Field>
-        <Field label="Merchant ID" optional help="Nomor klinik di penyedia." error={wrong.merchant_id}>{(c) => <input {...c} {...plain} name="merchant_id" defaultValue={v?.merchantId ?? ""} maxLength={120} placeholder="Salin dari penyedia" className={FIELD_INPUT} />}</Field>
+        <Field label="Merchant ID" help="Nomor klinik di penyedia." error={wrong.merchant_id}>{(c) => <input {...c} {...plain} name="merchant_id" defaultValue={v?.merchantId ?? ""} maxLength={120} placeholder="Salin dari penyedia" className={FIELD_INPUT} />}</Field>
         <Field label="Client key atau Client ID" optional help="Bagian kunci yang boleh terlihat." error={wrong.client_key}>{(c) => <input {...c} {...plain} name="client_key" defaultValue={v?.clientKey ?? ""} maxLength={300} placeholder="Salin dari penyedia" className={FIELD_INPUT} />}</Field>
       </FormSection>
 
@@ -86,9 +86,9 @@ export function ProviderForm({ ctx, v, need, saved, keyDays }: { ctx: RenderedCo
       </FormSection>
 
       <FormSection title="Rekening pencairan" description="Rekening klinik tempat penyedia mengirim uangnya.">
-        <Field label="Bank" optional error={wrong.bank_name}>{(c) => <input {...c} name="bank_name" defaultValue={v?.bankName ?? ""} maxLength={80} placeholder="Nama bank" autoComplete="off" className={FIELD_INPUT} />}</Field>
-        <Field label="Nomor rekening" optional error={wrong.account_no}>{(c) => <FormInput {...c} name="account_no" lock="digitCode" defaultValue={v?.accountNo ?? ""} maxLength={30} placeholder="Angka saja" autoComplete="off" />}</Field>
-        <Field label="Atas nama" optional error={wrong.account_name}>{(c) => <input {...c} name="account_name" defaultValue={v?.accountName ?? ""} maxLength={120} placeholder="Sama seperti di buku rekening" autoComplete="off" className={FIELD_INPUT} />}</Field>
+        <Field label="Bank" error={wrong.bank_name}>{(c) => <input {...c} name="bank_name" defaultValue={v?.bankName ?? ""} maxLength={80} placeholder="Nama bank" autoComplete="off" className={FIELD_INPUT} />}</Field>
+        <Field label="Nomor rekening" error={wrong.account_no}>{(c) => <FormInput {...c} name="account_no" lock="digitCode" defaultValue={v?.accountNo ?? ""} maxLength={30} placeholder="Angka saja" autoComplete="off" />}</Field>
+        <Field label="Atas nama" error={wrong.account_name}>{(c) => <input {...c} name="account_name" defaultValue={v?.accountName ?? ""} maxLength={120} placeholder="Sama seperti di buku rekening" autoComplete="off" className={FIELD_INPUT} />}</Field>
         <Field label="Uang masuk setelah berapa hari" optional help="0 berarti hari yang sama." error={wrong.settle_days}>{(c) => <FormInput {...c} name="settle_days" lock="digits" defaultValue={v?.settleDays ?? ""} maxLength={2} placeholder="1" className="max-w-[8rem]" />}</Field>
       </FormSection>
 
