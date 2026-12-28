@@ -22,6 +22,7 @@ import {
 import { patientPackages } from "../../../modules/packages/packages";
 import { addWaits, closeWait, freeStock, type Short, shortOf } from "../../../modules/inventory/free";
 import { declineProduct, withdrawDecline } from "../../../modules/pharmacy/product-bill";
+import { linkRequestBill, type RequestBill, requestBills } from "../../../modules/crm/patient-page/links";
 import { attributeSale } from "../../../modules/commission/commission";
 import { sendWhatsappBill } from "../../../modules/messaging/outbound/outbound";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -38,7 +39,8 @@ import { DP_DRAWER_SHORT, rp, TENDER_REASON } from "./labels";
 import { known } from "./retry";
 
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
-export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; /** a shift this payment opened in the person's name */ opened?: { shift: string; amount: number } | null; fields?: Record<string, string>; bill?: string; /** what is not there (GF-1): asked once before the bill */ short?: ShortLine[] };
+export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; /** a shift this payment opened in the person's name */ opened?: { shift: string; amount: number } | null; fields?: Record<string, string>; bill?: string; /** what is not there (GF-1): asked once before the bill */ short?: ShortLine[];
+  /** the request of the Halaman Pasien has a bill in force (0656): asked before a second one. `later`: the answer already given about goods that are not there */ billed?: { bill: RequestBill; later: string } };
 export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
 
 const MONEY = /^\d{1,13}$/;
@@ -82,6 +84,12 @@ const REASON: Record<string, string> = {
   session_reserved: "Tindakan ini memakai sesi paket. Lepas sesinya dulu jika pasien ingin membayar.",
   free_care: "Tindakan ini ditandai tanpa tagihan, jadi tidak ditagih. Bila pasien tetap membayar, minta dokter atau perawat mencabut tandanya dulu.",
   counter_products_only: "Jual Cepat hanya untuk produk.",
+  // 0656: a sale for a request of the Halaman Pasien
+  request_patient: "Pasien di tagihan ini bukan pasien yang meminta produknya. Pilih lagi pasien itu, atau buka Jual Cepat dari menu untuk penjualan lain.",
+  request_billed: "Permintaan ini sudah punya tagihan. Buka Permintaan Pasien untuk melihatnya.",
+  request_other: "Tagihan ini sudah tercatat untuk permintaan lain. Muat ulang halaman.",
+  request_counter_only: "Permintaan produk hanya ditagih lewat Jual Cepat.",
+  "product request not found": "Permintaan pasien ini tidak ditemukan di cabang ini. Buka lagi dari Permintaan Pasien.",
   special_item: "Produk ini ada di daftar khusus apotek, jadi tidak dijual bebas.",
   product_without_stock_item: "Produk ini belum punya item stok. Apoteker dapat menambahkannya di Stok.",
   payment_port: "QRIS dan Link Bayar belum bisa dipakai: pembayaran online belum diaktifkan.",
@@ -304,19 +312,27 @@ export async function issueAction(p: KasirFormState, f: FormData): Promise<Kasir
   const counter = !visit && !pkg;
   // GF-1: goods that are not there are asked about once; "later" is the answer "dibayar sekarang, diambil nanti"
   const missing = pkg ? [] : await shortNow(f, ls);
-  if (missing.length > 0 && str(f, "later") !== "1") return stay(p, { short: missing });
+  const about = missing.map((x) => `${x.itemId}:${x.asked}`).join();
+  if (missing.length > 0 && str(f, "later") !== "1" && str(f, "later") !== about) return stay(p, { short: missing });
   if (visit && (!UUID.test(visit) || !UUID.test(patient))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (patient && !UUID.test(patient)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (pkg && (visit || !patient || ls.length !== 1 || ls[0].quantity !== 1)) return stay(p, { error: REASON.package_invoice });
   if (closing && (!pkg || !UUID.test(closing))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  const request = str(f, "request"), seen = str(f, "seen");
+  if (request && (!counter || !UUID.test(request)) || seen && !UUID.test(seen)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const s = await run(p, f, async (db, key) => {
-    const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter, closingBcId: closing || null });
+    const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter, closingBcId: closing || null, requestId: request || null });
     const r = await issueKasirInvoice(db, `${key}:i`, invoiceId, ls);
+    if (request) await linkRequestBill(db, `${key}:r`, request, r.invoice_id, seen || null); // refused: the bill goes back with it
     if (closing) await attributeSale(db, `${key}:a`, r.invoice_id, { closingBcId: closing });
     // the patient is told when it comes in
     if (missing.length > 0 && patient && missing[0].note) await addWaits(db, `${key}:w`, patient, missing.map((x) => ({ itemId: x.itemId, quantity: x.asked })));
     return r;
   }, (r) => redirect(`/kasir/${r.invoice_id}`)); // one path (N01): the bill opens, ready to pay; its waiting discounts are named there
+  if (request && s.error === REASON.request_billed) {
+    const bill = await billInForce(request);
+    if (bill) return { ...s, error: undefined, billed: { bill, later: missing.length > 0 ? about : "" } };
+  }
   // Two people sold the same package at once (0360): the refusal leads to the bill that waits for its payment.
   return pkg && s.error === REASON.package_unpaid_twin ? { ...s, bill: await unpaidBill(patient, ls[0].itemId) } : s;
 }
@@ -343,6 +359,11 @@ export async function closeWaitAction(p: KasirFormState, f: FormData): Promise<K
   const id = str(f, "wait"), outcome = str(f, "outcome");
   if (!UUID.test(id) || (outcome !== "told" && outcome !== "dropped")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => closeWait(db, key, id, outcome), () => ({ ok: outcome === "told" ? "Pasien sudah dikabari." : "Dihapus dari daftar tunggu." }));
+}
+async function billInForce(request: string): Promise<RequestBill | undefined> {
+  const rc = await requestContext();
+  if (rc.kind !== "ok") return undefined;
+  return withTenantContext(await appPool(), rc.active.context, async (db) => (await requestBills(db, [request])).find((b) => b.live)).catch(() => undefined); // the refusal stands without its bill
 }
 async function unpaidBill(patient: string, item: string): Promise<string | undefined> {
   const rc = await requestContext();

@@ -157,7 +157,29 @@ const parts: [string, () => Promise<void>][] = [
     await p.waitForTimeout(800);
     await look("fo-4b-tagihan");
     // DEC-375: the sale does not finish the request, the answer to the patient does
+    // DEC-377: the request says that its bill exists, and a second one is asked about first
+    const bill = new URL(p.url()).pathname, number = /INV-[A-Z0-9-]+/.exec(await text())![0];
     await p.goto(`${BASE}/jadwal/permintaan-pasien`);
+    const billed = p.getByRole("link", { name: number }).locator("visible=true").first();
+    await billed.waitFor();
+    flow.push(["the request shows its bill, the way to it and that the patient still waits", (await billed.getAttribute("href")) === bill && /Belum dibayar/.test(await text()) && /Pasien belum dijawab/.test(await text())]);
+    await look("fo-4b2-permintaan-ditagih");
+    await p.getByRole("link", { name: /^Jual Lagi/ }).locator("visible=true").first().click();
+    await p.waitForURL(/jual-cepat/);
+    await p.getByText("dari Halaman Pasien sudah punya tagihan", { exact: false }).waitFor();
+    await p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
+    await p.getByRole("button", { name: "Bayar Sekarang, Ambil Nanti" }).click();
+    const again = p.locator("button:not([data-rest])", { hasText: "Tetap Buat Tagihan Kedua" }); // it rests a moment where the last press was (layer-press.ts)
+    await again.waitFor();
+    await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the rest is set a frame after the button came
+    await p.locator("button[data-rest]").waitFor({ state: "detached" });
+    await look("fo-4b3-tagihan-kedua");
+    flow.push(["no second bill came of it yet", /jual-cepat/.test(p.url())]);
+    await again.click();
+    await p.waitForURL((u: URL) => !u.pathname.endsWith("jual-cepat"));
+    await p.goto(`${BASE}/jadwal/permintaan-pasien`);
+    await billed.waitFor();
+    flow.push(["both bills stand at the request", (await p.getByRole("link", { name: /INV-/ }).locator("visible=true").count()) === 2]);
     await p.getByRole("button", { name: /^Jawab/ }).first().click();
     await look("fo-4c-jawab", false);
     await p.getByRole("textbox").last().fill("Krim datang hari Rabu. Kami kabari begitu siap diambil.");
@@ -165,6 +187,7 @@ const parts: [string, () => Promise<void>][] = [
     await p.getByText("Tidak ada permintaan pasien yang menunggu.").waitFor();
     await p.goto(`${BASE}/jadwal/permintaan-pasien?status=selesai`);
     await p.getByText("Krim datang hari Rabu.", { exact: false }).first().waitFor();
+    flow.push(["the bill stands at the answered request too", (await text()).includes(number)]);
     await look("fo-4d-selesai");
     await p.goto(`${BASE}/jadwal/online`);
     await look("fo-5-setelah-dp");

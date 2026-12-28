@@ -2,6 +2,7 @@
 // struk and its PDF) and the actions. Each run seeds in B a counter tagihan (issued, part paid, with a receipt) and an
 // open visit; then runs as the caller's own FO/cashier and owner: B's rows are absent from the lists or not found;
 // every write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
+import { linkRequestBill, requestBills } from "../../../src/modules/crm/patient-page/links";
 import { billPrint } from "../../../src/app/(app)/kasir/bill-print";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -38,7 +39,7 @@ import { asStaff } from "../as-staff";
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 5)]]) });
 
-type CaseRole = "fo_cashier" | "owner" | "pharmacist" | "manager" | "doctor" | "nurse" | "bc" | "facility_head";
+type CaseRole = "fo_cashier" | "owner" | "pharmacist" | "manager" | "doctor" | "nurse" | "bc" | "facility_head" | "central_cs";
 const accOf = new Map<string, string>();
 const staffOf = new Map<string, string>();
 async function member(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole): Promise<string> {
@@ -51,7 +52,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   const c = await env.owner.connect();
   try {
     const rid = await assignRole(c, { tenantId, staffId, role });
-    if (role !== "owner") await assignBranch(c, { tenantId, staffRoleId: rid, branchId });
+    if (role !== "owner" && role !== "central_cs") await assignBranch(c, { tenantId, staffRoleId: rid, branchId });
   } finally {
     c.release();
   }
@@ -70,18 +71,22 @@ let runs = 0;
 type Seed = { name: string; invoice: string; number: string; receipt: string; receiptNumber: string; unpaid: string; visit: string; patient: string; item: string; charge: string };
 const latest = new Map<string, Seed>();
 const items = new Map<string, string>();
+async function productOf(env: IsolationEnv, t: string, b: string): Promise<string> {
+  let item = items.get(t);
+  if (!item) {
+    item = (await as(env, t, b, "owner", (db) => publish(db, { kind: "product", code: `KSR-${t.slice(0, 6).toUpperCase()}` },
+      { name: "Produk Rahasia Kasir", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 10_000 } as never, "Produk"))).itemId;
+    await as(env, t, b, "pharmacist", (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: item!, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+    items.set(t, item);
+  }
+  return item;
+}
 async function victim(env: IsolationEnv): Promise<Seed> {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
   const k = () => crypto.randomUUID();
   const n = ++runs;
-  let item = items.get(t);
-  if (!item) {
-    item = (await as(env, t, b, "owner", (db) => publish(db, { kind: "product", code: `KSR-${t.slice(0, 6).toUpperCase()}` },
-      { name: "Produk Rahasia Kasir", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 10_000 } as never, "Produk"))).itemId;
-    await as(env, t, b, "pharmacist", (db) => saveItem(db, k(), null, { catalogItemId: item!, unit: "pcs", storage: "ruang", highValue: false, active: true }));
-    items.set(t, item);
-  }
+  const item = await productOf(env, t, b);
   const name = `Pasien Rahasia Kasir ${t.slice(0, 8)} ${n}`;
   const id = crypto.randomUUID().replace(/-/g, "");
   const patient = (await env.owner.query(
@@ -91,11 +96,11 @@ async function victim(env: IsolationEnv): Promise<Seed> {
              (select s.id from staff s where s.tenant_id = $1 limit 1), 'fo_cashier') returning id`,
     [t, b, name, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)])).rows[0].id as string;
   const { invoiceId: invoice } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { counter: true, patientId: patient }));
-  const issued = await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoice, [{ itemId: item!, quantity: 2 }]));
+  const issued = await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoice, [{ itemId: item, quantity: 2 }]));
   const paid = await as(env, t, b, "fo_cashier", (db) => receivePayment(db, k(), invoice, [{ method: "cash", amount: 5_000, cashTendered: 5_000 }]));
   // an unpaid tagihan of B (a void request is only for unpaid ones)
   const { invoiceId: unpaid } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { counter: true, patientId: patient }));
-  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), unpaid, [{ itemId: item!, quantity: 1 }]));
+  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), unpaid, [{ itemId: item, quantity: 1 }]));
   // T-073: a mock port for both tenants and a pending QRIS charge on B's paid-in-part tagihan.
   for (const [tt, bb] of [[t, b], [env.actor.tenantId, env.actor.branchId]]) await as(env, tt, bb, "manager", (db) => enableMockPort(db));
   const { charge_id: charge } = await as(env, t, b, "fo_cashier", (db) => createCharge(db, k(), invoice, { channel: "qris" }));
@@ -103,7 +108,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, selection) values ($1, $2, $3, 'walk_in', $4, 'done') returning id`,
     [t, b, patient, fo])).rows[0].id as string;
   for (const x of [name, invoice, issued.number, paid.receipt_id, paid.number, unpaid, visit, patient, charge]) env.victimSecret(x);
-  const r = { name, invoice, number: issued.number, receipt: paid.receipt_id, receiptNumber: paid.number, unpaid, visit, patient, item: item!, charge };
+  const r = { name, invoice, number: issued.number, receipt: paid.receipt_id, receiptNumber: paid.number, unpaid, visit, patient, item, charge };
   latest.set(t, r);
   return r;
 }
@@ -111,6 +116,27 @@ async function victim(env: IsolationEnv): Promise<Seed> {
 const wait = async (env: IsolationEnv, v: Seed) => {
   await as(env, env.victim.tenantId, env.victim.branchId, "fo_cashier", (db) => addWaits(db, crypto.randomUUID(), v.patient, [{ itemId: v.item, quantity: 1 }]));
   return (await env.owner.query(`select id from stock_waits where tenant_id = $1 and patient_id = $2`, [env.victim.tenantId, v.patient])).rows[0].id as string;
+};
+/** 0656: a patient and a product of the caller's own clinic. No identity number: an export of that clinic (worker-runner.cases.ts) reads every patient's. */
+const ownPatient = async (env: IsolationEnv): Promise<Pick<Seed, "patient" | "item">> => {
+  const { tenantId: t, branchId: b } = env.actor;
+  const staff = await staffIdOf(env, t, b, "fo_cashier");
+  const patient = (await env.owner.query(
+    `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+     values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Kasir Sendiri', '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture', 'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id`,
+    [t, b, staff])).rows[0].id as string;
+  return { patient, item: await productOf(env, t, b) };
+};
+/** 0656: a request for products of the seed's patient and a counter bill for it, not linked yet. */
+const productRequest = async (env: IsolationEnv, v: Pick<Seed, "patient" | "item">) => {
+  const request = (await env.owner.query(`insert into patient_page_requests (tenant_id, branch_id, patient_id, kind, items, command_key) values ($1, $2, $3, 'produk', $4, $5) returning id`,
+    [env.victim.tenantId, env.victim.branchId, v.patient, JSON.stringify([{ item_id: v.item, code: "ISO", name: "Produk", quantity: 1 }]), crypto.randomUUID()])).rows[0].id as string;
+  const bill = await as(env, env.victim.tenantId, env.victim.branchId, "fo_cashier", async (db) => {
+    const { invoiceId } = await openKasirInvoice(db, crypto.randomUUID(), { counter: true, patientId: v.patient });
+    await issueKasirInvoice(db, crypto.randomUUID(), invoiceId, [{ itemId: v.item, quantity: 1 }]);
+    return invoiceId;
+  });
+  return { request, bill };
 };
 // ── HYG-AUDIT-2 (R3 cashier): state for the newly wired Kasir writers and the 0148 readers, seeded in B only for the action case ──
 // A consultation service with a booking DP (Terima DP, Tagih Konsultasi), a product for the addition plan, a credentialed doctor,
@@ -289,6 +315,21 @@ export default defineCases(
       try {
       const x = await extras(env, v);
       const waitId = await wait(env, v);
+      // 0656: the caller's own request and bill beside B's; `linked` is B's request with its bill, so a read has something to give away
+      const own = env.actor.tenantId === env.victim.tenantId;
+      const mineEnv: IsolationEnv = { ...env, victim: env.actor };
+      const mineSeed = own ? v : await ownPatient(env);
+      const [asked, linked, withMine, mine, mineToo] = [await productRequest(env, v), await productRequest(env, v), await productRequest(env, v), await productRequest(mineEnv, mineSeed), await productRequest(mineEnv, mineSeed)];
+      await as(env, env.victim.tenantId, env.victim.branchId, "fo_cashier", (db) => linkRequestBill(db, k(), linked.request, linked.bill, null));
+      for (const x of [asked, linked, withMine]) for (const id of [x.request, x.bill]) env.victimSecret(id);
+      // not found and nothing else: another refusal would mean that the other clinic's row was read first
+      const link = async (request: string, bill: string) => {
+        const c = await outcome(asMine(env, "fo_cashier", (db) => linkRequestBill(db as never, k(), request, bill, null)));
+        if (!own && c !== "ERR_NOT_FOUND") throw new Error(`a request or bill of the other clinic was met: ${c}`);
+        return c;
+      };
+      const billsOf = (role: CaseRole) => asMine(env, role, (db) => requestBills(db as never, [linked.request]));
+      const billsFo = await billsOf("fo_cashier"), billsCs = await billsOf("central_cs");
       await outcome(asMine(env, "manager", (db) => openShift(db as never, k(), { openingFloat: 10_000_000 }))); // cash paid back leaves the drawer of who gives it (0556); kept open between runs
       const pollKey = k();
       const cancelKey = k();
@@ -301,6 +342,13 @@ export default defineCases(
         // E1-07: Cek Status and Batalkan with the form's key on B's pending charge
         pollOnce: await outcome(asMine(env, "fo_cashier", (db) => pollChargeOnce(db as never, pollKey, x.charge))),
         cancelOnce: await outcome(asMine(env, "fo_cashier", (db) => cancelChargeOnce(db as never, cancelKey, x.charge))),
+        // 0656: B's request with B's bill, the caller's request with B's bill, B's request with the caller's bill; then what is read of B's linked one.
+        // Central CS reads every branch, so only the clinic stands between it and B.
+        requestBill: await link(asked.request, asked.bill),
+        requestTheirBill: await link(mine.request, withMine.bill),
+        requestMyBill: await link(withMine.request, mineToo.bill),
+        requestBills: billsFo.length ? "done" : "not_seen",
+        requestBillsCs: billsCs.length ? "done" : "not_seen",
         // GF-1: Kabari Saat Ada for B's patient, and B's own wait
         waitAdd: await outcome(asMine(env, "fo_cashier", (db) => addWaits(db as never, k(), v.patient, [{ itemId: v.item, quantity: 1 }]))),
         waitClose: await outcome(asMine(env, "fo_cashier", (db) => closeWait(db as never, k(), waitId, "dropped"))),
@@ -335,7 +383,7 @@ export default defineCases(
       const recorded = Number((await env.owner.query(`select count(*)::int n from idempotency_records where key in ($1, $2)`, [pollKey, cancelKey])).rows[0].n);
       if (env.actor.tenantId !== env.victim.tenantId && recorded !== 0) throw new Error("a refused Cek Status/Batalkan recorded the caller's key");
       const read = await asMine(env, "owner", (db) => kasirInvoice(db as never, v.invoice).then((r) => r.patient?.name ?? null, () => null));
-      return { attempts, body: { ...attempts, read, recorded } };
+      return { attempts, body: { ...attempts, read, recorded, billsFo, billsCs } };
       } finally {
         await feeAndDp(env, false);
       }

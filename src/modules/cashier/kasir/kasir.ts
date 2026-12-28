@@ -22,14 +22,14 @@ export { call };
 
 // ── Writers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type OpenInput = { branchId?: string | null; patientId?: string | null; visitId?: string | null; counter?: boolean; closingBcId?: string | null };
-// closingBcId: named by the same form in a command of its own (attributeSale); here it only belongs to what the key stands for
+export type OpenInput = { branchId?: string | null; patientId?: string | null; visitId?: string | null; counter?: boolean; closingBcId?: string | null; requestId?: string | null };
+// closingBcId and requestId: named by the same form in a command of their own (attributeSale, linkRequestBill); here they only belong to what the key stands for
 export async function openKasirInvoice(db: pg.ClientBase, key: string, o: OpenInput) {
   const p: Record<string, Json> = {};
   if (o.patientId) p.patient_id = o.patientId;
   if (o.visitId) p.visit_id = o.visitId;
   if (o.counter) p.counter = true;
-  const out = await command<string>(db, "invoice_open", key, { branch_id: o.branchId ?? null, invoice: p, ...(o.closingBcId ? { closing_bc_staff_id: o.closingBcId } : {}) }, `select invoice_open($1, $2, $3::jsonb) as r`,
+  const out = await command<string>(db, "invoice_open", key, { branch_id: o.branchId ?? null, invoice: p, ...(o.closingBcId ? { closing_bc_staff_id: o.closingBcId } : {}), ...(o.requestId ? { request_id: o.requestId } : {}) }, `select invoice_open($1, $2, $3::jsonb) as r`,
     [key, o.branchId ?? null, JSON.stringify(p)]);
   return { invoiceId: out.result, replayed: out.replayed };
 }

@@ -1,6 +1,6 @@
 // Kasir data (UX-12; T-072). The database decides what each role reads: the cashier roles at their active branch, owner,
 // finance and auditor tenant-wide (a branch picked with ?cabang=, else the header's, else the first by name); the auditor reads masked.
-import { requestSale } from "../../../modules/crm/patient-page/links";
+import { requestBills, requestSale } from "../../../modules/crm/patient-page/links";
 import { madeChoice } from "../../../modules/pharmacy/choices";
 import "server-only";
 import { waitingPickups } from "../../../modules/pharmacy/pickups";
@@ -201,7 +201,7 @@ export const loadCounter = (cabang: string | undefined, query: string | undefine
     const c = ((await kasirCounterItems(db, q.branch.id, i.code.slice(0, 80))) as CounterItem[]).find((x) => x.item_id === i.item_id);
     if (c) lines.push({ ...c, stock: (await freeStock(db, q.branch.id, [c.item_id]))[c.item_id] ?? null, quantity: i.quantity });
   }
-  const request = asked && { id: permintaan!, patient: asked.patient, lines, gone: asked.items.filter((i) => !lines.some((l) => l.item_id === i.item_id)).map((i) => i.name) };
+  const request = asked && { id: permintaan!, bill: (await requestBills(db, [permintaan!])).find((b) => b.live) ?? null, patient: asked.patient, lines, gone: asked.items.filter((i) => !lines.some((l) => l.item_id === i.item_id)).map((i) => i.name) };
   return { request, branch: q.branch, items, offers: COUNTER.has(role) ? await promoOffers(db, q.branch.id) : [], former: await former(db, q.branch.id, [...new Set([...items, ...lines].map((x) => x.item_id))]), pickups: await pickups(db, role, q.branch.id), waits: role === "fo_cashier" || role === "manager" ? await stockWaits(db) : [] };
 }, { cabang });
 export async function loadReceipt(id: string) {
