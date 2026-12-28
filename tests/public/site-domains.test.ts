@@ -58,7 +58,7 @@ async function look(ids: string[], w: World = {}): Promise<string[]> {
     proof: async () => w.proof ?? "yes", target: async () => w.target ?? "yes",
     probe: async (name, nonce) => (w.page === false ? null : w.says ? w.says : probeAnswer(SECRET, nonce, name, (await h.admin.query(`select id from site_hostnames where name = $1 and state <> 'removed' and proof_seen_at is not null`, [name])).rows[0]?.id ?? "")) } };
   expect((await runSiteDomains(app, deps)).code === "name_failed").toBe(false);
-  return Promise.all(ids.map(async (id) => (await row(id)).state));
+  return Array.fromAsync(ids, async (id) => (await row(id)).state);
 }
 const turnstile = (id: string) => h.admin.query(`update site_hostnames set turnstile_ok_at = clock_timestamp() where id = $1`, [id]);
 async function added(c: Clinic, shape: "www" | "booking" | "bare" = "www", wantMain = true) {
@@ -188,14 +188,14 @@ describe("the way to the main address", () => {
   it("the bare domain is the main one, its www stands beside it with the same proof; back to the subdomain and removal act at once", async () => {
     const c = await clinic();
     const d = await live(c, "bare");
-    const [bare, www] = await Promise.all(d.ids.map(row));
+    const [bare, www] = await Array.fromAsync(d.ids, row);
     expect([bare.name, www.name, bare.is_main, www.is_main, bare.proof === www.proof]).toEqual([d.domain, `www.${d.domain}`, true, false, true]);
     expect(await as(c, "admin_pusat", (db) => D.setMainDomain(db, null))).toBe("sub");
     expect(await main(c)).toBe(c.slug);
     expect(await as(c, "owner", (db) => D.setMainDomain(db, d.ids[0]))).toBe("now");
     expect(await main(c)).toBe(d.domain);
     await as(c, "owner", (db) => D.removeDomain(db, d.ids[0]));
-    expect(await Promise.all(d.ids.map(async (id) => (await row(id)).state))).toEqual(["removed", "removed"]);
+    expect(await Array.fromAsync(d.ids, async (id) => (await row(id)).state)).toEqual(["removed", "removed"]);
     expect(await main(c)).toBe(c.slug);
   });
   it("a second domain replaces the first only when it works", async () => {

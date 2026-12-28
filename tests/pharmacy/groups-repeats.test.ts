@@ -390,7 +390,7 @@ describe("a part at a time (STOCK-04)", () => {
     await pay(b.invoice_id, 540_000);
     const [d] = await ofBill(b.invoice_id);
     await as(PH, (db) => splitDispensing(db, key(), d, 1));
-    expect((await Promise.all((await ofBill(b.invoice_id)).map(state))).map((s) => [s.q, s.part])).toEqual([[1, 1], [2, 2]]);
+    expect((await Array.fromAsync(await ofBill(b.invoice_id), state)).map((s) => [s.q, s.part])).toEqual([[1, 1], [2, 2]]);
   });
 });
 

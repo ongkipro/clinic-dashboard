@@ -19,7 +19,7 @@ const states = async (visit: string) => (await made(w.BC, visit)).items.map((i) 
 const chosenOf = async (visit: string, planItem: string) => (await made(w.BC, visit)).items.find((i) => i.plan_item_id === planItem)!;
 const itemOf = async (version: string) => (await w.h.admin.query(`select item_id from catalog_versions where id = $1`, [version])).rows[0].item_id as string;
 const bill = async (visit: string, versions: string[]) => {
-  const lines = await Promise.all(versions.map(async (v) => ({ itemId: await itemOf(v), quantity: 1 })));
+  const lines = await Array.fromAsync(versions, async (v) => ({ itemId: await itemOf(v), quantity: 1 }));
   return w.as(w.FO, async (db) => { const { invoiceId } = await openKasirInvoice(db, key(), { patientId: (await db.query(`select patient_id from visits where id = $1`, [visit])).rows[0].patient_id, visitId: visit }); return issueKasirInvoice(db, key(), invoiceId, lines); });
 };
 const step = async (visit: string, col: string) => (await w.h.admin.query(`select ${col} as s from visits where id = $1`, [visit])).rows[0].s as string;

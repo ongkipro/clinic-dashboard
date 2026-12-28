@@ -48,9 +48,9 @@ describe("hari dan jam", () => {
     const c = await make({ onDays: [3, 2], fromTime: "09:00", toTime: "12:00" });
     const at = async (branch: string, t: string) => (await sql(`select promo_runs_now(v, $2, $3) r from promo_code_versions v where promo_id = $1`, [c.id, branch, t]))[0].r;
     // 5 January 2027 is a Tuesday; PK1 is UTC+7, PK2 UTC+8, PK3 UTC+9
-    expect(await Promise.all([at(w.A.b1, "2027-01-05T01:59:59Z"), at(w.A.b1, "2027-01-05T02:00:00Z"), at(w.A.b1, "2027-01-05T04:59:59Z"), at(w.A.b1, "2027-01-05T05:00:00Z")])).toEqual([false, true, true, false]);
-    expect(await Promise.all([at(w.A.b2, "2027-01-05T01:00:00Z"), at(w.A.b2, "2027-01-05T04:00:00Z"), at(w.A.b3, "2027-01-05T00:00:00Z"), at(w.A.b3, "2027-01-05T03:00:00Z")])).toEqual([true, false, true, false]);
-    expect(await Promise.all([at(w.A.b1, "2027-01-04T03:00:00Z"), at(w.A.b1, "2027-01-06T03:00:00Z"), at(w.A.b1, "2027-01-07T03:00:00Z")])).toEqual([false, true, false]); // Mon, Wed, Thu
+    expect([await at(w.A.b1, "2027-01-05T01:59:59Z"), await at(w.A.b1, "2027-01-05T02:00:00Z"), await at(w.A.b1, "2027-01-05T04:59:59Z"), await at(w.A.b1, "2027-01-05T05:00:00Z")]).toEqual([false, true, true, false]);
+    expect([await at(w.A.b2, "2027-01-05T01:00:00Z"), await at(w.A.b2, "2027-01-05T04:00:00Z"), await at(w.A.b3, "2027-01-05T00:00:00Z"), await at(w.A.b3, "2027-01-05T03:00:00Z")]).toEqual([true, false, true, false]);
+    expect([await at(w.A.b1, "2027-01-04T03:00:00Z"), await at(w.A.b1, "2027-01-06T03:00:00Z"), await at(w.A.b1, "2027-01-07T03:00:00Z")]).toEqual([false, true, false]); // Mon, Wed, Thu
   });
   it("a bill outside it is refused, inside it is not, and the cashier sees it beforehand", async () => {
     const today = ((new Date(`${dayAt()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;

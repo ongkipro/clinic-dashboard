@@ -23,8 +23,8 @@ describe("clinic name", () => {
     expect([(await at(30)).brand, (await at(10)).brand, (await at(1)).brand]).toEqual([legal, "Klinik Melati", "Melati Aesthetic"]);
     expect((await at(1, w.BOWN)).brand).not.toMatch(/Melati/); // another clinic reads its own
     // a changed PT: a bill from before the day it was applied keeps the old legal name; one that still waits changes nothing
-    const [asker, decider] = await Promise.all([1, 2].map(async (i) => (await sql(`with u as (insert into auth_user (name, email) values ('X', $1) returning id) insert into vendor_staff (account_id, display_name) select id, 'Vendor Uji' from u returning id`,
-      [`nama${i}@vendor-sintetis.test`]))[0].id as string));
+    const [asker, decider] = await Array.fromAsync([1, 2], async (i) => (await sql(`with u as (insert into auth_user (name, email) values ('X', $1) returning id) insert into vendor_staff (account_id, display_name) select id, 'Vendor Uji' from u returning id`,
+      [`nama${i}@vendor-sintetis.test`]))[0].id as string);
     await sql(`insert into tenant_name_changes (tenant_id, old_name, new_name, reason, state, requested_by, requested_as, decided_by, decided_at) values ($1, 'PT Nama Lama', $2, 'akta baru perusahaan', 'applied', $3, 'platform_owner', $4, $5)`,
       [w.A.tenantId, legal, asker, decider, ago(15)]);
     await sql(`insert into tenant_name_changes (tenant_id, old_name, new_name, reason, requested_by, requested_as) values ($1, $2, 'PT Belum Berlaku', 'akta baru perusahaan', $3, 'platform_owner')`, [w.A.tenantId, legal, asker]);

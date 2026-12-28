@@ -102,7 +102,7 @@ export default defineCases(
       await victimBranch(env);
       const body = await as(env, env.actor.tenantId, async (db) => {
         const mine = await listBranches(db as never);
-        return Promise.all(mine.map(async (b) => (await branchRooms(db as never, b.id)).map((r) => r.id)));
+        return Array.fromAsync(mine, async (b) => (await branchRooms(db as never, b.id)).map((r) => r.id));
       });
       return { status: 200, body: body.flat() };
     },

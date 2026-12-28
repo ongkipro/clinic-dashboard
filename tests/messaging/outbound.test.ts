@@ -163,7 +163,7 @@ describe("T-094 Scenario PR-31 (daily budget)", () => {
     const r1 = await runOutboundDispatch(worker, { port, now });
     expect(r1).toEqual({ sent: 2, failed: 0 });
     expect(port.sent).toHaveLength(2);
-    const rows = await Promise.all(ids.map(ob));
+    const rows = await Array.fromAsync(ids, ob);
     expect(rows.map((x) => x.state)).toEqual(["sent", "sent", "queued", "queued"]);
     expect(rows.slice(2).map((x) => [x.planned, x.deferred_reason, x.rescheduled_count]))
       .toEqual([[next, "budget_reached", 1], [next, "budget_reached", 1]]);
@@ -178,7 +178,7 @@ describe("T-094 Scenario PR-31 (daily budget)", () => {
     // the deferred ones go out in the next window (tomorrow's 24 h no longer holds today's recipients)
     const tomorrow = noonWib(2); // more than 24 hours after every real send time
     expect(await runOutboundDispatch(worker, { port, now: tomorrow })).toEqual({ sent: 2, failed: 0 });
-    expect((await Promise.all(ids.map(ob))).map((x) => x.state)).toEqual(["sent", "sent", "sent", "sent"]);
+    expect((await Array.fromAsync(ids, ob)).map((x) => x.state)).toEqual(["sent", "sent", "sent", "sent"]);
     // a sent template is recorded in the inbox without a staff author (messages_check, P1-2); events carry ids and codes only
     const m = (await h.admin.query(`select direction, kind, author_staff_id, status, template_category from messages where id = $1`, [rows[0].message_id ?? (await ob(ids[0])).message_id])).rows[0];
     expect(m).toEqual({ direction: "out", kind: "template", author_staff_id: null, status: "sent", template_category: "utility" });
@@ -351,7 +351,7 @@ describe("0300: what the claim judges again, and the end of the postponement cou
     await set(`update outbound_messages set state = 'queued', attempt_count = 0, claimed_at = null, sent_at = null, decided_at = null, message_id = null, provider_message_id = null, skip_reason = null, rescheduled_count = 365 where id = any($1)`);
     await h.admin.query(`alter table outbound_messages enable always trigger outbound_messages_guard`);
     expect(await runOutboundDispatch(worker, { port: mockInboxPort(), now: at })).toEqual({ sent: 2, failed: 0 });
-    const rows = await Promise.all(ids.map(ob));
+    const rows = await Array.fromAsync(ids, ob);
     expect(rows.map((r) => r.state).sort()).toEqual(["queued", "sent", "sent"]);
     expect(rows.find((r) => r.state === "queued")).toMatchObject({ rescheduled_count: 365, deferred_reason: "budget_reached" });
   });

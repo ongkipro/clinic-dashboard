@@ -296,7 +296,7 @@ describe("HYG-AUDIT-37 Setoran QRIS/EDC", () => {
     const before = await balance(A, "gateway_clearing");
     await undo(FIN, late);
     await agree(before + 1_000);
-    const [o, r] = await Promise.all(["gateway_settlement", "gateway_settlement_reversed"].map(async (k) => (await h.admin.query(`select period from journal_entries where posting_key = $1`, [`${k}:${late}`])).rows[0].period));
+    const [o, r] = await Array.fromAsync(["gateway_settlement", "gateway_settlement_reversed"], async (k) => (await h.admin.query(`select period from journal_entries where posting_key = $1`, [`${k}:${late}`])).rows[0].period);
     expect(r).toBe(o);
     expect(r > today().slice(0, 7)).toBe(true);
   });

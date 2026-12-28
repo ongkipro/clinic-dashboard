@@ -146,7 +146,7 @@ describe("scenario PR-71: walk-in with the next number of the day", () => {
     const mgr = await person(A, "manager", b);
     await as(mgr, (db) => changeSetting(db, { key: "SET-40", branchId: b, value: { prefiks_loket: "K", prefiks_ruang: "R", suara: true, orientasi: "portrait" }, reason: "Prefiks cabang" }));
     const fo = await person(A, "fo_cashier", b);
-    const pts = await Promise.all([1, 2, 3, 4, 5].map((i) => patient(A, `Pasien Serentak ${i}`)));
+    const pts = await Array.fromAsync([1, 2, 3, 4, 5], (i) => patient(A, `Pasien Serentak ${i}`));
     const got = await Promise.all(pts.map((p) => as(fo, (db) => walkIn(db, key(), p, null))));
     expect(got.map((g) => g.number).sort()).toEqual(["K-001", "K-002", "K-003", "K-004", "K-005"]);
     // Another branch starts its own day at one.

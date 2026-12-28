@@ -243,7 +243,7 @@ describe("one case per kind", () => {
     const hand = await x.add("notifications", { ...base, type: "patient_search_abuse", created_at: AGO(60 * 24 * 90) });
     const foreign = await add(other.t, other.b)("notifications", { ...base, type: "goods_request_answered", created_at: AGO(60 * 24 * 31) });
     expect((await db.query(`select notices_end_tenant($1) n`, [clinic.t])).rows[0].n).toBe(2);
-    expect(await Promise.all([over, old, fresh, hand, foreign].map(open))).toEqual([false, false, true, true, true]);
+    expect(await Array.fromAsync([over, old, fresh, hand, foreign], open)).toEqual([false, false, true, true, true]);
     expect((await db.query(`select notices_end_tenant($1) n`, [clinic.t])).rows[0].n, "a second run").toBe(0);
   });
 

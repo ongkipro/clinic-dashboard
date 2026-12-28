@@ -353,7 +353,7 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
         [tenantId, `k-${key()}`, pid, b1, tpl, day0])).rows[0].id as string);
     }
     expect(await runOutboundDispatch(worker, { port: mockInboxPort(), now: at })).toMatchObject({ sent: 2, failed: 0 });
-    const rows = await Promise.all(ids.map(ob));
+    const rows = await Array.fromAsync(ids, ob);
     expect(rows.map((x) => x.state)).toEqual(["sent", "sent", "queued", "queued"]);
     expect(rows.slice(2).map((x) => x.deferred_reason)).toEqual(["budget_reached", "budget_reached"]);
     const bl = await as(CS, (db) => outboundBacklog(db));

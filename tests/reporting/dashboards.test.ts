@@ -1162,7 +1162,7 @@ describe("T-107 r3: review 3ba1bf52 findings", () => {
   const k4 = (p: P) => as(p, (db) => kpi(db, { kpi: "k4", ...P10, detail: true }));
   it("F2: K4 at 2026-10-31 is unchanged by a payment, a deposit application, a conversion and a cancellation dated after it; each counts when dated before", async () => {
     const w = await r3world();
-    const L = await Promise.all([k4Line(w, 300_000), k4Line(w, 200_000), k4Line(w, 150_000), k4Line(w, 100_000)]);
+    const L = await Array.fromAsync([300_000, 200_000, 150_000, 100_000], (amount) => k4Line(w, amount));
     const before = await k4(w.own);
     expect([before.total, before.by_dim, before.extra]).toEqual([750_000, { "0-30": 750_000 }, { undated_cancellations: 0, complete: true }]);
     await seedRaw(["receipts", "payments", "payment_allocations", "appointments", "booking_deposits", "receivables", "receivable_lines", "balance_accounts", "balance_entries",

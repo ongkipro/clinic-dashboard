@@ -57,7 +57,7 @@ describe("a package of another branch", () => {
     expect(await owed(pid)).toMatchObject([{ kind: "package", id: pkg, branch: "PK1", owed: 2_000_000, least: 0 }]);
     expect(await owed(pid, w.FO, w.A.b1)).toEqual([]); // at its own branch the bill itself is paid
     await drain();
-    const before = await Promise.all([cash(), account("inter_branch_clearing", w.A.b1), account("inter_branch_clearing", w.A.b2)]);
+    const before = [await cash(), await account("inter_branch_clearing", w.A.b1), await account("inter_branch_clearing", w.A.b2)];
     const [k, fields] = [key(), { kind: "package", target: pkg, patient: pid, owed: "2000000", method: "cash", amount: "500.000", tendered: "600.000" }];
     const a = await press({ ...fields, key: k });
     expect(a.go).toMatch(new RegExp(`^/kasir/struk/.*pasien=${pid}`));

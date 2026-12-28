@@ -346,9 +346,9 @@ describe("P27 BERHENTI and STOP", () => {
     const bOwner = await person(B, "owner");
     const bText = (await as(bOwner, (db) => publishConsentText(db, { purpose: "marketing_wa", body: "Saya setuju menerima promosi klinik." }))).id;
     await as(BFO, (db) => grantConsent(db, key(), { patientId: theirs, purpose: "marketing_wa", textId: bText, channel: "in_person" }));
-    expect(await Promise.all([mother, child, other, theirs].map(live))).toEqual([1, 1, 1, 1]);
+    expect(await Array.fromAsync([mother, child, other, theirs], live)).toEqual([1, 1, 1, 1]);
     await write(shared.slice(1), "BERHENTI");
-    expect(await Promise.all([mother, child, other, theirs].map(live))).toEqual([0, 0, 1, 1]);
+    expect(await Array.fromAsync([mother, child, other, theirs], live)).toEqual([0, 0, 1, 1]);
   });
 
   it("a stop that arrives late leaves a newer consent; a button payload counts; a bad signature, an echo and a longer sentence change nothing", async () => {
@@ -727,9 +727,9 @@ describe("the stop button of WhatsApp itself (webhook field user_preferences, 02
     await as(BFO, (db) => grantConsent(db, key(), { patientId: theirs, purpose: "marketing_wa", textId: bText, channel: "in_person" }));
     const lost = preferenceEvent({ ...META, phoneNumberId: "990000000099" }, { from: shared.slice(1), value: "stop", at: nowSec() });
     expect((await deliver(lost)).outcomes).toEqual(["dropped_unknown_route"]);
-    expect(await Promise.all([mine, child, theirs].map(live))).toEqual([1, 1, 1]);
+    expect(await Array.fromAsync([mine, child, theirs], live)).toEqual([1, 1, 1]);
     expect((await press(shared.slice(1), "stop")).outcomes).toEqual(["processed"]);
-    expect(await Promise.all([mine, child, theirs].map(live))).toEqual([0, 0, 1]);
+    expect(await Array.fromAsync([mine, child, theirs], live)).toEqual([0, 0, 1]);
   });
 
   it("a bad signature changes nothing; an event without a number, with another value or category is refused alone and the rest goes on", async () => {
