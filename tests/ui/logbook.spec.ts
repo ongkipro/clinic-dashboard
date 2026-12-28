@@ -192,7 +192,7 @@ try {
   await ok(nur.p, "Catatan disimpan.");
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
   await nur.p.getByRole("row", { name: /manifes MNF-0042/ }).first().waitFor();
-  flow.push(["B3 waste handover recorded (category, quantity, handler, manifest)", /Benda tajam · 1,25 kg\s+PT Olah Limbah Berizin\s+manifes MNF-0042/.test(await main(nur.p))]);
+  flow.push(["B3 waste handover recorded (category, quantity, handler, manifest)", /Benda tajam · 1,25\u00a0kg\s+PT Olah Limbah Berizin\s+manifes MNF-0042/.test(await main(nur.p))]);
   // 0227: waste put in store with its last day; the nurse checks the emergency kit.
   await nur.p.getByRole("button", { name: "Catat Limbah Disimpan" }).click();
   const sw = nur.p.getByRole("form", { name: "Catat limbah disimpan" });
@@ -202,7 +202,7 @@ try {
   await ok(nur.p, "Catatan disimpan.");
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
   await nur.p.getByRole("heading", { name: "Limbah yang masih disimpan" }).waitFor();
-  flow.push(["stored waste stands above the entries with its last day", /Limbah yang masih disimpan[\s\S]*Infeksius · 800 g/.test(await main(nur.p))]);
+  flow.push(["stored waste stands above the entries with its last day", /Limbah yang masih disimpan[\s\S]*Infeksius · 800\u00a0g/.test(await main(nur.p))]);
   await layouts(nur.p, "/logbook?tab=b3_waste", "limbah");
   // the stored waste goes along with a handover, and comes back when the handover is corrected without it
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);

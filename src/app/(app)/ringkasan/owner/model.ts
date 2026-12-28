@@ -107,7 +107,7 @@ export const NO_RECOMMENDED_VALUE = "Belum ada nilai rencana yang disarankan pad
 
 const nf = new Intl.NumberFormat("id-ID");
 const pf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "").replace("-", "\u2212");
 export const count = (n: number) => nf.format(n);
 export const money = (a: Amount) => (a.state === "value" ? rp(a.rp) : UNAVAILABLE);
 export const rate = (r: Ratio) => (r.state === "value" && r.den > 0 ? `${pf.format((r.num * 100) / r.den)}%` : UNAVAILABLE);

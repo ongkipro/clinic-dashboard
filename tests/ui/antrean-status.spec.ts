@@ -158,7 +158,7 @@ try {
   await p.reload();
   await p.getByRole("heading", { level: 2, name: "Dipanggil (1)" }).waitFor();
   const calledText = await section("dipanggil").innerText();
-  flow.push(["she moves under Dipanggil (1) with Ruang Tindakan 2 and the call time in WIB", calledText.includes(seed.sari.name) && /Ruang Tindakan 2 · \d{2}[.:]\d{2}\sWIB/.test(calledText)]);
+  flow.push(["she moves under Dipanggil (1) with Ruang Tindakan 2 and the call time in WIB", calledText.includes(seed.sari.name) && /Ruang Tindakan 2 · dipanggil \d{2}[.:]\d{2}\sWIB/.test(calledText)]);
   flow.push(["no Menunggu section is left", (await section("menunggu").count()) === 0]);
   flow.push(["her action becomes Panggil Ulang", (await p.locator(`main:visible form[aria-label='Panggil ${sariNumber} ${seed.sari.name}']`).getByRole("button", { name: "Panggil Ulang" }).count()) === 1]);
   // HYG-AUDIT-88 (UIA-03): Panggil Ulang starts on the room she was called to, not on the first room (Ruang Periksa 1). The trigger

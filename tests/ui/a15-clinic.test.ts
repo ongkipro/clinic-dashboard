@@ -24,6 +24,9 @@ vi.mock("../../src/app/(app)/keuangan/biaya/data", () => ({ READERS: ["owner", "
 
 const { StageForms } = await import("../../src/app/(app)/lead/forms");
 const { LeadBookForm } = await import("../../src/app/(app)/lead/[id]/janji/form");
+const { leadBookAction } = await import("../../src/app/(app)/lead/[id]/janji/actions");
+const { CHART_FORMAT } = await import("../../src/components/dashboard/chart-format");
+const { rp } = await import("../../src/app/(app)/ringkasan/owner/model");
 const { PrepareForm } = await import("../../src/app/(app)/apotek/forms");
 const { NoteFields } = await import("../../src/app/(app)/ruang/note-fields");
 const { default: ExpensePage } = await import("../../src/app/(app)/keuangan/biaya/[id]/page");
@@ -58,6 +61,20 @@ describe("a step that cannot be taken yet", () => {
     expect(button(form(null), "Simpan Janji")).toEqual({ off: true, dead: false, why: "Pilih layanan dan jam lebih dulu." });
     expect(button(form(U(5)), "Simpan Janji").why).toBe("Pilih jam lebih dulu.");
   });
+  it("the server refuses the same in words, whatever the button does (13)", async () => {
+    const post = (o: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ key: U(8), lead: U(2), patient: U(3), branch: U(4), channel: "whatsapp", ...o })) f.set(k, v);
+      return leadBookAction({}, f);
+    };
+    expect(await post({})).toMatchObject({ error: "Pilih layanan.", n: 0 });
+    expect(await post({ version: U(5) })).toMatchObject({ error: "Pilih slot.", n: 0 });
+  });
+});
+
+it("a negative week reads the same above the chart, in its table and on the cards (Ringkasan Owner)", () => {
+  expect([CHART_FORMAT.rupiah.full(-600_000), rp(-600_000)]).toEqual(["\u2212Rp600.000", "\u2212Rp600.000"]);
+  expect(rp(600_000)).toBe("Rp600.000");
 });
 
 it("a prepared medicine leads to its own handover, not from that page to itself (task 2)", async () => {
